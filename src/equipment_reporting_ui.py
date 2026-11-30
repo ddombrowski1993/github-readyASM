@@ -19,7 +19,7 @@ from src.utils import can_edit_current_scope, switch_workspace
 LOG = logging.getLogger(__name__)
 SECTIONS = ["Overview", "Team & Technician Analysis", "Performance Comparison", "Schedule & Store Progress",
             "Incomplete Stores & Work Orders", "Import & Reports"]
-TEAM_COLUMNS = ["technician", "total", "closed", "open", "wip", "completion", "stores", "insight"]
+TEAM_COLUMNS = ["technician", "total", "closed", "accepted", "wip", "open", "completion", "stores", "insight"]
 SCHEDULE_DETAIL = ["scheduled_technician", "scheduled_month", "store", "total_assigned", "total", "closed", "open",
                    "completion", "assigned_completion", "completion_status", "assignment_mismatch", "ambiguous_schedule"]
 MONTH_COLUMNS = ["scheduled_technician", "scheduled_month", "scheduled_stores", "assigned_wos", "closed", "open",
@@ -48,7 +48,7 @@ def columns(frame, names):
     return frame[[name for name in names if name in frame]]
 
 
-def dataframe(frame, key, page_size=50):
+def dataframe(frame, key, page_size=50, highlight_asm=None):
     if frame.empty:
         st.info("No matching records.")
         return
@@ -70,7 +70,13 @@ def dataframe(frame, key, page_size=50):
             )
         else:
             formats[label(column)] = st.column_config.NumberColumn(format="percent")
-    st.dataframe(view.rename(columns=label), column_config=formats, hide_index=True)
+    display = view.rename(columns=label)
+    if highlight_asm and "ASM" in display:
+        display = display.style.apply(
+            lambda row: ["background-color: #d8f0e4" if row["ASM"] == highlight_asm else ""] * len(row),
+            axis=1,
+        )
+    st.dataframe(display, column_config=formats, hide_index=True)
 
 
 def choice(container, name, options, key, default=None):
@@ -217,7 +223,8 @@ def import_panel(engine, actor, prefix):
         if not sheet_cache[1]:
             st.error("No worksheet contains the required raw DATA headers.")
             return
-        sheet = choice(st, "Raw data worksheet", sheet_cache[1], prefix + "import_sheet")
+        sheets = sheet_cache[1]
+        sheet = sheets[0] if len(sheets) == 1 else choice(st, "Raw data worksheet", sheets, prefix + "import_sheet")
         with st.spinner("Validating work orders and duplicates…"):
             preview = preview_cache(upload.name, payload, prefix, sheet)
     except Exception as exc:
@@ -233,23 +240,30 @@ def import_panel(engine, actor, prefix):
         if preview.issues:
             st.dataframe(pd.DataFrame(preview.issues, columns=["Source row", "WO number", "Issue"]), hide_index=True)
             st.caption("Up to 100 source rows shown. Identical duplicates count once. Invalid or conflicting rows require a corrected upload.")
-    cols = st.columns(4)
     inferred = preview.detected_cycles[0] if len(preview.detected_cycles) == 1 else ""
-    cycle_text = cols[0].text_input("Reporting cycle", value=inferred, key=prefix + "import_cycle_" + digest[1][:10]).strip().upper()
-    report_date = cols[1].date_input("Report as-of date", value=None, key=prefix + "date_" + digest[1][:10])
-    scope = cols[2].selectbox("Reporting scope", storage.SCOPES, index=None, key=f"{prefix}import_scope_{digest[1][:10]}_{revision}")
-    scope_label = cols[3].text_input("Scope name", value="Region" if scope == storage.SCOPES[0] else "",
-                                   key=f"{prefix}scope_label_{scope}", disabled=scope in (None, storage.SCOPES[2]))
+    widget_key = f"{prefix}{digest[1][:10]}_{revision}_"
+    cycle_text = inferred or st.text_input("Reporting cycle", key=widget_key + "cycle", placeholder="2026 H2").strip().upper()
+    report_date = preview.report_date or date.today()
+    source = preview.report_date_source or "Assumed from upload date"
+    scope, scope_label = storage.detected_scope(preview)
+    coverage = "Single-ASM snapshot" if scope == storage.SCOPES[2] else "Multi-team snapshot · regional coverage unconfirmed"
+    st.caption(f"As of {report_date:%b %d, %Y} · {source} · {coverage}")
+    with st.expander("Advanced import settings"):
+        report_date = st.date_input("Report as-of date", value=report_date, key=widget_key + "date")
+        if scope != storage.SCOPES[2] and st.checkbox(
+            "I confirm this workbook covers the full named reporting region",
+            key=widget_key + "full_region",
+        ):
+            scope = storage.SCOPES[0]
+            scope_label = st.text_input("Regional series", value="Region", key=widget_key + "region")
     if st.button("Import and Update Analytics", type="primary", disabled=not preview.valid or engine is None,
                  key=prefix + "import"):
-        if report_date is None or scope is None:
-            st.error("Enter the report’s as-of date and choose its reporting scope.")
-            return
         try:
             with st.spinner("Saving the validated snapshot in one transaction…"):
                 with Session(engine) as session, session.begin():
                     snapshot_id, created = storage.save_snapshot(session, actor, preview, upload.name, sheet, cycle_text, report_date, scope, scope_label)
             st.session_state[prefix + "notice"] = f"Snapshot #{snapshot_id} {'saved' if created else 'was already imported'}."
+            st.session_state[prefix + "activate_snapshot"] = snapshot_id
             st.session_state.pop("equipment_import_preview", None)
             st.session_state[revision_key] = revision + 1
             st.rerun()
@@ -372,6 +386,8 @@ TEMPLATES = {
     "Monthly Schedule Progress Report": ["Monthly Progress", "WO Completion Matrix", "Store Completion Matrix", "Earlier-Month Work", "Store Progress"],
     "Incomplete Stores Report": ["Incomplete Stores", "Outstanding Work Orders", "Equipment Trends"],
     "Management Comparison Report": ["Executive Summary", "Management Comparison", "Benchmarks", "Vendor Analysis", "Dispatch Month"],
+    "ASM Comparison Report": ["Management Comparison", "Benchmarks"],
+    "RSM and Director Comparison Report": ["Management Comparison", "Benchmarks"],
     "Custom Report": [],
 }
 
@@ -412,6 +428,10 @@ def render_exports(frame, baseline, progress, region_progress, snapshot, thresho
         report_frame = baseline[baseline["store"].isin(report_progress["store"])]
         context.append(str(month))
     all_tables = report_tables(report_frame, baseline, report_progress, snapshot.cycle, thresholds, config)
+    if template in {"ASM Comparison Report", "RSM and Director Comparison Report"}:
+        table = all_tables["Management Comparison"]
+        asm_rows = table["comparison_level"].eq("Director / RSM / ASM")
+        all_tables["Management Comparison"] = table[asm_rows if template == "ASM Comparison Report" else ~asm_rows]
     sections = (st.multiselect("Report sections", list(all_tables), default=["Executive Summary"], key=prefix + "report_custom")
                 if template == "Custom Report" else TEMPLATES[template])
     selected_tables = {name: all_tables[name] for name in sections}
@@ -532,17 +552,28 @@ def render_equipment_reporting():
     with Session(engine) as session:
         available = storage.snapshots(session)
     nav_key = prefix + "section"
+    pending = st.session_state.pop(prefix + "activate_snapshot", None)
+    activated = next((item for item in available if item.id == pending), None)
+    if activated:
+        for field in ("director", "rsm", "asm", "technician", "status", "type"):
+            st.session_state.pop(prefix + field, None)
+        st.session_state[nav_key] = SECTIONS[0]
+        st.session_state[prefix + "cycle"] = activated.cycle
+        st.session_state[prefix + "dataset_scope"] = f"{activated.scope_kind} · {activated.scope_label}"
     section = st.radio("Equipment Reporting section", SECTIONS, horizontal=True, key=nav_key)
     if not available:
         st.info("Upload an Equipment Reporting workbook to begin.")
         return
     header_cols = st.columns(3)
-    cycle = choice(header_cols[0], "Reporting cycle", sorted({item.cycle for item in available}, reverse=True), prefix + "cycle")
+    recent = max(available, key=lambda item: item.id)
+    cycle = choice(header_cols[0], "Reporting cycle", sorted({item.cycle for item in available}, reverse=True), prefix + "cycle", recent.cycle)
     candidates = [item for item in available if item.cycle == cycle]
-    scopes = list(dict.fromkeys(f"{item.scope_kind} · {item.scope_label}" for item in sorted(candidates, key=lambda item: storage.SCOPES.index(item.scope_kind))))
+    scopes = list(dict.fromkeys(f"{item.scope_kind} · {item.scope_label}" for item in sorted(candidates, key=lambda item: item.id, reverse=True)))
     scope_name = choice(header_cols[1], "Dataset scope", scopes, prefix + "dataset_scope")
     compatible = [item for item in candidates if f"{item.scope_kind} · {item.scope_label}" == scope_name]
     snapshots_by_choice = {f"{item.as_of} · #{item.id}" + (" · Active" if i == 0 else ""): item for i, item in enumerate(compatible)}
+    if activated:
+        st.session_state[prefix + "snapshot"] = next(key for key, item in snapshots_by_choice.items() if item.id == activated.id)
     snapshot = snapshots_by_choice[choice(header_cols[2], "Data as-of snapshot", list(snapshots_by_choice), prefix + "snapshot")]
     st.caption(f"Data as of **{snapshot.as_of}** · {snapshot.cycle} · {snapshot.scope_kind} · {snapshot.scope_label}")
     digest = sha256(url.encode()).hexdigest()
@@ -637,6 +668,11 @@ def render_equipment_reporting():
         heading("Overview")
         result = metrics.totals(frame)
         kpis(result)
+        for slot, title, value in zip(st.columns(4), ("Accepted", "Named ASMs", "RSMs", "Directors"), (
+            result["accepted"], result["named_asms"], frame["rsm"].replace("", pd.NA).nunique(),
+            frame["director"].replace("", pd.NA).nunique(),
+        )):
+            slot.metric(title, f"{int(value):,}")
         statuses = pd.DataFrame({"status": [metrics.CLOSED, metrics.ACCEPTED, metrics.WIP, "Other / unknown", metrics.CANCELLED],
                                  "count": result[["closed", "accepted", "wip", "unknown", "cancelled"]].tolist()})
         left, right = st.columns(2)
@@ -715,21 +751,44 @@ def render_equipment_reporting():
 
     elif section == "Performance Comparison":
         heading("Performance Comparison")
-        grouping = {"Technician": ["technician_key"], "ASM": ["director", "rsm", "asm"],
-                    "RSM": ["rsm"], "Director / RSM Group": ["director", "rsm"], "Director": ["director"]}
+        grouping = {"ASM": ["director", "rsm", "asm"], "RSM": ["rsm"],
+                    "Director / RSM Group": ["director", "rsm"], "Director": ["director"], "Technician": ["technician_key"]}
         compare_by = choice(st, "Compare by", list(grouping), prefix + "compare_by")
-        cohort = choice(st, "Comparison population", [AUTHORIZED, "Selected Director / RSM", "Selected ASM"], prefix + "cohort")
-        population = baseline if cohort == AUTHORIZED else common(rsm_frame) if cohort == "Selected Director / RSM" else team
+        own_groups = regional.loc[regional["asm_key"].eq(profile_key), ["director", "rsm"]].drop_duplicates() if profile_key else pd.DataFrame()
+        populations = ["All uploaded ASMs", "Entire uploaded reporting population", "Selected RSM", "Selected Director"] if compare_by == "ASM" else [
+            "Entire uploaded reporting population", "Selected RSM", "Selected Director",
+        ]
+        if not own_groups.empty:
+            populations.append("My RSM group")
+        cohort = choice(st, "Comparison population", populations, prefix + "cohort")
+        population = baseline
+        if cohort == "All uploaded ASMs":
+            population = baseline[~baseline["asm_key"].isin(metrics.UNNAMED_ASMS)]
+        elif cohort == "Selected RSM":
+            population = common(rsm_frame)
+        elif cohort == "Selected Director":
+            population = common(director_frame)
+        elif cohort == "My RSM group":
+            population = baseline.merge(own_groups, on=["director", "rsm"], how="inner")
         group = grouping[compare_by]
         if compare_by == "Technician":
             table = metrics.technician_comparison(population, baseline, thresholds)
-            shown = columns(table, ["technician", "primary_asm", "director", "rsm", *COMPARISON_COLUMNS, "asm_relationships", "share_under_selection", "primary_tie"])
+            visible_columns = ["technician", "primary_asm", "director", "rsm", *COMPARISON_COLUMNS, "asm_relationships", "share_under_selection", "primary_tie"]
             chart_group = ["technician_key", "technician"]
         else:
             table = metrics.comparison(population, baseline, group, thresholds)
-            shown = columns(table, [*group, "named_asms", *COMPARISON_COLUMNS])
+            visible_columns = [*group, "named_asms", *COMPARISON_COLUMNS]
             chart_group = group
-        dataframe(shown, prefix + "comparison")
+        order = {"Highest completion": ("completion", False), "Lowest completion": ("completion", True),
+                 "Highest workload": ("eligible" if compare_by == "Technician" else "workload", False),
+                 "Lowest workload": ("eligible" if compare_by == "Technician" else "workload", True),
+                 "Most open work orders": ("open", False), "Average WOs per technician": ("workload", False)}
+        sort_by = choice(st, "Sort comparisons", list(order), prefix + "comparison_sort")
+        field, ascending = order[sort_by]
+        own_asm = regional.loc[regional["asm_key"].eq(profile_key), "asm"] if profile_key else pd.Series(dtype=str)
+        highlight = asm if asm != ALL else own_asm.iat[0] if not own_asm.empty else None
+        dataframe(columns(table.sort_values(field, ascending=ascending), visible_columns), prefix + "comparison",
+                  highlight_asm=highlight)
         charts(table, chart_group, metrics.totals(baseline), prefix + "chart")
         with st.expander("Advanced benchmark figures and status percentages"):
             advanced = table.assign(**{name + "_share": table[name] / table["total"].where(table["total"].ne(0)) for name in ("accepted", "wip", "closed")})
@@ -789,6 +848,14 @@ def render_equipment_reporting():
             st.button("View Store", key=prefix + "incomplete_store_button",
                       on_click=lambda: st.session_state.update({prefix + "incomplete_lookup_store": store_to_open}))
         store_lookup(baseline, operational, selected, snapshot, prefix + "incomplete_")
+        with st.expander("Outstanding work at stores outside the selected schedule"):
+            unscheduled_open = frame[frame["open"] & ~frame["store"].isin(plan_store_ids)]
+            if not unscheduled_open.empty:
+                remaining_store = choice(st, "Store with outstanding work", options(unscheduled_open, "store"), prefix + "unscheduled_open_store")
+                dataframe(columns(filter_eq(unscheduled_open, "store", remaining_store), metrics.DETAIL_COLUMNS),
+                          prefix + "unscheduled_open")
+            else:
+                st.info("No outstanding work orders match.")
         heading("Outstanding equipment PMs")
         started_only = not st.checkbox("Include all incomplete stores", key=prefix + "all_equipment")
         orders = schedule.action_orders(store_work, selected, started_only)

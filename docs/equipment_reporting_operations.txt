@@ -27,11 +27,15 @@ Managers choose a specific permitted workspace for uploads and analysis.
 
 Import and reporting scope
 --------------------------
-Upload XLSX, XLSM, or UTF-8 CSV. Preview headers, missing fields, status
-normalization, and duplicates. Confirm the report date from the source report
-and use a stable scope name across snapshots. Full regional, partial regional,
-and ASM-only datasets activate independently within a cycle and scope.
-A historical upload dated before the current active snapshot stays historical.
+Upload XLSX, XLSM, or UTF-8 CSV. Confirm the preview and select Import and
+Update Analytics. The importer detects the raw worksheet and cycle and derives
+single-ASM or multi-team coverage from the workbook. An explicit workbook
+report-date property, dated filename, or dated raw worksheet can supply the
+as-of date. The upload date is used and labeled when no report date is found.
+Use Advanced import settings to correct the date or explicitly confirm full
+regional coverage. Ordinary multi-team uploads retain their own series and
+preserve existing full regional snapshots. After saving, Overview opens on the
+imported snapshot. Older reporting dates remain available in snapshot history.
 Conflicting WOs abort import. Identical duplicates are listed and counted once.
 Two files with the same normalized contents in one scope are one snapshot.
 Uploading a file does not activate it until the import action succeeds.

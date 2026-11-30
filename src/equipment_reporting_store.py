@@ -7,7 +7,7 @@ import pandas as pd
 from sqlalchemy import func, inspect, insert, select, text
 from sqlalchemy.orm import Session
 
-from src.equipment_reporting import CANCELLED, ELIGIBLE, OTHER, cycle_months, person_key
+from src.equipment_reporting import CANCELLED, ELIGIBLE, OTHER, UNNAMED_ASMS, cycle_months, person_key
 from src.equipment_reporting_models import (
     EquipmentConfiguration, EquipmentReference, EquipmentReportingBase, EquipmentSnapshot, EquipmentWorkOrder,
 )
@@ -51,17 +51,24 @@ def migrate_schema(engine, schema):
         require_schema(connection, schema)
 
 
-def save_snapshot(session: Session, actor, preview, filename, sheet, cycle, as_of, scope, label):
+def detected_scope(preview):
+    asms = {row["asm_key"] for row in preview.rows} - UNNAMED_ASMS
+    return (SCOPES[2], next(iter(asms))) if len(asms) == 1 else (SCOPES[1], "uploaded teams")
+
+
+def save_snapshot(session: Session, actor, preview, filename, sheet, cycle, as_of, scope=None, label=None):
+    if scope is None:
+        scope, label = detected_scope(preview)
     cycle_months(cycle)
     if type(as_of) is not date or scope not in SCOPES or not preview.valid:
         raise ValueError("Confirm the date, scope, and a valid preview before importing.")
     if preview.detected_cycles and preview.detected_cycles != (cycle,):
         raise ValueError("The work-order descriptions identify a different or mixed reporting cycle.")
     if scope == SCOPES[2]:
-        asms = {row["asm_key"] for row in preview.rows}
-        if len(asms) != 1 or not next(iter(asms)):
+        derived_scope, derived_label = detected_scope(preview)
+        if derived_scope != SCOPES[2]:
             raise ValueError("An ASM-only snapshot must contain exactly one ASM.")
-        label = next(iter(asms))
+        label = derived_label
     else:
         label = person_key(label)
     if not label or len(label) > 120:

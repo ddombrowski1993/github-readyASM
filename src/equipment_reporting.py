@@ -73,6 +73,26 @@ def cycle_hint(value):
     return f"{match[1]} H{match[2]}" if match else None
 
 
+def report_date_in(value):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    patterns = (
+        (r"(?<!\d)(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)", False),
+        (r"(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2}|\d{2})(?!\d)", True),
+    )
+    for pattern, month_first in patterns:
+        for match in re.finditer(pattern, clean(value)):
+            a, b, c = map(int, match.groups())
+            year, month, day = ((c + 2000 if c < 100 else c), a, b) if month_first else (a, b, c)
+            try:
+                return date(year, month, day)
+            except ValueError:
+                continue
+    return None
+
+
 def cycle_months(cycle):
     match = re.fullmatch(r"(20\d\d) H([12])", cycle)
     if not match:
@@ -123,6 +143,8 @@ class ImportPreview:
     issues: list
     fingerprint: str
     detected_cycles: tuple
+    report_date: date | None = None
+    report_date_source: str = ""
 
     @property
     def valid(self):
@@ -184,14 +206,33 @@ def parse_rows(rows):
 
 
 def parse_upload(filename, payload, sheet):
+    date_sources = []
     if Path(filename).suffix.lower() == ".csv":
         with TextIOWrapper(BytesIO(payload), encoding="utf-8-sig", newline="") as stream:
-            return parse_rows(csv.reader(stream))
-    book = workbook(payload)
-    try:
-        return parse_rows(iter(book[sheet].values))
-    finally:
-        book.close()
+            preview = parse_rows(csv.reader(stream))
+    else:
+        book = workbook(payload)
+        try:
+            preview = parse_rows(iter(book[sheet].values))
+            date_sources.extend(
+                (item.value, "Workbook report-date property")
+                for item in book.custom_doc_props
+                if normalize_header(item.name) in {"report date", "as of date", "report as of date", "data as of"}
+            )
+            for value in (book.properties.title, book.properties.subject):
+                if re.search(r"\b(as.of|report date|generated)\b", clean(value), re.I):
+                    date_sources.append((value, "Workbook report metadata"))
+        finally:
+            book.close()
+    date_sources.extend([(Path(filename).stem, "Filename"), (sheet, "DATA worksheet title")])
+    for value, source in date_sources:
+        if detected := report_date_in(value):
+            preview.report_date, preview.report_date_source = detected, source
+            break
+    if not preview.detected_cycles:
+        if cycle := cycle_hint(Path(filename).stem) or cycle_hint(sheet):
+            preview.detected_cycles = (cycle,)
+    return preview
 
 
 def prepared(frame):

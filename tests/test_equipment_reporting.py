@@ -201,34 +201,84 @@ def test_actual_workbook_persists_to_postgres(postgres, reference_workbook, monk
     engine, schema = postgres
     path, payload, preview = reference_workbook
     workspace = schema.removeprefix("fp_")
+    protected, _ = commit_import(engine, parsed(item(1, "PROTECTED")), filename="Existing full regional.xlsx")
+    with Session(engine) as session, session.begin():
+        storage.save_reference(session, ACTOR, "schedule", "2026 H2", path.name,
+                               schedule.read_reference(payload, path.name, "CURRENT SCHEDULE", "schedule", "2026 H2"))
     monkeypatch.setattr(ui, "can_access_account_slug", lambda slug: slug == workspace)
     monkeypatch.setattr(ui, "current_account_schema", lambda: schema)
     monkeypatch.setattr(ui.db, "get_database_url", lambda: str(engine.url))
     monkeypatch.setattr(ui.db, "get_engine", lambda *args, **kwargs: engine)
-    app = AppTest.from_string(
-        "from src.equipment_reporting_ui import render_equipment_reporting\nrender_equipment_reporting()",
-        default_timeout=120,
-    )
-    app.session_state["authenticated"] = True
-    app.session_state["user_id"] = int(ACTOR)
-    app.session_state["account_slug"] = workspace
-    app.run()
+    def open_app():
+        app = AppTest.from_string(
+            "from src.equipment_reporting_ui import render_equipment_reporting\nrender_equipment_reporting()",
+            default_timeout=120,
+        )
+        app.session_state["authenticated"] = True
+        app.session_state["user_id"] = int(ACTOR)
+        app.session_state["account_slug"] = workspace
+        return app.run()
+
+    app = open_app()
     assert not app.exception and len(app.file_uploader) == 1
     app.file_uploader[0].set_value((path.name, payload, "application/vnd.ms-excel.sheet.macroEnabled.12")).run()
     assert not app.exception and not app.error
-    app.date_input[0].set_value(DAY)
-    next(box for box in app.selectbox if box.label == "Reporting scope").select(storage.SCOPES[0])
+    assert any("DATA · Detected cycle 2026 H2" in element.value for element in app.caption)
+    assert any("Multi-team snapshot" in element.value for element in app.caption)
+    assert not any(box.label == "Reporting scope" for box in app.selectbox)
+    app.radio[0].set_value("Import & Reports").run()
     next(button for button in app.button if button.label == "Import and Update Analytics").click().run()
     assert not app.exception and not app.error
     assert any("saved" in notice.value for notice in app.success)
+    assert app.radio[0].value == "Overview"
+    assert any(metric.label == "Total WOs" and metric.value == "107,170" for metric in app.metric)
     with Session(engine) as session:
-        snapshot_id = storage.snapshots(session)[0].id
-    assert commit_import(engine, preview, filename="different filename.xlsm") == (snapshot_id, False)
+        history = storage.snapshots(session)
+        snapshot = next(row for row in history if row.id != protected)
+        snapshot_id = snapshot.id
+        assert snapshot.scope_kind == storage.SCOPES[1] and snapshot.as_of == (preview.report_date or date.today())
+        assert any(row.id == protected and row.scope_kind == storage.SCOPES[0] for row in history)
     with Session(engine) as session:
         full = reporting.prepared(storage.work_orders(session, snapshot_id))
         assert len(full) == 107170 and reporting.totals(full)["open"] == 41154
         scoped = full[full["asm_key"].eq(reporting.person_key(os.environ["EQUIPMENT_TEST_ASM"]))]
         assert len(scoped) == 4251 and reporting.totals(scoped)["open"] == 2048
+    def box(name):
+        return next(entry for entry in app.selectbox if entry.label == name)
+
+    expected_asm = scoped["asm"].iat[0]
+    my_rsm = scoped["rsm"].iat[0]
+    box("RSM").select(my_rsm).run()
+    assert expected_asm in box("ASM").options
+    box("ASM").select(expected_asm).run()
+    assert set(box("Technician").options) == {"All", *scoped["technician"]}
+    app.radio[0].set_value("Team & Technician Analysis").run()
+    chosen_tech = scoped.loc[scoped["is_person"], "technician"].iat[0]
+    box("Drill-down technician").select(chosen_tech).run()
+    assert any("WO Number" in element.value.columns and not element.value.empty for element in app.dataframe)
+    app.radio[0].set_value("Performance Comparison").run()
+    assert any("ASM" in element.value and element.value["ASM"].nunique() == 26 for element in app.dataframe)
+    for dimension in ("RSM", "Director"):
+        box("Compare by").select(dimension).run()
+        assert any(dimension in element.value and element.value[dimension].nunique() >= 3 for element in app.dataframe)
+    for section in ("Schedule & Store Progress", "Incomplete Stores & Work Orders", "Import & Reports"):
+        app.radio[0].set_value(section).run()
+        assert app.dataframe and not app.exception and not app.error
+    box("Format").select("Both")
+    next(button for button in app.button if button.label == "Generate Report").click().run()
+    assert not app.exception and not app.error
+    assert app.session_state["equipment_generated"][1].startswith(b"PK")
+    assert app.session_state["equipment_generated"][2].startswith(b"%PDF")
+    reopened = open_app()
+    assert any(metric.label == "Total WOs" and metric.value == "107,170" for metric in reopened.metric)
+
+
+def test_report_date_and_automatic_coverage():
+    assert reporting.report_date_in("2026 H2") is None
+    assert reporting.report_date_in("Equipment Reporting 2026-11-30") == date(2026, 11, 30)
+    assert reporting.report_date_in("Equipment Reporting 11.30.26") == date(2026, 11, 30)
+    assert storage.detected_scope(parsed(item(1, "a"), item(2, "b", asm="B"))) == (storage.SCOPES[1], "uploaded teams")
+    assert storage.detected_scope(parsed(item(1, "a"), item(2, "b", asm="No ASM Listed"))) == (storage.SCOPES[2], "a")
 
 
 def test_historical_schedule_opt_in_is_read_only(postgres):
