@@ -994,31 +994,55 @@ def render_equipment_reporting():
             st.info("No management hierarchy rows are available for these filters.")
         else:
             director_groups = director_groups.sort_values(hierarchy_field, ascending=False, na_position="last")
+            # Keep Director groups visible on the Overview. Hiding the entire
+            # hierarchy inside collapsed expanders made the organization-level
+            # breakdown appear to be missing.
+            director_summary = director_groups.rename(columns={
+                "director": "Director", "total": "Total WOs Dispatched", "accepted": "Accepted WOs",
+                "accepted_pct": "Accepted %", "wip": "Work In Progress", "wip_pct": "Work In Progress %",
+                "closed": "Closed Complete", "closed_pct": "Closed Complete %", "completion": "Completion %",
+                "named_asms": "ASMs",
+            })
+            dataframe(columns(director_summary, ["Director", "Accepted WOs", "Accepted %", "Work In Progress",
+                                                  "Work In Progress %", "Closed Complete", "Closed Complete %",
+                                                  "Total WOs Dispatched", "Completion %", "ASMs"]),
+                      prefix + "director_overview")
             for director_row in director_groups.itertuples(index=False):
                 director_name = getattr(director_row, "director") or "Director not listed"
                 director_frame = hierarchy_frame[hierarchy_frame["director"].eq(getattr(director_row, "director"))]
-                with st.expander(f"{director_name} · {int(getattr(director_row, 'total')):,} WOs · {getattr(director_row, 'completion'):.1%} complete"):
-                    rsm_groups = hierarchy_rows(director_frame, ["rsm"]).sort_values(hierarchy_field, ascending=False, na_position="last")
-                    for rsm_row in rsm_groups.itertuples(index=False):
-                        rsm_name = getattr(rsm_row, "rsm") or "RSM not listed"
-                        group_frame = director_frame[director_frame["rsm"].eq(getattr(rsm_row, "rsm"))]
-                        with st.expander(f"{rsm_name} · {int(getattr(rsm_row, 'total')):,} WOs · {getattr(rsm_row, 'completion'):.1%} complete"):
-                            asm_rows = hierarchy_rows(group_frame, ["asm_key"])
-                            if asm_rows.empty:
-                                continue
-                            asm_names = group_frame.drop_duplicates("asm_key").set_index("asm_key")["asm"]
-                            asm_rows["ASM"] = asm_rows["asm_key"].map(asm_names).fillna("ASM not listed")
-                            asm_rows = asm_rows.sort_values(hierarchy_field, ascending=False, na_position="last")
-                            asm_rows = asm_rows.rename(columns={"accepted": "Accepted WOs", "accepted_pct": "Accepted %",
-                                                                "wip": "Work In Progress", "wip_pct": "Work In Progress %",
-                                                                "closed": "Closed Complete", "closed_pct": "Closed Complete %",
-                                                                "total": "Total WOs Dispatched"})
-                            displayed = asm_rows[["ASM", "Accepted WOs", "Accepted %", "Work In Progress",
-                                                  "Work In Progress %", "Closed Complete", "Closed Complete %",
-                                                  "Total WOs Dispatched", "completion"]].rename(
-                                columns={"completion": "Completion %"})
-                            dataframe(displayed, prefix + "hierarchy_" + metrics.person_key(director_name + rsm_name).replace(" ", "_"),
-                                      highlight_asm=asm)
+                with st.container(border=True):
+                    st.markdown(f"#### {director_name}")
+                    director_metrics = st.columns(4)
+                    for slot, title, value in zip(
+                        director_metrics,
+                        ("Total WOs", "Closed Complete", "Outstanding WOs", "Completion"),
+                        (getattr(director_row, "total"), getattr(director_row, "closed"),
+                         getattr(director_row, "open"), getattr(director_row, "completion")),
+                    ):
+                        shown = present(value, "completion") if title == "Completion" else f"{int(value):,}"
+                        slot.metric(title, shown)
+                    with st.expander(f"RSM and ASM breakdown · {director_name}"):
+                        rsm_groups = hierarchy_rows(director_frame, ["rsm"]).sort_values(hierarchy_field, ascending=False, na_position="last")
+                        for rsm_row in rsm_groups.itertuples(index=False):
+                            rsm_name = getattr(rsm_row, "rsm") or "RSM not listed"
+                            group_frame = director_frame[director_frame["rsm"].eq(getattr(rsm_row, "rsm"))]
+                            with st.expander(f"{rsm_name} · {int(getattr(rsm_row, 'total')):,} WOs · {getattr(rsm_row, 'completion'):.1%} complete"):
+                                asm_rows = hierarchy_rows(group_frame, ["asm_key"])
+                                if asm_rows.empty:
+                                    continue
+                                asm_names = group_frame.drop_duplicates("asm_key").set_index("asm_key")["asm"]
+                                asm_rows["ASM"] = asm_rows["asm_key"].map(asm_names).fillna("ASM not listed")
+                                asm_rows = asm_rows.sort_values(hierarchy_field, ascending=False, na_position="last")
+                                asm_rows = asm_rows.rename(columns={"accepted": "Accepted WOs", "accepted_pct": "Accepted %",
+                                                                    "wip": "Work In Progress", "wip_pct": "Work In Progress %",
+                                                                    "closed": "Closed Complete", "closed_pct": "Closed Complete %",
+                                                                    "total": "Total WOs Dispatched"})
+                                displayed = asm_rows[["ASM", "Accepted WOs", "Accepted %", "Work In Progress",
+                                                      "Work In Progress %", "Closed Complete", "Closed Complete %",
+                                                      "Total WOs Dispatched", "completion"]].rename(
+                                    columns={"completion": "Completion %"})
+                                dataframe(displayed, prefix + "hierarchy_" + metrics.person_key(director_name + rsm_name).replace(" ", "_"),
+                                          highlight_asm=asm)
         team_leaderboard = metrics.technician_comparison(team, baseline, thresholds)
         team_leaderboard = team_leaderboard[team_leaderboard["completion"].notna()].sort_values("completion", ascending=False).head(20)
         if not team_leaderboard.empty:

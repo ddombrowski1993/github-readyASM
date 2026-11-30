@@ -624,8 +624,10 @@ def test_equipment_reporting_streamlit_upload_sections_and_exports_sqlite(monkey
 
     monkeypatch.setattr(ui.storage, "save_snapshot", sqlite_save)
     source = BytesIO()
+    second_director = list(item(200, "b", tech="Berta", asm="B", status=reporting.ACCEPTED))
+    second_director[11] = "Director Two"
     pd.DataFrame([dict(zip(COLUMNS, item(100, "a", tech="Angel", asm="A"))),
-                  dict(zip(COLUMNS, item(200, "b", tech="Berta", asm="B", status=reporting.ACCEPTED)))]).to_excel(source, index=False)
+                  dict(zip(COLUMNS, second_director))]).to_excel(source, index=False)
     app = AppTest.from_string("from src.equipment_reporting_ui import render_equipment_reporting\nrender_equipment_reporting()",
                               default_timeout=60)
     app.session_state["authenticated"] = True
@@ -641,6 +643,8 @@ def test_equipment_reporting_streamlit_upload_sections_and_exports_sqlite(monkey
     assert not app.exception and not app.error
     assert any(metric.label == "Total WOs" and metric.value == "2" for metric in app.metric)
     assert len(app.get("plotly_chart")) > 0
+    assert any("Director" in table.value and set(table.value["Director"]) == {"Director", "Director Two"}
+               for table in app.dataframe)
     for section in ui.SECTIONS[1:]:
         app.radio[0].set_value(section).run()
         assert not app.exception, [error.message for error in app.exception]
