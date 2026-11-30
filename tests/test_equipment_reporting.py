@@ -193,11 +193,35 @@ def test_postgres_snapshots_are_atomic_scoped_and_persistent(postgres):
         assert session.scalar(select(EquipmentSnapshot.id).where(EquipmentSnapshot.id == newer)) == newer
 
 
-def test_actual_workbook_persists_to_postgres(postgres, reference_workbook):
-    engine, _ = postgres
-    path, _, preview = reference_workbook
-    snapshot_id, created = commit_import(engine, preview, filename=path.name)
-    assert created
+def test_actual_workbook_persists_to_postgres(postgres, reference_workbook, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    from src import equipment_reporting_ui as ui
+
+    engine, schema = postgres
+    path, payload, preview = reference_workbook
+    workspace = schema.removeprefix("fp_")
+    monkeypatch.setattr(ui, "can_access_account_slug", lambda slug: slug == workspace)
+    monkeypatch.setattr(ui, "current_account_schema", lambda: schema)
+    monkeypatch.setattr(ui.db, "get_database_url", lambda: str(engine.url))
+    monkeypatch.setattr(ui.db, "get_engine", lambda *args, **kwargs: engine)
+    app = AppTest.from_string(
+        "from src.equipment_reporting_ui import render_equipment_reporting\nrender_equipment_reporting()",
+        default_timeout=120,
+    )
+    app.session_state["authenticated"] = True
+    app.session_state["user_id"] = int(ACTOR)
+    app.session_state["account_slug"] = workspace
+    app.run()
+    assert not app.exception and len(app.file_uploader) == 1
+    app.file_uploader[0].set_value((path.name, payload, "application/vnd.ms-excel.sheet.macroEnabled.12")).run()
+    assert not app.exception and not app.error
+    app.date_input[0].set_value(DAY)
+    next(box for box in app.selectbox if box.label == "Reporting scope").select(storage.SCOPES[0])
+    next(button for button in app.button if button.label == "Import and Activate Reporting Dataset").click().run()
+    assert not app.exception and not app.error
+    assert any("saved" in notice.value for notice in app.success)
+    with Session(engine) as session:
+        snapshot_id = storage.snapshots(session)[0].id
     assert commit_import(engine, preview, filename="different filename.xlsm") == (snapshot_id, False)
     with Session(engine) as session:
         full = reporting.prepared(storage.work_orders(session, snapshot_id))

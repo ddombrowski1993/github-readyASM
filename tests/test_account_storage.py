@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +19,18 @@ def load_function(path, name, namespace):
 
 
 class AccountStorageTests(unittest.TestCase):
+    def test_database_url_collapses_duplicate_identical_ssl_modes(self):
+        normalize = load_function("src/auth.py", "remove_startup_search_path_options", {
+            "parse_qsl": parse_qsl, "urlencode": urlencode, "urlsplit": urlsplit, "urlunsplit": urlunsplit,
+        })
+        base = "postgresql+psycopg://example/db"
+        self.assertEqual(
+            normalize(base + "?sslmode=require&application_name=planner&sslmode=require"),
+            base + "?sslmode=require&application_name=planner",
+        )
+        conflict = base + "?sslmode=require&sslmode=verify-full"
+        self.assertEqual(normalize(conflict), conflict)
+
     def setUp(self):
         self.engine = MagicMock()
         self.engine.dialect.name = "postgresql"

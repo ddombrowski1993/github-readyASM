@@ -73,7 +73,14 @@ def remove_startup_search_path_options(url):
         for key, value in query_items
         if not (key.lower() == "options" and "search_path" in str(value).lower())
     ]
-    if len(cleaned_items) == len(query_items):
+    ssl_modes = [value for key, value in cleaned_items if key == "sslmode"]
+    if len(ssl_modes) > 1 and len(set(ssl_modes)) == 1:
+        # Psycopg expects one SSL mode. SQLAlchemy treats repeated options as a tuple.
+        cleaned_items = [
+            pair for index, pair in enumerate(cleaned_items)
+            if pair[0] != "sslmode" or pair not in cleaned_items[:index]
+        ]
+    if cleaned_items == query_items:
         return url
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(cleaned_items), parts.fragment))
 
