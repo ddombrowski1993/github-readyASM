@@ -21,9 +21,7 @@ from src.models import Base, Employee, PMTScheduleRun, Schedule, ScheduleItem, S
 
 COLUMNS = list(reporting.HEADERS)
 DAY = date(2026, 7, 15)
-REGION = storage.ReportingGrant("123", "testing", ("*",), True, "a")
-TEAM = storage.ReportingGrant("456", "testing", ("a",), False, "a")
-
+ACTOR = "123"
 
 def item(store, wo, tech="Angel", asm="A", status=reporting.CLOSED, description=None, vendor=""):
     return (store, wo, "P5", description or "2026 - 2nd Half - Slurpee Equipment PM", tech, "", "", "", "", asm,
@@ -161,7 +159,7 @@ def postgres():
 
 def commit_import(engine, preview, scope=storage.SCOPES[0], as_of=DAY, filename="test.xlsx"):
     with Session(engine) as session, session.begin():
-        return storage.save_snapshot(session, REGION, preview, filename, "DATA", "2026 H2", as_of, scope, "Region")
+        return storage.save_snapshot(session, ACTOR, preview, filename, "DATA", "2026 H2", as_of, scope, "Region")
 
 
 def test_postgres_snapshots_are_atomic_scoped_and_persistent(postgres):
@@ -175,7 +173,7 @@ def test_postgres_snapshots_are_atomic_scoped_and_persistent(postgres):
     partial, _ = commit_import(engine, parsed(item(1, "a")), storage.SCOPES[1], date(2026, 7, 20))
     assert partial not in (first_id, newer)
     with Session(engine) as session, session.begin():
-        storage.save_reference(session, REGION, "organization", "2026 H2", "org.xlsx", [
+        storage.save_reference(session, ACTOR, "organization", "2026 H2", "org.xlsx", [
             {"store": "1", "area": "East", "technician": "Angel", "asm": "A", "rsm": "North"},
             {"store": "2", "area": "West", "technician": "Berta", "asm": "B", "rsm": "North"},
         ])
@@ -185,16 +183,11 @@ def test_postgres_snapshots_are_atomic_scoped_and_persistent(postgres):
     with pytest.raises(ValueError):
         commit_import(engine, parsed(item(1, "a"), item(2, "a")))
     with Session(engine) as session:
-        history = storage.snapshots(session, REGION)
+        history = storage.snapshots(session)
         assert [row.id for row in history if row.scope_kind == storage.SCOPES[0]] == [newer, first_id]
-        assert len(storage.work_orders(session, REGION, newer)) == 2
-        assert storage.work_orders(session, TEAM, newer)["asm"].tolist() == ["A"]
-        assert [row["store"] for row in storage.reference(session, TEAM, "2026 H2", "organization")] == ["1"]
-        with pytest.raises(PermissionError):
-            storage.save_snapshot(session, TEAM, first, "test.xlsx", "DATA", "2026 H2", DAY, storage.SCOPES[0], "Region")
-        with pytest.raises(PermissionError):
-            storage.save_snapshot(session, storage.ReportingGrant("5", "testing", ("a",), True),
-                                  first, "test.xlsx", "DATA", "2026 H2", DAY, storage.SCOPES[1], "Scope")
+        assert len(storage.work_orders(session, newer)) == 2
+        assert sorted(storage.work_orders(session, newer)["asm"]) == ["A", "B"]
+        assert [row["store"] for row in storage.reference(session, "2026 H2", "organization")] == ["1", "2"]
     engine.dispose()
     with Session(engine) as session:
         assert session.scalar(select(EquipmentSnapshot.id).where(EquipmentSnapshot.id == newer)) == newer
@@ -207,8 +200,9 @@ def test_actual_workbook_persists_to_postgres(postgres, reference_workbook):
     assert created
     assert commit_import(engine, preview, filename="different filename.xlsm") == (snapshot_id, False)
     with Session(engine) as session:
-        team = storage.ReportingGrant("other", "testing", (reporting.person_key(os.environ["EQUIPMENT_TEST_ASM"]),))
-        scoped = reporting.prepared(storage.work_orders(session, team, snapshot_id))
+        full = reporting.prepared(storage.work_orders(session, snapshot_id))
+        assert len(full) == 107170 and reporting.totals(full)["open"] == 41154
+        scoped = full[full["asm_key"].eq(reporting.person_key(os.environ["EQUIPMENT_TEST_ASM"]))]
         assert len(scoped) == 4251 and reporting.totals(scoped)["open"] == 2048
 
 
@@ -306,17 +300,43 @@ def test_equipment_workspace_sections_and_exports(postgres, monkeypatch):
     engine, schema = postgres
     commit_import(engine, parsed(item(1, "a"), item(2, "b", tech="Berta", asm="B", status=reporting.WIP)))
     with Session(engine) as session, session.begin():
-        storage.save_reference(session, REGION, "schedule", "2026 H2", "schedule.xlsx", [
+        storage.save_reference(session, ACTOR, "schedule", "2026 H2", "schedule.xlsx", [
             {"store": "1", "technician": "Angel", "month": "2026-07-01"},
             {"store": "2", "technician": "Berta", "month": "2026-08-01"},
             {"store": "3", "technician": "Angel", "month": "2026-08-01"},
         ])
-    monkeypatch.setattr(ui.storage, "configured_grant", lambda: TEAM)
-    monkeypatch.setattr(ui, "current_account_schema", lambda: schema)
-    monkeypatch.setattr(ui, "can_access_account_slug", lambda slug: True)
-    monkeypatch.setattr(ui, "is_all_managed_view", lambda: False)
+    from src import auth
+    workspace = schema.removeprefix("fp_")
+    monkeypatch.delenv("FIELD_PLANNER_EQUIPMENT_GRANTS", raising=False)
+    monkeypatch.setattr(auth, "init_auth_db", lambda: None)
+    monkeypatch.setattr(auth, "list_app_users", lambda: [
+        {"id": int(ACTOR), "account_slug": workspace},
+        {"id": 900, "account_slug": "other_workspace"},
+    ])
+    monkeypatch.setattr(auth, "using_hosted_database", lambda: True)
     monkeypatch.setattr(ui.db, "get_database_url", lambda: str(engine.url))
-    monkeypatch.setattr(ui.db, "get_engine", lambda *args, **kwargs: engine)
+    def get_authorized_engine(*args, **kwargs):
+        assert kwargs["schema"] == schema
+        return engine
+    monkeypatch.setattr(ui.db, "get_engine", get_authorized_engine)
+
+    def open_app(user_id=ACTOR, signed_in=True):
+        app = AppTest.from_string(
+            "from src.equipment_reporting_ui import render_equipment_reporting\nrender_equipment_reporting()",
+            default_timeout=40,
+        )
+        app.session_state["authenticated"] = signed_in
+        app.session_state["user_id"] = int(user_id)
+        app.session_state["account_role"] = "User"
+        app.session_state["account_slug"] = workspace if user_id == ACTOR else "other_workspace"
+        app.session_state["effective_account_slug"] = workspace
+        return app.run()
+
+    denied = open_app("900")
+    assert any("do not have access" in notice.value for notice in denied.info)
+    assert not denied.metric and not denied.get("file_uploader")
+    guest = open_app(signed_in=False)
+    assert any("Sign in" in notice.value for notice in guest.info)
     executed = []
 
     def capture(conn, cursor, statement, parameters, context, executemany):
@@ -324,9 +344,9 @@ def test_equipment_workspace_sections_and_exports(postgres, monkeypatch):
 
     event.listen(engine, "before_cursor_execute", capture)
     try:
-        app = AppTest.from_string("from src.equipment_reporting_ui import render_equipment_reporting\nrender_equipment_reporting()", default_timeout=40).run()
+        app = open_app()
         assert not app.exception and not app.error
-        assert any(metric.label == "Total WOs" and metric.value == "1" for metric in app.metric)
+        assert any(metric.label == "Total WOs" and metric.value == "2" for metric in app.metric)
         for section in ui.SECTIONS[1:]:
             app.radio[0].set_value(section).run()
             assert not app.exception, [exc.message for exc in app.exception]
@@ -336,10 +356,12 @@ def test_equipment_workspace_sections_and_exports(postgres, monkeypatch):
         assert not app.exception and not app.error
         assert app.session_state["equipment_generated"][1][:2] == b"PK"
         assert app.session_state["equipment_generated"][2][:4] == b"%PDF"
-        monkeypatch.setattr(ui.storage, "configured_grant", lambda: REGION)
-        regional = AppTest.from_string("from src.equipment_reporting_ui import render_equipment_reporting\nrender_equipment_reporting()", default_timeout=40).run()
+        regional = open_app()
         assert not regional.exception and not regional.error
+        assert any(metric.label == "Total WOs" and metric.value == "2" for metric in regional.metric)
         asm = next(box for box in regional.selectbox if box.label == "ASM")
+        assert asm.options == ["All", "A", "B"]
+        asm.select("A").run()
         technician = next(box for box in regional.selectbox if box.label == "Technician")
         assert technician.options == ["All", "Angel"]
         technician.select("Angel").run()

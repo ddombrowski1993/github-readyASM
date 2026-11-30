@@ -19,18 +19,11 @@ reporting tables and requires an existing workspace stores table. The reporting
 models have separate metadata and normal workspace initialization does not
 create their tables.
 
-Set FIELD_PLANNER_EQUIPMENT_GRANTS as a JSON string in the environment or
-Streamlit secrets. For example:
-
-    {"example":{"42":{"asms":["*"],"import":true,"default_asm":"Example ASM"},"43":{"asms":["Example ASM"],"default_asm":"Example ASM"}}}
-
-The first key is the existing effective workspace account slug. The second
-key is the authenticated Field Planner user ID. A sole "*" authorizes regional
-work-order details. An explicit ASM list permits only those reporting rows.
-The existing account access check also applies. Omit "import" for read-only
-access. Regional import authority is required for full regional activation,
-references, and shared configuration. Managers select a permitted workspace
-before opening analytics. Imported personnel records grant no access.
+Sign in to Field Planner and select a workspace you already have access to.
+Equipment Reporting uses that workspace's PostgreSQL schema. Each authorized
+user can import and analyze the complete workbook within the selected
+workspace. Imported organizational names serve only as reporting filters.
+Managers choose a specific permitted workspace for uploads and analysis.
 
 Import and reporting scope
 --------------------------

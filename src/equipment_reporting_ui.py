@@ -12,7 +12,7 @@ from src import database as db
 from src import equipment_reporting as metrics
 from src import equipment_reporting_schedule as schedule
 from src import equipment_reporting_store as storage
-from src.auth import can_access_account_slug, current_account_schema
+from src.auth import authenticated_user_id, can_access_account_slug, current_account_schema, effective_account_slug
 from src.equipment_reporting_exports import PERCENT_FIELDS, excel_report, label, pdf_report, present
 from src.utils import is_all_managed_view
 
@@ -34,10 +34,10 @@ DEFAULT_VENDORS = ["Vixxo", "Smart Care Equipment Solutions", "Mako Industries"]
 
 
 @st.cache_data(ttl=240, max_entries=6, show_spinner=False)
-def cached_orders(url_digest, schema, grant, snapshot_id):
+def cached_orders(url_digest, schema, snapshot_id):
     engine = db.get_engine(schema=schema)
     with Session(engine) as session:
-        return metrics.prepared(storage.work_orders(session, grant, snapshot_id))
+        return metrics.prepared(storage.work_orders(session, snapshot_id))
 
 
 def heading(title):
@@ -189,8 +189,8 @@ def dispatch_analysis(frame, dimension):
     return rows.groupby([dimension, "dispatched"], as_index=False).agg(open=("wo", "nunique")).sort_values("open", ascending=False)
 
 
-def preview_cache(filename, payload, grant, sheet=None):
-    key = (grant, sha256(payload).hexdigest(), filename, sheet)
+def preview_cache(filename, payload, workspace_session, sheet=None):
+    key = (workspace_session, sha256(payload).hexdigest(), filename, sheet)
     value = st.session_state.get("equipment_import_preview")
     if value is None or value[0] != key:
         result = metrics.detect_sheets(filename, payload) if sheet is None else metrics.parse_upload(filename, payload, sheet)
@@ -199,19 +199,16 @@ def preview_cache(filename, payload, grant, sheet=None):
     return value[1]
 
 
-def import_panel(engine, grant, cycle, prefix):
+def import_panel(engine, actor, cycle, prefix):
     heading("Import Equipment Reporting Workbook")
     st.caption("Upload the workbook as received. Only the worksheet with raw Equipment Reporting headers is imported.")
-    if not grant.can_import:
-        st.info("Your Equipment Reporting access is read-only.")
-        return
     upload = st.file_uploader("Equipment Reporting workbook", type=["xlsx", "xlsm", "csv"], key=prefix + "source")
     if upload is None:
         return
     payload = upload.getvalue()
     try:
         sheet_cache = st.session_state.get("equipment_sheet_detection")
-        digest = (grant, sha256(payload).hexdigest(), upload.name)
+        digest = (prefix, sha256(payload).hexdigest(), upload.name)
         if not sheet_cache or sheet_cache[0] != digest:
             sheet_cache = (digest, metrics.detect_sheets(upload.name, payload))
             st.session_state["equipment_sheet_detection"] = sheet_cache
@@ -220,7 +217,7 @@ def import_panel(engine, grant, cycle, prefix):
             return
         sheet = choice(st, "Raw data worksheet", sheet_cache[1], prefix + "import_sheet")
         with st.spinner("Validating work orders and duplicates…"):
-            preview = preview_cache(upload.name, payload, grant, sheet)
+            preview = preview_cache(upload.name, payload, prefix, sheet)
     except Exception as exc:
         LOG.info("Equipment workbook preview failed (%s)", type(exc).__name__)
         st.error("The workbook could not be read. Confirm the file format and raw worksheet headers.")
@@ -238,8 +235,7 @@ def import_panel(engine, grant, cycle, prefix):
     inferred = preview.detected_cycles[0] if len(preview.detected_cycles) == 1 else (cycle or "")
     cycle_text = cols[0].text_input("Reporting cycle", value=inferred, key=prefix + "import_cycle_" + digest[1][:10]).strip().upper()
     report_date = cols[1].date_input("Report as-of date", value=None, key=prefix + "date_" + digest[1][:10])
-    allowed_scopes = storage.SCOPES if grant.regional else storage.SCOPES[1:]
-    scope = choice(cols[2], "Reporting scope", list(allowed_scopes), prefix + "import_scope")
+    scope = choice(cols[2], "Reporting scope", list(storage.SCOPES), prefix + "import_scope")
     scope_label = cols[3].text_input("Scope name", value="Region" if scope == storage.SCOPES[0] else "",
                                    key=prefix + "scope_label_" + scope, disabled=scope == storage.SCOPES[2])
     complete_scope = scope != storage.SCOPES[0] or st.checkbox("This upload covers the entire named regional scope.", key=prefix + "confirm_full_" + digest[1][:10])
@@ -248,7 +244,7 @@ def import_panel(engine, grant, cycle, prefix):
         try:
             with st.spinner("Saving the validated snapshot in one transaction…"):
                 with Session(engine) as session, session.begin():
-                    snapshot_id, created = storage.save_snapshot(session, grant, preview, upload.name, sheet, cycle_text, report_date, scope, scope_label)
+                    snapshot_id, created = storage.save_snapshot(session, actor, preview, upload.name, sheet, cycle_text, report_date, scope, scope_label)
             st.session_state[prefix + "notice"] = f"Snapshot #{snapshot_id} {'saved' if created else 'was already imported'}."
             st.session_state.pop("equipment_import_preview", None)
             st.rerun()
@@ -259,11 +255,9 @@ def import_panel(engine, grant, cycle, prefix):
             st.error("The import rolled back. The previous snapshot is still available.")
 
 
-def reference_panel(engine, grant, cycle, prefix):
+def reference_panel(engine, actor, cycle, prefix):
     with st.expander("Organizational and read-only schedule references"):
         st.caption("Organization references supplement reported assignments. Schedule reference files are used only when selected here.")
-        if not grant.regional or not grant.can_import:
-            return
         kind = choice(st, "Reference type", ["organization", "schedule"], prefix + "ref_kind")
         upload = st.file_uploader("Reference workbook or CSV", type=["xlsx", "xlsm", "csv"], key=prefix + "ref")
         if not upload:
@@ -280,7 +274,7 @@ def reference_panel(engine, grant, cycle, prefix):
             st.caption(f"{len(records):,} reference rows detected.")
             if st.button("Save Reporting Reference", key=prefix + "ref_save"):
                 with Session(engine) as session, session.begin():
-                    storage.save_reference(session, grant, kind, cycle, upload.name, records)
+                    storage.save_reference(session, actor, kind, cycle, upload.name, records)
                 st.session_state[prefix + "notice"] = "Reporting reference saved."
                 st.rerun()
         except (ValueError, PermissionError) as exc:
@@ -290,7 +284,7 @@ def reference_panel(engine, grant, cycle, prefix):
             st.error("The reference could not be saved.")
 
 
-def methodology(engine, grant, baseline, config, thresholds, prefix):
+def methodology(engine, baseline, config, thresholds, prefix):
     with st.expander("Benchmarks and calculation definitions"):
         row = pd.DataFrame([metrics.benchmarks(baseline)])
         dataframe(columns(row, SUMMARY_COLUMNS + ["named_asms", "median_workload"]), prefix + "benchmark")
@@ -304,8 +298,6 @@ def methodology(engine, grant, baseline, config, thresholds, prefix):
             "- Tied ranks share the same rank. Schedule completion uses weighted, distinct WOs and reports unmatched stores separately."
         )
         st.caption(f"Heavy workload {thresholds.heavy:.0%} · low workload {thresholds.low:.0%} · material completion difference {thresholds.gap:.0%}")
-    if not (grant.regional and grant.can_import):
-        return
     with st.expander("Reporting configuration"):
         with st.form(prefix + "settings"):
             cols = st.columns(3)
@@ -327,7 +319,7 @@ def methodology(engine, grant, baseline, config, thresholds, prefix):
                         raise ValueError("Enter aliases as Scheduled Name = Reported Name.")
                     mapping[metrics.person_key(first)] = metrics.person_key(second)
                 with Session(engine) as session, session.begin():
-                    storage.save_configuration(session, grant, {"heavy": heavy / 100, "low": low / 100, "gap": gap / 100,
+                    storage.save_configuration(session, {"heavy": heavy / 100, "low": low / 100, "gap": gap / 100,
                                                 "vendors": [name.strip() for name in vendors.splitlines() if name.strip()], "aliases": mapping})
                 st.session_state[prefix + "notice"] = "Reporting settings saved."
                 st.rerun()
@@ -488,18 +480,29 @@ def store_lookup(frame, operational, plans, snapshot, prefix, default_store=""):
 
 def render_equipment_reporting():
     heading("Equipment Reporting")
-    grant = storage.configured_grant()
-    if not grant or is_all_managed_view() or not can_access_account_slug(grant.workspace):
-        st.info("Equipment Reporting requires an explicit analytics grant for the selected workspace.")
+    if is_all_managed_view():
+        st.info("Select a specific workspace to open Equipment Reporting.")
         return
-    schema = current_account_schema()
+    actor = authenticated_user_id()
+    workspace = effective_account_slug()
+    if not st.session_state.get("authenticated") or not actor or not workspace:
+        st.info("Sign in and select a workspace to open Equipment Reporting.")
+        return
     try:
+        if not can_access_account_slug(workspace):
+            st.info("You do not have access to the selected workspace.")
+            return
+        schema = current_account_schema()
+        if not schema:
+            st.info("Equipment Reporting requires a PostgreSQL workspace.")
+            return
+        actor = str(actor)
         url = db.get_database_url()
         engine = db.get_engine(url, schema=schema)
         with engine.connect() as connection:
             storage.require_schema(connection, schema)
         with Session(engine) as session:
-            available = storage.snapshots(session, grant)
+            available = storage.snapshots(session)
             config = storage.configuration(session)
     except ValueError as exc:
         st.info(str(exc))
@@ -508,15 +511,15 @@ def render_equipment_reporting():
         LOG.exception("Equipment reporting database unavailable")
         st.error("Equipment Reporting is temporarily unavailable for this workspace.")
         return
-    prefix = f"equipment_{sha256(repr(grant).encode()).hexdigest()[:16]}_"
+    prefix = f"equipment_{sha256(repr((actor, workspace, schema)).encode()).hexdigest()[:16]}_"
     if notice := st.session_state.pop(prefix + "notice", None):
         st.success(notice)
     nav_key = prefix + "section"
     section = st.radio("Equipment Reporting section", SECTIONS, horizontal=True, key=nav_key,
                        index=0 if available else 5)
     if not available:
-        st.info("No Equipment Reporting snapshot is available for your authorized teams.")
-        import_panel(engine, grant, None, prefix)
+        st.info("No Equipment Reporting snapshot has been imported into this workspace.")
+        import_panel(engine, actor, None, prefix)
         return
     header_cols = st.columns(3)
     cycle = choice(header_cols[0], "Reporting cycle", sorted({item.cycle for item in available}, reverse=True), prefix + "cycle")
@@ -528,15 +531,18 @@ def render_equipment_reporting():
     snapshot = snapshots_by_choice[choice(header_cols[2], "Data as-of snapshot", list(snapshots_by_choice), prefix + "snapshot")]
     st.caption(f"Data as of **{snapshot.as_of}** · {snapshot.cycle} · {snapshot.scope_kind} · {snapshot.scope_label}")
     digest = sha256(url.encode()).hexdigest()
-    regional = cached_orders(digest, schema, grant, snapshot.id)
+    regional = cached_orders(digest, schema, snapshot.id)
     thresholds = metrics.Thresholds(**{key: config[key] for key in ("heavy", "low", "gap") if key in config})
     keys = [prefix + field for field in ("director", "rsm", "asm", "technician", "status", "type")]
+
+    profile = " ".join(str(st.session_state.get(field) or "") for field in ("first_name", "last_name"))
+    profile_key = metrics.person_key(profile)
 
     def reset_filters(view):
         for key in keys:
             st.session_state.pop(key, None)
-        if view == "mine" and grant.default_asm:
-            match = regional.loc[regional["asm_key"].eq(grant.default_asm), "asm"]
+        if view == "mine" and profile_key:
+            match = regional.loc[regional["asm_key"].eq(profile_key), "asm"]
             if not match.empty:
                 st.session_state[keys[2]] = match.iloc[0]
         elif view in {"all", "clear"}:
@@ -544,15 +550,14 @@ def render_equipment_reporting():
 
     controls = st.columns(3)
     controls[0].button("Clear Filters", on_click=reset_filters, args=("clear",), key=prefix + "clear")
-    controls[1].button("My Team", on_click=reset_filters, args=("mine",), disabled=not grant.default_asm, key=prefix + "mine")
+    controls[1].button("My Team", on_click=reset_filters, args=("mine",), disabled=not regional["asm_key"].eq(profile_key).any(), key=prefix + "mine")
     controls[2].button("All Authorized Teams", on_click=reset_filters, args=("all",), key=prefix + "all")
     cols = st.columns(6)
     director = choice(cols[0], "Director", options(regional, "director"), keys[0])
     director_frame = filter_eq(regional, "director", director)
     rsm = choice(cols[1], "RSM", options(director_frame, "rsm"), keys[1])
     rsm_frame = filter_eq(director_frame, "rsm", rsm)
-    initial = rsm_frame.loc[rsm_frame["asm_key"].eq(grant.default_asm), "asm"]
-    asm = choice(cols[2], "ASM", options(rsm_frame, "asm"), keys[2], initial.iloc[0] if not initial.empty else None)
+    asm = choice(cols[2], "ASM", options(rsm_frame, "asm"), keys[2])
     team = filter_eq(rsm_frame, "asm", asm)
     technician = choice(cols[3], "Technician", options(team, "technician"), keys[3])
     status = choice(cols[4], "Functional status", options(regional, "status"), keys[4])
@@ -566,14 +571,12 @@ def render_equipment_reporting():
     team = common(team)
     team_members = set(team.loc[team["is_person"], "technician_key"])
     with Session(engine) as session:
-        refs = storage.reference(session, grant, cycle, "organization")
-        schedule_refs = storage.reference(session, grant, cycle, "schedule")
+        refs = storage.reference(session, cycle, "organization")
+        schedule_refs = storage.reference(session, cycle, "schedule")
         permitted_stores = set(regional["store"]) | {row["store"] for row in refs}
-        if grant.regional:
-            permitted_stores.update(row["store"] for row in schedule_refs)
+        permitted_stores.update(row["store"] for row in schedule_refs)
         operational = schedule.operational_stores(session, permitted_stores)
-        permitted_store_ids = None if grant.regional else operational["store_id"].tolist()
-        runs = schedule.schedule_runs(session, cycle, permitted_store_ids)
+        runs = schedule.schedule_runs(session, cycle)
 
     schedule_options = {f"{run.run_name} · #{run.id} · {run.status}": run for run in runs}
     if schedule_refs:
@@ -584,10 +587,8 @@ def render_equipment_reporting():
         if source_name == "Imported schedule reference (read-only)":
             plan = schedule.reference_schedule(schedule_refs)
         else:
-            plan = schedule.read_schedule(session, schedule_options[source_name], cycle, permitted_store_ids)
+            plan = schedule.read_schedule(session, schedule_options[source_name], cycle)
 
-    if not grant.regional:
-        plan = plan[plan["store"].isin(permitted_stores)]
     selected_org = director != ALL or rsm != ALL or asm != ALL
     regional_plan = plan
     if selected_org:
@@ -775,17 +776,17 @@ def render_equipment_reporting():
             dataframe(columns(filter_eq(orders, "equipment", equip), ["scheduled_month", *metrics.DETAIL_COLUMNS]), prefix + "open_detail")
 
     else:
-        import_panel(engine, grant, cycle, prefix)
+        import_panel(engine, actor, cycle, prefix)
         with st.expander("Active dataset and comparable snapshot history"):
             history = [{"as_of": item.as_of, "status": "Active" if i == 0 else "Historical", "imported": item.imported_at,
-                        "snapshot": item.id, **({"file": item.filename, "rows": item.row_count, "imported_by": item.imported_by} if grant.regional else {})}
+                        "snapshot": item.id, "file": item.filename, "rows": item.row_count, "imported_by": item.imported_by}
                        for i, item in enumerate(compatible)]
             dataframe(pd.DataFrame(history), prefix + "history")
             peers = [item for item in compatible if item.id != snapshot.id and item.as_of <= snapshot.as_of]
             if peers and st.checkbox("Compare with another snapshot", key=prefix + "compare_snapshots"):
                 peer_lookup = {f"{item.as_of} · #{item.id}": item for item in peers}
                 peer = peer_lookup[choice(st, "Comparison snapshot", list(peer_lookup), prefix + "peer")]
-                previous = common(cached_orders(digest, schema, grant, peer.id))
+                previous = common(cached_orders(digest, schema, peer.id))
                 for column, value in [("director", director), ("rsm", rsm), ("asm", asm), ("technician", technician)]:
                     previous = filter_eq(previous, column, value)
                 before, after = metrics.totals(previous), metrics.totals(frame)
@@ -806,9 +807,9 @@ def render_equipment_reporting():
                 current_ranks = metrics.comparison(frame, frame, ranks, thresholds)
                 rank_columns = ranks + ["completion_rank", "workload_rank"]
                 dataframe(older_ranks[rank_columns].merge(current_ranks[rank_columns], on=ranks, suffixes=("_previous", "_current")), prefix + "rank_change")
-        reference_panel(engine, grant, cycle, prefix)
+        reference_panel(engine, actor, cycle, prefix)
         with st.expander("Assignment reconciliation"):
             dataframe(schedule.reference_discrepancies(frame, refs), prefix + "reconcile")
-        methodology(engine, grant, baseline, config, thresholds, prefix)
+        methodology(engine, baseline, config, thresholds, prefix)
         regional_progress = schedule.scheduled_progress(regional_plan, baseline[baseline["store"].isin(regional_plan["store"])], config.get("aliases"))
         render_exports(frame, baseline, progress, regional_progress, snapshot, thresholds, config, prefix, source_name)
