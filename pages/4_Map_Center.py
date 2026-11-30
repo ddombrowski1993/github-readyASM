@@ -5102,6 +5102,19 @@ drawings_revision_key = f"{drawings_state_key}_revision"
 drawings_revision = st.session_state.get(drawings_revision_key, 0)
 can_draw_area = map_task in ("Create Area", "Edit Selected Area")
 saved_drawings = st.session_state.get(drawings_state_key, []) if can_draw_area else []
+if can_draw_area:
+    boundary_team = selected_target_team or selected_team_id
+    if boundary_team and not map_areas.empty:
+        saved_target_outline = map_areas["area_type"].eq(selected_group) & map_areas["team_id"].eq(boundary_team)
+        if saved_target_outline.any() and not st.checkbox(
+            "Show saved outline while drawing",
+            key=f"show_saved_outline_{selected_group}_{boundary_team}",
+        ):
+            map_areas = map_areas.loc[~saved_target_outline]
+
+    if st.button("Clear Draft Drawing", key=f"clear_{drawings_state_key}"):
+        clear_area_drawing_draft(st.session_state, drawings_state_key, drawings_revision_key)
+        st.rerun()
 stretch_values = [stretch_north, stretch_south, stretch_east, stretch_west]
 adjusted_bounds = adjusted_drawing_bounds(
     saved_drawings,
@@ -5299,6 +5312,7 @@ if b1.button("Save Drawn Stores to Selected Area", type="primary", disabled=not 
                 )
             )
     log_action("stores assigned from map", "stores", description=f"{len(assignable_area_store_ids)} assigned to {selected_group} area {selected_target_team}")
+    clear_area_drawing_draft(st.session_state, drawings_state_key, drawings_revision_key)
     st.success("Assignments saved.")
     st.rerun()
 
