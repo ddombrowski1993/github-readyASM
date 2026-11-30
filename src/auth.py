@@ -214,6 +214,7 @@ SESSION_TRANSIENT_KEYS = {
 }
 SESSION_TRANSIENT_PREFIXES = (
     "auto_assign_",
+    "equipment_",
 )
 
 

@@ -30,11 +30,20 @@ from src.pm_work_order_analytics import (
     validate_normalized,
     workspace_key,
 )
-from src.utils import apply_theme, ensure_database_or_stop, metric_help_card, page_header, section_header, sidebar_nav
+from src.utils import apply_theme, ensure_database_or_stop, metric_help_card, page_header, require_login, section_header, sidebar_nav
 
 
 apply_theme()
+if not require_login():
+    st.stop()
 sidebar_nav()
+workspace = st.radio("Analytics workspace", ["Work Order Analytics", "Equipment Reporting"], horizontal=True)
+if workspace == "Equipment Reporting":
+    from src.equipment_reporting_ui import render_equipment_reporting
+
+    render_equipment_reporting()
+    st.stop()
+
 ensure_database_or_stop()
 try:
     ensure_analytics_ready()

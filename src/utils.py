@@ -662,6 +662,7 @@ WORKSPACE_TRANSIENT_PREFIXES = (
     "preview_",
     "rename_team_",
     "delete_team_",
+    "equipment_",
 )
 
 

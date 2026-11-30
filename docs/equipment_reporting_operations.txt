@@ -1,0 +1,94 @@
+Equipment Reporting
+===================
+
+Application location
+--------------------
+PM Work Order Analytics → Equipment Reporting. The original work-order
+analytics workspace is available through the same selector.
+
+Migration and access
+--------------------
+Apply the reporting migration specifically to each existing PostgreSQL
+workspace that will use Equipment Reporting:
+
+    python scripts/migrate_equipment_reporting.py --schema fp_example --apply
+    python scripts/migrate_equipment_reporting.py --schema fp_example
+
+Use that deployment's configured DATABASE_URL. The script creates four new
+reporting tables and requires an existing workspace stores table. The reporting
+models have separate metadata and normal workspace initialization does not
+create their tables.
+
+Set FIELD_PLANNER_EQUIPMENT_GRANTS as a JSON string in the environment or
+Streamlit secrets. For example:
+
+    {"example":{"42":{"asms":["*"],"import":true,"default_asm":"Example ASM"},"43":{"asms":["Example ASM"],"default_asm":"Example ASM"}}}
+
+The first key is the existing effective workspace account slug. The second
+key is the authenticated Field Planner user ID. A sole "*" authorizes regional
+work-order details. An explicit ASM list permits only those reporting rows.
+The existing account access check also applies. Omit "import" for read-only
+access. Regional import authority is required for full regional activation,
+references, and shared configuration. Managers select a permitted workspace
+before opening analytics. Imported personnel records grant no access.
+
+Import and reporting scope
+--------------------------
+Upload XLSX, XLSM, or UTF-8 CSV. Preview headers, missing fields, status
+normalization, and duplicates. Confirm the report date from the source report
+and use a stable scope name across snapshots. Full regional, partial regional,
+and ASM-only datasets activate independently within a cycle and scope.
+A historical upload dated before the current active snapshot stays historical.
+Conflicting WOs abort import. Identical duplicates are listed and counted once.
+Two files with the same normalized contents in one scope are one snapshot.
+Uploading a file does not activate it until the import action succeeds.
+Bulk imports commit in one transaction. Opening pages or exporting reports
+does not modify schedules, assignments, status history, or reporting records.
+
+Workbook audit
+--------------
+Reviewed Drill_Down_Live_Workload_Comparison.xlsm, including all 18 visible
+worksheets and very-hidden __WO_HELPER. Table13 covers DATA!A1:O107171.
+The package contains no Excel pivot definitions. ASM_List, Tech_List, internal
+filter names, and hidden generated formula names coexist with worksheet data
+validation and conditional formatting. The equipment summary has external
+[1]DATA references and broken #REF! formulas. Saved analytical cells in the
+drill-down, dashboard, comparison, methodology and schedule worksheets
+contain stale materialized values. The DATA worksheet contains raw values.
+
+VBA source was extracted and inspected without execution. Module1 and
+IncompleteStoresSafe_v3 refresh incomplete stores, build outstanding-WO
+dropdowns and add recurring equipment counts. WO_Dashboard_Refresh_1004_FIX
+refreshes management, technician and store lookup results, defines benchmark
+and diagnostic rules, and repairs dependent dropdowns. CurrentScheduleProgress
+refreshes per-store schedules, weighted monthly results and earlier-month
+signals. Refresh/install buttons and spreadsheet formatting are replaced by
+live reads, dependent selectors, and report formatting. Broken external links,
+stale cached values and Excel-only refresh or formatting macros are omitted.
+The workbook feature map lists where each worksheet is represented.
+
+Independent reconciliation
+--------------------------
+DATA has 107,170 unique WOs and 10,849 stores. Statuses are 66,016 Closed
+Complete, 40,688 Accepted, and 466 Work In Progress. There are 376 listed
+assignee names, 26 named ASMs plus No ASM Listed, and four Director/RSM
+combinations. The workbook's saved Dashboard and Methodology show older
+results and are excluded when calculating live reporting metrics.
+
+CURRENT SCHEDULE has 381 distinct stores. Of 96 records without an exact
+scheduled technician/store match, 85 have work under a different assignee
+and 11 have no reporting data. The RSM-ASM reference has 2,860 rows and
+2,854 distinct store IDs, which are preserved for discrepancy review.
+
+Verification
+------------
+For a disposable PostgreSQL server and the privately supplied workbook:
+
+    EQUIPMENT_TEST_POSTGRES_URL=... EQUIPMENT_TEST_WORKBOOK=... EQUIPMENT_TEST_ASM=... python -m pytest tests/test_equipment_reporting.py -q
+
+PDF exports have a 5,000-row total limit and Excel exports a 125,000-row
+total limit across chosen sections. Larger populations can be split by
+technician, site, schedule month, or management scope. The import limit is
+250,000 source rows. Displayed schedule month is derived from the selected
+cycle and revision, independent of dispatch month. Name aliases are editable
+and take effect only for reporting reconciliation.

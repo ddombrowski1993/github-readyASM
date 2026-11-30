@@ -1,0 +1,20 @@
+Workbook worksheet,Visibility,Workbook behavior,Field Planner location
+START HERE,Visible,Source DATA usage and refresh instructions,Equipment Reporting / Import & Reports instructions with explicit activation
+DATA,Visible,Table13 with 15 source columns and duplicate check,Immutable PostgreSQL reporting snapshots and data-quality preview
+2026 - 2nd Half - 7.13.26,Visible,Management status mix vendor exceptions and open WOs by dispatch month,Overview and Performance Comparison / status percentages vendor and dispatch views
+RSM-ASM Data,Visible,Store-to-area PMT ASM and RSM reference,Import & Reports / independent organizational reference and reconciliation
+ASM OVERVIEW,Visible,All ASM workloads and technician completion,Team & Technician Analysis and Performance Comparison
+LISTS,Visible,ASM headers and dependent technician dropdown source,Shared dependent Director RSM ASM and technician filters
+ASM LOOKUP,Visible,Selected ASM technician workload lookup,Team & Technician Analysis
+TECH DETAIL,Visible,Technician metrics and one row per work order,Team & Technician Analysis / technician drill-down and action report
+STORE DETAIL,Visible,Store lookup with original WO descriptions,Shared Store Detail and store reports
+ASM Store Progress,Visible,Selected ASM technician-store counts and completion,Schedule & Store Progress / scheduled reconciliation and unscheduled store work
+DASHBOARD,Visible,Selected ASM KPIs group and regional benchmarks and rankings,Overview
+MY TEAM,Visible,Selected ASM workload share regional WOs and diagnostic columns,Team & Technician Analysis / advanced workload details
+ASM COMPARISON,Visible,Staffing-adjusted ASM workload and completion benchmarks,Performance Comparison / ASM
+TECH COMPARISON,Visible,Regional technician ranks and primary ASM,Performance Comparison / Technician
+GROUP COMPARISON,Visible,Director and RSM pair workload completion and staffing,Performance Comparison / Director / RSM Group
+METHODOLOGY,Visible,Live workload benchmarks and diagnostic thresholds,Import & Reports / Benchmarks and calculation definitions
+CURRENT SCHEDULE,Visible,Technician-store scheduled month heatmap and progress,Schedule & Store Progress / canonical PMT revision or read-only imported reference
+INCOMPLETE STORES,Visible,Incomplete store statuses individual outstanding WOs and recurring equipment summaries,Incomplete Stores & Work Orders
+__WO_HELPER,Very hidden,VBA-populated dependent lists,Shared snapshot-derived filter options
