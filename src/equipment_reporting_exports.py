@@ -12,12 +12,13 @@ from openpyxl.utils import get_column_letter
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape, letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.graphics.shapes import Drawing, Rect, String
 from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
 GREEN = "174C39"
 PALE = "F1F5F3"
 PERCENT_FIELDS = {"completion", "assigned_completion", "store_completion", "share_under_selection",
-                  "workload_vs_region", "workload_vs_team"}
+                  "workload_vs_region", "workload_vs_team", "open_pct", "team_backlog_share"}
 HEADINGS = {
     "wo": "WO Number", "wip": "Work In Progress", "asm": "ASM", "rsm": "RSM", "total": "Total WOs",
     "closed": "Closed Complete", "open": "Open WOs", "completion": "Completion %",
@@ -28,6 +29,8 @@ HEADINGS = {
     "insight": "Performance Insight", "description": "PM Description", "dispatched": "Month Dispatched",
     "store_completion": "Fully Completed Store %", "current_pmt": "Current PMT",
     "assigned_completion": "Scheduled Technician Completion %",
+    "open_pct": "Open %", "team_backlog_share": "Share of Team Backlog", "assigned": "Assigned WOs",
+    "equipment": "Equipment PM", "stores": "Stores Affected", "technicians": "Technicians Affected",
 }
 
 
@@ -102,6 +105,17 @@ def excel_report(title, context, tables):
                 chart.add_data(Reference(ws, min_col=frame.columns.get_loc("completion") + 1, min_row=5, max_row=ws.max_row), titles_from_data=True)
                 chart.set_categories(Reference(ws, min_col=frame.columns.get_loc("technician") + 1, min_row=6, max_row=ws.max_row))
                 ws.add_chart(chart, f"{get_column_letter(columns + 2)}5")
+            if name == "Team Outstanding Equipment PMs" and {"equipment", "open"}.issubset(frame.columns) and not frame.empty:
+                chart = BarChart()
+                chart.type = "bar"
+                chart.style = 10
+                chart.title = "Outstanding Equipment PMs"
+                chart.x_axis.title = "Open WOs"
+                chart.add_data(Reference(ws, min_col=frame.columns.get_loc("open") + 1, min_row=5, max_row=ws.max_row), titles_from_data=True)
+                chart.set_categories(Reference(ws, min_col=frame.columns.get_loc("equipment") + 1, min_row=6, max_row=ws.max_row))
+                chart.height = min(14, max(6, len(frame) * .35))
+                chart.width = 13
+                ws.add_chart(chart, f"{get_column_letter(columns + 2)}5")
     return buffer.getvalue()
 
 
@@ -118,11 +132,44 @@ def pdf_report(title, context, tables):
     def paragraph(value, style):
         return Paragraph(escape(value).replace("\n", "<br/>"), style)
 
+    def horizontal_bars(frame, category, value, chart_title, percent=False):
+        if frame.empty or category not in frame or value not in frame:
+            return None
+        top = frame[[category, value]].dropna().sort_values(value, ascending=False).head(12)
+        if top.empty:
+            return None
+        width, row_height = page.width, 17
+        drawing = Drawing(width, 30 + len(top) * row_height)
+        drawing.add(String(0, drawing.height - 12, escape(chart_title), fontName="Helvetica-Bold", fontSize=10,
+                           fillColor=colors.HexColor("#" + GREEN)))
+        maximum = max(float(top[value].max()), 1e-9)
+        bar_x, bar_width, first_y = 205, width - 260, drawing.height - 34
+        for index, row in enumerate(top.itertuples(index=False, name=None)):
+            label_text, amount = str(row[0]), float(row[1])
+            y = first_y - index * row_height
+            drawing.add(String(0, y + 2, escape(label_text[:32]), fontName="Helvetica", fontSize=7, fillColor=colors.black))
+            used = max(1, bar_width * amount / maximum)
+            drawing.add(Rect(bar_x, y, used, 10, fillColor=colors.HexColor("#" + GREEN), strokeColor=None))
+            text = f"{amount:.1%}" if percent else f"{amount:,.0f}"
+            drawing.add(String(min(width - 34, bar_x + used + 4), y + 2, text, fontName="Helvetica-Bold", fontSize=7,
+                               fillColor=colors.HexColor("#" + GREEN)))
+        return drawing
+
     for name, frame in tables.items():
         story.append(Paragraph(escape(name), heading))
         if frame.empty:
             story.append(Paragraph("No matching records.", styles["Normal"]))
             continue
+        chart = None
+        if name == "Executive Summary" and {"closed", "open"}.issubset(frame.columns):
+            status = pd.DataFrame({"Status": ["Closed Complete", "Open"], "WOs": [frame.iloc[0]["closed"], frame.iloc[0]["open"]]})
+            chart = horizontal_bars(status, "Status", "WOs", "Work order status")
+        elif name == "Team Performance" and {"technician", "completion"}.issubset(frame.columns):
+            chart = horizontal_bars(frame, "technician", "completion", "Technician completion", percent=True)
+        elif name == "Team Outstanding Equipment PMs" and {"equipment", "open"}.issubset(frame.columns):
+            chart = horizontal_bars(frame, "equipment", "open", "Team outstanding equipment PMs")
+        if chart is not None:
+            story.extend([chart, Spacer(1, 8)])
         identifiers = [column for column in ("wo", "store", "technician", "scheduled_technician", "scheduled_month", "asm", "rsm", "director") if column in frame]
         first = list(frame.columns[:9])
         remaining = [column for column in frame.columns[9:] if column not in identifiers[:2]]

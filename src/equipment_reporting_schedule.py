@@ -5,7 +5,7 @@ import csv
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import Integer, String, any_, bindparam, func, select
+from sqlalchemy import Integer, String, any_, bindparam, case, func, select
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from src.equipment_reporting import aggregate, clean, cycle_months, find_header, person_key, store_number, workbook
@@ -77,7 +77,13 @@ def schedule_runs(session, cycle, store_ids=None):
             ScheduleItem.work_type == "PMT", ScheduleItem.store_id == allowed,
         )
         query = query.where(has_store.exists())
-    return session.scalars(query.order_by(PMTScheduleRun.created_at.desc(), PMTScheduleRun.id.desc())).all()
+    status_rank = case(
+        (func.lower(func.trim(PMTScheduleRun.status)) == "published", 0),
+        (func.lower(func.trim(PMTScheduleRun.status)).in_(("active", "current", "imported")), 1),
+        (func.lower(func.trim(PMTScheduleRun.status)).in_(HISTORICAL), 2),
+        else_=3,
+    )
+    return session.scalars(query.order_by(status_rank, PMTScheduleRun.created_at.desc(), PMTScheduleRun.id.desc())).all()
 
 
 def read_schedule(session, run, cycle, store_ids=None):
@@ -174,6 +180,88 @@ def monthly_progress(progress):
     matching = result["scheduled_stores"] - result["no_data"]
     result["store_completion"] = result["fully_complete"] / matching.where(matching.ne(0))
     return result
+
+
+def technician_reconciliation(plan, reporting, operational=None, team_stores=(), aliases=None):
+    """Compare the selected schedule population with reporting and current PMT ownership."""
+    aliases = aliases or {}
+    plan_rows = plan.copy()
+    report_rows = reporting[reporting["is_person"]].copy()
+    report_rows["person_key"] = report_rows["technician_key"].map(lambda key: aliases.get(key, key))
+    schedule_rows = plan_rows.copy()
+    schedule_rows["person_key"] = schedule_rows["scheduled_technician"].map(person_key).map(
+        lambda key: aliases.get(key, key)
+    )
+    schedule_counts = schedule_rows.groupby("person_key", dropna=False).agg(
+        scheduled_technician=("scheduled_technician", "first"), scheduled_stores=("store", "nunique"),
+    ) if not schedule_rows.empty else pd.DataFrame(columns=["scheduled_technician", "scheduled_stores"])
+    report_counts = report_rows.groupby("person_key", dropna=False).agg(
+        reporting_technician=("technician", "first"), reporting_wos=("wo", "nunique"),
+        reporting_stores=("store", "nunique"),
+    ) if not report_rows.empty else pd.DataFrame(columns=["reporting_technician", "reporting_wos", "reporting_stores"])
+    roster_counts = pd.DataFrame(columns=["current_pmt", "current_roster_stores"])
+    if operational is not None and not operational.empty:
+        roster = operational[operational["store"].isin(set(team_stores)) & operational["current_pmt"].ne("")].copy()
+        roster["person_key"] = roster["current_pmt"].map(person_key).map(lambda key: aliases.get(key, key))
+        if not roster.empty:
+            roster_counts = roster.groupby("person_key", dropna=False).agg(
+                current_pmt=("current_pmt", "first"), current_roster_stores=("store", "nunique"),
+            )
+    keys = schedule_counts.index.union(report_counts.index).union(roster_counts.index)
+    output = pd.DataFrame(index=keys)
+    for source in (schedule_counts, report_counts, roster_counts):
+        output = output.join(source, how="left")
+    output["technician"] = output["scheduled_technician"].fillna(output["reporting_technician"])
+    output["technician"] = output["technician"].fillna(output["current_pmt"])
+    for field in ("scheduled_stores", "reporting_wos", "reporting_stores", "current_roster_stores"):
+        output[field] = output[field].fillna(0).astype(int)
+    output["reconciliation"] = "Matched"
+    output.loc[output["scheduled_stores"].eq(0), "reconciliation"] = "No schedule found for selected period"
+    output.loc[output["scheduled_stores"].gt(0) & output["reporting_wos"].eq(0), "reconciliation"] = "No matching reporting data"
+    output = output.reset_index(names="technician_key")
+    return output.sort_values(["reconciliation", "technician"], ignore_index=True)
+
+
+def equipment_population(frame, progress, mode):
+    """Return one explained equipment analysis population for every related view/export."""
+    if mode == "Partially completed stores only":
+        stores = set(progress.loc[progress["completion_status"].eq(PARTIAL), "store"])
+        selected = frame[frame["store"].isin(stores)].copy()
+    elif mode == "All incomplete scheduled stores":
+        stores = set(progress.loc[~progress["completion_status"].eq(COMPLETE), "store"])
+        selected = frame[frame["store"].isin(stores)].copy()
+    elif mode == "All outstanding work orders in reporting scope":
+        selected = frame.copy()
+    else:
+        raise ValueError("Select a supported equipment backlog population.")
+    schedule_month = progress.drop_duplicates("store").set_index("store")["scheduled_month"] if not progress.empty else pd.Series(dtype=object)
+    selected["scheduled_month"] = selected["store"].map(schedule_month)
+    return selected.sort_values(["technician", "store", "wo"], ignore_index=True)
+
+
+def equipment_breakdown(population):
+    if population.empty:
+        return pd.DataFrame(columns=["technician", "technician_key", "equipment", "assigned", "completed", "open", "eligible", "completion", "open_pct", "stores"])
+    result = population.groupby(["technician", "technician_key", "equipment"], as_index=False).agg(
+        assigned=("wo", "nunique"), completed=("completed", "sum"), open=("open", "sum"),
+        eligible=("eligible", "sum"), stores=("store", "nunique"),
+    )
+    result["completion"] = result["completed"] / result["eligible"].where(result["eligible"].ne(0))
+    result["open_pct"] = result["open"] / result["eligible"].where(result["eligible"].ne(0))
+    return result.sort_values(["open", "open_pct", "technician"], ascending=[False, False, True], ignore_index=True)
+
+
+def equipment_totals(population):
+    if population.empty:
+        return pd.DataFrame(columns=["equipment", "assigned", "completed", "open", "eligible", "stores", "technicians", "completion", "open_pct"])
+    result = population.groupby("equipment", as_index=False).agg(
+        assigned=("wo", "nunique"), completed=("completed", "sum"), open=("open", "sum"),
+        eligible=("eligible", "sum"), stores=("store", "nunique"),
+        technicians=("contributing", "nunique"),
+    )
+    result["completion"] = result["completed"] / result["eligible"].where(result["eligible"].ne(0))
+    result["open_pct"] = result["open"] / result["eligible"].where(result["eligible"].ne(0))
+    return result.sort_values(["open", "equipment"], ascending=[False, True], ignore_index=True)
 
 
 def earlier_incomplete(monthly):

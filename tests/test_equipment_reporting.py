@@ -99,6 +99,51 @@ def test_schedule_progress_preserves_overall_and_assigned_coverage():
     assert action["wo"].tolist() == ["C"] and schedule.equipment_trends(action).iloc[0]["equipment"] == "Slurpee"
 
 
+def test_schedule_reconciliation_reports_missing_roster_data_and_schedule():
+    plan = schedule.reference_schedule([
+        {"store": "1", "technician": "Angel", "month": "2026-07-01"},
+        {"store": "2", "technician": "Berta", "month": "2026-08-01"},
+    ])
+    reporting_frame = reporting.prepared(pd.DataFrame(parsed(item(1, "a", tech="Angel"),
+                                                           item(4, "d", tech="Dora")).rows))
+    operational = pd.DataFrame([
+        {"store": "1", "current_pmt": "Angel"}, {"store": "2", "current_pmt": "Berta"},
+        {"store": "3", "current_pmt": "Cara"},
+    ])
+    result = schedule.technician_reconciliation(plan, reporting_frame, operational, {"1", "2", "3"})
+    states = result.set_index("technician")["reconciliation"].to_dict()
+    assert states["Angel"] == "Matched"
+    assert states["Berta"] == "No matching reporting data"
+    assert states["Cara"] == "No schedule found for selected period"
+    assert states["Dora"] == "No schedule found for selected period"
+
+
+def test_equipment_population_modes_and_combined_team_metrics():
+    rows = parsed(
+        item(1, "a", tech="Angel", status=reporting.CLOSED, description="Slurpee Equipment PM"),
+        item(1, "b", tech="Angel", status=reporting.WIP, description="Slurpee Equipment PM"),
+        item(2, "c", tech="Berta", status=reporting.ACCEPTED, description="Ice Maker Equipment PM"),
+        item(3, "d", tech="Berta", status=reporting.WIP, description="Ice Maker Equipment PM"),
+    )
+    frame = reporting.prepared(pd.DataFrame(rows.rows))
+    plan = schedule.reference_schedule([
+        {"store": "1", "technician": "Angel", "month": "2026-07-01"},
+        {"store": "2", "technician": "Berta", "month": "2026-08-01"},
+    ])
+    progress = schedule.scheduled_progress(plan, frame)
+    partial = schedule.equipment_population(frame, progress, "Partially completed stores only")
+    scheduled = schedule.equipment_population(frame, progress, "All incomplete scheduled stores")
+    all_scope = schedule.equipment_population(frame, progress, "All outstanding work orders in reporting scope")
+    assert set(partial["store"]) == {"1"}
+    assert set(scheduled["store"]) == {"1", "2"}
+    assert set(all_scope["store"]) == {"1", "2", "3"}
+    totals = schedule.equipment_totals(all_scope).set_index("equipment")
+    assert totals.loc["Slurpee", "open"] == 1 and totals.loc["Slurpee", "technicians"] == 1
+    assert totals.loc["Ice Maker", "open"] == 2 and totals.loc["Ice Maker", "stores"] == 2
+    tech = schedule.equipment_breakdown(all_scope)
+    assert set(tech.columns) >= {"assigned", "completed", "open", "completion", "open_pct"}
+
+
 @pytest.fixture(scope="module")
 def reference_workbook():
     location = os.getenv("EQUIPMENT_TEST_WORKBOOK")
@@ -327,6 +372,7 @@ def test_historical_schedule_opt_in_is_read_only(postgres):
         with Session(engine) as session:
             runs = schedule.schedule_runs(session, "2026 H2")
             assert len(runs) == 2
+            assert [run.status for run in runs] == ["Published", "Snapshot"]
             assert schedule.schedule_runs(session, "2026 H2", []) == []
             assert schedule.operational_stores(session, {"1"})["store"].tolist() == ["1"]
             assert get_current_active_pmt_schedule_rows(2, session=session).empty

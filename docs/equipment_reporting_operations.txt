@@ -42,6 +42,22 @@ Uploading a file does not activate it until the import action succeeds.
 Bulk imports commit in one transaction. Opening pages or exporting reports
 does not modify schedules, assignments, status history, or reporting records.
 
+Schedule & Store Progress defaults to the published PMT run for the selected
+cycle when one is available. Each source label shows its status, revision date,
+and canonical technician/store counts. Historical snapshots remain selectable
+and read-only. The collapsed reconciliation panel compares scheduled and
+reported technicians/stores and lists team technicians with no schedule or no
+matching reporting data. Current PMT owners can appear as roster rows with “No
+schedule found”; the reporting page never reconstructs schedule months from
+current assignments.
+
+Outstanding Equipment PMs has three explicit populations: partially completed
+stores, all incomplete scheduled stores, or all outstanding work in the
+reporting scope. Team and per-technician counts, completion/open rates, the
+equipment matrix, drill-downs, and selected-equipment exports use the chosen
+population. Completion heatmap thresholds are configured with reporting
+settings.
+
 Workbook audit
 --------------
 Reviewed Drill_Down_Live_Workload_Comparison.xlsm, including all 18 visible
