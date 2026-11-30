@@ -1,0 +1,301 @@
+"""Raw Equipment Reporting snapshot parsing and shared reporting calculations."""
+from collections import Counter
+from dataclasses import dataclass
+from datetime import date, datetime
+from hashlib import sha256
+from io import BytesIO, TextIOWrapper
+import csv
+import re
+from pathlib import Path
+from zipfile import ZipFile
+
+import pandas as pd
+from openpyxl import load_workbook
+
+from src.pm_work_order_analytics import normalize_header
+
+HEADERS = {
+    "7 11 id": "store", "work order": "wo", "priority": "priority",
+    "wo description": "description", "assigned tech": "technician", "al name": "al",
+    "ml name": "ml", "regional director": "regional_director", "zone vp": "zone_vp",
+    "asm": "asm", "rsm": "rsm", "director": "director", "functional status": "raw_status",
+    "vendor contracted": "vendor", "month dispatched": "dispatched",
+}
+REQUIRED = {"store", "wo", "description", "technician", "asm", "rsm", "director", "raw_status"}
+CLOSED, ACCEPTED, WIP, CANCELLED, OTHER = "Closed Complete", "Accepted", "Work In Progress", "Cancelled", "Other"
+STATUSES = {value.casefold(): value for value in (CLOSED, ACCEPTED, WIP, CANCELLED)}
+STATUSES["canceled"] = CANCELLED
+OPEN = (ACCEPTED, WIP)
+ELIGIBLE = (*OPEN, CLOSED)
+NON_PEOPLE = {"", "assigned to vendor", "unassigned", "no tech listed", "n/a", "help desk", "service desk"}
+UNNAMED_ASMS = {"", "unassigned", "no asm listed", "n/a", "(blank)", "none"}
+EQUIPMENT = {
+    "Laredo Taco / Raise the Roost": r"laredo taco.*roost",
+    "Laredo Taco": r"laredo taco", "Raise the Roost": r"raise the roost",
+    "Ice Maker": r"ice maker", "Vent Cleaning": r"vent cleaning",
+    "Roller Grill": r"roller grill", "Iced Coffee": r"iced coffee",
+    "Schaerer / Bean-to-Cup": r"schaerer|bean[- ]to[- ]cup",
+    "Franke": r"franke", "Bunn": r"\bbunn\b", "Cappuccino": r"cappuccino",
+    "Electric Fryer": r"electric fryer", "Gas Fryer": r"gas fryer", "Fryer": r"fryer",
+    "Oven": r"\boven\b", "Fountain": r"fountain|post[- ]mix",
+    "Slurpee": r"slurpee|\bviper\b|\bfbd\b", "Iced Tea": r"iced tea",
+    "Refrigeration": r"refrigeration", "Food Warmer": r"food warmer",
+    "Speedy Cafe": r"speedy caf[eé]", "Coffee Brewer": r"coffee|nitron",
+}
+EQUIPMENT_RE = [(name, re.compile(pattern, re.I)) for name, pattern in EQUIPMENT.items()]
+CYCLE_RE = re.compile(r"\b(20\d\d)[\s-]+(?:the )?([12])(?:st|nd)\s+half\b", re.I)
+MAX_ROWS = 250_000
+MAX_UNZIPPED_BYTES = 350 * 1024**2
+DETAIL_COLUMNS = ["store", "wo", "description", "equipment", "technician", "status", "raw_status", "priority", "asm", "vendor", "dispatched"]
+
+
+def clean(value):
+    return "" if value is None else " ".join(str(value).split())
+
+
+def store_number(value):
+    key = clean(value)
+    if re.fullmatch(r"\d+(?:\.0+)?", key):
+        return key.split(".")[0].lstrip("0") or "0"
+    return ""
+
+
+def person_key(value):
+    return clean(value).casefold()
+
+
+def equipment_type(description):
+    return next((name for name, rule in EQUIPMENT_RE if rule.search(description)), "Uncategorized")
+
+
+def cycle_hint(value):
+    match = CYCLE_RE.search(value)
+    return f"{match[1]} H{match[2]}" if match else None
+
+
+def cycle_months(cycle):
+    match = re.fullmatch(r"(20\d\d) H([12])", cycle)
+    if not match:
+        raise ValueError("Use a cycle such as 2026 H2.")
+    start = 1 if match[2] == "1" else 7
+    return [date(int(match[1]), month, 1) for month in range(start, start + 6)]
+
+
+def dispatch_month(value):
+    if isinstance(value, (date, datetime)):
+        return value.strftime("%Y-%m")
+    return clean(value)
+
+
+def workbook(payload):
+    with ZipFile(BytesIO(payload)) as archive:
+        if sum(item.file_size for item in archive.infolist()) > MAX_UNZIPPED_BYTES:
+            raise ValueError("The workbook exceeds the uncompressed size limit.")
+    return load_workbook(BytesIO(payload), read_only=True, data_only=True, keep_links=False)
+
+
+def find_header(rows, aliases=HEADERS, required=REQUIRED):
+    for line, row in enumerate(rows, 1):
+        matches = [(index, aliases[key]) for index, value in enumerate(row) if (key := normalize_header(value)) in aliases]
+        fields = [field for _, field in matches]
+        if required <= set(fields) and len(fields) == len(set(fields)):
+            return line, dict(matches)
+        if line >= 20:
+            break
+    return None
+
+
+def detect_sheets(filename, payload, aliases=HEADERS, required=REQUIRED):
+    if Path(filename).suffix.lower() == ".csv":
+        with TextIOWrapper(BytesIO(payload), encoding="utf-8-sig", newline="") as stream:
+            return ["CSV"] if find_header(csv.reader(stream), aliases, required) else []
+    book = workbook(payload)
+    try:
+        return [sheet.title for sheet in book if find_header(sheet.values, aliases, required)]
+    finally:
+        book.close()
+
+
+@dataclass
+class ImportPreview:
+    rows: list
+    counts: dict
+    issues: list
+    fingerprint: str
+    detected_cycles: tuple
+
+    @property
+    def valid(self):
+        return bool(self.rows) and not (self.counts["invalid_rows"] or self.counts["conflicting_duplicates"])
+
+
+def parse_rows(rows):
+    header = find_header(rows)
+    if header is None:
+        raise ValueError("The selected sheet is missing required Equipment Reporting headers.")
+    line, mapping = header
+    seen, issues, cycles = {}, [], Counter()
+    counts = Counter(total_rows=0, invalid_rows=0, identical_duplicates=0, conflicting_duplicates=0)
+    for line, values in enumerate(rows, line + 1):
+        raw = {field: values[index] if index < len(values) else None for index, field in mapping.items()}
+        if not any(clean(value) for value in raw.values()):
+            continue
+        counts["total_rows"] += 1
+        if counts["total_rows"] > MAX_ROWS:
+            raise ValueError(f"An import can contain at most {MAX_ROWS:,} data rows.")
+        record = {field: clean(raw.get(field)) for field in HEADERS.values()}
+        record.update(store_raw=record["store"], store=store_number(raw["store"]), wo=record["wo"].upper())
+        record["description"] = str(raw["description"] or "").strip()
+        record["dispatched"] = dispatch_month(raw.get("dispatched"))
+        missing = [field for field in ("store", "wo", "description", "raw_status") if not record[field]]
+        if missing:
+            counts["invalid_rows"] += 1
+            if len(issues) < 100:
+                issues.append((line, record["wo"], "Missing or invalid " + ", ".join(missing)))
+            continue
+        record["status"] = STATUSES.get(person_key(record["raw_status"]), OTHER)
+        record["technician_key"] = person_key(record["technician"])
+        record["asm_key"] = person_key(record["asm"])
+        record["is_person"] = record["technician_key"] not in NON_PEOPLE and not re.search(r"\bhelp\s*desk\b", record["technician_key"])
+        record["equipment"] = equipment_type(record["description"])
+        if record["wo"] in seen:
+            same = record == seen[record["wo"]]
+            counts["identical_duplicates" if same else "conflicting_duplicates"] += 1
+            if len(issues) < 100:
+                issues.append((line, record["wo"], "Identical duplicate" if same else "Conflicting duplicate"))
+            continue
+        seen[record["wo"]] = record
+        if cycle := cycle_hint(record["description"]):
+            cycles[cycle] += 1
+    records = list(seen.values())
+    counts.update({status: sum(row["status"] == status for row in records) for status in (*ELIGIBLE, CANCELLED, OTHER)})
+    counts.update(
+        unique_work_orders=len(records), unique_stores=len({row["store"] for row in records}),
+        assignees=len({row["technician_key"] for row in records if row["technician_key"]}),
+        named_asms=len({row["asm_key"] for row in records if row["asm_key"] not in UNNAMED_ASMS}),
+        rsms=len({row["rsm"].casefold() for row in records if row["rsm"]}),
+        directors=len({row["director"].casefold() for row in records if row["director"]}),
+        director_rsm_groups=len({(row["director"].casefold(), row["rsm"].casefold()) for row in records}),
+    )
+    checksum = sha256()
+    for wo in sorted(seen):
+        checksum.update(repr(tuple(seen[wo].items())).encode())
+    return ImportPreview(records, dict(counts), issues, checksum.hexdigest(), tuple(sorted(cycles)))
+
+
+def parse_upload(filename, payload, sheet):
+    if Path(filename).suffix.lower() == ".csv":
+        with TextIOWrapper(BytesIO(payload), encoding="utf-8-sig", newline="") as stream:
+            return parse_rows(csv.reader(stream))
+    book = workbook(payload)
+    try:
+        return parse_rows(iter(book[sheet].values))
+    finally:
+        book.close()
+
+
+def prepared(frame):
+    if frame.empty:
+        return frame.assign(completed=False, accepted=False, in_progress=False, open=False, eligible=False, person_wo=False, person_open=False, contributing=None)
+    result = frame.copy()
+    result["completed"] = result["status"].eq(CLOSED)
+    result["accepted"] = result["status"].eq(ACCEPTED)
+    result["in_progress"] = result["status"].eq(WIP)
+    result["open"] = result["status"].isin(OPEN)
+    result["eligible"] = result["status"].isin(ELIGIBLE)
+    result["person_wo"] = result["eligible"] & result["is_person"]
+    result["person_open"] = result["open"] & result["is_person"]
+    result["contributing"] = result["technician_key"].where(result["person_wo"])
+    return result
+
+
+def aggregate(frame, by=()):
+    values = frame if by else frame.assign(_population="All")
+    grouped = values.groupby(list(by) or ["_population"], dropna=False, sort=False)
+    result = grouped.agg(
+        total=("wo", "nunique"), eligible=("eligible", "sum"), closed=("completed", "sum"),
+        accepted=("accepted", "sum"), wip=("in_progress", "sum"), open=("open", "sum"),
+        stores=("store", "nunique"), technicians=("contributing", "nunique"),
+        technician_wos=("person_wo", "sum"), technician_open=("person_open", "sum"),
+        named_asms=("asm_key", lambda series: series[~series.isin(UNNAMED_ASMS)].nunique()),
+    ).reset_index().drop(columns="_population", errors="ignore")
+    result["other"] = result["total"] - result["eligible"]
+    result["completion"] = result["closed"] / result["eligible"].where(result["eligible"].ne(0))
+    result["workload"] = result["technician_wos"] / result["technicians"].where(result["technicians"].ne(0))
+    result["open_per_tech"] = result["technician_open"] / result["technicians"].where(result["technicians"].ne(0))
+    return result
+
+
+def totals(frame):
+    result = aggregate(frame)
+    if result.empty:
+        result = aggregate(frame).reindex([0])
+        counts = result.columns.difference(["completion", "workload", "open_per_tech"])
+        result[counts] = 0
+    return result.iloc[0]
+
+
+@dataclass(frozen=True)
+class Thresholds:
+    heavy: float = 1.15
+    low: float = 0.85
+    gap: float = 0.03
+
+
+def insight(workload, gap, thresholds):
+    if pd.isna(workload) or pd.isna(gap):
+        return "Insufficient data"
+    if workload >= thresholds.heavy and gap <= -thresholds.gap:
+        return "Heavy workload and lower completion"
+    if workload >= thresholds.heavy and gap >= thresholds.gap:
+        return "Heavy workload and strong completion"
+    if workload <= thresholds.low and gap <= -thresholds.gap:
+        return "Below-average workload and lower completion"
+    if gap <= -thresholds.gap:
+        return "Average workload and lower completion"
+    if gap >= thresholds.gap:
+        return "Completion ahead of region"
+    return "Generally in line"
+
+
+def comparison(frame, baseline, by, thresholds=Thresholds()):
+    result = aggregate(frame, by)
+    baseline_metrics = totals(baseline)
+    individual = "technician_key" in by
+    workload = result["eligible"] if individual else result["workload"]
+    regional_workload = baseline_metrics["workload"]
+    index = workload / regional_workload if pd.notna(regional_workload) and regional_workload > 0 else workload * float("nan")
+    result["workload_vs_region"] = index - 1
+    result["completion_difference_pp"] = (result["completion"] - baseline_metrics["completion"]) * 100
+    result["benchmark_closed"] = result["eligible"] * baseline_metrics["completion"]
+    result["closed_gap"] = result["closed"] - result["benchmark_closed"]
+    result["completion_rank"] = result["completion"].rank(method="min", ascending=False).astype("Int64")
+    result["workload_rank"] = workload.rank(method="min", ascending=False).astype("Int64")
+    result["insight"] = [insight(ratio, gap / 100, thresholds) for ratio, gap in zip(index, result["completion_difference_pp"])]
+    return result
+
+
+def technician_comparison(scope, baseline, thresholds=Thresholds()):
+    people = scope[scope["is_person"]]
+    regional = baseline[baseline["is_person"]]
+    display_names = regional.drop_duplicates("technician_key").set_index("technician_key")["technician"]
+    output = comparison(people, baseline, ["technician_key"], thresholds)
+    assignments = regional.groupby(["technician_key", "asm_key", "rsm", "director"], as_index=False).agg(assigned=("wo", "size"))
+    primary = assignments.sort_values(["technician_key", "assigned", "asm_key", "rsm", "director"], ascending=[True, False, True, True, True]).drop_duplicates("technician_key")
+    asm_names = regional.drop_duplicates("asm_key").set_index("asm_key")["asm"]
+    primary["primary_asm"] = primary["asm_key"].map(asm_names)
+    tied = assignments.merge(primary[["technician_key", "assigned"]], on=["technician_key", "assigned"])
+    relationships = assignments.groupby("technician_key")["asm_key"].nunique()
+    regional_counts = regional.groupby("technician_key")["wo"].nunique()
+    output["technician"] = output["technician_key"].map(display_names)
+    output = output.merge(primary[["technician_key", "primary_asm", "director", "rsm"]], on="technician_key", how="left")
+    output["primary_tie"] = output["technician_key"].map(tied.groupby("technician_key").size()).gt(1)
+    output["asm_relationships"] = output["technician_key"].map(relationships)
+    output["regional_total"] = output["technician_key"].map(regional_counts)
+    output["other_asm_workload"] = output["regional_total"] - output["total"]
+    output["share_under_selection"] = output["total"] / output["regional_total"]
+    team_average = totals(scope)["workload"]
+    output["team_average"] = team_average
+    output["workload_vs_team"] = output["eligible"] / team_average - 1 if pd.notna(team_average) and team_average else float("nan")
+    output["regional_average"] = totals(baseline)["workload"]
+    return output
