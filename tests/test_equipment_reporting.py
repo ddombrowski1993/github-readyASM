@@ -9,9 +9,10 @@ from uuid import uuid4
 import pandas as pd
 import pytest
 from openpyxl import load_workbook
-from sqlalchemy import create_engine, event, select, text
+from sqlalchemy import create_engine, event, insert, select, text
 from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 from src import equipment_reporting as reporting
 from src import equipment_reporting_schedule as schedule
@@ -73,6 +74,41 @@ def test_weighting_benchmarks_cross_asm_and_ties():
     assert tied["completion_rank"].tolist() == [1, 1]
 
 
+def test_employee_roles_separate_management_from_staffing_without_dropping_work():
+    data = reporting.prepared(pd.DataFrame(parsed(
+        item(1, "manager-wo", tech="Morgan Manager"),
+        item(2, "tech-wo", tech="Taylor Tech"),
+    ).rows), {"morgan manager": "Area Service Manager", "taylor tech": "PMT Technician"})
+    totals = reporting.totals(data)
+    assert totals["total"] == 2 and totals["closed"] == 2
+    assert totals["technicians"] == 1 and totals["workload"] == 1
+    assert reporting.benchmarks(data)["median_workload"] == 1
+    assert data.set_index("technician")["assignee_class"].to_dict() == {
+        "Morgan Manager": "Management-held", "Taylor Tech": "Field Technician",
+    }
+    override = reporting.prepared(pd.DataFrame(parsed(item(1, "override", tech="Morgan Manager")).rows),
+                                 {"morgan manager": "Area Service Manager"},
+                                 {"morgan manager": "Field Technician"})
+    assert reporting.totals(override)["technicians"] == 1
+
+
+def test_asm_identity_comparison_consolidates_across_management_groups():
+    records = []
+    for group, total, completed in (("Kent / Quantres", 194, 190), ("Other / RSM", 3810, 3591)):
+        director, rsm = group.split(" / ")
+        for index in range(total):
+            row = list(item(30000 + index, f"{group}-{index}", asm="Logan Darby",
+                            status=reporting.CLOSED if index < completed else reporting.ACCEPTED))
+            row[10], row[11] = rsm, director
+            records.append(tuple(row))
+    data = reporting.prepared(pd.DataFrame(parsed(*records).rows))
+    comparison = reporting.comparison(data, data, ["asm_key"])
+    assert len(comparison) == 1
+    assert comparison.iloc[0]["total"] == 4004
+    assert comparison.iloc[0]["closed"] == 3781
+    assert comparison.iloc[0]["completion"] == pytest.approx(3781 / 4004)
+
+
 def test_schedule_progress_preserves_overall_and_assigned_coverage():
     plan = schedule.reference_schedule([
         {"store": str(store), "technician": "Angel A.", "month": "2026-07-01"}
@@ -94,9 +130,44 @@ def test_schedule_progress_preserves_overall_and_assigned_coverage():
     assert progress.loc["7", "scheduled_month"].month == 9 and wos.loc[wos["wo"].eq("G"), "dispatched"].item() == "July"
     monthly = schedule.monthly_progress(progress.reset_index())
     assert monthly.iloc[0]["completion"] == .5 and monthly.iloc[0]["no_data"] == 1
+    assert monthly.iloc[0]["partial"] == 1 and monthly.iloc[0]["in_progress"] == 1
+    assert monthly.iloc[0][["fully_complete", "partial", "not_started", "in_progress", "no_data"]].sum() == monthly.iloc[0]["scheduled_stores"]
     assert schedule.earlier_incomplete(monthly).iloc[0]["open"] == 3
     action = schedule.action_orders(wos, progress.reset_index(), True)
     assert action["wo"].tolist() == ["C"] and schedule.equipment_trends(action).iloc[0]["equipment"] == "Slurpee"
+
+
+def test_schedule_heatmap_distinguishes_no_assignment_from_no_schedule():
+    from src.equipment_reporting_ui import heatmap_matrix
+
+    plan = schedule.reference_schedule([
+        {"store": "1", "technician": "Angel", "month": "2026-07-01"},
+        {"store": "2", "technician": "Angel", "month": "2026-08-01"},
+    ])
+    data = prepared(item(1, "closed", tech="Angel"))
+    monthly = schedule.monthly_progress(schedule.scheduled_progress(plan, data))
+    matrix = heatmap_matrix(monthly, "2026 H2", "completion", ["Angel", "Berta"])
+    angel = matrix.set_index("scheduled_technician").loc["Angel"]
+    berta = matrix.set_index("scheduled_technician").loc["Berta"]
+    assert angel["Jul 2026"] == 1
+    assert angel["Aug 2026"] == "Missing data"
+    assert angel["Sep 2026"] == "—"
+    assert (berta == "No schedule found").all()
+
+
+def test_all_reported_store_progress_does_not_depend_on_schedule_coverage():
+    data = prepared(item(1, "a", tech="Angel"), item(1, "b", tech="Berta", status=reporting.ACCEPTED),
+                    item(2, "c", tech="Berta", status=reporting.WIP))
+    plan = schedule.reference_schedule([{"store": "1", "technician": "Angel", "month": "2026-07-01"}])
+    operational = pd.DataFrame([{"store": "1", "current_pmt": "Angel"}])
+    progress = schedule.reported_store_progress(data, operational, plan).set_index(["store", "reported_technician"])
+    assert len(progress) == 3
+    assert progress.loc[("1", "Angel"), "total"] == 2
+    assert progress.loc[("1", "Berta"), "total"] == 2
+    assert pd.isna(progress.loc[("2", "Berta"), "scheduled_month"])
+    assert progress.loc[("1", "Berta"), "assignment_mismatch"]
+    aliased = schedule.reported_store_progress(data, operational, plan, {"berta": "angel"})
+    assert not aliased.loc[aliased["reported_technician"].eq("Berta"), "assignment_mismatch"].any()
 
 
 def test_schedule_reconciliation_reports_missing_roster_data_and_schedule():
@@ -517,6 +588,81 @@ def test_equipment_workspace_sections_and_exports(postgres, monkeypatch):
     finally:
         event.remove(engine, "before_cursor_execute", capture)
     assert set(executed) == {"select"}
+
+
+def test_equipment_reporting_streamlit_upload_sections_and_exports_sqlite(monkeypatch):
+    """Exercise the actual Streamlit controls without requiring a live PG service."""
+    from streamlit.testing.v1 import AppTest
+    from src import equipment_reporting_ui as ui
+    from src.equipment_reporting_models import EquipmentReportingBase, EquipmentSnapshot, EquipmentWorkOrder
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    EquipmentReportingBase.metadata.create_all(engine)
+    monkeypatch.setattr(ui, "can_edit_current_scope", lambda: True)
+    monkeypatch.setattr(ui, "authenticated_user_id", lambda: ACTOR)
+    monkeypatch.setattr(ui, "effective_account_slug", lambda: "test")
+    monkeypatch.setattr(ui, "can_access_account_slug", lambda slug: slug == "test")
+    monkeypatch.setattr(ui, "current_account_schema", lambda: "fp_test")
+    monkeypatch.setattr(ui.db, "get_database_url", lambda: str(engine.url))
+    monkeypatch.setattr(ui.db, "get_engine", lambda *args, **kwargs: engine)
+    monkeypatch.setattr(ui.storage, "require_schema", lambda connection, schema: None)
+    monkeypatch.setattr(ui.schedule, "schedule_runs", lambda *args, **kwargs: [])
+    monkeypatch.setattr(ui.schedule, "operational_stores", lambda *args, **kwargs:
+                        pd.DataFrame(columns=["store_id", "store", "address", "current_pmt"]))
+
+    def sqlite_save(session, actor, preview, filename, sheet, cycle, as_of, scope=None, label=None):
+        scope, label = scope or storage.detected_scope(preview)[0], label or "uploaded teams"
+        snapshot = EquipmentSnapshot(cycle=cycle, scope_kind=scope, scope_label=label, as_of=as_of,
+                                     imported_by=actor, filename=filename, worksheet=sheet,
+                                     fingerprint=preview.fingerprint, row_count=len(preview.rows),
+                                     validation=preview.counts, status="Validated")
+        session.add(snapshot)
+        session.flush()
+        session.execute(insert(EquipmentWorkOrder), [dict(row, snapshot_id=snapshot.id) for row in preview.rows])
+        return snapshot.id, True
+
+    monkeypatch.setattr(ui.storage, "save_snapshot", sqlite_save)
+    source = BytesIO()
+    pd.DataFrame([dict(zip(COLUMNS, item(100, "a", tech="Angel", asm="A"))),
+                  dict(zip(COLUMNS, item(200, "b", tech="Berta", asm="B", status=reporting.ACCEPTED)))]).to_excel(source, index=False)
+    app = AppTest.from_string("from src.equipment_reporting_ui import render_equipment_reporting\nrender_equipment_reporting()",
+                              default_timeout=60)
+    app.session_state["authenticated"] = True
+    app.session_state["user_id"] = int(ACTOR)
+    app.session_state["account_slug"] = "test"
+    app.run()
+    assert not app.exception and len(app.file_uploader) == 1
+    app.file_uploader[0].set_value(("report.xlsx", source.getvalue(),
+                                   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")).run()
+    assert not app.exception and not app.error
+    app.radio[0].set_value("Import & Reports").run()
+    next(button for button in app.button if button.label == "Import and Update Analytics").click().run()
+    assert not app.exception and not app.error
+    assert any(metric.label == "Total WOs" and metric.value == "2" for metric in app.metric)
+    assert len(app.get("plotly_chart")) > 0
+    for section in ui.SECTIONS[1:]:
+        app.radio[0].set_value(section).run()
+        assert not app.exception, [error.message for error in app.exception]
+        assert not app.error, [error.value for error in app.error]
+    app.selectbox(key=next(box.key for box in app.selectbox if box.label == "Format")).select("Both")
+    next(button for button in app.button if button.label == "Generate Report").click().run()
+    assert not app.exception and not app.error
+    assert app.session_state["equipment_generated"][1][:2] == b"PK"
+    assert app.session_state["equipment_generated"][2][:4] == b"%PDF"
+    with Session(engine) as session:
+        assert len(storage.work_orders(session, storage.snapshots(session)[0].id)) == 2
+    refreshed = AppTest.from_string(
+        "from src.equipment_reporting_ui import render_equipment_reporting\nrender_equipment_reporting()",
+        default_timeout=60,
+    )
+    refreshed.session_state["authenticated"] = True
+    refreshed.session_state["user_id"] = int(ACTOR)
+    refreshed.session_state["account_slug"] = "test"
+    refreshed.run()
+    assert not refreshed.exception and not refreshed.error
+    assert any(metric.label == "Total WOs" and metric.value == "2" for metric in refreshed.metric)
+    engine.dispose()
 
 
 def test_original_work_order_analytics_upload_dashboard_and_export(postgres, monkeypatch):

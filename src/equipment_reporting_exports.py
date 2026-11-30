@@ -18,9 +18,11 @@ from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, 
 GREEN = "174C39"
 PALE = "F1F5F3"
 PERCENT_FIELDS = {"completion", "assigned_completion", "store_completion", "share_under_selection",
-                  "workload_vs_region", "workload_vs_team", "open_pct", "team_backlog_share"}
+                  "workload_vs_region", "workload_vs_team", "open_pct", "team_backlog_share",
+                  "accepted_pct", "wip_pct", "closed_pct"}
 HEADINGS = {
-    "wo": "WO Number", "wip": "Work In Progress", "asm": "ASM", "rsm": "RSM", "total": "Total WOs",
+    "wo": "WO Number", "wip": "Work In Progress", "asm": "ASM", "rsm": "RSM", "director": "Director",
+    "technician": "Technician", "total": "Total WOs",
     "closed": "Closed Complete", "open": "Open WOs", "completion": "Completion %",
     "technicians": "Technicians With Work Orders", "workload": "Avg WOs per Technician",
     "open_per_tech": "Open WOs per Technician", "workload_vs_region": "Workload vs. Region",
@@ -31,6 +33,8 @@ HEADINGS = {
     "assigned_completion": "Scheduled Technician Completion %",
     "open_pct": "Open %", "team_backlog_share": "Share of Team Backlog", "assigned": "Assigned WOs",
     "equipment": "Equipment PM", "stores": "Stores Affected", "technicians": "Technicians Affected",
+    "accepted_pct": "Accepted %", "wip_pct": "Work In Progress %",
+    "closed_pct": "Closed Complete %", "display_total": "Total WOs Dispatched",
 }
 
 

@@ -2,6 +2,9 @@
 from datetime import date
 from hashlib import sha256
 import logging
+import json
+import os
+import subprocess
 
 import pandas as pd
 import plotly.express as px
@@ -28,7 +31,7 @@ TEAM_COLUMNS = ["technician", "total", "closed", "accepted", "wip", "open", "com
 SCHEDULE_DETAIL = ["scheduled_technician", "scheduled_month", "store", "total_assigned", "total", "closed", "open",
                    "completion", "assigned_completion", "completion_status", "assignment_mismatch", "ambiguous_schedule"]
 MONTH_COLUMNS = ["scheduled_technician", "scheduled_month", "scheduled_stores", "assigned_wos", "closed", "open",
-                 "completed_assigned", "open_assigned", "fully_complete", "partial", "not_started", "in_progress",
+                 "eligible", "completed_assigned", "open_assigned", "fully_complete", "partial", "not_started", "in_progress",
                  "no_data", "mismatches", "completion", "store_completion"]
 SUMMARY_COLUMNS = ["total", "closed", "open", "accepted", "wip", "cancelled", "unknown", "completion", "technicians", "workload", "open_per_tech", "stores"]
 COMPARISON_COLUMNS = ["total", "closed", "accepted", "wip", "open", "completion", "technicians", "workload",
@@ -36,17 +39,34 @@ COMPARISON_COLUMNS = ["total", "closed", "accepted", "wip", "open", "completion"
 AUTHORIZED = "Authorized population"
 ALL = "All"
 DEFAULT_VENDORS = ["Vixxo", "Smart Care Equipment Solutions", "Mako Industries"]
+ASSIGNEE_CLASSES = ["Field Technician", "Management-held", "Unverified Assignee", "Help Desk", "Vendor", "Unassigned", "Other assignee"]
 
 
 @st.cache_data(ttl=240, max_entries=6, show_spinner=False)
-def cached_orders(url_digest, schema, snapshot_id):
+def cached_orders(url_digest, schema, snapshot_id, classification_json="{}"):
     engine = db.get_engine(schema=schema)
     with Session(engine) as session:
-        return metrics.prepared(storage.work_orders(session, snapshot_id))
+        raw = storage.work_orders(session, snapshot_id)
+        roles = schedule.employee_roles(session)
+        configuration = storage.configuration(session)
+    overrides = json.loads(classification_json or "{}")
+    return metrics.prepared(raw, roles, overrides or configuration.get("assignee_classifications", {}))
 
 
 def heading(title):
     st.markdown(f"<h3 style='color:#174c39'>{title}</h3>", unsafe_allow_html=True)
+
+
+@st.cache_data(show_spinner=False)
+def build_identifier():
+    for name in ("GITHUB_SHA", "COMMIT_SHA", "STREAMLIT_COMMIT_SHA"):
+        if os.getenv(name):
+            return os.environ[name][:12]
+    try:
+        return subprocess.check_output(["git", "rev-parse", "--short=12", "HEAD"],
+                                       stderr=subprocess.DEVNULL, text=True, timeout=1).strip()
+    except Exception:
+        return "build id unavailable"
 
 
 def columns(frame, names):
@@ -76,9 +96,10 @@ def dataframe(frame, key, page_size=50, highlight_asm=None):
         else:
             formats[label(column)] = st.column_config.NumberColumn(format="percent")
     display = view.rename(columns=label)
-    if highlight_asm and "ASM" in display:
+    asm_column = "ASM" if "ASM" in display else "Asm" if "Asm" in display else None
+    if highlight_asm and asm_column:
         display = display.style.apply(
-            lambda row: ["background-color: #d8f0e4" if row["ASM"] == highlight_asm else ""] * len(row),
+            lambda row: ["background-color: #d8f0e4" if row[asm_column] == highlight_asm else ""] * len(row),
             axis=1,
         )
     st.dataframe(display, column_config=formats, hide_index=True)
@@ -97,6 +118,20 @@ def options(frame, column):
 
 def filter_eq(frame, column, selected):
     return frame if selected == ALL else frame[frame[column].eq(selected)]
+
+
+def assignee_population(frame, mode):
+    result = frame.copy()
+    if mode == "Include management-held assignments":
+        result["staffing_contributor"] = result["is_person"] & result["assignee_class"].isin(
+            {"Field Technician", "Unverified Assignee", "Management-held"}
+        )
+    elif mode == "Verified field technicians only":
+        result["staffing_contributor"] = result["assignee_class"].eq("Field Technician")
+    result["staffing_wo"] = result["person_wo"] & result["staffing_contributor"]
+    result["staffing_open"] = result["person_open"] & result["staffing_contributor"]
+    result["contributing"] = result["technician_key"].where(result["staffing_wo"])
+    return result
 
 
 def kpis(row):
@@ -138,6 +173,7 @@ def progress_filters(progress, context_date, prefix, incomplete=False):
 
 def heatmap_matrix(monthly, cycle, field, technicians=None):
     months = metrics.cycle_months(cycle)
+    scheduled_people = set(monthly["scheduled_technician"]) if not monthly.empty else set()
     if monthly.empty:
         matrix = pd.DataFrame(index=pd.Index([], name="scheduled_technician"), columns=months)
         present_cells = pd.DataFrame(index=pd.Index([], name="scheduled_technician"), columns=months)
@@ -148,8 +184,14 @@ def heatmap_matrix(monthly, cycle, field, technicians=None):
         matrix = matrix.reindex(index=sorted(set(technicians), key=str.casefold))
         present_cells = present_cells.reindex(index=matrix.index)
     matrix = matrix.astype(object).mask(matrix.isna() & present_cells.notna(), "Missing data")
-    matrix = matrix.mask(matrix.isna() & (technicians is not None), "No schedule found")
-    matrix = matrix.fillna("—")
+    matrix = matrix.astype(object).where(matrix.notna(), "—")
+    if technicians is not None:
+        # A technician who has some scheduled months gets a neutral dash for
+        # months with no assignment. Reserve the explicit missing-schedule
+        # message for a technician with no rows in the selected source at all.
+        missing_people = matrix.index.difference(scheduled_people)
+        if len(missing_people):
+            matrix.loc[missing_people, :] = "No schedule found"
     matrix.columns = [month.strftime("%b %Y") for month in months]
     return matrix.reset_index()
 
@@ -204,7 +246,7 @@ def completion_stack(monthly, month=None):
     return result.melt(id_vars="scheduled_technician", var_name="store_state", value_name="stores")
 
 
-def charts(frame, group, baseline, key):
+def charts(frame, group, baseline, key, green_threshold=.9, yellow_threshold=.7, highlight=None):
     if frame.empty:
         return
     view = frame.copy()
@@ -223,11 +265,58 @@ def charts(frame, group, baseline, key):
         open_field = "open" if "technician_key" in group else "open_per_tech"
         field = {"Completion ranking": "completion", "Workload ranking": "chart_workload", "Open workload ranking": open_field}[chart]
         view = view.sort_values(field, ascending=False).head(30).sort_values(field)
-        fig = px.bar(view, x=field, y="population", orientation="h", color_discrete_sequence=["#28765a"],
+        color = None
+        color_map = None
+        if field == "completion":
+            view["completion_band"] = view[field].map(
+                lambda value: "Green" if value >= green_threshold
+                else "Yellow" if value >= yellow_threshold else "Red")
+            if highlight and "asm" in view:
+                view.loc[view["asm"].eq(highlight), "completion_band"] = "Selected team"
+            color = "completion_band"
+            color_map = {"Green": "#198754", "Yellow": "#e6a700", "Red": "#c83e4d", "Selected team": "#174c39"}
+        fig = px.bar(view, x=field, y="population", orientation="h", color=color,
+                     color_discrete_map=color_map, color_discrete_sequence=["#28765a"],
                      labels={field: "Workload" if field == "chart_workload" else label(field), "population": ""})
         if field == "completion":
-            fig.update_xaxes(tickformat=".0%")
+            fig.update_xaxes(tickformat=".0%", range=[0, 1])
+        fig.update_layout(height=max(360, min(900, 80 + 30 * len(view))))
     st.plotly_chart(fig, width="stretch")
+
+
+def monthly_display(monthly):
+    labels = {
+        "total": "Whole-store WOs", "eligible": "Whole-store eligible WOs",
+        "closed": "Whole-store completed WOs", "open": "Whole-store open WOs",
+        "completion": "Whole-store WO completion %", "store_completion": "Fully completed stores %",
+        "assigned_wos": "Scheduled technician assigned WOs",
+        "completed_assigned": "Scheduled technician completed WOs",
+        "open_assigned": "Scheduled technician open WOs",
+        "scheduled_stores": "Scheduled stores", "fully_complete": "Fully completed stores",
+        "partial": "Partially completed stores", "not_started": "Not started stores",
+        "in_progress": "In-progress stores (no closed WOs)", "no_data": "Stores with missing reporting data",
+        "mismatches": "Stores with assignment discrepancy",
+    }
+    return columns(monthly, MONTH_COLUMNS).rename(columns=labels)
+
+
+def hierarchy_rows(frame, by):
+    if frame.empty:
+        return pd.DataFrame()
+    grouped = metrics.aggregate(frame, by)
+    grouped["accepted_pct"] = grouped["accepted"] / grouped["total"].where(grouped["total"].ne(0))
+    grouped["wip_pct"] = grouped["wip"] / grouped["total"].where(grouped["total"].ne(0))
+    grouped["closed_pct"] = grouped["closed"] / grouped["total"].where(grouped["total"].ne(0))
+    grouped["display_total"] = grouped["total"]
+    return grouped
+
+
+def hierarchy_table(frame, by, sort_field="completion"):
+    grouped = hierarchy_rows(frame, by)
+    if grouped.empty:
+        return grouped
+    fields = [*by, "accepted", "accepted_pct", "wip", "wip_pct", "closed", "closed_pct", "display_total", "completion"]
+    return grouped.sort_values(sort_field, ascending=False, na_position="last")[fields]
 
 
 def vendor_analysis(frame, approved):
@@ -388,6 +477,11 @@ def methodology(engine, baseline, config, thresholds, prefix):
             vendors = st.text_area("Configured approved vendor patterns, one per line", "\n".join(config.get("vendors", DEFAULT_VENDORS)))
             aliases = st.text_area("Verified schedule-name aliases, one Scheduled Name = Reported Name per line",
                                    "\n".join(f"{key} = {value}" for key, value in config.get("aliases", {}).items()))
+            assignee_classes = st.text_area(
+                "Assignee role overrides, one Reported Name = Classification per line",
+                "\n".join(f"{name} = {kind}" for name, kind in config.get("assignee_classifications", {}).items()),
+                help="Use Field Technician, Management-held, Unverified Assignee, Help Desk, Vendor, Unassigned, or Other assignee. Employee roles are matched automatically when available; names alone are not used to infer a role.",
+            )
             submitted = st.form_submit_button("Save reporting settings")
         if submitted:
             try:
@@ -399,12 +493,21 @@ def methodology(engine, baseline, config, thresholds, prefix):
                     if not sep or not first.strip() or not second.strip():
                         raise ValueError("Enter aliases as Scheduled Name = Reported Name.")
                     mapping[metrics.person_key(first)] = metrics.person_key(second)
+                class_mapping = {}
+                for line in assignee_classes.splitlines():
+                    if not line.strip():
+                        continue
+                    first, sep, second = line.partition("=")
+                    if not sep or not first.strip() or second.strip() not in ASSIGNEE_CLASSES:
+                        raise ValueError("Enter assignee overrides as Reported Name = one of the listed classifications.")
+                    class_mapping[metrics.person_key(first)] = second.strip()
                 with Session(engine) as session, session.begin():
                     if yellow >= green:
                         raise ValueError("The yellow completion threshold must be lower than the green threshold.")
                     storage.save_configuration(session, {"heavy": heavy / 100, "low": low / 100, "gap": gap / 100,
                                                 "completion_green": green / 100, "completion_yellow": yellow / 100,
-                                                "vendors": [name.strip() for name in vendors.splitlines() if name.strip()], "aliases": mapping})
+                                                "vendors": [name.strip() for name in vendors.splitlines() if name.strip()],
+                                                "aliases": mapping, "assignee_classifications": class_mapping})
                 st.session_state[prefix + "notice"] = "Reporting settings saved."
                 st.rerun()
             except (ValueError, PermissionError) as exc:
@@ -422,9 +525,13 @@ def report_tables(frame, baseline, progress, cycle, thresholds, config, equipmen
     if not insights.empty:
         summary.update(insights.iloc[0][names].to_dict())
     comparison_parts = []
-    for group_names in [["director", "rsm", "asm"], ["rsm"], ["director", "rsm"], ["director"]]:
+    for level_name, group_names in [("ASM", ["asm_key"]), ("RSM", ["rsm"]),
+                                    ("Director / RSM Group", ["director", "rsm"]), ("Director", ["director"])]:
         table = metrics.comparison(frame, baseline, group_names, thresholds)
-        table["comparison_level"] = " / ".join(label(name) for name in group_names)
+        if level_name == "ASM" and not table.empty:
+            names = frame.drop_duplicates("asm_key").set_index("asm_key")["asm"]
+            table["asm"] = table["asm_key"].map(names)
+        table["comparison_level"] = level_name
         comparison_parts.append(table)
     equipment_population = schedule.equipment_population(frame, progress, equipment_mode)
     equipment_summary = schedule.equipment_totals(equipment_population)
@@ -433,7 +540,7 @@ def report_tables(frame, baseline, progress, cycle, thresholds, config, equipmen
     return {
         "Executive Summary": pd.DataFrame([summary]),
         "Team Performance": columns(people, TEAM_COLUMNS + ["completion_rank", "workload_rank"]),
-        "Monthly Progress": columns(monthly, MONTH_COLUMNS),
+        "Monthly Progress": monthly_display(monthly),
         "WO Completion Matrix": heatmap_matrix(monthly, cycle, "completion"),
         "Store Completion Matrix": heatmap_matrix(monthly, cycle, "store_completion"),
         "Store Progress": columns(progress, SCHEDULE_DETAIL),
@@ -454,6 +561,8 @@ def report_tables(frame, baseline, progress, cycle, thresholds, config, equipmen
 
 
 TEMPLATES = {
+    "Regional Management Overview": ["Executive Summary", "Management Comparison", "Benchmarks", "Vendor Analysis", "Dispatch Month"],
+    "Director/RSM/ASM Summary Report": ["Executive Summary", "Management Comparison", "Benchmarks"],
     "Team Performance Report": ["Executive Summary", "Team Performance", "Monthly Progress", "WO Completion Matrix", "Earlier-Month Work", "Incomplete Stores", "Team Outstanding Equipment PMs", "Equipment Performance Heatmap", "Benchmarks"],
     "Individual Technician Action Report": ["Executive Summary", "Monthly Progress", "Earlier-Month Work", "Incomplete Stores", "Outstanding Work Orders", "Equipment Trends", "Outstanding Equipment by Technician", "Equipment Outstanding Work Orders"],
     "Monthly Schedule Progress Report": ["Monthly Progress", "WO Completion Matrix", "Store Completion Matrix", "Earlier-Month Work", "Store Progress"],
@@ -461,6 +570,8 @@ TEMPLATES = {
     "Management Comparison Report": ["Executive Summary", "Management Comparison", "Benchmarks", "Vendor Analysis", "Dispatch Month"],
     "ASM Comparison Report": ["Management Comparison", "Benchmarks"],
     "RSM and Director Comparison Report": ["Management Comparison", "Benchmarks"],
+    "Outstanding Equipment Report": ["Team Outstanding Equipment PMs", "Outstanding Equipment by Technician",
+                                     "Equipment Performance Heatmap", "Equipment Outstanding Work Orders"],
     "Custom Report": [],
 }
 
@@ -473,6 +584,8 @@ def render_exports(frame, baseline, progress, region_progress, snapshot, thresho
     level = choice(controls[2], "Report scope", ["Current filters", "Multiple technicians", "ASM", "RSM", "Director", "Authorized comparison", "Individual store", "Scheduled month"], prefix + "report_scope")
     if template == "Individual Technician Action Report":
         level = "Individual technician"
+    elif template == "Regional Management Overview":
+        level = "Authorized comparison"
     report_frame = baseline if level == "Authorized comparison" else frame
     report_progress = region_progress if level == "Authorized comparison" else progress
     equipment_mode = st.session_state.get(prefix + "equipment_mode", "Partially completed stores only")
@@ -504,7 +617,7 @@ def render_exports(frame, baseline, progress, region_progress, snapshot, thresho
     all_tables = report_tables(report_frame, baseline, report_progress, snapshot.cycle, thresholds, config, equipment_mode)
     if template in {"ASM Comparison Report", "RSM and Director Comparison Report"}:
         table = all_tables["Management Comparison"]
-        asm_rows = table["comparison_level"].eq("Director / RSM / ASM")
+        asm_rows = table["comparison_level"].eq("ASM")
         all_tables["Management Comparison"] = table[asm_rows if template == "ASM Comparison Report" else ~asm_rows]
     sections = (st.multiselect("Report sections", list(all_tables), default=["Executive Summary"], key=prefix + "report_custom")
                 if template == "Custom Report" else TEMPLATES[template])
@@ -616,15 +729,22 @@ def render_equipment_reporting():
     except Exception:
         LOG.exception("Equipment reporting database unavailable")
         st.error("The reporting database is temporarily unavailable. You can preview a workbook while saving is unavailable.")
-    st.caption("Upload a workbook to analyze PM completion, team workloads, scheduled stores, and outstanding work orders.")
     if notice := st.session_state.pop(prefix + "notice", None):
         st.success(notice)
-    with st.container(border=True):
+    if engine is not None:
+        with Session(engine) as session:
+            available = storage.snapshots(session)
+    else:
+        available = []
+    with st.expander("Upload New Equipment Reporting Workbook", expanded=not available):
+        st.caption("Upload a workbook to update the active PM completion, workload, schedule, and backlog analytics.")
         import_panel(engine, actor, prefix)
     if engine is None:
         return
-    with Session(engine) as session:
-        available = storage.snapshots(session)
+    if available:
+        recent = max(available, key=lambda item: item.id)
+        st.caption(f"Active reporting dataset · {recent.cycle} · as of {recent.as_of} · "
+                   f"{recent.row_count:,} work orders · {recent.scope_kind} · snapshot #{recent.id}")
     nav_key = prefix + "section"
     pending = st.session_state.pop(prefix + "activate_snapshot", None)
     activated = next((item for item in available if item.id == pending), None)
@@ -651,13 +771,21 @@ def render_equipment_reporting():
     snapshot = snapshots_by_choice[choice(header_cols[2], "Data as-of snapshot", list(snapshots_by_choice), prefix + "snapshot")]
     st.caption(f"Data as of **{snapshot.as_of}** · {snapshot.cycle} · {snapshot.scope_kind} · {snapshot.scope_label}")
     digest = sha256(url.encode()).hexdigest()
-    regional = cached_orders(digest, schema, snapshot.id)
     with Session(engine) as session:
         config = storage.configuration(session)
+    classification_json = json.dumps(config.get("assignee_classifications", {}), sort_keys=True)
+    regional = cached_orders(digest, schema, snapshot.id, classification_json)
     thresholds = metrics.Thresholds(**{key: config[key] for key in ("heavy", "low", "gap") if key in config})
     heat_green = float(config.get("completion_green", .9))
     heat_yellow = float(config.get("completion_yellow", .7))
     keys = [prefix + field for field in ("director", "rsm", "asm", "technician", "status", "type")]
+    defaults_key = prefix + "filter_defaults_v1"
+    if defaults_key not in st.session_state:
+        # One-time upgrade for sessions that kept a prior default ASM selection.
+        # Subsequent tab switches preserve the user's choices.
+        for key in keys:
+            st.session_state.pop(key, None)
+        st.session_state[defaults_key] = True
 
     profile = " ".join(str(st.session_state.get(field) or "") for field in ("first_name", "last_name"))
     profile_key = metrics.person_key(profile)
@@ -670,12 +798,15 @@ def render_equipment_reporting():
             if not match.empty:
                 st.session_state[keys[2]] = match.iloc[0]
         elif view in {"all", "clear"}:
-            st.session_state[keys[2]] = ALL
+            for key in keys:
+                st.session_state[key] = ALL
+            if view == "all":
+                st.session_state[nav_key] = SECTIONS[0]
 
     controls = st.columns(3)
     controls[0].button("Clear Filters", on_click=reset_filters, args=("clear",), key=prefix + "clear")
     controls[1].button("My Team", on_click=reset_filters, args=("mine",), disabled=not regional["asm_key"].eq(profile_key).any(), key=prefix + "mine")
-    controls[2].button("All Authorized Teams", on_click=reset_filters, args=("all",), key=prefix + "all")
+    controls[2].button("Back to All Teams", on_click=reset_filters, args=("all",), key=prefix + "all")
     cols = st.columns(6)
     director = choice(cols[0], "Director", options(regional, "director"), keys[0])
     director_frame = filter_eq(regional, "director", director)
@@ -722,7 +853,18 @@ def render_equipment_reporting():
     if schedule_refs:
         schedule_options["Imported schedule reference (read-only)"] = None
     schedule_options["No schedule selected"] = None
-    source_name = choice(st, "Schedule source", list(schedule_options), prefix + "schedule_" + cycle)
+    published_source = next((name for name, run in schedule_options.items()
+                             if run is not None and run.status.strip().casefold() == "published"), None)
+    if published_source is None:
+        published_source = next((name for name, run in schedule_options.items() if run is not None),
+                                "Imported schedule reference (read-only)" if schedule_refs else "No schedule selected")
+    # Versioned widget key discards stale historical selections from earlier builds
+    # while preserving an intentional source selection within this build.
+    schedule_key = prefix + "schedule_source_v2_" + cycle
+    with st.expander("Schedule source and coverage", expanded=section == "Schedule & Store Progress"):
+        source_name = choice(st, "Schedule source", list(schedule_options), schedule_key, published_source)
+        if published_source in schedule_options:
+            st.caption(f"Recommended source: {published_source}. Historical runs remain available in the selector.")
     try:
         if source_name == "Imported schedule reference (read-only)":
             plan = schedule.reference_schedule(schedule_refs)
@@ -774,17 +916,42 @@ def render_equipment_reporting():
     if section == "Overview":
         heading("Overview")
         result = metrics.totals(frame)
-        kpis(result)
-        for slot, title, value in zip(st.columns(4), ("Accepted", "Named ASMs", "RSMs", "Directors"), (
-            result["accepted"], result["named_asms"], frame["rsm"].replace("", pd.NA).nunique(),
-            frame["director"].replace("", pd.NA).nunique(),
-        )):
-            slot.metric(title, f"{int(value):,}")
+        breadcrumb = ["All Reporting Teams"]
+        if director != ALL:
+            breadcrumb.append(director)
+        if rsm != ALL:
+            breadcrumb.append(rsm)
+        if asm != ALL:
+            breadcrumb.append(asm)
+        if technician != ALL:
+            breadcrumb.append(technician)
+        st.caption("  ›  ".join(breadcrumb) + f"  ·  {snapshot.cycle} · Data as of {snapshot.as_of}")
+        metric_rows = [
+            (("Total WOs", result["total"]), ("Closed Complete", result["closed"]),
+             ("Outstanding WOs", result["open"]), ("Completion", result["completion"])),
+            (("Accepted", result["accepted"]), ("Work In Progress", result["wip"]),
+             ("Unique stores", result["stores"]), ("Reporting assignees", frame["technician_key"].nunique())),
+            (("Directors", frame["director"].replace("", pd.NA).nunique()),
+             ("RSMs", frame["rsm"].replace("", pd.NA).nunique()),
+             ("ASMs", result["named_asms"]), ("Technicians with eligible WOs", result["technicians"])),
+        ]
+        for row in metric_rows:
+            slots = st.columns(4)
+            for slot, (title, value) in zip(slots, row):
+                shown = present(value, "completion") if title == "Completion" else f"{int(value):,}"
+                slot.metric(title, shown)
+        if pd.notna(result["completion"]):
+            st.progress(float(min(max(result["completion"], 0), 1)), text=f"Overall completion · {result['completion']:.1%}")
         statuses = pd.DataFrame({"status": [metrics.CLOSED, metrics.ACCEPTED, metrics.WIP, "Other / unknown", metrics.CANCELLED],
                                  "count": result[["closed", "accepted", "wip", "unknown", "cancelled"]].tolist()})
         left, right = st.columns(2)
         with left:
-            st.plotly_chart(px.bar(statuses, x="status", y="count", color="status", color_discrete_sequence=["#28765a", "#e7a52c", "#4b81c6", "#738197", "#a95745"]), width="stretch")
+            st.plotly_chart(px.pie(statuses[statuses["count"].gt(0)], names="status", values="count", hole=.58,
+                                   title="Work order status", color="status",
+                                   color_discrete_map={metrics.CLOSED: "#198754", metrics.ACCEPTED: "#e6a700",
+                                                       metrics.WIP: "#3977c5", "Other / unknown": "#738197",
+                                                       metrics.CANCELLED: "#a95745"}),
+                               width="stretch")
         with right:
             selected_hierarchy = frame[["director", "rsm"]].drop_duplicates()
             selected_director = director if director != ALL else selected_hierarchy.iloc[0]["director"] if len(selected_hierarchy) == 1 else ALL
@@ -797,14 +964,61 @@ def render_equipment_reporting():
             comparisons.append((AUTHORIZED, baseline))
             dataframe(pd.DataFrame([{"population": name, **metrics.totals(rows)[["completion", "workload", "open_per_tech"]].to_dict()} for name, rows in comparisons]), prefix + "summary")
             if asm != ALL:
-                ranks = metrics.comparison(baseline, baseline, ["director", "rsm", "asm"], thresholds)
-                dataframe(columns(ranks[ranks["asm"].eq(asm)], ["asm", "completion_rank", "workload_rank", "insight"]), prefix + "ranks")
+                ranks = metrics.comparison(baseline, baseline, ["asm_key"], thresholds)
+                names = baseline.drop_duplicates("asm_key").set_index("asm_key")["asm"]
+                ranks["asm"] = ranks["asm_key"].map(names)
+                dataframe(columns(ranks[ranks["asm_key"].eq(metrics.person_key(asm))],
+                                  ["asm", "completion", "completion_rank", "workload", "workload_rank", "insight"]),
+                          prefix + "ranks")
             benchmarks = metrics.totals(baseline)
             if pd.notna(result["workload"]) and pd.notna(benchmarks["workload"]) and pd.notna(result["completion"]) and pd.notna(benchmarks["completion"]):
                 workload = result["workload"] / benchmarks["workload"]
                 gap = result["completion"] - benchmarks["completion"]
                 st.write(f"{metrics.insight(workload, gap, thresholds)}. Workload is {abs(workload - 1):.1%} {'above' if workload >= 1 else 'below'} "
                          f"the authorized benchmark and completion differs by {gap * 100:+.1f} points.")
+        hierarchy_frame = filter_eq(filter_eq(baseline, "director", director), "rsm", rsm)
+        heading("Director, RSM, and ASM performance")
+        st.caption("Group percentages use work-order totals, so every completion rate is weighted by its own eligible WO count.")
+        hierarchy_sort = choice(st, "Organizational summary order", ["Highest completion", "Most work orders", "Most open work"],
+                                prefix + "hierarchy_sort")
+        hierarchy_field = {"Highest completion": "completion", "Most work orders": "total", "Most open work": "open"}[hierarchy_sort]
+        grand = hierarchy_rows(hierarchy_frame, [])
+        if not grand.empty:
+            grand = grand.iloc[0]
+            slots = st.columns(5)
+            for slot, title, value in zip(slots, ("Grand total", "Accepted", "Work In Progress", "Closed Complete", "Completion"),
+                                           (grand["total"], grand["accepted"], grand["wip"], grand["closed"], grand["completion"])):
+                slot.metric(title, present(value, "completion") if title == "Completion" else f"{int(value):,}")
+        director_groups = hierarchy_rows(hierarchy_frame, ["director"])
+        if director_groups.empty:
+            st.info("No management hierarchy rows are available for these filters.")
+        else:
+            director_groups = director_groups.sort_values(hierarchy_field, ascending=False, na_position="last")
+            for director_row in director_groups.itertuples(index=False):
+                director_name = getattr(director_row, "director") or "Director not listed"
+                director_frame = hierarchy_frame[hierarchy_frame["director"].eq(getattr(director_row, "director"))]
+                with st.expander(f"{director_name} · {int(getattr(director_row, 'total')):,} WOs · {getattr(director_row, 'completion'):.1%} complete"):
+                    rsm_groups = hierarchy_rows(director_frame, ["rsm"]).sort_values(hierarchy_field, ascending=False, na_position="last")
+                    for rsm_row in rsm_groups.itertuples(index=False):
+                        rsm_name = getattr(rsm_row, "rsm") or "RSM not listed"
+                        group_frame = director_frame[director_frame["rsm"].eq(getattr(rsm_row, "rsm"))]
+                        with st.expander(f"{rsm_name} · {int(getattr(rsm_row, 'total')):,} WOs · {getattr(rsm_row, 'completion'):.1%} complete"):
+                            asm_rows = hierarchy_rows(group_frame, ["asm_key"])
+                            if asm_rows.empty:
+                                continue
+                            asm_names = group_frame.drop_duplicates("asm_key").set_index("asm_key")["asm"]
+                            asm_rows["ASM"] = asm_rows["asm_key"].map(asm_names).fillna("ASM not listed")
+                            asm_rows = asm_rows.sort_values(hierarchy_field, ascending=False, na_position="last")
+                            asm_rows = asm_rows.rename(columns={"accepted": "Accepted WOs", "accepted_pct": "Accepted %",
+                                                                "wip": "Work In Progress", "wip_pct": "Work In Progress %",
+                                                                "closed": "Closed Complete", "closed_pct": "Closed Complete %",
+                                                                "total": "Total WOs Dispatched"})
+                            displayed = asm_rows[["ASM", "Accepted WOs", "Accepted %", "Work In Progress",
+                                                  "Work In Progress %", "Closed Complete", "Closed Complete %",
+                                                  "Total WOs Dispatched", "completion"]].rename(
+                                columns={"completion": "Completion %"})
+                            dataframe(displayed, prefix + "hierarchy_" + metrics.person_key(director_name + rsm_name).replace(" ", "_"),
+                                      highlight_asm=asm)
         team_leaderboard = metrics.technician_comparison(team, baseline, thresholds)
         team_leaderboard = team_leaderboard[team_leaderboard["completion"].notna()].sort_values("completion", ascending=False).head(20)
         if not team_leaderboard.empty:
@@ -816,7 +1030,7 @@ def render_equipment_reporting():
                                      color="completion_band", color_discrete_map={"Green": "#198754", "Yellow": "#e6a700", "Red": "#c83e4d"},
                                      labels={"completion": "WO completion", "technician": "Technician", "completion_band": "Completion band"}),
                                width="stretch")
-            workload = team[team["is_person"]].groupby("technician", as_index=False).agg(
+            workload = team[team["staffing_contributor"]].groupby("technician", as_index=False).agg(
                 completed=("completed", "sum"), accepted=("accepted", "sum"), in_progress=("in_progress", "sum"))
             right.plotly_chart(px.bar(workload.melt(id_vars="technician", var_name="status", value_name="work_orders"),
                                       x="work_orders", y="technician", color="status", orientation="h", barmode="stack",
@@ -839,7 +1053,20 @@ def render_equipment_reporting():
 
     elif section == "Team & Technician Analysis":
         heading("Team & Technician Analysis")
-        table = metrics.technician_comparison(team, baseline, thresholds)
+        classification_summary = team.groupby("assignee_class", as_index=False).agg(
+            assignees=("technician_key", "nunique"), total_wos=("wo", "nunique"),
+            open_wos=("open", "sum"), stores=("store", "nunique"))
+        with st.expander("Reporting assignee classifications"):
+            st.caption("Employee roles are used when available. Unmatched names remain unverified until configured; the overall WO totals always retain every assignment.")
+            dataframe(classification_summary, prefix + "assignee_classification_summary")
+            st.caption("Set explicit name-to-role overrides in Import & Reports → Reporting configuration.")
+        population_mode = choice(st, "Technician ranking population",
+                                 ["Field and unverified assignees (exclude management-held)",
+                                  "Verified field technicians only", "Include management-held assignments"],
+                                 prefix + "technician_population")
+        team_population = assignee_population(team, population_mode)
+        benchmark_population = assignee_population(baseline, population_mode)
+        table = metrics.technician_comparison(team_population, benchmark_population, thresholds)
         filter_name = choice(st, "Technician view", [ALL, "Highest workload", "Lowest completion", "Heavy workload", "Multiple ASM relationships", "No open work orders"], prefix + "team_filter")
         if filter_name == "Highest workload":
             table = table.sort_values("total", ascending=False)
@@ -868,7 +1095,7 @@ def render_equipment_reporting():
             fig.update_xaxes(tickformat=".0%", range=[0, 1])
             st.plotly_chart(fig, width="stretch")
         if not team.empty:
-            workload = team[team["is_person"]].groupby("technician", as_index=False).agg(
+            workload = team_population[team_population["staffing_contributor"]].groupby("technician", as_index=False).agg(
                 closed=("completed", "sum"), accepted=("accepted", "sum"), wip=("in_progress", "sum"))
             stacked_work = workload.melt(id_vars="technician", var_name="work_status", value_name="work_orders")
             st.plotly_chart(px.bar(stacked_work, x="work_orders", y="technician", color="work_status", orientation="h",
@@ -906,7 +1133,7 @@ def render_equipment_reporting():
 
     elif section == "Performance Comparison":
         heading("Performance Comparison")
-        grouping = {"ASM": ["director", "rsm", "asm"], "RSM": ["rsm"],
+        grouping = {"ASM": ["asm_key"], "RSM": ["rsm"],
                     "Director / RSM Group": ["director", "rsm"], "Director": ["director"], "Technician": ["technician_key"]}
         compare_by = choice(st, "Compare by", list(grouping), prefix + "compare_by")
         own_groups = regional.loc[regional["asm_key"].eq(profile_key), ["director", "rsm"]].drop_duplicates() if profile_key else pd.DataFrame()
@@ -928,12 +1155,25 @@ def render_equipment_reporting():
         group = grouping[compare_by]
         if compare_by == "Technician":
             table = metrics.technician_comparison(population, baseline, thresholds)
-            visible_columns = ["technician", "primary_asm", "director", "rsm", *COMPARISON_COLUMNS, "asm_relationships", "share_under_selection", "primary_tie"]
+            visible_columns = ["technician", "primary_asm", "director", "rsm", *COMPARISON_COLUMNS,
+                               "asm_relationships", "identity_review", "share_under_selection", "primary_tie"]
             chart_group = ["technician_key", "technician"]
         else:
             table = metrics.comparison(population, baseline, group, thresholds)
-            visible_columns = [*group, "named_asms", *COMPARISON_COLUMNS]
-            chart_group = group
+            if compare_by == "ASM":
+                names = baseline.drop_duplicates("asm_key").set_index("asm_key")["asm"]
+                table["asm"] = table["asm_key"].map(names)
+                relationships = (baseline[["asm_key", "director", "rsm"]].drop_duplicates()
+                                 .groupby("asm_key").size())
+                table["management_group_count"] = table["asm_key"].map(relationships).fillna(0).astype(int)
+                table["identity_review"] = table["management_group_count"].gt(1).map(
+                    {True: "Listed in multiple Director/RSM groups", False: ""}
+                )
+                visible_columns = ["asm", "management_group_count", "identity_review", *COMPARISON_COLUMNS]
+                chart_group = ["asm"]
+            else:
+                visible_columns = [*group, "named_asms", *COMPARISON_COLUMNS]
+                chart_group = group
         order = {"Highest completion": ("completion", False), "Lowest completion": ("completion", True),
                  "Highest workload": ("eligible" if compare_by == "Technician" else "workload", False),
                  "Lowest workload": ("eligible" if compare_by == "Technician" else "workload", True),
@@ -944,7 +1184,8 @@ def render_equipment_reporting():
         highlight = asm if asm != ALL else own_asm.iat[0] if not own_asm.empty else None
         dataframe(columns(table.sort_values(field, ascending=ascending), visible_columns), prefix + "comparison",
                   highlight_asm=highlight)
-        charts(table, chart_group, metrics.totals(baseline), prefix + "chart")
+        charts(table, chart_group, metrics.totals(baseline), prefix + "chart", heat_green, heat_yellow,
+               highlight if compare_by == "ASM" else None)
         with st.expander("Advanced benchmark figures and status percentages"):
             advanced = table.assign(**{name + "_share": table[name] / table["total"].where(table["total"].ne(0)) for name in ("accepted", "wip", "closed")})
             dataframe(advanced, prefix + "compare_advanced")
@@ -974,7 +1215,7 @@ def render_equipment_reporting():
             styled = display_matrix.style.apply(lambda _: colors, subset=subset, axis=None)
             st.dataframe(styled, hide_index=True)
         heading("Monthly store totals")
-        dataframe(columns(monthly, MONTH_COLUMNS), prefix + "monthly")
+        dataframe(monthly_display(monthly), prefix + "monthly")
         if not monthly.empty:
             month_labels = {month.strftime("%b %Y"): month for month in sorted(monthly["scheduled_month"].unique())}
             month_label = choice(st, "Store completion chart month", ["All selected months", *month_labels], prefix + "month_chart")
@@ -1053,13 +1294,66 @@ def render_equipment_reporting():
             selected = selected.merge(earlier[["technician", "earliest_month"]], left_on=["scheduled_technician", "scheduled_month"],
                                       right_on=["technician", "earliest_month"]).loc[lambda rows: rows["open"].gt(0)]
         dataframe(columns(selected, SCHEDULE_DETAIL), prefix + "store_progress")
+        with st.expander("All Reported Store Progress · independent of schedule coverage"):
+            st.caption("Includes each reported technician/store combination in the selected reporting population, including stores absent from the selected PMT schedule.")
+            reported_progress = schedule.reported_store_progress(team, operational_team, regional_plan,
+                                                                  config.get("aliases"))
+            for slot, title, value in zip(st.columns(4), ("Reported stores", "Reported technician/store pairs",
+                                                            "Stores matched to schedule", "Assignment discrepancies"),
+                                           (reported_progress["store"].nunique(),
+                                            len(reported_progress),
+                                            reported_progress["scheduled_month"].notna().sum(),
+                                            reported_progress["assignment_mismatch"].sum())):
+                slot.metric(title, f"{int(value):,}")
+            if not reported_progress.empty:
+                reported_summary = reported_progress.drop_duplicates("store").groupby(
+                    "completion_status", as_index=False
+                ).agg(stores=("store", "nunique"))
+                st.plotly_chart(px.bar(reported_summary, x="completion_status", y="stores", text="stores",
+                                       color="completion_status", color_discrete_map={
+                                           schedule.COMPLETE: "#19674b", schedule.PARTIAL: "#82bd8e",
+                                           schedule.NOT_STARTED: "#d95d5d", schedule.STARTED: "#e6a52c",
+                                           schedule.MISSING: "#8893a3"},
+                                       labels={"completion_status": "Store status", "stores": "Stores"}),
+                                   width="stretch")
+                reported_display = reported_progress.rename(columns={
+                    "reported_technician": "Reported technician", "current_pmt": "Current PMT",
+                    "scheduled_technician": "Scheduled technician", "scheduled_month": "Scheduled month",
+                    "total": "Whole-store WOs", "eligible": "Eligible WOs", "closed": "Completed WOs",
+                    "open": "Remaining WOs", "completion": "Completion %", "completion_status": "Status",
+                    "assignment_mismatch": "Assignment mismatch",
+                })
+                dataframe(reported_display, prefix + "all_reported_store_progress")
         with st.expander("Unscheduled stores with work orders"):
             dataframe(metrics.aggregate(frame[~frame["store"].isin(plan_store_ids)], ["technician", "store"]), prefix + "unscheduled")
         store_lookup(baseline, operational, selected, snapshot, prefix + "schedule_")
 
     elif section == "Incomplete Stores & Work Orders":
         heading("Incomplete Stores & Work Orders")
-        selected = progress_filters(progress, snapshot.as_of, prefix + "incomplete_", incomplete=True)
+        incomplete_population = choice(st, "Incomplete work population", ["Scheduled PMT stores", "All reported stores"],
+                                       prefix + "incomplete_population")
+        if incomplete_population == "Scheduled PMT stores":
+            selected = progress_filters(progress, snapshot.as_of, prefix + "incomplete_", incomplete=True)
+        else:
+            selected = schedule.reported_store_progress(team, operational_team, regional_plan)
+            selected["scheduled_technician"] = selected["current_pmt"].where(
+                selected["current_pmt"].ne(""), selected["reported_technician"]
+            )
+            selected["total_assigned"] = selected["assigned_total"]
+            selected["ambiguous_schedule"] = False
+            status_filter = choice(st, "Reported store status",
+                                   [ALL, schedule.COMPLETE, schedule.PARTIAL, schedule.STARTED,
+                                    schedule.NOT_STARTED, schedule.MISSING, "Overdue incomplete"],
+                                   prefix + "reported_status")
+            technician_filter = choice(st, "Reported technician / PMT",
+                                       options(selected, "scheduled_technician"), prefix + "reported_tech")
+            selected = filter_eq(selected, "scheduled_technician", technician_filter)
+            if status_filter == "Overdue incomplete":
+                selected = selected[selected["open"].gt(0) & selected["scheduled_month"].lt(as_of_month)]
+            elif status_filter != ALL:
+                selected = selected[selected["completion_status"].eq(status_filter)]
+            if incomplete_population == "All reported stores":
+                selected = selected[~selected["completion_status"].eq(schedule.COMPLETE)]
         prior_incomplete = selected[selected["scheduled_month"].lt(as_of_month) & selected["open"].gt(0)]
         partial_stores = selected[selected["completion_status"].eq(schedule.PARTIAL)]
         not_started_stores = selected[selected["completion_status"].eq(schedule.NOT_STARTED)]
@@ -1218,10 +1512,10 @@ def render_equipment_reporting():
                            "Absence does not establish completion or employment status.")
                 if new_people or missing_people:
                     st.write({"Newly listed": sorted(new_people), "No longer listed": sorted(missing_people)})
-                ranks = ["director", "rsm", "asm"]
+                ranks = ["asm_key"]
                 older_ranks = metrics.comparison(previous, previous, ranks, thresholds)
                 current_ranks = metrics.comparison(frame, frame, ranks, thresholds)
-                rank_columns = ranks + ["completion_rank", "workload_rank"]
+                rank_columns = ranks + ["completion_rank", "workload_rank", "completion", "total"]
                 dataframe(older_ranks[rank_columns].merge(current_ranks[rank_columns], on=ranks, suffixes=("_previous", "_current")), prefix + "rank_change")
         reference_panel(engine, actor, cycle, prefix)
         with st.expander("Assignment reconciliation"):
@@ -1229,3 +1523,6 @@ def render_equipment_reporting():
         methodology(engine, baseline, config, thresholds, prefix)
         regional_progress = schedule.scheduled_progress(regional_plan, baseline[baseline["store"].isin(regional_plan["store"])], config.get("aliases"))
         render_exports(frame, baseline, progress, regional_progress, snapshot, thresholds, config, prefix, source_name)
+        with st.expander("Help and application build"):
+            st.caption("Equipment Reporting keeps uploaded snapshots in the authorized PostgreSQL workspace. Schedule references are read-only and do not alter operational PMT schedules.")
+            st.code(f"Field Planner build: {build_identifier()}")

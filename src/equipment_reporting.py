@@ -241,12 +241,31 @@ def parse_upload(filename, payload, sheet):
     return preview
 
 
-def prepared(frame):
+def prepared(frame, employee_roles=None, classification_overrides=None):
     result = frame.copy()
+    employee_roles = employee_roles or {}
+    classification_overrides = {person_key(name): value for name, value in (classification_overrides or {}).items()}
     for column in ("director", "rsm", "asm", "technician"):
         keys = result[column].str.casefold()
         display = dict(zip(keys, result[column]))
         result[column] = keys.map(display)
+    role = result["technician_key"].map(employee_roles).fillna("").str.casefold()
+    assigned = result["technician_key"]
+    assignee_class = pd.Series("Unverified Assignee", index=result.index, dtype="object")
+    non_person = ~result["is_person"]
+    assignee_class.loc[non_person] = "Other assignee"
+    assignee_class.loc[non_person & assigned.str.contains("help desk|service desk", regex=True)] = "Help Desk"
+    assignee_class.loc[non_person & assigned.str.contains("vendor", regex=False)] = "Vendor"
+    assignee_class.loc[non_person & assigned.isin({"", "unassigned", "no tech listed", "n/a"})] = "Unassigned"
+    management_role = role.str.contains("manager|supervisor|director|regional|area service|\brsm\b|\basm\b|admin|executive", regex=True)
+    field_role = role.str.contains("technician|mechanic|field|pmt tech|maintenance tech|\btech\b", regex=True)
+    assignee_class.loc[result["is_person"] & management_role] = "Management-held"
+    assignee_class.loc[result["is_person"] & ~management_role & field_role] = "Field Technician"
+    override = assigned.map(classification_overrides)
+    result["assignee_class"] = override.where(override.notna(), assignee_class)
+    result["staffing_contributor"] = result["is_person"] & result["assignee_class"].isin(
+        {"Field Technician", "Unverified Assignee"}
+    )
     result["completed"] = result["status"].eq(CLOSED)
     result["accepted"] = result["status"].eq(ACCEPTED)
     result["in_progress"] = result["status"].eq(WIP)
@@ -256,7 +275,9 @@ def prepared(frame):
     result["eligible"] = result["status"].isin(ELIGIBLE)
     result["person_wo"] = result["eligible"] & result["is_person"]
     result["person_open"] = result["open"] & result["is_person"]
-    result["contributing"] = result["technician_key"].where(result["person_wo"])
+    result["staffing_wo"] = result["person_wo"] & result["staffing_contributor"]
+    result["staffing_open"] = result["person_open"] & result["staffing_contributor"]
+    result["contributing"] = result["technician_key"].where(result["staffing_wo"])
     return result
 
 
@@ -268,7 +289,7 @@ def aggregate(frame, by=()):
         accepted=("accepted", "sum"), wip=("in_progress", "sum"), open=("open", "sum"),
         cancelled=("cancelled", "sum"), unknown=("unknown", "sum"),
         stores=("store", "nunique"), technicians=("contributing", "nunique"),
-        technician_wos=("person_wo", "sum"), technician_open=("person_open", "sum"),
+        technician_wos=("staffing_wo", "sum"), technician_open=("staffing_open", "sum"),
         named_asms=("asm_key", lambda series: series[~series.isin(UNNAMED_ASMS)].nunique()),
     ).reset_index().drop(columns="_population", errors="ignore")
     result["other"] = result["total"] - result["eligible"]
@@ -289,7 +310,7 @@ def totals(frame):
 
 def benchmarks(frame):
     values = totals(frame).to_dict()
-    workload = frame[frame["person_wo"]].groupby("technician_key")["wo"].nunique()
+    workload = frame[frame["staffing_wo"]].groupby("technician_key")["wo"].nunique()
     values["median_workload"] = workload.median() if not workload.empty else None
     return values
 
@@ -328,7 +349,8 @@ def comparison(frame, baseline, by, thresholds=Thresholds()):
     result["completion_difference_pp"] = (result["completion"] - baseline_metrics["completion"]) * 100
     result["benchmark_closed"] = result["eligible"] * baseline_metrics["completion"]
     result["closed_gap"] = result["closed"] - result["benchmark_closed"]
-    named_population = ~result["asm"].str.casefold().isin(UNNAMED_ASMS) if "asm" in result else pd.Series(True, index=result.index)
+    asm_identity = result["asm"].str.casefold() if "asm" in result else result["asm_key"].str.casefold() if "asm_key" in result else None
+    named_population = ~asm_identity.isin(UNNAMED_ASMS) if asm_identity is not None else pd.Series(True, index=result.index)
     result["completion_rank"] = result["completion"].where(named_population).rank(method="min", ascending=False).astype("Int64")
     result["workload_rank"] = workload.where(named_population).rank(method="min", ascending=False).astype("Int64")
     result["insight"] = [insight(ratio, gap / 100, thresholds) for ratio, gap in zip(index, result["completion_difference_pp"])]
@@ -336,8 +358,8 @@ def comparison(frame, baseline, by, thresholds=Thresholds()):
 
 
 def technician_comparison(scope, baseline, thresholds=Thresholds()):
-    people = scope[scope["is_person"]]
-    regional = baseline[baseline["is_person"]]
+    people = scope[scope["is_person"] & scope["staffing_contributor"]]
+    regional = baseline[baseline["is_person"] & baseline["staffing_contributor"]]
     display_names = regional.drop_duplicates("technician_key").set_index("technician_key")["technician"]
     output = comparison(people, baseline, ["technician_key"], thresholds)
     assignments = regional.groupby(["technician_key", "asm_key", "rsm", "director"], as_index=False).agg(assigned=("wo", "size"))
@@ -354,6 +376,9 @@ def technician_comparison(scope, baseline, thresholds=Thresholds()):
     output = output.merge(primary[["technician_key", "primary_asm", "director", "rsm"]], on="technician_key", how="left")
     output["primary_tie"] = output["technician_key"].map(tied.groupby("technician_key").size()).gt(1)
     output["asm_relationships"] = output["technician_key"].map(relationships)
+    output["identity_review"] = output["asm_relationships"].gt(1).map(
+        {True: "Listed under multiple ASMs; verify identity", False: ""}
+    )
     output["regional_total"] = output["technician_key"].map(regional_counts)
     output["other_asm_workload"] = output["regional_total"] - output["total"]
     output["share_under_selection"] = output["total"] / output["regional_total"]

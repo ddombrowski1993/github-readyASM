@@ -140,6 +140,15 @@ def operational_stores(session, permitted_numbers):
     return pd.DataFrame(records, columns=columns).drop_duplicates("store", keep=False)
 
 
+def employee_roles(session):
+    """Return workspace-local employee roles for matching reported assignee names."""
+    candidates = {}
+    for name, role in session.execute(select(Employee.full_name, Employee.role)):
+        if name and role:
+            candidates.setdefault(person_key(name), set()).add(clean(role))
+    return {name: next(iter(roles)) for name, roles in candidates.items() if len(roles) == 1}
+
+
 def scheduled_progress(schedule, frame, aliases=None):
     aliases = aliases or {}
     output = schedule.copy()
@@ -167,7 +176,10 @@ def monthly_progress(progress):
     values = progress.assign(
         fully_complete=progress["completion_status"].eq(COMPLETE),
         partial=progress["completion_status"].eq(PARTIAL), not_started=progress["completion_status"].eq(NOT_STARTED),
-        no_data=progress["completion_status"].eq(MISSING), in_progress=progress["wip"].gt(0),
+        no_data=progress["completion_status"].eq(MISSING),
+        # Store states in a stacked chart must be mutually exclusive. WIP at a
+        # store with closed WOs is already represented by the Partial category.
+        in_progress=progress["completion_status"].eq(STARTED),
     )
     result = values.groupby(["scheduled_technician", "scheduled_month"], as_index=False).agg(
         scheduled_stores=("store", "nunique"), total=("total", "sum"), eligible=("eligible", "sum"),
@@ -180,6 +192,46 @@ def monthly_progress(progress):
     matching = result["scheduled_stores"] - result["no_data"]
     result["store_completion"] = result["fully_complete"] / matching.where(matching.ne(0))
     return result
+
+
+def reported_store_progress(frame, operational=None, plan=None, aliases=None):
+    """Store/assignee progress from all reported work, independent of schedule coverage."""
+    columns = ["store", "reported_technician", "current_pmt", "scheduled_technician", "scheduled_month",
+               "total", "eligible", "closed", "open", "wip", "completion", "completion_status",
+               "assignment_mismatch"]
+    if frame.empty:
+        return pd.DataFrame(columns=columns)
+    by_person = aggregate(frame, ["store", "technician", "technician_key"])
+    whole_store = aggregate(frame, ["store"])[["store", "total", "eligible", "closed", "open", "wip"]]
+    by_person = by_person.rename(columns={
+        "technician": "reported_technician", "total": "assigned_total",
+        "eligible": "assigned_eligible", "closed": "assigned_closed", "open": "assigned_open",
+        "wip": "assigned_wip",
+    })
+    result = by_person.merge(whole_store, on="store", how="left", suffixes=("", "_store"))
+    result["completion"] = result["closed"] / result["eligible"].where(result["eligible"].ne(0))
+    result["completion_status"] = NOT_STARTED
+    result.loc[result["wip"].gt(0), "completion_status"] = STARTED
+    result.loc[result["closed"].gt(0), "completion_status"] = PARTIAL
+    result.loc[result["eligible"].gt(0) & result["closed"].eq(result["eligible"]), "completion_status"] = COMPLETE
+    result.loc[result["eligible"].eq(0), "completion_status"] = MISSING
+    result["current_pmt"] = ""
+    if operational is not None and not operational.empty:
+        result = result.merge(operational[["store", "current_pmt"]].drop_duplicates("store"),
+                              on="store", how="left", suffixes=("", "_current"))
+        result["current_pmt"] = result["current_pmt_current"].fillna(result["current_pmt"])
+        result = result.drop(columns="current_pmt_current")
+    result["scheduled_technician"], result["scheduled_month"] = "", pd.NaT
+    if plan is not None and not plan.empty:
+        scheduled = plan[["store", "scheduled_technician", "scheduled_month"]].drop_duplicates("store")
+        result = result.drop(columns=["scheduled_technician", "scheduled_month"]).merge(
+            scheduled, on="store", how="left")
+        result["scheduled_technician"] = result["scheduled_technician"].fillna("")
+    aliases = aliases or {}
+    reported_key = result["reported_technician"].map(person_key).map(lambda key: aliases.get(key, key))
+    scheduled_key = result["scheduled_technician"].map(person_key).map(lambda key: aliases.get(key, key))
+    result["assignment_mismatch"] = result["scheduled_technician"].ne("") & reported_key.ne(scheduled_key)
+    return result.sort_values(["store", "reported_technician"], ignore_index=True)[columns]
 
 
 def technician_reconciliation(plan, reporting, operational=None, team_stores=(), aliases=None):
@@ -214,7 +266,7 @@ def technician_reconciliation(plan, reporting, operational=None, team_stores=(),
     output["technician"] = output["scheduled_technician"].fillna(output["reporting_technician"])
     output["technician"] = output["technician"].fillna(output["current_pmt"])
     for field in ("scheduled_stores", "reporting_wos", "reporting_stores", "current_roster_stores"):
-        output[field] = output[field].fillna(0).astype(int)
+        output[field] = pd.to_numeric(output[field], errors="coerce").fillna(0).astype(int)
     output["reconciliation"] = "Matched"
     output.loc[output["scheduled_stores"].eq(0), "reconciliation"] = "No schedule found for selected period"
     output.loc[output["scheduled_stores"].gt(0) & output["reporting_wos"].eq(0), "reconciliation"] = "No matching reporting data"
