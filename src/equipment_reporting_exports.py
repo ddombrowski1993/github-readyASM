@@ -6,17 +6,21 @@ from xml.sax.saxutils import escape
 
 import pandas as pd
 from openpyxl.chart import BarChart, Reference
-from openpyxl.formatting.rule import ColorScaleRule
+from openpyxl.formatting.rule import CellIsRule, DataBarRule
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import landscape, letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.graphics.shapes import Drawing, Rect, String
-from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 GREEN = "174C39"
 PALE = "F1F5F3"
+GREEN_BAND = "198754"
+YELLOW_BAND = "E6A700"
+ORANGE_BAND = "E67E22"
+RED_BAND = "C83E4D"
 PERCENT_FIELDS = {"completion", "assigned_completion", "store_completion", "share_under_selection",
                   "workload_vs_region", "workload_vs_team", "open_pct", "team_backlog_share",
                   "accepted_pct", "wip_pct", "closed_pct"}
@@ -24,7 +28,8 @@ HEADINGS = {
     "wo": "WO Number", "wip": "Work In Progress", "asm": "ASM", "rsm": "RSM", "director": "Director",
     "technician": "Technician", "total": "Total WOs (all statuses)", "eligible": "Eligible WOs",
     "closed": "Done · Closed Complete WOs", "open": "Still to do · Accepted + Work In Progress WOs",
-    "cancelled": "Cancelled WOs", "unknown": "Other / unrecognized status WOs", "completion": "Completion %",
+    "accepted": "Accepted WOs", "cancelled": "Cancelled WOs", "unknown": "Other / unrecognized status WOs",
+    "completion": "Completion %",
     "technicians": "Technicians With Work Orders", "workload": "Avg WOs per Technician",
     "open_per_tech": "Open WOs per Technician", "workload_vs_region": "Workload vs. Region",
     "workload_vs_team": "Workload vs. Team", "benchmark_closed": "Completed at Regional Average",
@@ -98,24 +103,51 @@ def excel_report(title, context, tables):
                         cell.number_format = "0.0%"
                     if column == "description":
                         ws.row_dimensions[row].height = min(240, max(16, 15 * ((len(str(cell.value or "")) + 60) // 61)))
-                if percentage(column) and column not in {"workload_vs_region", "workload_vs_team"} and ws.max_row > 5:
-                    ws.conditional_formatting.add(f"{letter}6:{letter}{ws.max_row}", ColorScaleRule(
-                        start_type="num", start_value=0, start_color="F5B6AC",
-                        mid_type="num", mid_value=.5, mid_color="FFF0A0",
-                        end_type="num", end_value=1, end_color="83C7A5",
-                    ))
+                if column in {"completion", "assigned_completion", "store_completion"} and ws.max_row > 5:
+                    area = f"{letter}6:{letter}{ws.max_row}"
+                    ws.conditional_formatting.add(area, CellIsRule(operator="lessThan", formula=["0.7"],
+                                                                   fill=PatternFill("solid", fgColor=RED_BAND)))
+                    ws.conditional_formatting.add(area, CellIsRule(operator="between", formula=["0.7", "0.8"],
+                                                                   fill=PatternFill("solid", fgColor=ORANGE_BAND)))
+                    ws.conditional_formatting.add(area, CellIsRule(operator="between", formula=["0.8", "0.9"],
+                                                                   fill=PatternFill("solid", fgColor=YELLOW_BAND)))
+                    ws.conditional_formatting.add(area, CellIsRule(operator="greaterThanOrEqual", formula=["0.9"],
+                                                                   fill=PatternFill("solid", fgColor="A9DFC0")))
+                    ws.conditional_formatting.add(area, DataBarRule(start_type="num", start_value=0,
+                                                                    end_type="num", end_value=1,
+                                                                    color=GREEN_BAND, showValue=True))
             ws.row_dimensions[5].height = 28
             ws.print_title_rows = "1:5"
             ws.sheet_properties.pageSetUpPr.fitToPage = True
             ws.page_setup.orientation = "landscape"
             ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
-            if name == "Team Performance" and "completion" in frame and "technician" in frame and 1 <= len(frame) <= 30:
+            if name == "Team Performance" and "completion" in frame and "technician" in frame and 1 <= len(frame) <= 60:
                 chart = BarChart()
+                chart.type = "bar"
                 chart.title = "Technician completion"
-                chart.y_axis.numFmt = "0%"
+                chart.x_axis.title = "Completion %"
+                chart.x_axis.scaling.min = 0
+                chart.x_axis.scaling.max = 1
+                chart.x_axis.numFmt = "0%"
                 chart.add_data(Reference(ws, min_col=frame.columns.get_loc("completion") + 1, min_row=5, max_row=ws.max_row), titles_from_data=True)
                 chart.set_categories(Reference(ws, min_col=frame.columns.get_loc("technician") + 1, min_row=6, max_row=ws.max_row))
+                chart.height = min(18, max(7, len(frame) * .35))
+                chart.width = 16
                 ws.add_chart(chart, f"{get_column_letter(columns + 2)}5")
+            if name == "Executive Summary" and {"closed", "accepted", "wip"}.issubset(frame.columns):
+                chart = BarChart()
+                chart.type = "bar"
+                chart.title = "Work order status · one work order per status"
+                chart.x_axis.title = "Work orders"
+                ws.cell(5, columns + 1, "Status")
+                ws.cell(5, columns + 2, "Work Orders")
+                for row_index, field in enumerate(("closed", "accepted", "wip"), 6):
+                    ws.cell(row_index, columns + 1, HEADINGS[field])
+                    ws.cell(row_index, columns + 2, int(frame.iloc[0][field]))
+                chart.add_data(Reference(ws, min_col=columns + 2, min_row=5, max_row=8), titles_from_data=True)
+                chart.set_categories(Reference(ws, min_col=columns + 1, min_row=6, max_row=8))
+                chart.height, chart.width = 7, 14
+                ws.add_chart(chart, f"{get_column_letter(columns + 2)}8")
             if name == "Team Outstanding Equipment PMs" and {"equipment", "open"}.issubset(frame.columns) and not frame.empty:
                 chart = BarChart()
                 chart.type = "bar"
@@ -132,13 +164,19 @@ def excel_report(title, context, tables):
 
 def pdf_report(title, context, tables):
     buffer = BytesIO()
-    page = SimpleDocTemplate(buffer, pagesize=landscape(letter), leftMargin=30, rightMargin=30, topMargin=33, bottomMargin=32)
+    page = SimpleDocTemplate(buffer, pagesize=landscape(letter), leftMargin=34, rightMargin=34, topMargin=38, bottomMargin=36)
     styles = getSampleStyleSheet()
-    heading = ParagraphStyle("EquipmentHeading", parent=styles["Heading2"], textColor=colors.HexColor("#" + GREEN))
-    cell = ParagraphStyle("EquipmentCell", parent=styles["Normal"], fontSize=8, leading=10, splitLongWords=True)
+    heading = ParagraphStyle("EquipmentHeading", parent=styles["Heading2"], textColor=colors.HexColor("#" + GREEN),
+                             spaceBefore=12, spaceAfter=7)
+    cell = ParagraphStyle("EquipmentCell", parent=styles["Normal"], fontSize=8.5, leading=11, splitLongWords=True)
     header = ParagraphStyle("EquipmentHeader", parent=cell, fontName="Helvetica-Bold", textColor=colors.white)
-    story = [Paragraph(escape(title), styles["Title"]), Paragraph(escape(context), styles["Normal"]),
-             Paragraph(f"Generated {datetime.now():%Y-%m-%d %H:%M}", styles["Normal"]), Spacer(1, 10)]
+    title_style = ParagraphStyle("EquipmentReportTitle", parent=styles["Title"], textColor=colors.white,
+                                 fontSize=20, leading=24, alignment=0)
+    story = [Table([[Paragraph(escape(title), title_style)]], colWidths=[page.width], rowHeights=[42],
+                   style=TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#" + GREEN)),
+                                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 14)])),
+             Spacer(1, 8), Paragraph(escape(context), styles["Heading4"]),
+             Paragraph(f"Generated {datetime.now():%B %d, %Y at %I:%M %p}", styles["Normal"]), Spacer(1, 10)]
 
     def paragraph(value, style):
         return Paragraph(escape(value).replace("\n", "<br/>"), style)
@@ -146,46 +184,92 @@ def pdf_report(title, context, tables):
     def horizontal_bars(frame, category, value, chart_title, percent=False):
         if frame.empty or category not in frame or value not in frame:
             return None
-        top = frame[[category, value]].dropna().sort_values(value, ascending=False).head(12)
+        top = frame[[category, value]].dropna().sort_values(value, ascending=False, kind="stable").head(15)
         if top.empty:
             return None
-        width, row_height = page.width, 17
-        drawing = Drawing(width, 30 + len(top) * row_height)
-        drawing.add(String(0, drawing.height - 12, escape(chart_title), fontName="Helvetica-Bold", fontSize=10,
+        width, row_height = page.width, 24
+        drawing = Drawing(width, 38 + len(top) * row_height)
+        drawing.add(String(0, drawing.height - 14, escape(chart_title), fontName="Helvetica-Bold", fontSize=11,
                            fillColor=colors.HexColor("#" + GREEN)))
-        maximum = max(float(top[value].max()), 1e-9)
-        bar_x, bar_width, first_y = 205, width - 260, drawing.height - 34
+        maximum = 1.0 if percent else max(float(top[value].max()), 1e-9)
+        label_width = min(210, max(145, width * .27))
+        bar_x, bar_width, first_y = label_width + 8, width - label_width - 60, drawing.height - 39
         for index, row in enumerate(top.itertuples(index=False, name=None)):
             label_text, amount = str(row[0]), float(row[1])
             y = first_y - index * row_height
-            drawing.add(String(0, y + 2, escape(label_text[:32]), fontName="Helvetica", fontSize=7, fillColor=colors.black))
-            used = max(1, bar_width * amount / maximum)
-            drawing.add(Rect(bar_x, y, used, 10, fillColor=colors.HexColor("#" + GREEN), strokeColor=None))
+            drawing.add(String(0, y + 2, escape(label_text[:36]), fontName="Helvetica", fontSize=8, fillColor=colors.black))
+            used = max(1, bar_width * max(0, amount) / maximum)
+            if percent:
+                band = GREEN_BAND if amount >= .9 else YELLOW_BAND if amount >= .8 else ORANGE_BAND if amount >= .7 else RED_BAND
+            elif "completion" in chart_title.casefold():
+                band = GREEN_BAND if amount >= .9 else YELLOW_BAND if amount >= .8 else ORANGE_BAND if amount >= .7 else RED_BAND
+            elif "outstanding" in chart_title.casefold() or "remaining" in chart_title.casefold():
+                band = ORANGE_BAND
+            else:
+                band = GREEN_BAND
+            drawing.add(Rect(bar_x, y, used, 13, fillColor=colors.HexColor("#" + band), strokeColor=None))
             text = f"{amount:.1%}" if percent else f"{amount:,.0f}"
-            drawing.add(String(min(width - 34, bar_x + used + 4), y + 2, text, fontName="Helvetica-Bold", fontSize=7,
-                               fillColor=colors.HexColor("#" + GREEN)))
+            drawing.add(String(min(width - 42, bar_x + used + 5), y + 2, text, fontName="Helvetica-Bold", fontSize=8,
+                               fillColor=colors.HexColor("#" + band)))
         return drawing
+
+    def executive_cards(frame):
+        if frame.empty:
+            return None
+        row = frame.iloc[0]
+        choices = [("Total work orders", "total"), ("Done · Closed Complete", "closed"),
+                   ("Still to do · Accepted + WIP", "open"), ("Completion", "completion"),
+                   ("Stores", "stores"), ("Technicians", "technicians")]
+        cards = []
+        for title_text, field in choices:
+            if field not in row:
+                continue
+            value = row[field]
+            shown = f"{value:.1%}" if field == "completion" and pd.notna(value) else f"{int(value):,}" if pd.notna(value) else "N/A"
+            cards.append([Paragraph(f"<font color='#{GREEN}'><b>{escape(title_text)}</b></font><br/><font size='15'><b>{shown}</b></font>", cell)])
+        if not cards:
+            return None
+        widths = [page.width / len(cards)] * len(cards)
+        table = Table([cards], colWidths=widths)
+        table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#" + PALE)),
+                                   ("BOX", (0, 0), (-1, -1), .6, colors.HexColor("#D7E0DB")),
+                                   ("INNERGRID", (0, 0), (-1, -1), .6, colors.white),
+                                   ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                                   ("LEFTPADDING", (0, 0), (-1, -1), 9),
+                                   ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+                                   ("TOPPADDING", (0, 0), (-1, -1), 10),
+                                   ("BOTTOMPADDING", (0, 0), (-1, -1), 10)]))
+        return table
 
     for name, frame in tables.items():
         story.append(Paragraph(escape(name), heading))
         if frame.empty:
             story.append(Paragraph("No matching records.", styles["Normal"]))
             continue
+        if name == "Executive Summary":
+            cards = executive_cards(frame)
+            if cards is not None:
+                story.extend([cards, Spacer(1, 10), Paragraph(
+                    "Done means Closed Complete. Still to do means Accepted plus Work In Progress. "
+                    "Cancelled and unrecognized statuses are excluded from eligible completion totals.", cell), Spacer(1, 7)])
         chart = None
         if name == "Executive Summary" and {"closed", "open"}.issubset(frame.columns):
-            status = pd.DataFrame({"Status": ["Closed Complete", "Open"], "WOs": [frame.iloc[0]["closed"], frame.iloc[0]["open"]]})
-            chart = horizontal_bars(status, "Status", "WOs", "Work order status")
+            status_fields = [("Closed Complete · done", "closed"), ("Accepted · still to do", "accepted"),
+                             ("Work In Progress · still to do", "wip")]
+            status = pd.DataFrame({"Status": [title for title, field in status_fields if field in frame],
+                                   "WOs": [frame.iloc[0][field] for _, field in status_fields if field in frame]})
+            chart = horizontal_bars(status, "Status", "WOs", "Work order status by distinct WO")
         elif name == "Team Performance" and {"technician", "completion"}.issubset(frame.columns):
             chart = horizontal_bars(frame, "technician", "completion", "Technician completion", percent=True)
         elif name == "Team Outstanding Equipment PMs" and {"equipment", "open"}.issubset(frame.columns):
-            chart = horizontal_bars(frame, "equipment", "open", "Team outstanding equipment PMs")
+            chart = horizontal_bars(frame, "equipment", "open", "Outstanding equipment PMs · still to do")
         if chart is not None:
             story.extend([chart, Spacer(1, 8)])
         identifiers = [column for column in ("wo", "store", "technician", "scheduled_technician", "scheduled_month", "asm", "rsm", "director") if column in frame]
-        first = list(frame.columns[:9])
-        remaining = [column for column in frame.columns[9:] if column not in identifiers[:2]]
-        repeated = identifiers[:2] or [first[0]]
-        blocks = [first, *[repeated + remaining[start:start + 9 - len(repeated)] for start in range(0, len(remaining), 9 - len(repeated))]]
+        repeated = identifiers[:2] or list(frame.columns[:1])
+        remaining = [column for column in frame.columns if column not in repeated]
+        capacity = max(2, 6 - len(repeated))
+        blocks = [repeated + remaining[start:start + capacity] for start in range(0, len(remaining), capacity)] or [repeated]
         for block in blocks:
             subset = frame[block]
             data = [[paragraph(label(column), header) for column in subset.columns]]
@@ -193,7 +277,7 @@ def pdf_report(title, context, tables):
                 [paragraph(present(value, column), cell) for value, column in zip(row, subset.columns)]
                 for row in subset.itertuples(index=False, name=None)
             ])
-            weights = [3 if column == "description" else 1.2 if column in {"wo", "technician", "insight"} else 1 for column in subset.columns]
+            weights = [3.4 if column == "description" else 1.5 if column in {"wo", "technician", "scheduled_technician", "insight"} else 1 for column in subset.columns]
             table = LongTable(data, colWidths=[page.width * weight / sum(weights) for weight in weights],
                               repeatRows=1, splitInRow=1, hAlign="LEFT")
             table.setStyle(TableStyle([

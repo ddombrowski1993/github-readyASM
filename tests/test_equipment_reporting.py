@@ -506,11 +506,16 @@ def test_workbook_and_pdf_formatting_preserve_full_details():
     excel = excel_report("Team Report", "2026 H2", selected)
     excel_tables = load_workbook(BytesIO(excel))
     assert excel_tables.sheetnames == list(selected)
+    assert len(excel_tables["Executive Summary"]._charts) == 1
+    assert len(excel_tables["Team Performance"]._charts) == 1
+    assert any("Done" in str(cell.value) for cell in excel_tables["Executive Summary"][5])
     assert excel_tables["Team Performance"].freeze_panes == "A6"
+    assert excel_tables["Team Performance"].conditional_formatting
     assert excel_tables["Outstanding Work Orders"]["D6"].value == "=A1"
     assert excel_tables["Outstanding Work Orders"]["D6"].data_type == "s"
     assert len(excel_tables["Outstanding Work Orders"]["D7"].value) > 600
-    assert len(pdf_report("Team Report", "2026 H2", selected)) > 2000
+    team_pdf = pdf_report("Team Report", "2026 H2", selected)
+    assert team_pdf.startswith(b"%PDF") and len(team_pdf) > 5000
     assert pdf_report("Technician Report", "2026 H2", {"Outstanding Work Orders": tables["Outstanding Work Orders"].iloc[:1]}).startswith(b"%PDF")
     assert pdf_report("Incomplete Stores", "2026 H2", {"Incomplete Stores": tables["Incomplete Stores"]}).startswith(b"%PDF")
 
