@@ -14,7 +14,7 @@ from src import equipment_reporting_schedule as schedule
 from src import equipment_reporting_store as storage
 from src.auth import authenticated_user_id, can_access_account_slug, current_account_schema, effective_account_slug
 from src.equipment_reporting_exports import PERCENT_FIELDS, excel_report, label, pdf_report, present
-from src.utils import is_all_managed_view, switch_workspace
+from src.utils import can_edit_current_scope, switch_workspace
 
 LOG = logging.getLogger(__name__)
 SECTIONS = ["Overview", "Team & Technician Analysis", "Performance Comparison", "Schedule & Store Progress",
@@ -199,11 +199,12 @@ def preview_cache(filename, payload, workspace_session, sheet=None):
     return value[1]
 
 
-def import_panel(engine, actor, cycle, prefix):
-    st.caption("Upload the workbook as received. Only the worksheet with raw Equipment Reporting headers is imported.")
+def import_panel(engine, actor, prefix):
+    st.subheader("Upload Equipment Reporting Workbook")
     revision_key = prefix + "upload_revision"
     revision = st.session_state.get(revision_key, 0)
-    upload = st.file_uploader("Equipment Reporting workbook", type=["xlsx", "xlsm", "csv"], key=f"{prefix}source_{revision}")
+    upload = st.file_uploader("Equipment Reporting workbook", type=["xlsx", "xlsm", "csv"],
+                              label_visibility="collapsed", key=f"{prefix}source_{revision}")
     if upload is None:
         return
     payload = upload.getvalue()
@@ -233,13 +234,13 @@ def import_panel(engine, actor, cycle, prefix):
             st.dataframe(pd.DataFrame(preview.issues, columns=["Source row", "WO number", "Issue"]), hide_index=True)
             st.caption("Up to 100 source rows shown. Identical duplicates count once. Invalid or conflicting rows require a corrected upload.")
     cols = st.columns(4)
-    inferred = preview.detected_cycles[0] if len(preview.detected_cycles) == 1 else (cycle or "")
+    inferred = preview.detected_cycles[0] if len(preview.detected_cycles) == 1 else ""
     cycle_text = cols[0].text_input("Reporting cycle", value=inferred, key=prefix + "import_cycle_" + digest[1][:10]).strip().upper()
     report_date = cols[1].date_input("Report as-of date", value=None, key=prefix + "date_" + digest[1][:10])
     scope = cols[2].selectbox("Reporting scope", storage.SCOPES, index=None, key=f"{prefix}import_scope_{digest[1][:10]}_{revision}")
     scope_label = cols[3].text_input("Scope name", value="Region" if scope == storage.SCOPES[0] else "",
                                    key=f"{prefix}scope_label_{scope}", disabled=scope in (None, storage.SCOPES[2]))
-    if st.button("Import and Activate Reporting Dataset", type="primary", disabled=not preview.valid,
+    if st.button("Import and Update Analytics", type="primary", disabled=not preview.valid or engine is None,
                  key=prefix + "import"):
         if report_date is None or scope is None:
             st.error("Enter the report’s as-of date and choose its reporting scope.")
@@ -484,7 +485,7 @@ def store_lookup(frame, operational, plans, snapshot, prefix, default_store=""):
 
 def render_equipment_reporting():
     heading("Equipment Reporting")
-    if is_all_managed_view():
+    if not can_edit_current_scope():
         st.info("Choose a workspace for this upload.")
         own_workspace = st.session_state.get("account_slug")
         if st.session_state.get("authenticated") and own_workspace and st.button("Open My Workspace"):
@@ -503,30 +504,37 @@ def render_equipment_reporting():
         if not schema:
             st.info("Equipment Reporting requires a PostgreSQL workspace.")
             return
-        actor = str(actor)
+    except Exception:
+        LOG.exception("Could not verify Equipment Reporting workspace access")
+        st.error("Field Planner could not verify access to this workspace.")
+        return
+    actor = str(actor)
+    prefix = f"equipment_{sha256(repr((actor, workspace, schema)).encode()).hexdigest()[:16]}_"
+    engine = None
+    try:
         url = db.get_database_url()
-        engine = db.get_engine(url, schema=schema)
-        with engine.connect() as connection:
+        workspace_engine = db.get_engine(url, schema=schema)
+        with workspace_engine.connect() as connection:
             storage.require_schema(connection, schema)
+        engine = workspace_engine
     except ValueError as exc:
         st.info(str(exc))
-        return
     except Exception:
         LOG.exception("Equipment reporting database unavailable")
-        st.error("Equipment Reporting is temporarily unavailable for this workspace.")
-        return
-    prefix = f"equipment_{sha256(repr((actor, workspace, schema)).encode()).hexdigest()[:16]}_"
+        st.error("The reporting database is temporarily unavailable. You can preview a workbook while saving is unavailable.")
+    st.caption("Upload a workbook to analyze PM completion, team workloads, scheduled stores, and outstanding work orders.")
     if notice := st.session_state.pop(prefix + "notice", None):
         st.success(notice)
-    with st.expander("Import Equipment Reporting Workbook", expanded=True):
-        import_panel(engine, actor, None, prefix)
+    with st.container(border=True):
+        import_panel(engine, actor, prefix)
+    if engine is None:
+        return
     with Session(engine) as session:
         available = storage.snapshots(session)
     nav_key = prefix + "section"
-    section = st.radio("Equipment Reporting section", SECTIONS, horizontal=True, key=nav_key,
-                       index=0 if available else 5)
+    section = st.radio("Equipment Reporting section", SECTIONS, horizontal=True, key=nav_key)
     if not available:
-        st.info("No Equipment Reporting snapshot has been imported into this workspace.")
+        st.info("Upload an Equipment Reporting workbook to begin.")
         return
     header_cols = st.columns(3)
     cycle = choice(header_cols[0], "Reporting cycle", sorted({item.cycle for item in available}, reverse=True), prefix + "cycle")

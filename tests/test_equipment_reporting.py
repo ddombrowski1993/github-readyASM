@@ -1,5 +1,6 @@
 """Equipment Reporting unit, workbook, PostgreSQL, UI, and export contracts."""
 from datetime import date
+from contextlib import contextmanager
 from io import BytesIO
 import os
 from pathlib import Path
@@ -217,7 +218,7 @@ def test_actual_workbook_persists_to_postgres(postgres, reference_workbook, monk
     assert not app.exception and not app.error
     app.date_input[0].set_value(DAY)
     next(box for box in app.selectbox if box.label == "Reporting scope").select(storage.SCOPES[0])
-    next(button for button in app.button if button.label == "Import and Activate Reporting Dataset").click().run()
+    next(button for button in app.button if button.label == "Import and Update Analytics").click().run()
     assert not app.exception and not app.error
     assert any("saved" in notice.value for notice in app.success)
     with Session(engine) as session:
@@ -344,14 +345,15 @@ def test_equipment_workspace_sections_and_exports(postgres, monkeypatch):
         return engine
     monkeypatch.setattr(ui.db, "get_engine", get_authorized_engine)
 
-    def open_app(user_id=ACTOR, signed_in=True):
+    def open_app(user_id=ACTOR, signed_in=True, rollup=False):
         app = AppTest.from_string(
             "from src.equipment_reporting_ui import render_equipment_reporting\nrender_equipment_reporting()",
             default_timeout=40,
         )
         app.session_state["authenticated"] = signed_in
         app.session_state["user_id"] = int(user_id)
-        app.session_state["account_role"] = "User"
+        app.session_state["account_role"] = "Manager" if rollup else "User"
+        app.session_state["manager_rollup_active"] = rollup
         app.session_state["account_slug"] = workspace if user_id == ACTOR else "other_workspace"
         app.session_state["effective_account_slug"] = workspace
         return app.run()
@@ -361,6 +363,9 @@ def test_equipment_workspace_sections_and_exports(postgres, monkeypatch):
     assert not denied.metric and not denied.get("file_uploader")
     guest = open_app(signed_in=False)
     assert any("Sign in" in notice.value for notice in guest.info)
+    rollup = open_app(rollup=True)
+    assert not rollup.file_uploader and not rollup.metric
+    assert any(button.label == "Open My Workspace" for button in rollup.button)
     executed = []
 
     def capture(conn, cursor, statement, parameters, context, executemany):
@@ -397,3 +402,39 @@ def test_equipment_workspace_sections_and_exports(postgres, monkeypatch):
     finally:
         event.remove(engine, "before_cursor_execute", capture)
     assert set(executed) == {"select"}
+
+
+def test_original_work_order_analytics_upload_dashboard_and_export(postgres, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    from src import pm_work_order_analytics as legacy, utils
+
+    engine, schema = postgres
+
+    @contextmanager
+    def use_workspace(*args):
+        with Session(engine) as session, session.begin():
+            yield session
+
+    monkeypatch.setattr(legacy, "ensure_analytics_ready", lambda: None)
+    monkeypatch.setattr(legacy, "analytics_session", use_workspace)
+    monkeypatch.setattr(legacy, "workspace_key", lambda: schema)
+    monkeypatch.setattr(utils, "sidebar_nav", lambda: None)
+    monkeypatch.setattr(utils, "ensure_database_or_stop", lambda: None)
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "pages/19_PM_Work_Order_Analytics.py"))
+    app.session_state["authenticated"] = True
+    app.session_state["account_slug"] = schema.removeprefix("fp_")
+    app.run()
+    assert not app.exception and len(app.file_uploader) == 1
+
+    source = BytesIO()
+    pd.DataFrame([{"Work Order": "WO-LEGACY-1", "Status": "Closed Complete", "Store Number": "10001",
+                   "PM Technician": "Example Technician", "Short Description": "PM test"}]).to_excel(source, index=False)
+    app.file_uploader[0].set_value(("legacy-report.xlsx", source.getvalue(),
+                                   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")).run()
+    assert not app.exception
+    next(button for button in app.button if button.label == "Import and Compare").click().run()
+    assert not app.exception and not app.error
+    assert any("Baseline created" in notice.value for notice in app.success)
+    assert legacy.query_snapshot_df()["work_order_id"].tolist() == ["WO-LEGACY-1"]
+    assert any(tab.label == "Overview" for tab in app.tabs)
+    assert any(button.proto.label == "Export Upload History" for button in app.get("download_button"))
