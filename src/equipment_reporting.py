@@ -195,13 +195,17 @@ def parse_upload(filename, payload, sheet):
 
 
 def prepared(frame):
-    if frame.empty:
-        return frame.assign(completed=False, accepted=False, in_progress=False, open=False, eligible=False, person_wo=False, person_open=False, contributing=None)
     result = frame.copy()
+    for column in ("director", "rsm", "asm", "technician"):
+        keys = result[column].str.casefold()
+        display = dict(zip(keys, result[column]))
+        result[column] = keys.map(display)
     result["completed"] = result["status"].eq(CLOSED)
     result["accepted"] = result["status"].eq(ACCEPTED)
     result["in_progress"] = result["status"].eq(WIP)
     result["open"] = result["status"].isin(OPEN)
+    result["cancelled"] = result["status"].eq(CANCELLED)
+    result["unknown"] = result["status"].eq(OTHER)
     result["eligible"] = result["status"].isin(ELIGIBLE)
     result["person_wo"] = result["eligible"] & result["is_person"]
     result["person_open"] = result["open"] & result["is_person"]
@@ -215,6 +219,7 @@ def aggregate(frame, by=()):
     result = grouped.agg(
         total=("wo", "nunique"), eligible=("eligible", "sum"), closed=("completed", "sum"),
         accepted=("accepted", "sum"), wip=("in_progress", "sum"), open=("open", "sum"),
+        cancelled=("cancelled", "sum"), unknown=("unknown", "sum"),
         stores=("store", "nunique"), technicians=("contributing", "nunique"),
         technician_wos=("person_wo", "sum"), technician_open=("person_open", "sum"),
         named_asms=("asm_key", lambda series: series[~series.isin(UNNAMED_ASMS)].nunique()),
@@ -233,6 +238,13 @@ def totals(frame):
         counts = result.columns.difference(["completion", "workload", "open_per_tech"])
         result[counts] = 0
     return result.iloc[0]
+
+
+def benchmarks(frame):
+    values = totals(frame).to_dict()
+    workload = frame[frame["person_wo"]].groupby("technician_key")["wo"].nunique()
+    values["median_workload"] = workload.median() if not workload.empty else None
+    return values
 
 
 @dataclass(frozen=True)
@@ -269,8 +281,9 @@ def comparison(frame, baseline, by, thresholds=Thresholds()):
     result["completion_difference_pp"] = (result["completion"] - baseline_metrics["completion"]) * 100
     result["benchmark_closed"] = result["eligible"] * baseline_metrics["completion"]
     result["closed_gap"] = result["closed"] - result["benchmark_closed"]
-    result["completion_rank"] = result["completion"].rank(method="min", ascending=False).astype("Int64")
-    result["workload_rank"] = workload.rank(method="min", ascending=False).astype("Int64")
+    named_population = ~result["asm"].str.casefold().isin(UNNAMED_ASMS) if "asm" in result else pd.Series(True, index=result.index)
+    result["completion_rank"] = result["completion"].where(named_population).rank(method="min", ascending=False).astype("Int64")
+    result["workload_rank"] = workload.where(named_population).rank(method="min", ascending=False).astype("Int64")
     result["insight"] = [insight(ratio, gap / 100, thresholds) for ratio, gap in zip(index, result["completion_difference_pp"])]
     return result
 
@@ -281,10 +294,13 @@ def technician_comparison(scope, baseline, thresholds=Thresholds()):
     display_names = regional.drop_duplicates("technician_key").set_index("technician_key")["technician"]
     output = comparison(people, baseline, ["technician_key"], thresholds)
     assignments = regional.groupby(["technician_key", "asm_key", "rsm", "director"], as_index=False).agg(assigned=("wo", "size"))
-    primary = assignments.sort_values(["technician_key", "assigned", "asm_key", "rsm", "director"], ascending=[True, False, True, True, True]).drop_duplicates("technician_key")
+    asm_workloads = assignments.groupby(["technician_key", "asm_key"], as_index=False)["assigned"].sum()
+    primary = asm_workloads.sort_values(["technician_key", "assigned", "asm_key"], ascending=[True, False, True]).drop_duplicates("technician_key")
+    primary_hierarchy = assignments.sort_values(["assigned", "director", "rsm"], ascending=[False, True, True]).drop_duplicates(["technician_key", "asm_key"])
+    primary = primary.merge(primary_hierarchy[["technician_key", "asm_key", "director", "rsm"]], on=["technician_key", "asm_key"])
     asm_names = regional.drop_duplicates("asm_key").set_index("asm_key")["asm"]
     primary["primary_asm"] = primary["asm_key"].map(asm_names)
-    tied = assignments.merge(primary[["technician_key", "assigned"]], on=["technician_key", "assigned"])
+    tied = asm_workloads.merge(primary[["technician_key", "assigned"]], on=["technician_key", "assigned"])
     relationships = assignments.groupby("technician_key")["asm_key"].nunique()
     regional_counts = regional.groupby("technician_key")["wo"].nunique()
     output["technician"] = output["technician_key"].map(display_names)

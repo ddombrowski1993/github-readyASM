@@ -108,24 +108,24 @@ def normalize_pmt_schedule_rows(df):
     return ensure_pmt_schedule_columns(df)
 
 
-def pmt_inactive_source_mask(df):
+def pmt_inactive_source_mask(df, include_snapshot=False):
     if df.empty or "schedule_source" not in df.columns:
         return pd.Series(False, index=df.index)
     source = df["schedule_source"].fillna("").astype(str).str.lower()
     return (
         source.str.contains("superseded", regex=False)
-        | source.str.contains("old schedule snapshot", regex=False)
+        | (source.str.contains("old schedule snapshot", regex=False) & (not include_snapshot))
         | source.str.contains("overflow removed", regex=False)
         | source.str.contains("rebuild removed", regex=False)
         | source.str.contains("out-of-period cleanup", regex=False)
     )
 
 
-def canonicalize_current_pmt_rows(df, include_completed=False, deduplicate=True):
+def canonicalize_current_pmt_rows(df, include_completed=False, deduplicate=True, include_snapshot=False):
     if df.empty or "store_id" not in df.columns:
         return ensure_pmt_schedule_columns(df)
     scoped = df.copy()
-    scoped = scoped[~pmt_inactive_source_mask(scoped)].copy()
+    scoped = scoped[~pmt_inactive_source_mask(scoped, include_snapshot=include_snapshot)].copy()
     if scoped.empty:
         return ensure_pmt_schedule_columns(scoped)
     if not include_completed:
@@ -167,6 +167,7 @@ def canonicalize_current_pmt_rows(df, include_completed=False, deduplicate=True)
 
 def get_current_active_pmt_schedule_rows(
     run_id, employee_id=None, start_date=None, end_date=None, include_completed=False, session=None, deduplicate=True,
+    include_snapshot=False, allowed_store_ids=None,
 ):
     params = {
         "run_id": int(run_id),
@@ -182,9 +183,16 @@ def get_current_active_pmt_schedule_rows(
     if end_date is not None:
         optional_filters.append("and date(si.schedule_date) <= date(:end_date)")
         params["end_date"] = end_date
+    if allowed_store_ids is not None:
+        optional_filters.append("and si.store_id = any(cast(:allowed_store_ids as integer[]))")
+        params["allowed_store_ids"] = list(allowed_store_ids)
     optional_filter_sql = "\n          ".join(optional_filters)
     if optional_filter_sql:
         optional_filter_sql = f"\n          {optional_filter_sql}"
+    run_status_filter = (
+        "in ('snapshot','archived','historical')" if include_snapshot
+        else "not in ('deleted','snapshot','archived','historical')"
+    )
     df = read_query(
         f"""
         select si.id as schedule_item_id, si.schedule_id, si.pmt_schedule_run_id,
@@ -201,7 +209,7 @@ def get_current_active_pmt_schedule_rows(
         left join employees owner on owner.id = s.assigned_pmt_employee_id
         where si.pmt_schedule_run_id = :run_id
           and si.work_type = 'PMT'
-          and coalesce(lower(trim(r.status)), '') not in ('deleted','snapshot','archived','historical')
+          and coalesce(lower(trim(r.status)), '') {run_status_filter}
           {optional_filter_sql}
           and (
               (
@@ -223,7 +231,9 @@ def get_current_active_pmt_schedule_rows(
     if df.empty:
         return ensure_pmt_schedule_columns(df)
     normalized = normalize_pmt_schedule_rows(df)
-    return canonicalize_current_pmt_rows(normalized, include_completed=include_completed, deduplicate=deduplicate)
+    return canonicalize_current_pmt_rows(
+        normalized, include_completed=include_completed, deduplicate=deduplicate, include_snapshot=include_snapshot,
+    )
 
 
 PMT_ACTIVE_STATUSES = {"scheduled", "needs rescheduled", "rescheduled", "rain delay", "not completed"}

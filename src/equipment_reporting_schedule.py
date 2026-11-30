@@ -1,0 +1,217 @@
+"""Read-only schedule reconciliation shared by views and exports."""
+from io import BytesIO, TextIOWrapper
+import calendar
+import csv
+from pathlib import Path
+
+import pandas as pd
+from sqlalchemy import Integer, String, any_, bindparam, func, select
+from sqlalchemy.dialects.postgresql import ARRAY
+
+from src.equipment_reporting import aggregate, clean, cycle_months, find_header, person_key, store_number, workbook
+from src.models import Employee, PMTScheduleRun, ScheduleItem, Store
+from src.pmt_schedule_reader import canonicalize_current_pmt_rows, get_current_active_pmt_schedule_rows
+
+ORG_FIELDS = {"store": "store", "store number": "store", "area": "area", "pmt": "technician", "asm": "asm", "rsm": "rsm"}
+SCHEDULE_FIELDS = {"store": "store", "store number": "store", "technician": "technician", "assigned month": "month", "scheduled month": "month"}
+REFERENCE_FIELDS = {
+    "organization": (ORG_FIELDS, {"store", "technician", "asm", "rsm"}),
+    "schedule": (SCHEDULE_FIELDS, {"store", "technician", "month"}),
+}
+SCHEDULE_COLUMNS = ["store", "scheduled_technician", "scheduled_month", "address", "current_pmt", "ambiguous_schedule"]
+STORE_METRICS = ["total", "eligible", "closed", "open", "wip", "other"]
+HISTORICAL = ("snapshot", "historical", "archived")
+SCHEDULE_STATUSES = ("published", "imported", *HISTORICAL)
+MISSING = "No Matching Data"
+COMPLETE = "Fully Complete"
+PARTIAL = "Partially Complete"
+STARTED = "In Progress — No Closed WOs"
+NOT_STARTED = "Not Started"
+
+
+def read_reference(contents, filename, sheet, kind, cycle):
+    aliases, required = REFERENCE_FIELDS[kind]
+    source = (TextIOWrapper(BytesIO(contents), encoding="utf-8-sig", newline="") if Path(filename).suffix.lower() == ".csv"
+              else workbook(contents))
+    try:
+        rows = iter(source[sheet].values) if sheet != "CSV" else csv.reader(source)
+        header = find_header(rows, aliases, required)
+        if header is None:
+            raise ValueError("This worksheet is missing the reference headers.")
+        months = cycle_months(cycle)
+        result = []
+        for line, row in enumerate(rows, header[0] + 1):
+            record = {key: clean(row[index]) for index, key in header[1].items() if index < len(row)}
+            if not any(record.values()):
+                continue
+            record["store"] = store_number(record.get("store"))
+            if not all(record.get(key) for key in required):
+                raise ValueError(f"Reference row {line} is missing a required value.")
+            if kind == "schedule":
+                month_text = record["month"]
+                try:
+                    month = pd.to_datetime(month_text).date().replace(day=1)
+                except ValueError as exc:
+                    raise ValueError(f"Reference row {line} uses an invalid month.") from exc
+                if month not in months:
+                    raise ValueError(f"Reference row {line} is outside {cycle}.")
+                record["month"] = month.isoformat()
+            result.append(record)
+        return result
+    finally:
+        source.close()
+
+
+def schedule_runs(session, cycle, store_ids=None):
+    months = cycle_months(cycle)
+    last = months[-1]
+    end = last.replace(day=calendar.monthrange(last.year, last.month)[1])
+    query = select(PMTScheduleRun).where(
+        func.lower(func.trim(PMTScheduleRun.status)).in_(SCHEDULE_STATUSES),
+        PMTScheduleRun.cycle_start <= end, PMTScheduleRun.cycle_end >= months[0],
+    )
+    if store_ids is not None:
+        allowed = any_(bindparam("permitted_store_ids", list(store_ids), type_=ARRAY(Integer)))
+        has_store = select(ScheduleItem.id).where(
+            ScheduleItem.pmt_schedule_run_id == PMTScheduleRun.id,
+            ScheduleItem.work_type == "PMT", ScheduleItem.store_id == allowed,
+        )
+        query = query.where(has_store.exists())
+    return session.scalars(query.order_by(PMTScheduleRun.created_at.desc(), PMTScheduleRun.id.desc())).all()
+
+
+def read_schedule(session, run, cycle, store_ids=None):
+    if run is None:
+        return pd.DataFrame(columns=SCHEDULE_COLUMNS)
+    historical = run.status.strip().casefold() in HISTORICAL
+    # The canonical reader supplies the same tie-breaking as the PMT scheduler.
+    all_rows = get_current_active_pmt_schedule_rows(
+        run.id, include_completed=True, session=session, deduplicate=False, include_snapshot=historical,
+        allowed_store_ids=store_ids,
+    )
+    selected = canonicalize_current_pmt_rows(
+        all_rows, include_completed=True, include_snapshot=historical,
+    )
+    if selected.empty:
+        return pd.DataFrame(columns=SCHEDULE_COLUMNS)
+    selected = selected[selected["month_start"].isin(cycle_months(cycle))].copy()
+    duplicate_numbers = all_rows["store_number"].map(store_number).value_counts()
+    output = selected.rename(columns={"technician": "scheduled_technician", "month_start": "scheduled_month",
+                                       "assigned_technician": "current_pmt"})
+    output["store"] = output["store_number"].map(store_number)
+    output["ambiguous_schedule"] = output["store"].map(duplicate_numbers).gt(1)
+    output = output[output["store"].ne("")].drop_duplicates("store")
+    return output[SCHEDULE_COLUMNS]
+
+
+def reference_schedule(rows):
+    if not rows:
+        return pd.DataFrame(columns=SCHEDULE_COLUMNS)
+    result = pd.DataFrame(rows).rename(columns={"technician": "scheduled_technician", "month": "scheduled_month"})
+    result["scheduled_month"] = pd.to_datetime(result["scheduled_month"]).dt.date
+    result = result.drop_duplicates()
+    result["ambiguous_schedule"] = result.duplicated("store", keep=False)
+    result["address"], result["current_pmt"] = "", ""
+    return result.sort_values(["scheduled_month", "scheduled_technician"]).drop_duplicates("store")[SCHEDULE_COLUMNS]
+
+
+def operational_stores(session, permitted_numbers):
+    columns = ["store_id", "store", "address", "current_pmt"]
+    if not permitted_numbers:
+        return pd.DataFrame(columns=columns)
+    normalized = func.regexp_replace(func.btrim(Store.store_number), r"^0+(?=[0-9])", "")
+    normalized = func.regexp_replace(normalized, r"[.]0+$", "")
+    permitted = any_(bindparam("permitted_numbers", list(permitted_numbers), type_=ARRAY(String)))
+    query = select(Store.id, Store.store_number, Store.address, Store.city, Store.state, Employee.full_name).outerjoin(
+        Employee, Employee.id == Store.assigned_pmt_employee_id,
+    ).where(Store.active.is_(True), normalized == permitted)
+    records = []
+    for store_id, number, address, city, state, owner in session.execute(query):
+        key = store_number(number)
+        if key in permitted_numbers:
+            records.append({"store_id": store_id, "store": key, "address": ", ".join(part for part in (address, city, state) if part),
+                            "current_pmt": owner or ""})
+    return pd.DataFrame(records, columns=columns).drop_duplicates("store", keep=False)
+
+
+def scheduled_progress(schedule, frame, aliases=None):
+    aliases = aliases or {}
+    output = schedule.copy()
+    output["scheduled_key"] = output["scheduled_technician"].map(person_key).map(lambda value: aliases.get(value, value))
+    overall = aggregate(frame, ["store"])[["store", *STORE_METRICS]]
+    person = aggregate(frame, ["store", "technician_key"])[["store", "technician_key", *STORE_METRICS]]
+    output = output.merge(overall, on="store", how="left")
+    output = output.merge(person, left_on=["store", "scheduled_key"], right_on=["store", "technician_key"],
+                          how="left", suffixes=("", "_assigned")).drop(columns="technician_key")
+    count_fields = [column for field in STORE_METRICS for column in (field, f"{field}_assigned")]
+    output[count_fields] = output[count_fields].fillna(0).astype(int)
+    output["completion"] = output["closed"] / output["eligible"].where(output["eligible"].ne(0))
+    output["assigned_completion"] = output["closed_assigned"] / output["eligible_assigned"].where(output["eligible_assigned"].ne(0))
+    output["other_assignee_wos"] = output["total"] - output["total_assigned"]
+    output["assignment_mismatch"] = output["other_assignee_wos"].gt(0)
+    output["completion_status"] = NOT_STARTED
+    output.loc[output["wip"].gt(0), "completion_status"] = STARTED
+    output.loc[output["closed"].gt(0), "completion_status"] = PARTIAL
+    output.loc[output["eligible"].gt(0) & output["closed"].eq(output["eligible"]), "completion_status"] = COMPLETE
+    output.loc[output["eligible"].eq(0), "completion_status"] = MISSING
+    return output.sort_values(["scheduled_month", "scheduled_technician", "store"], ignore_index=True)
+
+
+def monthly_progress(progress):
+    values = progress.assign(
+        fully_complete=progress["completion_status"].eq(COMPLETE),
+        partial=progress["completion_status"].eq(PARTIAL), not_started=progress["completion_status"].eq(NOT_STARTED),
+        no_data=progress["completion_status"].eq(MISSING), in_progress=progress["wip"].gt(0),
+    )
+    result = values.groupby(["scheduled_technician", "scheduled_month"], as_index=False).agg(
+        scheduled_stores=("store", "nunique"), total=("total", "sum"), eligible=("eligible", "sum"),
+        closed=("closed", "sum"), open=("open", "sum"), assigned_wos=("total_assigned", "sum"),
+        completed_assigned=("closed_assigned", "sum"), open_assigned=("open_assigned", "sum"),
+        fully_complete=("fully_complete", "sum"), partial=("partial", "sum"), not_started=("not_started", "sum"),
+        in_progress=("in_progress", "sum"), no_data=("no_data", "sum"), mismatches=("assignment_mismatch", "sum"),
+    )
+    result["completion"] = result["closed"] / result["eligible"].where(result["eligible"].ne(0))
+    matching = result["scheduled_stores"] - result["no_data"]
+    result["store_completion"] = result["fully_complete"] / matching.where(matching.ne(0))
+    return result
+
+
+def earlier_incomplete(monthly):
+    output = []
+    for technician, rows in monthly.groupby("scheduled_technician"):
+        rows = rows.sort_values("scheduled_month")
+        for row in rows.itertuples():
+            if row.open and rows.loc[rows["scheduled_month"].gt(row.scheduled_month), "closed"].gt(0).any():
+                later = rows.loc[rows["scheduled_month"].gt(row.scheduled_month)]
+                output.append({
+                    "technician": technician, "earliest_month": row.scheduled_month,
+                    "remaining_stores": row.scheduled_stores - row.no_data - row.fully_complete,
+                    "open": row.open, "later_completed_wos": later["closed"].sum(),
+                })
+                break
+    return pd.DataFrame(output)
+
+
+def action_orders(frame, progress, started_only):
+    if started_only:
+        stores = progress.loc[progress["completion_status"].eq(PARTIAL), ["store", "scheduled_month"]]
+    else:
+        stores = progress[["store", "scheduled_month"]]
+    return frame[frame["open"]].merge(stores, on="store", how="left" if not started_only else "inner")
+
+
+def equipment_trends(orders):
+    return (orders.groupby(["technician", "equipment"], as_index=False)
+            .agg(open=("wo", "nunique"), stores=("store", "nunique"))
+            .sort_values("open", ascending=False))
+
+
+def reference_discrepancies(frame, rows):
+    if not rows:
+        return pd.DataFrame()
+    refs = pd.DataFrame(rows).rename(columns={"technician": "reference_pmt", "asm": "reference_asm", "rsm": "reference_rsm"})
+    scope = frame[["store", "technician", "asm", "rsm"]].drop_duplicates()
+    result = refs.merge(scope, on="store", how="left").fillna("")
+    return result[(result["reference_pmt"].map(person_key) != result["technician"].map(person_key)) |
+                  (result["reference_asm"].map(person_key) != result["asm"].map(person_key)) |
+                  (result["reference_rsm"].map(person_key) != result["rsm"].map(person_key))]

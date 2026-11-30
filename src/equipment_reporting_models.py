@@ -13,7 +13,7 @@ class EquipmentSnapshot(EquipmentReportingBase):
     )
     id = Column(Integer, primary_key=True)
     cycle = Column(String(7), nullable=False)
-    scope_kind = Column(String(24), nullable=False)
+    scope_kind = Column(String(32), nullable=False)
     scope_label = Column(String(120), nullable=False)
     as_of = Column(Date, nullable=False)
     imported_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

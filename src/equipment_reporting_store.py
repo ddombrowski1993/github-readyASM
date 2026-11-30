@@ -2,16 +2,15 @@
 from dataclasses import dataclass
 from datetime import date
 import json
-import os
 import re
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import inspect, insert, select, text
+from sqlalchemy import JSON, column, func, inspect, insert, select, text, true
 from sqlalchemy.orm import Session
 
-from src.auth import authenticated_user_id, current_account_schema, effective_account_slug
-from src.equipment_reporting import cycle_months, person_key
+from src.auth import _secret_or_env, authenticated_user_id, current_account_schema, effective_account_slug
+from src.equipment_reporting import CANCELLED, ELIGIBLE, OTHER, cycle_months, person_key
 from src.equipment_reporting_models import (
     EquipmentConfiguration, EquipmentReference, EquipmentReportingBase, EquipmentSnapshot, EquipmentWorkOrder,
 )
@@ -38,12 +37,13 @@ def configured_grant():
     if user is None or not workspace or not current_account_schema():
         return None
     try:
-        entry = json.loads(os.environ.get("FIELD_PLANNER_EQUIPMENT_GRANTS", "{}")).get(workspace, {}).get(str(user), {})
+        entry = json.loads(_secret_or_env("FIELD_PLANNER_EQUIPMENT_GRANTS", "{}")).get(workspace, {}).get(str(user), {})
         asms = entry.get("asms")
         if not isinstance(asms, list) or not asms or not all(isinstance(value, str) and value.strip() for value in asms):
             return None
-        return ReportingGrant(str(user), workspace, tuple(sorted({person_key(value) for value in asms})),
-                              entry.get("import") is True, person_key(entry.get("default_asm")))
+        teams = tuple(sorted({person_key(value) for value in asms}))
+        default_asm = person_key(entry.get("default_asm")) or (teams[0] if len(teams) == 1 and teams != ("*",) else "")
+        return ReportingGrant(str(user), workspace, teams, entry.get("import") is True, default_asm)
     except (AttributeError, TypeError, ValueError):
         return None
 
@@ -60,9 +60,14 @@ def require_schema(connection, schema):
     for table in EquipmentReportingBase.metadata.sorted_tables:
         if table.name not in existing:
             raise ValueError("Equipment Reporting migration is required for this workspace.")
-        actual = {column["name"] for column in inspector.get_columns(table.name, schema=schema)}
-        if not set(table.columns.keys()) <= actual:
-            raise ValueError("Equipment Reporting schema is out of date.")
+        actual = {column["name"]: column for column in inspector.get_columns(table.name, schema=schema)}
+        for column in table.columns:
+            installed = actual.get(column.name)
+            if installed is None or installed["nullable"] != column.nullable:
+                raise ValueError("Equipment Reporting schema is out of date.")
+            expected_length = getattr(column.type, "length", None)
+            if expected_length is not None and (getattr(installed["type"], "length", None) or 0) < expected_length:
+                raise ValueError("Equipment Reporting schema is out of date.")
 
 
 def migrate_schema(engine, schema):
@@ -121,6 +126,9 @@ def save_snapshot(session: Session, grant, preview, filename, sheet, cycle, as_o
     for start in range(0, len(preview.rows), 2500):
         rows = [dict(row, snapshot_id=snapshot.id) for row in preview.rows[start:start + 2500]]
         session.execute(insert(EquipmentWorkOrder), rows)
+    saved_counts = snapshot_status_counts(session, grant, snapshot.id)
+    if any(saved_counts.get(status, 0) != preview.counts[status] for status in (*ELIGIBLE, CANCELLED, OTHER)):
+        raise ValueError("Stored status totals differ from the validated snapshot.")
     return snapshot.id, True
 
 
@@ -131,10 +139,12 @@ def permissions(query, grant):
 
 
 def snapshots(session, grant):
-    permitted = permissions(select(EquipmentWorkOrder.snapshot_id).distinct(), grant)
-    query = select(EquipmentSnapshot).where(EquipmentSnapshot.id.in_(permitted)).order_by(
-        EquipmentSnapshot.as_of.desc(), EquipmentSnapshot.id.desc(),
-    )
+    query = select(EquipmentSnapshot).order_by(EquipmentSnapshot.as_of.desc(), EquipmentSnapshot.id.desc())
+    if not grant.regional:
+        authorized = permissions(select(EquipmentWorkOrder.snapshot_id).where(
+            EquipmentWorkOrder.snapshot_id == EquipmentSnapshot.id,
+        ), grant)
+        query = query.where(authorized.exists())
     return session.scalars(query).all()
 
 
@@ -142,6 +152,11 @@ def work_orders(session, grant, snapshot_id):
     fields = EquipmentWorkOrder.__table__.columns
     query = permissions(select(*fields).where(EquipmentWorkOrder.snapshot_id == snapshot_id), grant)
     return pd.read_sql(query, session.connection())
+
+
+def snapshot_status_counts(session, grant, snapshot_id):
+    query = select(EquipmentWorkOrder.status, func.count()).where(EquipmentWorkOrder.snapshot_id == snapshot_id)
+    return dict(session.execute(permissions(query, grant).group_by(EquipmentWorkOrder.status)).all())
 
 
 def configuration(session):
@@ -168,17 +183,23 @@ def save_reference(session, grant, kind, cycle, filename, rows):
         raise PermissionError("Reference uploads require regional import access.")
     if not rows:
         raise ValueError("The selected reference contains no valid rows.")
+    if kind == "organization":
+        rows = [dict(row, asm_key=person_key(row["asm"])) for row in rows]
     session.add(EquipmentReference(kind=kind, cycle=cycle, filename=Path(filename).name[:255],
                                    imported_by=grant.user_id, rows=rows))
 
 
 def reference(session, grant, cycle, kind):
-    record = session.scalar(select(EquipmentReference).where(
-        EquipmentReference.cycle == cycle, EquipmentReference.kind == kind,
-    ).order_by(EquipmentReference.id.desc()).limit(1))
-    rows = record.rows if record else []
-    if kind == "organization" and not grant.regional:
-        rows = [row for row in rows if person_key(row["asm"]) in grant.asms]
     if kind == "schedule" and not grant.regional:
         return []
-    return rows
+    latest = select(EquipmentReference.rows).where(
+        EquipmentReference.cycle == cycle, EquipmentReference.kind == kind,
+    ).order_by(EquipmentReference.id.desc()).limit(1)
+    if kind == "organization" and not grant.regional:
+        source = latest.subquery()
+        entries = func.json_array_elements(source.c.rows).table_valued(column("value", JSON)).lateral()
+        query = select(entries.c.value).select_from(source.join(entries, true())).where(
+            entries.c.value["asm_key"].as_string().in_(grant.asms),
+        )
+        return session.scalars(query).all()
+    return session.scalar(latest) or []
