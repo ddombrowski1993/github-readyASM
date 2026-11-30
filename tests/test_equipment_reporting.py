@@ -25,9 +25,9 @@ COLUMNS = list(reporting.HEADERS)
 DAY = date(2026, 7, 15)
 ACTOR = "123"
 
-def item(store, wo, tech="Angel", asm="A", status=reporting.CLOSED, description=None, vendor=""):
+def item(store, wo, tech="Angel", asm="A", status=reporting.CLOSED, description=None, vendor="", dispatched="July"):
     return (store, wo, "P5", description or "2026 - 2nd Half - Slurpee Equipment PM", tech, "", "", "", "", asm,
-            "North", "Director", status, vendor, "July")
+            "North", "Director", status, vendor, dispatched)
 
 
 def parsed(*items):
@@ -49,6 +49,14 @@ def test_parser_status_duplicates_future_cycle_and_long_descriptions():
     assert preview.counts[reporting.CANCELLED] == 1 and preview.counts[reporting.OTHER] == 1
     totals = reporting.totals(reporting.prepared(pd.DataFrame(preview.rows)))
     assert (totals["total"], totals["eligible"], totals["open"], totals["completion"]) == (4, 2, 1, .5)
+    # Status sums must stay on the same distinct-WO basis as total if a caller
+    # accidentally joins the frame and duplicates one WO.
+    duplicated = pd.concat([reporting.prepared(pd.DataFrame(preview.rows)),
+                            reporting.prepared(pd.DataFrame(preview.rows)).iloc[[0]]], ignore_index=True)
+    reconciled = reporting.totals(duplicated)
+    assert (reconciled["total"], reconciled["eligible"], reconciled["closed"], reconciled["open"]) == (4, 2, 1, 1)
+    assert reconciled["eligible"] == reconciled["closed"] + reconciled["open"]
+    assert reconciled["total"] == reconciled["eligible"] + reconciled["cancelled"] + reconciled["unknown"]
     assert not parsed(rows[0], item(45555, "WO1", status=reporting.ACCEPTED)).valid
     assert not parsed(item("", "WO1")).valid
     assert parsed(item(45555, "WO1", description="2027 - 1st Half - Roller Grill PM")).detected_cycles == ("2027 H1",)
@@ -135,10 +143,14 @@ def test_schedule_progress_preserves_overall_and_assigned_coverage():
     assert schedule.earlier_incomplete(monthly).iloc[0]["open"] == 3
     action = schedule.action_orders(wos, progress.reset_index(), True)
     assert action["wo"].tolist() == ["C"] and schedule.equipment_trends(action).iloc[0]["equipment"] == "Slurpee"
+    # Repeated store/month references cannot duplicate a WO in an action list.
+    repeated_schedule = pd.concat([progress.reset_index(), progress.reset_index().iloc[[0]]], ignore_index=True)
+    all_open = schedule.action_orders(wos, repeated_schedule, False)
+    assert all_open["wo"].is_unique and set(all_open["wo"]) == {"C", "D", "E"}
 
 
 def test_schedule_heatmap_distinguishes_no_assignment_from_no_schedule():
-    from src.equipment_reporting_ui import heatmap_matrix
+    from src.equipment_reporting_ui import completion_band, completion_leaderboard, heat_color, heatmap_matrix
 
     plan = schedule.reference_schedule([
         {"store": "1", "technician": "Angel", "month": "2026-07-01"},
@@ -153,6 +165,28 @@ def test_schedule_heatmap_distinguishes_no_assignment_from_no_schedule():
     assert angel["Aug 2026"] == "Missing data"
     assert angel["Sep 2026"] == "—"
     assert (berta == "No schedule found").all()
+    assert [completion_band(value) for value in (.95, .85, .75, .69)] == ["Green", "Yellow", "Orange", "Red"]
+    assert "#fed7a4" in heat_color(.75)
+    assert "#f7b0aa" in heat_color(.69)
+    leaderboard = completion_leaderboard(pd.DataFrame([
+        {"technician": "My name", "completion": .65},
+        {"technician": "Higher performer", "completion": .82},
+    ]))
+    assert leaderboard["technician"].tolist() == ["Higher performer", "My name"]
+    assert leaderboard["completion"].tolist() == [.82, .65]
+
+
+def test_dispatched_month_progress_uses_release_month_not_schedule_month():
+    released = schedule.released_monthly_progress(
+        prepared(item(1, "a", tech="Angel", dispatched="July"),
+                 item(2, "b", tech="Angel", status=reporting.ACCEPTED, dispatched="2026-07"),
+                 item(3, "c", tech="Berta", dispatched="August")),
+        "2026 H2",
+    )
+    angel_july = released[(released["technician"].eq("Angel")) & released["release_month"].eq(date(2026, 7, 1))].iloc[0]
+    assert angel_july["total"] == 2 and angel_july["closed"] == 1 and angel_july["open"] == 1
+    assert angel_july["completion"] == .5
+    assert schedule.release_month("August", "2026 H2") == date(2026, 8, 1)
 
 
 def test_all_reported_store_progress_does_not_depend_on_schedule_coverage():
@@ -160,14 +194,17 @@ def test_all_reported_store_progress_does_not_depend_on_schedule_coverage():
                     item(2, "c", tech="Berta", status=reporting.WIP))
     plan = schedule.reference_schedule([{"store": "1", "technician": "Angel", "month": "2026-07-01"}])
     operational = pd.DataFrame([{"store": "1", "current_pmt": "Angel"}])
-    progress = schedule.reported_store_progress(data, operational, plan).set_index(["store", "reported_technician"])
-    assert len(progress) == 3
-    assert progress.loc[("1", "Angel"), "total"] == 2
-    assert progress.loc[("1", "Berta"), "total"] == 2
-    assert pd.isna(progress.loc[("2", "Berta"), "scheduled_month"])
-    assert progress.loc[("1", "Berta"), "assignment_mismatch"]
+    progress = schedule.reported_store_progress(data, operational, plan).set_index("store")
+    assert len(progress) == 2
+    assert progress.loc["1", "total"] == 2
+    assert progress.loc["1", "reported_technician"] == "Angel, Berta"
+    assert pd.isna(progress.loc["2", "scheduled_month"])
+    assert progress.loc["1", "assignment_mismatch"]
     aliased = schedule.reported_store_progress(data, operational, plan, {"berta": "angel"})
-    assert not aliased.loc[aliased["reported_technician"].eq("Berta"), "assignment_mismatch"].any()
+    assert not aliased.loc[aliased["store"].eq("1"), "assignment_mismatch"].any()
+    totals = reporting.totals(data)
+    assert (totals["total"], totals["eligible"], totals["closed"], totals["open"]) == (3, 3, 1, 2)
+    assert totals["eligible"] == totals["closed"] + totals["open"]
 
 
 def test_schedule_reconciliation_reports_missing_roster_data_and_schedule():
@@ -645,10 +682,30 @@ def test_equipment_reporting_streamlit_upload_sections_and_exports_sqlite(monkey
     assert len(app.get("plotly_chart")) > 0
     assert any("Director" in table.value and set(table.value["Director"]) == {"Director", "Director Two"}
                for table in app.dataframe)
+    with Session(engine) as session, session.begin():
+        storage.save_reference(session, ACTOR, "schedule", "2026 H2", "schedule.xlsx", [
+            {"store": "100", "technician": "Angel", "month": "2026-07-01"},
+            {"store": "200", "technician": "Berta", "month": "2026-08-01"},
+        ])
+    app.radio[0].set_value("Schedule & Store Progress").run()
+    app.selectbox(key=next(box.key for box in app.selectbox if box.label == "Schedule source")).select(
+        "Imported schedule reference (read-only)").run()
     for section in ui.SECTIONS[1:]:
         app.radio[0].set_value(section).run()
         assert not app.exception, [error.message for error in app.exception]
         assert not app.error, [error.value for error in app.error]
+        if section == "Team & Technician Analysis":
+            assert any(item.value == "Completion leaderboard" for item in app.subheader)
+            assert any(item.value == "Work-order volume by technician" for item in app.subheader)
+            assert any(item.value == "Scheduled-store progress by technician" for item in app.subheader)
+            assert any(item.label == "Graph height" for item in app.slider)
+            assert len(app.get("plotly_chart")) >= 2
+    app.radio[0].set_value("Schedule & Store Progress").run()
+    app.selectbox(key=next(box.key for box in app.selectbox if box.label == "Heatmap mode")).select(
+        "Reported Work Order Completion by Release Month").run()
+    assert not app.exception and not app.error
+    assert any(item.value == "Released work by technician, month, and store" for item in app.subheader)
+    app.radio[0].set_value("Import & Reports").run()
     app.selectbox(key=next(box.key for box in app.selectbox if box.label == "Format")).select("Both")
     next(button for button in app.button if button.label == "Generate Report").click().run()
     assert not app.exception and not app.error

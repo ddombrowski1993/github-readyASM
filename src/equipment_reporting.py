@@ -282,6 +282,11 @@ def prepared(frame, employee_roles=None, classification_overrides=None):
 
 
 def aggregate(frame, by=()):
+    # Each imported work order is a single reporting fact. Keep a defensive
+    # deduplication here as well as the import/database uniqueness checks so
+    # accidental joins cannot inflate status counts while total stays distinct.
+    if "wo" in frame.columns:
+        frame = frame.drop_duplicates("wo", keep="first")
     values = frame if by else frame.assign(_population="All")
     grouped = values.groupby(list(by) or ["_population"], dropna=False, sort=False)
     result = grouped.agg(

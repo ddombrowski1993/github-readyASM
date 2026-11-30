@@ -28,10 +28,13 @@ PREVIEW_REQUIRED_ATTRIBUTES = (
 SECTIONS = ["Overview", "Team & Technician Analysis", "Performance Comparison", "Schedule & Store Progress",
             "Incomplete Stores & Work Orders", "Import & Reports"]
 TEAM_COLUMNS = ["technician", "total", "closed", "accepted", "wip", "open", "completion", "stores", "insight"]
-SCHEDULE_DETAIL = ["scheduled_technician", "scheduled_month", "store", "total_assigned", "total", "closed", "open",
-                   "completion", "assigned_completion", "completion_status", "assignment_mismatch", "ambiguous_schedule"]
-MONTH_COLUMNS = ["scheduled_technician", "scheduled_month", "scheduled_stores", "assigned_wos", "closed", "open",
-                 "eligible", "completed_assigned", "open_assigned", "fully_complete", "partial", "not_started", "in_progress",
+SCHEDULE_DETAIL = ["scheduled_technician", "scheduled_month", "store",
+                   "total_assigned", "eligible_assigned", "closed_assigned", "open_assigned",
+                   "total", "eligible", "closed", "open", "cancelled", "unknown",
+                   "assigned_completion", "completion", "completion_status", "assignment_mismatch", "ambiguous_schedule"]
+MONTH_COLUMNS = ["scheduled_technician", "scheduled_month", "scheduled_stores", "assigned_wos",
+                 "eligible_assigned", "completed_assigned", "open_assigned", "cancelled_assigned", "unknown_assigned",
+                 "total", "eligible", "closed", "open", "cancelled", "unknown", "fully_complete", "partial", "not_started", "in_progress",
                  "no_data", "mismatches", "completion", "store_completion"]
 SUMMARY_COLUMNS = ["total", "closed", "open", "accepted", "wip", "cancelled", "unknown", "completion", "technicians", "workload", "open_per_tech", "stores"]
 COMPARISON_COLUMNS = ["total", "closed", "accepted", "wip", "open", "completion", "technicians", "workload",
@@ -40,6 +43,7 @@ AUTHORIZED = "Authorized population"
 ALL = "All"
 DEFAULT_VENDORS = ["Vixxo", "Smart Care Equipment Solutions", "Mako Industries"]
 ASSIGNEE_CLASSES = ["Field Technician", "Management-held", "Unverified Assignee", "Help Desk", "Vendor", "Unassigned", "Other assignee"]
+COMPLETION_COLORS = {"Green": "#198754", "Yellow": "#e6a700", "Orange": "#e67e22", "Red": "#c83e4d"}
 
 
 @st.cache_data(ttl=240, max_entries=6, show_spinner=False)
@@ -196,16 +200,71 @@ def heatmap_matrix(monthly, cycle, field, technicians=None):
     return matrix.reset_index()
 
 
-def heat_color(value, green_threshold=.9, yellow_threshold=.7):
+def released_heatmap_matrix(monthly, cycle, technicians):
+    months = metrics.cycle_months(cycle)
+    labels = [month.strftime("%b %Y") for month in months]
+    index = pd.Index(sorted(set(technicians), key=str.casefold), name="Technician")
+    if monthly.empty:
+        matrix = pd.DataFrame(index=index, columns=labels, dtype=object)
+        matrix.loc[:, :] = "No release-month data"
+        return matrix.reset_index()
+    completion = monthly.pivot(index="technician", columns="release_month", values="completion").reindex(columns=months)
+    total = monthly.pivot(index="technician", columns="release_month", values="total").reindex(columns=months)
+    eligible = monthly.pivot(index="technician", columns="release_month", values="eligible").reindex(columns=months)
+    completion, total, eligible = (value.reindex(index=index) for value in (completion, total, eligible))
+    matrix = completion.astype(object).where(completion.notna(), "—")
+    matrix = matrix.mask(total.notna() & eligible.fillna(0).eq(0), "No eligible WOs")
+    rows_without_release = total.notna().sum(axis=1).eq(0)
+    if rows_without_release.any():
+        matrix.loc[rows_without_release, :] = "No release-month data"
+    matrix.columns = labels
+    return matrix.reset_index()
+
+
+def completion_band(value, green_threshold=.9, yellow_threshold=.8, orange_threshold=.7):
+    if pd.isna(value):
+        return "No data"
+    if value >= green_threshold:
+        return "Green"
+    if value >= yellow_threshold:
+        return "Yellow"
+    if value >= orange_threshold:
+        return "Orange"
+    return "Red"
+
+
+def configured_completion_thresholds(config):
+    green = float(config.get("completion_green", .9))
+    yellow = float(config.get("completion_yellow", .8))
+    orange = float(config.get("completion_orange", .7))
+    # Older settings stored .7 as the yellow boundary and had no orange band.
+    if "completion_orange" not in config and yellow <= orange:
+        yellow = min(.8, green - .01)
+    if not 0 <= orange < yellow < green <= 1:
+        return .9, .8, .7
+    return green, yellow, orange
+
+
+def completion_leaderboard(frame, green_threshold=.9, yellow_threshold=.8, orange_threshold=.7, limit=30):
+    ranked = frame[frame["completion"].notna()].sort_values(
+        ["completion", "technician"], ascending=[False, True]
+    ).head(limit).copy()
+    ranked["completion_band"] = ranked["completion"].map(
+        lambda value: completion_band(value, green_threshold, yellow_threshold, orange_threshold)
+    )
+    return ranked
+
+
+def heat_color(value, green_threshold=.9, yellow_threshold=.8, orange_threshold=.7):
     if isinstance(value, str):
-        return "background-color: #e9d5ff" if value == "Missing data" else "background-color: #e5e7eb"
+        return "background-color: #e9d5ff" if value in {"Missing data", "No release-month data"} else "background-color: #e5e7eb"
     if value == 1:
         return "background-color: #19674b; color: white"
     if value >= green_threshold:
         return "background-color: #a9dfb9"
     if value >= yellow_threshold:
         return "background-color: #fff0a3"
-    if value > 0:
+    if value >= orange_threshold:
         return "background-color: #fed7a4"
     return "background-color: #f7b0aa"
 
@@ -246,7 +305,7 @@ def completion_stack(monthly, month=None):
     return result.melt(id_vars="scheduled_technician", var_name="store_state", value_name="stores")
 
 
-def charts(frame, group, baseline, key, green_threshold=.9, yellow_threshold=.7, highlight=None):
+def charts(frame, group, baseline, key, green_threshold=.9, yellow_threshold=.8, orange_threshold=.7, highlight=None):
     if frame.empty:
         return
     view = frame.copy()
@@ -268,13 +327,12 @@ def charts(frame, group, baseline, key, green_threshold=.9, yellow_threshold=.7,
         color = None
         color_map = None
         if field == "completion":
-            view["completion_band"] = view[field].map(
-                lambda value: "Green" if value >= green_threshold
-                else "Yellow" if value >= yellow_threshold else "Red")
+            view["completion_band"] = view[field].map(lambda value: completion_band(
+                value, green_threshold, yellow_threshold, orange_threshold))
             if highlight and "asm" in view:
                 view.loc[view["asm"].eq(highlight), "completion_band"] = "Selected team"
             color = "completion_band"
-            color_map = {"Green": "#198754", "Yellow": "#e6a700", "Red": "#c83e4d", "Selected team": "#174c39"}
+            color_map = {**COMPLETION_COLORS, "Selected team": "#174c39"}
         fig = px.bar(view, x=field, y="population", orientation="h", color=color,
                      color_discrete_map=color_map, color_discrete_sequence=["#28765a"],
                      labels={field: "Workload" if field == "chart_workload" else label(field), "population": ""})
@@ -286,12 +344,16 @@ def charts(frame, group, baseline, key, green_threshold=.9, yellow_threshold=.7,
 
 def monthly_display(monthly):
     labels = {
-        "total": "Whole-store WOs", "eligible": "Whole-store eligible WOs",
-        "closed": "Whole-store completed WOs", "open": "Whole-store open WOs",
+        "total": "Whole-store WOs (all statuses)", "eligible": "Whole-store eligible WOs",
+        "closed": "Whole-store completed WOs (Closed Complete)", "open": "Whole-store remaining WOs (Accepted + WIP)",
+        "cancelled": "Whole-store cancelled WOs", "unknown": "Whole-store other status WOs",
         "completion": "Whole-store WO completion %", "store_completion": "Fully completed stores %",
-        "assigned_wos": "Scheduled technician assigned WOs",
-        "completed_assigned": "Scheduled technician completed WOs",
-        "open_assigned": "Scheduled technician open WOs",
+        "assigned_wos": "Scheduled technician WOs (all statuses)",
+        "eligible_assigned": "Scheduled technician eligible WOs",
+        "completed_assigned": "Scheduled technician completed WOs (Closed Complete)",
+        "open_assigned": "Scheduled technician remaining WOs (Accepted + WIP)",
+        "cancelled_assigned": "Scheduled technician cancelled WOs",
+        "unknown_assigned": "Scheduled technician other status WOs",
         "scheduled_stores": "Scheduled stores", "fully_complete": "Fully completed stores",
         "partial": "Partially completed stores", "not_started": "Not started stores",
         "in_progress": "In-progress stores (no closed WOs)", "no_data": "Stores with missing reporting data",
@@ -469,11 +531,14 @@ def methodology(engine, baseline, config, thresholds, prefix):
             heavy = cols[0].number_input("Heavy workload %", min_value=100.0, max_value=500.0, value=round(thresholds.heavy * 100, 3))
             low = cols[1].number_input("Low workload %", min_value=1.0, max_value=100.0, value=round(thresholds.low * 100, 3))
             gap = cols[2].number_input("Material difference (points)", min_value=.1, max_value=100.0, value=round(thresholds.gap * 100, 3))
-            completion = st.columns(2)
+            completion = st.columns(3)
+            green_default, yellow_default, orange_default = configured_completion_thresholds(config)
             green = completion[0].number_input("Green completion threshold %", min_value=1.0, max_value=100.0,
-                                               value=float(config.get("completion_green", .9) * 100), step=1.0)
+                                               value=green_default * 100, step=1.0)
             yellow = completion[1].number_input("Yellow completion threshold %", min_value=0.0, max_value=99.0,
-                                                value=float(config.get("completion_yellow", .7) * 100), step=1.0)
+                                                value=yellow_default * 100, step=1.0)
+            orange = completion[2].number_input("Orange completion threshold %", min_value=0.0, max_value=99.0,
+                                                value=orange_default * 100, step=1.0)
             vendors = st.text_area("Configured approved vendor patterns, one per line", "\n".join(config.get("vendors", DEFAULT_VENDORS)))
             aliases = st.text_area("Verified schedule-name aliases, one Scheduled Name = Reported Name per line",
                                    "\n".join(f"{key} = {value}" for key, value in config.get("aliases", {}).items()))
@@ -502,10 +567,11 @@ def methodology(engine, baseline, config, thresholds, prefix):
                         raise ValueError("Enter assignee overrides as Reported Name = one of the listed classifications.")
                     class_mapping[metrics.person_key(first)] = second.strip()
                 with Session(engine) as session, session.begin():
-                    if yellow >= green:
-                        raise ValueError("The yellow completion threshold must be lower than the green threshold.")
+                    if not 0 <= orange < yellow < green <= 100:
+                        raise ValueError("Completion thresholds must be ordered: orange < yellow < green.")
                     storage.save_configuration(session, {"heavy": heavy / 100, "low": low / 100, "gap": gap / 100,
                                                 "completion_green": green / 100, "completion_yellow": yellow / 100,
+                                                "completion_orange": orange / 100,
                                                 "vendors": [name.strip() for name in vendors.splitlines() if name.strip()],
                                                 "aliases": mapping, "assignee_classifications": class_mapping})
                 st.session_state[prefix + "notice"] = "Reporting settings saved."
@@ -671,6 +737,14 @@ def store_lookup(frame, operational, plans, snapshot, prefix, default_store=""):
     if not matches.empty:
         dataframe(columns(matches, SCHEDULE_DETAIL), prefix + "lookup_scheduled")
     kpis(metrics.totals(records))
+    store_totals = metrics.totals(records)
+    st.caption(
+        f"Count check: {int(store_totals['eligible']):,} eligible WOs = "
+        f"{int(store_totals['closed']):,} Closed Complete (done) + "
+        f"{int(store_totals['open']):,} Accepted/Work In Progress (still to do). "
+        f"{int(store_totals['cancelled']):,} cancelled and {int(store_totals['unknown']):,} "
+        "unrecognized-status WOs are shown separately and excluded from completion."
+    )
     mode = choice(st, "Work orders", [ALL, "Open only", metrics.CLOSED], prefix + "lookup_mode")
     if mode == "Open only":
         records = records[records["open"]]
@@ -776,8 +850,7 @@ def render_equipment_reporting():
     classification_json = json.dumps(config.get("assignee_classifications", {}), sort_keys=True)
     regional = cached_orders(digest, schema, snapshot.id, classification_json)
     thresholds = metrics.Thresholds(**{key: config[key] for key in ("heavy", "low", "gap") if key in config})
-    heat_green = float(config.get("completion_green", .9))
-    heat_yellow = float(config.get("completion_yellow", .7))
+    heat_green, heat_yellow, heat_orange = configured_completion_thresholds(config)
     keys = [prefix + field for field in ("director", "rsm", "asm", "technician", "status", "type")]
     defaults_key = prefix + "filter_defaults_v1"
     if defaults_key not in st.session_state:
@@ -902,7 +975,8 @@ def render_equipment_reporting():
     operational_team = operational[operational["store"].isin(team_keys)] if not operational.empty else operational
     scheduled_pmts = set(plan["scheduled_technician"].dropna().astype(str)) if not plan.empty else set()
     operational_pmts = set(operational_team["current_pmt"].dropna().astype(str)) - {""} if not operational_team.empty else set()
-    applicable_pmts = scheduled_pmts | operational_pmts
+    reporting_pmts = set(organization_team.loc[organization_team["staffing_contributor"], "technician"].dropna().astype(str))
+    applicable_pmts = scheduled_pmts | operational_pmts | reporting_pmts
     if technician != ALL:
         applicable_pmts = {name for name in applicable_pmts if metrics.person_key(config.get("aliases", {}).get(metrics.person_key(name), metrics.person_key(name)))
                            == metrics.person_key(technician)}
@@ -1049,11 +1123,11 @@ def render_equipment_reporting():
             left, right = st.columns(2)
             ranked = team_leaderboard.sort_values("completion")
             ranked["completion_band"] = ranked["completion"].map(
-                lambda value: "Green" if value >= heat_green else "Yellow" if value >= heat_yellow else "Red")
+                lambda value: completion_band(value, heat_green, heat_yellow, heat_orange))
             left.plotly_chart(px.bar(ranked, x="completion", y="technician", orientation="h", text=ranked["completion"].map(lambda value: f"{value:.1%}"),
-                                     color="completion_band", color_discrete_map={"Green": "#198754", "Yellow": "#e6a700", "Red": "#c83e4d"},
+                                     color="completion_band", color_discrete_map=COMPLETION_COLORS,
                                      labels={"completion": "WO completion", "technician": "Technician", "completion_band": "Completion band"}),
-                               width="stretch")
+                               width="stretch", config={"displayModeBar": True, "scrollZoom": True})
             workload = team[team["staffing_contributor"]].groupby("technician", as_index=False).agg(
                 completed=("completed", "sum"), accepted=("accepted", "sum"), in_progress=("in_progress", "sum"))
             right.plotly_chart(px.bar(workload.melt(id_vars="technician", var_name="status", value_name="work_orders"),
@@ -1077,6 +1151,10 @@ def render_equipment_reporting():
 
     elif section == "Team & Technician Analysis":
         heading("Team & Technician Analysis")
+        st.caption("The three charts below show completion rate, assigned work-order volume, and scheduled-store progress. Use the graph toolbar to zoom or pan; increase Graph height to see more rows at once.")
+        chart_height = st.slider("Graph height", min_value=500, max_value=1300, value=850, step=100,
+                                 help="Taller graphs make technician labels and values easier to read. Plotly toolbar controls also support zoom and pan.",
+                                 key=prefix + "team_chart_height")
         classification_summary = team.groupby("assignee_class", as_index=False).agg(
             assignees=("technician_key", "nunique"), total_wos=("wo", "nunique"),
             open_wos=("open", "sum"), stores=("store", "nunique"))
@@ -1108,31 +1186,58 @@ def render_equipment_reporting():
                                  "Most completed WOs": ("closed", False), "Most open WOs": ("open", False),
                                  "Highest workload": ("total", False)}[ranking]
         dataframe(columns(table.sort_values(rank_field, ascending=ascending, na_position="last"), TEAM_COLUMNS), prefix + "team")
-        ranked = table[table["completion"].notna()].sort_values("completion", ascending=False).head(30).copy()
+        ranked = completion_leaderboard(table, heat_green, heat_yellow, heat_orange)
         if not ranked.empty:
-            ranked["completion_band"] = ranked["completion"].map(
-                lambda value: "Green" if value >= heat_green else "Yellow" if value >= heat_yellow else "Red")
-            fig = px.bar(ranked.sort_values("completion"), x="completion", y="technician", orientation="h",
-                         color="completion_band", text=ranked.sort_values("completion")["completion"].map(lambda value: f"{value:.1%}"),
-                         color_discrete_map={"Green": "#198754", "Yellow": "#e6a700", "Red": "#c83e4d"},
-                         labels={"completion": "WO completion", "technician": "Technician", "completion_band": "Completion band"})
+            technician_order = ranked["technician"].tolist()
+            st.subheader("Completion leaderboard")
+            st.caption("Closed Complete WOs ÷ eligible WOs. Highest completion is at the top; lower completion is farther down. Bar length and label use the same completion value.")
+            fig = px.bar(ranked, x="completion", y="technician", orientation="h",
+                         color="completion_band", text=ranked["completion"].map(lambda value: f"{value:.1%}"),
+                         category_orders={"technician": technician_order},
+                         color_discrete_map=COMPLETION_COLORS,
+                         labels={"completion": "Closed Complete / eligible WOs", "technician": "Technician", "completion_band": "Completion band"},
+                         title="Completion by technician")
             fig.update_xaxes(tickformat=".0%", range=[0, 1])
-            st.plotly_chart(fig, width="stretch")
+            fig.update_yaxes(categoryorder="array", categoryarray=technician_order, autorange="reversed")
+            fig.update_layout(height=chart_height, margin=dict(l=150, r=45, t=70, b=50))
+            st.plotly_chart(fig, width="stretch", config={"displayModeBar": True, "scrollZoom": True})
         if not team.empty:
             workload = team_population[team_population["staffing_contributor"]].groupby("technician", as_index=False).agg(
                 closed=("completed", "sum"), accepted=("accepted", "sum"), wip=("in_progress", "sum"))
+            workload = workload.rename(columns={"closed": "Closed Complete", "accepted": "Accepted (open)",
+                                                "wip": "Work In Progress"})
             stacked_work = workload.melt(id_vars="technician", var_name="work_status", value_name="work_orders")
-            st.plotly_chart(px.bar(stacked_work, x="work_orders", y="technician", color="work_status", orientation="h",
-                                   barmode="stack", color_discrete_map={"closed": "#198754", "accepted": "#e6a700", "wip": "#3977c5"},
-                                   labels={"technician": "Technician", "work_orders": "Work orders", "work_status": "Status"}),
-                               width="stretch")
+            st.subheader("Work-order volume by technician")
+            st.caption("Assigned eligible work orders, split by status. Accepted and Work In Progress are still open; bar segments are counts, not percentages.")
+            workload_fig = px.bar(stacked_work, x="work_orders", y="technician", color="work_status", orientation="h",
+                                  barmode="stack", title="Assigned work orders by current status", text="work_orders",
+                                  category_orders={"work_status": ["Closed Complete", "Accepted (open)", "Work In Progress"]},
+                                  color_discrete_map={"Closed Complete": "#198754", "Accepted (open)": "#e6a700",
+                                                      "Work In Progress": "#3977c5"},
+                                  labels={"technician": "Technician", "work_orders": "Work orders", "work_status": "Work-order status"})
+            workload_fig.update_layout(height=chart_height, margin=dict(l=150, r=45, t=70, b=50),
+                                       legend_title_text="Work-order status")
+            st.plotly_chart(workload_fig, width="stretch", config={"displayModeBar": True, "scrollZoom": True})
         if not monthly.empty:
             store_counts = monthly.groupby("scheduled_technician", as_index=False)[
                 ["fully_complete", "partial", "not_started", "in_progress", "no_data"]].sum()
-            st.plotly_chart(px.bar(store_counts.melt(id_vars="scheduled_technician", var_name="store_state", value_name="stores"),
-                                   x="stores", y="scheduled_technician", color="store_state", orientation="h", barmode="stack",
-                                   labels={"scheduled_technician": "Technician", "store_state": "Store status", "stores": "Stores"}),
-                               width="stretch")
+            store_counts = store_counts.rename(columns={"scheduled_technician": "Technician",
+                "fully_complete": "Fully complete", "partial": "Partially complete", "not_started": "Not started",
+                "in_progress": "In progress, no closed WOs", "no_data": "Missing reporting data"})
+            st.subheader("Scheduled-store progress by technician")
+            st.caption("Scheduled stores only, grouped into mutually exclusive progress states. Missing reporting data is separate from 0% completion; unscheduled stores are not included.")
+            stacked_stores = store_counts.melt(id_vars="Technician", var_name="store_state", value_name="stores")
+            store_fig = px.bar(stacked_stores, x="stores", y="Technician", color="store_state", orientation="h", barmode="stack",
+                               title="Scheduled stores by completion state", text="stores",
+                               category_orders={"store_state": ["Fully complete", "Partially complete", "Not started",
+                                                                 "In progress, no closed WOs", "Missing reporting data"]},
+                               color_discrete_map={"Fully complete": "#198754", "Partially complete": "#9bcf9d",
+                                                   "Not started": "#c83e4d", "In progress, no closed WOs": "#e67e22",
+                                                   "Missing reporting data": "#8893a3"},
+                               labels={"Technician": "Scheduled technician", "store_state": "Store status", "stores": "Scheduled stores"})
+            store_fig.update_layout(height=chart_height, margin=dict(l=190, r=45, t=70, b=50),
+                                    legend_title_text="Store status")
+            st.plotly_chart(store_fig, width="stretch", config={"displayModeBar": True, "scrollZoom": True})
         with st.expander("Advanced workload and benchmark details"):
             dataframe(table.drop(columns="technician_key"), prefix + "advanced")
         heading("Technician drill-down")
@@ -1208,7 +1313,7 @@ def render_equipment_reporting():
         highlight = asm if asm != ALL else own_asm.iat[0] if not own_asm.empty else None
         dataframe(columns(table.sort_values(field, ascending=ascending), visible_columns), prefix + "comparison",
                   highlight_asm=highlight)
-        charts(table, chart_group, metrics.totals(baseline), prefix + "chart", heat_green, heat_yellow,
+        charts(table, chart_group, metrics.totals(baseline), prefix + "chart", heat_green, heat_yellow, heat_orange,
                highlight if compare_by == "ASM" else None)
         with st.expander("Advanced benchmark figures and status percentages"):
             advanced = table.assign(**{name + "_share": table[name] / table["total"].where(table["total"].ne(0)) for name in ("accepted", "wip", "closed")})
@@ -1225,19 +1330,56 @@ def render_equipment_reporting():
     elif section == "Schedule & Store Progress":
         heading("Schedule & Store Progress")
         st.caption("Scheduled month is the PMT store assignment month. Month Dispatched is the work order release month.")
-        mode = choice(st, "Heatmap mode", ["Work Order Completion %", "Fully Completed Store %"], prefix + "heatmap")
-        st.caption("The schedule source is read-only. Heatmap rows include current PMT owners and scheduled technicians; technicians without schedule rows are labeled.")
-        matrix = heatmap_matrix(monthly, cycle, "completion" if mode.startswith("Work") else "store_completion",
-                                technicians=applicable_pmts)
-        if matrix.empty:
-            st.info("No scheduled stores match the chosen scope.")
+        mode = choice(st, "Heatmap mode", ["Scheduled Work Order Completion %", "Fully Completed Store %",
+                                            "Reported Work Order Completion by Release Month"], prefix + "heatmap")
+        if mode == "Reported Work Order Completion by Release Month":
+            st.caption("Uses each reported technician, store, and Month Dispatched field. This view shows released work by month; it does not represent the PMT schedule month.")
+            release_frame = filter_eq(team, "technician", technician)
+            release_monthly = schedule.released_monthly_progress(release_frame, cycle)
+            reported_people = sorted(set(release_frame.loc[release_frame["is_person"], "technician"].dropna()), key=str.casefold)
+            matrix = released_heatmap_matrix(release_monthly, cycle, reported_people)
+            if matrix.empty:
+                st.info("No reported work orders match this scope.")
+            else:
+                subset = list(matrix.columns[1:])
+                display_matrix = matrix.rename(columns={"Technician": "Technician"})
+                colors = display_matrix[subset].map(lambda value: heat_color(value, heat_green, heat_yellow, heat_orange))
+                display_matrix[subset] = display_matrix[subset].map(lambda value: value if isinstance(value, str) else f"{value:.0%}")
+                st.dataframe(display_matrix.style.apply(lambda _: colors, subset=subset, axis=None), hide_index=True)
+            st.subheader("Released work by technician, month, and store")
+            st.caption("Choose a reported technician and release month to see the actual stores and work orders behind a heatmap cell.")
+            release_tech = choice(st, "Reported technician", [ALL, *reported_people], prefix + "release_tech")
+            release_month_options = sorted(release_monthly["release_month"].dropna().unique()) if not release_monthly.empty else []
+            if release_tech != ALL and release_month_options:
+                release_month = choice(st, "Release month", release_month_options, prefix + "release_month")
+                details = release_frame[
+                    release_frame["technician"].eq(release_tech)
+                    & release_frame["dispatched"].map(lambda value: schedule.release_month(value, cycle)).eq(release_month)
+                ]
+                summary = release_monthly[(release_monthly["technician"].eq(release_tech))
+                                          & release_monthly["release_month"].eq(release_month)]
+                if not summary.empty:
+                    metrics_row = summary.iloc[0]
+                    for slot, title, value in zip(st.columns(5), ("Assigned WOs", "Completed WOs", "Open WOs", "Stores", "Completion"),
+                                                  (metrics_row["total"], metrics_row["closed"], metrics_row["open"],
+                                                   metrics_row["stores"], metrics_row["completion"])):
+                        slot.metric(title, present(value, "completion") if title == "Completion" else f"{int(value):,}")
+                dataframe(columns(details, ["store", *metrics.DETAIL_COLUMNS]), prefix + "released_month_orders")
+            elif release_tech != ALL:
+                st.info("No valid Month Dispatched value is available for this technician in the selected cycle.")
         else:
-            subset = list(matrix.columns[1:])
-            display_matrix = matrix.rename(columns={"scheduled_technician": "Technician"})
-            colors = display_matrix[subset].map(lambda value: heat_color(value, heat_green, heat_yellow))
-            display_matrix[subset] = display_matrix[subset].map(lambda value: value if isinstance(value, str) else f"{value:.0%}")
-            styled = display_matrix.style.apply(lambda _: colors, subset=subset, axis=None)
-            st.dataframe(styled, hide_index=True)
+            st.caption("The schedule source is read-only. All reported technicians, operational PMT owners, and scheduled technicians are represented; technicians without schedule rows are labeled.")
+            matrix = heatmap_matrix(monthly, cycle, "completion" if mode.startswith("Scheduled") else "store_completion",
+                                    technicians=applicable_pmts)
+            if matrix.empty:
+                st.info("No scheduled stores match the chosen scope.")
+            else:
+                subset = list(matrix.columns[1:])
+                display_matrix = matrix.rename(columns={"scheduled_technician": "Technician"})
+                colors = display_matrix[subset].map(lambda value: heat_color(value, heat_green, heat_yellow, heat_orange))
+                display_matrix[subset] = display_matrix[subset].map(lambda value: value if isinstance(value, str) else f"{value:.0%}")
+                styled = display_matrix.style.apply(lambda _: colors, subset=subset, axis=None)
+                st.dataframe(styled, hide_index=True)
         heading("Monthly store totals")
         dataframe(monthly_display(monthly), prefix + "monthly")
         if not monthly.empty:
@@ -1253,6 +1395,34 @@ def render_equipment_reporting():
                                                            "no_data": "#8893a3"},
                                        labels={"scheduled_technician": "Technician", "store_state": "Store status",
                                                "stores": "Scheduled stores"}), width="stretch")
+        heading("Stores by technician and scheduled month")
+        st.caption("Pick a technician, month, and progress state to see the exact store numbers. A scheduled store is not counted complete until its eligible work orders are closed.")
+        if not progress.empty:
+            store_filter = st.columns(3)
+            store_tech = choice(store_filter[0], "Scheduled technician", options(progress, "scheduled_technician"),
+                                prefix + "month_store_tech")
+            store_months = sorted(progress["scheduled_month"].dropna().unique())
+            store_month = choice(store_filter[1], "Scheduled month", store_months, prefix + "month_store_month")
+            state_labels = {"Fully complete": schedule.COMPLETE, "Partially complete": schedule.PARTIAL,
+                            "Not started": schedule.NOT_STARTED, "In progress — no closed WOs": schedule.STARTED,
+                            "Missing reporting data": schedule.MISSING}
+            state_label = choice(store_filter[2], "Store status", ["All statuses", *state_labels], prefix + "month_store_state")
+            month_stores = progress[progress["scheduled_month"].eq(store_month)]
+            month_stores = filter_eq(month_stores, "scheduled_technician", store_tech)
+            if state_label != "All statuses":
+                month_stores = month_stores[month_stores["completion_status"].eq(state_labels[state_label])]
+            counts = progress[progress["scheduled_month"].eq(store_month)]
+            counts = filter_eq(counts, "scheduled_technician", store_tech)
+            summary_states = [
+                ("100% complete", counts["completion_status"].eq(schedule.COMPLETE).sum()),
+                ("Partial", counts["completion_status"].eq(schedule.PARTIAL).sum()),
+                ("Not started", counts["completion_status"].eq(schedule.NOT_STARTED).sum()),
+                ("In progress", counts["completion_status"].eq(schedule.STARTED).sum()),
+                ("Missing data", counts["completion_status"].eq(schedule.MISSING).sum()),
+            ]
+            for slot, (title, value) in zip(st.columns(5), summary_states):
+                slot.metric(title, f"{int(value):,}")
+            dataframe(columns(month_stores, SCHEDULE_DETAIL), prefix + "month_store_details")
         with st.expander("Schedule and reporting reconciliation"):
             selected_run = schedule_options.get(source_name)
             if selected_run:
@@ -1354,6 +1524,15 @@ def render_equipment_reporting():
 
     elif section == "Incomplete Stores & Work Orders":
         heading("Incomplete Stores & Work Orders")
+        scoped_totals = metrics.totals(team)
+        st.caption(
+            f"Outstanding WO count uses distinct work-order numbers. For this selected reporting scope, "
+            f"{int(scoped_totals['eligible']):,} eligible WOs = {int(scoped_totals['closed']):,} done "
+            f"(Closed Complete) + {int(scoped_totals['open']):,} still to do "
+            f"(Accepted {int(scoped_totals['accepted']):,} + Work In Progress {int(scoped_totals['wip']):,}). "
+            f"Cancelled ({int(scoped_totals['cancelled']):,}) and other/unrecognized statuses "
+            f"({int(scoped_totals['unknown']):,}) are excluded from that equation."
+        )
         incomplete_population = choice(st, "Incomplete work population", ["Scheduled PMT stores", "All reported stores"],
                                        prefix + "incomplete_population")
         if incomplete_population == "Scheduled PMT stores":
@@ -1363,7 +1542,6 @@ def render_equipment_reporting():
             selected["scheduled_technician"] = selected["current_pmt"].where(
                 selected["current_pmt"].ne(""), selected["reported_technician"]
             )
-            selected["total_assigned"] = selected["assigned_total"]
             selected["ambiguous_schedule"] = False
             status_filter = choice(st, "Reported store status",
                                    [ALL, schedule.COMPLETE, schedule.PARTIAL, schedule.STARTED,
@@ -1405,7 +1583,13 @@ def render_equipment_reporting():
         store_work = baseline[baseline["store"].isin(selected["store"])]
         summaries = store_work[store_work["open"]].groupby("store")["equipment"].agg(lambda values: ", ".join(values.value_counts().head(4).index))
         selected = selected.assign(outstanding_equipment=selected["store"].map(summaries))
-        dataframe(columns(selected, [*SCHEDULE_DETAIL, "outstanding_equipment"]), prefix + "incomplete_table")
+        if incomplete_population == "All reported stores":
+            display_columns = ["scheduled_technician", "reported_technician", "scheduled_month", "store",
+                               "total", "eligible", "closed", "open", "cancelled", "unknown", "completion",
+                               "completion_status", "assignment_mismatch", "outstanding_equipment"]
+        else:
+            display_columns = [*SCHEDULE_DETAIL, "outstanding_equipment"]
+        dataframe(columns(selected, display_columns), prefix + "incomplete_table")
         if not selected.empty:
             store_to_open = choice(st, "Store to open", sorted(selected["store"].unique()), prefix + "incomplete_store_jump")
             st.button("View Store", key=prefix + "incomplete_store_button",
@@ -1427,6 +1611,13 @@ def render_equipment_reporting():
         st.caption(f"This analysis uses: **{mode}**. Team totals, technician comparisons, heatmaps, drill-downs, and exports share this population.")
         population = schedule.equipment_population(team, progress, mode)
         open_orders = population[population["open"]].copy()
+        population_totals = metrics.totals(population)
+        st.caption(
+            f"In this population: {int(population_totals['closed']):,} done + "
+            f"{int(population_totals['open']):,} still to do = {int(population_totals['eligible']):,} eligible WOs. "
+            f"Cancelled ({int(population_totals['cancelled']):,}) and unrecognized-status "
+            f"({int(population_totals['unknown']):,}) WOs are excluded from the completion percentage."
+        )
         equipment_summary = schedule.equipment_totals(population)
         technician_equipment = schedule.equipment_breakdown(population)
         if equipment_summary.empty or not equipment_summary["open"].gt(0).any():
@@ -1478,7 +1669,7 @@ def render_equipment_reporting():
                 shown = matrix.copy()
                 if heat_mode in {"Completion percentage", "Percentage remaining"}:
                     shown[numeric_cols] = shown[numeric_cols].map(lambda value: "—" if pd.isna(value) else f"{value:.1%}")
-                    styles = shown[numeric_cols].map(lambda value: heat_color(value, heat_green, heat_yellow))
+                    styles = shown[numeric_cols].map(lambda value: heat_color(value, heat_green, heat_yellow, heat_orange))
                     styled = shown.style.apply(lambda _: styles, subset=numeric_cols, axis=None)
                 else:
                     maximum = matrix[numeric_cols].max().max() if numeric_cols else 0

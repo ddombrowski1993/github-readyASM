@@ -2,6 +2,7 @@
 from io import BytesIO, TextIOWrapper
 import calendar
 import csv
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -19,7 +20,7 @@ REFERENCE_FIELDS = {
     "schedule": (SCHEDULE_FIELDS, {"store", "technician", "month"}),
 }
 SCHEDULE_COLUMNS = ["store", "scheduled_technician", "scheduled_month", "address", "current_pmt", "ambiguous_schedule"]
-STORE_METRICS = ["total", "eligible", "closed", "open", "wip", "other"]
+STORE_METRICS = ["total", "eligible", "closed", "open", "wip", "cancelled", "unknown", "other"]
 HISTORICAL = ("snapshot", "historical", "archived")
 SCHEDULE_STATUSES = ("published", "imported", *HISTORICAL)
 MISSING = "No Matching Data"
@@ -184,7 +185,9 @@ def monthly_progress(progress):
     result = values.groupby(["scheduled_technician", "scheduled_month"], as_index=False).agg(
         scheduled_stores=("store", "nunique"), total=("total", "sum"), eligible=("eligible", "sum"),
         closed=("closed", "sum"), open=("open", "sum"), assigned_wos=("total_assigned", "sum"),
-        completed_assigned=("closed_assigned", "sum"), open_assigned=("open_assigned", "sum"),
+        completed_assigned=("closed_assigned", "sum"), eligible_assigned=("eligible_assigned", "sum"),
+        open_assigned=("open_assigned", "sum"), cancelled=("cancelled", "sum"), unknown=("unknown", "sum"),
+        cancelled_assigned=("cancelled_assigned", "sum"), unknown_assigned=("unknown_assigned", "sum"),
         fully_complete=("fully_complete", "sum"), partial=("partial", "sum"), not_started=("not_started", "sum"),
         in_progress=("in_progress", "sum"), no_data=("no_data", "sum"), mismatches=("assignment_mismatch", "sum"),
     )
@@ -194,21 +197,58 @@ def monthly_progress(progress):
     return result
 
 
-def reported_store_progress(frame, operational=None, plan=None, aliases=None):
-    """Store/assignee progress from all reported work, independent of schedule coverage."""
-    columns = ["store", "reported_technician", "current_pmt", "scheduled_technician", "scheduled_month",
-               "total", "eligible", "closed", "open", "wip", "completion", "completion_status",
-               "assignment_mismatch"]
+def release_month(value, cycle):
+    """Normalize Month Dispatched to a cycle month without treating it as schedule month."""
+    text = clean(value)
+    if not text:
+        return None
+    months = cycle_months(cycle)
+    names = {}
+    for month in months:
+        names[month.strftime("%B").casefold()] = month
+        names[month.strftime("%b").casefold()] = month
+    if text.casefold() in names:
+        return names[text.casefold()]
+    match = re.fullmatch(r"(20\d{2})[-/](\d{1,2})", text)
+    if match:
+        candidate = pd.to_datetime(f"{match.group(1)}-{int(match.group(2)):02d}-01", errors="coerce")
+    else:
+        candidate = pd.to_datetime(text, errors="coerce")
+    if pd.isna(candidate):
+        return None
+    candidate = candidate.date().replace(day=1)
+    return candidate if candidate in months else None
+
+
+def released_monthly_progress(frame, cycle):
+    """Reported work-order progress grouped by assignee and Month Dispatched."""
+    columns = ["technician", "technician_key", "release_month", "total", "eligible", "closed", "open", "stores", "completion"]
     if frame.empty:
         return pd.DataFrame(columns=columns)
-    by_person = aggregate(frame, ["store", "technician", "technician_key"])
-    whole_store = aggregate(frame, ["store"])[["store", "total", "eligible", "closed", "open", "wip"]]
-    by_person = by_person.rename(columns={
-        "technician": "reported_technician", "total": "assigned_total",
-        "eligible": "assigned_eligible", "closed": "assigned_closed", "open": "assigned_open",
-        "wip": "assigned_wip",
-    })
-    result = by_person.merge(whole_store, on="store", how="left", suffixes=("", "_store"))
+    rows = frame.copy()
+    rows["release_month"] = rows["dispatched"].map(lambda value: release_month(value, cycle))
+    rows = rows[rows["release_month"].notna()]
+    if rows.empty:
+        return pd.DataFrame(columns=columns)
+    result = rows.groupby(["technician", "technician_key", "release_month"], as_index=False).agg(
+        total=("wo", "nunique"), eligible=("eligible", "sum"), closed=("completed", "sum"),
+        open=("open", "sum"), stores=("store", "nunique"),
+    )
+    result["completion"] = result["closed"] / result["eligible"].where(result["eligible"].ne(0))
+    return result[columns].sort_values(["release_month", "technician"], ignore_index=True)
+
+
+def reported_store_progress(frame, operational=None, plan=None, aliases=None):
+    """One reconciled row per reported store, independent of schedule coverage."""
+    columns = ["store", "reported_technician", "current_pmt", "scheduled_technician", "scheduled_month",
+               "total", "eligible", "closed", "open", "wip", "cancelled", "unknown", "completion",
+               "completion_status", "assignment_mismatch"]
+    if frame.empty:
+        return pd.DataFrame(columns=columns)
+    whole_store = aggregate(frame, ["store"])[["store", *STORE_METRICS]]
+    reported = (frame.groupby("store", as_index=False)["technician"]
+                .agg(lambda names: ", ".join(sorted({clean(name) for name in names if clean(name)}, key=str.casefold))))
+    result = whole_store.merge(reported, on="store", how="left").rename(columns={"technician": "reported_technician"})
     result["completion"] = result["closed"] / result["eligible"].where(result["eligible"].ne(0))
     result["completion_status"] = NOT_STARTED
     result.loc[result["wip"].gt(0), "completion_status"] = STARTED
@@ -228,9 +268,14 @@ def reported_store_progress(frame, operational=None, plan=None, aliases=None):
             scheduled, on="store", how="left")
         result["scheduled_technician"] = result["scheduled_technician"].fillna("")
     aliases = aliases or {}
-    reported_key = result["reported_technician"].map(person_key).map(lambda key: aliases.get(key, key))
     scheduled_key = result["scheduled_technician"].map(person_key).map(lambda key: aliases.get(key, key))
-    result["assignment_mismatch"] = result["scheduled_technician"].ne("") & reported_key.ne(scheduled_key)
+    reported_keys = frame.groupby("store")["technician"].agg(
+        lambda names: {aliases.get(person_key(name), person_key(name)) for name in names if clean(name)}
+    )
+    result["assignment_mismatch"] = [
+        bool(scheduled and any(key != scheduled for key in reported_keys.get(store, set())))
+        for store, scheduled in zip(result["store"], scheduled_key)
+    ]
     return result.sort_values(["store", "reported_technician"], ignore_index=True)[columns]
 
 
@@ -337,7 +382,11 @@ def action_orders(frame, progress, started_only):
         stores = progress.loc[progress["completion_status"].eq(PARTIAL), ["store", "scheduled_month"]]
     else:
         stores = progress[["store", "scheduled_month"]]
-    return frame[frame["open"]].merge(stores, on="store", how="left" if not started_only else "inner")
+    # A store can appear more than once in a reference schedule. Keep one
+    # schedule attribution so a single work order never appears/counts twice.
+    stores = stores.sort_values(["scheduled_month", "store"], na_position="last").drop_duplicates("store")
+    result = frame[frame["open"]].merge(stores, on="store", how="left" if not started_only else "inner")
+    return result.drop_duplicates("wo", keep="first").sort_values(["technician", "store", "wo"], ignore_index=True)
 
 
 def equipment_trends(orders):
