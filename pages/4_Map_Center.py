@@ -1161,6 +1161,13 @@ def limit_area_assignment_candidates(candidates, target_count, selected_target_t
     return limited.head(int(target_count)).drop(columns=["_target_distance"], errors="ignore")
 
 
+def limit_area_draft_candidates(candidates, target_count, team_id, teams, stores, drawn_ids, extra_ids):
+    drawn = candidates[candidates["id"].isin(drawn_ids)]
+    limited = limit_area_assignment_candidates(drawn, target_count, team_id, teams, stores)
+    extras = candidates[candidates["id"].isin(extra_ids)]
+    return pd.concat([limited, extras], ignore_index=True).drop_duplicates(subset=["id"])
+
+
 def technician_color_lookup(stores_df, group):
     if group not in ("PMT", "Calibration") or stores_df is None or stores_df.empty:
         return {}
@@ -1221,6 +1228,7 @@ def render_area_manager_map(
     excluded_ids=None,
     bet_completion_status=None,
     bet_completion_mode="Overall Completion",
+    draft_drawings=None,
 ):
     selected_ids = set(selected_ids or [])
     include_ids = set(include_ids or [])
@@ -1370,8 +1378,15 @@ def render_area_manager_map(
         ).add_to(fmap)
 
     if enable_draw:
+        editable = None
+        if draft_drawings and all(item.get("geometry", {}).get("type") == "Polygon" for item in draft_drawings):
+            editable = folium.FeatureGroup(control=False).add_to(fmap)
+            for drawing in draft_drawings:
+                rings = drawing["geometry"]["coordinates"]
+                folium.Polygon([[(point[1], point[0]) for point in ring] for ring in rings]).add_to(editable)
         Draw(
             export=False,
+            feature_group=editable,
             draw_options={
                 "polyline": False,
                 "polygon": True,
@@ -1391,6 +1406,7 @@ def render_area_manager_map(
 
 def clear_area_drawing_draft(state, drawings_key, revision_key):
     state.pop(drawings_key, None)
+    state.pop(f"{drawings_key}_extra_stores", None)
     # The component key also depends on the map layers. A new revision prevents
     # a cleared preview from reconnecting to an older component with drawings.
     state[revision_key] = state.get(revision_key, 0) + 1
@@ -5099,9 +5115,12 @@ with st.expander("Easy boundary stretch", expanded=False):
     stretch_west = stretch_cols[3].number_input("Stretch West / Left miles", min_value=0.0, max_value=250.0, value=0.0, step=5.0, key=f"{selected_group}_area_stretch_west")
 drawings_state_key = f"area_manager_drawings_{selected_group}_{selected_team_id or 'none'}"
 drawings_revision_key = f"{drawings_state_key}_revision"
+extra_stores_key = f"{drawings_state_key}_extra_stores"
 drawings_revision = st.session_state.get(drawings_revision_key, 0)
 can_draw_area = map_task in ("Create Area", "Edit Selected Area")
 saved_drawings = st.session_state.get(drawings_state_key, []) if can_draw_area else []
+extra_store_ids = set(st.session_state.get(extra_stores_key, [])) if saved_drawings else set()
+extra_stores = stores_df[stores_df["id"].isin(extra_store_ids)]
 if can_draw_area:
     boundary_team = selected_target_team or selected_team_id
     if boundary_team and not map_areas.empty:
@@ -5134,6 +5153,9 @@ preview_stretched = stores_within_adjusted_bounds(
 ) if saved_drawings and any(float(value or 0) > 0 for value in stretch_values) else pd.DataFrame()
 if not preview_stretched.empty:
     preview_selected = pd.concat([preview_selected, preview_stretched], ignore_index=True).drop_duplicates(subset=["id"])
+preview_drawn_ids = set(preview_selected["id"]) if not preview_selected.empty else set()
+if not extra_stores.empty:
+    preview_selected = pd.concat([preview_selected, extra_stores], ignore_index=True).drop_duplicates(subset=["id"])
 preview_include_ids = set()
 preview_excluded_ids = set()
 if not preview_selected.empty and selected_target_team:
@@ -5143,17 +5165,19 @@ if not preview_selected.empty and selected_target_team:
             preview_candidates[config["team_field"]].isna()
             | (preview_candidates[config["team_field"]] == selected_target_team)
         ].copy()
-    preview_limited = limit_area_assignment_candidates(
+    preview_limited = limit_area_draft_candidates(
         preview_candidates,
         int(area_target_count),
         selected_target_team,
         group_teams,
         stores_df,
+        preview_drawn_ids,
+        extra_store_ids,
     ) if use_assignment_target else preview_candidates
     preview_include_ids = set(preview_limited["id"].astype(int).tolist())
     preview_excluded_ids = set(preview_selected["id"].astype(int).tolist()) - preview_include_ids
 st.caption("Draw a polygon or rectangle to select stores. Red dots are assigned to another area in the same group. The orange dashed box shows the stretched boundary when stretch miles are used.")
-st.caption("Green outlined dots will be saved. Red outlined/dashed dots are inside the drawing but excluded by target count, service type, or move rules.")
+st.caption("Green outlined dots will be saved. Red outlined/dashed dots are excluded by target count, service type, or move rules.")
 bet_completion_status = None
 bet_completion_mode = "Overall Completion"
 bet_service_data = None
@@ -5174,6 +5198,7 @@ if selected_group == "Brand Enhancement":
             st.error("BET service completion is unavailable. The existing territory map remains available.")
             if isinstance(exc, ImportError):
                 st.code(f"{type(exc).__name__}: {exc}")
+area_map_key = f"area_manager_{selected_group}_{map_task}_{selected_team_id or 'none'}_{find_store_number}_{drawings_revision}"
 fmap, map_data = render_area_manager_map(
     visible_stores,
     map_areas,
@@ -5181,7 +5206,7 @@ fmap, map_data = render_area_manager_map(
     selected_team_id=int(selected_team_id) if selected_team_id else None,
     selected_ids=selected_store_ids,
     enable_draw=can_draw_area,
-    key=f"area_manager_{selected_group}_{map_task}_{selected_team_id or 'none'}_{find_store_number}_{drawings_revision}",
+    key=area_map_key,
     teams_df=group_teams,
     team_anchor_stores_df=stores_df,
     adjusted_bounds=adjusted_bounds,
@@ -5189,6 +5214,7 @@ fmap, map_data = render_area_manager_map(
     excluded_ids=preview_excluded_ids,
     bet_completion_status=bet_completion_status,
     bet_completion_mode=bet_completion_mode,
+    draft_drawings=saved_drawings,
 )
 if fmap:
     st.download_button("Export Map", data=map_html(fmap), file_name="store_area_map.html")
@@ -5225,6 +5251,30 @@ if not stretched_selected.empty:
     drawn_ids_before_stretch = set(draw_selected["id"].dropna().astype(int).tolist()) if not draw_selected.empty else set()
     added_by_stretch = int((~stretched_selected["id"].astype(int).isin(drawn_ids_before_stretch)).sum())
     draw_selected = pd.concat([draw_selected, stretched_selected], ignore_index=True).drop_duplicates(subset=["id"])
+drawn_ids = set(draw_selected["id"]) if not draw_selected.empty else set()
+if drawings:
+    click_data = (map_data or {}) if (map_data or {}).get("last_object_clicked") else st.session_state.get(area_map_key, {})
+    clicked_id = clicked_store_id(click_data, visible_stores[["id", "latitude", "longitude"]].dropna().to_dict("records"))
+    clicked_rows = visible_stores[visible_stores["id"].eq(clicked_id)]
+    st.caption("Click a store dot, then add it to this draft. Extra stores are included beyond the polygon’s target count.")
+    if not clicked_rows.empty:
+        clicked_row = clicked_rows.iloc[0]
+        clicked_id = int(clicked_row["id"])
+        if clicked_id in extra_store_ids:
+            if st.button(f"Remove store {clicked_row['store_number']} from extras", key=f"remove_{extra_stores_key}_{clicked_id}"):
+                st.session_state[extra_stores_key] = extra_store_ids - {clicked_id}
+                st.rerun()
+        elif selected_target_team and is_field_service_store(clicked_row):
+            current_team = clicked_row[config["team_field"]]
+            if allow_move or pd.isna(current_team) or current_team == selected_target_team:
+                if st.button(f"Add store {clicked_row['store_number']} to area draft", key=f"add_{extra_stores_key}_{clicked_id}"):
+                    st.session_state[extra_stores_key] = extra_store_ids | {clicked_id}
+                    st.rerun()
+            else:
+                st.caption("This store is assigned to another area. Enable moving stores to include it.")
+    if extra_store_ids:
+        st.caption(f"{len(extra_store_ids)} extra store(s) selected.")
+        draw_selected = pd.concat([draw_selected, extra_stores], ignore_index=True).drop_duplicates(subset=["id"])
 selected_area_rows = stores_df[stores_df["id"].isin(selected_store_ids)].copy() if selected_store_ids else stores_df.iloc[0:0].copy()
 assignable_area_store_ids = sorted(selected_area_rows[field_service_mask(selected_area_rows)]["id"].astype(int).tolist()) if not selected_area_rows.empty else []
 if not draw_selected.empty:
@@ -5242,17 +5292,19 @@ if not draw_selected.empty:
             assignable_candidates[config["team_field"]].isna()
             | (assignable_candidates[config["team_field"]] == selected_target_team)
         ].copy()
-    limited_candidates = limit_area_assignment_candidates(
+    limited_candidates = limit_area_draft_candidates(
         assignable_candidates,
         int(area_target_count),
         selected_target_team,
         group_teams,
         stores_df,
+        drawn_ids,
+        extra_store_ids,
     ) if use_assignment_target else assignable_candidates
     assignable_area_store_ids = sorted(limited_candidates["id"].astype(int).tolist())
     left_out_by_target = max(len(assignable_candidates) - len(limited_candidates), 0)
     m1, m2, m3, m4, m5 = st.columns(5)
-    m1.metric("Stores In Adjusted Area", len(draw_selected))
+    m1.metric("Stores In Draft", len(draw_selected))
     m2.metric("Assignable Stores", len(assignable_candidates))
     m3.metric("Target Count", int(area_target_count) if use_assignment_target else "All")
     m4.metric("Will Assign", len(assignable_area_store_ids))
