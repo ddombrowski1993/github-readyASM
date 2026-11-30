@@ -281,6 +281,25 @@ def test_report_date_and_automatic_coverage():
     assert storage.detected_scope(parsed(item(1, "a"), item(2, "b", asm="No ASM Listed"))) == (storage.SCOPES[2], "a")
 
 
+def test_preview_contract_invalidation_reparses_legacy_session_object(monkeypatch):
+    from types import SimpleNamespace
+    from src import equipment_reporting_ui as ui
+
+    payload = b"workbook contents"
+    stale = SimpleNamespace(rows=[], counts={}, issues=[], fingerprint="old", detected_cycles=())
+    monkeypatch.setattr(ui.st, "session_state", {"equipment_import_preview": (
+        (ui.PREVIEW_CONTRACT_VERSION, "workspace", __import__("hashlib").sha256(payload).hexdigest(), "report.xlsm", "DATA"),
+        stale,
+    )})
+    expected = parsed(item(1, "a"))
+    monkeypatch.setattr(ui.metrics, "parse_upload", lambda *args: expected)
+
+    actual = ui.preview_cache("report.xlsm", payload, "workspace", "DATA")
+
+    assert actual is expected
+    assert all(hasattr(actual, name) for name in ui.PREVIEW_REQUIRED_ATTRIBUTES)
+
+
 def test_historical_schedule_opt_in_is_read_only(postgres):
     engine, _ = postgres
     with Session(engine) as session, session.begin():

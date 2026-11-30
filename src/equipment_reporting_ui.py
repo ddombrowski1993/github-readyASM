@@ -17,6 +17,11 @@ from src.equipment_reporting_exports import PERCENT_FIELDS, excel_report, label,
 from src.utils import can_edit_current_scope, switch_workspace
 
 LOG = logging.getLogger(__name__)
+PREVIEW_CONTRACT_VERSION = 2
+PREVIEW_REQUIRED_ATTRIBUTES = (
+    "rows", "counts", "issues", "fingerprint", "detected_cycles", "report_date",
+    "report_date_source", "valid",
+)
 SECTIONS = ["Overview", "Team & Technician Analysis", "Performance Comparison", "Schedule & Store Progress",
             "Incomplete Stores & Work Orders", "Import & Reports"]
 TEAM_COLUMNS = ["technician", "total", "closed", "accepted", "wip", "open", "completion", "stores", "insight"]
@@ -196,13 +201,19 @@ def dispatch_analysis(frame, dimension):
 
 
 def preview_cache(filename, payload, workspace_session, sheet=None):
-    key = (workspace_session, sha256(payload).hexdigest(), filename, sheet)
+    # Streamlit can preserve session_state across a deployment. Do not return an
+    # ImportPreview instance serialized by an older code contract.
+    key = (PREVIEW_CONTRACT_VERSION, workspace_session, sha256(payload).hexdigest(), filename, sheet)
     value = st.session_state.get("equipment_import_preview")
-    if value is None or value[0] != key:
+    cached_preview = value[1] if isinstance(value, tuple) and len(value) == 2 and value[0] == key else None
+    contract_matches = cached_preview is not None and all(
+        hasattr(cached_preview, attribute) for attribute in PREVIEW_REQUIRED_ATTRIBUTES
+    )
+    if not contract_matches:
         result = metrics.detect_sheets(filename, payload) if sheet is None else metrics.parse_upload(filename, payload, sheet)
         st.session_state["equipment_import_preview"] = key, result
         return result
-    return value[1]
+    return cached_preview
 
 
 def import_panel(engine, actor, prefix):

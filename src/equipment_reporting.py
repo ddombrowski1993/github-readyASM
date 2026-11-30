@@ -202,7 +202,13 @@ def parse_rows(rows):
     checksum = sha256()
     for wo in sorted(seen):
         checksum.update(repr(tuple(seen[wo].items())).encode())
-    return ImportPreview(records, dict(counts), issues, checksum.hexdigest(), tuple(sorted(cycles)))
+    return ImportPreview(
+        rows=records,
+        counts=dict(counts),
+        issues=issues,
+        fingerprint=checksum.hexdigest(),
+        detected_cycles=tuple(sorted(cycles)),
+    )
 
 
 def parse_upload(filename, payload, sheet):
