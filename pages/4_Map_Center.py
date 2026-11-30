@@ -1389,6 +1389,13 @@ def render_area_manager_map(
     return fmap, st_folium(fmap, width=None, height=620, key=key, returned_objects=returned_objects)
 
 
+def clear_area_drawing_draft(state, drawings_key, revision_key):
+    state.pop(drawings_key, None)
+    # The component key also depends on the map layers. A new revision prevents
+    # a cleared preview from reconnecting to an older component with drawings.
+    state[revision_key] = state.get(revision_key, 0) + 1
+
+
 def render_auto_assign_preview_map(preview_df, key="auto_assign_preview_map", enable_draw=False):
     valid = preview_df.dropna(subset=["latitude", "longitude"]).copy()
     if valid.empty:
@@ -5091,7 +5098,10 @@ with st.expander("Easy boundary stretch", expanded=False):
     stretch_east = stretch_cols[2].number_input("Stretch East / Right miles", min_value=0.0, max_value=250.0, value=0.0, step=5.0, key=f"{selected_group}_area_stretch_east")
     stretch_west = stretch_cols[3].number_input("Stretch West / Left miles", min_value=0.0, max_value=250.0, value=0.0, step=5.0, key=f"{selected_group}_area_stretch_west")
 drawings_state_key = f"area_manager_drawings_{selected_group}_{selected_team_id or 'none'}"
-saved_drawings = st.session_state.get(drawings_state_key, [])
+drawings_revision_key = f"{drawings_state_key}_revision"
+drawings_revision = st.session_state.get(drawings_revision_key, 0)
+can_draw_area = map_task in ("Create Area", "Edit Selected Area")
+saved_drawings = st.session_state.get(drawings_state_key, []) if can_draw_area else []
 stretch_values = [stretch_north, stretch_south, stretch_east, stretch_west]
 adjusted_bounds = adjusted_drawing_bounds(
     saved_drawings,
@@ -5157,8 +5167,8 @@ fmap, map_data = render_area_manager_map(
     selected_group,
     selected_team_id=int(selected_team_id) if selected_team_id else None,
     selected_ids=selected_store_ids,
-    enable_draw=map_task in ("Create Area", "Edit Selected Area"),
-    key=f"area_manager_{selected_group}_{map_task}_{selected_team_id or 'none'}_{find_store_number}",
+    enable_draw=can_draw_area,
+    key=f"area_manager_{selected_group}_{map_task}_{selected_team_id or 'none'}_{find_store_number}_{drawings_revision}",
     teams_df=group_teams,
     team_anchor_stores_df=stores_df,
     adjusted_bounds=adjusted_bounds,
@@ -5179,11 +5189,15 @@ if selected_group == "Brand Enhancement" and bet_service_data is not None:
         st.subheader("BET Service Changes")
         render_completion_form(bet_completion_status[clicked_id], bet_service_data, key_prefix="area_map", source="Map entry")
 
-drawings = map_data.get("all_drawings") if map_data else []
-if drawings:
-    st.session_state[drawings_state_key] = drawings
-elif saved_drawings:
-    drawings = saved_drawings
+drawings = (map_data or {}).get("all_drawings") if can_draw_area else []
+if can_draw_area:
+    if drawings is None:
+        drawings = saved_drawings
+    elif drawings:
+        st.session_state[drawings_state_key] = drawings
+    elif saved_drawings:
+        clear_area_drawing_draft(st.session_state, drawings_state_key, drawings_revision_key)
+        st.rerun()
 draw_selected = stores_within_drawings(visible_stores, drawings, close_lines_as_areas=True) if drawings else pd.DataFrame()
 stretched_selected = stores_within_adjusted_bounds(
     visible_stores,
@@ -5315,6 +5329,7 @@ if b4.button("Clear Saved Polygon", disabled=not clear_polygon_team or not selec
             MapArea.active == True,
         ).all():
             area.geometry_json = empty_polygon_json()
+    clear_area_drawing_draft(st.session_state, drawings_state_key, drawings_revision_key)
     log_action(
         "saved polygon cleared",
         "map_areas",
