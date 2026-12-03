@@ -6256,11 +6256,12 @@ tab_build, tab_carryover, tab_manage_fix, tab_export = st.tabs(
 )
 
 with tab_manage_fix:
-    tab_health, tab_reconcile, tab_rebuild, tab_manage, tab_history = st.tabs([
+    tab_health, tab_reconcile, tab_rebuild, tab_manage, tab_preview, tab_history = st.tabs([
         "Overview & Health",
         "Territory Reconciliation",
         "Rebuild / Balance",
         "Manual Edit",
+        "Preview Changes",
         "History & Revisions",
     ])
 
@@ -9630,6 +9631,30 @@ with tab_manage:
                     deleted = delete_pmt_schedule_run(selected_run)
                     st.success(f"Deleted {deleted} PMT schedule item(s) from {run_row.get('run_name', '')}.")
                     st.rerun()
+
+
+with tab_preview:
+    section_header(
+        "Before & After Preview",
+        "Review pending reconciliation, rebuild, or manual-edit previews before applying major schedule changes.",
+        "blue",
+    )
+    st.caption("Major repair tools show their own confirmation before applying. This tab collects currently staged previews and explains where to review them.")
+    preview_sources = [
+        ("Manual add/rebuild preview", dataframe_from_session_records("pmt_manage_build_preview")),
+        ("Manual route move preview", dataframe_from_session_records("pmt_manage_reorder_preview")),
+    ]
+    visible_preview = False
+    for preview_name, preview_df in preview_sources:
+        if preview_df.empty:
+            continue
+        visible_preview = True
+        with st.expander(preview_name, expanded=True):
+            st.dataframe(preview_df, use_container_width=True, hide_index=True)
+    if not visible_preview:
+        st.info(
+            "No staged preview is currently waiting. Use Territory Reconciliation for assignment changes, Rebuild / Balance for one PMT rebuilds, or Manual Edit for one-off changes."
+        )
 
 
 with tab_history:

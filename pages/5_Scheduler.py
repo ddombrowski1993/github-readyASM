@@ -2073,7 +2073,28 @@ with tab_manage:
 with tab_export:
     # ── Export tab ─────────────────────────────────────────────────
     step_header(1, "Export Brand Enhancement Schedules",
-        "Download a published Brand Enhancement schedule.", "green")
+        "Download a draft or published Brand Enhancement schedule.", "green")
+    
+    # Draft export
+    _be_export_draft = st.session_state.get("schedule_preview", pd.DataFrame())
+    if not isinstance(_be_export_draft, pd.DataFrame):
+        _be_export_draft = pd.DataFrame(_be_export_draft)
+    if not _be_export_draft.empty:
+        st.markdown("**Current Draft Schedule**")
+        _bed1, _bed2 = st.columns(2)
+        _bed1.download_button(
+            "Export Draft Excel",
+            data=excel_bytes(_be_export_draft),
+            file_name="brand_enhancement_draft.xlsx",
+            key="be_export_tab_draft_excel",
+        )
+        if _bed2.button("Build Draft PDF", key="be_export_tab_draft_pdf_btn"):
+            _be_pdf = build_pdf_report("Brand Enhancement Draft Schedule", _be_export_draft, "schedule_preview.pdf")
+            st.download_button("Download Draft PDF", data=pdf_bytes(_be_pdf), file_name="brand_enhancement_draft.pdf", key="be_export_tab_draft_pdf_dl")
+    else:
+        st.info("No draft in memory. Generate a draft in the Build Schedule tab first.")
+    
+    st.divider()
     
     # Published schedule export
     st.markdown("**Published Brand Enhancement Schedules**")
