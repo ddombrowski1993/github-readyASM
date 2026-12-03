@@ -14,16 +14,13 @@ from src.auth import (
     ACCOUNT_DATABASE_DIR,
     account_db_path,
     authenticate,
-    get_user_by_id,
     list_app_users,
     update_user_access,
-    update_user_profile,
 )
 try:
-    from src.auth import auth_lookup_diagnostics, update_user_password
+    from src.auth import auth_lookup_diagnostics
 except ImportError:
     auth_lookup_diagnostics = None
-    update_user_password = None
 from src.city_anchors import city_anchor_index, city_anchor_rows
 from src.database import apply_automatic_schedule_completion, get_database_status, get_engine, init_db, log_action, safe_query, session_scope
 from src.geocoding import geocode_address
@@ -269,7 +266,7 @@ def wipe_current_workspace_data():
     return counts
 
 
-tabs = st.tabs(["Status", "Sample Data", "Backup", "City Anchors", "Account Access", "Managed Summary", "Admin Hard Delete", "Audit Log", "My Profile", "Wipe Page Information"])
+tabs = st.tabs(["Status", "Sample Data", "Backup", "City Anchors", "Account Access", "Managed Summary", "Admin Hard Delete", "Audit Log", "Wipe Page Information"])
 
 with tabs[0]:
     status = get_database_status()
@@ -495,29 +492,7 @@ with tabs[4]:
             st.success("Account access updated.")
             st.rerun()
         st.divider()
-        st.subheader("Reset User Password")
-        with st.form("settings_reset_user_password"):
-            password_user_id = st.selectbox(
-                "Password reset account",
-                user_options,
-                format_func=lambda value: next((f"{user['email']} ({user['username']})" for user in users if user["id"] == value), str(value)),
-            )
-            temp_password = st.text_input("Temporary password", type="password")
-            confirm_temp_password = st.text_input("Confirm temporary password", type="password")
-            reset_password = st.form_submit_button("Set Temporary Password", type="primary")
-        if reset_password:
-            password_user = next((user for user in users if user["id"] == password_user_id), {})
-            if temp_password != confirm_temp_password:
-                st.error("Passwords do not match.")
-            elif not update_user_password:
-                st.error("Admin password reset is not available in the loaded auth module. Reboot the app after deployment finishes.")
-            else:
-                ok, message = update_user_password(password_user_id, temp_password)
-                if ok:
-                    log_action("account password reset", "app_users", int(password_user_id), f"{st.session_state.get('user_email')} reset password for {password_user.get('email')}")
-                    st.success(f"{message} Give this temporary password to {password_user.get('email')}.")
-                    st.rerun()
-                st.error(message)
+        st.page_link("pages/17_Admin_Controls.py", label="Reset passwords in Admin Controls")
 
 with tabs[5]:
     st.subheader("Managed Account Summary")
@@ -566,73 +541,6 @@ with tabs[5]:
         summary_rows.append(row)
     st.dataframe(summary_rows, use_container_width=True, hide_index=True)
 
-with tabs[8]:
-    st.subheader("My Profile")
-    profile = get_user_by_id(st.session_state.get("user_id"))
-    if not profile:
-        st.warning("Your profile could not be loaded. Sign out and sign back in, then try again.")
-    else:
-        required_profile_fields = [
-            "first_name",
-            "last_name",
-            "position_title",
-            "s_number",
-            "street_address",
-            "city",
-            "state",
-            "zip_code",
-        ]
-        missing_profile_fields = [field for field in required_profile_fields if not str(profile.get(field) or "").strip()]
-        if missing_profile_fields:
-            st.info("Please complete your profile information so managers and admins can identify your account correctly.")
-        with st.form("my_profile_form"):
-            st.markdown("#### Employee Information")
-            c1, c2 = st.columns(2)
-            first_name = c1.text_input("First Name", value=profile.get("first_name", ""), key="profile_first_name")
-            last_name = c2.text_input("Last Name", value=profile.get("last_name", ""), key="profile_last_name")
-            c3, c4 = st.columns(2)
-            position_title = c3.text_input("Position / Job Title", value=profile.get("position_title", ""), key="profile_position_title")
-            s_number = c4.text_input("S Number / Employee Number", value=profile.get("s_number", ""), key="profile_s_number")
-
-            st.markdown("#### Address / Home Base")
-            street_address = st.text_input("Street Address", value=profile.get("street_address", ""), key="profile_street_address")
-            a1, a2, a3 = st.columns([2, 1, 1])
-            city = a1.text_input("City", value=profile.get("city", ""), key="profile_city")
-            state = a2.text_input("State", value=profile.get("state", ""), max_chars=2, key="profile_state")
-            zip_code = a3.text_input("ZIP Code", value=profile.get("zip_code", ""), key="profile_zip_code")
-
-            st.markdown("#### Login Information")
-            st.text_input("Email", value=profile.get("email", ""), disabled=True)
-            st.text_input("Username", value=profile.get("username", ""), disabled=True)
-            st.caption("Email, username, password, and role changes are handled through account access controls.")
-            submitted = st.form_submit_button("Save Profile", type="primary")
-        if submitted:
-            ok, message = update_user_profile(
-                profile["id"],
-                first_name,
-                last_name,
-                position_title,
-                s_number,
-                street_address,
-                city,
-                state,
-                zip_code,
-            )
-            if ok:
-                st.session_state["first_name"] = first_name.strip()
-                st.session_state["last_name"] = last_name.strip()
-                st.session_state["position_title"] = position_title.strip()
-                st.session_state["s_number"] = s_number.strip().upper().replace(" ", "")
-                st.session_state["street_address"] = street_address.strip()
-                st.session_state["city"] = city.strip()
-                st.session_state["state"] = state.strip().upper()[:2]
-                st.session_state["zip_code"] = zip_code.strip()
-                st.session_state["active_account_label"] = f"{first_name.strip()} {last_name.strip()}".strip() or profile.get("email", "")
-                st.success(message)
-                st.rerun()
-            else:
-                st.error(message)
-
 with tabs[6]:
     st.error("Hard delete permanently removes records and can break history. Prefer marking employees/stores inactive.")
     delete_type = st.selectbox("Record type", ["Employee", "Store"])
@@ -656,7 +564,7 @@ with tabs[6]:
 with tabs[7]:
     st.dataframe(safe_query("select * from audit_log order by created_at desc limit 500"), use_container_width=True, hide_index=True)
 
-with tabs[9]:
+with tabs[8]:
     st.subheader("Wipe Page Information")
     st.error("This clears the current workspace so you can retest imports and assignments from scratch. It does not delete your login account.")
     active_workspace = st.session_state.get("active_account_label") or st.session_state.get("active_account_slug") or st.session_state.get("account_slug") or "Current workspace"

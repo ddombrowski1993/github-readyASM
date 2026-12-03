@@ -522,11 +522,6 @@ with tab_manage:
             {"schedule_id": int(selected_run)},
         )
         st.dataframe(run_items, use_container_width=True, hide_index=True)
-        m1, m2 = st.columns(2)
-        m1.download_button("Export Selected Calibration Schedule", data=excel_bytes(run_items), file_name=f"calibration_schedule_{selected_run}.xlsx")
-        if m2.button("Build Selected Schedule PDF"):
-            path = build_pdf_report("Calibration Schedule", run_items, "calibration_schedule.pdf")
-            st.download_button("Download Calibration PDF", data=pdf_bytes(path), file_name="calibration_schedule.pdf")
 
         with st.expander("Manage Step 2: Weather / Calloff Pushback", expanded=False):
             st.caption("Use this when freezing weather, unsafe conditions, a calloff, or another issue means Calibration stops need to move forward. This is not limited to rain days.")
