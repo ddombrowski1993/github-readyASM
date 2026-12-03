@@ -119,7 +119,7 @@ def scheduler(database):
     path = Path(__file__).resolve().parents[1] / "pages" / "13_PMT_Monthly_Scheduler.py"
     parsed = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     # Load the page's production functions without executing the Streamlit page widgets.
-    constants = {"SAVED_ROUTE", "PMT_ACTIVE_STATUS_VALUES", "PMT_SCHEDULE_SORT_COLUMNS", "PMT_BACKLOG_OPEN_STATUSES"}
+    constants = {"SAVED_ROUTE", "PMT_RECOMMENDED_ROUTE", "PMT_ACTIVE_STATUS_VALUES", "PMT_SCHEDULE_SORT_COLUMNS", "PMT_BACKLOG_OPEN_STATUSES"}
     parsed.body = [
         node for node in parsed.body
         if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef))
@@ -374,8 +374,7 @@ def test_pmt_draft_uses_each_technicians_direction_and_compares_mileage(database
     )
     assignments = pd.concat([north_south, east_west], ignore_index=True)
     territories = scheduler["pmt_route_inputs"](assignments, START)
-    recommended, miles = scheduler["recommend_pmt_direction"](territories[2][0], 4, 1)
-    assert recommended in {"East to West", "West to East"}
+    miles = scheduler["recommended_pmt_miles"](territories[2][0], 4, 1)
     route_options = ["North to South", "South to North", "East to West", "West to East"]
     route_totals = []
     for direction in route_options:
@@ -400,6 +399,39 @@ def test_pmt_draft_uses_each_technicians_direction_and_compares_mileage(database
     draft.loc[anthony.index, "sequence_number"] = [1, 4, 2, 3]
     refreshed = scheduler["refresh_pmt_draft_miles"](draft)
     assert refreshed.loc[anthony.index, "miles_from_previous_stop"].sum() > route_totals[2]
+
+
+def test_recommended_route_follows_c_shaped_territory_across_months(database, scheduler):
+    from math import cos, radians, sin
+
+    angles = [50, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300]
+    territory = pd.DataFrame({
+        "store_id": range(1, 12),
+        "store_number": [str(value) for value in range(1, 12)],
+        "latitude": [40 + sin(radians(angle)) for angle in angles],
+        "longitude": [-82 + cos(radians(angle)) for angle in angles],
+        "imported_carryover": False,
+        "rotation_priority_group": 1,
+        "rotation_priority_score": 0,
+    })
+    monthly_routes = scheduler["pmt_monthly_routes"]
+    full_miles = scheduler["pmt_full_route_miles"]
+    auto = scheduler["PMT_RECOMMENDED_ROUTE"]
+    routes, leftover = monthly_routes(territory, 4, 3, auto)
+    ordered = pd.concat(routes)
+    assert [len(route) for route in routes] == [4, 4, 3]
+    assert leftover.empty
+    assert ordered["store_id"].tolist() in [list(range(1, 12)), list(range(11, 0, -1))]
+    directional_miles = [
+        full_miles(pd.concat(monthly_routes(territory, 4, 3, direction)[0]))
+        for direction in scheduler["TERRITORY_DIRECTIONS"]
+    ]
+    assert full_miles(ordered) < min(directional_miles)
+    assert scheduler["recommended_pmt_miles"](territory, 4, 3) == pytest.approx(full_miles(ordered))
+
+    territory.loc[territory["store_id"].isin([4, 6]), "imported_carryover"] = True
+    with_carryover, _ = monthly_routes(territory, 4, 3, auto)
+    assert set(with_carryover[0].head(2)["store_id"]) == {4, 6}
 
 
 def test_draft_route_map_range_keeps_month_and_stop_order(database, scheduler, monkeypatch):

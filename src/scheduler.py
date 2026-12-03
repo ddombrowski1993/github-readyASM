@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 from math import asin, cos, radians, sin, sqrt
 
+import numpy as np
 import pandas as pd
 from sqlalchemy import select
 
@@ -622,3 +623,63 @@ def order_territory_stores(stores, direction):
         .sort_values(["_route_coordinate", "store_number"], ascending=[ascending, True], na_position="last")
         .drop(columns="_route_coordinate")
     )
+
+
+def optimize_open_store_route(coordinates, priorities, baseline_orders):
+    """Improve an open path using compass baselines and nearby-stop paths."""
+    points = np.asarray(coordinates, dtype=float)
+    size = len(points)
+    if size < 3:
+        return np.arange(size)
+
+    lat, lon = np.radians(points).T
+    lat_gap = lat[:, None] - lat
+    lon_gap = lon[:, None] - lon
+    haversine = np.sin(lat_gap / 2) ** 2 + np.cos(lat[:, None]) * np.cos(lat) * np.sin(lon_gap / 2) ** 2
+    # The extra zero-distance node represents the free start and end of the route.
+    distance = np.zeros((size + 1, size + 1))
+    distance[:size, :size] = 2 * 3958.8 * np.arcsin(np.sqrt(np.clip(haversine, 0, 1)))
+    priorities = np.asarray(priorities)
+
+    first_tier = np.flatnonzero(priorities == priorities.min())
+    starts = set()
+    for axis in (0, 1):
+        values = points[first_tier, axis]
+        starts.update((first_tier[values.argmin()], first_tier[values.argmax()]))
+
+    candidates = list(baseline_orders)
+    for start in sorted(starts):
+        order = [start]
+        unused = np.ones(size, dtype=bool)
+        unused[start] = False
+        for _ in range(1, size):
+            remaining = np.flatnonzero(unused)
+            tier = priorities[remaining].min()
+            eligible = remaining[priorities[remaining] == tier]
+            next_stop = eligible[distance[order[-1], eligible].argmin()]
+            order.append(next_stop)
+            unused[next_stop] = False
+        candidates.append(order)
+
+    def length(order):
+        order = np.asarray(order, dtype=int)
+        return distance[order[:-1], order[1:]].sum()
+
+    order = np.array(min(candidates, key=length), dtype=int)
+    # Reversals may shorten the route within a priority block while keeping its stops ahead of the next block.
+    levels = priorities[order]
+    blocks = np.r_[0, np.cumsum(levels[1:] != levels[:-1])]
+    reversible = np.triu(blocks[:, None] == blocks, k=1)
+    for _ in range(32):
+        before = np.r_[size, order[:-1]]
+        after = np.r_[order[1:], size]
+        gain = (
+            distance[before, order][:, None] + distance[order, after]
+            - distance[before[:, None], order] - distance[order[:, None], after]
+        )
+        gain[~reversible] = 0
+        left, right = np.unravel_index(gain.argmax(), gain.shape)
+        if gain[left, right] <= 1e-8:
+            break
+        order[left:right + 1] = order[left:right + 1][::-1]
+    return order
