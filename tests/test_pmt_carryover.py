@@ -363,6 +363,45 @@ def test_regular_builder_keeps_carryover_first_with_directional_routing(database
     assert view["store_id"].tolist() == draft["store_id"].tolist()
 
 
+def test_pmt_draft_uses_each_technicians_direction_and_compares_mileage(database, scheduler):
+    factory, _ = database
+    with factory() as session:
+        _, _, _, assignments, _ = load_backlog(session, TODAY)
+    north_south = assignments[assignments["employee_id"] == 1].head(4)
+    east_west = north_south.assign(
+        employee_id=2, technician_name="Anthony", store_id=[51, 52, 53, 54],
+        store_number=["51", "52", "53", "54"], latitude=41.4, longitude=[-83, -80, -82, -81],
+    )
+    assignments = pd.concat([north_south, east_west], ignore_index=True)
+    territories = scheduler["pmt_route_inputs"](assignments, START)
+    recommended, miles = scheduler["recommend_pmt_direction"](territories[2][0], 4, 1)
+    assert recommended in {"East to West", "West to East"}
+    route_options = ["North to South", "South to North", "East to West", "West to East"]
+    route_totals = []
+    for direction in route_options:
+        routes, left = scheduler["pmt_monthly_routes"](territories[2][0], 4, 1, direction)
+        assert left.empty and set(routes[0]["store_id"]) == {51, 52, 53, 54}
+        route_totals.append(routes[0]["miles_from_previous_stop"].sum())
+    assert miles == pytest.approx(min(route_totals))
+
+    draft, overflow = scheduler["build_pmt_draft"](
+        assignments, START, 1, {1: 4, 2: 4}, {1: "South to North", 2: "East to West"},
+        True, True, False, "Monthly store list only", territories=territories,
+    )
+    jason = draft[draft["employee_id"] == 1]
+    anthony = draft[draft["employee_id"] == 2]
+    assert overflow.empty
+    assert jason["latitude"].is_monotonic_increasing
+    assert anthony["longitude"].is_monotonic_decreasing
+    assert anthony["route_direction"].unique().tolist() == ["East to West"]
+    assert anthony["miles_from_previous_stop"].sum() == pytest.approx(route_totals[2])
+    assert pd.isna(anthony.iloc[0]["miles_from_previous_stop"])
+
+    draft.loc[anthony.index, "sequence_number"] = [1, 4, 2, 3]
+    refreshed = scheduler["refresh_pmt_draft_miles"](draft)
+    assert refreshed.loc[anthony.index, "miles_from_previous_stop"].sum() > route_totals[2]
+
+
 def test_schedule_default_recalculates_monthly_capacity_despite_saved_targets(database, scheduler):
     technicians = pd.DataFrame({
         "employee_id": [1, 2],
