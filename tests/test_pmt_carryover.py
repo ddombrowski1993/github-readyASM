@@ -363,6 +363,35 @@ def test_regular_builder_keeps_carryover_first_with_directional_routing(database
     assert view["store_id"].tolist() == draft["store_id"].tolist()
 
 
+def test_schedule_default_recalculates_monthly_capacity_despite_saved_targets(database, scheduler):
+    technicians = pd.DataFrame({
+        "employee_id": [1, 2],
+        "technician_name": ["Jason", "Anthony"],
+        "assigned_stores": [100, 20],
+        "saved_target": pd.Series([10, 10], dtype="Int64"),
+        "target_override": pd.Series([pd.NA, 7], dtype="Int64"),
+    })
+    summarize = scheduler["pmt_monthly_target_summary"]
+    assert summarize(technicians, 10, 12, False)["total_cycle_capacity"].tolist() == [120, 84]
+    updated = summarize(technicians, 8, 12, False)
+    assert updated["monthly_target"].tolist() == [8, 7]
+    assert updated["total_cycle_capacity"].tolist() == [96, 84]
+    assert updated["leftover_stores"].tolist() == [4, 0]
+    assert summarize(technicians, 8, 6, False)["total_cycle_capacity"].tolist() == [48, 42]
+    assert summarize(technicians, 8, 12, True)["monthly_target"].tolist() == [10, 7]
+
+    factory, _ = database
+    with factory() as session:
+        _, _, _, assignments, _ = load_backlog(session, TODAY)
+    territory = assignments[assignments["employee_id"] == 1]
+    draft, overflow = scheduler["build_pmt_draft"](
+        territory, START, 4, updated.set_index("employee_id")["monthly_target"].to_dict(),
+        "North to South", True, True, False, "Monthly store list only",
+    )
+    assert draft.groupby("month_start").size().tolist() == [8, 8, 8, 8]
+    assert len(overflow) == 8
+
+
 def test_new_year_keeps_previous_saved_route_and_replacement_keeps_snapshot(database, scheduler):
     factory, engine = database
     if engine.dialect.name == "postgresql":

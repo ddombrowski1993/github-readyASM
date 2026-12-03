@@ -5562,6 +5562,15 @@ def scalar_date(value):
     return parsed.date()
 
 
+def pmt_monthly_target_summary(technicians, default_target, months, use_saved_targets):
+    summary = technicians.copy()
+    baseline = summary["saved_target"] if use_saved_targets else pd.Series(default_target, index=summary.index)
+    summary["monthly_target"] = summary["target_override"].fillna(baseline).fillna(default_target).astype(int)
+    summary["total_cycle_capacity"] = summary["monthly_target"] * int(months)
+    summary["leftover_stores"] = (summary["assigned_stores"] - summary["total_cycle_capacity"]).clip(lower=0)
+    return summary[["employee_id", "technician_name", "assigned_stores", "monthly_target", "total_cycle_capacity", "leftover_stores"]]
+
+
 def build_pmt_draft(assignments, start_month, months, targets, direction, avoid_weekends, avoid_holidays, avoid_pto, schedule_mode):
     rows = []
     unscheduled = []
@@ -6627,23 +6636,41 @@ with tab_build:
 
     targets = {}
     if not assignments.empty:
-        section_header("Monthly Targets", "Adjust monthly targets by technician before generating the draft.", "gray")
+        section_header("Monthly Targets", "The schedule target applies to every technician. You can use saved profile targets or enter individual overrides.", "gray")
+        use_saved_targets = st.checkbox("Use saved technician targets", key="pmt_use_saved_monthly_targets")
         target_df = (
             assignments.groupby(["employee_id", "technician_name"], as_index=False)
-            .agg(assigned_stores=("store_id", "nunique"), current_target=("monthly_target", "max"))
+            .agg(assigned_stores=("store_id", "nunique"), saved_target=("monthly_target", "max"))
         )
-        target_df["monthly_target"] = target_df["current_target"].fillna(default_target).astype(int)
-        target_df["total_cycle_capacity"] = target_df["monthly_target"] * int(months)
-        target_df["leftover_stores"] = (target_df["assigned_stores"] - target_df["total_cycle_capacity"]).clip(lower=0)
-        edited_targets = st.data_editor(
-            target_df[["employee_id", "technician_name", "assigned_stores", "monthly_target", "total_cycle_capacity", "leftover_stores"]],
+        target_df["saved_target"] = pd.to_numeric(target_df["saved_target"], errors="coerce").astype("Int64")
+        target_df["target_override"] = pd.Series(pd.NA, index=target_df.index, dtype="Int64")
+        target_inputs = st.data_editor(
+            target_df,
             use_container_width=True,
             hide_index=True,
-            disabled=["employee_id", "technician_name", "assigned_stores", "total_cycle_capacity", "leftover_stores"],
-            key="pmt_monthly_targets",
+            disabled=["employee_id", "technician_name", "assigned_stores", "saved_target"],
+            column_config={
+                "employee_id": None,
+                "technician_name": "Technician",
+                "assigned_stores": "Assigned Stores",
+                "saved_target": "Saved Profile Target",
+                "target_override": st.column_config.NumberColumn("Override for This Schedule", min_value=1, max_value=60, step=1),
+            },
+            key="pmt_monthly_target_overrides",
         )
-        edited_targets["total_cycle_capacity"] = edited_targets["monthly_target"].astype(int) * int(months)
-        edited_targets["leftover_stores"] = (edited_targets["assigned_stores"].astype(int) - edited_targets["total_cycle_capacity"]).clip(lower=0)
+        edited_targets = pmt_monthly_target_summary(target_inputs, default_target, months, use_saved_targets)
+        st.dataframe(
+            edited_targets.drop(columns="employee_id"),
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "technician_name": "Technician",
+                "assigned_stores": "Assigned Stores",
+                "monthly_target": "Stores per Month",
+                "total_cycle_capacity": "Cycle Capacity",
+                "leftover_stores": "Leftover Stores",
+            },
+        )
         over_capacity = edited_targets[edited_targets["leftover_stores"] > 0].copy()
         if not over_capacity.empty:
             total_leftover = int(over_capacity["leftover_stores"].sum())
@@ -6655,21 +6682,27 @@ with tab_build:
                     employee = session.get(Employee, int(employee_id))
                     if employee:
                         employee.monthly_pmt_store_target = int(target)
+            st.cache_data.clear()
             st.success("Monthly PMT targets saved to employee profiles.")
 
     section_header("Build Step 6: Generate Draft PMT Schedule", "The app builds each technician's monthly store list using carryover, not-scheduled stores, oldest completion history, and the selected direction.", "green", focus_key="pmt_focus_step", focus_value=6)
     can_generate = not assignments.empty and problems[problems["Severity"] == "Must Fix"].empty if not problems.empty else not assignments.empty
+    draft_settings_now = {
+        "start_month": start_month.isoformat(),
+        "months": int(months),
+        "default_target": int(default_target),
+        "targets": targets,
+        "direction": direction,
+        "schedule_mode": schedule_mode,
+        "avoid_weekends": avoid_weekends,
+        "avoid_holidays": avoid_holidays,
+        "avoid_pto": avoid_pto,
+    }
     if st.button("Generate Draft PMT Schedule", disabled=not can_generate, type="primary"):
         draft, unscheduled = build_pmt_draft(assignments, start_month, int(months), targets, direction, avoid_weekends, avoid_holidays, avoid_pto, schedule_mode)
         st.session_state["pmt_schedule_draft"] = draft.to_dict("records")
         st.session_state["pmt_schedule_unscheduled"] = unscheduled.to_dict("records")
-        st.session_state["pmt_schedule_draft_settings"] = {
-            "start_month": start_month.isoformat(),
-            "months": int(months),
-            "default_target": int(default_target),
-            "direction": direction,
-            "schedule_mode": schedule_mode,
-        }
+        st.session_state["pmt_schedule_draft_settings"] = draft_settings_now
         st.success(f"Draft generated with {len(draft)} scheduled stores and {len(unscheduled)} unscheduled stores.")
         st.rerun()
     if not can_generate and not assignments.empty:
@@ -6677,6 +6710,9 @@ with tab_build:
 
     draft_df = pd.DataFrame(st.session_state.get("pmt_schedule_draft", []))
     unscheduled_df = pd.DataFrame(st.session_state.get("pmt_schedule_unscheduled", []))
+    draft_matches_settings = st.session_state.get("pmt_schedule_draft_settings") == draft_settings_now
+    if not draft_df.empty and not draft_matches_settings:
+        st.warning("The saved draft uses earlier settings. Generate a new draft to use the current targets and capacity before publishing.")
 
     section_header("Build Step 7: Review Draft Routes", "Review the draft by technician and month. Route options and maps are here before publishing.", "green", focus_key="pmt_focus_step", focus_value=7)
     if draft_df.empty:
@@ -6906,7 +6942,10 @@ with tab_build:
         confirm_publish = st.checkbox("I have reviewed this schedule and confirm I am ready to publish it.", key="pmt_confirm_publish")
         if st.button(
             "Publish PMT Schedule",
-            disabled=not confirm_publish or not has_directional_draft or publish_mode == "Create Draft Only" or all_items_already_exist,
+            disabled=(
+                not confirm_publish or not has_directional_draft or not draft_matches_settings
+                or publish_mode == "Create Draft Only" or all_items_already_exist
+            ),
             type="primary",
         ):
             result = publish_draft(
@@ -8051,7 +8090,7 @@ with tab_manage:
     runs = safe_query(
         """
         select r.id, r.run_name, r.created_at, r.cycle_start, r.cycle_end, r.months, r.technician_count,
-               r.store_count, r.unscheduled_count, r.status
+               r.store_count, r.unscheduled_count, r.status, r.default_monthly_target
         from pmt_schedule_runs r
         where coalesce(lower(trim(r.status)), '') not in ('deleted','snapshot','archived','historical')
         order by r.created_at desc, r.id desc
@@ -8771,17 +8810,15 @@ with tab_manage:
                 route_monthly_target = placement_cols[0].number_input(
                     "Stores per month",
                     min_value=1,
-                    max_value=50,
-                    value=10,
+                    max_value=60,
+                    value=max(1, min(60, scalar_int(run_row.get("default_monthly_target"), 10) or 10)),
                     step=1,
                     key=f"pmt_map_route_monthly_target_{selected_run}_{selected_employee}_{map_month_key}",
                 )
                 route_date = first_workday(apply_start_month, employee_id=int(selected_employee))
                 placement_cols[1].metric("First route date", route_date.strftime("%m/%d/%Y"))
-                placement_cols[2].caption(
-                    f"Schedule placement uses {int(route_monthly_target)} store(s) per month starting {month_label(apply_start_month)}. "
-                    "The drawn line controls order; this setting controls which month each stop lands in."
-                )
+                months_remaining = (schedule_end_month.year - apply_start_month.year) * 12 + schedule_end_month.month - apply_start_month.month + 1
+                placement_cols[2].metric("Cycle Capacity", int(route_monthly_target) * months_remaining)
                 route_employee_ids = [int(selected_employee)] + [int(value) for value in extra_layer_employee_ids]
                 route_pool = pmt_route_builder_store_pool(run_items, route_employee_ids, map_start_month, run_id=selected_run, selected_month_end=map_end_month)
                 route_state_key = f"pmt_manual_map_route_{selected_run}_{selected_employee}_{map_month_key}"
@@ -9180,9 +9217,20 @@ with tab_manage:
                         )
                         selected_rows = edited_candidates[edited_candidates["Add"].astype(bool)].copy()
                         manual_store_ids = selected_rows["store_id"].dropna().astype(int).tolist()
-                        fill_capacity = st.number_input("Stores per month", min_value=1, max_value=100, value=10, step=1, key="pmt_manage_build_capacity")
+                        fill_capacity = st.number_input(
+                            "Stores per month", min_value=1, max_value=100,
+                            value=max(1, min(100, scalar_int(run_row.get("default_monthly_target"), 10) or 10)),
+                            step=1, key=f"pmt_manage_build_capacity_{selected_run}_{selected_employee}",
+                        )
                         fill_end_options = [add_months(add_month, offset) for offset in range(0, 13)]
                         fill_end_month = st.selectbox("Fill through", fill_end_options, index=min(5, len(fill_end_options) - 1), format_func=month_label, key="pmt_manage_build_fill_end")
+                        if selected_method == "Manual First + Auto-Fill Remaining":
+                            fill_month_count = (fill_end_month.year - add_month.year) * 12 + fill_end_month.month - add_month.month + 1
+                            st.metric("Cycle Capacity", int(fill_capacity) * fill_month_count)
+                        preview_scope = (selected_run, selected_employee, add_month, fill_end_month, int(fill_capacity), selected_method)
+                        if st.session_state.get("pmt_manage_build_preview_scope") != preview_scope:
+                            if st.session_state.pop("pmt_manage_build_preview", None):
+                                st.info("Generate a new add-store preview to use the current planning settings.")
                         selected_set = set(manual_store_ids)
                         remaining_candidates = candidate_stores.loc[~candidate_stores["store_id"].astype(int).isin(selected_set)].copy()
                         if not move_assigned_conflicts:
@@ -9253,6 +9301,7 @@ with tab_manage:
                             preview_source["sequence_number"] = preview_source["Proposed Stop"]
                             preview_source["status"] = preview_source["Manual or Auto-Filled"]
                             preview_source = add_preview_leg_distances(preview_source)
+                            st.session_state["pmt_manage_build_preview_scope"] = preview_scope
                             st.session_state["pmt_manage_build_preview"] = preview_source.to_dict("records")
                             st.session_state["pmt_manage_build_preview_ids"] = fill_store_ids
                             st.session_state["pmt_manage_build_preview_conflict_ids"] = selected_conflict_ids
