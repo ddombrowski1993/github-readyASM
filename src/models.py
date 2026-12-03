@@ -45,6 +45,7 @@ class Employee(Base, TimestampMixin):
     email = Column(String(200))
     hire_date = Column(Date)
     truck_number = Column(String(80))
+    drop_ship_store_id = Column(Integer, ForeignKey("stores.id", ondelete="SET NULL"))
     home_address = Column(String(255))
     home_city = Column(String(120))
     home_state = Column(String(20))
@@ -61,6 +62,7 @@ class Employee(Base, TimestampMixin):
     notes = Column(Text)
     color = Column(String(20))
     team = relationship("Team")
+    drop_ship_store = relationship("Store", foreign_keys=[drop_ship_store_id])
 
 
 class Store(Base, TimestampMixin):

@@ -82,6 +82,25 @@ def optional_text(value):
     return str(value)
 
 
+def drop_ship_store_options(current_id=None):
+    stores_df = safe_query(
+        "select id, store_number, store_name, city, state from stores where active = true order by store_number",
+    )
+    if current_id and (stores_df.empty or int(current_id) not in stores_df["id"].astype(int).tolist()):
+        current_df = safe_query(
+            "select id, store_number, store_name, city, state from stores where id = :id",
+            {"id": int(current_id)},
+        )
+        stores_df = pd.concat([stores_df, current_df], ignore_index=True).drop_duplicates("id")
+    labels = {}
+    for row in stores_df.itertuples(index=False):
+        location = ", ".join(str(value) for value in (row.city, row.state) if value and not pd.isna(value))
+        name = str(row.store_name or "").strip() if not pd.isna(row.store_name) else ""
+        label = f"{row.store_number}" + (f" · {name}" if name else "") + (f" · {location}" if location else "")
+        labels[int(row.id)] = label
+    return [None, *labels], labels
+
+
 def optional_date(value):
     if value in ("", None) or pd.isna(value):
         return None
@@ -191,8 +210,9 @@ with tab_list:
         """
         select e.id, e.full_name, e.employee_number, e.role, t.team_name, e.phone, e.email,
                e.truck_number, e.home_city, e.home_state, e.home_latitude, e.home_longitude,
-               e.active
+               e.active, ds.store_number as drop_ship_store
         from employees e left join teams t on t.id = e.team_id
+        left join stores ds on ds.id = e.drop_ship_store_id
         order by e.active desc, e.full_name
         """
     )
@@ -220,7 +240,8 @@ with tab_list:
             """
             select id, first_name, last_name, full_name, employee_number, role, team_id, phone, email,
                    hire_date, truck_number, home_address, home_city, home_state, home_zip,
-                   home_latitude, home_longitude, monthly_pmt_store_target, active, inactive_reason, notes
+                   home_latitude, home_longitude, monthly_pmt_store_target, drop_ship_store_id,
+                   active, inactive_reason, notes
             from employees
             where id = :id
             """,
@@ -235,6 +256,8 @@ with tab_list:
             current_role = optional_text(current.get("role")) or "Brand Enhancement"
             current_team_id = optional_int(current.get("team_id"))
             current_monthly_target = optional_int(current.get("monthly_pmt_store_target")) or 10
+            current_drop_ship_store_id = optional_int(current.get("drop_ship_store_id"))
+            drop_ship_options, drop_ship_labels = drop_ship_store_options(current_drop_ship_store_id)
             role_options = ["Brand Enhancement", "PMT", "Calibration"]
             if current_role not in role_options:
                 role_options.append(current_role)
@@ -274,6 +297,13 @@ with tab_list:
                     key=f"edit_employee_hire_{edit_id}",
                 )
                 edit_truck = c10.text_input("Truck number", value=optional_text(current.get("truck_number")), key=f"edit_employee_truck_{edit_id}")
+                edit_drop_ship_store_id = st.selectbox(
+                    "Drop Ship Store",
+                    drop_ship_options,
+                    index=drop_ship_options.index(current_drop_ship_store_id) if current_drop_ship_store_id in drop_ship_options else 0,
+                    format_func=lambda value: "No drop ship store" if value is None else drop_ship_labels.get(value, str(value)),
+                    key=f"edit_employee_drop_ship_store_{edit_id}",
+                )
                 edit_address = st.text_input("Home address", value=optional_text(current.get("home_address")), key=f"edit_employee_address_{edit_id}")
                 c11, c12, c13 = st.columns(3)
                 edit_city = c11.text_input("Home city", value=optional_text(current.get("home_city")), key=f"edit_employee_city_{edit_id}")
@@ -343,6 +373,7 @@ with tab_list:
                         emp.email = edit_email
                         emp.hire_date = edit_hire
                         emp.truck_number = edit_truck
+                        emp.drop_ship_store_id = edit_drop_ship_store_id
                         emp.home_address = edit_address
                         emp.home_city = edit_city
                         emp.home_state = edit_state
@@ -599,6 +630,13 @@ with tab_add:
     email = c7.text_input("Email")
     hire = c8.date_input("Hire date", value=date.today())
     truck = c9.text_input("Truck number")
+    drop_ship_options, drop_ship_labels = drop_ship_store_options()
+    drop_ship_store_id = st.selectbox(
+        "Drop Ship Store",
+        drop_ship_options,
+        format_func=lambda value: "No drop ship store" if value is None else drop_ship_labels.get(value, str(value)),
+        help="Optional store where this employee's equipment or parts should be shipped.",
+    )
     section_header("Home Location", "Home address and coordinates are used by PMT and Calibration route planning.", tone="blue")
     address = st.text_input("Home address")
     c10, c11, c12 = st.columns(3)
@@ -661,6 +699,7 @@ with tab_add:
                         email=email,
                         hire_date=hire,
                         truck_number=truck,
+                        drop_ship_store_id=drop_ship_store_id,
                         home_address=address,
                         home_city=city,
                         home_state=state,
@@ -766,6 +805,7 @@ with tab_import:
                 "team",
                 "phone",
                 "email",
+                "drop_ship_store",
                 "home_address",
                 "home_city",
                 "home_state",
@@ -799,7 +839,7 @@ with tab_import:
         cols[1].metric("Ready to Import", f"{summary['ready']:,}")
         cols[2].metric("Needs Review", f"{summary['needs_review']:,}")
         cols[3].metric("Must Fix", f"{summary['must_fix']:,}")
-        preview_cols = [col for col in ["full_name", "employee_number", "role", "team", "phone", "email", "home_address", "home_city", "home_state", "home_zip", "home_latitude", "home_longitude"] if col in mapped.columns]
+        preview_cols = [col for col in ["full_name", "employee_number", "role", "team", "phone", "email", "drop_ship_store", "home_address", "home_city", "home_state", "home_zip", "home_latitude", "home_longitude"] if col in mapped.columns]
         st.dataframe(mapped[preview_cols].head(50) if preview_cols else mapped.head(50), use_container_width=True, hide_index=True)
         if not review.empty:
             st.subheader("Rows Needing Review")

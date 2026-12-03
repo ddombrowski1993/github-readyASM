@@ -642,6 +642,7 @@ def import_employees(df, update_mode="fill_missing", geocode_missing=False, defa
         ("s_number", "employee_number"),
         ("employee_status", "active"),
         ("status", "active"),
+        ("drop_ship_store_number", "drop_ship_store"),
     ]
     for source, target in employee_aliases:
         if source in df.columns and target not in df.columns:
@@ -731,6 +732,18 @@ def import_employees(df, update_mode="fill_missing", geocode_missing=False, defa
             if hire_date and should_update(employee.hire_date, hire_date, update_mode):
                 employee.hire_date = hire_date
             assign_if_allowed(employee, "truck_number", first_value(row, "truck_number"), update_mode)
+            if "drop_ship_store" in df.columns:
+                drop_ship_number = clean_store_number(row.get("drop_ship_store", ""))
+                if drop_ship_number:
+                    drop_ship_store = session.scalar(select(Store).where(Store.store_number == drop_ship_number))
+                    if drop_ship_store is None:
+                        summary["review"].append(
+                            f"Row {idx + 2}: drop ship store {drop_ship_number} was not found; employee drop ship store was left unchanged."
+                        )
+                    elif should_update(employee.drop_ship_store_id, drop_ship_store.id, update_mode):
+                        employee.drop_ship_store_id = drop_ship_store.id
+                elif update_mode == "overwrite":
+                    employee.drop_ship_store_id = None
             assign_if_allowed(employee, "home_address", first_value(row, "home_address"), update_mode)
             assign_if_allowed(employee, "home_city", first_value(row, "home_city"), update_mode)
             assign_if_allowed(employee, "home_state", first_value(row, "home_state"), update_mode)
@@ -889,6 +902,7 @@ def sample_employee_template():
                 "email": "",
                 "hire_date": date.today().isoformat(),
                 "truck_number": "",
+                "drop_ship_store": "",
                 "home_city": "Dallas",
                 "home_state": "TX",
                 "home_latitude": 32.7767,

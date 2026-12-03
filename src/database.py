@@ -443,6 +443,7 @@ def ensure_schema_updates(engine):
     employee_columns = {
         "monthly_pmt_store_target": "INTEGER DEFAULT 10",
         "truck_number": "VARCHAR(80)",
+        "drop_ship_store_id": "INTEGER REFERENCES stores(id) ON DELETE SET NULL",
         "base_city": "VARCHAR(120)",
         "base_state": "VARCHAR(20)",
         "base_latitude": "FLOAT",

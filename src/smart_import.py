@@ -91,6 +91,7 @@ FIELD_ALIASES = {
     "last_name": ["last name", "lastname", "surname", "family name"],
     "full_name": ["employee", "employee name", "full name", "technician", "tech", "tech name", "pmt", "calibration tech", "assigned tech", "assigned technician", "name"],
     "employee_number": ["employee number", "employee no", "employee id", "employee #", "emp id", "emp #", "s number"],
+    "drop_ship_store": ["drop ship store", "drop ship store number", "drop off store", "equipment ship store"],
     "role": ["role", "job role", "position", "employee type", "technician type", "type"],
     "team": ["team", "team name", "crew", "group"],
     "phone": ["phone", "mobile", "cell", "phone number", "work phone"],
@@ -109,7 +110,7 @@ FIELD_ALIASES = {
 
 TARGET_FIELDS = {
     "stores": ["store_number", "address", "city", "state", "zip", "latitude", "longitude", "market", "zone", "service_type", "active", "assigned_pmt", "assigned_brand", "assigned_calibration", "area"],
-    "employees": ["full_name", "first_name", "last_name", "employee_number", "role", "team", "phone", "email", "home_address", "home_city", "home_state", "home_zip", "home_latitude", "home_longitude", "active"],
+    "employees": ["full_name", "first_name", "last_name", "employee_number", "role", "team", "phone", "email", "drop_ship_store", "home_address", "home_city", "home_state", "home_zip", "home_latitude", "home_longitude", "active"],
     "assignments": ["store_number", "full_name", "employee_number", "email", "phone", "assigned_pmt", "assigned_brand", "assigned_calibration", "team", "area", "address", "city", "state", "zip", "latitude", "longitude", "home_address", "home_city", "home_state", "home_zip", "home_latitude", "home_longitude"],
 }
 
