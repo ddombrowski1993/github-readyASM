@@ -618,6 +618,56 @@ def test_verified_new_cycle_clears_only_unfinished_overlaps(database, scheduler)
 
 
 
+def test_full_team_workbook_uses_selected_run_dates_and_saved_stops(database, scheduler, monkeypatch):
+    from openpyxl import load_workbook
+
+    factory, engine = database
+    start, end = date(2027, 1, 1), date(2027, 6, 30)
+    with factory.begin() as session:
+        if engine.dialect.name == "postgresql":
+            session.execute(text("select setval(pg_get_serial_sequence('pmt_schedule_runs', 'id'), 1)"))
+            session.execute(text("select setval(pg_get_serial_sequence('schedules', 'id'), 1)"))
+        selected = PMTScheduleRun(run_name="January–June 2027", cycle_start=start, cycle_end=end)
+        other = PMTScheduleRun(run_name="January–June 2027", cycle_start=start, cycle_end=end)
+        schedule = Schedule(schedule_name="PMT", start_date=start, end_date=end)
+        session.add_all([selected, other, schedule])
+        session.flush()
+        metadata = {"id": selected.id, "run_name": selected.run_name, "cycle_start": start, "cycle_end": end}
+        for run, store, stop, status, scheduled in [
+            (selected, 1, 3, "Completed", start),
+            (selected, 2, 8, "Scheduled", end),
+            (other, 3, 1, "Scheduled", start),
+            (selected, 4, 1, "Scheduled", date(2027, 7, 1)),
+        ]:
+            session.add(ScheduleItem(
+                schedule_id=schedule.id, pmt_schedule_run_id=run.id, store_id=store, employee_id=1,
+                work_type="PMT", schedule_date=scheduled, sequence_number=stop, status=status,
+            ))
+
+    with factory() as session:
+        rows = scheduler["pmt_selected_full_team_rows"](metadata, session=session)
+    assert rows["pmt_schedule_run_id"].unique().tolist() == [metadata["id"]]
+    monkeypatch.setitem(scheduler, "pmt_route_map_png", lambda *args, **kwargs: None)
+    workbook = load_workbook(io.BytesIO(scheduler["pmt_schedule_workbook_bytes"](rows, saved_run=metadata)), read_only=True)
+    try:
+        heading, *stops = workbook["Full Team"].values
+        stores = [dict(zip(heading, stop)) for stop in stops]
+        assert [(stop["Store/Site Number"], stop["Stop Number"], stop["Status"]) for stop in stores] == [
+            ("45555", 3, "Completed"), ("45556", 8, "Scheduled"),
+        ]
+        assert "July" not in workbook.sheetnames
+        assert [stop["Schedule Date"].date() for stop in stores] == [start, end]
+        details = dict(list(workbook["Schedule Details"].values)[1:])
+        assert details["Run ID"] == metadata["id"]
+        assert (details["Cycle Start"], details["Cycle End"]) == (str(start), str(end))
+    finally:
+        workbook.close()
+
+    monkeypatch.setitem(scheduler, "get_current_active_pmt_schedule_rows", lambda *args, **kwargs: rows.assign(pmt_schedule_run_id=-1))
+    with pytest.raises(ValueError, match="do not belong"):
+        scheduler["pmt_selected_full_team_rows"](metadata)
+
+
 def test_export_lists_only_the_newest_identical_active_run(database, scheduler, monkeypatch):
     cycle = date(2027, 1, 1)
     runs = pd.DataFrame([

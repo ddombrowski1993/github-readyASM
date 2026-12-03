@@ -737,7 +737,7 @@ def route_source_columns(draft):
     return df
 
 
-def build_route_rows_for_group(group):
+def build_route_rows_for_group(group, *, preserve_stop_numbers=False):
     rows = []
     ordered_rows = group.sort_values(["sequence_number", "store_number"]).iterrows()
     for route_order, (_, row) in enumerate(ordered_rows, start=1):
@@ -745,7 +745,7 @@ def build_route_rows_for_group(group):
         distance_previous = to_float(row.get("miles_from_previous_stop"))
         rows.append(
             {
-                "route_order": route_order,
+                "route_order": row["sequence_number"] if preserve_stop_numbers else route_order,
                 "technician": row.get("technician", ""),
                 "employee_id": row.get("employee_id"),
                 "month": row.get("month", ""),
@@ -770,14 +770,14 @@ def build_route_rows_for_group(group):
     return rows
 
 
-def saved_route_rows(draft):
+def saved_route_rows(draft, *, preserve_stop_numbers=False):
     if draft.empty:
         return pd.DataFrame()
     df = route_source_columns(draft)
     df["_month_sort"] = pd.to_datetime(df["month_start"], errors="coerce")
     rows = []
     for _, group in df.sort_values(["_month_sort", "technician", "sequence_number", "store_number"]).groupby(["employee_id", "month"], sort=False):
-        rows.extend(build_route_rows_for_group(group))
+        rows.extend(build_route_rows_for_group(group, preserve_stop_numbers=preserve_stop_numbers))
     return pd.DataFrame(rows)
 
 
@@ -988,10 +988,10 @@ def canonicalize_pmt_export_draft(draft):
     return export_df.drop(columns=["_month_sort", "_date_sort", "_sequence_sort", "_item_sort"], errors="ignore").reset_index(drop=True)
 
 
-def pmt_export_views(draft):
+def pmt_export_views(draft, *, saved_run=False):
     if draft.empty:
         return pd.DataFrame(), pd.DataFrame()
-    export_df = canonicalize_pmt_export_draft(draft)
+    export_df = draft.copy() if saved_run else canonicalize_pmt_export_draft(draft)
     if export_df.empty:
         return pd.DataFrame(), pd.DataFrame()
     for column in ["zip", "distance_from_home", "miles_from_previous_stop", "estimated_drive_time"]:
@@ -999,9 +999,8 @@ def pmt_export_views(draft):
             export_df[column] = ""
     export_df["_month_sort"] = pd.to_datetime(export_df["month_start"], errors="coerce")
     export_df = export_df.sort_values(["_month_sort", "technician", "sequence_number", "store_number"])
-    export_df["sequence_number"] = (
-        export_df.groupby(["employee_id", "month"], dropna=False).cumcount() + 1
-    )
+    if not saved_run:
+        export_df["sequence_number"] = export_df.groupby(["employee_id", "month"], dropna=False).cumcount() + 1
     schedule_view = export_df[
         ["technician", "month", "sequence_number", "store_number", "address", "city", "state", "zip"]
     ].rename(
@@ -1016,7 +1015,11 @@ def pmt_export_views(draft):
             "zip": "ZIP",
         }
     )
-    route_view = route_table_view(saved_route_rows(export_df))
+    if saved_run:
+        schedule_view = schedule_view.assign(
+            **{"Schedule Date": export_df["schedule_date"], "Status": export_df["status"]}
+        )
+    route_view = route_table_view(saved_route_rows(export_df, preserve_stop_numbers=saved_run))
     return schedule_view, route_view
 
 
@@ -1105,9 +1108,10 @@ def safe_sheet_name(value, used):
     return sheet
 
 
-def pmt_schedule_workbook_bytes(draft):
-    draft = canonicalize_pmt_export_draft(draft)
-    schedule_view, route_view = pmt_export_views(draft)
+def pmt_schedule_workbook_bytes(draft, *, saved_run=None):
+    if saved_run is None:
+        draft = canonicalize_pmt_export_draft(draft)
+    schedule_view, route_view = pmt_export_views(draft, saved_run=saved_run is not None)
     map_draft = draft
     buffer = io.BytesIO()
     used_sheets = set()
@@ -1122,6 +1126,18 @@ def pmt_schedule_workbook_bytes(draft):
         else:
             full_team_sheet = safe_sheet_name("Full Team", used_sheets)
             schedule_view.to_excel(writer, index=False, sheet_name=full_team_sheet)
+            if saved_run is not None:
+                pd.DataFrame([
+                    ("Run ID", saved_run["id"]),
+                    ("Saved Schedule", saved_run["run_name"]),
+                    ("Cycle Start", str(scalar_date(saved_run["cycle_start"]))),
+                    ("Cycle End", str(scalar_date(saved_run["cycle_end"]))),
+                    ("Stops in Workbook", len(schedule_view)),
+                ], columns=["Field", "Value"]).to_excel(
+                    writer, index=False, sheet_name=safe_sheet_name("Schedule Details", used_sheets),
+                )
+                writer.sheets["Schedule Details"].column_dimensions["A"].width = 22
+                writer.sheets["Schedule Details"].column_dimensions["B"].width = 64
             month_sort = draft[["month", "month_start"]].drop_duplicates().copy()
             month_sort["_month_sort"] = pd.to_datetime(month_sort["month_start"], errors="coerce")
             for month in month_sort.sort_values("_month_sort")["month"].tolist():
@@ -1296,7 +1312,7 @@ def pmt_export_integrity(export_draft, canonical_draft=None):
     return result
 
 
-def render_pmt_export_controls(export_draft, key_prefix, canonical_draft=None):
+def render_pmt_export_controls(export_draft, key_prefix, canonical_draft=None, *, saved_run=None, full_team_rows=None):
     if export_draft.empty:
         st.info("Generate a PMT draft or select a published PMT schedule run, then the export buttons will appear here.")
         return
@@ -1368,14 +1384,26 @@ def render_pmt_export_controls(export_draft, key_prefix, canonical_draft=None):
     export_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     export_name = key(key_prefix) or "pmt_export"
     full_excel, full_pdf, raw_export = st.columns(3)
-    full_excel.download_button(
-        "Full Team Excel",
-        data=pmt_schedule_workbook_bytes(export_draft),
-        file_name=f"pmt_full_team_schedule_{export_name}_{export_stamp}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        disabled=not integrity["valid"],
-        key=f"{key_prefix}_full_team_excel",
-    )
+    if saved_run is None:
+        full_excel.download_button(
+            "Full Team Excel",
+            data=pmt_schedule_workbook_bytes(export_draft),
+            file_name=f"pmt_full_team_schedule_{export_name}_{export_stamp}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            disabled=not integrity["valid"],
+            key=f"{key_prefix}_full_team_excel",
+        )
+    elif full_team_rows is not None and not full_team_rows.empty:
+        start = scalar_date(saved_run["cycle_start"])
+        end = scalar_date(saved_run["cycle_end"])
+        full_excel.download_button(
+            f"Full Team Excel · Run #{saved_run['id']}",
+            data=lambda rows=full_team_rows.copy(), run=saved_run.copy(): pmt_schedule_workbook_bytes(rows, saved_run=run),
+            file_name=f"pmt_full_team_run_{saved_run['id']}_{start}_{end}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            on_click="ignore",
+            key=f"{key_prefix}_full_team_excel",
+        )
     if full_pdf.button("Build Full Team PDF", disabled=not integrity["valid"], key=f"{key_prefix}_full_team_pdf_button"):
         pdf_file = f"pmt_full_team_schedule_{export_name}_{export_stamp}.pdf"
         path = build_pmt_schedule_pdf(export_draft, pdf_file, "PMT Full Team Schedule")
@@ -1411,6 +1439,27 @@ def render_pmt_export_controls(export_draft, key_prefix, canonical_draft=None):
 
 def published_pmt_run_export_draft(run_id):
     return get_current_active_pmt_schedule_rows(run_id)
+
+
+def pmt_selected_full_team_rows(run, session=None):
+    start, end = scalar_date(run["cycle_start"]), scalar_date(run["cycle_end"])
+    if not start or not end or end < start:
+        raise ValueError("The selected saved run has an invalid cycle date range.")
+    run_id = int(run["id"])
+    rows = get_current_active_pmt_schedule_rows(
+        run_id, start_date=start, end_date=end, include_completed=True, deduplicate=False, session=session
+    )
+    if rows.empty:
+        return rows
+    dates = pd.to_datetime(rows["schedule_date"], errors="coerce")
+    if not pd.to_numeric(rows["pmt_schedule_run_id"], errors="coerce").eq(run_id).all() or not dates.between(
+        pd.Timestamp(start), pd.Timestamp(end),
+    ).all():
+        raise ValueError("The export rows do not belong to the selected run and cycle. Reopen Export and select the run again.")
+    return rows.assign(
+        month_start=dates.dt.to_period("M").dt.to_timestamp().dt.date,
+        month=dates.dt.strftime("%B %Y"),
+    )
 
 
 def pmt_published_export_options(runs):
@@ -10145,27 +10194,41 @@ with tab_export:
                 "Published PMT schedule run",
                 run_options,
                 format_func=lambda value: (
-                    f"#{value} - {export_run_lookup.at[value, 'run_name']} "
+                    f"#{value} - {export_run_lookup.at[value, 'run_name']} | "
+                    f"{scalar_date(export_run_lookup.at[value, 'cycle_start'])} to {scalar_date(export_run_lookup.at[value, 'cycle_end'])} "
                     f"({export_run_lookup.at[value, 'technician_count']} PMTs, "
                     f"{export_run_lookup.at[value, 'store_count']} active stores)"
                 ),
                 index=export_run_index,
                 key="pmt_bottom_export_run",
             )
+            selected_run_details = export_run_lookup.loc[selected_export_run].to_dict()
+            selected_run_details["id"] = selected_export_run
             export_run_items = active_export_routes[selected_export_run]
-            export_conflicts = pmt_schedule_conflicts(export_run_items)
-            if not export_conflicts.empty:
-                st.error(
-                    f"Export blocked: duplicate or wrong-technician active PMT schedule assignments remain for "
-                    f"{distinct_store_count(export_conflicts)} store(s). Open Manage & Fix Schedule -> Manual Edit and resolve the conflicts before exporting."
-                )
-                export_conflict_view = export_conflicts[
-                    ["store_number", "assigned_technician", "technician", "month", "schedule_date", "sequence_number", "status", "conflict_type"]
-                ].copy()
-                st.dataframe(export_conflict_view, use_container_width=True, hide_index=True)
+            st.caption(
+                f"Selected run #{selected_export_run}: {selected_run_details['run_name']} · "
+                f"{scalar_date(selected_run_details['cycle_start'])} to {scalar_date(selected_run_details['cycle_end'])}"
+            )
+            try:
+                full_team_rows = pmt_selected_full_team_rows(selected_run_details)
+            except ValueError as exc:
+                st.error(str(exc))
             else:
-                published_export_draft = export_run_items
-                render_pmt_export_controls(published_export_draft, f"pmt_bottom_export_run_{selected_export_run}", canonical_draft=export_run_items)
+                export_conflicts = pmt_schedule_conflicts(full_team_rows)
+                if not export_conflicts.empty:
+                    st.error("Export blocked because this run has duplicate or wrong-technician active stops. Resolve them in Manage & Fix Schedule → Manual Edit.")
+                    st.dataframe(
+                        export_conflicts[["store_number", "assigned_technician", "technician", "month", "schedule_date", "sequence_number", "status", "conflict_type"]],
+                        use_container_width=True, hide_index=True,
+                    )
+                elif full_team_rows.empty:
+                    st.info("There are no saved stops to export for this run and cycle.")
+                else:
+                    st.caption(f"Full Team Excel includes {len(full_team_rows)} saved scheduled or completed stops for this run.")
+                    render_pmt_export_controls(
+                        export_run_items, f"pmt_bottom_export_run_{selected_export_run}", canonical_draft=export_run_items,
+                        saved_run=selected_run_details, full_team_rows=full_team_rows,
+                    )
 
         st.divider()
         st.markdown("**Reconciliation Schedule Exports**")
