@@ -190,6 +190,11 @@ def add_months(value, months):
     return date(year, month, 1)
 
 
+def pmt_period_label(start_month, end_month):
+    start_label = month_label(start_month)
+    return start_label if start_month == end_month else f"{start_label} - {month_label(end_month)}"
+
+
 def first_workday(value, avoid_weekends=True, avoid_holidays=True, employee_id=None, avoid_pto=True):
     current = value
     end = add_months(value, 1)
@@ -6764,15 +6769,23 @@ with tab_build:
     settings_disabled = assignments.empty
     s1, s2, s3 = st.columns(3)
     month_options = [add_months(month_start(date.today()), index) for index in range(24)]
-    selected_start_month = s1.selectbox(
+    saved_period = st.session_state.get("pmt_schedule_draft_settings", {})
+    saved_start = scalar_date(saved_period.get("start_month"))
+    saved_months = scalar_int(saved_period.get("months"), 6)
+    start_month = s1.selectbox(
         "Schedule Start Month",
         month_options,
+        index=month_options.index(saved_start) if saved_start in month_options else 0,
         format_func=month_label,
         disabled=settings_disabled,
+        key="pmt_build_start_month",
     )
-    start_month = selected_start_month
-    st.caption("For a new year, choose its first month. Published routes from earlier months remain in History & Revisions.")
-    months = s2.selectbox("Number of Months", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], index=5, disabled=settings_disabled)
+    months = s2.selectbox(
+        "Number of Months", list(range(1, 13)), index=max(1, min(saved_months, 12)) - 1,
+        disabled=settings_disabled, key="pmt_build_month_count",
+    )
+    schedule_end_month = add_months(start_month, int(months) - 1)
+    suggested_run_name = f"PMT Monthly Schedule {pmt_period_label(start_month, schedule_end_month)}"
     default_target = s3.number_input("Default Stores / Tech / Month", min_value=1, max_value=60, value=10, disabled=settings_disabled)
     s5, s6, s7, s8 = st.columns(4)
     avoid_weekends = s5.checkbox("Avoid weekends", value=True, disabled=settings_disabled)
@@ -6886,7 +6899,7 @@ with tab_build:
     unscheduled_df = pd.DataFrame(st.session_state.get("pmt_schedule_unscheduled", []))
     draft_matches_settings = st.session_state.get("pmt_schedule_draft_settings") == draft_settings_now
     if not draft_df.empty and not draft_matches_settings:
-        st.warning("The saved draft uses earlier settings. Generate a new draft to use the current targets and capacity before publishing.")
+        st.warning("The saved draft uses earlier settings. Generate a new draft to use the selected schedule period and settings before publishing.")
 
     section_header("Build Step 7: Review Draft Routes", "Review the draft by technician and month. Route options and maps are here before publishing.", "green", focus_key="pmt_focus_step", focus_value=7)
     if draft_df.empty:
@@ -7010,6 +7023,17 @@ with tab_build:
                 if available_months else pd.DataFrame()
             )
             if not map_preview.empty:
+                st.markdown(f"**{route_people.loc[employee_id]} · {pmt_period_label(route_start, route_end)}**")
+                if map_period == "Month range" and (route_start, route_end) != (start_month, schedule_end_month):
+                    range_months = (route_end.year - route_start.year) * 12 + route_end.month - route_start.month + 1
+                    if route_start in month_options and 1 <= range_months <= 12:
+                        st.button(
+                            "Use This Range for the Next Draft",
+                            key="pmt_use_map_range_for_draft",
+                            on_click=st.session_state.update,
+                            kwargs={"pmt_build_start_month": route_start, "pmt_build_month_count": range_months},
+                            help="Updates the schedule period and suggested run name. Generate a fresh draft to schedule this range.",
+                        )
                 metrics = st.columns(3 if route_start != route_end else 2)
                 metrics[0].metric("Stores Scheduled", len(map_preview))
                 selected_draft = route_df[
@@ -7163,8 +7187,9 @@ with tab_build:
         publish_schedule_mode = draft_settings.get("schedule_mode", schedule_mode)
         run_name = st.text_input(
             "Schedule Run Name",
-            value=f"PMT Monthly Schedule {month_label(publish_start_month)} - {month_label(add_months(publish_start_month, publish_months - 1))}",
-            key=f"pmt_run_name_{publish_start_month}_{publish_months}",
+            value=suggested_run_name,
+            key=f"pmt_run_name_{start_month}_{months}",
+            help="The suggested name uses the schedule period in Choose Schedule Settings.",
         )
         publish_mode = st.radio(
             "Publish option",
