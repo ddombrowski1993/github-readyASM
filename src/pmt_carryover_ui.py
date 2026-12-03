@@ -18,6 +18,7 @@ from src.pmt_carryover import (
 )
 from src.pmt_carryover_map import carryover_map
 from src.pmt_route_order import route_order
+from src.scheduler import TERRITORY_DIRECTIONS
 
 
 def import_actor():
@@ -230,11 +231,12 @@ def render_priority_route(technician, evidence, load_context, build_route, distr
         f"{territory.iloc[0]['technician_name']} · {len(territory)} current assigned · "
         f"{len(evidence)} carryover · {len(priority)} routing priority · {target}/month"
     )
+    direction = st.selectbox("Route direction", list(TERRITORY_DIRECTIONS), key="pmt_priority_direction")
     state_key = "pmt_cancelled_route_preview"
-    scope = (current_account_schema(), technician, start, signature)
+    scope = (current_account_schema(), technician, start, direction, signature)
     if st.button("Build Priority Route", type="primary", key="pmt_build_cancelled_route"):
         try:
-            route, overflow = build_route(territory, priority, handled, start, target, technician)
+            route, overflow = build_route(territory, priority, handled, start, target, technician, direction)
             if route.empty:
                 st.info("No routable stores remain. Review existing stops and missing coordinates.")
                 if not overflow.empty:
@@ -250,7 +252,7 @@ def render_priority_route(technician, evidence, load_context, build_route, distr
     if not saved:
         return
     if saved[0] != scope:
-        st.info("Build a fresh preview for this technician, month, and current schedule.")
+        st.info("Build a fresh preview for this technician, month, and route direction.")
         return
     _, route, overflow, version = saved
     st.markdown(f"**Route Preview · {run.run_name}**")

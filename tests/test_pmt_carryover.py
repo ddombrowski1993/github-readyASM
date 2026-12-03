@@ -119,7 +119,7 @@ def scheduler(database):
     path = Path(__file__).resolve().parents[1] / "pages" / "13_PMT_Monthly_Scheduler.py"
     parsed = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     # Load the page's production functions without executing the Streamlit page widgets.
-    constants = {"HOME_ROUTE", "NEXT_ROUTE", "SAVED_ROUTE", "PMT_ACTIVE_STATUS_VALUES", "PMT_SCHEDULE_SORT_COLUMNS", "PMT_BACKLOG_OPEN_STATUSES"}
+    constants = {"SAVED_ROUTE", "PMT_ACTIVE_STATUS_VALUES", "PMT_SCHEDULE_SORT_COLUMNS", "PMT_BACKLOG_OPEN_STATUSES"}
     parsed.body = [
         node for node in parsed.body
         if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef))
@@ -343,21 +343,58 @@ def test_stale_route_is_rejected_and_manual_review_preserves_evidence(database, 
         assert records["45556"].status == RESOLVED and records["45556"].resolved_at is not None
 
 
-def test_regular_builder_priority_and_route_options(database, scheduler):
+def test_regular_builder_keeps_carryover_first_with_directional_routing(database, scheduler):
     factory, _ = database
     with factory() as session:
         _, _, _, assignments, _ = load_backlog(session, TODAY)
-    territory = assignments[assignments["employee_id"] == 1]
-    args = (territory, START, 4, {1: 10}, "Closest to home first", True, True, False, "Monthly store list only")
+    territory = assignments[assignments["employee_id"] == 1].assign(home_latitude=None, home_longitude=None)
+    args = (territory, START, 4, {1: 10}, "North to South", True, True, False, "Monthly store list only")
     baseline, baseline_overflow = scheduler["build_pmt_draft"](*args)
     assert not baseline["imported_carryover"].any() and baseline_overflow.empty
     persist(factory, csv_export([cancelled("A", 45555), cancelled("B", 45556), cancelled("C", 45555)]))
     draft, overflow = scheduler["build_pmt_draft"](*args)
     assert len(draft) == 40 and overflow.empty
     assert set(draft.iloc[:2]["store_id"]) == {1, 2}
-    for option in (scheduler["HOME_ROUTE"], scheduler["NEXT_ROUTE"]):
-        ordered = scheduler["draft_with_route_order"](draft, option)
-        assert set(ordered.iloc[:2]["store_id"]) == {1, 2}
+    regular = draft[~draft["imported_carryover"]]
+    for _, month in regular.groupby("month_start"):
+        assert month["latitude"].is_monotonic_decreasing
+    assert draft["distance_from_home"].isna().all()
+    view = scheduler["saved_route_rows"](draft)
+    assert view["store_id"].tolist() == draft["store_id"].tolist()
+
+
+def test_new_year_keeps_previous_saved_route_and_replacement_keeps_snapshot(database, scheduler):
+    factory, engine = database
+    if engine.dialect.name == "postgresql":
+        with factory.begin() as session:
+            session.execute(text("select setval(pg_get_serial_sequence('pmt_schedule_runs', 'id'), 1)"))
+            session.execute(text("select setval(pg_get_serial_sequence('schedules', 'id'), 1)"))
+    new_start = date(START.year + 1, 1, 1)
+    draft = pd.DataFrame([{
+        "employee_id": 1, "store_id": 1, "month_start": new_start,
+        "schedule_date": new_start, "sequence_number": 2,
+    }])
+
+    def publish(name, replace):
+        return scheduler["publish_draft"](
+            draft, pd.DataFrame(), name, new_start, 12, 10,
+            "West to East", "Monthly store list only", replace,
+        )
+
+    first = publish("New year", False)
+    draft.loc[0, "sequence_number"] = 1
+    replaced = publish("New year revision", True)
+
+    with factory() as session:
+        original = session.get(ScheduleItem, 1)
+        assert (original.schedule_date, original.status) == (START + timedelta(days=2), "Scheduled")
+        assert session.get(ScheduleItem, 2).status == "Completed"
+        saved = session.scalar(select(ScheduleItem).where(ScheduleItem.pmt_schedule_run_id == first["run_id"]))
+        snapshot = session.scalar(select(PMTScheduleRun).where(PMTScheduleRun.status == "Snapshot"))
+        historical = session.scalar(select(ScheduleItem).where(ScheduleItem.pmt_schedule_run_id == snapshot.id))
+        revised = session.scalar(select(ScheduleItem).where(ScheduleItem.pmt_schedule_run_id == replaced["run_id"]))
+        assert (saved.status, historical.status, historical.sequence_number) == ("Superseded", "Scheduled", 2)
+        assert (revised.status, revised.sequence_number) == ("Scheduled", 1)
 
 
 def test_overflow_is_explicit_in_the_existing_backlog(database, scheduler):

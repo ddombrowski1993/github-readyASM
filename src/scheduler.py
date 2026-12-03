@@ -601,3 +601,24 @@ def schedule_deferred_work_orders(dwo_ids, assign_date, team_id=None, employee_i
         log_parts.append(f"team_id={int(team_id)}")
     log_action("deferred WOs scheduled", "deferred_work_orders", description="; ".join(log_parts))
     return count
+
+
+TERRITORY_DIRECTIONS = {
+    "North to South": ("latitude", False),
+    "South to North": ("latitude", True),
+    "East to West": ("longitude", False),
+    "West to East": ("longitude", True),
+}
+
+
+def order_territory_stores(stores, direction):
+    """Order stores along the selected compass axis, placing unmapped stops last."""
+    if stores.empty:
+        return stores.copy()
+    axis, ascending = TERRITORY_DIRECTIONS.get(direction, TERRITORY_DIRECTIONS["North to South"])
+    coordinates = pd.to_numeric(stores[axis], errors="coerce")
+    return (
+        stores.assign(_route_coordinate=coordinates)
+        .sort_values(["_route_coordinate", "store_number"], ascending=[ascending, True], na_position="last")
+        .drop(columns="_route_coordinate")
+    )

@@ -56,7 +56,7 @@ from src.pmt_schedule_reader import (
     pmt_completed_item_mask,
     to_float,
 )
-from src.scheduler import haversine_miles, is_company_holiday
+from src.scheduler import TERRITORY_DIRECTIONS, haversine_miles, is_company_holiday, order_territory_stores
 from src.smart_import import scan_issue_rows, scan_workbook
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, section_header, sidebar_nav, step_flow
 
@@ -686,16 +686,6 @@ def validation_summary(assignments):
         return {}, pd.DataFrame()
     dupes = assignments.groupby("store_number").filter(lambda group: group["employee_id"].nunique() > 1)
     problems = []
-    for _, row in assignments.drop_duplicates("employee_id").iterrows():
-        home_has_coordinates = pd.notna(row.get("home_latitude")) and pd.notna(row.get("home_longitude"))
-        home_has_address = bool(clean(row.get("home_address", "")) and clean(row.get("home_city", "")) and clean(row.get("home_state", "")))
-        home_has_estimate_source = bool(clean(row.get("home_city", "")) and (clean(row.get("home_state", "")) or clean(row.get("home_zip", ""))))
-        if not home_has_coordinates and home_has_address:
-            problems.append({"Severity": "Must Fix", "Problem": f"{row['technician_name']} needs home coordinates. Use Find Coordinates From Address.", "Technician": row["technician_name"], "Store": ""})
-        elif not home_has_coordinates and home_has_estimate_source:
-            problems.append({"Severity": "Must Fix", "Problem": f"{row['technician_name']} needs home coordinates. Use City/ZIP Estimate or enter coordinates manually.", "Technician": row["technician_name"], "Store": ""})
-        elif not home_has_coordinates:
-            problems.append({"Severity": "Must Fix", "Problem": f"{row['technician_name']} has no usable home location in Employees.", "Technician": row["technician_name"], "Store": ""})
     for _, row in assignments.iterrows():
         store_has_coordinates = pd.notna(row.get("latitude")) and pd.notna(row.get("longitude"))
         store_has_address = bool(clean(row.get("store_address", "")) and clean(row.get("store_city", "")) and clean(row.get("store_state", "")))
@@ -718,79 +708,7 @@ def validation_summary(assignments):
     return summary, pd.DataFrame(problems)
 
 
-def nearest_neighbor_order(stores_df, start_lat, start_lon):
-    remaining = stores_df.copy()
-    ordered_rows = []
-    current_lat = float(start_lat)
-    current_lon = float(start_lon)
-    while not remaining.empty:
-        remaining = remaining.copy()
-        remaining["_route_distance"] = remaining.apply(
-            lambda row: haversine_miles(current_lat, current_lon, float(row["latitude"]), float(row["longitude"])),
-            axis=1,
-        )
-        next_index = remaining["_route_distance"].idxmin()
-        next_row = remaining.loc[next_index].drop(labels=["_route_distance"], errors="ignore")
-        ordered_rows.append(next_row)
-        current_lat = float(next_row["latitude"])
-        current_lon = float(next_row["longitude"])
-        remaining = remaining.drop(index=next_index)
-    return ordered_rows
-
-
-def nearest_neighbor_route(stores_df, start_lat, start_lon, limit=None):
-    remaining = stores_df.copy()
-    ordered_rows = []
-    current_lat = float(start_lat)
-    current_lon = float(start_lon)
-    stop_limit = len(remaining) if limit is None else min(int(limit), len(remaining))
-    while not remaining.empty and len(ordered_rows) < stop_limit:
-        remaining = remaining.copy()
-        remaining["_route_distance"] = remaining.apply(
-            lambda row: haversine_miles(current_lat, current_lon, float(row["latitude"]), float(row["longitude"])),
-            axis=1,
-        )
-        next_index = remaining["_route_distance"].idxmin()
-        next_row = remaining.loc[next_index].drop(labels=["_route_distance"], errors="ignore").copy()
-        next_row["miles_from_previous_stop"] = round(float(remaining.loc[next_index, "_route_distance"]), 1)
-        ordered_rows.append(next_row)
-        current_lat = float(next_row["latitude"])
-        current_lon = float(next_row["longitude"])
-        remaining = remaining.drop(index=next_index)
-    return ordered_rows
-
-
-def home_distance_route(stores_df, start_lat, start_lon, limit=None):
-    ordered = stores_df.sort_values(["distance_from_home", "store_number"], ascending=[True, True]).copy()
-    if limit is not None:
-        ordered = ordered.head(int(limit)).copy()
-    current_lat = float(start_lat)
-    current_lon = float(start_lon)
-    routed_rows = []
-    for _, row in ordered.iterrows():
-        next_row = row.copy()
-        next_row["miles_from_previous_stop"] = round(
-            haversine_miles(current_lat, current_lon, float(next_row["latitude"]), float(next_row["longitude"])),
-            1,
-        )
-        routed_rows.append(next_row)
-        current_lat = float(next_row["latitude"])
-        current_lon = float(next_row["longitude"])
-    return routed_rows
-
-
-HOME_ROUTE = "Home-Based Route"
-NEXT_ROUTE = "Next-Closest Store Route"
 SAVED_ROUTE = "Saved Schedule Order"
-ROUTE_EXPORT_OPTIONS = [SAVED_ROUTE, "Home-Based Route", "Next-Closest Store Route", "Both Route Options"]
-
-
-def route_notes(route_type):
-    if route_type == SAVED_ROUTE:
-        return "Uses the stop order saved on the schedule."
-    if route_type == HOME_ROUTE:
-        return "Best if the PMT starts from home each day and works one store per day."
-    return "Best if the PMT finishes one store and drives directly to the next closest store."
 
 
 def route_source_columns(draft):
@@ -812,50 +730,12 @@ def route_source_columns(draft):
     return df
 
 
-def home_coordinates_for_group(group):
-    home_lat = to_float(group.iloc[0].get("home_latitude"))
-    home_lon = to_float(group.iloc[0].get("home_longitude"))
-    return home_lat, home_lon
-
-
-def build_route_rows_for_group(group, route_type):
-    if group.empty:
-        return []
-    group = route_source_columns(group)
-    home_lat, home_lon = home_coordinates_for_group(group)
-    has_store_coordinates = group[["latitude", "longitude"]].notna().all().all() if {"latitude", "longitude"}.issubset(group.columns) else False
-    imported = group.get("imported_carryover", pd.Series(False, index=group.index)).fillna(False)
-    if route_type == SAVED_ROUTE:
-        ordered_rows = [
-            row.copy()
-            for _, row in group.sort_values(["sequence_number", "store_number"], ascending=[True, True]).iterrows()
-        ]
-    elif imported.any() and route_type in {HOME_ROUTE, NEXT_ROUTE} and home_lat is not None and home_lon is not None and has_store_coordinates:
-        route_group = nearest_neighbor_route if route_type == NEXT_ROUTE else home_distance_route
-        ordered_rows = route_group(group[imported], home_lat, home_lon)
-        start = (ordered_rows[-1]["latitude"], ordered_rows[-1]["longitude"]) if route_type == NEXT_ROUTE else (home_lat, home_lon)
-        ordered_rows.extend(route_group(group[~imported], *start))
-    elif route_type == NEXT_ROUTE and home_lat is not None and home_lon is not None and has_store_coordinates:
-        ordered_rows = nearest_neighbor_route(group, home_lat, home_lon)
-    elif route_type == HOME_ROUTE and home_lat is not None and home_lon is not None and has_store_coordinates:
-        ordered_rows = home_distance_route(group, home_lat, home_lon) if home_lat is not None and home_lon is not None else [
-            row.copy() for _, row in group.sort_values(["distance_from_home", "store_number"], ascending=[True, True]).iterrows()
-        ]
-    else:
-        sort_columns = [column for column in ["distance_from_home", "sequence_number", "store_number"] if column in group.columns]
-        ordered_rows = [row.copy() for _, row in group.sort_values(sort_columns, ascending=True).iterrows()]
+def build_route_rows_for_group(group):
     rows = []
-    previous_lat = home_lat
-    previous_lon = home_lon
-    for route_order, row in enumerate(ordered_rows, start=1):
+    ordered_rows = group.sort_values(["sequence_number", "store_number"]).iterrows()
+    for route_order, (_, row) in enumerate(ordered_rows, start=1):
         distance_from_home = to_float(row.get("distance_from_home"))
         distance_previous = to_float(row.get("miles_from_previous_stop"))
-        lat = to_float(row.get("latitude"))
-        lon = to_float(row.get("longitude"))
-        if route_type == HOME_ROUTE and previous_lat is not None and previous_lon is not None and lat is not None and lon is not None:
-            distance_previous = round(haversine_miles(previous_lat, previous_lon, lat, lon), 1)
-        elif route_type == NEXT_ROUTE and distance_previous is None and previous_lat is not None and previous_lon is not None and lat is not None and lon is not None:
-            distance_previous = round(haversine_miles(previous_lat, previous_lon, lat, lon), 1)
         rows.append(
             {
                 "route_order": route_order,
@@ -875,27 +755,22 @@ def build_route_rows_for_group(group, route_type):
                 "distance_from_home": round(distance_from_home, 1) if distance_from_home is not None else "",
                 "miles_from_previous_stop": round(distance_previous, 1) if distance_previous is not None else "",
                 "estimated_drive_time": row.get("estimated_drive_time", ""),
-                "route_type": route_type,
-                "notes": route_notes(route_type),
+                "route_type": SAVED_ROUTE,
+                "notes": row.get("notes", ""),
                 "status": row.get("status", "Scheduled"),
             }
         )
-        if lat is not None and lon is not None:
-            previous_lat = lat
-            previous_lon = lon
     return rows
 
 
-def route_options_for_draft(draft, route_filter="Both Route Options"):
+def saved_route_rows(draft):
     if draft.empty:
         return pd.DataFrame()
     df = route_source_columns(draft)
     df["_month_sort"] = pd.to_datetime(df["month_start"], errors="coerce")
-    route_types = [HOME_ROUTE, NEXT_ROUTE] if route_filter == "Both Route Options" else [route_filter]
     rows = []
     for _, group in df.sort_values(["_month_sort", "technician", "sequence_number", "store_number"]).groupby(["employee_id", "month"], sort=False):
-        for route_type in route_types:
-            rows.extend(build_route_rows_for_group(group, route_type))
+        rows.extend(build_route_rows_for_group(group))
     return pd.DataFrame(rows)
 
 
@@ -935,17 +810,6 @@ def route_table_view(routes):
     )
 
 
-def route_map_source_for_export(draft, route_filter):
-    if draft.empty:
-        return draft
-    draft = canonicalize_pmt_export_draft(draft)
-    if route_filter == SAVED_ROUTE:
-        return draft.copy()
-    if route_filter in (HOME_ROUTE, NEXT_ROUTE):
-        return draft_with_route_order(draft.copy(), route_filter)
-    return draft_with_route_order(draft.copy(), HOME_ROUTE)
-
-
 def pmt_route_map_png(group, title, width=900, height=520):
     try:
         from PIL import Image, ImageDraw, ImageFont
@@ -978,10 +842,7 @@ def pmt_route_map_png(group, title, width=900, height=520):
         lon = to_float(row.get("longitude"))
         if lat is not None and lon is not None:
             points.append((lat, lon, int(row.get("sequence_number") or 0), clean(row.get("store_number"))))
-    home_lat, home_lon = home_coordinates_for_group(route)
     all_coords = [(lat, lon) for lat, lon, _, _ in points]
-    if home_lat is not None and home_lon is not None:
-        all_coords.append((home_lat, home_lon))
     if not all_coords:
         draw.text((30, 80), "No latitude/longitude available for this route.", fill="#334155", font=label_font)
         buffer = io.BytesIO()
@@ -993,12 +854,8 @@ def pmt_route_map_png(group, title, width=900, height=520):
         from staticmap import CircleMarker, Line, StaticMap
         osm_map = StaticMap(width, height, url_template="https://a.tile.openstreetmap.org/{z}/{x}/{y}.png")
         route_coords = [(lon, lat) for lat, lon, _, _ in points]
-        if home_lat is not None and home_lon is not None and route_coords:
-            osm_map.add_line(Line([(home_lon, home_lat), route_coords[0]], "#64748b", 2))
         if len(route_coords) > 1:
             osm_map.add_line(Line(route_coords, "#2563eb", 4))
-        if home_lat is not None and home_lon is not None:
-            osm_map.add_marker(CircleMarker((home_lon, home_lat), "#111827", 11))
         for lat, lon, _, _ in points:
             osm_map.add_marker(CircleMarker((lon, lat), "#ef4444", 9))
         image = osm_map.render()
@@ -1023,9 +880,6 @@ def pmt_route_map_png(group, title, width=900, height=520):
             y = bottom - (lat - min_lat) / (max_lat - min_lat) * (bottom - top)
             return int(x), int(y)
 
-        if home_lat is not None and home_lon is not None:
-            hx, hy = project_tile(home_lat, home_lon)
-            draw.text((hx + 12, hy - 6), "Home", fill="#111827", font=label_font)
         for lat, lon, stop, store_number in points:
             x, y = project_tile(lat, lon)
             label = str(stop or "")
@@ -1063,15 +917,8 @@ def pmt_route_map_png(group, title, width=900, height=520):
         return int(x), int(y)
 
     route_xy = [project(lat, lon) for lat, lon, _, _ in points]
-    if home_lat is not None and home_lon is not None and route_xy:
-        home_xy = project(home_lat, home_lon)
-        draw.line([home_xy, route_xy[0]], fill="#64748b", width=2)
     if len(route_xy) > 1:
         draw.line(route_xy, fill="#2563eb", width=4)
-    if home_lat is not None and home_lon is not None:
-        hx, hy = project(home_lat, home_lon)
-        draw.rectangle([(hx - 8, hy - 8), (hx + 8, hy + 8)], fill="#111827", outline="white", width=2)
-        draw.text((hx + 12, hy - 6), "Home", fill="#111827", font=label_font)
     for lat, lon, stop, store_number in points:
         x, y = project(lat, lon)
         draw.ellipse([(x - 10, y - 10), (x + 10, y + 10)], fill="#ef4444", outline="white", width=2)
@@ -1083,29 +930,6 @@ def pmt_route_map_png(group, title, width=900, height=520):
     image.save(buffer, format="PNG")
     buffer.seek(0)
     return buffer
-
-
-def draft_with_route_order(draft, route_type):
-    if draft.empty:
-        return draft
-    routes = route_options_for_draft(draft, route_type)
-    if routes.empty:
-        return draft
-    route_lookup = routes.set_index(["employee_id", "month", "store_id"])["route_order"].to_dict()
-    updated = draft.copy()
-    updated["sequence_number"] = updated.apply(
-        lambda row: int(route_lookup.get((row.get("employee_id"), row.get("month"), row.get("store_id")), row.get("sequence_number", 0))),
-        axis=1,
-    )
-    updated["miles_from_previous_stop"] = updated.apply(
-        lambda row: routes.set_index(["employee_id", "month", "store_id"])["miles_from_previous_stop"].to_dict().get(
-            (row.get("employee_id"), row.get("month"), row.get("store_id")),
-            row.get("miles_from_previous_stop", ""),
-        ),
-        axis=1,
-    )
-    updated["notes"] = f"Published route order: {route_type}"
-    return updated.sort_values(["month_start", "technician", "sequence_number", "store_number"]).reset_index(drop=True)
 
 
 def canonicalize_pmt_export_draft(draft):
@@ -1144,7 +968,7 @@ def canonicalize_pmt_export_draft(draft):
     return export_df.drop(columns=["_month_sort", "_date_sort", "_sequence_sort", "_item_sort"], errors="ignore").reset_index(drop=True)
 
 
-def pmt_export_views(draft, route_filter="Both Route Options"):
+def pmt_export_views(draft):
     if draft.empty:
         return pd.DataFrame(), pd.DataFrame()
     export_df = canonicalize_pmt_export_draft(draft)
@@ -1153,8 +977,6 @@ def pmt_export_views(draft, route_filter="Both Route Options"):
     for column in ["zip", "distance_from_home", "miles_from_previous_stop", "estimated_drive_time"]:
         if column not in export_df.columns:
             export_df[column] = ""
-    if route_filter in (HOME_ROUTE, NEXT_ROUTE):
-        export_df = draft_with_route_order(export_df, route_filter)
     export_df["_month_sort"] = pd.to_datetime(export_df["month_start"], errors="coerce")
     export_df = export_df.sort_values(["_month_sort", "technician", "sequence_number", "store_number"])
     export_df["sequence_number"] = (
@@ -1174,7 +996,7 @@ def pmt_export_views(draft, route_filter="Both Route Options"):
             "zip": "ZIP",
         }
     )
-    route_view = route_table_view(route_options_for_draft(export_df, route_filter))
+    route_view = route_table_view(saved_route_rows(export_df))
     return schedule_view, route_view
 
 
@@ -1221,7 +1043,7 @@ def generated_workbook_month_counts(workbook_bytes, technician):
         return pd.DataFrame([{"Month": "Workbook read failed", "Stores": str(exc)}])
     rows = []
     for sheet_name in workbook.sheetnames:
-        if sheet_name in {"Recommended Routes", HOME_ROUTE[:31], NEXT_ROUTE[:31]}:
+        if sheet_name in {"Recommended Routes", "Home-Based Route", "Next-Closest Store Route"}:
             continue
         sheet = workbook[sheet_name]
         values = list(sheet.iter_rows(values_only=True))
@@ -1263,10 +1085,10 @@ def safe_sheet_name(value, used):
     return sheet
 
 
-def pmt_schedule_workbook_bytes(draft, route_filter="Both Route Options"):
+def pmt_schedule_workbook_bytes(draft):
     draft = canonicalize_pmt_export_draft(draft)
-    schedule_view, route_view = pmt_export_views(draft, route_filter)
-    map_draft = route_map_source_for_export(draft, route_filter)
+    schedule_view, route_view = pmt_export_views(draft)
+    map_draft = draft
     buffer = io.BytesIO()
     used_sheets = set()
     image_streams = []
@@ -1312,12 +1134,7 @@ def pmt_schedule_workbook_bytes(draft, route_filter="Both Route Options"):
                     image.height = 360
                     sheet.add_image(image, f"J{image_row}")
                     image_row += 22
-        if route_filter == "Both Route Options" and not route_view.empty:
-            for route_type in [HOME_ROUTE, NEXT_ROUTE]:
-                route_sheet = route_view[route_view["Route Type"] == route_type]
-                route_sheet.to_excel(writer, index=False, sheet_name=safe_sheet_name(route_type[:31], used_sheets))
-        else:
-            route_view.to_excel(writer, index=False, sheet_name=safe_sheet_name("Recommended Routes", used_sheets))
+        route_view.to_excel(writer, index=False, sheet_name=safe_sheet_name("Recommended Routes", used_sheets))
     return buffer.getvalue()
 
 
@@ -1331,10 +1148,10 @@ def month_count_summary(counts):
     return " | ".join(f"{month_name}: {count}" for _, month_name, count in month_rows)
 
 
-def build_pmt_schedule_pdf(draft, filename, title, technician=None, route_filter="Both Route Options"):
+def build_pmt_schedule_pdf(draft, filename, title, technician=None):
     draft = canonicalize_pmt_export_draft(draft)
-    schedule_view, route_view = pmt_export_views(draft, route_filter)
-    map_draft = route_map_source_for_export(draft, route_filter)
+    schedule_view, route_view = pmt_export_views(draft)
+    map_draft = draft
     path = REPORT_DIR / filename
     doc = SimpleDocTemplate(str(path), pagesize=landscape(letter), rightMargin=24, leftMargin=24, topMargin=24, bottomMargin=24)
     styles = getSampleStyleSheet()
@@ -1378,10 +1195,9 @@ def build_pmt_schedule_pdf(draft, filename, title, technician=None, route_filter
                     story.append(ReportLabImage(route_image, width=520, height=248))
                 story.append(Spacer(1, 8))
         story.append(PageBreak())
-        story.append(Paragraph("Recommended Route Options", styles["Heading1"]))
+        story.append(Paragraph("Saved Route Order", styles["Heading1"]))
         for route_type in route_view["Route Type"].drop_duplicates().tolist():
             story.append(Paragraph(route_type, styles["Heading2"]))
-            story.append(Paragraph(route_notes(route_type), styles["Normal"]))
             story.append(Spacer(1, 6))
             route_type_view = route_view[route_view["Route Type"] == route_type]
             for tech in sorted(route_type_view["Technician"].dropna().unique()):
@@ -1529,19 +1345,12 @@ def render_pmt_export_controls(export_draft, key_prefix, canonical_draft=None):
     if export_tech_count == 1:
         only_tech = clean(export_draft["technician"].dropna().iloc[0]) if "technician" in export_draft.columns and not export_draft["technician"].dropna().empty else "the selected technician"
         st.warning(f"This selected export source only contains {only_tech}. Choose a full-team schedule run if you need every PMT.")
-    route_filter = st.radio(
-        "Route export option",
-        ROUTE_EXPORT_OPTIONS,
-        horizontal=True,
-        index=0,
-        key=f"{key_prefix}_route_export_option",
-    )
     export_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     export_name = key(key_prefix) or "pmt_export"
     full_excel, full_pdf, raw_export = st.columns(3)
     full_excel.download_button(
         "Full Team Excel",
-        data=pmt_schedule_workbook_bytes(export_draft, route_filter),
+        data=pmt_schedule_workbook_bytes(export_draft),
         file_name=f"pmt_full_team_schedule_{export_name}_{export_stamp}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         disabled=not integrity["valid"],
@@ -1549,7 +1358,7 @@ def render_pmt_export_controls(export_draft, key_prefix, canonical_draft=None):
     )
     if full_pdf.button("Build Full Team PDF", disabled=not integrity["valid"], key=f"{key_prefix}_full_team_pdf_button"):
         pdf_file = f"pmt_full_team_schedule_{export_name}_{export_stamp}.pdf"
-        path = build_pmt_schedule_pdf(export_draft, pdf_file, "PMT Full Team Schedule", route_filter=route_filter)
+        path = build_pmt_schedule_pdf(export_draft, pdf_file, "PMT Full Team Schedule")
         st.download_button("Download Full Team PDF", data=pdf_bytes(path), file_name=pdf_file, key=f"{key_prefix}_full_team_pdf_download")
     raw_export.download_button(
         "Raw Export Rows",
@@ -1568,7 +1377,7 @@ def render_pmt_export_controls(export_draft, key_prefix, canonical_draft=None):
     ind_excel, ind_pdf = st.columns(2)
     ind_excel.download_button(
         "Individual Excel",
-        data=pmt_schedule_workbook_bytes(individual, route_filter),
+        data=pmt_schedule_workbook_bytes(individual),
         file_name=f"pmt_schedule_{key(selected_export_tech) or 'technician'}_{export_name}_{export_stamp}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         disabled=not integrity["valid"],
@@ -1576,7 +1385,7 @@ def render_pmt_export_controls(export_draft, key_prefix, canonical_draft=None):
     )
     if ind_pdf.button("Build Individual PDF", disabled=not integrity["valid"], key=f"{key_prefix}_individual_pdf_button"):
         pdf_file = f"pmt_schedule_{key(selected_export_tech) or 'technician'}_{export_name}_{export_stamp}.pdf"
-        path = build_pmt_schedule_pdf(individual, pdf_file, "PMT Individual Schedule", selected_export_tech, route_filter)
+        path = build_pmt_schedule_pdf(individual, pdf_file, "PMT Individual Schedule", selected_export_tech)
         st.download_button("Download Individual PDF", data=pdf_bytes(path), file_name=pdf_file, key=f"{key_prefix}_individual_pdf_download")
 
 
@@ -2083,8 +1892,8 @@ def pmt_employee_pipeline_diagnostic(employee_search, run_id):
         individual_schedule_view = pd.DataFrame()
     else:
         individual_export = export_rows[pd.to_numeric(export_rows["employee_id"], errors="coerce").fillna(-1).astype(int) == employee_id].copy()
-        full_team_schedule_view, _ = pmt_export_views(export_rows, SAVED_ROUTE)
-        individual_schedule_view, _ = pmt_export_views(individual_export, SAVED_ROUTE)
+        full_team_schedule_view, _ = pmt_export_views(export_rows)
+        individual_schedule_view, _ = pmt_export_views(individual_export)
 
     def unique_store_count(df):
         return distinct_store_count(df) if not df.empty else 0
@@ -2135,7 +1944,7 @@ def pmt_employee_pipeline_diagnostic(employee_search, run_id):
     individual_view_counts = schedule_view_month_counts(individual_schedule_view, technician=str(selected_employee["full_name"]))
     full_team_view_counts = schedule_view_month_counts(full_team_employee_rows, technician=str(selected_employee["full_name"]))
     workbook_counts = generated_workbook_month_counts(
-        pmt_schedule_workbook_bytes(export_rows, SAVED_ROUTE) if not export_rows.empty else b"",
+        pmt_schedule_workbook_bytes(export_rows) if not export_rows.empty else b"",
         str(selected_employee["full_name"]),
     )
     workbook_month_counts = (
@@ -3899,11 +3708,15 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
             item.status = "Transferred"
             item.schedule_source = "PMT Reconciliation Superseded - No Current Assignment"
         return {"assigned": 0, "scheduled": 0, "overflow": 0, "created": 0, "updated": 0, "superseded": len(active_employee_items)}
-    schedulable = assignments.dropna(subset=["distance_from_home"]).copy()
-    unschedulable = assignments[assignments["distance_from_home"].isna()].copy()
+    coordinates = assignments.apply(coordinates_available, axis=1)
+    schedulable = assignments[coordinates].copy()
+    unschedulable = assignments[~coordinates].copy()
     prioritized = apply_pmt_rotation_priority(schedulable, schedule_history, backlog_history, start_value) if not schedulable.empty else pd.DataFrame()
-    sort_columns = ["rotation_priority_group", "distance_from_home", "store_number"]
-    scheduled = prioritized.sort_values(sort_columns, ascending=[True, True, True]).head(capacity).copy() if not prioritized.empty else pd.DataFrame()
+    direction = run.direction
+    scheduled = (
+        order_territory_stores(prioritized, direction).sort_values("rotation_priority_group", kind="stable").head(capacity)
+        if not prioritized.empty else pd.DataFrame()
+    )
     overflow = prioritized.drop(index=scheduled.index, errors="ignore").copy() if not prioritized.empty else pd.DataFrame()
     if not unschedulable.empty:
         overflow = pd.concat([overflow, unschedulable], ignore_index=True)
@@ -3939,12 +3752,9 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
             if remaining.empty:
                 break
             current_month = add_months(start_value, month_index)
-            month_pool = remaining.sort_values(sort_columns, ascending=[True, True, True]).head(monthly_target).copy()
-            routed_rows = home_distance_route(month_pool, home_lat, home_lon, limit=monthly_target) if home_lat is not None and home_lon is not None else [
-                row.copy() for _, row in month_pool.sort_values(["distance_from_home", "store_number"], na_position="last").iterrows()
-            ]
-            remaining = remaining.drop(index=[row.name for row in routed_rows], errors="ignore")
-            for sequence_number, row in enumerate(routed_rows, start=1):
+            month_pool = order_territory_stores(remaining.head(monthly_target), direction)
+            remaining = remaining.iloc[len(month_pool):]
+            for sequence_number, (_, row) in enumerate(month_pool.iterrows(), start=1):
                 store_id = int(row["store_id"])
                 existing_rows = active_by_store.get(store_id, [])
                 target_rows = [item for item in existing_rows if item.employee_id == int(employee_id)]
@@ -4147,19 +3957,6 @@ def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes=""):
         f"Resolved {len(touched_store_ids)} store conflict(s); superseded {superseded}; moved {moved}; resequenced {resequenced_rows}.",
     )
     return {"stores": len(touched_store_ids), "superseded": superseded, "moved": moved, "resequenced_rows": resequenced_rows}
-
-
-def pmt_order_remaining_by_home_distance(candidate_stores, selected_store_ids):
-    if candidate_stores.empty:
-        return []
-    remaining = candidate_stores[~candidate_stores["already_scheduled"]].copy()
-    selected_set = {int(store_id) for store_id in selected_store_ids}
-    remaining = remaining.loc[~remaining["store_id"].astype(int).isin(selected_set)].copy()
-    if remaining.empty:
-        return []
-    remaining["_home_distance_sort"] = pd.to_numeric(remaining.get("distance_from_home"), errors="coerce")
-    remaining = remaining.sort_values(["_home_distance_sort", "store_number"], ascending=[True, True], na_position="last")
-    return remaining["store_id"].dropna().astype(int).tolist()
 
 
 def add_preview_leg_distances(preview_df):
@@ -5684,6 +5481,10 @@ def pmt_store_history():
         where work_type = 'PMT'
           and employee_id is not null
           and store_id is not null
+          and (pmt_schedule_run_id is null or pmt_schedule_run_id not in (
+              select id from pmt_schedule_runs
+              where lower(trim(status)) in ('snapshot','archived','historical','deleted')
+          ))
         group by employee_id, store_id
         """
     )
@@ -5779,28 +5580,13 @@ def build_pmt_draft(assignments, start_month, months, targets, direction, avoid_
         tech_name = tech_df.iloc[0]["technician_name"]
         home_lat = to_float(tech_df.iloc[0]["home_latitude"])
         home_lon = to_float(tech_df.iloc[0]["home_longitude"])
-        if home_lat is None or home_lon is None:
-            unscheduled.extend(
-                {
-                    "employee_id": int(employee_id),
-                    "store_id": int(row["store_id"]),
-                    "Technician": tech_name,
-                    "Store Number": row["store_number"],
-                    "City": row.get("store_city", ""),
-                    "Reason": "Technician missing home latitude/longitude",
-                    "Status": "Not Scheduled",
-                    "Priority Score": 0,
-                    "Cycles Missed": 1,
-                }
-                for _, row in tech_df.iterrows()
-            )
-            continue
+        coordinates = tech_df.apply(coordinates_available, axis=1)
         tech_df["distance_from_home"] = tech_df.apply(
             lambda row: haversine_miles(home_lat, home_lon, float(row["latitude"]), float(row["longitude"]))
-            if pd.notna(row["latitude"]) and pd.notna(row["longitude"]) else None,
+            if home_lat is not None and home_lon is not None and coordinates.loc[row.name] else None,
             axis=1,
         )
-        missing_store_coords = tech_df[tech_df["distance_from_home"].isna()]
+        missing_store_coords = tech_df[~coordinates]
         for _, row in missing_store_coords.iterrows():
             unscheduled.append({
                 "employee_id": int(employee_id),
@@ -5813,7 +5599,7 @@ def build_pmt_draft(assignments, start_month, months, targets, direction, avoid_
                 "Priority Score": 0,
                 "Cycles Missed": 1,
             })
-        schedulable = tech_df.dropna(subset=["distance_from_home"]).copy()
+        schedulable = tech_df[coordinates].copy()
         target = int(targets.get(int(employee_id), 10))
         capacity = target * int(months)
         prioritized = apply_pmt_rotation_priority(schedulable, schedule_history, backlog_history, start_month)
@@ -5824,8 +5610,10 @@ def build_pmt_draft(assignments, start_month, months, targets, direction, avoid_
         prioritized.loc[imported_mask, "rotation_reason"] = (
             CANCELLED_WO_REASON + " · " + prioritized.loc[imported_mask, "rotation_reason"]
         )
-        schedule_sort_columns = ["imported_carryover", "rotation_priority_group", "distance_from_home", "store_number"]
-        scheduled = prioritized.sort_values(schedule_sort_columns, ascending=[False, True, True, True]).head(capacity).copy()
+        route_order = order_territory_stores(prioritized, direction)
+        scheduled = route_order.sort_values(
+            ["imported_carryover", "rotation_priority_group"], ascending=[False, True], kind="stable"
+        ).head(capacity).copy()
         scheduled_indexes = scheduled.index.tolist()
         left = prioritized.drop(index=scheduled_indexes, errors="ignore")
         assigned_count = int(schedulable["store_id"].nunique())
@@ -5848,18 +5636,16 @@ def build_pmt_draft(assignments, start_month, months, targets, direction, avoid_
             if remaining.empty or not target:
                 continue
             cycle_month = add_months(start_month, month_index)
-            month_pool = remaining.sort_values(schedule_sort_columns, ascending=[False, True, True, True]).head(target).copy()
-            priority_stops = month_pool[month_pool["imported_carryover"]]
-            if priority_stops.empty:
-                routed_rows = home_distance_route(month_pool, home_lat, home_lon, limit=target)
-            else:
-                routed_rows = nearest_neighbor_route(priority_stops, home_lat, home_lon)
-                last_priority = routed_rows[-1]
-                routed_rows.extend(nearest_neighbor_route(
-                    month_pool[~month_pool["imported_carryover"]], last_priority["latitude"], last_priority["longitude"],
-                ))
-            remaining = remaining.drop(index=[row.name for row in routed_rows], errors="ignore")
-            for sequence_number, row in enumerate(routed_rows, start=1):
+            month_pool = remaining.head(target)
+            remaining = remaining.iloc[len(month_pool):]
+            ordered = order_territory_stores(month_pool, direction).sort_values(
+                "imported_carryover", ascending=False, kind="stable"
+            )
+            previous = None
+            for sequence_number, (_, row) in enumerate(ordered.iterrows(), start=1):
+                point = (float(row["latitude"]), float(row["longitude"]))
+                leg = round(haversine_miles(*previous, *point), 1) if previous else None
+                previous = point
                 schedule_date = first_workday(cycle_month, avoid_weekends, avoid_holidays, int(employee_id), avoid_pto)
                 if schedule_mode == "Monthly schedule with daily stops":
                     schedule_date = first_workday(cycle_month + timedelta(days=(sequence_number - 1)), avoid_weekends, avoid_holidays, int(employee_id), avoid_pto)
@@ -5881,8 +5667,8 @@ def build_pmt_draft(assignments, start_month, months, targets, direction, avoid_
                         "home_longitude": home_lon,
                         "latitude": row.get("latitude"),
                         "longitude": row.get("longitude"),
-                        "distance_from_home": round(float(row["distance_from_home"]), 1),
-                        "miles_from_previous_stop": round(float(row.get("miles_from_previous_stop", row["distance_from_home"])), 1),
+                        "distance_from_home": round(row["distance_from_home"], 1) if pd.notna(row["distance_from_home"]) else None,
+                        "miles_from_previous_stop": leg,
                         "estimated_drive_time": "",
                         "work_type": "PMT",
                         "status": "Scheduled",
@@ -5906,16 +5692,29 @@ def publish_draft(preview, unscheduled_preview, run_name, start_month, months, d
     cycle_end = add_months(start_month, months) - timedelta(days=1)
     cycle_label = f"{month_label(start_month)} - {month_label(add_months(start_month, months - 1))}"
     with session_scope() as session:
+        historical_run_ids = select(PMTScheduleRun.id).where(
+            func.lower(func.trim(PMTScheduleRun.status)).in_(list(PMT_NON_EDITABLE_RUN_STATUSES))
+        )
+        live_run_item = (
+            ScheduleItem.pmt_schedule_run_id.is_(None)
+            | ScheduleItem.pmt_schedule_run_id.not_in(historical_run_ids)
+        )
         if replace_existing:
             existing_items = session.scalars(
                 select(ScheduleItem).where(
                     ScheduleItem.work_type == "PMT",
+                    live_run_item,
+                    active_pmt_status_condition(ScheduleItem.status),
+                    ScheduleItem.employee_id.in_(preview["employee_id"].dropna().astype(int).unique().tolist()),
                     ScheduleItem.schedule_date >= start_month,
                     ScheduleItem.schedule_date <= cycle_end,
                 )
             ).all()
+            create_pmt_reconciliation_snapshots(
+                session, [item.id for item in existing_items], f"PMT schedule replaced by {run_name}"
+            )
             for item in existing_items:
-                session.delete(item)
+                item.status = "Superseded"
         run = PMTScheduleRun(
             run_name=run_name,
             cycle_start=start_month,
@@ -5955,11 +5754,14 @@ def publish_draft(preview, unscheduled_preview, run_name, start_month, months, d
                     ScheduleItem.employee_id == int(row["employee_id"]),
                     ScheduleItem.store_id == int(row["store_id"]),
                     ScheduleItem.work_type == "PMT",
+                    live_run_item,
+                    active_pmt_status_condition(ScheduleItem.status)
+                    | (func.lower(func.trim(ScheduleItem.status)) == "completed"),
                     ScheduleItem.schedule_date >= month_start_value,
                     ScheduleItem.schedule_date <= month_end,
                 )
             )
-            if duplicate and not replace_existing:
+            if duplicate:
                 skipped += 1
                 continue
             session.add(
@@ -6045,10 +5847,12 @@ def pmt_publish_conflicts(preview, start_month, months):
                si.schedule_date, si.status
         from schedule_items si
         left join schedules sch on sch.id = si.schedule_id
+        left join pmt_schedule_runs r on r.id = si.pmt_schedule_run_id
         left join employees e on e.id = si.employee_id
         left join stores st on st.id = si.store_id
         where si.work_type = 'PMT'
-          and si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay','Not Completed')
+          and coalesce(lower(trim(r.status)), '') not in ('deleted','snapshot','archived','historical')
+          and si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Completed')
           and si.schedule_date >= :start_month
           and si.schedule_date <= :cycle_end
         order by e.full_name, st.store_number, si.schedule_date
@@ -6122,7 +5926,7 @@ def priority_route_context(session, employee_id, start, today):
     return run, territory, priority, handled, target, effective, signature
 
 
-def build_priority_route(territory, priority, handled, start, target, employee_id):
+def build_priority_route(territory, priority, handled, start, target, employee_id, direction="North to South"):
     eligible = territory[~territory["store_id"].isin(handled)].copy()
     if eligible.empty:
         return eligible, eligible
@@ -6132,10 +5936,6 @@ def build_priority_route(territory, priority, handled, start, target, employee_i
     routable = eligible[has_coordinates].copy()
     if routable.empty:
         return routable, overflow
-    first = territory.iloc[0]
-    home = pd.Series({"latitude": first["home_latitude"], "longitude": first["home_longitude"]})
-    if not coordinates_available(home):
-        raise ValueError("Set the technician's home coordinates before building a priority route.")
     history, backlog = pmt_store_history()
     routable = apply_pmt_rotation_priority(routable, history, backlog, start)
     routable["Priority"] = routable["store_id"].isin(priority)
@@ -6149,16 +5949,12 @@ def build_priority_route(territory, priority, handled, start, target, employee_i
         ])) or "Current assigned store",
         axis=1,
     )
-    ordered = []
-    latitude, longitude = home.latitude, home.longitude
-    for group in (routable[routable["Priority"]], routable[~routable["Priority"] & routable["front_of_line_carryover"]],
-                  routable[~routable["Priority"] & ~routable["front_of_line_carryover"]]):
-        if group.empty:
-            continue
-        stops = nearest_neighbor_order(group, latitude, longitude)
-        ordered.extend(stops)
-        latitude, longitude = stops[-1]["latitude"], stops[-1]["longitude"]
-    route = pd.DataFrame(ordered).reset_index(drop=True)
+    groups = (
+        routable[routable["Priority"]],
+        routable[~routable["Priority"] & routable["front_of_line_carryover"]],
+        routable[~routable["Priority"] & ~routable["front_of_line_carryover"]],
+    )
+    route = pd.concat([order_territory_stores(group, direction) for group in groups], ignore_index=True)
     route["Route Order"] = range(1, len(route) + 1)
     route["assigned_pmt_employee_id"] = employee_id
     route = distribute_route_across_months(route, start, target, employee_id)
@@ -6491,7 +6287,7 @@ with tab_build:
         with m6:
             metric_help_card("Stores Missing Location", summary["Stores Missing Coordinates"], "Assigned PMT stores missing latitude/longitude. These cannot be routed until coordinates are fixed.")
         with m7:
-            metric_help_card("PMTs Missing Home Coordinates", summary["Missing Home Coordinates"], "Active PMTs with assigned stores but no usable home/base coordinates. Routing starts from this location.")
+            metric_help_card("PMTs Missing Home Coordinates", summary["Missing Home Coordinates"], "Active PMTs with assigned stores but no usable home/base coordinates. Used for optional mileage estimates.")
         if not zero_store_pmts.empty:
             st.warning(f"{len(zero_store_pmts)} active PMT technician(s) have no assigned stores. Use Areas and Maps -> PMT -> Staffing Change & Territory Rebalance to assign nearby stores.")
             st.dataframe(
@@ -6659,14 +6455,14 @@ with tab_build:
             st.success("Data check passed. You can generate a draft schedule.")
         else:
             st.dataframe(problems, use_container_width=True, hide_index=True)
-            st.info("Only Must Fix items block scheduling. Use the tools below for employee home locations, or open Stores to fix store coordinates.")
+            st.info("Fix missing store coordinates in Stores before generating the draft.")
 
-        section_header("Build Step 4: Fix Blocking Problems", "Fix only the items that stop scheduling, like missing employee home coordinates or stores with no usable location.", "yellow", focus_key="pmt_focus_step", focus_value=4)
+        section_header("Build Step 4: Fix Blocking Problems", "Add missing store coordinates for routing and optional home coordinates for mileage.", "yellow", focus_key="pmt_focus_step", focus_value=4)
         missing_home = assignments.drop_duplicates("employee_id")
         missing_home = missing_home[missing_home[["home_latitude", "home_longitude"]].isna().any(axis=1)]
         if not missing_home.empty:
-            with st.expander("Enter Missing Technician Home Coordinates", expanded=True):
-                st.caption("Use address lookup for exact home coordinates. If it cannot find the street, use City/ZIP Estimate so the PMT scheduler can keep moving.")
+            with st.expander("Optional Technician Home Coordinates", expanded=False):
+                st.caption("Home coordinates support mileage estimates. Use the address lookup or a city/ZIP estimate.")
                 editor_ids = "_".join(str(int(value)) for value in sorted(missing_home["employee_id"].dropna().unique()))
                 edits = st.data_editor(
                     missing_home[["employee_id", "technician_name", "home_address", "home_city", "home_state", "home_zip", "home_latitude", "home_longitude"]],
@@ -6807,10 +6603,10 @@ with tab_build:
                     st.success(f"Saved home coordinates for {saved} technician(s).")
                     st.rerun()
 
-    section_header("Build Step 5: Choose Schedule Settings", "Pick the cycle and monthly targets. PMT stores are selected by carryover/rotation priority first, then ordered by route distance.", "blue", focus_key="pmt_focus_step", focus_value=5)
+    section_header("Build Step 5: Choose Schedule Settings", "Pick the cycle and monthly targets. PMT stores are selected by carryover and rotation priority, then routed across each territory.", "blue", focus_key="pmt_focus_step", focus_value=5)
     settings_disabled = assignments.empty
     s1, s2, s3 = st.columns(3)
-    month_options = [add_months(month_start(date.today()), index) for index in range(18)]
+    month_options = [add_months(month_start(date.today()), index) for index in range(24)]
     selected_start_month = s1.selectbox(
         "Schedule Start Month",
         month_options,
@@ -6818,9 +6614,10 @@ with tab_build:
         disabled=settings_disabled,
     )
     start_month = selected_start_month
-    months = s2.selectbox("Number of Months", [1, 2, 3, 4, 5, 6], index=5, disabled=settings_disabled)
+    st.caption("For a new year, choose its first month. Published routes from earlier months remain in History & Revisions.")
+    months = s2.selectbox("Number of Months", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], index=5, disabled=settings_disabled)
     default_target = s3.number_input("Default Stores / Tech / Month", min_value=1, max_value=60, value=10, disabled=settings_disabled)
-    direction = "Closest to home first"
+    direction = st.selectbox("Route direction", list(TERRITORY_DIRECTIONS), disabled=settings_disabled)
     s5, s6, s7, s8 = st.columns(4)
     avoid_weekends = s5.checkbox("Avoid weekends", value=True, disabled=settings_disabled)
     avoid_holidays = s6.checkbox("Avoid company holidays", value=True, disabled=settings_disabled)
@@ -6860,7 +6657,7 @@ with tab_build:
                         employee.monthly_pmt_store_target = int(target)
             st.success("Monthly PMT targets saved to employee profiles.")
 
-    section_header("Build Step 6: Generate Draft PMT Schedule", "The app builds each technician's monthly store list using carryover, not-scheduled stores, oldest completion history, then route distance.", "green", focus_key="pmt_focus_step", focus_value=6)
+    section_header("Build Step 6: Generate Draft PMT Schedule", "The app builds each technician's monthly store list using carryover, not-scheduled stores, oldest completion history, and the selected direction.", "green", focus_key="pmt_focus_step", focus_value=6)
     can_generate = not assignments.empty and problems[problems["Severity"] == "Must Fix"].empty if not problems.empty else not assignments.empty
     if st.button("Generate Draft PMT Schedule", disabled=not can_generate, type="primary"):
         draft, unscheduled = build_pmt_draft(assignments, start_month, int(months), targets, direction, avoid_weekends, avoid_holidays, avoid_pto, schedule_mode)
@@ -6901,7 +6698,7 @@ with tab_build:
             .sort_values("_month_sort")["month"]
             .tolist()
         )
-        review_mode = st.radio("Draft review section", ["Month Summary", "Route Options", "Full Draft / Edit"], horizontal=True, key="pmt_draft_review_section")
+        review_mode = st.radio("Draft review section", ["Month Summary", "Route Map", "Full Draft / Edit"], horizontal=True, key="pmt_draft_review_section")
         if review_mode == "Month Summary":
             selected_month = st.selectbox("Month", ordered_months, key="pmt_month_summary_select")
             month_df = working_draft[working_draft["month"] == selected_month].sort_values(["technician", "sequence_number", "store_number"])
@@ -6932,19 +6729,18 @@ with tab_build:
             )
             render_plain_table(month_details)
 
-        elif review_mode == "Route Options":
+        elif review_mode == "Route Map":
             route_df = working_draft.sort_values(["technician", "_month_sort", "sequence_number", "store_number"]).copy()
-            st.subheader("Recommended Route Options")
+            st.subheader("Draft Route")
             route_filters = st.columns(2)
             route_tech = route_filters[0].selectbox("Technician", sorted(route_df["technician"].dropna().unique().tolist()), key="pmt_route_tech_filter")
             route_month = route_filters[1].selectbox("Month", ordered_months, key="pmt_route_month_filter")
             selected_month_stores = route_df[(route_df["technician"] == route_tech) & (route_df["month"] == route_month)].copy()
             st.metric("Stores Scheduled", len(selected_month_stores))
-            route_type = st.radio("Route option", [HOME_ROUTE, NEXT_ROUTE], horizontal=True, key="pmt_route_option_select")
-            st.caption(route_notes(route_type))
-            selected_routes = route_table_view(route_options_for_draft(selected_month_stores, route_type))
+            route_type = SAVED_ROUTE
+            selected_routes = route_table_view(saved_route_rows(selected_month_stores))
             render_plain_table(selected_routes)
-            map_preview = route_options_for_draft(selected_month_stores, route_type)
+            map_preview = saved_route_rows(selected_month_stores)
             if not map_preview.empty and {"latitude", "longitude"}.issubset(map_preview.columns):
                 map_preview = map_preview.rename(columns={"route_order": "sequence_number"}).copy()
                 map_preview["team_name"] = map_preview["technician"]
@@ -6984,8 +6780,8 @@ with tab_build:
                             mime="text/csv",
                             key=f"pmt_{key(route_type)}_route_download",
                         )
-            all_route_options = route_table_view(route_options_for_draft(route_df, "Both Route Options"))
-            st.download_button("Export Both Route Options Excel", data=excel_bytes(all_route_options), file_name="pmt_route_options.xlsx")
+            route_export = route_table_view(saved_route_rows(route_df))
+            st.download_button("Export Draft Routes Excel", data=excel_bytes(route_export), file_name="pmt_draft_routes.xlsx")
 
         else:
             editor_columns = [
@@ -7072,11 +6868,15 @@ with tab_build:
         publish_start_month = pd.to_datetime(draft_settings.get("start_month", start_month.isoformat())).date()
         publish_months = int(draft_settings.get("months", months))
         publish_default_target = int(draft_settings.get("default_target", default_target))
-        publish_direction = draft_settings.get("direction", direction)
+        publish_direction = draft_settings.get("direction")
+        has_directional_draft = publish_direction in TERRITORY_DIRECTIONS
+        if not has_directional_draft:
+            st.warning("This draft predates directional routing. Generate a fresh draft with your preferred route direction before publishing.")
         publish_schedule_mode = draft_settings.get("schedule_mode", schedule_mode)
         run_name = st.text_input(
             "Schedule Run Name",
             value=f"PMT Monthly Schedule {month_label(publish_start_month)} - {month_label(add_months(publish_start_month, publish_months - 1))}",
+            key=f"pmt_run_name_{publish_start_month}_{publish_months}",
         )
         publish_mode = st.radio(
             "Publish option",
@@ -7085,18 +6885,12 @@ with tab_build:
             index=["Create Draft Only", "Add only new schedule items", "Replace existing PMT schedule for selected months"].index(st.session_state.get("pmt_publish_mode", "Create Draft Only")),
             key="pmt_publish_mode",
         )
-        publish_route_order = st.radio(
-            "Publish Route Order",
-            ["Use Home-Based Route", "Use Next-Closest Store Route"],
-            horizontal=True,
-            index=0,
-            key="pmt_publish_route_order",
-        )
         if publish_mode == "Create Draft Only":
             st.info("Safe mode is selected. Change this to Add only new schedule items when you are ready to publish.")
         edited = pd.DataFrame(st.session_state.get("pmt_schedule_draft", []))
-        selected_route_type = HOME_ROUTE if publish_route_order == "Use Home-Based Route" else NEXT_ROUTE
-        edited = draft_with_route_order(edited, selected_route_type)
+        st.caption("Publishing uses the stop order shown in the draft.")
+        if publish_mode == "Replace existing PMT schedule for selected months":
+            st.warning("This replaces unfinished PMT stops in the selected months and saves the previous run as a read-only snapshot.")
         publish_conflicts = pmt_publish_conflicts(edited, publish_start_month, publish_months)
         draft_keys = edited[["employee_id", "store_id", "month_start"]].drop_duplicates() if {"employee_id", "store_id", "month_start"}.issubset(edited.columns) else pd.DataFrame()
         all_items_already_exist = publish_mode == "Add only new schedule items" and not publish_conflicts.empty and len(publish_conflicts[["employee_id", "store_id", "month_start"]].drop_duplicates()) >= len(draft_keys)
@@ -7110,7 +6904,11 @@ with tab_build:
         if all_items_already_exist:
             st.error("This PMT draft is already fully scheduled for the selected months. Delete/replace the existing run or change the schedule range before publishing.")
         confirm_publish = st.checkbox("I have reviewed this schedule and confirm I am ready to publish it.", key="pmt_confirm_publish")
-        if st.button("Publish PMT Schedule", disabled=not confirm_publish or publish_mode == "Create Draft Only" or all_items_already_exist, type="primary"):
+        if st.button(
+            "Publish PMT Schedule",
+            disabled=not confirm_publish or not has_directional_draft or publish_mode == "Create Draft Only" or all_items_already_exist,
+            type="primary",
+        ):
             result = publish_draft(
                 edited,
                 unscheduled_df,
@@ -7118,10 +6916,12 @@ with tab_build:
                 publish_start_month,
                 publish_months,
                 publish_default_target,
-                selected_route_type,
+                publish_direction,
                 publish_schedule_mode,
                 replace_existing=publish_mode == "Replace existing PMT schedule for selected months",
             )
+            st.session_state["pmt_manage_selected_run"] = result["run_id"]
+            st.session_state["pmt_current_active_run_id"] = result["run_id"]
             st.success(f"Published PMT schedule run #{result['run_id']}. Created {result['created']} schedule items. Skipped {result['skipped']} duplicates.")
             st.rerun()
 
@@ -7409,7 +7209,7 @@ with tab_carryover:
         with c2:
             metric_help_card("Not Scheduled", int((pmt_carryover["status"] == "Not Scheduled").sum()), "Assigned PMT stores that did not fit into a schedule period and need to be picked up next cycle.")
         with c3:
-            metric_help_card("Carryover / Not Completed", int(pmt_carryover["status"].isin(["Carryover", "Not Completed", "Needs Rescheduled", "Rescheduled", "Rain Delay", "Skipped"]).sum()), "PMT stores missed, pushed, skipped, or marked not completed. These are prioritized before normal route distance.")
+            metric_help_card("Carryover / Not Completed", int(pmt_carryover["status"].isin(["Carryover", "Not Completed", "Needs Rescheduled", "Rescheduled", "Rain Delay", "Skipped"]).sum()), "PMT stores missed, pushed, skipped, or marked not completed. These are prioritized before regular stops.")
         with c4:
             metric_help_card("Overdue", int((pmt_carryover["status"] == "Overdue").sum()), "PMT backlog stores marked overdue after being missed too long.")
         st.caption("These stores are prioritized before normal distance routing the next time you generate a PMT draft.")
@@ -8881,7 +8681,7 @@ with tab_manage:
                             direct_cols = st.columns(2)
                             direct_cols[0].download_button(
                                 "Download Full Team Excel From This Saved Run",
-                                data=pmt_schedule_workbook_bytes(notice_export, SAVED_ROUTE),
+                                data=pmt_schedule_workbook_bytes(notice_export),
                                 file_name=f"pmt_full_team_schedule_run_{notice_run_id}.xlsx",
                                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                 key=f"pmt_direct_full_export_{notice_run_id}_{notice_employee_id}",
@@ -8894,7 +8694,7 @@ with tab_manage:
                                 individual_export = pd.DataFrame()
                             direct_cols[1].download_button(
                                 f"Download {notice_tech_name or 'PMT'} Excel From This Saved Run",
-                                data=pmt_schedule_workbook_bytes(individual_export, SAVED_ROUTE),
+                                data=pmt_schedule_workbook_bytes(individual_export),
                                 file_name=f"pmt_schedule_{key(notice_tech_name) or notice_employee_id or 'technician'}_run_{notice_run_id}.xlsx",
                                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                 disabled=individual_export.empty,
@@ -9307,7 +9107,7 @@ with tab_manage:
                 else:
                     add_month = selected_month
                 build_cols = st.columns(3)
-                sort_choice = build_cols[0].selectbox("Suggested order", ["Closest to home first", "Farthest from home first", "Store number"], key="pmt_manage_build_sort")
+                sort_choice = build_cols[0].selectbox("Suggested order", [*TERRITORY_DIRECTIONS, "Store number"], key="pmt_manage_build_sort")
                 add_limit = build_cols[1].number_input("Show first", min_value=1, max_value=250, value=50, step=1, key="pmt_manage_build_limit")
                 include_scheduled_review = build_cols[2].checkbox("Show stores already active in this schedule", value=False, key="pmt_manage_build_include_scheduled")
                 all_assigned_stores = assigned_pmt_store_candidates(selected_employee, selected_run, include_scheduled=True)
@@ -9347,12 +9147,10 @@ with tab_manage:
                         candidate_stores["already_scheduled"] = pd.to_numeric(candidate_stores.get("scheduled_count", 0), errors="coerce").fillna(0).astype(int) > 0
                         candidate_stores["scheduled_employee_id"] = pd.to_numeric(candidate_stores.get("scheduled_employee_id"), errors="coerce")
                         candidate_stores["scheduled_technician"] = candidate_stores.get("scheduled_technician", "").fillna("").astype(str)
-                        if sort_choice == "Farthest from home first":
-                            candidate_stores = candidate_stores.sort_values(["distance_from_home", "store_number"], ascending=[False, True], na_position="last")
-                        elif sort_choice == "Store number":
+                        if sort_choice == "Store number":
                             candidate_stores = candidate_stores.sort_values("store_number")
                         else:
-                            candidate_stores = candidate_stores.sort_values(["distance_from_home", "store_number"], ascending=[True, True], na_position="last")
+                            candidate_stores = order_territory_stores(candidate_stores, sort_choice)
                         bulk_cols = st.columns([0.45, 0.55])
                         bulk_options = candidate_stores["store_number"].astype(str).tolist()
                         bulk_selected = bulk_cols[0].multiselect("Select manual first stores", bulk_options, key="pmt_manage_build_bulk_select")
@@ -9389,9 +9187,8 @@ with tab_manage:
                         remaining_candidates = candidate_stores.loc[~candidate_stores["store_id"].astype(int).isin(selected_set)].copy()
                         if not move_assigned_conflicts:
                             remaining_candidates = remaining_candidates.loc[~remaining_candidates["already_scheduled"].astype(bool)].copy()
-                        remaining_candidates["_home_distance_sort"] = pd.to_numeric(remaining_candidates.get("distance_from_home"), errors="coerce")
                         remaining_ids = (
-                            remaining_candidates.sort_values(["_home_distance_sort", "store_number"], ascending=[True, True], na_position="last")["store_id"]
+                            remaining_candidates["store_id"]
                             .dropna()
                             .astype(int)
                             .tolist()
@@ -9676,30 +9473,56 @@ with tab_history:
         st.info("No PMT schedule history is available yet.")
     else:
         history_runs = history_runs.copy()
-        history_runs["Schedule Type"] = history_runs["status"].fillna("").astype(str).str.lower().apply(
-            lambda value: "HISTORICAL / SNAPSHOT" if value == "snapshot" else "DELETED" if value == "deleted" else "CURRENT ACTIVE"
+        cycle_end = pd.to_datetime(history_runs["cycle_end"], errors="coerce")
+        past_run = cycle_end.lt(pd.Timestamp(month_start(date.today())))
+        status = history_runs["status"].map(normalize_run_status)
+        history_runs["Schedule Type"] = "Current or upcoming"
+        history_runs.loc[past_run, "Schedule Type"] = "Past cycle"
+        history_runs.loc[status.isin(PMT_NON_EDITABLE_RUN_STATUSES), "Schedule Type"] = "Historical / snapshot"
+        history_runs.loc[status.eq("deleted"), "Schedule Type"] = "Deleted"
+        st.dataframe(history_runs.drop(columns=["notes"]), use_container_width=True, hide_index=True)
+
+        run_lookup = history_runs.set_index("id")
+        history_run = st.selectbox(
+            "View a saved route",
+            history_runs["id"].tolist(),
+            format_func=lambda value: (
+                f"#{value} · {run_lookup.at[value, 'run_name']} "
+                f"({run_lookup.at[value, 'cycle_start']} to {run_lookup.at[value, 'cycle_end']})"
+            ),
+            key="pmt_history_route_run",
         )
-        active_history = history_runs[history_runs["Schedule Type"] == "CURRENT ACTIVE"].copy()
-        snapshot_history = history_runs[history_runs["Schedule Type"] != "CURRENT ACTIVE"].copy()
-        st.markdown("**Current Active Schedules**")
-        if active_history.empty:
-            st.info("No current active PMT schedules found.")
+        history_items = pmt_manage_run_items(history_run)
+        if history_items.empty:
+            st.info("This run has no saved stops.")
         else:
-            st.dataframe(
-                active_history[["id", "run_name", "Schedule Type", "cycle_start", "cycle_end", "technician_count", "store_count", "unscheduled_count", "created_at", "notes"]],
-                use_container_width=True,
-                hide_index=True,
+            technician = st.selectbox(
+                "Filter historical route by technician",
+                ["All technicians", *sorted(history_items["technician"].dropna().unique())],
+                key=f"pmt_history_route_tech_{history_run}",
             )
-        st.markdown("**Historical / Snapshot Schedules**")
-        if snapshot_history.empty:
-            st.info("No historical snapshots found.")
-        else:
-            st.dataframe(
-                snapshot_history[["id", "run_name", "Schedule Type", "cycle_start", "cycle_end", "technician_count", "store_count", "unscheduled_count", "created_at", "notes"]],
-                use_container_width=True,
-                hide_index=True,
+            if technician != "All technicians":
+                history_items = history_items[history_items["technician"].eq(technician)]
+            history_route = history_items.sort_values(["technician", "month_start", "sequence_number", "schedule_date"])[
+                ["technician", "month", "schedule_date", "sequence_number", "store_number", "address", "city", "state", "status"]
+            ].rename(columns={"sequence_number": "stop_number"})
+            st.dataframe(history_route, use_container_width=True, hide_index=True)
+            if technician != "All technicians":
+                route_month = st.selectbox(
+                    "Saved route month",
+                    history_items.sort_values("month_start")["month"].unique().tolist(),
+                    key=f"pmt_history_route_month_{history_run}_{technician}",
+                )
+                if st.checkbox("Show saved route map", key=f"pmt_history_show_map_{history_run}"):
+                    route_image = pmt_route_map_png(
+                        history_items[history_items["month"].eq(route_month)], f"{technician} · {route_month}",
+                    )
+                    if route_image is not None:
+                        st.image(route_image.getvalue())
+            st.download_button(
+                "Download Saved Route Excel", data=excel_bytes(history_route),
+                file_name=f"pmt_saved_route_{history_run}.xlsx",
             )
-            st.caption("Snapshots are kept for audit/history and do not appear in the normal Export schedule selector.")
 
 
 with tab_export:
