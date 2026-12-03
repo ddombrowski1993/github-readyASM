@@ -5848,26 +5848,61 @@ def build_pmt_draft(
     return pd.DataFrame(rows), pd.DataFrame(unscheduled)
 
 
-def publish_draft(preview, unscheduled_preview, run_name, start_month, months, default_target, direction, schedule_mode, replace_existing):
+def live_pmt_schedule_item():
+    historical_run_ids = select(PMTScheduleRun.id).where(
+        func.lower(func.trim(PMTScheduleRun.status)).in_(list(PMT_NON_EDITABLE_RUN_STATUSES))
+    )
+    return ScheduleItem.pmt_schedule_run_id.is_(None) | ScheduleItem.pmt_schedule_run_id.not_in(historical_run_ids)
+
+
+def pmt_new_cycle_conflicts(employee_ids, start_month, cycle_end):
+    return (
+        select(Schedule.schedule_name, Employee.full_name.label("technician"), ScheduleItem.schedule_date, ScheduleItem.status)
+        .select_from(ScheduleItem)
+        .outerjoin(Schedule, Schedule.id == ScheduleItem.schedule_id)
+        .outerjoin(Employee, Employee.id == ScheduleItem.employee_id)
+        .where(
+            ScheduleItem.work_type == "PMT",
+            live_pmt_schedule_item(),
+            active_pmt_status_condition(ScheduleItem.status)
+            | (func.lower(func.trim(ScheduleItem.status)) == "completed"),
+            ScheduleItem.employee_id.in_(employee_ids),
+            ScheduleItem.schedule_date.between(start_month, cycle_end),
+        )
+        .order_by(ScheduleItem.schedule_date, ScheduleItem.employee_id)
+    )
+
+
+def publish_draft(
+    preview, unscheduled_preview, run_name, start_month, months, default_target, direction, schedule_mode,
+    replace_existing, *, new_cycle=False,
+):
     if preview.empty:
         return None
     cycle_end = add_months(start_month, months) - timedelta(days=1)
-    cycle_label = f"{month_label(start_month)} - {month_label(add_months(start_month, months - 1))}"
+    cycle_label = pmt_period_label(start_month, add_months(start_month, months - 1))
+    employee_ids = preview["employee_id"].dropna().astype(int).unique().tolist()
+    if new_cycle:
+        dates = pd.to_datetime(preview["schedule_date"], errors="coerce")
+        planned_months = pd.to_datetime(preview["month_start"], errors="coerce").dt.to_period("M")
+        if not dates.between(pd.Timestamp(start_month), pd.Timestamp(cycle_end)).all() or not dates.dt.to_period("M").eq(planned_months).all():
+            raise ValueError("Every draft stop must have a date inside its planned month in the new cycle. Adjust the draft dates before publishing.")
+        if preview.assign(month_start=planned_months).duplicated(["employee_id", "store_id", "month_start"]).any():
+            raise ValueError("The draft schedules the same technician and store more than once in a month. Review the duplicate stops before publishing.")
     with session_scope() as session:
-        historical_run_ids = select(PMTScheduleRun.id).where(
-            func.lower(func.trim(PMTScheduleRun.status)).in_(list(PMT_NON_EDITABLE_RUN_STATUSES))
-        )
-        live_run_item = (
-            ScheduleItem.pmt_schedule_run_id.is_(None)
-            | ScheduleItem.pmt_schedule_run_id.not_in(historical_run_ids)
-        )
+        lock_import_writes(session)
+        live_run_item = live_pmt_schedule_item()
+        if new_cycle:
+            overlap = session.execute(pmt_new_cycle_conflicts(employee_ids, start_month, cycle_end).limit(1)).first()
+            if overlap:
+                raise ValueError("These technicians already have PMT stops in the selected months. Choose a different period for a new cycle.")
         if replace_existing:
             existing_items = session.scalars(
                 select(ScheduleItem).where(
                     ScheduleItem.work_type == "PMT",
                     live_run_item,
                     active_pmt_status_condition(ScheduleItem.status),
-                    ScheduleItem.employee_id.in_(preview["employee_id"].dropna().astype(int).unique().tolist()),
+                    ScheduleItem.employee_id.in_(employee_ids),
                     ScheduleItem.schedule_date >= start_month,
                     ScheduleItem.schedule_date <= cycle_end,
                 )
@@ -6772,16 +6807,18 @@ with tab_build:
     saved_period = st.session_state.get("pmt_schedule_draft_settings", {})
     saved_start = scalar_date(saved_period.get("start_month"))
     saved_months = scalar_int(saved_period.get("months"), 6)
+    if st.session_state.get("pmt_build_start_month") not in month_options:
+        st.session_state["pmt_build_start_month"] = saved_start if saved_start in month_options else month_options[0]
+    st.session_state.setdefault("pmt_build_month_count", max(1, min(saved_months, 12)))
     start_month = s1.selectbox(
         "Schedule Start Month",
         month_options,
-        index=month_options.index(saved_start) if saved_start in month_options else 0,
         format_func=month_label,
         disabled=settings_disabled,
         key="pmt_build_start_month",
     )
     months = s2.selectbox(
-        "Number of Months", list(range(1, 13)), index=max(1, min(saved_months, 12)) - 1,
+        "Number of Months", list(range(1, 13)),
         disabled=settings_disabled, key="pmt_build_month_count",
     )
     schedule_end_month = add_months(start_month, int(months) - 1)
@@ -6792,7 +6829,6 @@ with tab_build:
     avoid_holidays = s6.checkbox("Avoid company holidays", value=True, disabled=settings_disabled)
     avoid_pto = s7.checkbox("Avoid PTO / call-off days", value=True, disabled=settings_disabled)
     schedule_mode = s8.selectbox("Schedule Mode", ["Monthly store list only", "Monthly schedule with dates", "Monthly schedule with daily stops"], disabled=settings_disabled)
-    publish_mode = st.session_state.get("pmt_publish_mode", "Create Draft Only")
 
     targets = {}
     if not assignments.empty:
@@ -7192,54 +7228,73 @@ with tab_build:
             help="The suggested name uses the schedule period in Choose Schedule Settings.",
         )
         publish_mode = st.radio(
-            "Publish option",
-            ["Create Draft Only", "Add only new schedule items", "Replace existing PMT schedule for selected months"],
-            horizontal=True,
-            index=["Create Draft Only", "Add only new schedule items", "Replace existing PMT schedule for selected months"].index(st.session_state.get("pmt_publish_mode", "Create Draft Only")),
-            key="pmt_publish_mode",
+            "How do you want to publish?",
+            ["Start a New Cycle", "Add Missing Stops", "Replace Unfinished Stops"],
+            key="pmt_publish_action",
         )
-        if publish_mode == "Create Draft Only":
-            st.info("Safe mode is selected. Change this to Add only new schedule items when you are ready to publish.")
         edited = pd.DataFrame(st.session_state.get("pmt_schedule_draft", []))
+        new_cycle = publish_mode == "Start a New Cycle"
+        replace_existing = publish_mode == "Replace Unfinished Stops"
+        blocked = False
+        if new_cycle:
+            st.caption("Creates a separate schedule for the selected months. Previous cycles stay in History & Revisions.")
+            if draft_matches_settings:
+                employee_ids = edited["employee_id"].dropna().astype(int).unique().tolist()
+                cycle_end = add_months(publish_start_month, publish_months) - timedelta(days=1)
+                with session_scope() as session:
+                    overlaps = session.execute(pmt_new_cycle_conflicts(employee_ids, publish_start_month, cycle_end).limit(25)).mappings().all()
+                blocked = bool(overlaps)
+                if blocked:
+                    st.error("Some technicians already have PMT stops in these months. Choose a different period for a new cycle.")
+                    with st.expander("View overlapping stops"):
+                        st.dataframe(pd.DataFrame(overlaps), use_container_width=True, hide_index=True)
+        elif replace_existing:
+            st.warning("Replaces unfinished stops for the technicians and months in this draft. The previous run is saved as a read-only snapshot.")
+        else:
+            st.caption("Adds draft stops that are missing for the same technician, store, and month. Existing stops stay scheduled.")
+            publish_conflicts = pmt_publish_conflicts(edited, publish_start_month, publish_months)
+            if not publish_conflicts.empty:
+                draft_keys = edited[["employee_id", "store_id", "month_start"]].drop_duplicates()
+                blocked = len(publish_conflicts[["employee_id", "store_id", "month_start"]].drop_duplicates()) >= len(draft_keys)
+                if blocked:
+                    st.info("All draft stops are already scheduled for these months.")
+                else:
+                    st.info("Already scheduled stops will be skipped.")
+                with st.expander("View already scheduled stops"):
+                    st.dataframe(
+                        publish_conflicts[["schedule_name", "technician", "store_number", "schedule_date", "status"]].head(100),
+                        use_container_width=True, hide_index=True,
+                    )
         st.caption("Publishing uses the stop order shown in the draft.")
-        if publish_mode == "Replace existing PMT schedule for selected months":
-            st.warning("This replaces unfinished PMT stops in the selected months and saves the previous run as a read-only snapshot.")
-        publish_conflicts = pmt_publish_conflicts(edited, publish_start_month, publish_months)
-        draft_keys = edited[["employee_id", "store_id", "month_start"]].drop_duplicates() if {"employee_id", "store_id", "month_start"}.issubset(edited.columns) else pd.DataFrame()
-        all_items_already_exist = publish_mode == "Add only new schedule items" and not publish_conflicts.empty and len(publish_conflicts[["employee_id", "store_id", "month_start"]].drop_duplicates()) >= len(draft_keys)
-        if publish_mode == "Add only new schedule items" and not publish_conflicts.empty:
-            st.warning("Some PMT draft items already exist for the same technician, store, and month. Existing items will not be duplicated.")
-            st.dataframe(
-                publish_conflicts[["schedule_id", "schedule_name", "technician", "store_number", "city", "schedule_date", "status"]].head(100),
-                use_container_width=True,
-                hide_index=True,
-            )
-        if all_items_already_exist:
-            st.error("This PMT draft is already fully scheduled for the selected months. Delete/replace the existing run or change the schedule range before publishing.")
         confirm_publish = st.checkbox("I have reviewed this schedule and confirm I am ready to publish it.", key="pmt_confirm_publish")
         if st.button(
             "Publish PMT Schedule",
             disabled=(
                 not confirm_publish or not has_directional_draft or not draft_matches_settings
-                or publish_mode == "Create Draft Only" or all_items_already_exist
+                or blocked
             ),
             type="primary",
         ):
-            result = publish_draft(
-                edited,
-                unscheduled_df,
-                run_name,
-                publish_start_month,
-                publish_months,
-                publish_default_target,
-                publish_directions,
-                publish_schedule_mode,
-                replace_existing=publish_mode == "Replace existing PMT schedule for selected months",
-            )
-            st.session_state["pmt_manage_selected_run"] = result["run_id"]
-            st.session_state["pmt_current_active_run_id"] = result["run_id"]
-            st.success(f"Published PMT schedule run #{result['run_id']}. Created {result['created']} schedule items. Skipped {result['skipped']} duplicates.")
-            st.rerun()
+            try:
+                result = publish_draft(
+                    edited,
+                    unscheduled_df,
+                    run_name,
+                    publish_start_month,
+                    publish_months,
+                    publish_default_target,
+                    publish_directions,
+                    publish_schedule_mode,
+                    replace_existing=replace_existing,
+                    new_cycle=new_cycle,
+                )
+            except ValueError as exc:
+                st.error(str(exc))
+            else:
+                st.session_state["pmt_manage_selected_run"] = result["run_id"]
+                st.session_state["pmt_current_active_run_id"] = result["run_id"]
+                st.success(f"Published PMT schedule run #{result['run_id']}. Created {result['created']} schedule items. Skipped {result['skipped']} duplicates.")
+                st.rerun()
 
 
 with tab_carryover:

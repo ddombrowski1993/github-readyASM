@@ -505,15 +505,24 @@ def test_new_year_keeps_previous_saved_route_and_replacement_keeps_snapshot(data
         "schedule_date": new_start, "sequence_number": 2,
     }])
 
-    def publish(name, replace):
+    def publish(name, replace=False, *, new_cycle=False):
         return scheduler["publish_draft"](
             draft, pd.DataFrame(), name, new_start, 12, 10,
-            "West to East", "Monthly store list only", replace,
+            "West to East", "Monthly store list only", replace, new_cycle=new_cycle,
         )
 
-    first = publish("New year", False)
+    first = publish("New year", new_cycle=True)
+    assert first["created"] == 1 and first["skipped"] == 0
+    draft.loc[0, "store_id"] = 2
+    with pytest.raises(ValueError, match="already have PMT stops"):
+        publish("Overlapping cycle with a different store", new_cycle=True)
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(PMTScheduleRun)) == 2
+        assert session.scalar(select(func.count()).select_from(ScheduleItem)) == 3
+
+    draft.loc[0, "store_id"] = 1
     draft.loc[0, "sequence_number"] = 1
-    replaced = publish("New year revision", True)
+    replaced = publish("New year revision", replace=True)
 
     with factory() as session:
         original = session.get(ScheduleItem, 1)
