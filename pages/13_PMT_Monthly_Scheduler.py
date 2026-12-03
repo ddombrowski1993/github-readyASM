@@ -1413,6 +1413,34 @@ def published_pmt_run_export_draft(run_id):
     return get_current_active_pmt_schedule_rows(run_id)
 
 
+def pmt_published_export_options(runs):
+    """Keep the newest copy of an identical active route for the same named cycle."""
+    listed_runs = []
+    active_routes = {}
+    seen_routes = set()
+    route_columns = ["employee_id", "store_id", "schedule_date", "sequence_number"]
+    if runs.empty:
+        return runs, active_routes
+    for run in runs.sort_values(["created_at", "id"], ascending=False, na_position="last").to_dict("records"):
+        if not is_editable_pmt_run_status(run["status"]):
+            continue
+        active = published_pmt_run_export_draft(run["id"])
+        if active.empty:
+            continue
+        stops = frozenset(
+            active[route_columns].astype("string").fillna("").itertuples(index=False, name=None)
+        )
+        signature = (clean(run["run_name"]).casefold(), run["cycle_start"], run["cycle_end"], stops)
+        if signature in seen_routes:
+            continue
+        seen_routes.add(signature)
+        run["technician_count"] = active["employee_id"].nunique()
+        run["store_count"] = active["store_id"].nunique()
+        listed_runs.append(run)
+        active_routes[run["id"]] = active
+    return pd.DataFrame(listed_runs, columns=runs.columns), active_routes
+
+
 def pmt_ordered_month_counts(df, store_column="store_id"):
     if df.empty or "month_start" not in df.columns or store_column not in df.columns:
         return {}
@@ -10077,11 +10105,6 @@ with tab_history:
 
 with tab_export:
     section_header("Export Step 1: Export PMT Schedule", "Download full-team or individual PMT schedules from the current draft or a published PMT schedule run.", "green")
-    if st.session_state.get("pmt_last_manual_route_export_run"):
-        st.info(
-            f"Last manual map route was saved to schedule run #{st.session_state['pmt_last_manual_route_export_run']}. "
-            "Choose that run below when exporting."
-        )
     latest_export_draft = pd.DataFrame(st.session_state.get("pmt_schedule_draft", []))
     _export_runs = safe_query(
         """
@@ -10094,9 +10117,10 @@ with tab_export:
     export_source_options = []
     if not latest_export_draft.empty:
         export_source_options.append("Current Draft Schedule")
-    normal_export_runs = _export_runs[
-        ~_export_runs["status"].fillna("").astype(str).str.lower().str.strip().isin(["deleted", "snapshot", "archived", "historical"])
-    ].copy() if not _export_runs.empty else pd.DataFrame()
+    normal_export_runs, active_export_routes = pmt_published_export_options(_export_runs)
+    last_manual_run = scalar_int(st.session_state.get("pmt_last_manual_route_export_run"))
+    if last_manual_run in active_export_routes:
+        st.info(f"Last manual map route was saved to schedule run #{last_manual_run}. Choose that run below when exporting.")
     if not normal_export_runs.empty:
         export_source_options.append("Published PMT Schedule Run")
 
@@ -10115,19 +10139,20 @@ with tab_export:
             render_pmt_export_controls(latest_export_draft, "pmt_bottom_export_draft")
         else:
             run_options = normal_export_runs["id"].tolist()
+            export_run_lookup = normal_export_runs.set_index("id")
             export_run_index = pmt_full_team_run_index(normal_export_runs)
             selected_export_run = st.selectbox(
                 "Published PMT schedule run",
                 run_options,
                 format_func=lambda value: (
-                    f"#{value} - {normal_export_runs.set_index('id').loc[value, 'run_name']} "
-                    f"({scalar_int(normal_export_runs.set_index('id').loc[value, 'technician_count'], 0)} PMTs, "
-                    f"{scalar_int(normal_export_runs.set_index('id').loc[value, 'store_count'], 0)} stores)"
+                    f"#{value} - {export_run_lookup.at[value, 'run_name']} "
+                    f"({export_run_lookup.at[value, 'technician_count']} PMTs, "
+                    f"{export_run_lookup.at[value, 'store_count']} active stores)"
                 ),
                 index=export_run_index,
                 key="pmt_bottom_export_run",
             )
-            export_run_items = get_current_active_pmt_schedule_rows(selected_export_run)
+            export_run_items = active_export_routes[selected_export_run]
             export_conflicts = pmt_schedule_conflicts(export_run_items)
             if not export_conflicts.empty:
                 st.error(
@@ -10151,9 +10176,7 @@ with tab_export:
         if _export_runs.empty:
             st.info("No PMT schedule runs are available for reconciliation exports.")
         else:
-            reconciled_runs = _export_runs[
-                ~_export_runs["status"].fillna("").astype(str).str.lower().eq("snapshot")
-            ].copy()
+            reconciled_runs = normal_export_runs
             snapshot_runs = _export_runs[
                 _export_runs["status"].fillna("").astype(str).str.lower().eq("snapshot")
             ].copy()

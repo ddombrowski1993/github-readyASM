@@ -618,6 +618,31 @@ def test_verified_new_cycle_clears_only_unfinished_overlaps(database, scheduler)
 
 
 
+def test_export_lists_only_the_newest_identical_active_run(database, scheduler, monkeypatch):
+    cycle = date(2027, 1, 1)
+    runs = pd.DataFrame([
+        {
+            "id": run_id, "run_name": "PMT January", "status": status, "created_at": date(2026, 12, day),
+            "cycle_start": cycle, "cycle_end": date(2027, 1, 31), "technician_count": 6, "store_count": 40,
+        }
+        for run_id, status, day in [
+            (1, "Published", 1), (2, "Published", 2), (3, "Published", 3),
+            (4, "Snapshot", 4), (5, "Published", 2),
+        ]
+    ])
+    route = pd.DataFrame([{
+        "employee_id": 1, "store_id": 1, "schedule_date": cycle, "sequence_number": 1,
+    }])
+    by_run = {1: pd.DataFrame(), 2: route, 3: route.copy(), 5: route.assign(store_id=2)}
+    monkeypatch.setitem(scheduler, "published_pmt_run_export_draft", by_run.__getitem__)
+    options, active_routes = scheduler["pmt_published_export_options"](runs)
+    assert options["id"].tolist() == [3, 5]
+    assert options["store_count"].tolist() == [1, 1]
+    assert options["technician_count"].tolist() == [1, 1]
+    assert set(active_routes) == {3, 5}
+    assert len(runs) == 5
+
+
 def test_overflow_is_explicit_in_the_existing_backlog(database, scheduler):
     factory, _ = database
     with factory.begin() as session:
