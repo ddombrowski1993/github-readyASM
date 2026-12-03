@@ -342,6 +342,8 @@ def render_route_preview(stores_df, height=520):
         st.image(png)
     route_df = route_df.copy()
     route_df.insert(0, "route_stop", range(1, len(route_df) + 1))
+    if "schedule_date" not in route_df and "planned_date" in route_df:
+        route_df = route_df.rename(columns={"planned_date": "schedule_date"})
     display_cols = [
         col
         for col in [
@@ -570,6 +572,7 @@ def render_store_map(
     show_route_path=False,
     max_route_points=150,
     static_preview=False,
+    fit_route_bounds=False,
 ):
     stores_df = stores_df.copy()
     if stores_df.empty:
@@ -579,6 +582,15 @@ def render_store_map(
     stores_df["longitude"] = pd.to_numeric(stores_df["longitude"], errors="coerce")
     stores_df = stores_df.dropna(subset=["latitude", "longitude"])
     fmap = folium.Map(location=center_for(stores_df), zoom_start=8, tiles="OpenStreetMap")
+    if fit_route_bounds and len(stores_df) > 1:
+        fmap.fit_bounds(
+            [
+                [stores_df["latitude"].min(), stores_df["longitude"].min()],
+                [stores_df["latitude"].max(), stores_df["longitude"].max()],
+            ],
+            padding=(32, 32),
+            max_zoom=13,
+        )
     marker_parent = fmap
     if cluster and len(stores_df) >= 75:
         marker_parent = MarkerCluster(name="Stores", disableClusteringAtZoom=11).add_to(fmap)

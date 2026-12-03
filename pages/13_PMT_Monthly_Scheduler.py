@@ -774,6 +774,19 @@ def saved_route_rows(draft):
     return pd.DataFrame(rows)
 
 
+def draft_route_for_month_range(draft, employee_id, start_month, end_month):
+    months = pd.to_datetime(draft["month_start"], errors="coerce")
+    selected = draft[
+        draft["employee_id"].eq(employee_id)
+        & months.between(pd.Timestamp(start_month), pd.Timestamp(end_month))
+    ]
+    route = saved_route_rows(selected)
+    if not route.empty:
+        route = route.rename(columns={"route_order": "monthly_stop"})
+        route["route_order"] = range(1, len(route) + 1)
+    return route
+
+
 def route_table_view(routes):
     if routes.empty:
         return pd.DataFrame()
@@ -6868,23 +6881,52 @@ with tab_build:
             route_df = working_draft.sort_values(["technician", "_month_sort", "sequence_number", "store_number"]).copy()
             st.subheader("Draft Route")
             route_filters = st.columns(2)
-            route_tech = route_filters[0].selectbox("Technician", sorted(route_df["technician"].dropna().unique().tolist()), key="pmt_route_tech_filter")
-            route_month = route_filters[1].selectbox("Month", ordered_months, key="pmt_route_month_filter")
-            selected_month_stores = route_df[(route_df["technician"] == route_tech) & (route_df["month"] == route_month)].copy()
-            stop_metric, mileage_metric = st.columns(2)
-            stop_metric.metric("Stores Scheduled", len(selected_month_stores))
-            mileage_metric.metric(
-                "Estimated Route Miles",
-                f"{pd.to_numeric(selected_month_stores['miles_from_previous_stop'], errors='coerce').sum():,.1f}",
+            route_people = route_df.drop_duplicates("employee_id").set_index("employee_id")["technician"]
+            employee_id = route_filters[0].selectbox(
+                "Technician", route_people.index.tolist(), format_func=route_people.get, key="pmt_route_map_technician",
             )
+            map_period = route_filters[1].radio("Map period", ["Single month", "Month range"], horizontal=True)
+            available_months = (
+                route_df.loc[route_df["employee_id"].eq(employee_id), "_month_sort"]
+                .dropna().drop_duplicates().sort_values().dt.date.tolist()
+            )
+            if not available_months:
+                st.info("This technician has no dated stops in the draft.")
+            elif map_period == "Month range" and len(available_months) > 1:
+                route_start, route_end = st.select_slider(
+                    "Start and end month", options=available_months,
+                    value=(available_months[0], available_months[-1]), format_func=month_label,
+                    key=f"pmt_route_map_range_{employee_id}",
+                )
+            else:
+                route_start = route_end = st.selectbox(
+                    "Month", available_months, format_func=month_label, key=f"pmt_route_map_month_{employee_id}",
+                )
+
             route_type = SAVED_ROUTE
-            map_preview = saved_route_rows(selected_month_stores)
-            render_plain_table(route_table_view(map_preview))
-            if not map_preview.empty and {"latitude", "longitude"}.issubset(map_preview.columns):
-                map_preview = map_preview.rename(columns={"route_order": "sequence_number"}).copy()
+            map_preview = (
+                draft_route_for_month_range(route_df, employee_id, route_start, route_end)
+                if available_months else pd.DataFrame()
+            )
+            if not map_preview.empty:
+                stop_metric, mileage_metric = st.columns(2)
+                stop_metric.metric("Stores Scheduled", len(map_preview))
+                selected_draft = route_df[
+                    route_df["employee_id"].eq(employee_id)
+                    & route_df["_month_sort"].between(pd.Timestamp(route_start), pd.Timestamp(route_end))
+                ]
+                miles = pd.to_numeric(selected_draft["miles_from_previous_stop"], errors="coerce").sum()
+                mileage_metric.metric("Estimated Route Miles", f"{miles:,.1f}")
+                if route_start != route_end:
+                    st.caption("Stops are numbered across the selected months. Mileage totals the legs within each month.")
+                render_plain_table(route_table_view(map_preview))
+                map_preview = map_preview.rename(columns={"route_order": "sequence_number", "schedule_date": "planned_date"})
                 map_preview["team_name"] = map_preview["technician"]
                 map_preview["notes"] = map_preview.apply(
-                    lambda row: f"PMT: {row['technician']}<br>Month: {row['month']}<br>Route: {row['route_type']}<br>Stop: {row['sequence_number']}",
+                    lambda row: (
+                        f"PMT: {row['technician']}<br>Month: {row['month']}<br>Scheduled date: {row['planned_date']}"
+                        f"<br>Route stop: {row['sequence_number']}<br>Monthly stop: {row['monthly_stop']}"
+                    ),
                     axis=1,
                 )
                 try:
@@ -6897,12 +6939,13 @@ with tab_build:
                         cluster=False,
                         show_route_path=True,
                         static_preview=True,
+                        fit_route_bounds=True,
                     )
                     if draft_map:
                         st.download_button(
                             f"Download {route_type} Map HTML",
                             data=map_html(draft_map),
-                            file_name=f"pmt_{key(route_type)}_map.html",
+                            file_name=f"pmt_route_{employee_id}_{route_start}_{route_end}.html",
                             mime="text/html",
                             key=f"pmt_{key(route_type)}_map_download",
                         )

@@ -402,6 +402,36 @@ def test_pmt_draft_uses_each_technicians_direction_and_compares_mileage(database
     assert refreshed.loc[anthony.index, "miles_from_previous_stop"].sum() > route_totals[2]
 
 
+def test_draft_route_map_range_keeps_month_and_stop_order(database, scheduler, monkeypatch):
+    from src import maps
+
+    december, january, february = date(2026, 12, 1), date(2027, 1, 1), date(2027, 2, 1)
+    draft = pd.DataFrame(
+        [
+            (1, "Jason", january, "January 2027", 1, "JAN-1", 41.1),
+            (1, "Jason", december, "December 2026", 2, "DEC-2", 40.2),
+            (2, "Jason", december, "December 2026", 1, "OTHER", 39.0),
+            (1, "Jason", december, "December 2026", 1, "DEC-1", 40.1),
+            (1, "Jason", february, "February 2027", 1, "FEB-1", 42.1),
+        ],
+        columns=["employee_id", "technician", "month_start", "month", "sequence_number", "store_number", "latitude"],
+    ).assign(longitude=-82.0)
+    get_route = scheduler["draft_route_for_month_range"]
+    selected = get_route(draft, 1, december, january)
+    assert selected["store_number"].tolist() == ["DEC-1", "DEC-2", "JAN-1"]
+    assert selected["route_order"].tolist() == [1, 2, 3]
+    assert selected["monthly_stop"].tolist() == [1, 2, 1]
+    assert get_route(draft, 1, january, january)["store_number"].tolist() == ["JAN-1"]
+
+    monkeypatch.setattr(maps.components, "html", lambda *args, **kwargs: None)
+    map_rows = selected.rename(columns={"route_order": "sequence_number", "schedule_date": "planned_date"})
+    fmap, _ = maps.render_store_map(map_rows, show_route_path=True, static_preview=True, fit_route_bounds=True)
+    line = next(child for child in fmap._children.values() if isinstance(child, folium.PolyLine))
+    bounds = next(child for child in fmap._children.values() if isinstance(child, folium.FitBounds))
+    assert line.locations == [[40.1, -82.0], [40.2, -82.0], [41.1, -82.0]]
+    assert bounds.bounds == [[40.1, -82.0], [41.1, -82.0]]
+
+
 def test_schedule_default_recalculates_monthly_capacity_despite_saved_targets(database, scheduler):
     technicians = pd.DataFrame({
         "employee_id": [1, 2],
