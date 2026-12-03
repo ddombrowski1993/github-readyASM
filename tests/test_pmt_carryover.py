@@ -499,6 +499,9 @@ def test_new_year_keeps_previous_saved_route_and_replacement_keeps_snapshot(data
         with factory.begin() as session:
             session.execute(text("select setval(pg_get_serial_sequence('pmt_schedule_runs', 'id'), 1)"))
             session.execute(text("select setval(pg_get_serial_sequence('schedules', 'id'), 1)"))
+    with factory.begin() as session:
+        for store in session.scalars(select(Store).where(Store.id != 1)):
+            store.assigned_pmt_employee_id = None
     new_start = date(START.year + 1, 1, 1)
     draft = pd.DataFrame([{
         "employee_id": 1, "store_id": 1, "month_start": new_start,
@@ -531,7 +534,7 @@ def test_new_year_keeps_previous_saved_route_and_replacement_keeps_snapshot(data
     other_store = overlap_details(draft, new_start, month_end).iloc[0]
     assert other_store["store_number"] == "45555"
     assert not other_store["same_draft_stop"]
-    with pytest.raises(ValueError, match="already have PMT stops"):
+    with pytest.raises(ValueError, match="current store assignments or monthly targets"):
         publish("Overlapping cycle with a different store", new_cycle=True)
     with factory() as session:
         assert session.scalar(select(func.count()).select_from(PMTScheduleRun)) == 2
@@ -551,30 +554,68 @@ def test_new_year_keeps_previous_saved_route_and_replacement_keeps_snapshot(data
         revised = session.scalar(select(ScheduleItem).where(ScheduleItem.pmt_schedule_run_id == replaced["run_id"]))
         assert (saved.status, historical.status, historical.sequence_number) == ("Superseded", "Scheduled", 2)
         assert (revised.status, revised.sequence_number) == ("Scheduled", 1)
-        revised_id = revised.id
 
-    archive = scheduler["archive_pmt_cycle_overlap_stops"]
-    with pytest.raises(ValueError, match="no longer unfinished"):
-        archive([revised_id, 2], [1, 2], SOURCE_START, month_end)
-    with pytest.raises(ValueError, match="selected stops changed"):
-        archive([1], [1], new_start, month_end)
+
+def test_verified_new_cycle_clears_only_unfinished_overlaps(database, scheduler):
+    factory, engine = database
+    with factory.begin() as session:
+        if engine.dialect.name == "postgresql":
+            session.execute(text("select setval(pg_get_serial_sequence('pmt_schedule_runs', 'id'), 1)"))
+            session.execute(text("select setval(pg_get_serial_sequence('schedules', 'id'), 1)"))
+        for store in session.scalars(select(Store).where(Store.id.not_in([1, 2, 43]))):
+            store.assigned_pmt_employee_id = None
+
+    new_start = date(START.year + 1, 1, 1)
+    draft = pd.DataFrame([
+        {"employee_id": employee, "store_id": store, "month_start": new_start,
+         "schedule_date": new_start, "sequence_number": sequence}
+        for employee, store, sequence in [(1, 1, 1), (1, 2, 2), (2, 43, 1)]
+    ])
+
+    def publish(rows, name, targets={1: 2, 2: 1}):
+        return scheduler["publish_draft"](
+            rows, pd.DataFrame(), name, new_start, 12, 10, "West to East",
+            "Monthly store list only", False, new_cycle=True, monthly_targets=targets,
+        )
+
+    old = publish(draft, "Earlier published cycle")
+    with factory.begin() as session:
+        completed = session.scalar(
+            select(ScheduleItem).where(ScheduleItem.pmt_schedule_run_id == old["run_id"], ScheduleItem.store_id == 2)
+        )
+        completed.status = "Completed"
+        wrong_owner = ScheduleItem(
+            schedule_id=completed.schedule_id, pmt_schedule_run_id=old["run_id"], store_id=1,
+            employee_id=2, work_type="PMT", schedule_date=new_start, sequence_number=2, status="Scheduled",
+        )
+        session.add(wrong_owner)
+        session.flush()
+        completed_id, wrong_owner_id = completed.id, wrong_owner.id
+
+    wrong_assignment = draft.copy()
+    wrong_assignment.loc[[1, 2], "employee_id"] = [2, 1]
+    for invalid in (draft.iloc[:2], wrong_assignment):
+        with pytest.raises(ValueError, match="current store assignments or monthly targets"):
+            publish(invalid, "Invalid cycle")
+    with pytest.raises(ValueError, match="monthly targets"):
+        publish(draft, "Over capacity", targets={1: 1, 2: 1})
     with factory() as session:
-        assert session.get(ScheduleItem, revised_id).status == "Scheduled"
+        assert session.get(ScheduleItem, wrong_owner_id).status == "Scheduled"
+        assert session.scalar(select(func.count()).select_from(PMTScheduleRun)) == 2
 
-    assert archive([revised_id], [1], new_start, month_end) == 1
-    assert overlap_details(draft, new_start, month_end).empty
+    result = publish(draft, "Verified new cycle")
+    assert (result["created"], result["completed_kept"], result["archived"]) == (2, 1, 3)
     with factory() as session:
         assert session.get(ScheduleItem, 1).status == "Scheduled"
-        assert session.get(ScheduleItem, 2).status == "Completed"
-        assert session.get(ScheduleItem, revised_id).status == "Archived"
-        archived_snapshot = session.scalar(
-            select(PMTScheduleRun).where(PMTScheduleRun.run_name.like("Snapshot before clearing cycle overlaps%"))
+        assert session.get(ScheduleItem, completed_id).status == "Completed"
+        assert session.get(ScheduleItem, wrong_owner_id).status == "Archived"
+        current = session.scalars(select(ScheduleItem).where(ScheduleItem.pmt_schedule_run_id == result["run_id"])).all()
+        assert {(row.employee_id, row.store_id) for row in current} == {(1, 1), (2, 43)}
+        snapshot = session.scalar(
+            select(PMTScheduleRun).where(PMTScheduleRun.run_name.like("Snapshot before publishing the new cycle%"))
         )
-        historical_stop = session.scalar(
-            select(ScheduleItem).where(ScheduleItem.pmt_schedule_run_id == archived_snapshot.id)
-        )
-        assert (historical_stop.status, historical_stop.sequence_number) == ("Scheduled", 1)
-    assert publish("Cleared cycle", new_cycle=True)["created"] == 1
+        assert session.scalar(select(func.count(ScheduleItem.id)).where(ScheduleItem.pmt_schedule_run_id == snapshot.id)) == 4
+
 
 
 def test_overflow_is_explicit_in_the_existing_backlog(database, scheduler):
