@@ -6636,31 +6636,30 @@ with tab_build:
 
     targets = {}
     if not assignments.empty:
-        section_header("Monthly Targets", "The schedule target applies to every technician. You can use saved profile targets or enter individual overrides.", "gray")
-        use_saved_targets = st.checkbox("Use saved technician targets", key="pmt_use_saved_monthly_targets")
+        section_header("Monthly Targets", "Stores per month and cycle capacity for this draft.", "gray")
         target_df = (
             assignments.groupby(["employee_id", "technician_name"], as_index=False)
             .agg(assigned_stores=("store_id", "nunique"), saved_target=("monthly_target", "max"))
         )
         target_df["saved_target"] = pd.to_numeric(target_df["saved_target"], errors="coerce").astype("Int64")
-        target_df["target_override"] = pd.Series(pd.NA, index=target_df.index, dtype="Int64")
-        target_inputs = st.data_editor(
-            target_df,
-            use_container_width=True,
-            hide_index=True,
-            disabled=["employee_id", "technician_name", "assigned_stores", "saved_target"],
-            column_config={
-                "employee_id": None,
-                "technician_name": "Technician",
-                "assigned_stores": "Assigned Stores",
-                "saved_target": "Saved Profile Target",
-                "target_override": st.column_config.NumberColumn("Override for This Schedule", min_value=1, max_value=60, step=1),
-            },
-            key="pmt_monthly_target_overrides",
-        )
-        edited_targets = pmt_monthly_target_summary(target_inputs, default_target, months, use_saved_targets)
+        with st.expander("Optional technician targets"):
+            use_saved_targets = st.checkbox("Use saved technician targets", key="pmt_use_saved_monthly_targets")
+            st.caption("Enter a stores-per-month override for a technician, or leave it blank to use the schedule or saved target.")
+            overrides = [
+                st.number_input(
+                    f"{row.technician_name} stores per month",
+                    min_value=1,
+                    max_value=60,
+                    value=None,
+                    step=1,
+                    key=f"pmt_monthly_target_override_{row.employee_id}",
+                )
+                for row in target_df.itertuples(index=False)
+            ]
+        target_df["target_override"] = pd.array(overrides, dtype="Int64")
+        target_summary = pmt_monthly_target_summary(target_df, default_target, months, use_saved_targets)
         st.dataframe(
-            edited_targets.drop(columns="employee_id"),
+            target_summary.drop(columns="employee_id"),
             use_container_width=True,
             hide_index=True,
             column_config={
@@ -6671,11 +6670,11 @@ with tab_build:
                 "leftover_stores": "Leftover Stores",
             },
         )
-        over_capacity = edited_targets[edited_targets["leftover_stores"] > 0].copy()
+        over_capacity = target_summary[target_summary["leftover_stores"] > 0].copy()
         if not over_capacity.empty:
             total_leftover = int(over_capacity["leftover_stores"].sum())
             st.warning(f"{total_leftover} assigned PMT store(s) do not fit in the selected month range. They will be saved as PMT Stores Not Scheduled after publishing and prioritized in the next cycle.")
-        targets = {int(row["employee_id"]): int(row["monthly_target"]) for _, row in edited_targets.iterrows()}
+        targets = {int(row["employee_id"]): int(row["monthly_target"]) for _, row in target_summary.iterrows()}
         if st.button("Save Monthly Targets to Employees", type="secondary"):
             with session_scope() as session:
                 for employee_id, target in targets.items():
