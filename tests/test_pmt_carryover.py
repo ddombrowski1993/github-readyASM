@@ -513,7 +513,21 @@ def test_new_year_keeps_previous_saved_route_and_replacement_keeps_snapshot(data
 
     first = publish("New year", new_cycle=True)
     assert first["created"] == 1 and first["skipped"] == 0
+    overlap_details = scheduler["pmt_new_cycle_overlap_details"]
+    month_end = date(new_start.year, 1, 31)
+    matching_stop = overlap_details(draft, new_start, month_end).iloc[0]
+    assert matching_stop["store_number"] == "45555"
+    assert matching_stop["technician"] == "Jason"
+    assert matching_stop["saved_schedule"] == "New year"
+    assert matching_stop["month"] == new_start.strftime("%B %Y")
+    assert matching_stop["same_draft_stop"]
+    assert len(scheduler["pmt_duplicate_draft_stops"](pd.concat([draft, draft], ignore_index=True))) == 2
+    assert scheduler["pmt_duplicate_draft_stops"](draft).empty
+
     draft.loc[0, "store_id"] = 2
+    other_store = overlap_details(draft, new_start, month_end).iloc[0]
+    assert other_store["store_number"] == "45555"
+    assert not other_store["same_draft_stop"]
     with pytest.raises(ValueError, match="already have PMT stops"):
         publish("Overlapping cycle with a different store", new_cycle=True)
     with factory() as session:

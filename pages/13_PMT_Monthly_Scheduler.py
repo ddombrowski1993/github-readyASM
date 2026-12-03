@@ -5857,10 +5857,16 @@ def live_pmt_schedule_item():
 
 def pmt_new_cycle_conflicts(employee_ids, start_month, cycle_end):
     return (
-        select(Schedule.schedule_name, Employee.full_name.label("technician"), ScheduleItem.schedule_date, ScheduleItem.status)
+        select(
+            ScheduleItem.employee_id, ScheduleItem.store_id, Store.store_number, Store.city,
+            Employee.full_name.label("technician"), ScheduleItem.schedule_date, ScheduleItem.status,
+            func.coalesce(PMTScheduleRun.run_name, Schedule.schedule_name).label("saved_schedule"),
+        )
         .select_from(ScheduleItem)
         .outerjoin(Schedule, Schedule.id == ScheduleItem.schedule_id)
         .outerjoin(Employee, Employee.id == ScheduleItem.employee_id)
+        .outerjoin(Store, Store.id == ScheduleItem.store_id)
+        .outerjoin(PMTScheduleRun, PMTScheduleRun.id == ScheduleItem.pmt_schedule_run_id)
         .where(
             ScheduleItem.work_type == "PMT",
             live_pmt_schedule_item(),
@@ -5869,7 +5875,49 @@ def pmt_new_cycle_conflicts(employee_ids, start_month, cycle_end):
             ScheduleItem.employee_id.in_(employee_ids),
             ScheduleItem.schedule_date.between(start_month, cycle_end),
         )
-        .order_by(ScheduleItem.schedule_date, ScheduleItem.employee_id)
+        .order_by(ScheduleItem.schedule_date, Employee.full_name, Store.store_number, ScheduleItem.id)
+    )
+
+
+def pmt_publish_stop_keys(stops, month_column):
+    return stops.assign(month_start=pd.to_datetime(stops[month_column], errors="coerce").dt.to_period("M"))
+
+
+def pmt_duplicate_draft_stops(preview):
+    keys = pmt_publish_stop_keys(preview, "month_start")
+    return preview.loc[keys.duplicated(["employee_id", "store_id", "month_start"], keep=False)]
+
+
+def pmt_new_cycle_overlap_details(preview, start_month, cycle_end):
+    employees = preview["employee_id"].dropna().astype(int).unique().tolist()
+    with session_scope() as session:
+        records = session.execute(pmt_new_cycle_conflicts(employees, start_month, cycle_end)).mappings().all()
+    if not records:
+        return pd.DataFrame()
+    saved = pmt_publish_stop_keys(pd.DataFrame(records), "schedule_date")
+    draft_keys = pmt_publish_stop_keys(preview, "month_start")
+    match_columns = ["employee_id", "store_id", "month_start"]
+    saved["same_draft_stop"] = pd.MultiIndex.from_frame(saved[match_columns]).isin(
+        pd.MultiIndex.from_frame(draft_keys[match_columns])
+    )
+    saved["month"] = saved["month_start"].dt.strftime("%B %Y")
+    saved["store_number"] = saved["store_number"].fillna(saved["store_id"].map(lambda value: f"Store ID {value}" if pd.notna(value) else "Unknown store"))
+    return saved[["store_number", "city", "technician", "month", "schedule_date", "saved_schedule", "status", "same_draft_stop"]]
+
+
+def render_pmt_new_cycle_overlaps(overlaps):
+    st.error("These saved PMT stops overlap the selected cycle.")
+    st.caption(
+        "They come from published or imported schedules. Drafts do not create saved stops. "
+        "A new cycle requires a clear period for each technician, even when the stores differ."
+    )
+    st.dataframe(
+        overlaps, use_container_width=True, hide_index=True,
+        column_config={
+            "store_number": "Store", "city": "City", "technician": "Technician", "month": "Month",
+            "schedule_date": "Scheduled Date", "saved_schedule": "Saved Schedule", "status": "Status",
+            "same_draft_stop": st.column_config.CheckboxColumn("Same Store in Draft"),
+        },
     )
 
 
@@ -5887,7 +5935,7 @@ def publish_draft(
         planned_months = pd.to_datetime(preview["month_start"], errors="coerce").dt.to_period("M")
         if not dates.between(pd.Timestamp(start_month), pd.Timestamp(cycle_end)).all() or not dates.dt.to_period("M").eq(planned_months).all():
             raise ValueError("Every draft stop must have a date inside its planned month in the new cycle. Adjust the draft dates before publishing.")
-        if preview.assign(month_start=planned_months).duplicated(["employee_id", "store_id", "month_start"]).any():
+        if not pmt_duplicate_draft_stops(preview).empty:
             raise ValueError("The draft schedules the same technician and store more than once in a month. Review the duplicate stops before publishing.")
     with session_scope() as session:
         lock_import_writes(session)
@@ -7239,15 +7287,19 @@ with tab_build:
         if new_cycle:
             st.caption("Creates a separate schedule for the selected months. Previous cycles stay in History & Revisions.")
             if draft_matches_settings:
-                employee_ids = edited["employee_id"].dropna().astype(int).unique().tolist()
                 cycle_end = add_months(publish_start_month, publish_months) - timedelta(days=1)
-                with session_scope() as session:
-                    overlaps = session.execute(pmt_new_cycle_conflicts(employee_ids, publish_start_month, cycle_end).limit(25)).mappings().all()
-                blocked = bool(overlaps)
-                if blocked:
-                    st.error("Some technicians already have PMT stops in these months. Choose a different period for a new cycle.")
-                    with st.expander("View overlapping stops"):
-                        st.dataframe(pd.DataFrame(overlaps), use_container_width=True, hide_index=True)
+                overlaps = pmt_new_cycle_overlap_details(edited, publish_start_month, cycle_end)
+                if not overlaps.empty:
+                    blocked = True
+                    render_pmt_new_cycle_overlaps(overlaps)
+                duplicates = pmt_duplicate_draft_stops(edited)
+                if not duplicates.empty:
+                    blocked = True
+                    st.error("These stores appear more than once for the same technician and month in this draft.")
+                    st.dataframe(
+                        duplicates[["store_number", "technician", "month", "schedule_date"]],
+                        use_container_width=True, hide_index=True,
+                    )
         elif replace_existing:
             st.warning("Replaces unfinished stops for the technicians and months in this draft. The previous run is saved as a read-only snapshot.")
         else:
@@ -7289,7 +7341,14 @@ with tab_build:
                     new_cycle=new_cycle,
                 )
             except ValueError as exc:
-                st.error(str(exc))
+                if new_cycle:
+                    overlaps = pmt_new_cycle_overlap_details(edited, publish_start_month, cycle_end)
+                    if not overlaps.empty:
+                        render_pmt_new_cycle_overlaps(overlaps)
+                    else:
+                        st.error(str(exc))
+                else:
+                    st.error(str(exc))
             else:
                 st.session_state["pmt_manage_selected_run"] = result["run_id"]
                 st.session_state["pmt_current_active_run_id"] = result["run_id"]
