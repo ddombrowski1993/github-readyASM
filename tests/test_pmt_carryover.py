@@ -132,7 +132,7 @@ def scheduler(database):
             return pd.read_sql_query(text(sql), conn, params=params)
 
     exec(compile(parsed, str(path), "exec"), namespace)
-    namespace.update(session_scope=lambda *args: factory.begin(), safe_query=query, log_action=lambda *args: None)
+    namespace.update(session_scope=lambda *args: factory.begin(), safe_query=query, log_action=lambda *args, **kwargs: None)
     return namespace
 
 
@@ -519,6 +519,9 @@ def test_new_year_keeps_previous_saved_route_and_replacement_keeps_snapshot(data
     assert matching_stop["store_number"] == "45555"
     assert matching_stop["technician"] == "Jason"
     assert matching_stop["saved_schedule"] == "New year"
+    assert matching_stop["source_label"] == f"Run #{first['run_id']} · New year"
+    assert matching_stop["schedule_source"] == "PMT Monthly Auto-Scheduler"
+    assert matching_stop["can_archive"]
     assert matching_stop["month"] == new_start.strftime("%B %Y")
     assert matching_stop["same_draft_stop"]
     assert len(scheduler["pmt_duplicate_draft_stops"](pd.concat([draft, draft], ignore_index=True))) == 2
@@ -548,6 +551,30 @@ def test_new_year_keeps_previous_saved_route_and_replacement_keeps_snapshot(data
         revised = session.scalar(select(ScheduleItem).where(ScheduleItem.pmt_schedule_run_id == replaced["run_id"]))
         assert (saved.status, historical.status, historical.sequence_number) == ("Superseded", "Scheduled", 2)
         assert (revised.status, revised.sequence_number) == ("Scheduled", 1)
+        revised_id = revised.id
+
+    archive = scheduler["archive_pmt_cycle_overlap_stops"]
+    with pytest.raises(ValueError, match="no longer unfinished"):
+        archive([revised_id, 2], [1, 2], SOURCE_START, month_end)
+    with pytest.raises(ValueError, match="selected stops changed"):
+        archive([1], [1], new_start, month_end)
+    with factory() as session:
+        assert session.get(ScheduleItem, revised_id).status == "Scheduled"
+
+    assert archive([revised_id], [1], new_start, month_end) == 1
+    assert overlap_details(draft, new_start, month_end).empty
+    with factory() as session:
+        assert session.get(ScheduleItem, 1).status == "Scheduled"
+        assert session.get(ScheduleItem, 2).status == "Completed"
+        assert session.get(ScheduleItem, revised_id).status == "Archived"
+        archived_snapshot = session.scalar(
+            select(PMTScheduleRun).where(PMTScheduleRun.run_name.like("Snapshot before clearing cycle overlaps%"))
+        )
+        historical_stop = session.scalar(
+            select(ScheduleItem).where(ScheduleItem.pmt_schedule_run_id == archived_snapshot.id)
+        )
+        assert (historical_stop.status, historical_stop.sequence_number) == ("Scheduled", 1)
+    assert publish("Cleared cycle", new_cycle=True)["created"] == 1
 
 
 def test_overflow_is_explicit_in_the_existing_backlog(database, scheduler):
