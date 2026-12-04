@@ -106,6 +106,28 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
       else setProblem(error.message)
     } finally { setBusy(false) }
   }
+  async function downloadDraft(format) {
+    setBusy(true); setProblem('')
+    try {
+      const response = await fetch('/api/' + endpoint + '/draft-' + format, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...draftParameters(), edits }),
+      })
+      if (response.status === 401) { onExpired(); return }
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}))
+        throw new Error(body.error || 'Could not export the draft.')
+      }
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'pmt-draft.' + format
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      setProblem(error.message)
+    } finally { setBusy(false) }
+  }
   async function saveTargets() {
     setBusy(true); setProblem(''); setNotice('')
     try {
@@ -176,6 +198,10 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
       {!!draft.draft.length && <Button onClick={() => setEditorOpen(!editorOpen)}>
         {editorOpen ? 'Close draft editor' : 'Edit draft dates and stop order'}
       </Button>}
+      {!!draft.draft.length && <div className="download-row">
+        <Button disabled={busy} onClick={() => downloadDraft('xlsx')}>Draft route workbook</Button>
+        <Button disabled={busy} onClick={() => downloadDraft('pdf')}>Draft route report PDF</Button>
+      </div>}
       {editorOpen && <DraftEditor rows={draft.draft} busy={busy} apply={applyEdits} />}
       {!!draft.draft.length && <div className="inline-edit">
         <label>Schedule name <input maxLength={220} value={effectiveName} onChange={event => {

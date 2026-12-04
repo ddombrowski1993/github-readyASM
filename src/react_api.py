@@ -444,6 +444,13 @@ def process_pmt_planning(request, data):
         try:
             if operation == "draft":
                 return JSONResponse(react_pmt_planning.draft_preview(session, data))
+            if operation in {"draft-xlsx", "draft-pdf"}:
+                extension = operation.removeprefix("draft-")
+                content = react_pmt_planning.draft_preview(session, data, export_format=extension)
+                mime = "application/pdf" if extension == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                return Response(content, media_type=mime, headers={
+                    "Content-Disposition": f"attachment; filename=pmt-draft.{extension}",
+                })
             if operation == "publish-review":
                 return JSONResponse(react_pmt_planning.draft_preview(session, data, review=True))
             if operation == "publish-new-cycle":

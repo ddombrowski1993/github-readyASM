@@ -439,6 +439,12 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         assert client.post(endpoint + "/draft", headers=headers, json=proposal | {"edits": invalid}).status_code == 400
         assert client.post(endpoint + "/draft", headers=headers, json=proposal | {"edits": edits[:1]}).status_code == 400
         proposal["edits"] = edits
+        draft_export = client.post(endpoint + "/draft-xlsx", headers=headers, json=proposal)
+        assert draft_export.is_success, draft_export.text[:300]
+        draft_workbook = load_workbook(BytesIO(draft_export.content), read_only=True)
+        assert [row[3] for row in list(draft_workbook["Full Team"].values)[1:]] == [draft[1]["store_number"], draft[0]["store_number"]]
+        assert client.post(endpoint + "/draft-pdf", headers=headers, json=proposal).content.startswith(b"%PDF")
+        assert client.post(endpoint.replace("/3/", "/4/") + "/draft-xlsx", headers=headers, json=proposal).status_code == 403
         response = client.post(endpoint + "/publish-review", headers=headers, json=proposal)
         assert response.is_success, response.text
         reviewed = response.json()

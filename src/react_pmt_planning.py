@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from functools import lru_cache, partial
 from hashlib import sha256
+from io import BytesIO
 import json
 
 import pandas as pd
@@ -45,7 +46,7 @@ def properties(session):
     }
 
 
-def draft_preview(session, data, *, actor=None, review=False):
+def draft_preview(session, data, *, actor=None, review=False, export_format=None):
     if actor is not None:
         lock_import_writes(session)
     start = calendar_month(data.get("start"))
@@ -102,6 +103,16 @@ def draft_preview(session, data, *, actor=None, review=False):
     )
     if "edits" in data:
         draft = apply_draft_edits(draft, data["edits"])
+    if export_format:
+        from src.pmt_schedule_exports import pmt_schedule_workbook_bytes, render_pmt_schedule_pdf
+
+        if draft.empty:
+            raise ValueError("Generate at least one draft stop before exporting.")
+        if export_format == "xlsx":
+            return pmt_schedule_workbook_bytes(draft)
+        output = BytesIO()
+        render_pmt_schedule_pdf(draft, output, "PMT draft schedule")
+        return output.getvalue()
     payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow)}
     if not review and actor is None:
         return payload
