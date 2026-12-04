@@ -265,6 +265,28 @@ def pmt_dashboard(request):
         return JSONResponse(workflows.pmt_dashboard_summary(session, start))
 
 
+async def weekly_pm_report_upload(request):
+    from src.react_reports import PM_UPLOAD_LIMIT
+
+    require_origin(request)
+    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    filename, payload = await read_file(request, PM_UPLOAD_LIMIT)
+    return await run_in_threadpool(process_weekly_pm_report_upload, request, actor, schema, filename, payload)
+
+
+def process_weekly_pm_report_upload(request, actor, schema, filename, payload):
+    from src.react_reports import import_weekly_pm
+
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = import_weekly_pm(session, filename, payload, request.query_params, actor["username"])
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    return JSONResponse(result)
+
+
 def reports_options(request):
     from src import react_reports
 
@@ -1160,6 +1182,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/directory/{directory}/{record:int}", directory_edit, methods=["PATCH"]),
+        Route("/api/workspaces/{workspace}/reports/weekly-pm", weekly_pm_report_upload, methods=["POST"]),
         Route("/api/workspaces/{workspace}/reports", reports_options),
         Route("/api/workspaces/{workspace}/reports/{operation}", reports_generate, methods=["POST"]),
         Route("/api/workspaces/{workspace}/weather", weather_forecast),

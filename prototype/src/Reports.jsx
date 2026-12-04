@@ -4,6 +4,7 @@ import { Button, Panel, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
 import { Grid } from './workflows'
 
+const WeeklyPmUpload = lazy(() => import('./WeeklyPmUpload'))
 const ReportChart = lazy(() => import('./ReportChart'))
 
 const initial = {
@@ -82,6 +83,9 @@ export default function Reports({ workspace, onExpired }) {
   const table = report?.tables.find(item => item.name === selectedTable)
   const chartTable = report?.tables.find(item => item.total && item.columns.includes('Count'))
   return <>
+    <details className="panel"><summary>Upload weekly PM report</summary>
+      <Suspense fallback={<Pending />}><WeeklyPmUpload path={path + '/weekly-pm'} onExpired={onExpired} /></Suspense>
+    </details>
     <Panel title="Generate an operations report">
       <form onSubmit={generate}>
         <div className="filterbar">

@@ -64,3 +64,90 @@ def preview(report):
         "tables": [{"name": name, "columns": frame.columns.tolist(), "rows": json_records(frame.head(25)), "total": len(frame)}
                    for name, frame in report["tables"].items()],
     }
+
+
+PM_TARGETS = {
+    "technician": "Technician", "work_order_number": "Work order number", "store_number": "Store number",
+    "category": "Category or description", "status": "Status", "days_open": "Days open",
+    "date_opened": "Date opened", "completed_date": "Completed date", "notes": "Notes",
+}
+PM_UPLOAD_LIMIT = 10 * 1024**2
+
+
+def import_weekly_pm(session, filename, payload, params, actor):
+    from hashlib import sha256
+    from io import BytesIO
+    import json
+    from pathlib import PurePath
+    from zipfile import BadZipFile, ZipFile
+    from xml.etree.ElementTree import ParseError
+
+    from openpyxl.utils.exceptions import InvalidFileException
+    from sqlalchemy import text
+
+    from src import pm_weekly_import
+    from src.database import write_undo_snapshot
+    from src.models import AuditLog
+    from src.react_territories import TerritoryConflict
+
+    extension = PurePath(filename).suffix.lower()
+    if extension not in {".xlsx", ".csv"}:
+        raise ValueError("Upload an XLSX or CSV weekly PM report.")
+    try:
+        week = date.fromisoformat(params.get("week", ""))
+        selected = json.loads(params.get("mapping", "{}"))
+    except (ValueError, TypeError) as error:
+        raise ValueError("Choose a valid week ending date and column mapping.") from error
+    file = BytesIO(payload)
+    file.name = filename
+    try:
+        if extension == ".xlsx":
+            with ZipFile(BytesIO(payload)) as archive:
+                if sum(entry.file_size for entry in archive.infolist()) > 100 * 1024**2:
+                    raise ValueError("The workbook exceeds the uncompressed size limit.")
+        incoming = pm_weekly_import.read_pm_upload(file)
+    except (BadZipFile, InvalidFileException, OSError, EOFError, KeyError, ParseError, UnicodeError):
+        raise ValueError("The weekly PM workbook could not be read.") from None
+    if len(incoming) > 50000 or len(incoming.columns) > 250:
+        raise ValueError("Choose a file with up to 50,000 rows and 250 columns.")
+    columns = [str(column) for column in incoming.columns]
+    if (not isinstance(selected, dict) or any(key not in PM_TARGETS or type(index) is not int
+                                                or not 0 <= index < len(columns) for key, index in selected.items())):
+        raise ValueError("Map only columns present in this workbook.")
+    defaults = {target: columns.index(source) for target in PM_TARGETS
+                if (source := pm_weekly_import.pm_default_column(columns, target)) in columns}
+    selected = selected or defaults
+    normalized = pm_weekly_import.normalize_pm_columns(incoming)
+    for target, index in selected.items():
+        normalized[target] = incoming.iloc[:, index]
+    save = params.get("confirm") == "true"
+    if save:
+        session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('weekly_pm_import'))"))
+    employees = read_query(
+        "select id, full_name, employee_number from employees where active = true order by full_name, id",
+        session=session,
+    )
+    _, lookup = pm_weekly_import.employee_lookup(employees)
+    matched = sum(pm_weekly_import.match_employee(row, lookup) is not None
+                  and bool(pm_weekly_import.clean_text(row.get("work_order_number")))
+                  for row in normalized.to_dict("records"))
+    missing = sorted({"technician", "work_order_number"} - set(normalized.columns))
+    digest = sha256(payload)
+    digest.update(json.dumps([str(week), selected, employees.to_dict("records")], sort_keys=True).encode())
+    signature = digest.hexdigest()
+    if save:
+        if signature != params.get("review"):
+            raise TerritoryConflict("The workbook, mapping, week, or employee lookup changed. Preview again.")
+        if missing or not matched:
+            raise ValueError("Map the required columns and check that the file contains work orders for active employees.")
+        write_undo_snapshot(session.connection(), ["pm_completion_report_rows"], "Import weekly PM report")
+        summary = pm_weekly_import.import_pm_report(session, normalized, week, employees)
+        session.add(AuditLog(action_type="pm completion report imported", table_name="pm_completion_report_rows",
+                             description=f"Week ending {week}, {summary['matched']} matched rows. Actor: {actor}"))
+        session.commit()
+        return summary
+    return {
+        "columns": columns, "mapping": selected, "fields": PM_TARGETS, "missing": missing,
+        "row_count": len(normalized), "matched": matched, "preview": json_records(normalized.head(25)),
+        "review": signature,
+    }

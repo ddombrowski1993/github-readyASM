@@ -874,3 +874,48 @@ def test_workspace_report_types_preview_details_and_export(api_environment):
         assert b"101" in client.post(path + "/csv", headers=headers, json=payload).content
         assert client.post(path + "/preview", headers=headers, json=base | {"type": "Individual Performance"}).status_code == 400
         assert client.post(path.replace("/3/", "/4/") + "/preview", headers=headers, json=payload).status_code == 403
+
+
+def test_weekly_pm_upload_previews_maps_and_updates_existing_rows(api_environment):
+    import json
+    from openpyxl import Workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    workbook = Workbook()
+    workbook.active.title = "DATA"
+    workbook.active.append(["Tech Name", "Work Order #", "Store", "Status", "Age", "Equipment"])
+    workbook.active.append(["Field Technician", "WO-PM-1", "101", "Closed", "4", "Coffee PM"])
+    workbook.active.append(["Outside Technician", "WO-OUTSIDE", "999", "Open", "25", "Cold Beverage"])
+    output = BytesIO()
+    workbook.save(output)
+    workbook.close()
+    payload = output.getvalue()
+    origin = "https://field-planner.example.test"
+    origin_headers = {"Origin": origin}
+    headers = {**origin_headers, "Content-Type": "application/octet-stream"}
+    path = "/api/workspaces/3/reports/weekly-pm"
+    settings = {"name": "weekly-fixture.xlsx", "week": "2027-01-15"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=origin_headers, json={"identifier": "member", "password": "test-password"}).is_success
+        reviewed = client.post(path, params=settings, headers=headers, content=payload)
+        assert reviewed.is_success, reviewed.text
+        data = reviewed.json()
+        assert data["matched"] == 1 and data["row_count"] == 2
+        assert data["missing"] == []
+        with api_environment.connect() as conn:
+            assert conn.execute(text("select count(*) from fp_member.pm_completion_report_rows")).scalar_one() == 0
+        confirmed = settings | {"confirm": "true", "review": data["review"], "mapping": json.dumps(data["mapping"])}
+        assert client.post(path.replace("/3/", "/4/"), params=confirmed, headers=headers, content=payload).status_code == 403
+        assert client.post(path, params=confirmed | {"week": "2027-01-16"}, headers=headers, content=payload).status_code == 409
+        imported = client.post(path, params=confirmed, headers=headers, content=payload)
+        assert imported.is_success, imported.text
+        assert imported.json()["created"] == 1 and imported.json()["skipped"] == 1
+        repeated = client.post(path, params=confirmed, headers=headers, content=payload)
+        assert repeated.is_success, repeated.text
+        assert repeated.json()["updated"] == 1 and repeated.json()["created"] == 0
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""
+                select work_order_number, status, category, days_open
+                from fp_member.pm_completion_report_rows
+            """)).one() == ("WO-PM-1", "Completed", "Coffee", 4)
