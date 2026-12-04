@@ -614,6 +614,7 @@ def render_store_map(
                 weight=4,
                 opacity=0.78,
                 tooltip="Scheduled route order",
+                smooth_factor=0,
             ).add_to(fmap)
             if len(route_points) <= int(max_route_points):
                 PolyLineTextPath(

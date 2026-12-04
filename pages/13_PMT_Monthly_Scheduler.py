@@ -871,41 +871,26 @@ def pmt_route_map_png(group, title, width=900, height=520):
         return buffer
 
     try:
-        from staticmap import CircleMarker, Line, StaticMap
-        osm_map = StaticMap(width, height, url_template="https://a.tile.openstreetmap.org/{z}/{x}/{y}.png")
+        from staticmap import IconMarker, Line, StaticMap
+
+        header_height = 44
+        osm_map = StaticMap(width, height - header_height, padding_x=10, padding_y=10, tile_request_timeout=3)
         route_coords = [(lon, lat) for lat, lon, _, _ in points]
         if len(route_coords) > 1:
-            osm_map.add_line(Line(route_coords, "#2563eb", 4))
-        for lat, lon, _, _ in points:
-            osm_map.add_marker(CircleMarker((lon, lat), "#ef4444", 9))
-        image = osm_map.render()
-        draw = ImageDraw.Draw(image)
-        draw.rectangle([(0, 0), (width, 44)], fill="#1f2937")
-        draw.text((18, 15), title, fill="white", font=title_font)
-
-        min_lat = min(lat for lat, _ in all_coords)
-        max_lat = max(lat for lat, _ in all_coords)
-        min_lon = min(lon for _, lon in all_coords)
-        max_lon = max(lon for _, lon in all_coords)
-        lat_pad = max((max_lat - min_lat) * 0.15, 0.03)
-        lon_pad = max((max_lon - min_lon) * 0.15, 0.03)
-        min_lat -= lat_pad
-        max_lat += lat_pad
-        min_lon -= lon_pad
-        max_lon += lon_pad
-        left, top, right, bottom = 0, 0, width, height
-
-        def project_tile(lat, lon):
-            x = left + (lon - min_lon) / (max_lon - min_lon) * (right - left)
-            y = bottom - (lat - min_lat) / (max_lat - min_lat) * (bottom - top)
-            return int(x), int(y)
-
+            osm_map.add_line(Line(route_coords, "#2563eb", 4, simplify=False))
         for lat, lon, stop, store_number in points:
-            x, y = project_tile(lat, lon)
-            label = str(stop or "")
-            draw.ellipse([(x - 10, y - 10), (x + 10, y + 10)], fill="#ef4444", outline="white", width=2)
-            draw.text((x - 4, y - 5), label, fill="white", font=label_font)
-            draw.text((x + 12, y - 6), store_number, fill="#0f172a", font=label_font)
+            # Pass each numbered icon to the map renderer so it uses the line's projection and zoom.
+            label_width = math.ceil(draw.textlength(store_number, font=label_font)) if store_number else 0
+            icon = Image.new("RGBA", (26 + label_width + 4, 24))
+            icon_draw = ImageDraw.Draw(icon)
+            icon_draw.ellipse((2, 2, 22, 22), fill="#ef4444", outline="white", width=2)
+            icon_draw.text((12, 12), str(stop or ""), fill="white", font=label_font, anchor="mm")
+            icon_draw.text((26, 12), store_number, fill="#0f172a", font=label_font, anchor="lm", stroke_width=1, stroke_fill="white")
+            icon_file = io.BytesIO()
+            icon.save(icon_file, format="PNG")
+            icon_file.seek(0)
+            osm_map.add_marker(IconMarker((lon, lat), icon_file, 12, 12))
+        image.paste(osm_map.render(), (0, header_height))
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
         buffer.seek(0)
@@ -1108,9 +1093,38 @@ def safe_sheet_name(value, used):
     return sheet
 
 
+def pmt_excel_output_rows(rows):
+    def normalized_column(column):
+        return str(column).strip().casefold().replace("_", " ")
+
+    def remove_priority_note(value):
+        if not isinstance(value, str) or "priority score:" not in value.casefold():
+            return value
+        parts = value.split("|")
+        kept = [
+            part for part in parts
+            if not re.fullmatch(r"priority score:\s*[-+]?\d+(?:\.\d+)?", part.strip(), flags=re.I)
+        ]
+        return "|".join(kept).strip() if len(kept) != len(parts) else value
+
+    output = rows.drop(columns=[
+        column for column in rows.columns
+        if normalized_column(column) in {"priority score", "rotation priority score"}
+    ])
+    for column in output.columns:
+        if normalized_column(column) in {"notes", "completion notes"}:
+            output[column] = output[column].map(remove_priority_note)
+    return output
+
+
+def pmt_excel_bytes(rows):
+    return excel_bytes(pmt_excel_output_rows(rows))
+
+
 def pmt_schedule_workbook_bytes(draft, *, saved_run=None):
     if saved_run is None:
         draft = canonicalize_pmt_export_draft(draft)
+    draft = pmt_excel_output_rows(draft)
     schedule_view, route_view = pmt_export_views(draft, saved_run=saved_run is not None)
     map_draft = draft
     buffer = io.BytesIO()
@@ -1410,7 +1424,7 @@ def render_pmt_export_controls(export_draft, key_prefix, canonical_draft=None, *
         st.download_button("Download Full Team PDF", data=pdf_bytes(path), file_name=pdf_file, key=f"{key_prefix}_full_team_pdf_download")
     raw_export.download_button(
         "Raw Export Rows",
-        data=excel_bytes(export_draft),
+        data=pmt_excel_bytes(export_draft),
         file_name=f"pmt_raw_export_rows_{export_name}_{export_stamp}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         disabled=not integrity["valid"],
@@ -2937,15 +2951,15 @@ def pmt_reconciliation_package_bytes(scan, effective_date, reason=""):
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
         summary.to_excel(writer, index=False, sheet_name="Summary")
         color_legend.to_excel(writer, index=False, sheet_name="Color Legend")
-        conflict_export.to_excel(writer, index=False, sheet_name="Schedule Conflicts")
-        assigned_export.to_excel(writer, index=False, sheet_name="Assigned Not Scheduled")
-        affected.to_excel(writer, index=False, sheet_name="Affected Techs")
-        protected.to_excel(writer, index=False, sheet_name="Unaffected Techs")
+        pmt_excel_output_rows(conflict_export).to_excel(writer, index=False, sheet_name="Schedule Conflicts")
+        pmt_excel_output_rows(assigned_export).to_excel(writer, index=False, sheet_name="Assigned Not Scheduled")
+        pmt_excel_output_rows(affected).to_excel(writer, index=False, sheet_name="Affected Techs")
+        pmt_excel_output_rows(protected).to_excel(writer, index=False, sheet_name="Unaffected Techs")
         manual_review = conflicts[
             conflicts.get("assigned_employee_id", pd.Series(dtype=float)).isna()
         ].copy() if not conflicts.empty else pd.DataFrame()
         manual_review_export = add_color_code(manual_review)
-        manual_review_export.to_excel(writer, index=False, sheet_name="Manual Review")
+        pmt_excel_output_rows(manual_review_export).to_excel(writer, index=False, sheet_name="Manual Review")
 
         workbook = writer.book
         for sheet_name in ["Summary", "Color Legend", "Schedule Conflicts", "Assigned Not Scheduled", "Affected Techs", "Unaffected Techs", "Manual Review"]:
@@ -3213,10 +3227,10 @@ def build_pmt_reconciliation_compare_preview(scan, selected_item_ids, monthly_ta
 def pmt_reconciliation_compare_workbook_bytes(preview):
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        preview.get("compare", pd.DataFrame()).to_excel(writer, index=False, sheet_name="Compare Old vs New")
-        preview.get("old_schedule", pd.DataFrame()).to_excel(writer, index=False, sheet_name="Old Schedule")
-        preview.get("new_schedule", pd.DataFrame()).to_excel(writer, index=False, sheet_name="New Schedule Preview")
-        preview.get("protected", pd.DataFrame()).to_excel(writer, index=False, sheet_name="Protected Techs")
+        pmt_excel_output_rows(preview.get("compare", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Compare Old vs New")
+        pmt_excel_output_rows(preview.get("old_schedule", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Old Schedule")
+        pmt_excel_output_rows(preview.get("new_schedule", pd.DataFrame())).to_excel(writer, index=False, sheet_name="New Schedule Preview")
+        pmt_excel_output_rows(preview.get("protected", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Protected Techs")
     return buffer.getvalue()
 
 
@@ -3361,11 +3375,11 @@ def reconciliation_schedule_export_workbook_bytes(new_run_items, old_run_items=N
         used_sheets.add("Summary")
         legend.to_excel(writer, index=False, sheet_name="Color Legend")
         used_sheets.add("Color Legend")
-        current_export.to_excel(writer, index=False, sheet_name="New Normal Schedule")
+        pmt_excel_output_rows(current_export).to_excel(writer, index=False, sheet_name="New Normal Schedule")
         used_sheets.add("New Normal Schedule")
-        changed_export.to_excel(writer, index=False, sheet_name="New Schedule Changes")
+        pmt_excel_output_rows(changed_export).to_excel(writer, index=False, sheet_name="New Schedule Changes")
         used_sheets.add("New Schedule Changes")
-        old_export.to_excel(writer, index=False, sheet_name="Old Schedule Snapshot")
+        pmt_excel_output_rows(old_export).to_excel(writer, index=False, sheet_name="Old Schedule Snapshot")
         used_sheets.add("Old Schedule Snapshot")
 
         new_month_sheet_names = []
@@ -3375,14 +3389,14 @@ def reconciliation_schedule_export_workbook_bytes(new_run_items, old_run_items=N
                 month_df = current_export[current_export["month"] == month_name].copy()
                 sheet_name = safe_sheet_name(f"New {month_name}", used_sheets)
                 used_sheets.add(sheet_name)
-                month_df.to_excel(writer, index=False, sheet_name=sheet_name)
+                pmt_excel_output_rows(month_df).to_excel(writer, index=False, sheet_name=sheet_name)
                 new_month_sheet_names.append(sheet_name)
         if not old_export.empty and "month" in old_export.columns:
             for month_name in ordered_export_months(old_export):
                 month_df = old_export[old_export["month"] == month_name].copy()
                 sheet_name = safe_sheet_name(f"Old {month_name}", used_sheets)
                 used_sheets.add(sheet_name)
-                month_df.to_excel(writer, index=False, sheet_name=sheet_name)
+                pmt_excel_output_rows(month_df).to_excel(writer, index=False, sheet_name=sheet_name)
                 old_month_sheet_names.append(sheet_name)
 
         workbook = writer.book
@@ -5919,7 +5933,7 @@ def build_pmt_draft(
                         "cycles_missed": int(row.get("cycles_missed", 0) or 0),
                         "last_completed_date": row.get("last_completed_date"),
                         "last_scheduled_month": row.get("last_scheduled_month"),
-                        "notes": f"{row.get('rotation_reason', 'Normal rotation')} | Priority score: {int(row.get('rotation_priority_score', 0) or 0)}",
+                        "notes": row.get("rotation_reason", "Normal rotation"),
                     }
                 )
     return pd.DataFrame(rows), pd.DataFrame(unscheduled)
@@ -7350,7 +7364,7 @@ with tab_build:
                             key=f"pmt_{key(route_type)}_route_download",
                         )
             route_export = route_table_view(saved_route_rows(route_df))
-            st.download_button("Export Draft Routes Excel", data=excel_bytes(route_export), file_name="pmt_draft_routes.xlsx")
+            st.download_button("Export Draft Routes Excel", data=pmt_excel_bytes(route_export), file_name="pmt_draft_routes.xlsx")
 
         else:
             editor_columns = [
@@ -7423,9 +7437,9 @@ with tab_build:
                 st.warning("Some stores could not be scheduled.")
                 st.dataframe(unscheduled_df, use_container_width=True, hide_index=True)
             e1, e2, e3 = st.columns(3)
-            e1.download_button("Export Full Draft Excel", data=excel_bytes(edited_draft), file_name="pmt_monthly_draft.xlsx")
+            e1.download_button("Export Full Draft Excel", data=pmt_excel_bytes(edited_draft), file_name="pmt_monthly_draft.xlsx")
             if not unscheduled_df.empty:
-                e2.download_button("Export Unscheduled Stores", data=excel_bytes(unscheduled_df), file_name="pmt_unscheduled_stores.xlsx")
+                e2.download_button("Export Unscheduled Stores", data=pmt_excel_bytes(unscheduled_df), file_name="pmt_unscheduled_stores.xlsx")
             if e3.button("Clear Draft", type="secondary"):
                 st.session_state.pop("pmt_schedule_draft", None)
                 st.session_state.pop("pmt_schedule_unscheduled", None)
@@ -7683,7 +7697,7 @@ with tab_carryover:
                         }
                     )
                     render_plain_table(display_missing)
-                st.download_button("Export Latest Run Not Scheduled Stores", data=excel_bytes(latest_run_missing), file_name=f"pmt_latest_run_not_scheduled_{latest_run_id}.xlsx")
+                st.download_button("Export Latest Run Not Scheduled Stores", data=pmt_excel_bytes(latest_run_missing), file_name=f"pmt_latest_run_not_scheduled_{latest_run_id}.xlsx")
 
     st.markdown("**Completion Step 2: Check A PMT Period For Gaps**")
     gap_period_cols = st.columns(2)
@@ -7748,7 +7762,7 @@ with tab_carryover:
             log_action("pmt period gaps saved to carryover", "pmt_schedule_backlog", description=str(summary))
             st.success(f"Saved {summary['created']} new and updated {summary['updated']} existing PMT carryover record(s).")
             st.rerun()
-        export_period_gaps.download_button("Export PMT Rotation Gaps", data=excel_bytes(period_gaps), file_name="pmt_rotation_gaps.xlsx")
+        export_period_gaps.download_button("Export PMT Rotation Gaps", data=pmt_excel_bytes(period_gaps), file_name="pmt_rotation_gaps.xlsx")
 
     if not gap_runs.empty:
         st.markdown("**Stores Missing From Published PMT Run**")
@@ -7799,7 +7813,7 @@ with tab_carryover:
                 log_action("pmt run gaps saved to carryover", "pmt_schedule_backlog", int(selected_gap_run), f"{created} created, {updated} updated")
                 st.success(f"Saved {created} new and updated {updated} existing PMT carryover record(s).")
                 st.rerun()
-            export_gap.download_button("Export Stores Missing From Run", data=excel_bytes(missing_from_run), file_name=f"pmt_stores_missing_from_run_{selected_gap_run}.xlsx")
+            export_gap.download_button("Export Stores Missing From Run", data=pmt_excel_bytes(missing_from_run), file_name=f"pmt_stores_missing_from_run_{selected_gap_run}.xlsx")
 
     pmt_carryover = pmt_carryover_report()
     if not period_gaps.empty:
@@ -7886,7 +7900,7 @@ with tab_carryover:
             log_action("pmt carryover statuses updated", "pmt_schedule_backlog", description=f"{updated} PMT carryover/backlog records updated")
             st.success(f"Updated {updated} PMT carryover/backlog record(s).")
             st.rerun()
-        export_carryover.download_button("Export PMT Carryover / Not Scheduled", data=excel_bytes(pmt_carryover), file_name="pmt_carryover_not_scheduled.xlsx")
+        export_carryover.download_button("Export PMT Carryover / Not Scheduled", data=pmt_excel_bytes(pmt_carryover), file_name="pmt_carryover_not_scheduled.xlsx")
 
 
 with tab_health:
@@ -8559,7 +8573,7 @@ with tab_reconcile:
     next_cols[1].markdown('<div class="pmt-action-label">Get New Schedule</div>', unsafe_allow_html=True)
     next_cols[1].download_button(
         "Export Updated Schedule",
-        data=excel_bytes(updated_schedule_export),
+        data=pmt_excel_bytes(updated_schedule_export),
         file_name=f"pmt_updated_schedule_run_{selected_reconcile_run or 'all'}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         disabled=selected_reconcile_run is None or updated_schedule_export.empty,
@@ -8972,7 +8986,7 @@ with tab_manage:
             clean_run_export_view = clean_run_export[
                 ["schedule_date", "sequence_number", "technician", "assigned_technician", "store_number", "address", "city", "state", "zip", "status", "cycle_label", "notes"]
             ] if not clean_run_export.empty else pd.DataFrame()
-            st.download_button("Export Full Schedule", data=excel_bytes(clean_run_export_view), file_name=f"pmt_schedule_plan_{selected_run}.xlsx", key=f"export_selected_pmt_run_{selected_run}")
+            st.download_button("Export Full Schedule", data=pmt_excel_bytes(clean_run_export_view), file_name=f"pmt_schedule_plan_{selected_run}.xlsx", key=f"export_selected_pmt_run_{selected_run}")
         active_outside_items = out_of_period_items[pmt_active_item_mask(out_of_period_items)].copy() if not out_of_period_items.empty else pd.DataFrame()
         history_outside_items = out_of_period_items[~pmt_active_item_mask(out_of_period_items)].copy() if not out_of_period_items.empty else pd.DataFrame()
         if not active_outside_items.empty:
@@ -10147,7 +10161,7 @@ with tab_history:
                     if route_image is not None:
                         st.image(route_image.getvalue())
             st.download_button(
-                "Download Saved Route Excel", data=excel_bytes(history_route),
+                "Download Saved Route Excel", data=pmt_excel_bytes(history_route),
                 file_name=f"pmt_saved_route_{history_run}.xlsx",
             )
 

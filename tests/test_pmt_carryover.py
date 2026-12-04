@@ -618,6 +618,53 @@ def test_verified_new_cycle_clears_only_unfinished_overlaps(database, scheduler)
 
 
 
+def test_excel_route_map_renders_line_and_numbered_markers_in_same_projection(database, scheduler, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from PIL import Image, ImageDraw
+
+    positions = {(-82.0, 40.0): (55, 60), (-81.2, 40.1): (220, 105), (-82.1, 41.0): (75, 190)}
+    drawn = {}
+
+    class StaticMap:
+        def __init__(self, width, height, **kwargs):
+            self.width, self.height = width, height
+            self.markers = []
+
+        def add_line(self, line):
+            self.line = line
+
+        def add_marker(self, marker):
+            self.markers.append(marker)
+
+        def render(self):
+            drawn["line"] = self.line
+            drawn["markers"] = self.markers
+            image = Image.new("RGB", (self.width, self.height), "white")
+            ImageDraw.Draw(image).line([positions[point] for point in self.line.coords], fill=self.line.color, width=4)
+            for marker in self.markers:
+                x, y = positions[marker.coord]
+                image.paste(marker.image, (x - marker.offset_x, y - marker.offset_y), marker.image)
+            return image
+
+    monkeypatch.setitem(sys.modules, "staticmap", SimpleNamespace(
+        StaticMap=StaticMap,
+        Line=lambda coords, color, width, simplify=True: SimpleNamespace(coords=coords, color=color, simplify=simplify),
+        IconMarker=lambda coord, icon, x, y: SimpleNamespace(coord=coord, image=Image.open(icon), offset_x=x, offset_y=y),
+    ))
+    stops = pd.DataFrame([
+        {"latitude": lat, "longitude": lon, "sequence_number": stop, "store_number": str(200 + stop)}
+        for stop, (lon, lat) in enumerate(positions, 1)
+    ]).iloc[::-1]
+    result = scheduler["pmt_route_map_png"](stops, "January route", width=340, height=300)
+    assert drawn["line"].coords == [marker.coord for marker in drawn["markers"]] == list(positions)
+    assert not drawn["line"].simplify
+    with Image.open(result) as image:
+        for x, y in positions.values():
+            assert image.getpixel((x + 7, y + 44)) == (239, 68, 68)
+
+
 def test_full_team_workbook_uses_selected_run_dates_and_saved_stops(database, scheduler, monkeypatch):
     from openpyxl import load_workbook
 
@@ -648,6 +695,8 @@ def test_full_team_workbook_uses_selected_run_dates_and_saved_stops(database, sc
         rows = scheduler["pmt_selected_full_team_rows"](metadata, session=session)
     assert rows["pmt_schedule_run_id"].unique().tolist() == [metadata["id"]]
     monkeypatch.setitem(scheduler, "pmt_route_map_png", lambda *args, **kwargs: None)
+    rows["notes"] = "Carryover | Priority score: 750 | Review completed"
+    rows["rotation_priority_score"] = 750
     workbook = load_workbook(io.BytesIO(scheduler["pmt_schedule_workbook_bytes"](rows, saved_run=metadata)), read_only=True)
     try:
         heading, *stops = workbook["Full Team"].values
@@ -660,8 +709,16 @@ def test_full_team_workbook_uses_selected_run_dates_and_saved_stops(database, sc
         details = dict(list(workbook["Schedule Details"].values)[1:])
         assert details["Run ID"] == metadata["id"]
         assert (details["Cycle Start"], details["Cycle End"]) == (str(start), str(end))
+        route_values = list(workbook["Recommended Routes"].values)
+        assert route_values[1][route_values[0].index("Notes")] == "Carryover | Review completed"
+        assert all("priority score" not in str(cell).lower() for sheet in workbook for row in sheet.values for cell in row)
     finally:
         workbook.close()
+
+    raw = scheduler["pmt_excel_output_rows"](rows.assign(**{"Priority Score": 750}))
+    assert {"rotation_priority_score", "Priority Score"}.isdisjoint(raw.columns)
+    assert raw["notes"].tolist() == ["Carryover | Review completed"] * 2
+    assert rows["rotation_priority_score"].tolist() == [750, 750]
 
     monkeypatch.setitem(scheduler, "get_current_active_pmt_schedule_rows", lambda *args, **kwargs: rows.assign(pmt_schedule_run_id=-1))
     with pytest.raises(ValueError, match="do not belong"):
