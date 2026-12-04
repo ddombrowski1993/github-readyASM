@@ -11,7 +11,6 @@ import folium
 import pandas as pd
 import streamlit as st
 from sqlalchemy import func
-from sqlalchemy.orm import object_session
 
 st.set_page_config(page_title="Areas and Maps", layout="wide")
 
@@ -30,37 +29,17 @@ from src.imports import clean_store_number, to_float
 from src.manager_rollup import manager_rollup_query
 from src.maps import add_area_overlays, center_for, drawing_to_geometry_json, haversine_miles, map_html, stable_color, stores_within_drawings
 from src.models import Employee, MapArea, PMTAssignmentChange, Store, Team
+from src.territory_assignments import (
+    GROUPS, apply_pmt_assignment_change as apply_assignment_change,
+    employee_role_matches, ensure_technician_team, normalize_employee_id,
+    record_pmt_assignment_change as record_assignment_change,
+)
 from src.smart_import import display_field, mapped_dataframe, mapping_summary, preview_summary, review_table, scan_issue_rows, scan_workbook
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, sidebar_nav
 
 
-GROUPS = {
-    "Brand Enhancement": {
-        "team_field": "assigned_brand_team_id",
-        "employee_field": "assigned_brand_employee_id",
-        "label": "Brand Enhancement",
-        "default_assignment": "Brand Enhancement area",
-    },
-    "PMT": {
-        "team_field": "assigned_pmt_team_id",
-        "employee_field": "assigned_pmt_employee_id",
-        "label": "PMT",
-        "default_assignment": "PMT area",
-    },
-    "Calibration": {
-        "team_field": "assigned_calibration_team_id",
-        "employee_field": "assigned_calibration_employee_id",
-        "label": "Calibration",
-        "default_assignment": "Calibration area",
-    },
-}
 FIELD_SERVICE_STORE_TYPE = "Standard"
 STORE_ASSIGNMENT_EDITOR_GROUPS = ["PMT", "Brand Enhancement", "Calibration"]
-ROLE_MATCHES = {
-    "PMT": {"pmt", "pm technician", "pmt technician", "preventive maintenance technician", "preventative maintenance technician"},
-    "Brand Enhancement": {"brand", "brand enhancement", "brand enhancement technician", "brand technician", "bet", "afm"},
-    "Calibration": {"calibration", "calibration technician", "cal tech", "calibration tech"},
-}
 TECHNICIAN_CONTRAST_PALETTE = [
     "#e11d48",
     "#2563eb",
@@ -205,73 +184,16 @@ def current_user_label():
     return st.session_state.get("user_email") or st.session_state.get("username") or st.session_state.get("active_account_label") or ""
 
 
-def normalize_employee_id(value):
-    if value in ("", None) or pd.isna(value):
-        return None
-    try:
-        return int(value)
-    except Exception:
-        return None
 
 
-def technician_name_from_id(session, employee_id):
-    employee_id = normalize_employee_id(employee_id)
-    if employee_id is None:
-        return "Unassigned"
-    employee = session.get(Employee, int(employee_id)) if session else None
-    return employee.full_name if employee else f"Employee {employee_id}"
 
 
-def record_pmt_assignment_change(
-    session,
-    store,
-    previous_employee_id,
-    new_employee_id,
-    change_source,
-    change_action,
-    batch_id=None,
-):
-    previous_employee_id = normalize_employee_id(previous_employee_id)
-    new_employee_id = normalize_employee_id(new_employee_id)
-    if previous_employee_id == new_employee_id:
-        return False
-    session.add(
-        PMTAssignmentChange(
-            store_id=int(store.id),
-            store_number=store.store_number,
-            city=store.city,
-            state=store.state,
-            previous_employee_id=previous_employee_id,
-            previous_technician=technician_name_from_id(session, previous_employee_id),
-            new_employee_id=new_employee_id,
-            new_technician=technician_name_from_id(session, new_employee_id),
-            changed_at=datetime.utcnow(),
-            changed_by=current_user_label(),
-            change_source=change_source,
-            change_action=change_action,
-            batch_id=batch_id,
-        )
-    )
-    return True
+def record_pmt_assignment_change(session, store, previous_employee_id, new_employee_id, change_source, change_action, batch_id=None):
+    return record_assignment_change(session, store, previous_employee_id, new_employee_id, change_source, change_action, batch_id, actor=current_user_label())
 
 
 def apply_pmt_assignment_change(store, employee_id, team_id, change_source, change_action="Reassigned", batch_id=None):
-    session = object_session(store)
-    if session is None:
-        raise RuntimeError("PMT assignment changes must be made on a session-bound Store.")
-    previous_employee_id = getattr(store, "assigned_pmt_employee_id", None)
-    new_employee_id = normalize_employee_id(employee_id)
-    store.assigned_pmt_employee_id = new_employee_id
-    store.assigned_pmt_team_id = int(team_id) if team_id else None
-    return record_pmt_assignment_change(
-        session,
-        store,
-        previous_employee_id,
-        new_employee_id,
-        change_source,
-        change_action,
-        batch_id,
-    )
+    return apply_assignment_change(store, employee_id, team_id, change_source, change_action, batch_id, actor=current_user_label())
 
 
 def clear_pmt_assignment_change(store, change_source, change_action="Removed", batch_id=None):
@@ -1788,11 +1710,6 @@ def assignment_option_name(group, value, employees_df, teams_df):
     return employee_option_name(value, employees_df)
 
 
-def employee_role_matches(role, group):
-    normalized = re.sub(r"\s+", " ", str(role or "").strip().lower())
-    if not normalized:
-        return False
-    return normalized in ROLE_MATCHES.get(group, {str(group).lower()})
 
 
 def eligible_employee_ids(employees_df, group):
@@ -2221,19 +2138,6 @@ def technician_assignment_summary(role, employee_field, team_field, work_type):
     )
 
 
-def ensure_technician_team(session, employee, role):
-    team = session.query(Team).filter(Team.team_name == employee.full_name, Team.team_type == role).first() if employee else None
-    if employee and not team:
-        team = session.query(Team).filter(Team.team_name == employee.full_name).first()
-    if employee and not team:
-        team = Team(team_name=employee.full_name, team_type=role, city=employee.home_city or "", state=employee.home_state or "", active=True)
-        session.add(team)
-        session.flush()
-    elif team:
-        if not team.team_type or team.team_type == "Other":
-            team.team_type = role
-        team.active = True
-    return team
 
 
 def create_or_update_technician_profile(role, full_name, employee_number="", phone="", email="", home_address="", home_city="", home_state="", home_zip="", home_latitude=None, home_longitude=None, base_city="", base_state=""):

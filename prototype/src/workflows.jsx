@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, ClipboardList, Download } from 'lucide-react'
-import { api, useResource, Pending } from './live'
+import { api, post, useResource, Pending } from './live'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
 function Grid({ columns, rows, id, action }) {
@@ -50,7 +50,11 @@ function exportSelection(rows, service) {
 }
 
 export function WorkspaceMap({ workspace, onExpired }) {
-  const { data, error } = useResource('workspaces/' + workspace + '/map', onExpired)
+  const [revision, setRevision] = useState(0)
+  const path = 'workspaces/' + workspace + '/map'
+  const { data, error } = useResource(path + '?rev=' + revision, onExpired, true)
+  const [editor, setEditor] = useState(null)
+  const [showHistory, setShowHistory] = useState(false)
   const [areaType, setAreaType] = useState('')
   const [service, setService] = useState('pmt')
   const [employee, setEmployee] = useState('')
@@ -74,6 +78,8 @@ export function WorkspaceMap({ workspace, onExpired }) {
     (!employee || (employee === 'unassigned' ? area.employee_id == null && area.team_id == null
       : employee.startsWith('team:') ? 'team:' + area.team_id === employee : String(area.employee_id) === employee)))
   const selectedStores = data.stores.filter(row => selected.includes(row.id))
+  const refresh = () => setRevision(value => value + 1)
+  const toggleStore = id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
   return <><h1>Areas & Maps</h1><Panel title="Workspace territory map"
     subtitle={visible.length.toLocaleString() + ' stores with coordinates'}
     action={<SearchBox value={query} onChange={setQuery} placeholder="Search store or address…" />}>
@@ -86,8 +92,9 @@ export function WorkspaceMap({ workspace, onExpired }) {
         options={[{ value: '', label: 'All areas' }, ...new Set(data.areas.map(area => area.area_type).filter(Boolean))]} />
       <Button onClick={() => { setEmployee(''); setAreaType(''); setQuery(''); setSelected([]) }}>Clear filters and selection</Button>
     </div>
+    {error && <p role="alert">{error}</p>}
     <Suspense fallback={<Pending />}><GeographicMap title="Workspace store and territory map"
-      areas={areas} stores={visible} fitKey={service + ":" + employee + ":" + areaType} selected={selected} onSelection={setSelected}
+      areas={areas} stores={visible} fitKey={service + ":" + employee + ":" + areaType} selected={selected} onSelection={setSelected} onStore={toggleStore}
       colorFor={row => technicianColor(row[idKey] ?? row[teamKey])}
       describe={row => [row.store_name, row.address, [row.city, row.state, row.zip].filter(Boolean).join(' '),
         ...Object.entries(serviceLabels).map(([key, name]) => name + ': ' + ([row[key], row[key + '_team']].filter(Boolean).join(' · ') || 'Unassigned'))]} /></Suspense>
@@ -96,10 +103,112 @@ export function WorkspaceMap({ workspace, onExpired }) {
       {technicians.map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}
         onClick={() => setEmployee(employee === tech.value ? '' : tech.value)}><i style={{ background: tech.color }} />{tech.label}</Button>)}
     </div>
+    <div className="map-selection">
+      <Button disabled={!visible.length} onClick={() => setSelected(visible.map(row => row.id))}>Select visible stores</Button>
+      <Button onClick={() => setEditor({})}>New territory</Button>
+      <Select label="Edit saved territory" value={editor?.id ? String(editor.id) : ''}
+        options={[{ label: 'Choose territory', value: '' }, ...data.areas.map(area => ({ label: area.area_name, value: String(area.id) }))]}
+        onChange={value => setEditor(data.areas.find(area => String(area.id) === value) ?? null)} />
+      <Button onClick={() => setShowHistory(value => !value)}>Territory and assignment history</Button>
+    </div>
     {!!selectedStores.length && <div className="map-selection"><strong>{selectedStores.length} stores selected</strong>
       <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
       <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
-  </Panel></>
+  </Panel>
+  {!!selectedStores.length && <AssignmentReview key={service + ':' + selected.join(',') + ':' + revision} path={path} service={service}
+    rows={selectedStores} onExpired={onExpired} onSave={refresh} />}
+  {editor && <TerritoryEditor key={editor.id ?? 'new'} area={editor} path={path} stores={visible}
+    onExpired={onExpired} onClose={() => setEditor(null)} onSave={() => { setEditor(null); refresh() }} />}
+  {showHistory && <TerritoryHistory path={path + '/history?rev=' + revision} onExpired={onExpired} />}
+  </>
+}
+
+function AssignmentReview({ path, service, rows, onExpired, onSave }) {
+  const { data, error } = useResource(path + '/options', onExpired)
+  const [target, setTarget] = useState('')
+  const [preview, setPreview] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  async function submit(save) {
+    setBusy(true)
+    setProblem('')
+    try {
+      const result = await post(path + (save ? '/assign' : '/preview'), {
+        layer: service, target: target === 'none' ? null : Number(target), confirm: save,
+        stores: rows.map(row => ({ id: row.id, version: row.updated_at })),
+      })
+      if (save) onSave()
+      else setPreview(result)
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setProblem(error.message)
+    } finally { setBusy(false) }
+  }
+  return <Panel title={'Reassign ' + serviceLabels[service] + ' stores'} subtitle="Review current and proposed assignments before saving.">
+    {!data ? <Pending error={error} /> : <div className="map-selection"><Select label="New assignment" value={target}
+      options={[{ label: 'Choose recipient', value: '' }, { label: 'Unassigned', value: 'none' }, ...data[service].map(item => ({ label: item.name, value: String(item.id) }))]}
+      onChange={value => { setTarget(value); setPreview(null) }} />
+      <Button disabled={busy || !target || rows.length > 60} onClick={() => submit(false)}>Preview assignment changes</Button></div>}
+    {rows.length > 60 && <p role="alert">Select at most 60 stores per assignment batch.</p>}
+    {preview && <><Grid rows={preview} id="id" columns={{ store: 'Store', from: 'Current assignment', to: 'Proposed assignment' }} />
+      <Button variant="primary" disabled={!preview.length || busy} onClick={() => submit(true)}>Confirm and save assignments</Button>
+      {service === 'pmt' && <p className="thresholds">Review published schedules in PMT reconciliation after assignment changes.</p>}</>}
+    {problem && <p role="alert">{problem}</p>}
+  </Panel>
+}
+
+function TerritoryEditor({ area, path, stores, onExpired, onClose, onSave }) {
+  const [name, setName] = useState(area.area_name ?? '')
+  const [color, setColor] = useState(/^#[0-9a-f]{6}$/i.test(area.color ?? '') ? area.color : '#007d57')
+  const [type, setType] = useState(area.area_type ?? 'PMT')
+  const [vertices, setVertices] = useState(null)
+  const [remove, setRemove] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const seed = area.geometry?.type === 'Polygon' && area.geometry.coordinates?.length === 1
+    ? area.geometry.coordinates[0].slice(0, -1) : null
+  async function save(event) {
+    event.preventDefault()
+    setBusy(true)
+    setProblem('')
+    try {
+      await post(path + '/territory' + (area.id ? '/' + area.id : ''), {
+        name, color, type, version: area.updated_at, remove, confirm: remove,
+        ...(vertices ? { vertices } : {}),
+      })
+      onSave()
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setProblem(error.message)
+    } finally { setBusy(false) }
+  }
+  const shown = vertices ? [{ id: 'draft', area_name: name, color,
+    geometry: { type: 'Polygon', coordinates: [[...vertices, vertices[0]]] } }] : area.id ? [area] : []
+  return <Panel title={area.id ? 'Edit saved territory' : 'Create territory'} action={<Button onClick={onClose}>Close</Button>}>
+    <Suspense fallback={<Pending />}><GeographicMap title="Territory boundary editor" stores={stores} areas={shown}
+      onGeometry={setVertices} geometrySeed={vertices ?? seed} describe={() => []} /></Suspense>
+    <form className="inline-edit" onSubmit={save}>
+      <label>Territory name<input value={name} maxLength={180} required onChange={event => setName(event.target.value)} /></label>
+      <label>Territory color<input type="color" value={color} onChange={event => setColor(event.target.value)} /></label>
+      {!area.id && <Select label="Service" value={type} onChange={setType} options={Object.values(serviceLabels)} />}
+      {area.id && <label className="checkbox-row"><input type="checkbox" checked={remove}
+        onChange={event => setRemove(event.target.checked)} />Remove territory without changing store assignments</label>}
+      <Button variant="primary" type="submit" disabled={busy || (!area.id && !vertices)}>
+        {remove ? 'Confirm territory removal' : 'Save territory'}</Button>
+    </form>
+    {problem && <p role="alert">{problem}</p>}
+  </Panel>
+}
+
+function TerritoryHistory({ path, onExpired }) {
+  const { data, error } = useResource(path, onExpired)
+  return <Panel title="Territory and assignment history">{data ? <>
+    <h3>PMT assignment changes</h3>
+    <Grid rows={data.pmt} columns={{ store_number: 'Store', previous_technician: 'Previous technician',
+      new_technician: 'New technician', changed_at: 'Changed', change_action: 'Action' }} />
+    <h3>Recent map audit entries</h3>
+    <Grid rows={data.events} columns={{ created_at: 'Changed', action_type: 'Action', description: 'Details' }} />
+  </> : <Pending error={error} />}</Panel>
 }
 
 export function PublishedSchedules({ workspace, onExpired }) {

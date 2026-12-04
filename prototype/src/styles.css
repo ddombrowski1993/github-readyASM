@@ -231,3 +231,4 @@ td:last-child{border-radius:0 8px 8px 0}
 .help-section summary{cursor:pointer;font-weight:700}
 .help-items{display:grid;gap:8px;padding:10px 0 3px;line-height:1.5}
 .help-items a{justify-self:start;text-decoration:none}
+.field-boundary-handle{border:2px solid white;border-radius:50%;background:#ff7a00;box-shadow:0 1px 4px #101828aa}

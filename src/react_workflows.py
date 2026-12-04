@@ -76,7 +76,7 @@ def schedule_download(frame, run, format_name):
 
 def map_overlays(session):
     areas = records(session.execute(text("""
-        select id, area_name, area_type, assignment_type, employee_id, team_id, color, geometry_json
+        select id, area_name, area_type, assignment_type, employee_id, team_id, color, geometry_json, updated_at
         from map_areas where active = true order by area_type, area_name, id
     """)))
     for area in areas:
@@ -85,7 +85,7 @@ def map_overlays(session):
         except (ValueError, TypeError):
             area["geometry"] = None
     stores = records(session.execute(text("""
-        select s.id, s.store_number, s.store_name, s.address, s.city, s.state, s.zip, s.latitude, s.longitude,
+        select s.id, s.store_number, s.store_name, s.address, s.city, s.state, s.zip, s.latitude, s.longitude, s.updated_at,
                p.id as pmt_id, b.id as bet_id, c.id as calibration_id,
                p.full_name as pmt, b.full_name as bet, c.full_name as calibration,
                pt.id as pmt_team_id, pt.team_name as pmt_team,

@@ -538,6 +538,10 @@ def _snapshot_tables(conn, table_names, action_label="Database change"):
     if not table_names or st.session_state.get("_undo_restore_active") or st.session_state.get("_undo_snapshot_suppressed"):
         return
     ensure_undo_table(conn.engine)
+    write_undo_snapshot(conn, table_names, action_label)
+
+
+def write_undo_snapshot(conn, table_names, action_label):
     snapshot = {}
     valid_tables = set(Base.metadata.tables)
     for table_name in table_names:

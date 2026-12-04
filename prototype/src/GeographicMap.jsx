@@ -21,7 +21,7 @@ function insidePolygon([x, y], polygon) {
   return inside
 }
 
-function markerPopup(row, describe) {
+function markerPopup(row, describe, onStore, selected) {
   const body = document.createElement('div')
   const title = document.createElement('strong')
   title.textContent = 'Store ' + row.store_number
@@ -32,6 +32,14 @@ function markerPopup(row, describe) {
     detail.textContent = line
     body.append(detail)
   }
+  if (onStore) {
+    const action = document.createElement('button')
+    action.type = 'button'
+    action.className = 'button'
+    action.textContent = selected ? 'Remove from selection' : 'Add to selection'
+    action.addEventListener('click', () => onStore(row.id))
+    body.append(action)
+  }
   return body
 }
 
@@ -41,7 +49,7 @@ function validColor(value) {
 
 export default function GeographicMap({
   stores, areas = [], routes = [], describe, colorFor = () => '#2563eb', title,
-  onSelection, selected = [], fitKey,
+  onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed,
 }) {
   const container = useRef(null)
   const mapRef = useRef(null)
@@ -119,7 +127,7 @@ export default function GeographicMap({
       L.marker([row.latitude, row.longitude], {
         icon: L.divIcon({ className: 'field-map-marker', html: button, iconSize: [16, 16], iconAnchor: [8, 8] }),
         title: 'Store ' + row.store_number, alt: 'Store ' + row.store_number, riseOnHover: true,
-      }).bindPopup(markerPopup(row, describe)).addTo(layers.markers)
+      }).bindPopup(markerPopup(row, describe, onStore, highlighted)).addTo(layers.markers)
     }
     if (!home.current || activeFit.current !== fitKey) {
       const bounds = storeBounds().extend(layers.areas.getBounds())
@@ -129,7 +137,7 @@ export default function GeographicMap({
       }
       activeFit.current = fitKey
     }
-  }, [stores, areas, routes, describe, colorFor, selected, fitKey])
+  }, [stores, areas, routes, describe, colorFor, selected, fitKey, onStore])
 
   useEffect(() => {
     const map = mapRef.current
@@ -137,14 +145,26 @@ export default function GeographicMap({
     if (!map || !layer) return
     layer.clearLayers()
     if (vertices === null) return
-    const click = ({ latlng }) => setVertices(points => [...points, [latlng.lng, latlng.lat]])
+    const coordinate = latlng => [Number(latlng.lng.toFixed(6)), Number(latlng.lat.toFixed(6))]
+    const click = ({ latlng }) => setVertices(points => points.length < 100 ? [...points, coordinate(latlng)] : points)
     map.on('click', click)
     const points = vertices.map(([longitude, latitude]) => [latitude, longitude])
     if (points.length >= 3) L.polygon(points, { color: '#ff7a00', interactive: false }).addTo(layer)
     else if (points.length) L.polyline(points, { color: '#ff7a00', interactive: false }).addTo(layer)
-    for (const point of points) L.circleMarker(point, { radius: 4, color: '#ff7a00', interactive: false }).addTo(layer)
+    if (onGeometry) {
+      points.forEach((point, index) => {
+        const handle = L.marker(point, {
+          draggable: true, title: 'Boundary point ' + (index + 1),
+          icon: L.divIcon({ className: 'field-boundary-handle', iconSize: [14, 14], iconAnchor: [7, 7] }),
+        }).addTo(layer)
+        handle.on('dragend', () => setVertices(values => values.map((value, i) =>
+          i === index ? coordinate(handle.getLatLng()) : value)))
+      })
+    } else {
+      for (const point of points) L.circleMarker(point, { radius: 4, color: '#ff7a00', interactive: false }).addTo(layer)
+    }
     return () => map.off('click', click)
-  }, [vertices])
+  }, [vertices, onGeometry])
 
   async function toggleFullscreen() {
     if (document.fullscreenElement === wrapper.current) await document.exitFullscreen()
@@ -162,15 +182,20 @@ export default function GeographicMap({
       <Button icon={RotateCcw} onClick={() => home.current ? fit(home.current) : mapRef.current?.setView(FALLBACK_VIEW, 5)}>Reset view</Button>
       <Button icon={Maximize2} onClick={toggleFullscreen}>{full ? 'Exit full screen' : 'Full screen'}</Button>
       {onSelection && vertices === null && <Button icon={Pencil} onClick={() => setVertices([])}>Draw selection</Button>}
+      {onGeometry && vertices === null && <Button icon={Pencil} onClick={() => setVertices(geometrySeed ?? [])}>
+        {geometrySeed ? 'Edit boundary points' : 'Draw replacement boundary'}
+      </Button>}
       {vertices !== null && <>
         <Button variant="primary" disabled={vertices.length < 3} onClick={() => {
-          onSelection(stores.filter(row => located(row) && insidePolygon([row.longitude, row.latitude], vertices)).map(row => row.id))
+          if (onGeometry) onGeometry(vertices)
+          else onSelection(stores.filter(row => located(row) && insidePolygon([row.longitude, row.latitude], vertices)).map(row => row.id))
           setVertices(null)
-        }}>Select stores</Button>
+        }}>{onGeometry ? 'Use boundary' : 'Select stores'}</Button>
+        {onGeometry && <Button onClick={() => setVertices(points => points.slice(0, -1))}>Remove last point</Button>}
         <Button onClick={() => setVertices(null)}>Cancel drawing</Button>
       </>}
     </div>
-    {vertices !== null && <p className="thresholds" role="status">Click the map to add at least three boundary points, then select the stores inside.</p>}
+    {vertices !== null && <p className="thresholds" role="status">{onGeometry ? 'Click to add points or drag existing handles. Choose Use boundary to review the result.' : 'Click the map to add at least three boundary points, then select the stores inside.'}</p>}
     {tileError && <p className="thresholds" role="status">Some geographic tiles are unavailable. Store markers and saved territory boundaries remain visible.</p>}
     <div className="leaflet-viewport" aria-label={title} role="region" ref={container} />
   </div>

@@ -53,8 +53,15 @@ def api_environment(monkeypatch):
         connection.exec_driver_sql("SET LOCAL search_path TO fp_member")
         EquipmentReportingBase.metadata.create_all(connection)
         connection.exec_driver_sql("""
+            CREATE TABLE undo_snapshots (
+                id serial primary key, action_label varchar(255), table_names text, snapshot_json text, created_at timestamp
+            );
             UPDATE stores SET latitude = 40.1, longitude = -82.4 WHERE store_number = '101';
-            INSERT INTO employees (full_name, active, created_at, updated_at) VALUES ('Field Technician', true, now(), now());
+            INSERT INTO teams (team_name, team_type, active, created_at, updated_at)
+            VALUES ('Existing BET team','Brand Enhancement',true,now(),now());
+            UPDATE stores SET assigned_brand_team_id=1 WHERE store_number='101';
+            INSERT INTO employees (full_name, role, active, created_at, updated_at)
+            VALUES ('Field Technician', 'PMT', true, now(), now()), ('Second PMT', 'PMT', true, now(), now());
             INSERT INTO schedules (schedule_name, start_date, end_date, created_at, updated_at)
             VALUES ('Published route', '2027-01-01', '2027-06-30', now(), now());
             INSERT INTO pmt_schedule_runs (run_name, cycle_start, cycle_end, months, default_monthly_target, status, created_at, updated_at)
@@ -155,6 +162,37 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         assert client.get(workspace + "/dashboard/pmt", params={"month": "2027-99"}).status_code == 400
         assert client.get(workspace.replace("/3", "/4") + "/dashboard/pmt").status_code == 403
         assert client.get(workspace.replace("/3", "/4") + "/map").status_code == 403
+        map_path = workspace + "/map"
+        store = mapped.json()["stores"][0]
+        proposal = {"layer": "pmt", "target": 2, "stores": [{"id": store["id"], "version": store["updated_at"]}]}
+        assert client.get(map_path + "/options").json()["bet"] == [{"id": 1, "name": "Existing BET team"}]
+        assert client.post(map_path + "/assign", headers=headers, json=proposal).status_code == 400
+        assert client.post(map_path.replace("/3/", "/4/") + "/assign", headers=headers,
+                           json={**proposal, "confirm": True}).status_code == 403
+        preview = client.post(map_path + "/preview", headers=headers, json=proposal)
+        assert preview.json()[0]["from"] == "Field Technician"
+        assert preview.json()[0]["to"] == "Second PMT"
+        assert client.get(map_path).json()["stores"][0]["pmt_id"] == 1
+        assert client.post(map_path + "/assign", headers=headers, json={**proposal, "confirm": True}).status_code == 200
+        assert client.post(map_path + "/assign", headers=headers, json={**proposal, "confirm": True}).status_code == 409
+        reassigned = client.get(map_path).json()["stores"][0]
+        assert reassigned["pmt_id"] == 2 and reassigned["bet_team_id"] == 1 and reassigned["calibration_id"] is None
+        assert client.get(map_path + "/history").json()["pmt"][0]["new_technician"] == "Second PMT"
+        territory = {"name": "Fixture territory", "type": "PMT", "color": "#007d57",
+                     "vertices": [[-82.41, 40.1], [-82.39, 40.09], [-82.38, 40.11]]}
+        created = client.post(map_path + "/territory", headers=headers, json=territory)
+        assert created.status_code == 200
+        area = client.get(map_path).json()["areas"][0]
+        assert area["geometry"]["coordinates"][0][0] == area["geometry"]["coordinates"][0][-1]
+        endpoint = map_path + "/territory/" + str(area["id"])
+        assert client.post(endpoint, headers=headers, json={"name": "Edited territory", "color": "#123456",
+                           "version": area["updated_at"]}).status_code == 200
+        current_area = client.get(map_path).json()["areas"][0]
+        assert current_area["geometry"] == area["geometry"]
+        assert client.post(endpoint, headers=headers, json={"remove": True, "confirm": True,
+                           "version": current_area["updated_at"]}).status_code == 200
+        assert not client.get(map_path).json()["areas"]
+        assert client.get(map_path).json()["stores"][0]["pmt_id"] == 2
         assert client.get(workspace + "/equipment").json()[0]["id"] == 1
         overview = client.get(workspace + "/equipment/1").json()
         assert overview["totals"]["completion"] == 0.5

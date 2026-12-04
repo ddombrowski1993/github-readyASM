@@ -27,6 +27,7 @@ from src.auth import (
 )
 from src.database import dashboard_counts
 from src import react_workflows as workflows
+from src import react_territories as territories
 from src.shared_web_session import COOKIE, revoke_session, user_for_session
 
 SESSION_SECONDS = 8 * 60 * 60
@@ -294,7 +295,45 @@ def schedule_stops(request):
 def workspace_map(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        return JSONResponse(workflows.map_overlays(session))
+        return safe_json(workflows.map_overlays(session))
+
+
+def map_assignment_options(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return JSONResponse(territories.options(session))
+
+
+def map_history(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(territories.history(session))
+
+
+async def map_edit(request):
+    require_origin(request)
+    return await run_in_threadpool(map_edit_transaction, request, await json_payload(request))
+
+
+def map_edit_transaction(request, data):
+    actor, _, schema = workspace_context(request)
+    actor_label = actor["email"] or actor["username"]
+    operation = request.path_params["operation"]
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            if operation in {"preview", "assign"}:
+                result = territories.assignment_changes(session, data, actor_label, save=operation == "assign")
+            elif operation == "territory":
+                result = {"id": territories.edit_territory(session, data, request.path_params.get("territory"), actor_label)}
+            else:
+                raise ApiError(404, "Map operation not found.")
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        if operation != "preview":
+            session.commit()
+        return JSONResponse(result)
 
 
 def equipment_snapshots(request):
@@ -506,6 +545,10 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
         Route("/api/workspaces/{workspace}/map", workspace_map),
+        Route("/api/workspaces/{workspace}/map/options", map_assignment_options),
+        Route("/api/workspaces/{workspace}/map/history", map_history),
+        Route("/api/workspaces/{workspace}/map/{operation}/{territory:int}", map_edit, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/map/{operation}", map_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment", equipment_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
