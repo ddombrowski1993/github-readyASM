@@ -471,6 +471,26 @@ def workspace_map(request):
         return safe_json(workflows.map_overlays(session))
 
 
+async def map_rebalance(request):
+    require_origin(request)
+    return await run_in_threadpool(process_map_rebalance, request, await json_payload(request, limit=32 * 1024))
+
+
+def process_map_rebalance(request, data):
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            if data.get("apply") is True:
+                result = territories.apply_rebalance(session, data, actor["username"])
+            else:
+                result = territories.rebalance_preview(session, data)
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    return JSONResponse(result)
+
+
 def map_assignment_export(request):
     schema = workspace_schema(request)
     params = request.query_params
@@ -925,6 +945,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
         Route("/api/workspaces/{workspace}/map", workspace_map),
+        Route("/api/workspaces/{workspace}/map/rebalance", map_rebalance, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/export", map_assignment_export),
         Route("/api/workspaces/{workspace}/map/options", map_assignment_options),
         Route("/api/workspaces/{workspace}/map/history", map_history),

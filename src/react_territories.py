@@ -1,19 +1,23 @@
 """Workspace-local territory edits, assignment review, and audit history."""
-from functools import partial
+from functools import lru_cache, partial
+from hashlib import sha256
 import json
 from math import isfinite
 import re
 from uuid import uuid4
 
 import pandas as pd
-from sqlalchemy import select, text
+from sqlalchemy import inspect, select, text
 
 from src.database import write_undo_snapshot
 from src.exports import excel_bytes
 from src.geo_coverage import geographic_coverage_summary
 from src.pmt_schedule_reader import read_query
-from src import territory_reports
-from src.models import AuditLog, Employee, MapArea, Store, Team
+from src import territory_rebalance, territory_reports
+from src.city_anchors import city_center_for, normalize_city, normalize_state
+from src.geocoding import geocode_address, local_coordinate_estimate
+from src.react_workflows import json_records
+from src.models import AuditLog, CustomCityAnchor, Employee, MapArea, Store, Team
 from src.territory_assignments import (
     GROUPS, apply_pmt_assignment_change, employee_role_matches, ensure_technician_team,
 )
@@ -38,7 +42,7 @@ def options(session):
     return {key: sorted(items, key=lambda item: item["name"].casefold()) for key, items in result.items()}
 
 
-def assignment_changes(session, data, actor, *, save):
+def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None):
     layer, target, stores = data.get("layer"), data.get("target"), data.get("stores")
     if not isinstance(layer, str) or layer not in LAYERS or (target is not None and (type(target) is not int or target <= 0)):
         raise ValueError("Select a valid assignment layer and recipient.")
@@ -99,10 +103,11 @@ def assignment_changes(session, data, actor, *, save):
             tables.append("teams")
         if layer == "pmt":
             tables.append("pmt_assignment_changes")
-        write_undo_snapshot(session.connection(), tables, f"{group} map assignment")
+        if snapshot:
+            write_undo_snapshot(session.connection(), tables, f"{group} map assignment")
         team = recipient if layer == "bet" else ensure_technician_team(session, recipient, group)
         team_id = team.id if team else None
-        batch = uuid4().hex
+        batch = batch or uuid4().hex
         for store, current in changes:
             if layer == "pmt":
                 apply_pmt_assignment_change(store, target, team_id, "React Map Assignment Editor",
@@ -215,3 +220,99 @@ def export_assignments(session, layer, scope, recipient):
 
 def compatible_scope(scope, recipient):
     return (scope in {"all", "unassigned"} and recipient is None) or (scope == "recipient" and recipient is not None)
+
+
+
+REBALANCE_SOURCES = ("Unassigned stores only", "Pull from selected technicians",
+                     "Pull from overloaded technicians", "All stores")
+
+
+def rebalance_preview(session, data):
+    layer, targets, sources, source_mode = (data.get(key) for key in ("layer", "targets", "sources", "source_mode"))
+    count, distance = data.get("count"), data.get("distance")
+    if layer not in ("pmt", "calibration") or source_mode not in REBALANCE_SOURCES:
+        raise ValueError("Choose a PMT or Calibration rebalance source.")
+    if (not isinstance(targets, list) or not 1 <= len(targets) <= 50 or any(type(value) is not int for value in targets)
+            or not isinstance(sources, list) or len(sources) > 50 or any(type(value) is not int for value in sources)
+            or set(targets).intersection(sources) or (source_mode == REBALANCE_SOURCES[1] and not sources)):
+        raise ValueError("Select receiving technicians and any required source technicians.")
+    if type(count) is not int or not 1 <= count <= 60 or (distance is not None and (
+            type(distance) not in (float, int) or not isfinite(distance) or not 0 < distance <= 10000)):
+        raise ValueError("Choose 1 to 60 moves and a valid distance limit.")
+    group = LAYERS[layer]
+    employee_field, team_field = (GROUPS[group][field] for field in ("employee_field", "team_field"))
+    query = partial(read_query, session=session)
+    summary = territory_rebalance.technician_assignment_summary(group, employee_field, team_field, group, query=query)
+    if summary.empty or not set(targets).issubset(summary.loc[summary["active"].eq(True), "employee_id"]):
+        raise ValueError("Choose active receiving technicians.")
+    if not set(sources).issubset(summary["employee_id"]):
+        raise ValueError("Choose source technicians in this workspace.")
+    stores = territory_reports.stores_query(query)
+    stores = stores[stores["service_type"].eq("Standard")]
+    anchors = {}
+    if inspect(session.connection()).has_table("custom_city_anchors"):
+        anchors = {(normalize_city(row.city), normalize_state(row.state)): (row.latitude, row.longitude)
+                   for row in session.scalars(select(CustomCityAnchor).where(CustomCityAnchor.active.is_(True)))}
+
+    def center(city, state):
+        return anchors.get((normalize_city(city), normalize_state(state))) or city_center_for(city, state)
+
+    @lru_cache(maxsize=128)
+    def geocode_city(city, state):
+        result = geocode_address("", city, state, "", city_center=center,
+                                 local_estimate=partial(local_coordinate_estimate, query=query))
+        return (result["latitude"], result["longitude"]) if result else None
+
+    locate = partial(territory_rebalance.technician_start_location, city_center=center, geocode_city=geocode_city)
+    shared = dict(source_employee_ids=sources, target_store_count=count, distance_limit=distance, locate=locate)
+    if len(targets) == 1:
+        preview, issue = territory_rebalance.rebalance_candidate_preview(
+            stores, summary, employee_field, f"{layer}_person", targets[0], source_mode,
+            balance_source_counts=data.get("initial") is not True, **shared,
+        )
+    else:
+        preview, issue = territory_rebalance.multi_technician_rebalance_preview(
+            stores, summary, employee_field, f"{layer}_person", source_mode, target_employee_ids=targets, **shared,
+        )
+    if preview.empty:
+        return {"rows": [], "impact": [], "issue": issue}
+    versions = dict(session.execute(select(Store.id, Store.updated_at).where(Store.id.in_(preview["store_id"].tolist()))).all())
+    if any(not versions.get(identifier) for identifier in preview["store_id"]):
+        raise TerritoryConflict("Some suggested stores changed. Generate the preview again.")
+    preview["version"] = preview["store_id"].map(lambda identifier: versions[identifier].isoformat())
+    rows = json_records(preview)
+    signature = sha256(json.dumps([layer, rows], sort_keys=True).encode()).hexdigest()
+    return {"rows": rows, "impact": json_records(territory_rebalance.rebalance_impact_summary(summary, preview)),
+            "signature": signature, "issue": issue}
+
+
+def apply_rebalance(session, data, actor):
+    if data.get("confirm") is not True:
+        raise ValueError("Confirm the suggested assignments before applying them.")
+    reviewed = rebalance_preview(session, data)
+    if not reviewed.get("signature") or reviewed["signature"] != data.get("signature"):
+        raise TerritoryConflict("The suggested assignments changed. Generate and review them again.")
+    selected = data.get("selected")
+    if not isinstance(selected, list) or any(type(value) is not int for value in selected):
+        raise ValueError("Choose which suggested stores to move.")
+    selected_ids = set(selected)
+    rows = [row for row in reviewed["rows"] if row["store_id"] in selected_ids]
+    if not rows or len(rows) != len(selected_ids):
+        raise ValueError("Choose valid stores from the reviewed suggestions.")
+    layer = data["layer"]
+    tables = ["stores", "teams", "map_areas"]
+    if layer == "pmt":
+        tables.append("pmt_assignment_changes")
+    write_undo_snapshot(session.connection(), tables, f"{LAYERS[layer]} territory rebalance")
+    grouped = {}
+    for row in rows:
+        grouped.setdefault(row["proposed_employee_id"], []).append({"id": row["store_id"], "version": row["version"]})
+    batch = uuid4().hex
+    changed = []
+    for target, stores in sorted(grouped.items()):
+        changed.extend(assignment_changes(
+            session, {"layer": layer, "target": target, "stores": stores, "confirm": True},
+            actor, save=True, snapshot=False, batch=batch,
+        ))
+    session.commit()
+    return {"changes": changed}

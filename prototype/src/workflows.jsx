@@ -28,6 +28,7 @@ function useSearch() {
 }
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
+const TerritoryRebalance = lazy(() => import('./TerritoryRebalance'))
 const serviceLabels = { pmt: 'PMT', bet: 'Brand Enhancement', calibration: 'Calibration' }
 const palette = ['#2563eb', '#007d57', '#9b46d5', '#bd4c06', '#078392', '#b12667', '#386514', '#845121']
 const technicianColor = id => id == null ? '#64748b' : palette[Number(id) % palette.length]
@@ -54,6 +55,7 @@ export function WorkspaceMap({ workspace, onExpired }) {
   const path = 'workspaces/' + workspace + '/map'
   const { data, error } = useResource(path + '?rev=' + revision, onExpired, true)
   const [editor, setEditor] = useState(null)
+  const [showRebalance, setShowRebalance] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [areaType, setAreaType] = useState('')
   const [service, setService] = useState('pmt')
@@ -114,6 +116,7 @@ export function WorkspaceMap({ workspace, onExpired }) {
       <Select label="Edit saved territory" value={editor?.id ? String(editor.id) : ''}
         options={[{ label: 'Choose territory', value: '' }, ...data.areas.map(area => ({ label: area.area_name, value: String(area.id) }))]}
         onChange={value => setEditor(data.areas.find(area => String(area.id) === value) ?? null)} />
+      {service !== 'bet' && <Button onClick={() => setShowRebalance(value => !value)}>Suggest territory rebalance</Button>}
       <Button onClick={() => setShowHistory(value => !value)}>Territory and assignment history</Button>
     </div>
     {!!selectedStores.length && <div className="map-selection"><strong>{selectedStores.length} stores selected</strong>
@@ -129,6 +132,10 @@ export function WorkspaceMap({ workspace, onExpired }) {
       {recipient && <a className="button" href={assignmentExport(service, 'recipient', recipient)}><Download size={16} /> Selected technician or team</a>}
     </div>
   </Panel>
+  {showRebalance && service !== 'bet' && <Suspense fallback={<Pending />}>
+    <TerritoryRebalance key={service} path={path} layer={service} onExpired={onExpired} onSaved={refresh}
+      sourceTechnicians={technicians.filter(option => !option.value.startsWith('team:'))} />
+  </Suspense>}
   {!!selectedStores.length && <AssignmentReview key={service + ':' + selected.join(',') + ':' + revision} path={path} service={service}
     rows={selectedStores} onExpired={onExpired} onSave={refresh} />}
   {editor && <TerritoryEditor key={editor.id ?? 'new'} area={editor} path={path} stores={visible}

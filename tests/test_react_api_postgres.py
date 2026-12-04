@@ -595,3 +595,48 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         assert {"New Schedule Changes", "Old Schedule Snapshot"}.issubset(package_book.sheetnames)
         assert client.get(recon_history, params={"snapshot": published["run_id"]}).status_code == 404
         assert client.get(recon_history.replace("/3/", "/4/")).status_code == 403
+
+
+def test_territory_rebalance_preserves_existing_assignment_layers(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    endpoint = "/api/workspaces/3/map/rebalance"
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            UPDATE fp_member.employees SET home_latitude=40.1, home_longitude=-82.4 WHERE id=1;
+            UPDATE fp_member.employees SET home_latitude=40.2, home_longitude=-82.6 WHERE id=2;
+            INSERT INTO fp_member.stores (store_number, store_name, latitude, longitude, active, created_at, updated_at)
+            VALUES ('202','Unassigned near second PMT',40.2,-82.6,true,now(),now());
+        """))
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        proposal = {"layer": "pmt", "targets": [2], "sources": [1], "source_mode": "Pull from selected technicians",
+                    "count": 1, "distance": 50, "initial": True}
+        multi = proposal | {"targets": [1, 2], "sources": [], "source_mode": "Unassigned stores only"}
+        response = client.post(endpoint, headers=headers, json=multi)
+        assert response.is_success, response.text
+        assert [(row["store_number"], row["proposed_employee_id"]) for row in response.json()["rows"]] == [("202", 2)]
+        reviewed = client.post(endpoint, headers=headers, json=proposal)
+        assert reviewed.is_success, reviewed.text
+        change, = reviewed.json()["rows"]
+        assert (change["store_number"], change["current_technician"], change["proposed_technician"]) == (
+            "101", "Field Technician", "Second PMT",
+        )
+        apply = proposal | {"apply": True, "confirm": True, "selected": [change["store_id"]],
+                            "signature": reviewed.json()["signature"]}
+        assert client.post(endpoint.replace("/3/", "/4/"), headers=headers, json=apply).status_code == 403
+        assert client.post(endpoint, headers=headers, json=apply | {"confirm": False}).status_code == 400
+        actual = client.post(endpoint, headers=headers, json=apply)
+        assert actual.is_success, actual.text
+        assert actual.json()["changes"][0]["to"] == "Second PMT"
+        with api_environment.connect() as conn:
+            assignment = conn.execute(text("""
+                select assigned_pmt_employee_id, assigned_brand_team_id, assigned_calibration_employee_id
+                from fp_member.stores where store_number='101'
+            """)).one()
+            assert assignment == (2, 1, None)
+            assert conn.execute(text("select count(*) from fp_member.pmt_assignment_changes")).scalar_one() == 1
+        assert client.post(endpoint, headers=headers, json=apply).status_code == 409

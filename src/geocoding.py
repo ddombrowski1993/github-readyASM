@@ -126,16 +126,18 @@ def census_geocode_oneline(query):
     }
 
 
-def local_coordinate_estimate(city="", state="", zip_code=""):
-    try:
-        from src.database import safe_query
-    except Exception:
-        return None
+def local_coordinate_estimate(city="", state="", zip_code="", *, query=None):
+    if query is None:
+        try:
+            from src.database import safe_query
+        except Exception:
+            return None
+        query = safe_query
     city = clean_address_piece(city)
     state = clean_address_piece(state)
     zip_code = clean_address_piece(zip_code)
     if zip_code:
-        estimate = safe_query(
+        estimate = query(
             """
             select avg(latitude) as latitude, avg(longitude) as longitude, count(*) as matches
             from stores
@@ -154,7 +156,7 @@ def local_coordinate_estimate(city="", state="", zip_code=""):
                 "match_quality": "Local ZIP estimate",
             }
     if city:
-        estimate = safe_query(
+        estimate = query(
             """
             select avg(latitude) as latitude, avg(longitude) as longitude, count(*) as matches
             from stores
@@ -214,7 +216,8 @@ def reverse_geocode_coordinates(latitude, longitude):
     }
 
 
-def geocode_address(address="", city="", state="", zip_code="", return_diagnostics=False):
+def geocode_address(address="", city="", state="", zip_code="", return_diagnostics=False, *,
+                    city_center=app_city_center_for, local_estimate=local_coordinate_estimate):
     diagnostics = []
 
     def attempt(label, callback):
@@ -238,7 +241,7 @@ def geocode_address(address="", city="", state="", zip_code="", return_diagnosti
     city = clean_address_piece(city)
     state = clean_address_piece(state)
     zip_code = clean_address_piece(zip_code)
-    fallback_center = app_city_center_for(city, state) if city and state else None
+    fallback_center = city_center(city, state) if city and state else None
     street_without_unit = strip_unit(address)
     expanded_address = expand_street_suffixes(address)
     expanded_street_without_unit = strip_unit(expanded_address)
@@ -321,7 +324,7 @@ def geocode_address(address="", city="", state="", zip_code="", return_diagnosti
             return finish(result)
     result = attempt(
         f"Local saved-store estimate: {build_address(city, state, zip_code)}",
-        lambda: local_coordinate_estimate(city, state, zip_code),
+        lambda: local_estimate(city, state, zip_code),
     )
     if result:
         return finish(result)
