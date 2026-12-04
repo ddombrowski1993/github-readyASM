@@ -1145,3 +1145,37 @@ def test_equipment_snapshot_comparison_scope_and_assignee_changes(api_environmen
         assert client.get(base + "/2/compare/1").status_code == 400
         assert client.get(base + "/1/compare/999").status_code == 404
         assert client.get(path.replace("/3/", "/4/")).status_code == 403
+
+
+def test_equipment_report_templates_preview_and_download(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/1/report"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        options = client.get(path).json()
+        assert len(options["templates"]) == 11
+        for template in options["templates"]:
+            params = {"template": template, "technician": "Field Technician", "section": "All Work Orders"}
+            response = client.get(path, params=params)
+            assert response.status_code == 200, (template, response.text)
+            assert response.json()["title"] == template
+            assert response.json()["sections"]
+        params = {"template": "Custom Report", "section": "All Work Orders", "scope": "Individual store", "store": "00101"}
+        preview = client.get(path, params=params).json()
+        assert {row["wo"] for row in preview["sections"][0]["rows"]} == {"WO-complete", "WO-open"}
+        excel = client.get(path, params={**params, "format": "xlsx"})
+        assert excel.status_code == 200
+        workbook = load_workbook(BytesIO(excel.content), read_only=True)
+        assert "All Work Orders" in workbook.sheetnames
+        assert "WO-open" in {str(value) for row in workbook["All Work Orders"].values for value in row}
+        pdf = client.get(path, params={**params, "format": "pdf"})
+        assert pdf.status_code == 200
+        assert pdf.content.startswith(b"%PDF") and pdf.content.rstrip().endswith(b"%%EOF")
+        assert client.get(path, params={**params, "source": "none"}).status_code == 200
+        assert client.get(path, params={**params, "section": "unknown"}).status_code == 400
+        assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403

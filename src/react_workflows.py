@@ -204,12 +204,7 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     }
 
 
-def equipment_planned_progress(session, snapshot, filters, source, month, technician, page,
-                               store_status=None, detail_kind="stores"):
-    cycle = snapshot["cycle"].replace("-H", " H")
-    months = [month.isoformat() for month in metrics.cycle_months(cycle)]
-    if month and month not in months:
-        raise ValueError("Choose a scheduled month in this reporting cycle.")
+def equipment_schedule_source(session, cycle, source):
     runs = equipment_schedule.schedule_runs(session, cycle)
     refs = equipment_storage.reference(session, cycle, "schedule")
     sources = [{"value": str(run.id), "label": f"{run.run_name} · {run.status} · #{run.id}"} for run in runs]
@@ -226,13 +221,15 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     else:
         run = next(run for run in runs if str(run.id) == source)
         plan = equipment_schedule.read_schedule(session, run, cycle)
-    frame, config = equipment_reporting_data(session, snapshot)
+    return sources, source, plan
+
+
+def equipment_schedule_scope(session, cycle, frame, filters, plan):
     team = frame
     org_filters = {key: filters[key] for key in ("director", "rsm", "asm") if key in filters}
     for key, value in org_filters.items():
         team = team[team[key].eq(value)]
-    reporting_stores = set(team["store"])
-    stores = set(reporting_stores)
+    stores = set(team["store"])
     if org_filters:
         if "director" not in org_filters:
             stores.update(
@@ -241,6 +238,101 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
             )
         people = set(team.loc[team["is_person"], "technician_key"])
         plan = plan[plan["store"].isin(stores) | plan["scheduled_technician"].map(metrics.person_key).isin(people)]
+    return team, stores, plan
+
+
+def equipment_report(session, snapshot, filters, params):
+    from src.equipment_report_tables import TEMPLATES, report_tables
+
+    cycle = snapshot["cycle"].replace("-H", " H")
+    months = metrics.cycle_months(cycle)
+    sources, source, regional_plan = equipment_schedule_source(session, cycle, params.get("source"))
+    regional, config = equipment_reporting_data(session, snapshot)
+    scoped, _, plan = equipment_schedule_scope(session, cycle, regional, filters, regional_plan)
+    baseline = regional
+    for key in ("equipment", "status"):
+        if key in filters:
+            baseline = baseline[baseline[key].eq(filters[key])]
+            scoped = scoped[scoped[key].eq(filters[key])]
+    choices = {key: _options(scoped, key) for key in ("asm", "rsm", "director")}
+    choices["technicians"] = _options(scoped[scoped["is_person"]], "technician")
+    sections = list(dict.fromkeys(section for group in TEMPLATES.values() for section in group))
+    options = {"templates": list(TEMPLATES), "sections": [*sections, "All Work Orders"],
+               "sources": sources, "source": source, "choices": choices,
+               "months": [month.isoformat() for month in months]}
+    template = params.get("template")
+    if template is None:
+        return options, None
+    if template not in TEMPLATES:
+        raise ValueError("Choose a supported equipment report template.")
+    scope = params.get("scope", "Current filters")
+    if template == "Regional Management Overview":
+        scope = "Authorized comparison"
+    elif template == "Individual Technician Action Report":
+        scope = "Individual technician"
+    mode = params.get("population", "Partially completed stores only")
+    context = [cycle, f"Data as of {snapshot['date']}", scope,
+               next(item["label"] for item in sources if item["value"] == source), f"Equipment population: {mode}"]
+    aliases = config.get("aliases") or {}
+    if scope in {"Authorized comparison", "Individual store"}:
+        scoped, plan = baseline, regional_plan
+    progress = equipment_schedule.scheduled_progress(plan, baseline[baseline["store"].isin(plan["store"])], aliases)
+    if scope in {"Individual technician", "Multiple technicians"}:
+        names = set(params.getlist("technician"))
+        if not names or (scope == "Individual technician" and len(names) != 1) or not names.issubset(choices["technicians"]):
+            raise ValueError("Choose technicians in the current reporting scope.")
+        scoped = scoped[scoped["technician"].isin(names)]
+        keys = {metrics.person_key(name) for name in names}
+        progress = progress[progress["scheduled_key"].isin(keys)]
+        context.append(", ".join(sorted(names)))
+    elif scope in {"ASM", "RSM", "Director"}:
+        key = scope.casefold()
+        selected = params.get("dimension")
+        if selected not in choices[key]:
+            raise ValueError("Choose an organizational group in the current reporting scope.")
+        scoped = scoped[scoped[key].eq(selected)]
+        progress = progress[progress["store"].isin(scoped["store"])]
+        context.append(selected)
+    elif scope == "Individual store":
+        selected = metrics.store_number(params.get("store"))
+        if not selected:
+            raise ValueError("Enter a store number.")
+        scoped = baseline[baseline["store"].eq(selected)]
+        progress = progress[progress["store"].eq(selected)]
+        context.append(selected)
+    elif scope == "Scheduled month":
+        selected = params.get("month")
+        if selected not in options["months"]:
+            raise ValueError("Choose a month in this reporting cycle.")
+        progress = progress[progress["scheduled_month"].astype(str).eq(selected)]
+        scoped = baseline[baseline["store"].isin(progress["store"])]
+        context.append(selected)
+    elif scope not in {"Current filters", "Authorized comparison"}:
+        raise ValueError("Choose a supported report scope.")
+    thresholds = metrics.Thresholds(**{key: config[key] for key in ("heavy", "low", "gap") if key in config})
+    tables = report_tables(scoped, baseline, progress, cycle, thresholds, config, mode)
+    options["sections"] = list(tables)
+    if template in {"ASM Comparison Report", "RSM and Director Comparison Report"}:
+        table = tables["Management Comparison"]
+        asm_rows = table["comparison_level"].eq("ASM")
+        tables["Management Comparison"] = table[asm_rows if template == "ASM Comparison Report" else ~asm_rows]
+    sections = list(dict.fromkeys(params.getlist("section"))) if template == "Custom Report" else TEMPLATES[template]
+    if not sections or any(section not in tables for section in sections):
+        raise ValueError("Choose valid report sections.")
+    selected = {name: tables[name] for name in sections}
+    return options, (template, " · ".join(context), selected, not (scoped.empty and progress.empty))
+
+
+def equipment_planned_progress(session, snapshot, filters, source, month, technician, page,
+                               store_status=None, detail_kind="stores"):
+    cycle = snapshot["cycle"].replace("-H", " H")
+    months = [month.isoformat() for month in metrics.cycle_months(cycle)]
+    if month and month not in months:
+        raise ValueError("Choose a scheduled month in this reporting cycle.")
+    sources, source, plan = equipment_schedule_source(session, cycle, source)
+    frame, config = equipment_reporting_data(session, snapshot)
+    team, stores, plan = equipment_schedule_scope(session, cycle, frame, filters, plan)
+    reporting_stores = set(team["store"])
     aliases = config.get("aliases") or {}
     scheduled_stores = set(plan["store"])
     scheduled_people = {aliases.get(key, key) for key in plan["scheduled_technician"].map(metrics.person_key)}

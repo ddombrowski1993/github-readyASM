@@ -354,6 +354,10 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
     <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); setPage(1) }} />
     <EquipmentSnapshotHistory path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
+    <details className="panel"><summary>Generate equipment reports</summary>
+      <EquipmentReports key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/report'}
+        filters={filters} referenceRevision={referenceRevision} onExpired={onExpired} />
+    </details>
     <EquipmentReferenceImport path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
       onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
     <details className="panel">
@@ -370,6 +374,76 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
 
 function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
+}
+
+function EquipmentReports({ path, filters, referenceRevision, onExpired }) {
+  const [open, setOpen] = useState(false)
+  const [settings, setSettings] = useState({
+    template: 'Team Performance Report', scope: 'Current filters', source: '', population: 'Partially completed stores only',
+    month: '', store: '', dimension: '',
+  })
+  const [technicians, setTechnicians] = useState([])
+  const [sections, setSections] = useState(['Executive Summary'])
+  const [preview, setPreview] = useState(null)
+  const optionsQuery = new URLSearchParams({ ...filters, rev: referenceRevision })
+  const { data, error } = useResource(open ? path + '?' + optionsQuery : null, onExpired)
+  const scope = settings.template === 'Individual Technician Action Report' ? 'Individual technician'
+    : settings.template === 'Regional Management Overview' ? 'Authorized comparison' : settings.scope
+  const params = new URLSearchParams({ ...filters, ...settings, scope })
+  for (const name of technicians) params.append('technician', name)
+  if (settings.template === 'Custom Report') for (const section of sections) params.append('section', section)
+  const previewPath = path + '?' + params
+  const report = useResource(preview === previewPath ? preview : null, onExpired)
+  const update = (key, value) => { setSettings(current => ({ ...current, [key]: value })); setPreview(null) }
+  const selectedValues = event => Array.from(event.target.selectedOptions, option => option.value)
+  if (!open) return <p><Button onClick={() => setOpen(true)}>Load equipment report options</Button></p>
+  if (!data) return <Pending error={error} />
+  return <>
+    <div className="filterbar">
+      <Select label="Equipment report template" value={settings.template} options={data.templates}
+        onChange={value => { update('template', value); setTechnicians([]) }} />
+      <Select label="Equipment report schedule source" value={settings.source || data.source} options={data.sources}
+        onChange={value => update('source', value)} />
+      {scope !== 'Individual technician' && settings.template !== 'Regional Management Overview' &&
+        <Select label="Equipment report scope" value={scope}
+          options={['Current filters', 'Multiple technicians', 'ASM', 'RSM', 'Director', 'Authorized comparison', 'Individual store', 'Scheduled month']}
+          onChange={value => { setTechnicians([]); setSettings(current => ({ ...current, scope: value, dimension: '' })); setPreview(null) }} />}
+      <Select label="Equipment population" value={settings.population}
+        options={['Partially completed stores only', 'All incomplete scheduled stores', 'All outstanding work orders in reporting scope']}
+        onChange={value => update('population', value)} />
+      {scope === 'Individual technician' && <Select label="Report technician" value={technicians[0] ?? ''}
+        options={[{ value: '', label: 'Choose a technician' }, ...data.choices.technicians]}
+        onChange={value => { setTechnicians(value ? [value] : []); setPreview(null) }} />}
+      {scope === 'Multiple technicians' && <label className="select-control">Report technicians
+        <select multiple value={technicians} onChange={event => { setTechnicians(selectedValues(event)); setPreview(null) }}>
+          {data.choices.technicians.map(name => <option key={name}>{name}</option>)}
+        </select></label>}
+      {['ASM', 'RSM', 'Director'].includes(scope) && <Select label={'Report ' + scope} value={settings.dimension}
+        options={[{ value: '', label: 'Choose a group' }, ...data.choices[scope.toLowerCase()]]} onChange={value => update('dimension', value)} />}
+      {scope === 'Scheduled month' && <Select label="Report scheduled month" value={settings.month}
+        options={[{ value: '', label: 'Choose a month' }, ...data.months.map(month => ({ value: month, label: formatReleaseMonth(month) }))]}
+        onChange={value => update('month', value)} />}
+      {scope === 'Individual store' && <label className="select-control">Report store number
+        <input value={settings.store} onChange={event => update('store', event.target.value)} /></label>}
+      {settings.template === 'Custom Report' && <label className="select-control">Report sections
+        <select multiple value={sections} onChange={event => { setSections(selectedValues(event)); setPreview(null) }}>
+          {data.sections.map(name => <option key={name}>{name}</option>)}
+        </select></label>}
+      <Button variant="primary" onClick={() => setPreview(previewPath)}>Preview equipment report</Button>
+    </div>
+    {preview && (report.data ? <>
+      <h3>{report.data.title}</h3><p>{report.data.context}</p>
+      {report.data.has_data ? <div className="filterbar">{[['xlsx', 'Excel', 125000], ['pdf', 'PDF', 5000]].map(([format, label, limit]) =>
+        report.data.row_count <= limit ? <a key={format} className="button secondary" href={'/api/' + previewPath + '&format=' + format}><Download size={16} />Download equipment {label}</a>
+          : <span key={format}>{label} requires {limit.toLocaleString()} rows or fewer.</span>)}</div>
+        : <p>No report data matches the selected options.</p>}
+      {report.data.sections.map(section => <details key={section.title}>
+        <summary>{section.title} · {section.total.toLocaleString()} rows</summary>
+        <Grid rows={section.rows} columns={Object.fromEntries(section.columns.map(column => [column, column.replaceAll('_', ' ')]))} />
+        {section.total > section.rows.length && <p>Showing the first {section.rows.length} rows. Downloads include the complete section.</p>}
+      </details>)}
+    </> : <Pending error={report.error} />)}
+  </>
 }
 
 function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpired }) {

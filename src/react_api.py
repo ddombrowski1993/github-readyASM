@@ -993,6 +993,44 @@ def equipment_compare_snapshots(request):
         return JSONResponse(workflows.equipment_snapshot_comparison(session, previous, current, filters))
 
 
+def equipment_report(request):
+    from src.equipment_reporting_exports import excel_report, pdf_report
+
+    schema = workspace_schema(request)
+    params = request.query_params
+    if len(request.scope["query_string"]) > 16384:
+        raise ApiError(400, "Too many report filters.")
+    filters = {key: params[key] for key in (*workflows.ORG_FILTERS, "status") if key in params}
+    output = params.get("format")
+    if output is not None and output not in {"xlsx", "pdf"}:
+        raise ApiError(400, "Choose Excel or PDF.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        snapshot = next((row for row in workflows.reporting_snapshots(session)
+                         if row["id"] == request.path_params["snapshot"]), None)
+        if snapshot is None:
+            raise ApiError(404, "Reporting snapshot not found.")
+        try:
+            options, report = workflows.equipment_report(session, snapshot, filters, params)
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    if report is None:
+        return JSONResponse(options)
+    title, context, tables, has_data = report
+    row_count = sum(len(table) for table in tables.values())
+    if output is None:
+        return JSONResponse({"title": title, "context": context, "has_data": has_data, "row_count": row_count,
+                             "sections": [{"title": name, "total": len(table), "columns": list(table.columns),
+                                           "rows": workflows.json_records(table.head(20))} for name, table in tables.items()]})
+    limit = 5000 if output == "pdf" else 125000
+    if not has_data or row_count > limit:
+        raise ApiError(400, f"Choose a report with data and no more than {limit:,} rows.")
+    if output == "pdf":
+        body, mime = pdf_report(title, context, tables), "application/pdf"
+    else:
+        body, mime = excel_report(title, context, tables), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(body, media_type=mime, headers={"Content-Disposition": f'attachment; filename="equipment-report.{output}"'})
+
+
 def equipment_planned_progress(request):
     schema = workspace_schema(request)
     _, page = search_params(request)
@@ -1339,6 +1377,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/compare/{previous:int}", equipment_compare_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/planned", equipment_planned_progress),
+        Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/report", equipment_report),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/reference", equipment_reference_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),

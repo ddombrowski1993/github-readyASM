@@ -17,6 +17,10 @@ from src.equipment_reporting import configured_completion_thresholds
 from src import equipment_reporting_schedule as schedule
 from src import equipment_reporting_store as storage
 from src.auth import authenticated_user_id, can_access_account_slug, current_account_schema, effective_account_slug
+from src.equipment_report_tables import (
+    DEFAULT_VENDORS, MONTH_COLUMNS, SCHEDULE_DETAIL, SUMMARY_COLUMNS, TEAM_COLUMNS, TEMPLATES,
+    columns, dispatch_analysis, equipment_heatmap, heatmap_matrix, monthly_display, report_tables, vendor_analysis,
+)
 from src.equipment_reporting_exports import PERCENT_FIELDS, excel_report, label, pdf_report, present
 from src.utils import can_edit_current_scope, switch_workspace
 
@@ -28,21 +32,10 @@ PREVIEW_REQUIRED_ATTRIBUTES = (
 )
 SECTIONS = ["Overview", "Team & Technician Analysis", "Performance Comparison", "Schedule & Store Progress",
             "Incomplete Stores & Work Orders", "Import & Reports"]
-TEAM_COLUMNS = ["technician", "total", "closed", "accepted", "wip", "open", "completion", "stores", "insight"]
-SCHEDULE_DETAIL = ["scheduled_technician", "scheduled_month", "store",
-                   "total_assigned", "eligible_assigned", "closed_assigned", "open_assigned",
-                   "total", "eligible", "closed", "open", "cancelled", "unknown",
-                   "assigned_completion", "completion", "completion_status", "assignment_mismatch", "ambiguous_schedule"]
-MONTH_COLUMNS = ["scheduled_technician", "scheduled_month", "scheduled_stores", "assigned_wos",
-                 "eligible_assigned", "completed_assigned", "open_assigned", "cancelled_assigned", "unknown_assigned",
-                 "total", "eligible", "closed", "open", "cancelled", "unknown", "fully_complete", "partial", "not_started", "in_progress",
-                 "no_data", "mismatches", "completion", "store_completion"]
-SUMMARY_COLUMNS = ["total", "closed", "open", "accepted", "wip", "cancelled", "unknown", "completion", "technicians", "workload", "open_per_tech", "stores"]
 COMPARISON_COLUMNS = ["total", "closed", "accepted", "wip", "open", "completion", "technicians", "workload",
                       "open_per_tech", "stores", "workload_vs_region", "completion_difference_pp", "completion_rank", "workload_rank", "insight"]
 AUTHORIZED = "Authorized population"
 ALL = "All"
-DEFAULT_VENDORS = ["Vixxo", "Smart Care Equipment Solutions", "Mako Industries"]
 ASSIGNEE_CLASSES = ["Field Technician", "Management-held", "Unverified Assignee", "Help Desk", "Vendor", "Unassigned", "Other assignee"]
 COMPLETION_COLORS = {"Green": "#198754", "Yellow": "#e6a700", "Orange": "#e67e22", "Red": "#c83e4d"}
 
@@ -72,10 +65,6 @@ def build_identifier():
                                        stderr=subprocess.DEVNULL, text=True, timeout=1).strip()
     except Exception:
         return "build id unavailable"
-
-
-def columns(frame, names):
-    return frame[list(dict.fromkeys(name for name in names if name in frame))]
 
 
 def dataframe(frame, key, page_size=50, highlight_asm=None):
@@ -176,31 +165,6 @@ def progress_filters(progress, context_date, prefix, incomplete=False):
     return result[~result["completion_status"].eq(schedule.COMPLETE)] if incomplete else result
 
 
-def heatmap_matrix(monthly, cycle, field, technicians=None):
-    months = metrics.cycle_months(cycle)
-    scheduled_people = set(monthly["scheduled_technician"]) if not monthly.empty else set()
-    if monthly.empty:
-        matrix = pd.DataFrame(index=pd.Index([], name="scheduled_technician"), columns=months)
-        present_cells = pd.DataFrame(index=pd.Index([], name="scheduled_technician"), columns=months)
-    else:
-        matrix = monthly.pivot(index="scheduled_technician", columns="scheduled_month", values=field).reindex(columns=months)
-        present_cells = monthly.pivot(index="scheduled_technician", columns="scheduled_month", values="scheduled_stores").reindex(columns=months)
-    if technicians is not None:
-        matrix = matrix.reindex(index=sorted(set(technicians), key=str.casefold))
-        present_cells = present_cells.reindex(index=matrix.index)
-    matrix = matrix.astype(object).mask(matrix.isna() & present_cells.notna(), "Missing data")
-    matrix = matrix.astype(object).where(matrix.notna(), "—")
-    if technicians is not None:
-        # A technician who has some scheduled months gets a neutral dash for
-        # months with no assignment. Reserve the explicit missing-schedule
-        # message for a technician with no rows in the selected source at all.
-        missing_people = matrix.index.difference(scheduled_people)
-        if len(missing_people):
-            matrix.loc[missing_people, :] = "No schedule found"
-    matrix.columns = [month.strftime("%b %Y") for month in months]
-    return matrix.reset_index()
-
-
 def released_heatmap_matrix(monthly, cycle, technicians):
     months = metrics.cycle_months(cycle)
     labels = [month.strftime("%b %Y") for month in months]
@@ -270,19 +234,6 @@ def count_heat_color(value, maximum):
     return f"background-color: #{red:02x}{green:02x}{blue:02x}"
 
 
-def equipment_heatmap(breakdown, totals, measure, limit=12):
-    value = {"Outstanding WO count": "open", "Completed WO count": "completed",
-             "Completion percentage": "completion", "Percentage remaining": "open_pct"}[measure]
-    categories = totals.nlargest(limit, "open")["equipment"].tolist() if not totals.empty else []
-    subset = breakdown[breakdown["equipment"].isin(categories)]
-    if subset.empty:
-        return pd.DataFrame(columns=["Technician", *categories])
-    matrix = subset.pivot(index="technician", columns="equipment", values=value).reindex(columns=categories)
-    totals_row = totals.set_index("equipment").reindex(categories)[value]
-    matrix.loc["Team Total"] = totals_row
-    return matrix.reset_index(names="Technician")
-
-
 def completion_stack(monthly, month=None):
     if monthly.empty:
         return pd.DataFrame()
@@ -331,26 +282,6 @@ def charts(frame, group, baseline, key, green_threshold=.9, yellow_threshold=.8,
     st.plotly_chart(fig, width="stretch")
 
 
-def monthly_display(monthly):
-    labels = {
-        "total": "Whole-store WOs (all statuses)", "eligible": "Whole-store eligible WOs",
-        "closed": "Whole-store completed WOs (Closed Complete)", "open": "Whole-store remaining WOs (Accepted + WIP)",
-        "cancelled": "Whole-store cancelled WOs", "unknown": "Whole-store other status WOs",
-        "completion": "Whole-store WO completion %", "store_completion": "Fully completed stores %",
-        "assigned_wos": "Scheduled technician WOs (all statuses)",
-        "eligible_assigned": "Scheduled technician eligible WOs",
-        "completed_assigned": "Scheduled technician completed WOs (Closed Complete)",
-        "open_assigned": "Scheduled technician remaining WOs (Accepted + WIP)",
-        "cancelled_assigned": "Scheduled technician cancelled WOs",
-        "unknown_assigned": "Scheduled technician other status WOs",
-        "scheduled_stores": "Scheduled stores", "fully_complete": "Fully completed stores",
-        "partial": "Partially completed stores", "not_started": "Not started stores",
-        "in_progress": "In-progress stores (no closed WOs)", "no_data": "Stores with missing reporting data",
-        "mismatches": "Stores with assignment discrepancy",
-    }
-    return columns(monthly, MONTH_COLUMNS).rename(columns=labels)
-
-
 def hierarchy_rows(frame, by):
     if frame.empty:
         return pd.DataFrame()
@@ -368,22 +299,6 @@ def hierarchy_table(frame, by, sort_field="completion"):
         return grouped
     fields = [*by, "accepted", "accepted_pct", "wip", "wip_pct", "closed", "closed_pct", "display_total", "completion"]
     return grouped.sort_values(sort_field, ascending=False, na_position="last")[fields]
-
-
-def vendor_analysis(frame, approved):
-    contracted = frame[frame["vendor"].ne("")]
-    output = columns(metrics.aggregate(contracted, ["vendor"]), ["vendor", "total", "closed", "open", "stores"])
-    configured = [metrics.person_key(name) for name in approved if name.strip()]
-    output["configured_list_status"] = output["vendor"].map(
-        lambda name: "On configured list" if any(vendor in metrics.person_key(name) for vendor in configured)
-        else "Not on configured list" if configured else "Vendor-contracted",
-    )
-    return output
-
-
-def dispatch_analysis(frame, dimension):
-    rows = frame[frame["open"]]
-    return rows.groupby([dimension, "dispatched"], as_index=False).agg(open=("wo", "nunique")).sort_values("open", ascending=False)
 
 
 def preview_cache(filename, payload, workspace_session, sheet=None):
@@ -567,68 +482,6 @@ def methodology(engine, baseline, config, thresholds, prefix):
                 st.rerun()
             except (ValueError, PermissionError) as exc:
                 st.warning(str(exc))
-
-
-def report_tables(frame, baseline, progress, cycle, thresholds, config, equipment_mode="Partially completed stores only"):
-    monthly = schedule.monthly_progress(progress)
-    people = metrics.technician_comparison(frame, baseline, thresholds)
-    orders = schedule.action_orders(frame, progress, False)
-    baseline_summary = pd.DataFrame([metrics.benchmarks(baseline)])
-    insights = metrics.comparison(frame.assign(scope="Selected scope"), baseline, ["scope"], thresholds)
-    names = ["workload_vs_region", "completion_difference_pp", "benchmark_closed", "closed_gap", "insight"]
-    summary = metrics.totals(frame)[SUMMARY_COLUMNS].to_dict()
-    if not insights.empty:
-        summary.update(insights.iloc[0][names].to_dict())
-    comparison_parts = []
-    for level_name, group_names in [("ASM", ["asm_key"]), ("RSM", ["rsm"]),
-                                    ("Director / RSM Group", ["director", "rsm"]), ("Director", ["director"])]:
-        table = metrics.comparison(frame, baseline, group_names, thresholds)
-        if level_name == "ASM" and not table.empty:
-            names = frame.drop_duplicates("asm_key").set_index("asm_key")["asm"]
-            table["asm"] = table["asm_key"].map(names)
-        table["comparison_level"] = level_name
-        comparison_parts.append(table)
-    equipment_population = schedule.equipment_population(frame, progress, equipment_mode)
-    equipment_summary = schedule.equipment_totals(equipment_population)
-    technician_equipment = schedule.equipment_breakdown(equipment_population)
-    equipment_orders = equipment_population[equipment_population["open"]]
-    return {
-        "Executive Summary": pd.DataFrame([summary]),
-        "Team Performance": columns(people, TEAM_COLUMNS + ["completion_rank", "workload_rank"]),
-        "Monthly Progress": monthly_display(monthly),
-        "WO Completion Matrix": heatmap_matrix(monthly, cycle, "completion"),
-        "Store Completion Matrix": heatmap_matrix(monthly, cycle, "store_completion"),
-        "Store Progress": columns(progress, SCHEDULE_DETAIL),
-        "Earlier-Month Work": schedule.earlier_incomplete(monthly),
-        "Incomplete Stores": columns(progress[progress["open"].gt(0)], SCHEDULE_DETAIL),
-        "Outstanding Work Orders": columns(orders, ["scheduled_month", *metrics.DETAIL_COLUMNS]),
-        "Equipment Trends": schedule.equipment_trends(schedule.action_orders(frame, progress, True)),
-        "Team Outstanding Equipment PMs": equipment_summary,
-        "Outstanding Equipment by Technician": technician_equipment,
-        "Equipment Performance Heatmap": equipment_heatmap(technician_equipment, equipment_summary, "Outstanding WO count"),
-        "Equipment Outstanding Work Orders": columns(equipment_orders, ["scheduled_month", *metrics.DETAIL_COLUMNS]),
-        "Benchmarks": columns(baseline_summary, SUMMARY_COLUMNS + ["named_asms", "median_workload"]),
-        "Management Comparison": pd.concat(comparison_parts, ignore_index=True),
-        "Vendor Analysis": vendor_analysis(frame, config.get("vendors", DEFAULT_VENDORS)),
-        "Dispatch Month": dispatch_analysis(frame, "asm"),
-        "All Work Orders": columns(frame, metrics.DETAIL_COLUMNS),
-    }
-
-
-TEMPLATES = {
-    "Regional Management Overview": ["Executive Summary", "Management Comparison", "Benchmarks", "Vendor Analysis", "Dispatch Month"],
-    "Director/RSM/ASM Summary Report": ["Executive Summary", "Management Comparison", "Benchmarks"],
-    "Team Performance Report": ["Executive Summary", "Team Performance", "Monthly Progress", "WO Completion Matrix", "Earlier-Month Work", "Incomplete Stores", "Team Outstanding Equipment PMs", "Equipment Performance Heatmap", "Benchmarks"],
-    "Individual Technician Action Report": ["Executive Summary", "Monthly Progress", "Earlier-Month Work", "Incomplete Stores", "Outstanding Work Orders", "Equipment Trends", "Outstanding Equipment by Technician", "Equipment Outstanding Work Orders"],
-    "Monthly Schedule Progress Report": ["Monthly Progress", "WO Completion Matrix", "Store Completion Matrix", "Earlier-Month Work", "Store Progress"],
-    "Incomplete Stores Report": ["Incomplete Stores", "Outstanding Work Orders", "Equipment Trends", "Team Outstanding Equipment PMs", "Outstanding Equipment by Technician", "Equipment Outstanding Work Orders"],
-    "Management Comparison Report": ["Executive Summary", "Management Comparison", "Benchmarks", "Vendor Analysis", "Dispatch Month"],
-    "ASM Comparison Report": ["Management Comparison", "Benchmarks"],
-    "RSM and Director Comparison Report": ["Management Comparison", "Benchmarks"],
-    "Outstanding Equipment Report": ["Team Outstanding Equipment PMs", "Outstanding Equipment by Technician",
-                                     "Equipment Performance Heatmap", "Equipment Outstanding Work Orders"],
-    "Custom Report": [],
-}
 
 
 def render_exports(frame, baseline, progress, region_progress, snapshot, thresholds, config, prefix, schedule_source):
