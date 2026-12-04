@@ -61,6 +61,8 @@ from src.scheduler import TERRITORY_DIRECTIONS, haversine_miles, is_company_holi
 from src import pmt_planning
 from src import pmt_schedule_writes
 from src.pmt_schedule_writes import (
+    pmt_period_label, live_pmt_schedule_item, pmt_cycle_overlap_scope, pmt_publish_stop_keys,
+    pmt_duplicate_draft_stops, pmt_cycle_coverage, pmt_new_cycle_conflicts,
     active_pmt_status_condition, distinct_store_count, is_editable_pmt_run_status, normalize_pmt_schedule_proposal,
     normalize_run_status, pmt_ordered_month_counts, pmt_run_edit_block_message, pmt_run_edit_check,
     proposal_assignment_validation_frame, resequence_pmt_month, save_priority_route_overflow, scalar_date, scalar_int,
@@ -200,11 +202,6 @@ def add_months(value, months):
     year = value.year + month // 12
     month = month % 12 + 1
     return date(year, month, 1)
-
-
-def pmt_period_label(start_month, end_month):
-    start_label = month_label(start_month)
-    return start_label if start_month == end_month else f"{start_label} - {month_label(end_month)}"
 
 
 def first_workday(value, avoid_weekends=True, avoid_holidays=True, employee_id=None, avoid_pto=True):
@@ -3183,86 +3180,9 @@ def is_active_pmt_schedule_item(item):
 
 
 def create_pmt_reconciliation_snapshots(session, selected_ids, reason="", purpose="reconciliation"):
-    if not selected_ids:
-        return 0
-    source_run_ids = {
-        int(run_id)
-        for run_id in session.scalars(
-            select(ScheduleItem.pmt_schedule_run_id).where(
-                ScheduleItem.id.in_([int(value) for value in selected_ids]),
-                ScheduleItem.pmt_schedule_run_id.is_not(None),
-            )
-        ).all()
-        if run_id
-    }
-    snapshots_created = 0
-    timestamp = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
-    for run_id in sorted(source_run_ids):
-        source_run = session.get(PMTScheduleRun, int(run_id))
-        if not source_run:
-            continue
-        source_items = session.scalars(
-            select(ScheduleItem)
-            .where(ScheduleItem.pmt_schedule_run_id == int(run_id))
-            .order_by(ScheduleItem.schedule_date, ScheduleItem.employee_id, ScheduleItem.sequence_number, ScheduleItem.id)
-        ).all()
-        if not source_items:
-            continue
-        snapshot_run = PMTScheduleRun(
-            run_name=f"Snapshot before {purpose} - {source_run.run_name} - {timestamp}"[:220],
-            cycle_start=source_run.cycle_start,
-            cycle_end=source_run.cycle_end,
-            months=source_run.months,
-            default_monthly_target=source_run.default_monthly_target,
-            direction=source_run.direction,
-            schedule_mode=source_run.schedule_mode,
-            distance_method=source_run.distance_method,
-            status="Snapshot",
-            technician_count=source_run.technician_count,
-            store_count=source_run.store_count,
-            unscheduled_count=source_run.unscheduled_count,
-            created_by=st.session_state.get("username", ""),
-            notes=f"Read-only schedule snapshot before {purpose}. Source run #{source_run.id}. Reason: {clean(reason)}",
-        )
-        session.add(snapshot_run)
-        session.flush()
-        snapshot_schedule = Schedule(
-            schedule_name=snapshot_run.run_name,
-            schedule_type="PMT Reconciliation Snapshot",
-            start_date=source_run.cycle_start,
-            end_date=source_run.cycle_end,
-            status="Snapshot",
-            created_by=st.session_state.get("username", ""),
-            notes=f"Old schedule snapshot for source PMT run #{source_run.id}.",
-        )
-        session.add(snapshot_schedule)
-        session.flush()
-        for item in source_items:
-            session.add(
-                ScheduleItem(
-                    schedule_id=snapshot_schedule.id,
-                    schedule_date=item.schedule_date,
-                    sequence_number=item.sequence_number,
-                    store_id=item.store_id,
-                    employee_id=item.employee_id,
-                    team_id=item.team_id,
-                    work_type=item.work_type,
-                    schedule_source="PMT Reconciliation Old Schedule Snapshot",
-                    pmt_schedule_run_id=snapshot_run.id,
-                    cycle_label=item.cycle_label,
-                    deferred_work_order_id=item.deferred_work_order_id,
-                    planned_start_time=item.planned_start_time,
-                    planned_end_time=item.planned_end_time,
-                    status=item.status,
-                    original_schedule_date=item.original_schedule_date,
-                    rescheduled_from_item_id=item.rescheduled_from_item_id,
-                    rain_delay=item.rain_delay,
-                    weather_notes=item.weather_notes,
-                    completion_notes=item.completion_notes,
-                )
-            )
-        snapshots_created += 1
-    return snapshots_created
+    return pmt_schedule_writes.create_pmt_reconciliation_snapshots(
+        session, selected_ids, reason, purpose, actor=st.session_state.get("username", ""),
+    )
 
 
 def apply_pmt_reconciliation_transfers(schedule_item_ids, effective_date, reason="", monthly_target=10):
@@ -5023,55 +4943,6 @@ def build_pmt_draft(
                                          avoid_holidays, avoid_pto, schedule_mode, territories, workday=first_workday)
 
 
-def live_pmt_schedule_item():
-    historical_run_ids = select(PMTScheduleRun.id).where(
-        func.lower(func.trim(PMTScheduleRun.status)).in_(list(PMT_NON_EDITABLE_RUN_STATUSES))
-    )
-    return ScheduleItem.pmt_schedule_run_id.is_(None) | ScheduleItem.pmt_schedule_run_id.not_in(historical_run_ids)
-
-
-def pmt_cycle_overlap_scope(employee_ids, start_month, cycle_end, store_ids=()):
-    return (
-        ScheduleItem.work_type == "PMT",
-        live_pmt_schedule_item(),
-        ScheduleItem.employee_id.in_(employee_ids) | ScheduleItem.store_id.in_(store_ids),
-        ScheduleItem.schedule_date.between(start_month, cycle_end),
-    )
-
-
-def pmt_new_cycle_conflicts(employee_ids, start_month, cycle_end, store_ids=()):
-    unfinished = active_pmt_status_condition(ScheduleItem.status)
-    return (
-        select(
-            ScheduleItem.id.label("item_id"), ScheduleItem.pmt_schedule_run_id.label("run_id"),
-            ScheduleItem.schedule_id, ScheduleItem.schedule_source,
-            ScheduleItem.employee_id, ScheduleItem.store_id, Store.store_number, Store.city,
-            Employee.full_name.label("technician"), ScheduleItem.schedule_date, ScheduleItem.status,
-            func.coalesce(PMTScheduleRun.run_name, Schedule.schedule_name).label("saved_schedule"),
-            unfinished.label("can_archive"),
-        )
-        .select_from(ScheduleItem)
-        .outerjoin(Schedule, Schedule.id == ScheduleItem.schedule_id)
-        .outerjoin(Employee, Employee.id == ScheduleItem.employee_id)
-        .outerjoin(Store, Store.id == ScheduleItem.store_id)
-        .outerjoin(PMTScheduleRun, PMTScheduleRun.id == ScheduleItem.pmt_schedule_run_id)
-        .where(
-            *pmt_cycle_overlap_scope(employee_ids, start_month, cycle_end, store_ids),
-            unfinished | func.lower(func.trim(ScheduleItem.status)).in_(list(PMT_COMPLETED_STATUSES)),
-        )
-        .order_by(ScheduleItem.schedule_date, Employee.full_name, Store.store_number, ScheduleItem.id)
-    )
-
-
-def pmt_publish_stop_keys(stops, month_column):
-    return stops.assign(month_start=pd.to_datetime(stops[month_column], errors="coerce").dt.to_period("M"))
-
-
-def pmt_duplicate_draft_stops(preview):
-    keys = pmt_publish_stop_keys(preview, "month_start")
-    return preview.loc[keys.duplicated(["employee_id", "store_id", "month_start"], keep=False)]
-
-
 def pmt_new_cycle_overlap_details(preview, start_month, cycle_end):
     employees = preview["employee_id"].dropna().astype(int).unique().tolist()
     stores = preview["store_id"].dropna().astype(int).unique().tolist()
@@ -5095,48 +4966,6 @@ def pmt_new_cycle_overlap_details(preview, start_month, cycle_end):
     ]
     saved["schedule_source"] = saved["schedule_source"].fillna("Not recorded").replace("", "Not recorded")
     return saved
-
-
-def pmt_cycle_coverage(preview, assignments, monthly_targets=None):
-    keys = ["employee_id", "store_id"]
-    expected = assignments[keys + ["technician_name", "store_number"]].drop_duplicates(keys)
-    actual = preview[keys]
-    comparison = expected.merge(actual.drop_duplicates(), on=keys, how="outer", indicator=True)
-    comparison["problem"] = comparison["_merge"].map({
-        "left_only": "Missing assigned stop", "right_only": "Store assigned to another technician or absent from the master list",
-    })
-    issues = comparison.loc[comparison["problem"].notna(), keys + ["store_number", "problem"]].copy()
-    extra_store_numbers = assignments.drop_duplicates("store_id").set_index("store_id")["store_number"]
-    issues["store_number"] = issues["store_number"].fillna(issues["store_id"].map(extra_store_numbers))
-    if "store_number" in preview:
-        store_labels = preview.drop_duplicates("store_id").set_index("store_id")["store_number"]
-        issues["store_number"] = issues["store_number"].fillna(issues["store_id"].map(store_labels))
-
-    repeated = actual.loc[actual.duplicated(keys, keep=False)].drop_duplicates().copy()
-    repeated["store_number"] = repeated["store_id"].map(extra_store_numbers)
-    repeated["problem"] = "Store scheduled more than once in the cycle"
-    issues = pd.concat([issues, repeated], ignore_index=True)
-
-    names = expected.drop_duplicates("employee_id").set_index("employee_id")["technician_name"]
-    counts = pd.concat([
-        expected.groupby("employee_id").size().rename("assigned_stores"),
-        actual.groupby("employee_id").size().rename("draft_stops"),
-    ], axis=1).fillna(0).astype(int)
-    if "technician" in preview:
-        names = names.combine_first(preview.drop_duplicates("employee_id").set_index("employee_id")["technician"])
-    counts.insert(0, "technician", names.reindex(counts.index))
-    issues["technician"] = issues["employee_id"].map(names)
-    if monthly_targets:
-        monthly = pmt_publish_stop_keys(preview, "month_start").groupby(["employee_id", "month_start"]).size()
-        for (employee_id, month), count in monthly.items():
-            target = monthly_targets.get(employee_id)
-            if target is not None and count > target:
-                issues.loc[len(issues)] = {
-                    "employee_id": employee_id, "technician": names.get(employee_id),
-                    "problem": f"{month.strftime('%B %Y')}: {count} stops exceeds the monthly target of {target}",
-                }
-    counts["ready"] = ~counts.index.isin(issues["employee_id"])
-    return counts.reset_index(), issues[["technician", "store_number", "store_id", "problem"]]
 
 
 def render_pmt_new_cycle_overlaps(overlaps):
@@ -5163,187 +4992,18 @@ def publish_draft(
     preview, unscheduled_preview, run_name, start_month, months, default_target, direction, schedule_mode,
     replace_existing, *, new_cycle=False, monthly_targets=None,
 ):
-    if preview.empty:
-        return None
-    cycle_end = add_months(start_month, months) - timedelta(days=1)
-    cycle_label = pmt_period_label(start_month, add_months(start_month, months - 1))
-    employee_ids = preview["employee_id"].dropna().astype(int).unique().tolist()
-    if new_cycle:
-        dates = pd.to_datetime(preview["schedule_date"], errors="coerce")
-        planned_months = pd.to_datetime(preview["month_start"], errors="coerce").dt.to_period("M")
-        if not dates.between(pd.Timestamp(start_month), pd.Timestamp(cycle_end)).all() or not dates.dt.to_period("M").eq(planned_months).all():
-            raise ValueError("Every draft stop must have a date inside its planned month in the new cycle. Adjust the draft dates before publishing.")
-        if not pmt_duplicate_draft_stops(preview).empty:
-            raise ValueError("The draft schedules the same technician and store more than once in a month. Review the duplicate stops before publishing.")
     with session_scope() as session:
-        lock_import_writes(session)
-        live_run_item = live_pmt_schedule_item()
-        archived_count = 0
-        completed_keys = set()
-        if new_cycle:
-            assignments = current_assignments_from_database(session)
-            _, coverage_issues = pmt_cycle_coverage(preview, assignments, monthly_targets)
-            if not coverage_issues.empty:
-                raise ValueError("The draft does not match current store assignments or monthly targets. Review the coverage table before publishing.")
-            store_ids = preview["store_id"].dropna().astype(int).unique().tolist()
-            overlapping_items = session.scalars(
-                select(ScheduleItem).where(*pmt_cycle_overlap_scope(employee_ids, start_month, cycle_end, store_ids)).with_for_update()
-            ).all()
-            draft_keys = set(preview[["employee_id", "store_id"]].itertuples(index=False, name=None))
-            completed_keys = {
-                (item.employee_id, item.store_id) for item in overlapping_items
-                if normalize_schedule_status(item.status) in PMT_COMPLETED_STATUSES
-                and (item.employee_id, item.store_id) in draft_keys
-            }
-            if completed_keys == draft_keys:
-                raise ValueError("Every assigned stop in this cycle is already completed. Choose a future period for a new cycle.")
-            unfinished = [
-                item for item in overlapping_items
-                if normalize_schedule_status(item.status) in PMT_ACTIVE_STATUSES
-            ]
-            reason = f"Replaced by verified PMT cycle: {run_name}."
-            create_pmt_reconciliation_snapshots(
-                session, [item.id for item in unfinished], reason, purpose="publishing the new cycle",
-            )
-            for item in unfinished:
-                item.status = "Archived"
-                item.completion_notes = " | ".join(part for part in (clean(item.completion_notes), reason) if part)
-            archived_count = len(unfinished)
-        if replace_existing:
-            existing_items = session.scalars(
-                select(ScheduleItem).where(
-                    ScheduleItem.work_type == "PMT",
-                    live_run_item,
-                    active_pmt_status_condition(ScheduleItem.status),
-                    ScheduleItem.employee_id.in_(employee_ids),
-                    ScheduleItem.schedule_date >= start_month,
-                    ScheduleItem.schedule_date <= cycle_end,
-                )
-            ).all()
-            create_pmt_reconciliation_snapshots(
-                session, [item.id for item in existing_items], f"PMT schedule replaced by {run_name}"
-            )
-            for item in existing_items:
-                item.status = "Superseded"
-        run = PMTScheduleRun(
-            run_name=run_name,
-            cycle_start=start_month,
-            cycle_end=cycle_end,
-            months=months,
-            default_monthly_target=default_target,
-            direction="Per technician" if isinstance(direction, dict) else direction,
-            schedule_mode=schedule_mode,
-            distance_method="Estimated straight-line distance",
-            technician_count=int(preview["employee_id"].nunique()),
-            store_count=len(preview),
-            unscheduled_count=len(unscheduled_preview) if unscheduled_preview is not None else 0,
-            created_by=st.session_state.get("username", ""),
-            notes=f"{cycle_label}\nRoute directions: {json.dumps(direction, sort_keys=True)}" if isinstance(direction, dict) else cycle_label,
+        result = pmt_schedule_writes.publish_draft(
+            session, st.session_state.get("username", ""), preview, unscheduled_preview, run_name, start_month,
+            months, default_target, direction, schedule_mode, replace_existing, new_cycle=new_cycle,
+            monthly_targets=monthly_targets,
         )
-        session.add(run)
-        session.flush()
-        schedule = Schedule(
-            schedule_name=run_name,
-            schedule_type="PMT Monthly Auto-Scheduler",
-            start_date=start_month,
-            end_date=cycle_end,
-            status="Published",
-            created_by=st.session_state.get("username", ""),
-            notes=f"Schedule Source: PMT Monthly Auto-Scheduler | Run ID: {run.id} | Cycle: {cycle_label}",
+    if result:
+        log_action(
+            "pmt schedule run published", "pmt_schedule_runs", result["run_id"],
+            "{created} items created, {skipped} skipped, {archived} archived, {completed_kept} completed kept".format(**result),
         )
-        session.add(schedule)
-        session.flush()
-        created = 0
-        skipped = 0
-        for _, row in preview.iterrows():
-            if (row["employee_id"], row["store_id"]) in completed_keys:
-                continue
-            month_start_value = pd.to_datetime(row["month_start"]).date() if not isinstance(row["month_start"], date) else row["month_start"]
-            schedule_date_value = pd.to_datetime(row["schedule_date"]).date() if not isinstance(row["schedule_date"], date) else row["schedule_date"]
-            month_end = add_months(month_start_value, 1) - timedelta(days=1)
-            duplicate = session.scalar(
-                select(ScheduleItem.id).where(
-                    ScheduleItem.employee_id == int(row["employee_id"]),
-                    ScheduleItem.store_id == int(row["store_id"]),
-                    ScheduleItem.work_type == "PMT",
-                    live_run_item,
-                    active_pmt_status_condition(ScheduleItem.status)
-                    | (func.lower(func.trim(ScheduleItem.status)) == "completed"),
-                    ScheduleItem.schedule_date >= month_start_value,
-                    ScheduleItem.schedule_date <= month_end,
-                )
-            )
-            if duplicate:
-                if new_cycle:
-                    raise ValueError("A conflicting stop was saved during publication. Refresh the draft and try again.")
-                skipped += 1
-                continue
-            session.add(
-                ScheduleItem(
-                    schedule_id=schedule.id,
-                    schedule_date=schedule_date_value,
-                    sequence_number=int(row["sequence_number"]),
-                    store_id=int(row["store_id"]),
-                    employee_id=int(row["employee_id"]),
-                    work_type="PMT",
-                    status=row.get("status", "Scheduled"),
-                    schedule_source="PMT Monthly Auto-Scheduler",
-                    pmt_schedule_run_id=run.id,
-                    cycle_label=cycle_label,
-                    completion_notes=row.get("notes", ""),
-                )
-            )
-            open_backlog = session.query(PMTScheduleBacklog).filter(
-                PMTScheduleBacklog.employee_id == int(row["employee_id"]),
-                PMTScheduleBacklog.store_id == int(row["store_id"]),
-                PMTScheduleBacklog.status.in_(PMT_BACKLOG_OPEN_STATUSES),
-            ).all()
-            for backlog in open_backlog:
-                backlog.status = "Scheduled"
-                backlog.notes = f"{backlog.notes or ''}\nScheduled in PMT run {run.id}.".strip()
-            created += 1
-        if unscheduled_preview is not None and not unscheduled_preview.empty:
-            for _, row in unscheduled_preview.iterrows():
-                employee_id = pd.to_numeric(row.get("employee_id"), errors="coerce")
-                store_id = pd.to_numeric(row.get("store_id"), errors="coerce")
-                if pd.isna(employee_id) or pd.isna(store_id):
-                    continue
-                existing = session.query(PMTScheduleBacklog).filter(
-                    PMTScheduleBacklog.pmt_schedule_run_id == run.id,
-                    PMTScheduleBacklog.employee_id == int(employee_id),
-                    PMTScheduleBacklog.store_id == int(store_id),
-                    PMTScheduleBacklog.status == "Not Scheduled",
-                ).first()
-                if existing:
-                    backlog = existing
-                else:
-                    backlog = PMTScheduleBacklog(
-                        pmt_schedule_run_id=run.id,
-                        employee_id=int(employee_id),
-                        store_id=int(store_id),
-                        cycle_start=start_month,
-                        cycle_end=cycle_end,
-                    )
-                    session.add(backlog)
-                backlog.status = clean(row.get("Status", "")) or "Not Scheduled"
-                backlog.reason = clean(row.get("Reason", "")) or "Too many stores to fit into selected months"
-                backlog.cycles_missed = scalar_int(row.get("Cycles Missed", 1), 1)
-                backlog.priority_score = scalar_int(row.get("Priority Score", 0), 0)
-                backlog.last_scheduled_month = scalar_date(row.get("Last Scheduled Month"))
-                backlog.last_completed_date = scalar_date(row.get("Last Completed Date"))
-                backlog.last_completed_month = month_start(backlog.last_completed_date) if backlog.last_completed_date else None
-                backlog.notes = f"PMT run {run.id}: {backlog.reason}"
-        run.store_count = created
-        run.unscheduled_count = len(unscheduled_preview) if unscheduled_preview is not None else 0
-        run_id = run.id
-    log_action(
-        "pmt schedule run published", "pmt_schedule_runs", int(run_id),
-        f"{created} items created, {skipped} skipped, {archived_count} archived, {len(completed_keys)} completed kept",
-    )
-    return {
-        "run_id": run_id, "created": created, "skipped": skipped,
-        "archived": archived_count, "completed_kept": len(completed_keys),
-    }
+    return result
 
 
 def pmt_publish_conflicts(preview, start_month, months):

@@ -39,26 +39,54 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
   const [overrides, setOverrides] = useState({})
   const [options, setOptions] = useState({ avoid_weekends: true, avoid_holidays: true, avoid_pto: true })
   const [draft, setDraft] = useState(null)
+  const [review, setReview] = useState(null)
+  const [runName, setRunName] = useState('')
+  const [publishConfirmed, setPublishConfirmed] = useState(false)
+  const effectiveName = runName || ('PMT · ' + start + (end !== start ? ' to ' + end : ''))
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [notice, setNotice] = useState('')
   const [confirm, setConfirm] = useState(false)
   const selected = data.technicians.filter(row => !disabled.includes(row.id))
   const activeTarget = row => overrides[row.id] == null ? (useSaved ? row.saved_target : Number(target)) : Number(overrides[row.id])
-  function invalidate() { setDraft(null); setConfirm(false); setNotice(''); setProblem('') }
+  function invalidate() { setDraft(null); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
+  function draftParameters() {
+    return {
+      start, end, mode, direction, default_target: Number(target), use_saved: useSaved, ...options,
+      technicians: selected.map(row => ({
+        id: row.id, ...(overrides[row.id] == null ? {} : { target: Number(overrides[row.id]) }),
+        ...(stores[row.id] ? { stores: stores[row.id] } : {}),
+      })),
+    }
+  }
   async function submit(event) {
     event.preventDefault()
-    setBusy(true); setProblem(''); setNotice(''); setDraft(null)
+    invalidate()
+    setBusy(true)
     try {
-      const result = await post(endpoint + '/draft', {
-        start, end, mode, direction, default_target: Number(target), use_saved: useSaved, ...options,
-        technicians: selected.map(row => ({
-          id: row.id, ...(overrides[row.id] == null ? {} : { target: Number(overrides[row.id]) }),
-          ...(stores[row.id] ? { stores: stores[row.id] } : {}),
-        })),
-      })
-      setDraft(result)
+      setDraft(await post(endpoint + '/draft', draftParameters()))
     } catch (error) {
+      if (error.status === 401) onExpired()
+      else setProblem(error.message)
+    } finally { setBusy(false) }
+  }
+  async function publish(save) {
+    setBusy(true); setProblem(''); setNotice('')
+    try {
+      const result = await post(endpoint + (save ? '/publish-new-cycle' : '/publish-review'), {
+        ...draftParameters(), name: effectiveName,
+        ...(save ? { confirm: publishConfirmed, signature: review.signature } : {}),
+      })
+      if (save) {
+        invalidate()
+        setNotice('Published cycle #' + result.run_id + ' with ' + result.created + ' stops.')
+      } else {
+        setReview(result)
+        setPublishConfirmed(false)
+      }
+    } catch (error) {
+      setReview(null)
+      setPublishConfirmed(false)
       if (error.status === 401) onExpired()
       else setProblem(error.message)
     } finally { setBusy(false) }
@@ -130,6 +158,24 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
       {!!draft.unscheduled.length && <Grid id="store_id" rows={draft.unscheduled} columns={{
         Technician: 'Technician', 'Store Number': 'Store', Reason: 'Unscheduled reason',
       }} />}
+      {!!draft.draft.length && <div className="inline-edit">
+        <label>Schedule name <input maxLength={220} value={effectiveName} onChange={event => {
+          setRunName(event.target.value); setReview(null); setPublishConfirmed(false)
+        }} /></label>
+        <Button onClick={() => publish(false)} disabled={busy}>Review new cycle</Button>
+      </div>}
+      {review && <Panel title="Review new cycle" subtitle="Publishing preserves completed stops and snapshots existing schedules before archiving overlapping unfinished stops.">
+        <Grid id="employee_id" columns={{ technician: 'Technician', assigned_stores: 'Assigned stores', draft_stops: 'Draft stops' }} rows={review.coverage} />
+        {!!review.issues.length && <Grid columns={{ technician: 'Technician', store_number: 'Store', problem: 'Fix before publishing' }} rows={review.issues} />}
+        {!!review.overlaps.length && <Grid id="item_id" columns={{ saved_schedule: 'Saved schedule', run_id: 'Run ID', store_number: 'Store',
+          technician: 'Technician', schedule_date: 'Scheduled date', status: 'Current status', action: 'On publish' }}
+          rows={review.overlaps.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10), action: row.can_archive ? 'Archive' : 'Keep' }))} />}
+        {!review.issues.length && <>
+          <label className="checkbox-row"><input type="checkbox" checked={publishConfirmed} onChange={event => setPublishConfirmed(event.target.checked)} />
+            Confirm publishing this cycle and archiving reviewed unfinished overlaps</label>
+          <Button variant="primary" disabled={busy || !publishConfirmed} onClick={() => publish(true)}>Publish new cycle</Button>
+        </>}
+      </Panel>}
     </>}
   </Panel>
 }

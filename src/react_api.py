@@ -433,6 +433,12 @@ def process_pmt_planning(request, data):
         try:
             if operation == "draft":
                 return JSONResponse(react_pmt_planning.draft_preview(session, data))
+            if operation == "publish-review":
+                return JSONResponse(react_pmt_planning.draft_preview(session, data, review=True))
+            if operation == "publish-new-cycle":
+                return JSONResponse(react_pmt_planning.draft_preview(
+                    session, data, actor=actor["email"] or actor["username"],
+                ))
             if operation == "targets":
                 return JSONResponse(react_pmt_planning.save_targets(session, data, actor["email"] or actor["username"]))
             if operation == "priority":

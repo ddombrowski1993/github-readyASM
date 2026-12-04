@@ -405,3 +405,38 @@ def test_attendance_create_edit_reports_and_workspace_permissions(api_environmen
         assert client.post(f"{route}/{record}", headers=headers,
                            json={"remove": True, "confirm": True, "version": updated["rows"][0]["version"]}).is_success
         assert client.get(route, params=filters | {"category": ""}).json()["rows"] == []
+
+
+def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    endpoint = "/api/workspaces/3/pmt-planning"
+    proposal = {"start": "2027-01", "end": "2027-02", "default_target": 1,
+                "mode": "Monthly schedule with daily stops", "direction": "North to South",
+                "technicians": [{"id": 1}], "name": "Reviewed test cycle"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={
+            "identifier": "member", "password": "test-password",
+        }).is_success
+        response = client.post(endpoint + "/publish-review", headers=headers, json=proposal)
+        assert response.is_success, response.text
+        reviewed = response.json()
+        assert reviewed["issues"] == []
+        assert reviewed["overlaps"][0]["store_number"] == "101"
+        assert reviewed["overlaps"][0]["can_archive"] is True
+        publish = proposal | {"confirm": True, "signature": reviewed["signature"]}
+        assert client.post(endpoint.replace("/3/", "/4/") + "/publish-new-cycle", headers=headers, json=publish).status_code == 403
+        assert client.post(endpoint + "/publish-new-cycle", headers=headers, json=publish | {"confirm": False}).status_code == 409
+        response = client.post(endpoint + "/publish-new-cycle", headers=headers, json=publish)
+        assert response.is_success, response.text
+        published = response.json()
+        assert (published["created"], published["archived"]) == (1, 1)
+        assert client.post(endpoint + "/publish-new-cycle", headers=headers, json=publish).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.execute(text("select status from fp_member.schedule_items where id=1")).scalar_one() == "Archived"
+            assert conn.execute(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")).scalar_one() == 1
+            assert conn.execute(text("select run_name from fp_member.pmt_schedule_runs where id=:id"),
+                                {"id": published["run_id"]}).scalar_one() == proposal["name"]

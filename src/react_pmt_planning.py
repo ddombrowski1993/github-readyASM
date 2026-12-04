@@ -1,6 +1,6 @@
 """Workspace adapter for the shared PMT planning algorithms."""
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from functools import lru_cache, partial
 from hashlib import sha256
 import json
@@ -11,7 +11,7 @@ from sqlalchemy import select
 from src import pmt_planning as planning, pmt_schedule_writes as writes
 from src.database import write_undo_snapshot
 from src.models import AuditLog, Employee
-from src.pmt_carryover import carryover_records, priority_store_ids
+from src.pmt_carryover import carryover_records, lock_import_writes, priority_store_ids
 from src.pmt_schedule_reader import current_assignments_from_database, read_query
 from src.react_territories import TerritoryConflict
 from src.react_workflows import json_records
@@ -45,7 +45,9 @@ def properties(session):
     }
 
 
-def draft_preview(session, data):
+def draft_preview(session, data, *, actor=None, review=False):
+    if actor is not None:
+        lock_import_writes(session)
     start = calendar_month(data.get("start"))
     end = calendar_month(data.get("end"))
     months = (end.year - start.year) * 12 + end.month - start.month + 1
@@ -98,7 +100,40 @@ def draft_preview(session, data):
         assignments, start, months, target_values, direction, data.get("avoid_weekends", True) is True,
         data.get("avoid_holidays", True) is True, data.get("avoid_pto", True) is True, mode, territories, workday=workday,
     )
-    return {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow)}
+    payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow)}
+    if not review and actor is None:
+        return payload
+    if draft.empty:
+        raise ValueError("Generate at least one draft stop before reviewing publication.")
+    earliest = start
+    latest = planning.add_months(start, months) - timedelta(days=1)
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 220:
+        raise ValueError("Enter a schedule name up to 220 characters.")
+    name = name.strip()
+    coverage, issues = writes.pmt_cycle_coverage(draft, current, target_values)
+    overlapping = pd.DataFrame(session.execute(writes.pmt_new_cycle_conflicts(
+        draft["employee_id"].unique().tolist(), earliest, latest, draft["store_id"].unique().tolist(),
+    )).mappings().all())
+    payload.update({
+        "coverage": json_records(coverage), "issues": json_records(issues),
+        "overlaps": json_records(overlapping),
+    })
+    signature = sha256(json.dumps([name, payload], sort_keys=True).encode()).hexdigest()
+    if actor is None:
+        return {**payload, "signature": signature}
+    if data.get("confirm") is not True or data.get("signature") != signature:
+        raise TerritoryConflict("The draft or saved schedules changed. Review publication again.")
+    result = writes.publish_draft(
+        session, actor, draft, overflow, name, start, months, default, direction, mode,
+        False, new_cycle=True, monthly_targets=target_values,
+    )
+    session.add(AuditLog(action_type="pmt schedule run published", table_name="pmt_schedule_runs",
+                         record_id=result["run_id"], description=(
+                             "{created} items created, {archived} archived, {completed_kept} completed kept".format(**result)
+                         )))
+    session.commit()
+    return result
 
 
 def save_targets(session, data, actor):
