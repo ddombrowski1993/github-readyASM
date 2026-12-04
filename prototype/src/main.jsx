@@ -7,6 +7,7 @@ import { EquipmentReporting, OperationsRegister, PmtCarryover, PublishedSchedule
 import './styles.css'
 
 const Help = lazy(() => import('./Help'))
+const PmtPlanning = lazy(() => import('./PmtPlanning'))
 
 const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred', 'Site Visits': 'visits', 'Call-Off & PTO': 'attendance' }
 const groups = [
@@ -28,9 +29,16 @@ const legacyPaths = {
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', 'Carryover & Backlog', 'Help', 'Manager Playbook', ...Object.keys(operations)])
+  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'Carryover & Backlog', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
-const legacyUrl = page => '/legacy' + legacyPaths[page]
+const comparisonPages = new Set(['Help', 'Manager Playbook'])
+const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
+  fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
+})
+function browserSelection() {
+  const params = new URLSearchParams(window.location.search)
+  return { page: params.get('page'), workspace: params.get('workspace') }
+}
 
 function Login({ enter, startupError }) {
   const [show, setShow] = useState(false)
@@ -74,13 +82,23 @@ function App() {
   const [expanded, setExpanded] = useState({ Analytics: true })
   const [workspace, setWorkspace] = useState(null)
   const [profile, setProfile] = useState(false)
-  const navigate = target => { setPage(target); setMobile(false); window.scrollTo({ top: 0 }) }
+  const navigate = target => {
+    setPage(target)
+    setMobile(false)
+    window.scrollTo({ top: 0 })
+  }
+  useEffect(() => {
+    if (!session || !workspace) return
+    const parameters = new URLSearchParams({ page, workspace })
+    window.history.replaceState(null, '', '/?' + parameters)
+  }, [page, workspace, session])
   const expire = useCallback(() => { setSession(null); setWorkspace(null); setProfile(false) }, [])
   const loadSession = useCallback(async () => {
     const current = await api('session')
-    setWorkspace(String(current.user.id))
+    const requested = browserSelection()
+    setWorkspace(current.workspaces.some(row => row.id === requested.workspace) ? requested.workspace : String(current.user.id))
     setSession(current)
-    setPage('dashboard')
+    setPage(modernPages.has(requested.page) ? requested.page : 'dashboard')
     setStartupError('')
   }, [])
   useEffect(() => {
@@ -110,17 +128,23 @@ function App() {
             (label !== 'Manager tools' || ['Manager', 'Admin'].includes(session.user.role)))
           .map(([label, Icon, id = label]) => modernPages.has(id)
             ? <button className={'nav-link ' + (page === id ? 'active' : '')} aria-current={page === id ? 'page' : undefined} key={id} title={label} onClick={() => navigate(id)}><Icon size={17} /><span>{label}</span></button>
-            : <a className="nav-link" key={id} title={label} href={legacyUrl(id)}><Icon size={17} /><span>{label}</span></a>)}</div>)}
+            : <a className="nav-link" key={id} title={label} href={legacyUrl(id, workspace)}><Icon size={17} /><span>{label}</span></a>)}</div>)}
       </nav>
       <div className="sidebar-bottom"><button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>Collapse sidebar</span></button></div>
     </aside>
     <div className="main-area">
       <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={setWorkspace} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu"><Button icon={LogOut} onClick={signOut}>Sign out</Button></div>}</div></div></header>
       <main className="content">
-        <div className="legacy-toolbar"><a className="button" href={legacyUrl(page)}>{page === 'dashboard' ? 'Open full operations workspace' : 'Open full workflow'}</a></div>
+        <div className="legacy-toolbar">
+          {!comparisonPages.has(page) && <small>Some actions on this page are still available only in the legacy interface.</small>}
+          <a className="button" href={legacyUrl(page, workspace)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
+        </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />}
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace} kind={page.toLowerCase()} onExpired={expire} />}
+        {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
+          <PmtPlanning key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />
+        </Suspense>}
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} onExpired={expire} />}

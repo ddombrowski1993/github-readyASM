@@ -28,7 +28,7 @@ from src.auth import (
 from src.database import dashboard_counts
 from src import react_workflows as workflows
 from src import react_territories as territories
-from src import react_carryover, react_carryover_import
+from src import react_carryover, react_carryover_import, react_pmt_planning
 from src.shared_web_session import COOKIE, revoke_session, user_for_session
 
 SESSION_SECONDS = 8 * 60 * 60
@@ -91,12 +91,12 @@ def require_origin(request):
         raise ApiError(403, "This request must come from Field Planner.")
 
 
-async def json_payload(request):
+async def json_payload(request, limit=4096):
     if request.headers.get("content-type", "").partition(";")[0] != "application/json":
         raise ApiError(415, "Send a JSON request.")
     body = bytearray()
     async for chunk in request.stream():
-        if len(body) + len(chunk) > 4096:
+        if len(body) + len(chunk) > limit:
             raise ApiError(413, "The request is too large.")
         body.extend(chunk)
     try:
@@ -383,41 +383,6 @@ def write_pmt_carryover_review(request, data):
     return JSONResponse({"ok": True})
 
 
-def pmt_carryover_import_choices(request):
-    schema = workspace_schema(request)
-    with workflows.workspace_session(request.app.state.engine, schema) as session:
-        return safe_json(react_carryover.import_choices(session, date.today()))
-
-
-async def pmt_carryover_import(request):
-    require_origin(request)
-    actor, _, schema = await run_in_threadpool(workspace_context, request)
-    filename, payload = await read_file(request, workflows.EQUIPMENT_UPLOAD_LIMIT)
-    return await run_in_threadpool(process_carryover_import, request, actor, schema, filename, payload)
-
-
-def process_carryover_import(request, actor, schema, filename, payload):
-    lock = request.app.state.equipment_import_lock
-    if not lock.acquire(blocking=False):
-        raise ApiError(429, "Another workbook is being processed. Try again shortly.")
-    try:
-        try:
-            preview = react_carryover.parse_import(filename, payload)
-            save = request.query_params.get("confirm") == "true"
-            with workflows.workspace_session(request.app.state.engine, schema) as session:
-                result = react_carryover.import_workbook(session, preview, request.query_params,
-                                                        actor["email"] or actor["username"], date.today(), save=save)
-                if save:
-                    session.commit()
-                return JSONResponse(result)
-        except react_carryover.TerritoryConflict as error:
-            raise ApiError(409, str(error)) from None
-        except ValueError as error:
-            raise ApiError(400, str(error)) from None
-    finally:
-        lock.release()
-
-
 def pmt_import_choices(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -447,6 +412,38 @@ def process_pmt_import(request, schema, actor, filename, payload):
         raise ApiError(400, str(error)) from None
     finally:
         lock.release()
+
+
+def pmt_planning_properties(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(react_pmt_planning.properties(session))
+
+
+async def pmt_planning_action(request):
+    require_origin(request)
+    data = await json_payload(request, limit=64 * 1024)
+    return await run_in_threadpool(process_pmt_planning, request, data)
+
+
+def process_pmt_planning(request, data):
+    actor, _, schema = workspace_context(request)
+    operation = request.path_params["operation"]
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            if operation == "draft":
+                return JSONResponse(react_pmt_planning.draft_preview(session, data))
+            if operation == "targets":
+                return JSONResponse(react_pmt_planning.save_targets(session, data, actor["email"] or actor["username"]))
+            if operation == "priority":
+                return JSONResponse(react_pmt_planning.priority_preview(session, data))
+            if operation == "apply-priority":
+                return JSONResponse(react_pmt_planning.priority_preview(session, data, actor["email"] or actor["username"]))
+            raise ApiError(404, "Planning operation not found.")
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
 
 
 def equipment_snapshots(request):
@@ -662,12 +659,12 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/map/history", map_history),
         Route("/api/workspaces/{workspace}/map/{operation}/{territory:int}", map_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/{operation}", map_edit, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),
+        Route("/api/workspaces/{workspace}/pmt-planning/{operation}", pmt_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover", pmt_carryover_view),
         Route("/api/workspaces/{workspace}/pmt-carryover/records", pmt_carryover_records),
         Route("/api/workspaces/{workspace}/pmt-carryover/imports", pmt_import_choices),
         Route("/api/workspaces/{workspace}/pmt-carryover/imports", pmt_import_workbook, methods=["POST"]),
-        Route("/api/workspaces/{workspace}/pmt-carryover/imports", pmt_carryover_import_choices),
-        Route("/api/workspaces/{workspace}/pmt-carryover/imports", pmt_carryover_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover/records/{record:int}", pmt_carryover_review, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment", equipment_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),

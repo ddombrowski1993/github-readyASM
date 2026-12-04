@@ -238,3 +238,8 @@ td:last-child{border-radius:0 8px 8px 0}
   .panel > .select-control{display:grid}
   .inline-edit .checkbox-row{max-width:100%;align-items:flex-start}
 }
+.planning-technicians{margin-top:12px}
+.planning-store-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;max-height:230px;overflow:auto;padding:9px 1px}
+.planning-store-list label{display:flex;align-items:center;gap:5px}
+.legacy-toolbar{align-items:center;gap:8px;flex-wrap:wrap}
+.legacy-toolbar small{color:var(--muted);flex:1}

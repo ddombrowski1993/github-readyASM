@@ -1,0 +1,216 @@
+import React, { lazy, Suspense, useState } from 'react'
+import { CalendarDays, MapPin } from 'lucide-react'
+import { Grid } from './workflows'
+import { Pending, post, useResource } from './live'
+import { Button, Panel, Select } from './ui'
+
+const GeographicMap = lazy(() => import('./GeographicMap'))
+const currentMonth = () => new Date().toISOString().slice(0, 7)
+const upcomingMonth = () => {
+  const now = new Date()
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1)).toISOString().slice(0, 7)
+}
+
+export default function PmtPlanning({ workspace, navigate, onExpired }) {
+  const endpoint = 'workspaces/' + workspace + '/pmt-planning'
+  const [revision, setRevision] = useState(0)
+  const { data, error } = useResource(endpoint + '?rev=' + revision, onExpired, true)
+  return <><h1>PMT Monthly Scheduler</h1>
+    <Panel title="Planning workspace" subtitle="Generate a draft or review a carryover-priority route using current PMT assignments."
+      action={<><Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>
+        <Button onClick={() => navigate('Published schedules')}>Published schedules</Button></>} />
+    {error && data && <p role="alert">{error}</p>}
+    {!data ? <Pending error={error} /> : data.technicians.length ? <>
+      <DraftBuilder data={data} endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />
+      <PriorityRoute data={data} endpoint={endpoint} onExpired={onExpired} />
+    </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p></Panel>}
+  </>
+}
+
+function DraftBuilder({ data, endpoint, onExpired, refresh }) {
+  const [start, setStart] = useState(currentMonth)
+  const [end, setEnd] = useState(currentMonth)
+  const [mode, setMode] = useState(data.modes[0])
+  const [direction, setDirection] = useState(data.directions[0])
+  const [target, setTarget] = useState(10)
+  const [useSaved, setUseSaved] = useState(false)
+  const [disabled, setDisabled] = useState([])
+  const [stores, setStores] = useState({})
+  const [overrides, setOverrides] = useState({})
+  const [options, setOptions] = useState({ avoid_weekends: true, avoid_holidays: true, avoid_pto: true })
+  const [draft, setDraft] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [notice, setNotice] = useState('')
+  const [confirm, setConfirm] = useState(false)
+  const selected = data.technicians.filter(row => !disabled.includes(row.id))
+  const activeTarget = row => overrides[row.id] == null ? (useSaved ? row.saved_target : Number(target)) : Number(overrides[row.id])
+  function invalidate() { setDraft(null); setConfirm(false); setNotice(''); setProblem('') }
+  async function submit(event) {
+    event.preventDefault()
+    setBusy(true); setProblem(''); setNotice(''); setDraft(null)
+    try {
+      const result = await post(endpoint + '/draft', {
+        start, end, mode, direction, default_target: Number(target), use_saved: useSaved, ...options,
+        technicians: selected.map(row => ({
+          id: row.id, ...(overrides[row.id] == null ? {} : { target: Number(overrides[row.id]) }),
+          ...(stores[row.id] ? { stores: stores[row.id] } : {}),
+        })),
+      })
+      setDraft(result)
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setProblem(error.message)
+    } finally { setBusy(false) }
+  }
+  async function saveTargets() {
+    setBusy(true); setProblem(''); setNotice('')
+    try {
+      const result = await post(endpoint + '/targets', {
+        confirm, targets: selected.map(row => ({ id: row.id, version: row.version, target: activeTarget(row) })),
+      })
+      refresh()
+      setConfirm(false)
+      setNotice(result.saved + ' monthly targets saved to employee profiles.')
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setProblem(error.message)
+    } finally { setBusy(false) }
+  }
+  return <Panel title="Build draft" subtitle="Choose the cycle, release stores, and review the generated stops and overflow.">
+    <form onSubmit={submit}>
+      <div className="inline-edit">
+        <label>Start month<input type="month" value={start} required onChange={event => { setStart(event.target.value); invalidate() }} /></label>
+        <label>End month<input type="month" value={end} required onChange={event => { setEnd(event.target.value); invalidate() }} /></label>
+        <label>Default monthly target<input type="number" min="1" max="60" value={target} required
+          onChange={event => { setTarget(event.target.value); invalidate() }} /></label>
+        <Select label="Route direction" value={direction} options={data.directions} onChange={value => { setDirection(value); invalidate() }} />
+        <Select label="Schedule mode" value={mode} options={data.modes} onChange={value => { setMode(value); invalidate() }} />
+      </div>
+      <div className="inline-edit">
+        <label className="checkbox-row"><input type="checkbox" checked={useSaved}
+          onChange={event => { setUseSaved(event.target.checked); invalidate() }} />Use saved technician targets</label>
+        {Object.entries({ avoid_weekends: 'Avoid weekends', avoid_holidays: 'Avoid holidays', avoid_pto: 'Avoid PTO / call-off' }).map(([key, label]) =>
+          <label className="checkbox-row" key={key}><input type="checkbox" checked={options[key]}
+            onChange={event => { setOptions({ ...options, [key]: event.target.checked }); invalidate() }} />{label}</label>)}
+      </div>
+      <div className="planning-technicians">
+      {data.technicians.map(row => <details key={row.id} className="help-section">
+        <summary>{row.name} · {(stores[row.id] ?? row.stores).length} released · {activeTarget(row)} stores/month</summary>
+        <div className="inline-edit">
+          <label className="checkbox-row"><input type="checkbox" checked={!disabled.includes(row.id)}
+            onChange={event => { setDisabled(event.target.checked ? disabled.filter(id => id !== row.id) : [...disabled, row.id]); invalidate() }} />
+            Include {row.name}</label>
+          <label>Monthly override<input type="number" min="1" max="60" value={overrides[row.id] ?? ''}
+            onChange={event => { setOverrides({ ...overrides, [row.id]: event.target.value || null }); invalidate() }} /></label>
+          <Button type="button" onClick={() => { setStores({ ...stores, [row.id]: undefined }); invalidate() }}>Release all assigned stores</Button>
+        </div>
+        <div className="planning-store-list">{row.stores.map(store => <label key={store.store_id}>
+          <input type="checkbox" checked={!stores[row.id] || stores[row.id].includes(store.store_id)} onChange={event => {
+            const ids = stores[row.id] ?? row.stores.map(item => item.store_id)
+            setStores({ ...stores, [row.id]: event.target.checked ? [...ids, store.store_id] : ids.filter(id => id !== store.store_id) })
+            invalidate()
+          }} /> {store.store_number} · {store.store_city}
+        </label>)}</div>
+      </details>)}
+      </div>
+      <div className="inline-edit">
+        <Button type="submit" variant="primary" icon={CalendarDays} disabled={busy || !selected.length}>Generate draft</Button>
+        <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />Confirm saving targets to employee profiles</label>
+        <Button type="button" disabled={busy || !selected.length || !confirm} onClick={saveTargets}>Save monthly targets</Button>
+      </div>
+    </form>
+    {problem && <p role="alert">{problem}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {draft && <>
+      <p className="thresholds">Draft preview · {draft.draft.length} stops proposed · {draft.unscheduled.length} unscheduled</p>
+      <Grid id="employee_id" rows={draft.targets} columns={{ technician_name: 'Technician', assigned_stores: 'Released',
+        monthly_target: 'Monthly target', total_cycle_capacity: 'Cycle capacity', leftover_stores: 'Over capacity' }} />
+      <SchedulePreview rows={draft.draft} dateField="schedule_date" orderField="sequence_number" technicianField="technician" />
+      {!!draft.unscheduled.length && <Grid id="store_id" rows={draft.unscheduled} columns={{
+        Technician: 'Technician', 'Store Number': 'Store', Reason: 'Unscheduled reason',
+      }} />}
+    </>}
+  </Panel>
+}
+
+function PriorityRoute({ data, endpoint, onExpired }) {
+  const [employee, setEmployee] = useState(String(data.technicians[0].id))
+  const [month, setMonth] = useState(upcomingMonth)
+  const [direction, setDirection] = useState(data.directions[1])
+  const [preview, setPreview] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [confirm, setConfirm] = useState(false)
+  const [success, setSuccess] = useState('')
+  async function apply() {
+    setBusy(true); setError(''); setSuccess('')
+    try {
+      const result = await post(endpoint + '/apply-priority', {
+        employee: Number(employee), start: month, direction, review: preview.review, confirm,
+      })
+      setSuccess(result.saved + ' stops saved to the published schedule.')
+      setPreview(null)
+      setConfirm(false)
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setError(error.message)
+    } finally { setBusy(false) }
+  }
+  async function submit(event) {
+    event.preventDefault()
+    setBusy(true); setError(''); setPreview(null); setConfirm(false); setSuccess('')
+    try { setPreview(await post(endpoint + '/priority', { employee: Number(employee), start: month, direction })) }
+    catch (error) {
+      if (error.status === 401) onExpired()
+      else setError(error.message)
+    } finally { setBusy(false) }
+  }
+  return <Panel title="Carryover priority route" subtitle="Preview prior-cycle carryover ahead of the rest of the technician’s eligible territory.">
+    <form className="inline-edit" onSubmit={submit}>
+      <Select label="Priority technician" value={employee} options={data.technicians.map(row => ({ value: String(row.id), label: row.name }))}
+        onChange={value => { setEmployee(value); setPreview(null); setConfirm(false) }} />
+      <label>Priority start month<input type="month" value={month} required onChange={event => { setMonth(event.target.value); setPreview(null); setConfirm(false) }} /></label>
+      <Select label="Priority direction" value={direction} options={data.directions.slice(1)} onChange={value => { setDirection(value); setPreview(null); setConfirm(false) }} />
+      <Button type="submit" disabled={busy} variant="primary">Preview priority route</Button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    {success && <p role="status">{success}</p>}
+    {preview && <>
+      <p className="thresholds">{preview.run_name} · {preview.monthly_target} stores/month · {preview.priority_count} priority stores · {preview.already_handled} already handled</p>
+      <SchedulePreview rows={preview.route} dateField="Proposed Date" orderField="Proposed Stop" technicianField="technician_name" />
+      {!!preview.overflow.length && <Grid id="store_id" rows={preview.overflow} columns={{ store_number: 'Store', Reason: 'Overflow reason' }} />}
+      {!!preview.route.length && <div className="inline-edit">
+        <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />
+          Confirm replacing this technician’s upcoming route with the reviewed stop order</label>
+        <Button variant="primary" onClick={apply} disabled={busy || !confirm}>Apply priority route to published schedule</Button>
+      </div>}
+    </>}
+  </Panel>
+}
+
+function SchedulePreview({ rows, dateField, orderField, technicianField }) {
+  const [show, setShow] = useState(false)
+  const [technician, setTechnician] = useState('')
+  const names = [...new Set(rows.map(row => row[technicianField]))].filter(Boolean)
+  const visible = rows.filter(row => !technician || row[technicianField] === technician)
+  const routes = new Map()
+  if (show) for (const row of visible) {
+    if (!Number.isFinite(row.latitude) || !Number.isFinite(row.longitude)) continue
+    const key = row[technicianField] + ':' + row[dateField].slice(0, 7)
+    if (!routes.has(key)) routes.set(key, [])
+    routes.get(key).push([row.longitude, row.latitude])
+  }
+  return <>
+    <div className="map-selection">
+      <Select label="Preview technician" value={technician} options={[{ label: 'All technicians', value: '' }, ...names]} onChange={setTechnician} />
+      <Button icon={MapPin} onClick={() => setShow(!show)}>{show ? 'Hide draft map' : 'Show draft map'}</Button>
+    </div>
+    {show && <Suspense fallback={<Pending />}>
+      <p className="thresholds">Dashed lines show proposed stop order, not driving directions.</p>
+      <GeographicMap title="PMT draft route map" stores={visible.map(row => ({ ...row, id: row.store_id }))}
+        routes={[...routes.values()]} describe={row => [row[technicianField], 'Stop ' + row[orderField]]} />
+    </Suspense>}
+    <Grid id="store_id" rows={visible} columns={{ [technicianField]: 'Technician', [dateField]: 'Date', [orderField]: 'Stop', store_number: 'Store' }} />
+  </>
+}

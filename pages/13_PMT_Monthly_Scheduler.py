@@ -58,6 +58,18 @@ from src.pmt_schedule_reader import (
     to_float,
 )
 from src.scheduler import TERRITORY_DIRECTIONS, haversine_miles, is_company_holiday, order_territory_stores
+from src import pmt_planning
+from src import pmt_schedule_writes
+from src.pmt_schedule_writes import (
+    active_pmt_status_condition, distinct_store_count, is_editable_pmt_run_status, normalize_pmt_schedule_proposal,
+    normalize_run_status, pmt_ordered_month_counts, pmt_run_edit_block_message, pmt_run_edit_check,
+    proposal_assignment_validation_frame, resequence_pmt_month, save_priority_route_overflow, scalar_date, scalar_int,
+    validate_pmt_schedule_proposal, validate_saved_pmt_schedule_matches_proposal,
+)
+from src.pmt_planning import (
+    apply_pmt_rotation_priority, pmt_stop_miles, directional_pmt_stops, optimize_open_store_route,
+    recommended_pmt_stops, pmt_monthly_routes, pmt_full_route_miles, pmt_monthly_target_summary, priority_route_context,
+)
 from src.smart_import import scan_issue_rows, scan_workbook
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, section_header, sidebar_nav, step_flow
 
@@ -196,38 +208,7 @@ def pmt_period_label(start_month, end_month):
 
 
 def first_workday(value, avoid_weekends=True, avoid_holidays=True, employee_id=None, avoid_pto=True):
-    current = value
-    end = add_months(value, 1)
-    pto_dates = set()
-    if employee_id and avoid_pto:
-        pto = safe_query(
-            """
-            select event_date, coalesce(end_date, event_date) as end_date
-            from calloff_pto
-            where employee_id = :employee_id
-              and event_date < :end_date
-              and coalesce(end_date, event_date) >= :start_date
-              and lower(trim(coalesce(status, ''))) not in ('denied','cancelled','canceled')
-            """,
-            {"employee_id": int(employee_id), "start_date": value, "end_date": end},
-        )
-        for _, row in pto.iterrows():
-            start = pd.to_datetime(row["event_date"]).date()
-            stop = pd.to_datetime(row["end_date"]).date()
-            for item in pd.date_range(start, stop):
-                pto_dates.add(item.date())
-    while current < end:
-        if avoid_weekends and current.weekday() >= 5:
-            current += timedelta(days=1)
-            continue
-        if avoid_holidays and is_company_holiday(current):
-            current += timedelta(days=1)
-            continue
-        if current in pto_dates:
-            current += timedelta(days=1)
-            continue
-        return current
-    return value
+    return pmt_planning.first_workday(value, avoid_weekends, avoid_holidays, employee_id, avoid_pto, query=safe_query)
 
 
 def next_workday_after(value):
@@ -1508,19 +1489,6 @@ def pmt_published_export_options(runs):
     return pd.DataFrame(listed_runs, columns=runs.columns), active_routes
 
 
-def pmt_ordered_month_counts(df, store_column="store_id"):
-    if df.empty or "month_start" not in df.columns or store_column not in df.columns:
-        return {}
-    scoped = df.copy()
-    scoped["_month_sort"] = pd.to_datetime(scoped["month_start"], errors="coerce")
-    counts = (
-        scoped.dropna(subset=["_month_sort"])
-        .groupby("_month_sort")[store_column]
-        .nunique()
-        .sort_index()
-        .astype(int)
-    )
-    return {month_label(month_value.date()): int(count) for month_value, count in counts.items()}
 
 
 def pmt_shared_run_index(run_ids):
@@ -1564,245 +1532,12 @@ def pmt_shared_employee_index(employee_ids):
     return employee_ids.index(preferred) if preferred in employee_ids else 0
 
 
-def normalize_pmt_schedule_proposal(proposed_rows, employee_id=None):
-    proposal = proposed_rows.copy() if isinstance(proposed_rows, pd.DataFrame) else pd.DataFrame(proposed_rows or [])
-    if proposal.empty:
-        return proposal
-    proposal = proposal.copy()
-    if "store_id" not in proposal.columns:
-        proposal["store_id"] = pd.NA
-    if "Proposed Date" not in proposal.columns:
-        proposal["Proposed Date"] = proposal.get("schedule_date", pd.NaT)
-    if "Proposed Stop" not in proposal.columns:
-        proposal["Proposed Stop"] = proposal.get("sequence_number", pd.NA)
-    if "Route Order" not in proposal.columns:
-        proposal["Route Order"] = proposal.get("overall_route_order", pd.NA)
-    proposal["store_id"] = pd.to_numeric(proposal["store_id"], errors="coerce")
-    proposal["Proposed Date"] = pd.to_datetime(proposal["Proposed Date"], errors="coerce")
-    proposal["Proposed Stop"] = pd.to_numeric(proposal["Proposed Stop"], errors="coerce")
-    proposal["Route Order"] = pd.to_numeric(proposal["Route Order"], errors="coerce")
-    proposal = proposal.dropna(subset=["store_id", "Proposed Date"]).copy()
-    if proposal.empty:
-        return proposal
-    proposal["store_id"] = proposal["store_id"].astype(int)
-    if employee_id is not None:
-        proposal["employee_id"] = int(employee_id)
-    elif "employee_id" in proposal.columns:
-        proposal["employee_id"] = pd.to_numeric(proposal["employee_id"], errors="coerce")
-    else:
-        proposal["employee_id"] = pd.NA
-    proposal["schedule_date"] = proposal["Proposed Date"].dt.date
-    proposal["month_start"] = proposal["Proposed Date"].dt.to_period("M").dt.to_timestamp().dt.date
-    proposal["month"] = proposal["month_start"].apply(month_label)
-    proposal["monthly_stop_number"] = proposal["Proposed Stop"].fillna(0).astype(int)
-    proposal["overall_route_order"] = proposal["Route Order"].fillna(pd.Series(range(1, len(proposal) + 1), index=proposal.index)).astype(int)
-    return proposal.sort_values(["schedule_date", "monthly_stop_number", "store_id"]).reset_index(drop=True)
 
 
-def validate_pmt_schedule_proposal(
-    current_rows,
-    proposed_rows,
-    assignments=None,
-    employee_id=None,
-    monthly_target=10,
-    effective_date=None,
-    complete_replacement=False,
-    allow_monthly_target_override=False,
-):
-    proposal = normalize_pmt_schedule_proposal(proposed_rows, employee_id=employee_id)
-    failures = []
-    warnings = []
-    if proposal.empty:
-        failures.append("No proposed PMT schedule rows were provided.")
-    monthly_target = max(1, int(monthly_target or 10))
-    if not proposal.empty:
-        duplicate_preview_ids = proposal["store_id"][proposal["store_id"].duplicated()].dropna().astype(int).unique().tolist()
-        if duplicate_preview_ids:
-            failures.extend([f"store_id {store_id}: duplicate proposed store" for store_id in sorted(duplicate_preview_ids)])
-        month_counts = pmt_ordered_month_counts(proposal)
-        over_target = {
-            month_name: count
-            for month_name, count in month_counts.items()
-            if int(count) > monthly_target
-        }
-        if over_target and not allow_monthly_target_override:
-            failures.append(f"month counts exceed target {monthly_target}: {over_target}")
-        if complete_replacement and not allow_monthly_target_override:
-            ordered_month_counts = (
-                proposal.groupby("month_start")["store_id"]
-                .nunique()
-                .sort_index()
-                .astype(int)
-                .tolist()
-            )
-            underfilled_months = [
-                index + 1
-                for index, count in enumerate(ordered_month_counts[:-1])
-                if int(count) != monthly_target
-            ]
-            if underfilled_months:
-                failures.append(
-                    f"full replacement must fill each month before the final month to target {monthly_target}; underfilled month position(s): {underfilled_months}"
-                )
-        for month_name, group in proposal.groupby("month", dropna=False):
-            stops = group["monthly_stop_number"].dropna().astype(int).tolist()
-            expected_stops = list(range(1, len(stops) + 1))
-            if sorted(stops) != expected_stops:
-                failures.append(f"{month_name}: monthly stop numbers must be 1 through {len(stops)}")
-        route_orders = proposal["overall_route_order"].dropna().astype(int).tolist()
-        if len(route_orders) != len(set(route_orders)):
-            failures.append("Overall route order contains duplicate values.")
-        elif sorted(route_orders) != list(range(1, len(route_orders) + 1)):
-            failures.append(f"Overall route order must be 1 through {len(route_orders)}.")
-    active_current = current_rows.copy() if isinstance(current_rows, pd.DataFrame) else pd.DataFrame()
-    if not active_current.empty:
-        active_current = active_current[pmt_active_item_mask(active_current)].copy()
-        if effective_date is not None and "schedule_date" in active_current.columns:
-            active_current = active_current[pd.to_datetime(active_current["schedule_date"], errors="coerce").dt.date >= effective_date].copy()
-        if not active_current.empty and "store_id" in active_current.columns:
-            active_current["store_id"] = pd.to_numeric(active_current["store_id"], errors="coerce")
-            duplicate_active_ids = (
-                active_current.dropna(subset=["store_id"])
-                .groupby("store_id")["employee_id"]
-                .nunique()
-                .loc[lambda series: series > 1]
-                .index.astype(int)
-                .tolist()
-            ) if "employee_id" in active_current.columns else []
-            if duplicate_active_ids:
-                failures.extend([f"store_id {store_id}: duplicate active future schedule across PMTs" for store_id in sorted(duplicate_active_ids)])
-            duplicate_row_ids = (
-                active_current.dropna(subset=["store_id"])
-                .groupby("store_id")
-                .size()
-                .loc[lambda series: series > 1]
-                .index.astype(int)
-                .tolist()
-            )
-            if duplicate_row_ids:
-                failures.extend([f"store_id {store_id}: multiple active future schedule rows" for store_id in sorted(duplicate_row_ids)])
-    if assignments is not None and not proposal.empty:
-        assignment_df = assignments.copy() if isinstance(assignments, pd.DataFrame) else pd.DataFrame(assignments)
-        if not assignment_df.empty and {"store_id", "assigned_pmt_employee_id"}.issubset(assignment_df.columns):
-            assignment_df["store_id"] = pd.to_numeric(assignment_df["store_id"], errors="coerce")
-            assignment_df["assigned_pmt_employee_id"] = pd.to_numeric(assignment_df["assigned_pmt_employee_id"], errors="coerce")
-            owner_lookup = assignment_df.dropna(subset=["store_id"]).drop_duplicates("store_id").set_index("store_id")["assigned_pmt_employee_id"].to_dict()
-            for _, row in proposal.iterrows():
-                assigned_employee_id = owner_lookup.get(int(row["store_id"]))
-                proposed_employee_id = scalar_int(row.get("employee_id"), 0)
-                if pd.notna(assigned_employee_id) and proposed_employee_id and int(assigned_employee_id) != int(proposed_employee_id):
-                    warnings.append(
-                        f"store_id {int(row['store_id'])}: current assignment employee_id {int(assigned_employee_id)} differs from proposed employee_id {proposed_employee_id}"
-                    )
-    return {
-        "valid": not failures,
-        "failures": failures,
-        "warnings": warnings,
-        "month_counts": pmt_ordered_month_counts(proposal) if not proposal.empty else {},
-        "unique_store_count": int(proposal["store_id"].nunique()) if not proposal.empty else 0,
-        "proposal": proposal,
-    }
 
 
-def proposal_assignment_validation_frame(preview_df):
-    if preview_df.empty or "store_id" not in preview_df.columns:
-        return pd.DataFrame()
-    assignment_column = None
-    for column in ["assigned_pmt_employee_id", "assigned_employee_id"]:
-        if column in preview_df.columns:
-            assignment_column = column
-            break
-    if assignment_column is None:
-        return pd.DataFrame()
-    assignment_df = preview_df[["store_id", assignment_column]].copy()
-    assignment_df = assignment_df.rename(columns={assignment_column: "assigned_pmt_employee_id"})
-    assignment_df["store_id"] = pd.to_numeric(assignment_df["store_id"], errors="coerce")
-    assignment_df["assigned_pmt_employee_id"] = pd.to_numeric(assignment_df["assigned_pmt_employee_id"], errors="coerce")
-    return assignment_df.dropna(subset=["store_id"]).drop_duplicates("store_id")
 
 
-def validate_saved_pmt_schedule_matches_proposal(
-    saved_rows,
-    proposed_rows,
-    employee_id=None,
-    monthly_target=10,
-    complete_replacement=False,
-    allow_monthly_target_override=False,
-):
-    proposal = normalize_pmt_schedule_proposal(proposed_rows, employee_id=employee_id)
-    saved = saved_rows.copy() if isinstance(saved_rows, pd.DataFrame) else pd.DataFrame()
-    failures = []
-    if saved.empty and not proposal.empty:
-        failures.append("Saved schedule contains no active rows for the proposal.")
-    if not saved.empty:
-        saved = normalize_pmt_schedule_rows(saved)
-        saved = saved[pmt_active_item_mask(saved)].copy()
-    if proposal.empty:
-        failures.append("No proposed PMT schedule rows were provided.")
-    if not proposal.empty and not saved.empty:
-        proposal_ids = set(proposal["store_id"].dropna().astype(int).tolist())
-        saved_ids = set(saved["store_id"].dropna().astype(int).tolist()) if "store_id" in saved.columns else set()
-        missing_ids = proposal_ids - saved_ids
-        extra_ids = saved_ids - proposal_ids if complete_replacement else set()
-        failures.extend([f"store_id {store_id}: missing active saved row" for store_id in sorted(missing_ids)])
-        failures.extend([f"store_id {store_id}: extra active saved row not in proposal" for store_id in sorted(extra_ids)])
-        if "store_id" in saved.columns:
-            duplicate_saved_ids = saved["store_id"][saved["store_id"].duplicated()].dropna().astype(int).unique().tolist()
-            failures.extend([f"store_id {store_id}: duplicate active saved rows" for store_id in sorted(duplicate_saved_ids)])
-        saved_by_store = saved.drop_duplicates("store_id").set_index("store_id").to_dict("index") if "store_id" in saved.columns else {}
-        for _, row in proposal.iterrows():
-            store_id = int(row["store_id"])
-            saved_row = saved_by_store.get(store_id)
-            if not saved_row:
-                continue
-            saved_date = scalar_date(saved_row.get("schedule_date"))
-            if saved_date != row["schedule_date"]:
-                failures.append(f"store_id {store_id}: proposed date {row['schedule_date']} saved date {saved_date}")
-            saved_month = month_start(saved_date) if saved_date else None
-            if saved_month != row["month_start"]:
-                failures.append(f"store_id {store_id}: proposed month {month_label(row['month_start'])} saved month {month_label(saved_month) if saved_month else 'None'}")
-            saved_stop = scalar_int(saved_row.get("sequence_number"), 0)
-            if saved_stop != int(row["monthly_stop_number"]):
-                failures.append(f"store_id {store_id}: proposed stop {int(row['monthly_stop_number'])} saved stop {saved_stop}")
-            proposed_employee_id = scalar_int(row.get("employee_id"), 0)
-            saved_employee_id = scalar_int(saved_row.get("employee_id"), 0)
-            if proposed_employee_id and saved_employee_id and proposed_employee_id != saved_employee_id:
-                failures.append(f"store_id {store_id}: proposed employee_id {proposed_employee_id} saved employee_id {saved_employee_id}")
-        saved_month_counts = pmt_ordered_month_counts(saved) if {"month_start", "store_id"}.issubset(saved.columns) else {}
-        proposed_month_counts = pmt_ordered_month_counts(proposal)
-        if complete_replacement and saved_month_counts != proposed_month_counts:
-            failures.append(f"month counts proposed {proposed_month_counts} saved {saved_month_counts}")
-        monthly_target = max(1, int(monthly_target or 10))
-        over_target = {
-            month_name: count
-            for month_name, count in saved_month_counts.items()
-            if int(count) > monthly_target
-        }
-        if over_target and not allow_monthly_target_override:
-            failures.append(f"saved month counts exceed target {monthly_target}: {over_target}")
-        if complete_replacement and not allow_monthly_target_override and {"month_start", "store_id"}.issubset(saved.columns):
-            ordered_saved_counts = (
-                saved.groupby("month_start")["store_id"]
-                .nunique()
-                .sort_index()
-                .astype(int)
-                .tolist()
-            )
-            underfilled_saved_months = [
-                index + 1
-                for index, count in enumerate(ordered_saved_counts[:-1])
-                if int(count) != monthly_target
-            ]
-            if underfilled_saved_months:
-                failures.append(
-                    f"saved full replacement must fill each month before the final month to target {monthly_target}; underfilled month position(s): {underfilled_saved_months}"
-                )
-    return {
-        "valid": not failures,
-        "failures": failures,
-        "saved_month_counts": pmt_ordered_month_counts(saved) if not saved.empty and {"month_start", "store_id"}.issubset(saved.columns) else {},
-        "saved_store_count": distinct_store_count(saved) if not saved.empty else 0,
-    }
 
 
 def pmt_phase2_validator_self_test():
@@ -2399,33 +2134,14 @@ def sort_pmt_schedule_display(df, sort_columns=None, warning_label=None):
     return scoped.reset_index(drop=True)
 
 
-def normalize_run_status(value):
-    return clean(value).lower()
 
 
-def is_editable_pmt_run_status(value):
-    return normalize_run_status(value) not in PMT_NON_EDITABLE_RUN_STATUSES
 
 
-def pmt_run_edit_block_message(run):
-    status = clean(getattr(run, "status", "")) or "Current"
-    return (
-        f"Cannot modify historical PMT schedule run #{getattr(run, 'id', '')} ({status}). "
-        "Select the current active schedule or restore the snapshot as a new revision."
-    )
 
 
-def pmt_run_edit_check(session, run_id):
-    run = session.get(PMTScheduleRun, int(run_id)) if run_id is not None else None
-    if not run:
-        return False, "Cannot modify PMT schedule because the selected schedule run was not found."
-    if not is_editable_pmt_run_status(getattr(run, "status", "")):
-        return False, pmt_run_edit_block_message(run)
-    return True, ""
 
 
-def active_pmt_status_condition(column):
-    return func.coalesce(func.nullif(func.lower(func.trim(column)), ""), "scheduled").in_(list(PMT_ACTIVE_STATUSES))
 
 
 def pmt_manual_completed_item_mask(df):
@@ -2435,10 +2151,6 @@ def pmt_manual_completed_item_mask(df):
     return pmt_completed_item_mask(df) & notes.str.contains("completed on", regex=False)
 
 
-def distinct_store_count(df):
-    if df.empty or "store_id" not in df.columns:
-        return 0
-    return int(df["store_id"].dropna().astype(int).nunique())
 
 
 def manage_month_options(run_items):
@@ -3640,25 +3352,6 @@ def apply_pmt_reconciliation_transfers(schedule_item_ids, effective_date, reason
     return {"transferred": transferred, "superseded": superseded, "resequenced_rows": resequenced_rows, "rebuilt_rows": rebuilt_rows, "rebuild_overflow": rebuild_overflow, "snapshots_created": snapshots_created}
 
 
-def resequence_pmt_month(session, run_id, employee_id, month_start_value):
-    if run_id is None or employee_id is None or month_start_value is None:
-        return 0
-    start_value = month_start(month_start_value)
-    items = session.scalars(
-        select(ScheduleItem)
-        .where(
-            ScheduleItem.pmt_schedule_run_id == int(run_id),
-            ScheduleItem.employee_id == int(employee_id),
-            func.upper(func.coalesce(ScheduleItem.work_type, "")).like("%PMT%"),
-            active_pmt_status_condition(ScheduleItem.status),
-            ScheduleItem.schedule_date >= start_value,
-            ScheduleItem.schedule_date < add_months(start_value, 1),
-        )
-        .order_by(ScheduleItem.schedule_date, ScheduleItem.sequence_number, ScheduleItem.store_id, ScheduleItem.id)
-    ).all()
-    for index, item in enumerate(items, start=1):
-        item.sequence_number = index
-    return len(items)
 
 
 def rebalance_pmt_employee_future_schedule(session, run_id, employee_id, start_month_value, reason=""):
@@ -4788,30 +4481,7 @@ def build_route_from_drawn_line(route_pool, drawings, route_date, route_month, s
 
 
 def distribute_route_across_months(route_df, start_month, monthly_target, employee_id):
-    if route_df.empty:
-        return route_df.copy()
-    start_month = month_start(start_month)
-    monthly_target = max(1, int(monthly_target))
-    distributed = route_df.copy()
-    if "Route Order" in distributed.columns:
-        distributed["Route Order"] = pd.to_numeric(distributed["Route Order"], errors="coerce")
-        sort_cols = ["Route Order", "Proposed Stop", "store_number"]
-    else:
-        sort_cols = ["Proposed Stop", "store_number"]
-    distributed = distributed.sort_values([col for col in sort_cols if col in distributed.columns]).reset_index(drop=True)
-    proposed_dates = []
-    proposed_months = []
-    proposed_stops = []
-    for index in range(len(distributed)):
-        schedule_month = add_months(start_month, index // monthly_target)
-        proposed_dates.append(first_workday(schedule_month, employee_id=int(employee_id)))
-        proposed_months.append(month_label(schedule_month))
-        proposed_stops.append((index % monthly_target) + 1)
-    distributed["Route Order"] = range(1, len(distributed) + 1)
-    distributed["Proposed Date"] = proposed_dates
-    distributed["Proposed Month"] = proposed_months
-    distributed["Proposed Stop"] = proposed_stops
-    return distributed
+    return pmt_planning.distribute_route_across_months(route_df, start_month, monthly_target, employee_id, workday=first_workday)
 
 
 def render_fast_pmt_route_picker_map(store_pool, employees_df, route_df=None, show_assigned_layer=True, show_existing_layer=True, component_key="pmt_route_picker"):
@@ -5002,313 +4672,10 @@ def apply_pmt_manage_build_preview(
     run_id, employee_id, preview_records, notes="", replace_future=False, monthly_target=None,
     before_write=None, after_write=None,
 ):
-    preview_df = pd.DataFrame(preview_records or [])
-    if preview_df.empty:
-        return {"saved": 0, "superseded": 0, "created": 0, "updated": 0, "resequenced_rows": 0, "export_visible_rows": 0, "expected_month_counts": {}, "export_month_counts": {}, "employee_month_counts": {}, "error": ""}
-    preview_df = preview_df.copy()
-    preview_df["store_id"] = pd.to_numeric(preview_df.get("store_id"), errors="coerce")
-    preview_df["Proposed Stop"] = pd.to_numeric(preview_df.get("Proposed Stop"), errors="coerce")
-    preview_df["Proposed Date"] = pd.to_datetime(preview_df.get("Proposed Date"), errors="coerce")
-    sort_columns = [col for col in ["Proposed Date", "Proposed Stop", "store_number"] if col in preview_df.columns]
-    preview_df = preview_df.dropna(subset=["store_id"]).sort_values(sort_columns)
-    preview_df = preview_df.drop_duplicates("store_id", keep="first")
-    if preview_df.empty:
-        return {"saved": 0, "superseded": 0, "created": 0, "updated": 0, "resequenced_rows": 0, "export_visible_rows": 0, "expected_month_counts": {}, "export_month_counts": {}, "employee_month_counts": {}, "error": ""}
-    expected_month_counts = pmt_ordered_month_counts(
-        preview_df.dropna(subset=["Proposed Date"])
-        .assign(month_start=lambda df: df["Proposed Date"].dt.to_period("M").dt.to_timestamp().dt.date)
+    return pmt_schedule_writes.apply_pmt_manage_build_preview(
+        run_id, employee_id, preview_records, notes, replace_future, monthly_target,
+        before_write, after_write, session_scope=session_scope, log_action=log_action, first_workday=first_workday,
     )
-    expected_store_months = {
-        int(row["store_id"]): month_start(pd.to_datetime(row["Proposed Date"]).date())
-        for _, row in preview_df.dropna(subset=["Proposed Date"]).iterrows()
-    }
-    expected_store_dates = {
-        int(row["store_id"]): pd.to_datetime(row["Proposed Date"]).date()
-        for _, row in preview_df.dropna(subset=["Proposed Date"]).iterrows()
-    }
-    assignment_validation = proposal_assignment_validation_frame(preview_df)
-    proposal_validation = validate_pmt_schedule_proposal(
-        pd.DataFrame(),
-        preview_df,
-        assignments=assignment_validation,
-        employee_id=employee_id,
-        monthly_target=monthly_target or 10,
-        complete_replacement=replace_future,
-    )
-    assignment_warnings = proposal_validation.get("warnings", [])
-    if not proposal_validation["valid"] or assignment_warnings:
-        assignment_message = ""
-        if assignment_warnings:
-            assignment_message = " | Assignment mismatch: " + " | ".join(assignment_warnings[:20])
-        return {
-            "saved": 0,
-            "superseded": 0,
-            "created": 0,
-            "updated": 0,
-            "resequenced_rows": 0,
-            "export_visible_rows": 0,
-            "expected_month_counts": expected_month_counts,
-            "export_month_counts": {},
-            "employee_month_counts": {},
-            "error": "PMT proposal validation failed: " + " | ".join(proposal_validation["failures"][:20]) + assignment_message,
-        }
-    preview_dates = [value for value in expected_store_dates.values() if value is not None]
-    replacement_start = month_start(min(preview_dates)) if preview_dates else None
-    saved = 0
-    created = 0
-    updated = 0
-    superseded = 0
-    touched_months = set()
-    touched_store_ids = set()
-    export_month_counts = {}
-    employee_month_counts = {}
-    now = datetime.utcnow()
-    with session_scope("Apply PMT manage schedule preview") as session:
-        if before_write is not None:
-            before_write(session, preview_df)
-        editable, block_message = pmt_run_edit_check(session, run_id)
-        if not editable:
-            return {
-                "saved": 0,
-                "superseded": 0,
-                "created": 0,
-                "updated": 0,
-                "resequenced_rows": 0,
-                "export_visible_rows": 0,
-                "expected_month_counts": expected_month_counts,
-                "export_month_counts": {},
-                "employee_month_counts": {},
-                "error": block_message,
-            }
-        schedule_id = session.scalar(
-            select(ScheduleItem.schedule_id)
-            .where(ScheduleItem.pmt_schedule_run_id == int(run_id))
-            .order_by(ScheduleItem.schedule_id)
-        )
-        if schedule_id is None:
-            return {"saved": 0, "superseded": 0, "created": 0, "updated": 0, "resequenced_rows": 0, "export_visible_rows": 0, "expected_month_counts": expected_month_counts, "export_month_counts": {}, "employee_month_counts": {}, "error": "Cannot modify PMT schedule because no schedule record was found for this run."}
-        if replace_future and replacement_start is not None:
-            old_future_items = session.scalars(
-                select(ScheduleItem)
-                .where(
-                    ScheduleItem.pmt_schedule_run_id == int(run_id),
-                    ScheduleItem.employee_id == int(employee_id),
-                    ScheduleItem.work_type == "PMT",
-                    active_pmt_status_condition(ScheduleItem.status),
-                    ScheduleItem.schedule_date >= replacement_start,
-                )
-                .order_by(ScheduleItem.schedule_date, ScheduleItem.sequence_number, ScheduleItem.id)
-            ).all()
-            for old_item in old_future_items:
-                if old_item.original_schedule_date is None:
-                    old_item.original_schedule_date = old_item.schedule_date
-                old_item.status = "Superseded"
-                old_item.schedule_source = "PMT Manual Map Route Replacement Superseded"
-                note_parts = [
-                    clean(old_item.completion_notes),
-                    f"Superseded by manual route replacement for employee_id={int(employee_id)} starting {replacement_start}.",
-                ]
-                if notes:
-                    note_parts.append(clean(notes))
-                old_item.completion_notes = " | ".join([part for part in note_parts if part])
-                touched_months.add((int(employee_id), month_start(old_item.schedule_date)))
-                superseded += 1
-            session.flush()
-        for _, row in preview_df.iterrows():
-            store_id = int(row["store_id"])
-            touched_store_ids.add(store_id)
-            proposed_date = pd.to_datetime(row.get("Proposed Date"), errors="coerce")
-            if pd.isna(proposed_date):
-                proposed_date = pd.to_datetime(row.get("schedule_date"), errors="coerce")
-            schedule_date = proposed_date.date() if pd.notna(proposed_date) else first_workday(date.today(), employee_id=int(employee_id))
-            proposed_stop = scalar_int(row.get("Proposed Stop"), 0) or 1
-            active_item_query = (
-                select(ScheduleItem)
-                .where(
-                    ScheduleItem.pmt_schedule_run_id == int(run_id),
-                    ScheduleItem.store_id == int(store_id),
-                    ScheduleItem.work_type == "PMT",
-                    active_pmt_status_condition(ScheduleItem.status),
-                )
-                .order_by(ScheduleItem.schedule_date, ScheduleItem.sequence_number, ScheduleItem.id)
-            )
-            if replace_future and replacement_start is not None:
-                active_item_query = active_item_query.where(ScheduleItem.schedule_date >= replacement_start)
-            active_items = session.scalars(active_item_query).all()
-            target_items = [] if replace_future else [item for item in active_items if item.employee_id == int(employee_id)]
-            if target_items:
-                keep_item = target_items[0]
-                updated += 1
-            else:
-                keep_item = ScheduleItem(
-                    schedule_id=int(schedule_id),
-                    schedule_date=schedule_date,
-                    sequence_number=int(proposed_stop),
-                    pmt_schedule_run_id=int(run_id),
-                    employee_id=int(employee_id),
-                    store_id=store_id,
-                    work_type="PMT",
-                    status="Scheduled",
-                    schedule_source="PMT Manage Schedule Preview",
-                    cycle_label=month_label(month_start(schedule_date)),
-                    completion_notes=clean(notes),
-                    created_at=now,
-                )
-                session.add(keep_item)
-                created += 1
-            if keep_item.original_schedule_date is None and keep_item.schedule_date and keep_item.schedule_date != schedule_date:
-                keep_item.original_schedule_date = keep_item.schedule_date
-            keep_item.schedule_date = schedule_date
-            keep_item.sequence_number = int(proposed_stop)
-            keep_item.status = "Scheduled"
-            keep_item.schedule_source = "PMT Manage Schedule Preview"
-            keep_item.cycle_label = month_label(month_start(schedule_date))
-            keep_item.completion_notes = clean(notes) or keep_item.completion_notes
-            session.flush()
-            touched_months.add((int(employee_id), month_start(schedule_date)))
-            for item in active_items:
-                if item.id == keep_item.id:
-                    continue
-                if item.original_schedule_date is None:
-                    item.original_schedule_date = item.schedule_date
-                item.status = "Transferred"
-                item.schedule_source = "PMT Manage Schedule Preview Superseded"
-                note_parts = [
-                    clean(item.completion_notes),
-                    f"Superseded by preview schedule item #{keep_item.id} for the selected PMT.",
-                ]
-                if notes:
-                    note_parts.append(clean(notes))
-                item.completion_notes = " | ".join([part for part in note_parts if part])
-                touched_months.add((item.employee_id, month_start(item.schedule_date)))
-                superseded += 1
-            saved += 1
-        run = session.get(PMTScheduleRun, int(run_id))
-        if run:
-            active_store_count = session.scalar(
-                select(func.count(func.distinct(ScheduleItem.store_id))).where(
-                    ScheduleItem.pmt_schedule_run_id == int(run_id),
-                    ScheduleItem.work_type == "PMT",
-                    active_pmt_status_condition(ScheduleItem.status),
-                )
-            )
-            run.store_count = int(active_store_count or 0)
-            saved_dates = [
-                item_date
-                for item_date in preview_df["Proposed Date"].dropna().dt.date.tolist()
-                if item_date is not None
-            ]
-            if saved_dates:
-                earliest_saved = min(saved_dates)
-                latest_saved = max(saved_dates)
-                if run.cycle_start is None or earliest_saved < run.cycle_start:
-                    run.cycle_start = earliest_saved
-                if run.cycle_end is None or latest_saved > run.cycle_end:
-                    run.cycle_end = latest_saved
-                if run.cycle_start and run.cycle_end:
-                    run.months = max(
-                        int(run.months or 1),
-                        ((run.cycle_end.year - run.cycle_start.year) * 12) + run.cycle_end.month - run.cycle_start.month + 1,
-                    )
-        session.flush()
-        resequenced_rows = 0
-        for touched_employee_id, touched_month in touched_months:
-            resequenced_rows += resequence_pmt_month(session, run_id, touched_employee_id, touched_month)
-        session.flush()
-        validation_items = session.scalars(
-            select(ScheduleItem)
-            .where(
-                ScheduleItem.pmt_schedule_run_id == int(run_id),
-                ScheduleItem.employee_id == int(employee_id),
-                ScheduleItem.work_type == "PMT",
-                active_pmt_status_condition(ScheduleItem.status),
-            )
-            .order_by(ScheduleItem.store_id, ScheduleItem.schedule_date, ScheduleItem.id)
-        ).all()
-        if replace_future and replacement_start is not None:
-            validation_items = [item for item in validation_items if item.schedule_date >= replacement_start]
-        else:
-            validation_items = [item for item in validation_items if int(item.store_id) in expected_store_months]
-        saved_validation_rows = pd.DataFrame(
-            [
-                {
-                    "schedule_item_id": item.id,
-                    "schedule_id": item.schedule_id,
-                    "pmt_schedule_run_id": item.pmt_schedule_run_id,
-                    "employee_id": item.employee_id,
-                    "store_id": item.store_id,
-                    "schedule_date": item.schedule_date,
-                    "sequence_number": item.sequence_number,
-                    "status": item.status,
-                    "work_type": item.work_type,
-                }
-                for item in validation_items
-            ]
-        )
-        saved_validation = validate_saved_pmt_schedule_matches_proposal(
-            saved_validation_rows,
-            preview_df,
-            employee_id=employee_id,
-            monthly_target=monthly_target or 10,
-            complete_replacement=replace_future,
-        )
-        if not saved_validation["valid"]:
-            raise RuntimeError(
-                "Manual apply validation failed; saved schedule does not match the route preview. "
-                + " | ".join(saved_validation["failures"][:20])
-            )
-        export_visible_rows = 0
-        if touched_store_ids:
-            export_verify_query = select(ScheduleItem).where(
-                ScheduleItem.pmt_schedule_run_id == int(run_id),
-                ScheduleItem.employee_id == int(employee_id),
-                ScheduleItem.store_id.in_(list(touched_store_ids)),
-                ScheduleItem.work_type == "PMT",
-                active_pmt_status_condition(ScheduleItem.status),
-            )
-            if run and run.cycle_start:
-                export_verify_query = export_verify_query.where(ScheduleItem.schedule_date >= run.cycle_start)
-            if run and run.cycle_end:
-                export_verify_query = export_verify_query.where(ScheduleItem.schedule_date <= run.cycle_end)
-            export_items = session.scalars(export_verify_query).all()
-            export_visible_rows = len(export_items)
-            for item in export_items:
-                label = month_label(month_start(item.schedule_date))
-                export_month_counts[label] = export_month_counts.get(label, 0) + 1
-        employee_verify_query = select(ScheduleItem).where(
-            ScheduleItem.pmt_schedule_run_id == int(run_id),
-            ScheduleItem.employee_id == int(employee_id),
-            ScheduleItem.work_type == "PMT",
-            active_pmt_status_condition(ScheduleItem.status),
-        )
-        if run and run.cycle_start:
-            employee_verify_query = employee_verify_query.where(ScheduleItem.schedule_date >= run.cycle_start)
-        if run and run.cycle_end:
-            employee_verify_query = employee_verify_query.where(ScheduleItem.schedule_date <= run.cycle_end)
-        employee_items = session.scalars(employee_verify_query).all()
-        for item in employee_items:
-            label = month_label(month_start(item.schedule_date))
-            employee_month_counts[label] = employee_month_counts.get(label, 0) + 1
-        if after_write is not None:
-            after_write(session, preview_df)
-    log_action(
-        "pmt manage schedule preview applied",
-        "pmt_schedule_runs",
-        int(run_id),
-        f"Saved {saved} preview store(s); created {created}; updated {updated}; superseded {superseded}.",
-    )
-    return {
-        "saved": saved,
-        "superseded": superseded,
-        "created": created,
-        "updated": updated,
-        "resequenced_rows": resequenced_rows,
-        "export_visible_rows": export_visible_rows,
-        "expected_month_counts": expected_month_counts,
-        "export_month_counts": export_month_counts,
-        "employee_month_counts": employee_month_counts,
-        "error": "",
-    }
 
 
 def add_assigned_stores_auto_fill_to_pmt_run(run_id, employee_id, store_ids, target_month, fill_end_month, monthly_capacity, notes=""):
@@ -5596,106 +4963,15 @@ PMT_BACKLOG_OPEN_STATUSES = ["Not Scheduled", "Not Completed", "Carryover", "Ove
 
 
 def pmt_store_history():
-    schedule_history = safe_query(
-        """
-        select
-            employee_id,
-            store_id,
-            max(schedule_date) as last_scheduled_month,
-            max(case when status = 'Completed' then schedule_date end) as last_completed_date,
-            sum(case when status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Carryover','Overdue','Skipped') then 1 else 0 end) as exception_count
-        from schedule_items
-        where work_type = 'PMT'
-          and employee_id is not null
-          and store_id is not null
-          and (pmt_schedule_run_id is null or pmt_schedule_run_id not in (
-              select id from pmt_schedule_runs
-              where lower(trim(status)) in ('snapshot','archived','historical','deleted')
-          ))
-        group by employee_id, store_id
-        """
-    )
-    backlog_history = safe_query(
-        """
-        select
-            employee_id,
-            store_id,
-            max(cycles_missed) as backlog_cycles_missed,
-            sum(case when status = 'Not Scheduled' then 1 else 0 end) as not_scheduled_count,
-            sum(case when status in ('Not Completed','Carryover','Overdue','Skipped') then 1 else 0 end) as carryover_count,
-            max(last_scheduled_month) as backlog_last_scheduled_month,
-            max(last_completed_date) as backlog_last_completed_date
-        from pmt_schedule_backlog
-        where status in ('Not Scheduled','Not Completed','Carryover','Overdue','Skipped')
-        group by employee_id, store_id
-        """
-    )
-    return schedule_history, backlog_history
+    return pmt_planning.pmt_store_history(safe_query)
 
 
-def apply_pmt_rotation_priority(stores_df, schedule_history, backlog_history, cycle_start):
-    priority = stores_df.copy()
-    if not schedule_history.empty:
-        priority = priority.merge(schedule_history, on=["employee_id", "store_id"], how="left")
-    if not backlog_history.empty:
-        priority = priority.merge(backlog_history, on=["employee_id", "store_id"], how="left")
-    for column in ["exception_count", "backlog_cycles_missed", "not_scheduled_count", "carryover_count"]:
-        if column not in priority.columns:
-            priority[column] = 0
-        priority[column] = pd.to_numeric(priority[column], errors="coerce").fillna(0)
-    for column in ["last_scheduled_month", "last_completed_date", "backlog_last_scheduled_month", "backlog_last_completed_date"]:
-        if column not in priority.columns:
-            priority[column] = pd.NaT
-        priority[column] = pd.to_datetime(priority[column], errors="coerce")
-    priority["last_scheduled_month"] = priority["last_scheduled_month"].fillna(priority["backlog_last_scheduled_month"])
-    priority["last_completed_date"] = priority["last_completed_date"].fillna(priority["backlog_last_completed_date"])
-    cycle_ts = pd.to_datetime(cycle_start)
-    priority["days_since_completed"] = (cycle_ts - priority["last_completed_date"]).dt.days
-    priority["days_since_completed"] = priority["days_since_completed"].fillna(9999).clip(lower=0)
-    priority["cycles_missed"] = priority[["backlog_cycles_missed", "exception_count"]].max(axis=1).astype(int)
-    priority["rotation_priority_score"] = (
-        (priority["not_scheduled_count"] > 0).astype(int) * 1000
-        + (priority["carryover_count"] > 0).astype(int) * 900
-        + (priority["exception_count"] > 0).astype(int) * 800
-        + priority["last_completed_date"].isna().astype(int) * 700
-        + priority["cycles_missed"].clip(upper=12) * 50
-        + (priority["days_since_completed"].clip(upper=730) / 10).round().astype(int)
-    )
-    priority["rotation_reason"] = "Normal rotation"
-    priority.loc[priority["last_completed_date"].isna(), "rotation_reason"] = "Never completed"
-    priority.loc[priority["exception_count"] > 0, "rotation_reason"] = "Prior month not completed or exception"
-    priority.loc[priority["carryover_count"] > 0, "rotation_reason"] = "Carryover from prior cycle"
-    priority.loc[priority["not_scheduled_count"] > 0, "rotation_reason"] = "Did not fit prior schedule"
-    priority["front_of_line_carryover"] = (
-        (priority["not_scheduled_count"] > 0)
-        | (priority["carryover_count"] > 0)
-        | (priority["exception_count"] > 0)
-    )
-    priority["rotation_priority_group"] = priority["front_of_line_carryover"].apply(lambda value: 0 if value else 1)
-    return priority
 
 
-def scalar_int(value, default=0):
-    parsed = pd.to_numeric(value, errors="coerce")
-    if pd.isna(parsed):
-        return int(default)
-    return int(parsed)
 
 
-def scalar_date(value):
-    parsed = pd.to_datetime(value, errors="coerce")
-    if pd.isna(parsed):
-        return None
-    return parsed.date()
 
 
-def pmt_monthly_target_summary(technicians, default_target, months, use_saved_targets):
-    summary = technicians.copy()
-    baseline = summary["saved_target"] if use_saved_targets else pd.Series(default_target, index=summary.index)
-    summary["monthly_target"] = summary["target_override"].fillna(baseline).fillna(default_target).astype(int)
-    summary["total_cycle_capacity"] = summary["monthly_target"] * int(months)
-    summary["leftover_stores"] = (summary["assigned_stores"] - summary["total_cycle_capacity"]).clip(lower=0)
-    return summary[["employee_id", "technician_name", "assigned_stores", "monthly_target", "total_cycle_capacity", "leftover_stores"]]
 
 
 def pmt_route_inputs(assignments, start_month):
@@ -5709,134 +4985,19 @@ def pmt_route_inputs(assignments, start_month):
                 current_assignments.loc[current_assignments["store_id"].isin(imported), ["store_id", "employee_id"]]
                 .itertuples(index=False, name=None)
             )
-    territories = {}
-    for employee_id, stores in assignments.groupby("employee_id"):
-        mappable = stores.apply(coordinates_available, axis=1)
-        prioritized = apply_pmt_rotation_priority(stores[mappable], schedule_history, backlog_history, start_month)
-        imported = prioritized["store_id"].map(imported_owners).eq(employee_id)
-        prioritized["imported_carryover"] = imported
-        prioritized.loc[imported, "front_of_line_carryover"] = True
-        prioritized.loc[imported, "rotation_priority_score"] += 10000
-        prioritized.loc[imported, "rotation_reason"] = CANCELLED_WO_REASON + " · " + prioritized.loc[imported, "rotation_reason"]
-        territories[int(employee_id)] = (prioritized, stores[~mappable])
-    return territories
+    return pmt_planning.prioritize_territories(assignments, start_month, schedule_history, backlog_history, imported_owners)
 
 
-def pmt_stop_miles(stops):
-    points = list(stops[["latitude", "longitude"]].itertuples(index=False, name=None))
-    if not points:
-        return []
-    return [float("nan")] + [
-        haversine_miles(*previous, *current)
-        if all(pd.notna(value) for value in (*previous, *current)) else float("nan")
-        for previous, current in zip(points, points[1:])
-    ]
 
 
-def directional_pmt_stops(stores, target, direction):
-    ordered = order_territory_stores(stores, direction).sort_values(
-        ["imported_carryover", "rotation_priority_group"], ascending=[False, True], kind="stable"
-    )
-    months = [
-        order_territory_stores(ordered.iloc[offset:offset + target], direction).sort_values(
-            "imported_carryover", ascending=False, kind="stable"
-        )
-        for offset in range(0, len(ordered), target)
-    ]
-    return pd.concat(months) if months else ordered
 
 
-def optimize_open_store_route(coordinates, priorities, baseline_orders):
-    """Improve an open path using compass baselines and nearby-stop paths."""
-    points = np.asarray(coordinates, dtype=float)
-    size = len(points)
-    if size < 3:
-        return np.arange(size)
-
-    lat, lon = np.radians(points).T
-    lat_gap = lat[:, None] - lat
-    lon_gap = lon[:, None] - lon
-    haversine = np.sin(lat_gap / 2) ** 2 + np.cos(lat[:, None]) * np.cos(lat) * np.sin(lon_gap / 2) ** 2
-    # The extra zero-distance node represents the free start and end of the route.
-    distance = np.zeros((size + 1, size + 1))
-    distance[:size, :size] = 2 * 3958.8 * np.arcsin(np.sqrt(np.clip(haversine, 0, 1)))
-    priorities = np.asarray(priorities)
-
-    first_tier = np.flatnonzero(priorities == priorities.min())
-    starts = set()
-    for axis in (0, 1):
-        values = points[first_tier, axis]
-        starts.update((first_tier[values.argmin()], first_tier[values.argmax()]))
-
-    candidates = list(baseline_orders)
-    for start in sorted(starts):
-        order = [start]
-        unused = np.ones(size, dtype=bool)
-        unused[start] = False
-        for _ in range(1, size):
-            remaining = np.flatnonzero(unused)
-            tier = priorities[remaining].min()
-            eligible = remaining[priorities[remaining] == tier]
-            next_stop = eligible[distance[order[-1], eligible].argmin()]
-            order.append(next_stop)
-            unused[next_stop] = False
-        candidates.append(order)
-
-    def length(order):
-        order = np.asarray(order, dtype=int)
-        return distance[order[:-1], order[1:]].sum()
-
-    order = np.array(min(candidates, key=length), dtype=int)
-    # Reversals may shorten the route within a priority block while keeping its stops ahead of the next block.
-    levels = priorities[order]
-    blocks = np.r_[0, np.cumsum(levels[1:] != levels[:-1])]
-    reversible = np.triu(blocks[:, None] == blocks, k=1)
-    for _ in range(32):
-        before = np.r_[size, order[:-1]]
-        after = np.r_[order[1:], size]
-        gain = (
-            distance[before, order][:, None] + distance[order, after]
-            - distance[before[:, None], order] - distance[order[:, None], after]
-        )
-        gain[~reversible] = 0
-        left, right = np.unravel_index(gain.argmax(), gain.shape)
-        if gain[left, right] <= 1e-8:
-            break
-        order[left:right + 1] = order[left:right + 1][::-1]
-    return order
 
 
-@st.cache_data(show_spinner=False, max_entries=256)
-def recommended_pmt_stops(stores, target):
-    stores = stores.reset_index(drop=True)
-    if stores.empty:
-        return stores
-    baseline_orders = [directional_pmt_stops(stores, target, direction).index.tolist() for direction in TERRITORY_DIRECTIONS]
-    priorities = (~stores["imported_carryover"]).astype(int) * 2 + stores["rotation_priority_group"]
-    order = optimize_open_store_route(stores[["latitude", "longitude"]], priorities, baseline_orders)
-    return stores.iloc[order]
 
 
-def pmt_monthly_routes(prioritized, target, months, direction):
-    ranked = prioritized.sort_values(
-        ["imported_carryover", "rotation_priority_group", "rotation_priority_score", "store_number"],
-        ascending=[False, True, False, True],
-    )
-    capacity = target * months
-    selected = ranked.head(capacity)
-    ordered = (
-        recommended_pmt_stops(selected, target) if direction == PMT_RECOMMENDED_ROUTE
-        else directional_pmt_stops(selected, target, direction)
-    )
-    routes = []
-    for offset in range(0, len(ordered), target):
-        stops = ordered.iloc[offset:offset + target]
-        routes.append(stops.assign(miles_from_previous_stop=pmt_stop_miles(stops)))
-    return routes, ranked.iloc[capacity:]
 
 
-def pmt_full_route_miles(stops):
-    return float(pd.Series(pmt_stop_miles(stops), dtype=float).sum())
 
 
 def recommended_pmt_miles(prioritized, target, months):
@@ -5856,91 +5017,10 @@ def build_pmt_draft(
     assignments, start_month, months, targets, direction, avoid_weekends, avoid_holidays, avoid_pto,
     schedule_mode, territories=None,
 ):
-    rows = []
-    unscheduled = []
     if territories is None:
         territories = pmt_route_inputs(assignments, start_month)
-    for employee_id, tech_df in assignments.groupby("employee_id"):
-        employee_id = int(employee_id)
-        tech_name = tech_df.iloc[0]["technician_name"]
-        home_lat = to_float(tech_df.iloc[0]["home_latitude"])
-        home_lon = to_float(tech_df.iloc[0]["home_longitude"])
-        selected_direction = direction.get(employee_id, "North to South") if isinstance(direction, dict) else direction
-        prioritized, missing_store_coords = territories[employee_id]
-        for _, row in missing_store_coords.iterrows():
-            unscheduled.append({
-                "employee_id": int(employee_id),
-                "store_id": int(row["store_id"]),
-                "Technician": tech_name,
-                "Store Number": row["store_number"],
-                "City": row.get("store_city", ""),
-                "Reason": "Store missing latitude/longitude",
-                "Status": "Not Scheduled",
-                "Priority Score": 0,
-                "Cycles Missed": 1,
-            })
-        target = int(targets.get(employee_id, 10))
-        capacity = target * int(months)
-        routes, left = pmt_monthly_routes(prioritized, target, int(months), selected_direction)
-        assigned_count = int(prioritized["store_id"].nunique())
-        for _, row in left.iterrows():
-            unscheduled.append({
-                "employee_id": int(employee_id),
-                "store_id": int(row["store_id"]),
-                "Technician": tech_name,
-                "Store Number": row["store_number"],
-                "City": row.get("store_city", ""),
-                "Reason": f"Too many stores to fit into selected months. Assigned: {assigned_count}; capacity: {capacity}",
-                "Status": "Not Scheduled",
-                "Priority Score": int(row.get("rotation_priority_score", 0) or 0),
-                "Cycles Missed": int(row.get("cycles_missed", 0) or 0) + 1,
-                "Last Scheduled Month": row.get("last_scheduled_month"),
-                "Last Completed Date": row.get("last_completed_date"),
-            })
-        for month_index, stops in enumerate(routes):
-            cycle_month = add_months(start_month, month_index)
-            first_date = first_workday(cycle_month, avoid_weekends, avoid_holidays, employee_id, avoid_pto)
-            for sequence_number, (_, row) in enumerate(stops.iterrows(), start=1):
-                schedule_date = first_date
-                if schedule_mode == "Monthly schedule with daily stops":
-                    schedule_date = first_workday(cycle_month + timedelta(days=(sequence_number - 1)), avoid_weekends, avoid_holidays, int(employee_id), avoid_pto)
-                rows.append(
-                    {
-                        "technician": tech_name,
-                        "employee_id": int(employee_id),
-                        "month": month_label(cycle_month),
-                        "month_start": cycle_month,
-                        "schedule_date": schedule_date,
-                        "sequence_number": sequence_number,
-                        "store_id": int(row["store_id"]),
-                        "store_number": row["store_number"],
-                        "address": row.get("store_address", ""),
-                        "city": row.get("store_city", ""),
-                        "state": row.get("store_state", ""),
-                        "zip": row.get("store_zip", ""),
-                        "home_latitude": home_lat,
-                        "home_longitude": home_lon,
-                        "latitude": row.get("latitude"),
-                        "longitude": row.get("longitude"),
-                        "distance_from_home": round(haversine_miles(home_lat, home_lon, row["latitude"], row["longitude"]), 1)
-                        if home_lat is not None and home_lon is not None else None,
-                        "miles_from_previous_stop": row["miles_from_previous_stop"],
-                        "route_direction": selected_direction,
-                        "estimated_drive_time": "",
-                        "work_type": "PMT",
-                        "status": "Scheduled",
-                        "rotation_priority_score": int(row.get("rotation_priority_score", 0) or 0),
-                        "imported_carryover": bool(row["imported_carryover"]),
-                        "front_of_line_carryover": bool(row.get("front_of_line_carryover", False)),
-                        "rotation_priority_group": int(row.get("rotation_priority_group", 1) or 1),
-                        "rotation_reason": row.get("rotation_reason", "Normal rotation"),
-                        "cycles_missed": int(row.get("cycles_missed", 0) or 0),
-                        "last_completed_date": row.get("last_completed_date"),
-                        "last_scheduled_month": row.get("last_scheduled_month"),
-                        "notes": row.get("rotation_reason", "Normal rotation"),
-                    }
-                )
-    return pd.DataFrame(rows), pd.DataFrame(unscheduled)
+    return pmt_planning.build_pmt_draft(assignments, start_month, months, targets, direction, avoid_weekends,
+                                         avoid_holidays, avoid_pto, schedule_mode, territories, workday=first_workday)
 
 
 def live_pmt_schedule_item():
@@ -6307,171 +5387,19 @@ def pmt_publish_conflicts(preview, start_month, months):
 
 
 
-def priority_route_context(session, employee_id, start, today):
-    run = current_pmt_run(session)
-    if run is None:
-        raise ValueError("Publish or import a PMT schedule in Build Schedule before applying a priority route.")
-    assignments = current_assignments_from_database(session)
-    territory = assignments[assignments["employee_id"] == employee_id].reset_index(drop=True)
-    if territory.empty:
-        raise ValueError("This technician has no currently assigned stores.")
-    assigned = set(territory["store_id"].astype(int))
-    priority = priority_store_ids(carryover_records(session, open_only=True, before=start)) & assigned
-    current = get_current_active_pmt_schedule_rows(run.id, start_date=today, session=session, deduplicate=False)
-    relevant = current[(current["employee_id"] == employee_id) | current["store_id"].isin(assigned)]
-    for other_run_id in editable_pmt_runs(session, end_on_or_after=today)["id"]:
-        if int(other_run_id) == int(run.id):
-            continue
-        other = get_current_active_pmt_schedule_rows(other_run_id, start_date=today, session=session, deduplicate=False)
-        if ((other["employee_id"] == employee_id) | other["store_id"].isin(assigned)).any():
-            raise ValueError(f"Future stops also exist in PMT run #{other_run_id}. Reconcile those stops before applying this route.")
-    if relevant["store_id"].duplicated().any():
-        raise ValueError("Duplicate future stops exist for this territory. Resolve them in Territory Reconciliation.")
-    effective = relevant[relevant["schedule_date"] >= start]
-    conflicts = effective[
-        (effective["employee_id"] != employee_id) | ~effective["store_id"].isin(assigned)
-    ]
-    if not conflicts.empty:
-        numbers = ", ".join(conflicts["store_number"].astype(str))
-        raise ValueError(f"Resolve current assignment conflicts in Territory Reconciliation for stores {numbers}.")
-    upcoming = relevant[relevant["schedule_date"] < start]
-    early_conflicts = upcoming[upcoming["store_id"].isin(assigned) & (upcoming["employee_id"] != employee_id)]
-    if not early_conflicts.empty:
-        numbers = ", ".join(early_conflicts["store_number"].astype(str))
-        raise ValueError(f"Resolve earlier upcoming assignment conflicts for stores {numbers}.")
-    run_start, run_end = (pd.Timestamp(value).date() for value in (run.cycle_start, run.cycle_end))
-    completed_ids = set()
-    if start <= run_end:
-        completed_ids = set(session.scalars(
-            select(ScheduleItem.store_id).where(
-                ScheduleItem.pmt_schedule_run_id == int(run.id),
-                ScheduleItem.work_type == "PMT",
-                func.lower(func.trim(ScheduleItem.status)).in_(PMT_COMPLETED_STATUSES),
-                ScheduleItem.schedule_date.between(run_start, run_end),
-            )
-        )) & assigned
-    # Open carryover remains eligible after a schedule completion until its evidence is reviewed.
-    handled = (set(upcoming["store_id"].dropna().astype(int)) | (completed_ids - priority)) & assigned
-    target = max(1, int(territory.iloc[0]["monthly_target"]))
-    geography = frozenset(
-        tuple(None if pd.isna(value) else value for value in row)
-        for row in territory[["store_id", "latitude", "longitude", "home_latitude", "home_longitude"]]
-        .itertuples(index=False, name=None)
-    )
-    signature = (
-        int(run.id), target, frozenset(assigned), frozenset(priority), frozenset(handled), geography,
-        frozenset((int(row.schedule_item_id), int(row.store_id), int(row.employee_id), row.schedule_date,
-                   row.sequence_number, row.status) for row in effective.itertuples(index=False)),
-    )
-    return run, territory, priority, handled, target, effective, signature
 
 
 def build_priority_route(territory, priority, handled, start, target, employee_id, direction="North to South"):
-    eligible = territory[~territory["store_id"].isin(handled)].copy()
-    if eligible.empty:
-        return eligible, eligible
-    has_coordinates = eligible.apply(coordinates_available, axis=1)
-    overflow = eligible[~has_coordinates].copy()
-    overflow["Reason"] = "Store missing usable coordinates"
-    routable = eligible[has_coordinates].copy()
-    if routable.empty:
-        return routable, overflow
     history, backlog = pmt_store_history()
-    routable = apply_pmt_rotation_priority(routable, history, backlog, start)
-    routable["Priority"] = routable["store_id"].isin(priority)
-    routable["Reason"] = routable.apply(
-        lambda row: " · ".join(dict.fromkeys([
-            *([CANCELLED_WO_REASON] if row["Priority"] else []),
-            *(["Did not fit prior schedule"] if row["not_scheduled_count"] > 0 else []),
-            *(["Carryover from prior cycle"] if row["carryover_count"] > 0 else []),
-            *(["Prior month not completed or exception"] if row["exception_count"] > 0 else []),
-            *(["Never completed"] if pd.isna(row["last_completed_date"]) else []),
-        ])) or "Current assigned store",
-        axis=1,
-    )
-    groups = (
-        routable[routable["Priority"]],
-        routable[~routable["Priority"] & routable["front_of_line_carryover"]],
-        routable[~routable["Priority"] & ~routable["front_of_line_carryover"]],
-    )
-    route = pd.concat([order_territory_stores(group, direction) for group in groups], ignore_index=True)
-    route["Route Order"] = range(1, len(route) + 1)
-    route["assigned_pmt_employee_id"] = employee_id
-    route = distribute_route_across_months(route, start, target, employee_id)
-    validate_route_store_set(territory["store_id"], route["store_id"], overflow["store_id"], handled, priority)
-    return route, overflow
+    return pmt_planning.build_priority_route(territory, priority, handled, start, target, employee_id, direction,
+                                             history=history, backlog=backlog, distribute=distribute_route_across_months)
 
 
-def save_priority_route_overflow(session, run, employee_id, start, planned, overflow_ids):
-    scoped = {int(store_id) for store_id in planned} | {int(store_id) for store_id in overflow_ids}
-    entries = session.scalars(
-        select(PMTScheduleBacklog).where(
-            PMTScheduleBacklog.pmt_schedule_run_id == run.id,
-            PMTScheduleBacklog.employee_id == employee_id,
-            PMTScheduleBacklog.store_id.in_(scoped),
-            PMTScheduleBacklog.status.in_(("Not Scheduled", "Scheduled")),
-        )
-    ).all()
-    open_rows = {row.store_id: row for row in entries if row.status == "Not Scheduled"}
-    scheduled_rows = {row.store_id: row for row in entries if row.status == "Scheduled"}
-    reason = "PMT priority route overflow: store missing usable coordinates"
-    for store_id in planned:
-        row = open_rows.get(int(store_id))
-        if row and row.reason == reason and store_id not in scheduled_rows:
-            row.status = "Scheduled"
-    for store_id in overflow_ids:
-        if store_id in open_rows:
-            continue
-        row = scheduled_rows.get(store_id)
-        if row is None or row.reason != reason:
-            row = PMTScheduleBacklog(pmt_schedule_run_id=int(run.id), employee_id=employee_id, store_id=store_id)
-            session.add(row)
-        row.cycle_start = start
-        row.cycle_end = max(run.cycle_end, start)
-        row.status = "Not Scheduled"
-        row.reason = reason
-    session.flush()
-    schedule_run = session.get(PMTScheduleRun, int(run.id))
-    schedule_run.unscheduled_count = int(session.scalar(
-        select(func.count(PMTScheduleBacklog.id)).where(
-            PMTScheduleBacklog.pmt_schedule_run_id == int(run.id),
-            PMTScheduleBacklog.status.in_(PMT_BACKLOG_OPEN_STATUSES),
-        )
-    ) or 0)
 
 
 def apply_priority_route(run_id, employee_id, preview, overflow_ids, start, target, signature):
-    def guard(session, prepared):
-        lock_import_writes(session)
-        if session.get_bind().dialect.name == "postgresql":
-            session.execute(text(
-                "lock table employees, stores, pmt_schedule_runs, schedule_items in share row exclusive mode"
-            ))
-        today = date.today()
-        if start < today:
-            raise ValueError("The route start month is in the past. Build a fresh preview.")
-        _, territory, priority, handled, live_target, _, live_signature = priority_route_context(
-            session, employee_id, start, today
-        )
-        if live_signature != signature or live_target != target:
-            raise ValueError("Assignments, coordinates, carryover, monthly target, or schedule changed. Build a fresh preview.")
-        validate_route_store_set(territory["store_id"], preview["store_id"], overflow_ids, handled, priority)
-        validate_route_store_set(territory["store_id"], prepared["store_id"], overflow_ids, handled, priority)
-        if int(run_id) != live_signature[0] or month_start(prepared["Proposed Date"].min().date()) != start:
-            raise ValueError("The proposal does not match the active run and selected starting month.")
-
-    def save_overflow(session, prepared):
-        if overflow_ids or session.scalar(select(PMTScheduleBacklog.id).where(
-            PMTScheduleBacklog.pmt_schedule_run_id == run_id,
-            PMTScheduleBacklog.employee_id == employee_id,
-            PMTScheduleBacklog.status == "Not Scheduled",
-        ).limit(1)) is not None:
-            run = session.get(PMTScheduleRun, run_id)
-            save_priority_route_overflow(session, run, employee_id, start, prepared["store_id"], overflow_ids)
-
-    return apply_pmt_manage_build_preview(
-        run_id, employee_id, preview.to_dict("records"), notes="Prior-cycle cancelled WO priority route",
-        replace_future=True, monthly_target=target, before_write=guard, after_write=save_overflow,
+    return pmt_schedule_writes.apply_priority_route(
+        run_id, employee_id, preview, overflow_ids, start, target, signature, apply_preview=apply_pmt_manage_build_preview,
     )
 
 

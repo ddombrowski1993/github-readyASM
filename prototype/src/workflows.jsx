@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, ClipboardList, Download } from 'lucide-react
 import { api, post, useResource, Pending } from './live'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
-function Grid({ columns, rows, id, action }) {
+export function Grid({ columns, rows, id, action }) {
   return <div className="table-wrap"><table><thead><tr>{Object.values(columns).map(name => <th scope="col" key={name}>{name}</th>)}{action && <th scope="col">Actions</th>}</tr></thead>
     <tbody>{rows.map((row, index) => <tr key={row[id] ?? index}>{Object.keys(columns).map(key => <td key={key}>{row[key] ?? '—'}</td>)}{action && <td>{action(row)}</td>}</tr>)}</tbody></table>
     {!rows.length && <p className="empty">No records match this view.</p>}</div>
@@ -474,7 +474,6 @@ export function PmtCarryover({ workspace, onExpired }) {
   const [showMap, setShowMap] = useState(false)
   const [reviews, setReviews] = useState(false)
   const [imports, setImports] = useState(false)
-  const [imports, setImports] = useState(false)
   const [revision, setRevision] = useState(0)
   const params = { q: query, scope, ...(technician ? { technician } : {}) }
   const { data, error } = useResource(endpoint + '?' + new URLSearchParams({ ...params, rev: revision }), onExpired, true)
@@ -516,11 +515,6 @@ export function PmtCarryover({ workspace, onExpired }) {
       {!!data.unresolved.length && <Panel title="Unmatched or out-of-scope evidence">
         <Grid rows={data.unresolved} columns={{ Store: 'Store', 'Source Cycle': 'Source cycle', 'Raw Store Value': 'Original value', Reason: 'Reason' }} />
       </Panel>}
-      <Panel title="Prior-cycle workbook uploads">
-        <Button onClick={() => setImports(value => !value)}>{imports ? 'Close workbook import' : 'Import cancelled PM work orders'}</Button>
-      </Panel>
-      {imports && <CarryoverImport endpoint={endpoint + '/imports'} onExpired={onExpired}
-        revision={revision} onSave={() => setRevision(value => value + 1)} />}
       <Panel title="Prior-cycle workbook uploads">
         <Button onClick={() => setImports(value => !value)}>{imports ? 'Close workbook import' : 'Import cancelled PM work orders'}</Button>
       </Panel>
@@ -579,78 +573,6 @@ function CarryoverReviewForm({ path, row, onExpired, onSave }) {
     </form>
     {problem && <p role="alert">{problem}</p>}
   </>
-}
-
-function CarryoverImport({ endpoint, onExpired, revision, onSave }) {
-  const { data, error } = useResource(endpoint + '?rev=' + revision, onExpired, true)
-  const [file, setFile] = useState(null)
-  const [cycle, setCycle] = useState('')
-  const [dates, setDates] = useState({ start: '', end: '' })
-  const [preview, setPreview] = useState(null)
-  const [confirmed, setConfirmed] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState(null)
-  const valid = !!file && !!dates.start && !!dates.end && dates.start <= dates.end
-  function resetReview() { setPreview(null); setConfirmed(false); setMessage(null) }
-  function chooseCycle(value) {
-    setCycle(value)
-    const run = data.cycles.find(item => String(item.id) === value)
-    setDates({ start: run?.start ?? '', end: run?.end ?? '' })
-    resetReview()
-  }
-  async function run(save) {
-    if (!valid || busy) return
-    setBusy(true)
-    setMessage(null)
-    try {
-      const params = new URLSearchParams({
-        name: file.name, ...dates, ...(save ? { confirm: 'true', review: preview.review } : {}),
-      })
-      const result = await api(endpoint + '?' + params, {
-        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
-      })
-      if (save) {
-        setConfirmed(false)
-        onSave()
-        setMessage({ text: result.created ? 'Cancelled work order import saved.' : 'This workbook was already imported for this cycle.' })
-      } else setPreview(result)
-    } catch (error) {
-      if (error.status === 401) onExpired()
-      else setMessage({ text: error.message, error: true })
-    } finally { setBusy(false) }
-  }
-  return <Panel title="Import prior-cycle cancelled PM work orders"
-    subtitle="Validate and match cancelled planned-maintenance work orders against the current workspace before saving.">
-    {!data ? <Pending error={error} /> : <>
-      <div className="inline-edit">
-        <Select label="Source cycle" value={cycle} onChange={chooseCycle}
-          options={[{ value: '', label: 'Enter prior cycle dates' }, ...data.cycles.map(run => ({
-            value: String(run.id), label: run.name + ' · ' + run.start + ' to ' + run.end,
-          }))]} />
-        <label>Cycle start<input type="date" value={dates.start} readOnly={!!cycle || busy}
-          onChange={event => { setDates({ ...dates, start: event.target.value }); resetReview() }} /></label>
-        <label>Cycle end<input type="date" value={dates.end} readOnly={!!cycle || busy}
-          onChange={event => { setDates({ ...dates, end: event.target.value }); resetReview() }} /></label>
-        <label>Cancelled work order workbook<input type="file" accept=".xlsx,.xls,.csv" disabled={busy}
-          onChange={event => { setFile(event.target.files[0] ?? null); resetReview() }} /></label>
-        <Button variant="primary" disabled={!valid || busy} onClick={() => run(false)}>Preview cancelled work orders</Button>
-      </div>
-      {preview && <>
-        <div className="import-counts">{Object.entries(preview.counts).map(([label,value]) => <span key={label}><b>{value}</b>{label}</span>)}</div>
-        <Grid rows={preview.filters} columns={{ sheet: 'Worksheet', state: 'Status column', work_type: 'Work type column' }} />
-        {preview.row_count > preview.rows.length && <p className="thresholds">Showing the first {preview.rows.length} of {preview.row_count} matching identifiers.</p>}
-        <Grid rows={preview.rows} id="key" columns={{ Store: 'Store', 'Cancelled WOs': 'Cancelled WOs', 'Current PMT': 'Current PMT',
-          'Previous PM Tech': 'Previous PMT', Match: 'Match', Priority: 'Priority', Reason: 'Review reason' }} />
-        <div className="inline-edit">
-          <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />Confirm import for this source cycle</label>
-          <Button variant="primary" disabled={!confirmed || !preview.row_count || busy} onClick={() => run(true)}>Save cancelled work order import</Button>
-        </div>
-      </>}
-      {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
-      {!!data.history.length && <><h3>Import history</h3><Grid rows={data.history} id="id" columns={{ file: 'File', cycle: 'Source cycle',
-        cancelled: 'Cancelled PM rows', matched: 'Matched', unmatched: 'Unmatched', imported: 'Imported', actor: 'Imported by' }} /></>}
-    </>}
-  </Panel>
 }
 
 function CarryoverImport({ endpoint, onExpired, revision, onSave }) {

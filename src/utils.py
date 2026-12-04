@@ -3,6 +3,7 @@ from html import escape
 import logging
 import os
 from pathlib import Path
+from urllib.parse import urlencode, urlsplit
 
 import streamlit as st
 from dotenv import load_dotenv
@@ -932,6 +933,28 @@ def revoke_hybrid_login():
     return True
 
 
+def hybrid_return_link():
+    path = urlsplit(st.context.url or "").path.rstrip("/").rsplit("/", 1)[-1]
+    available = {
+        "Employees": {"Employees"}, "Stores": {"Stores"}, "Map_Center": {"Areas & Maps"},
+        "View_Schedule": {"Published schedules"}, "PMT_Monthly_Scheduler": {"PMT Monthly Scheduler", "Carryover & Backlog"},
+        "PM_Work_Order_Analytics": {"equipment", "Work Order Analytics"},
+        "15_Help_How_It_Works": {"Help", "Manager Playbook"}, "Help_How_It_Works": {"Help", "Manager Playbook"},
+        "Call_Off_PTO": {"Call-Off & PTO"}, "Follow_Ups": {"Follow-Ups"},
+        "Deferred_Work_Orders": {"Deferred Work Orders"}, "Site_Visits": {"Site Visits"},
+    }.get(path, {"dashboard"})
+    requested = st.query_params.get("fp_page")
+    defaults = {"PMT_Monthly_Scheduler": "PMT Monthly Scheduler", "PM_Work_Order_Analytics": "Work Order Analytics",
+                "15_Help_How_It_Works": "Help", "Help_How_It_Works": "Help"}
+    page = requested if requested in available else defaults.get(path, next(iter(available)))
+    label = {"dashboard": "Dashboard", "equipment": "Equipment Reporting"}.get(page, page)
+    workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
+    destination = "/?" + urlencode({"page": page, "workspace": workspace or ""})
+    st.sidebar.markdown(
+        f'<a href="{escape(destination)}" target="_self">← Return to React {escape(label)}</a>', unsafe_allow_html=True,
+    )
+
+
 def sidebar_nav():
     refresh_hybrid_login()
     if not st.session_state.get("authenticated"):
@@ -939,8 +962,6 @@ def sidebar_nav():
 
     from src.database import latest_undo_snapshot, restore_latest_undo_snapshot, workspace_context_diagnostics
 
-    if hybrid_session_active():
-        st.sidebar.markdown('<a href="/" target="_self">← Field Planner dashboard</a>', unsafe_allow_html=True)
     if st.session_state.get("authenticated"):
         display_name = f"{st.session_state.get('first_name', '')} {st.session_state.get('last_name', '')}".strip()
         actual_role = st.session_state.get("account_role", "User")
@@ -966,6 +987,16 @@ def sidebar_nav():
     st.sidebar.caption("Build: c131c65 CODO")
     accounts = accessible_accounts_for_current_user()
     account_role = st.session_state.get("account_role", "User")
+    if hybrid_session_active():
+        hint = st.query_params.get("fp_workspace")
+        if hint and st.session_state.get("_hybrid_workspace_hint") != hint:
+            st.session_state["_hybrid_workspace_hint"] = hint
+            target = next((row for row in accounts if str(row["id"]) == hint), None)
+            if target and target["account_slug"] != st.session_state.get("active_account_slug"):
+                for key in ("admin_impersonate_workspace_selector", "manager_workspace_selector", "sidebar_workspace_selector"):
+                    st.session_state.pop(key, None)
+                label = f"{target['first_name']} {target['last_name']}".strip() or target["email"]
+                switch_workspace(target["account_slug"], label, effective_user_id=target["id"])
     managed_accounts = [
         account for account in accounts
         if account.get("manager_user_id") == st.session_state.get("user_id")
@@ -1134,6 +1165,8 @@ def sidebar_nav():
         st.session_state["impersonated_user_id"] = None
         st.session_state["impersonated_account_slug"] = None
         st.session_state["manager_rollup_active"] = False
+    if hybrid_session_active():
+        hybrid_return_link()
     active_workspace_label = (
         st.session_state.get("effective_account_label")
         or st.session_state.get("active_account_label")

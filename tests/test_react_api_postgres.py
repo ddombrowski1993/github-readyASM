@@ -1,5 +1,6 @@
 """Run against a fresh, disposable PostgreSQL instance on a local Unix socket."""
 import os
+from datetime import date
 from io import BytesIO
 from pathlib import Path
 
@@ -248,6 +249,54 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
             "id": saved.json()["id"], "created": False,
         }
         assert client.get(backlog).json()["details"][0]["WO Numbers"] == "CWO-101"
+        planner = workspace + "/pmt-planning"
+        technicians = client.get(planner).json()["technicians"]
+        second = next(row for row in technicians if row["id"] == 2)
+        selected = next(store["store_id"] for store in second["stores"] if store["store_number"] == "101")
+        data = {"start": "2027-01", "end": "2027-02", "default_target": 1, "mode": "Monthly schedule with daily stops",
+                "direction": "North to South", "technicians": [{"id": 2, "stores": [selected]}]}
+        preview = client.post(planner + "/draft", json=data, headers=headers)
+        assert preview.status_code == 200
+        assert preview.json()["targets"][0]["total_cycle_capacity"] == 2
+        assert [(row["store_number"], row["month_start"]) for row in preview.json()["draft"]] == [("101", "2027-01-01T00:00:00.000")]
+        assert client.post(planner.replace("/3/", "/4/") + "/draft", json=data, headers=headers).status_code == 403
+        assert client.post(planner + "/draft", json={**data, "technicians": [{"id": 2, "stores": [999999]}]},
+                           headers=headers).status_code == 409
+        saved_targets = {"confirm": True, "targets": [{"id": 2, "target": 8, "version": second["version"]}]}
+        assert client.post(planner + "/targets", json=saved_targets, headers=headers).json() == {"saved": 1}
+        assert client.post(planner + "/targets", json=saved_targets, headers=headers).status_code == 409
+        assert next(row for row in client.get(planner).json()["technicians"] if row["id"] == 2)["saved_target"] == 8
+        today = date.today()
+        start = date(today.year + (today.month == 12), today.month % 12 + 1, 1)
+        with api_environment.begin() as connection:
+            connection.execute(text("""
+                update fp_member.schedule_items set employee_id = 2, schedule_date = :start where id = 1
+            """), {"start": start})
+            connection.execute(text("update fp_member.pmt_schedule_runs set cycle_end = :start where id = 1"), {"start": start})
+            connection.exec_driver_sql("update fp_member.stores set latitude = 40.2, longitude = -82.5 where store_number = '45555'")
+        request = {"employee": 2, "start": start.strftime("%Y-%m"), "direction": "North to South"}
+        conflict = client.post(planner + "/priority", json=request, headers=headers)
+        assert conflict.status_code == 400 and "Reconcile" in conflict.json()["error"]
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Deleted' where id=2")
+        priority = client.post(planner + "/priority", json=request, headers=headers)
+        assert priority.status_code == 200, priority.text
+        reviewed = priority.json()
+        assert [row["store_number"] for row in reviewed["route"]] == ["45555", "101"]
+        assert client.post(planner + "/apply-priority", json={**request, "review": reviewed["review"]},
+                           headers=headers).status_code == 409
+        apply = {**request, "review": reviewed["review"], "confirm": True}
+        applied = client.post(planner + "/apply-priority", json=apply, headers=headers)
+        assert applied.status_code == 200, applied.text
+        assert applied.json() == {"saved": 2, "superseded": 1}
+        assert client.post(planner + "/apply-priority", json=apply, headers=headers).status_code == 409
+        with api_environment.connect() as connection:
+            saved = connection.execute(text("""
+                select st.store_number, si.status from fp_member.schedule_items si
+                join fp_member.stores st on st.id = si.store_id
+                order by si.id
+            """)).all()
+        assert saved == [("101", "Superseded"), ("45555", "Scheduled"), ("101", "Scheduled")]
         assert client.get(workspace + "/equipment").json()[0]["id"] == 1
         overview = client.get(workspace + "/equipment/1").json()
         assert overview["totals"]["completion"] == 0.5

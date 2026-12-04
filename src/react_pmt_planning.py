@@ -1,0 +1,183 @@
+"""Workspace adapter for the shared PMT planning algorithms."""
+from contextlib import contextmanager
+from datetime import date
+from functools import lru_cache, partial
+from hashlib import sha256
+import json
+
+import pandas as pd
+from sqlalchemy import select
+
+from src import pmt_planning as planning, pmt_schedule_writes as writes
+from src.database import write_undo_snapshot
+from src.models import AuditLog, Employee
+from src.pmt_carryover import carryover_records, priority_store_ids
+from src.pmt_schedule_reader import current_assignments_from_database, read_query
+from src.react_territories import TerritoryConflict
+from src.react_workflows import json_records
+from src.scheduler import TERRITORY_DIRECTIONS
+
+MODES = ("Monthly store list only", "Monthly schedule with dates", "Monthly schedule with daily stops")
+DIRECTIONS = (planning.PMT_RECOMMENDED_ROUTE, *TERRITORY_DIRECTIONS)
+
+
+def calendar_month(value):
+    try:
+        result = date.fromisoformat(value + "-01")
+    except (TypeError, ValueError):
+        raise ValueError("Select a valid schedule month.") from None
+    if not 1900 <= result.year <= 9997:
+        raise ValueError("Select a valid schedule year.")
+    return result
+
+
+def properties(session):
+    assignments = current_assignments_from_database(session)
+    fields = ["store_id", "store_number", "store_city", "latitude", "longitude"]
+    versions = dict(session.execute(select(Employee.id, Employee.updated_at)).all())
+    return {
+        "modes": MODES, "directions": DIRECTIONS,
+        "technicians": [{
+            "id": int(identifier), "name": rows.iloc[0]["technician_name"],
+            "saved_target": int(rows.iloc[0]["monthly_target"]), "version": versions.get(identifier),
+            "stores": json_records(rows[fields]),
+        } for identifier, rows in assignments.groupby("employee_id", sort=False)],
+    }
+
+
+def draft_preview(session, data):
+    start = calendar_month(data.get("start"))
+    end = calendar_month(data.get("end"))
+    months = (end.year - start.year) * 12 + end.month - start.month + 1
+    default = data.get("default_target")
+    mode, direction, releases = (data.get(key) for key in ("mode", "direction", "technicians"))
+    if not 1 <= months <= 12 or type(default) is not int or not 1 <= default <= 60:
+        raise ValueError("Select an ordered range of up to 12 months and a target from 1 to 60.")
+    if mode not in MODES or direction not in DIRECTIONS or not isinstance(releases, list) or not releases:
+        raise ValueError("Select technicians, a route direction, and a schedule mode.")
+    if any(not isinstance(row, dict) or type(row.get("id")) is not int for row in releases):
+        raise ValueError("Select valid technicians for this draft.")
+    identifiers = {row["id"] for row in releases}
+    if len(identifiers) != len(releases):
+        raise ValueError("Each technician can only be selected once.")
+    current = current_assignments_from_database(session)
+    by_tech = {int(identifier): rows for identifier, rows in current.groupby("employee_id", sort=False)}
+    selected = []
+    targets = []
+    for release in releases:
+        identifier = release["id"]
+        rows = by_tech.get(identifier)
+        if rows is None:
+            raise TerritoryConflict("A selected technician no longer has assigned stores.")
+        included = release.get("stores")
+        override = release.get("target")
+        if included is not None:
+            if (not isinstance(included, list) or not included or any(type(item) is not int for item in included)
+                    or not set(included) <= set(rows["store_id"])):
+                raise TerritoryConflict("A selected store is unavailable or no longer assigned to the technician.")
+            rows = rows[rows["store_id"].isin(included)]
+        if override is not None and (type(override) is not int or not 1 <= override <= 60):
+            raise ValueError("Technician targets must be between 1 and 60 stores per month.")
+        targets.append({
+            "employee_id": identifier, "technician_name": rows.iloc[0]["technician_name"],
+            "assigned_stores": rows["store_id"].nunique(), "saved_target": rows.iloc[0]["monthly_target"],
+            "target_override": override,
+        })
+        selected.append(rows)
+    assignments = pd.concat(selected)
+    summary = planning.pmt_monthly_target_summary(pd.DataFrame(targets), default, months, data.get("use_saved") is True)
+    target_values = summary.set_index("employee_id")["monthly_target"].to_dict()
+    query = partial(read_query, session=session)
+    history, backlog = planning.pmt_store_history(query)
+    imported = priority_store_ids(carryover_records(session, open_only=True, before=start))
+    priority_owners = dict(current.loc[current["store_id"].isin(imported), ["store_id", "employee_id"]]
+                           .itertuples(index=False, name=None))
+    territories = planning.prioritize_territories(assignments, start, history, backlog, priority_owners)
+    workday = lru_cache(maxsize=None)(partial(planning.first_workday, query=query))
+    draft, overflow = planning.build_pmt_draft(
+        assignments, start, months, target_values, direction, data.get("avoid_weekends", True) is True,
+        data.get("avoid_holidays", True) is True, data.get("avoid_pto", True) is True, mode, territories, workday=workday,
+    )
+    return {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow)}
+
+
+def save_targets(session, data, actor):
+    items = data.get("targets")
+    if (data.get("confirm") is not True or not isinstance(items, list) or not 1 <= len(items) <= 50
+            or any(not isinstance(item, dict) or type(item.get("id")) is not int
+                   or type(item.get("target")) is not int or not 1 <= item["target"] <= 60 for item in items)):
+        raise ValueError("Confirm the monthly targets, each from 1 to 60 stores.")
+    proposed = {item["id"]: item for item in items}
+    eligible = set(current_assignments_from_database(session)["employee_id"])
+    employees = session.scalars(select(Employee).where(Employee.id.in_(proposed)).order_by(Employee.id)
+                                .with_for_update()).all()
+    if len(employees) != len(items) or not proposed.keys() <= eligible:
+        raise TerritoryConflict("One or more selected technicians no longer have PMT assignments.")
+    if any(not employee.active or employee.updated_at is None or
+           employee.updated_at.isoformat() != proposed[employee.id].get("version") for employee in employees):
+        raise TerritoryConflict("An employee profile changed. Reload the planning inputs before saving.")
+    write_undo_snapshot(session.connection(), ["employees"], "PMT Monthly targets saved")
+    for employee in employees:
+        employee.monthly_pmt_store_target = proposed[employee.id]["target"]
+    session.add(AuditLog(action_type="PMT monthly targets saved", table_name="employees",
+                         description=f"{len(employees)} targets saved by {actor}."))
+    session.commit()
+    return {"saved": len(employees)}
+
+
+def priority_preview(session, data, actor=None):
+    start = calendar_month(data.get("start"))
+    today = date.today()
+    employee = data.get("employee")
+    direction = data.get("direction")
+    if start < today or type(employee) is not int or direction not in TERRITORY_DIRECTIONS:
+        raise ValueError("Choose an upcoming month, assigned technician and compass direction.")
+    run, territory, priority, handled, target, _, signature = planning.priority_route_context(session, employee, start, today)
+    query = partial(read_query, session=session)
+    history, backlog = planning.pmt_store_history(query)
+    workday = lru_cache(maxsize=None)(partial(planning.first_workday, query=query))
+    distribute = partial(planning.distribute_route_across_months, workday=workday)
+    route, overflow = planning.build_priority_route(
+        territory, priority, handled, start, target, employee, direction,
+        history=history, backlog=backlog, distribute=distribute,
+    )
+    proposed = json_records(route)
+    omissions = json_records(overflow)
+    signature_values = [sorted(map(repr, value)) if isinstance(value, frozenset) else value for value in signature]
+    review = sha256(json.dumps([int(run.id), employee, start.isoformat(), direction, signature_values, proposed, omissions],
+                               sort_keys=True).encode()).hexdigest()
+    if actor is None:
+        return {
+            "run_name": run.run_name, "monthly_target": target, "priority_count": len(priority),
+            "already_handled": len(handled), "route": proposed, "overflow": omissions, "review": review,
+        }
+    if data.get("confirm") is not True or data.get("review") != review:
+        raise TerritoryConflict("The priority route changed or was not confirmed. Preview it again before applying.")
+    if route.empty:
+        raise ValueError("No eligible stops were proposed for this route.")
+
+    @contextmanager
+    def existing_transaction(_label):
+        yield session
+
+    def audit(action, table, record, description):
+        session.add(AuditLog(action_type=action, table_name=table, record_id=record,
+                             description=f"{description} Applied by {actor}."))
+
+    def apply_in_workspace(*args, before_write, **kwargs):
+        def guard(active_session, prepared):
+            before_write(active_session, prepared)
+            write_undo_snapshot(active_session.connection(), ["schedule_items", "pmt_schedule_runs", "pmt_schedule_backlog"],
+                                "Apply PMT priority route")
+        return writes.apply_pmt_manage_build_preview(
+            *args, before_write=guard, session_scope=existing_transaction, log_action=audit, first_workday=workday, **kwargs,
+        )
+
+    result = writes.apply_priority_route(
+        int(run.id), employee, route, set(int(value) for value in overflow["store_id"]),
+        start, target, signature, apply_preview=apply_in_workspace,
+    )
+    if result.get("error"):
+        raise ValueError(result["error"])
+    session.commit()
+    return {"saved": result["saved"], "superseded": result["superseded"]}
