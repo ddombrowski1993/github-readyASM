@@ -434,6 +434,32 @@ def equipment_import_preview(filename, payload, sheet):
     }, preview)
 
 
+def equipment_reference_preview(filename, payload, kind, cycle, sheet):
+    if PurePath(filename).suffix.lower() not in {".xlsx", ".xlsm", ".csv"}:
+        raise ValueError("Choose an XLSX, XLSM, or CSV reference file.")
+    if kind not in equipment_schedule.REFERENCE_FIELDS:
+        raise ValueError("Choose an organization or schedule reference.")
+    aliases, required = equipment_schedule.REFERENCE_FIELDS[kind]
+    metrics.cycle_months(cycle)
+    try:
+        sheets = metrics.detect_sheets(filename, payload, aliases, required)
+        if not sheets:
+            raise ValueError("No worksheet has the selected reference headers.")
+        if not sheet and len(sheets) > 1:
+            return {"sheets": sheets}, None
+        selected = sheet or sheets[0]
+        if selected not in sheets:
+            raise ValueError("Choose a worksheet with the selected reference headers.")
+        rows = equipment_schedule.read_reference(payload, filename, selected, kind, cycle)
+    except (KeyError, OSError, SyntaxError, EOFError, TypeError, BadZipFile, InvalidFileException, ParseError) as error:
+        raise ValueError("The reference file could not be read.") from error
+    if not rows:
+        raise ValueError("The selected reference contains no valid rows.")
+    metadata = "\0".join((filename, selected, kind, cycle)).encode()
+    digest = sha256(metadata + b"\0" + payload).hexdigest()
+    return {"sheets": sheets, "sheet": selected, "digest": digest, "count": len(rows), "sample": rows[:5]}, rows
+
+
 def save_equipment_import(session, actor, filename, prepared, params):
     schema = session.scalar(text("select current_schema()"))
     equipment_storage.require_schema(session.connection(), schema)

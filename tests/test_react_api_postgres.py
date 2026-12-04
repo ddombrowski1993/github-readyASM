@@ -1063,3 +1063,45 @@ def test_equipment_planned_progress_and_earlier_unfinished(api_environment):
         assert client.get(path, params={"asm": "unmatched"}).json()["total"] == 0
         assert client.get(path, params={"source": "2"}).status_code == 400
         assert client.get("/api/workspaces/4/equipment/1/planned").status_code == 403
+
+
+def test_equipment_reference_import_validates_and_updates_cycle_source(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin, "Content-Type": "application/octet-stream"}
+    path = "/api/workspaces/3/equipment/1/reference"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        params = {"name": "plan.csv", "kind": "schedule"}
+        body = b"Store Number,Technician,Scheduled Month\n101,Reference PMT,2027-04-01\n"
+        assert client.post(path, params=params, headers=headers,
+                           content=body.replace(b"2027-04", b"2027-08")).status_code == 400
+        result = client.post(path, params=params, headers=headers, content=body)
+        assert result.status_code == 200
+        preview = result.json()
+        assert (preview["sheet"], preview["count"], preview["sample"][0]["store"]) == ("CSV", 1, "101")
+        planned = "/api/workspaces/3/equipment/1/planned"
+        assert "reference" not in [source["value"] for source in client.get(planned).json()["sources"]]
+        confirmed = {**params, "confirm": "true", "sheet": "CSV", "digest": preview["digest"]}
+        assert client.post(path, params=confirmed, headers=headers,
+                           content=body.replace(b"101", b"202")).status_code == 409
+        assert client.post(path.replace("/3/", "/4/"), params=confirmed, headers=headers, content=body).status_code == 403
+        assert client.post(path, params=confirmed, headers=headers, content=body).json()["count"] == 1
+        stores = client.get(planned, params={"source": "reference"}).json()["stores"]
+        assert [(row["store"], row["scheduled_technician"]) for row in stores] == [("101", "Reference PMT")]
+        org = b"Store Number,PMT,ASM,RSM,Area\n101,Org PMT,Area Manager,Regional Manager,Ohio\n"
+        org_params = {"name": "org.csv", "kind": "organization"}
+        org_preview = client.post(path, params=org_params, headers=headers, content=org).json()
+        assert org_preview["sample"][0]["rsm"] == "Regional Manager"
+        saved = client.post(path, params={**org_params, "confirm": "true", "digest": org_preview["digest"]},
+                            headers=headers, content=org)
+        assert saved.status_code == 200
+    with api_environment.begin() as connection:
+        rows = connection.execute(text("""
+            select kind, cycle, rows from fp_member.equipment_reporting_references order by id
+        """)).all()
+        assert [(row.kind, row.cycle) for row in rows] == [("schedule", "2027 H1"), ("organization", "2027 H1")]
+        assert rows[1].rows[0]["asm_key"] == "area manager"

@@ -323,6 +323,7 @@ function completionTone(value, [green, yellow, orange]) {
 const ranks = { 'Highest completion': 'completion', 'Largest workload': 'eligible', 'Most outstanding': 'open' }
 function EquipmentSnapshot({ base, snapshot, onExpired }) {
   const [filters, setFilters] = useState({})
+  const [referenceRevision, setReferenceRevision] = useState(0)
   const [release, setRelease] = useState(null)
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
@@ -351,10 +352,12 @@ function EquipmentSnapshot({ base, snapshot, onExpired }) {
       </div>)}</div>
     </Panel>)}</div>
     <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); setPage(1) }} />
+    <EquipmentReferenceImport path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
+      onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
     <details className="panel">
       <summary>PMT schedule and store progress</summary>
       <EquipmentPlannedProgress key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/planned'}
-        filters={filters} thresholds={data.thresholds} onExpired={onExpired} />
+        filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
     <Panel title="Equipment work orders" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" />}>
       {release && <p>Released work for {release.technician} in {formatReleaseMonth(release.month)}. <Button onClick={() => { setRelease(null); setPage(1) }}>Show all release months</Button></p>}
@@ -367,7 +370,7 @@ function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
 }
 
-function EquipmentPlannedProgress({ path, filters, thresholds, onExpired }) {
+function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds, onExpired }) {
   const [open, setOpen] = useState(false)
   const [source, setSource] = useState('')
   const [mode, setMode] = useState('Work orders')
@@ -375,7 +378,7 @@ function EquipmentPlannedProgress({ path, filters, thresholds, onExpired }) {
   const [page, setPage] = useState(1)
   const [detailKind, setDetailKind] = useState('stores')
   const [storeStatus, setStoreStatus] = useState('')
-  const params = new URLSearchParams({ ...filters, page, detail: detailKind, ...(source && { source }),
+  const params = new URLSearchParams({ ...filters, page, rev: referenceRevision, detail: detailKind, ...(source && { source }),
     ...(storeStatus && detailKind === 'stores' && { store_status: storeStatus }),
     ...(selection && { month: selection.month, technician: selection.technician }) })
   const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
@@ -444,6 +447,64 @@ function EquipmentPlannedProgress({ path, filters, thresholds, onExpired }) {
         reconciliation: 'Match status' }} />
     </details>
   </>
+}
+
+function EquipmentReferenceImport({ path, cycle, onExpired, onSaved }) {
+  const [kind, setKind] = useState('organization')
+  const [file, setFile] = useState(null)
+  const [sheet, setSheet] = useState('')
+  const [preview, setPreview] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(null)
+  const clear = () => { setPreview(null); setSheet(''); setNotice(null) }
+
+  async function upload(confirm) {
+    if (!file || busy) return
+    setBusy(true)
+    setNotice(null)
+    const params = new URLSearchParams({ name: file.name, sheet, kind })
+    if (confirm) {
+      params.set('confirm', 'true')
+      params.set('digest', preview.digest)
+    }
+    try {
+      const result = await api(path + '?' + params, {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+      })
+      if (confirm) {
+        setPreview(null)
+        setNotice({ text: `Saved ${result.count} reference rows.` })
+        onSaved()
+      } else {
+        setPreview(result)
+        if (result.sheet) setSheet(result.sheet)
+      }
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setNotice({ error: true, text: error.message })
+    } finally { setBusy(false) }
+  }
+
+  return <details className="panel"><summary>Organization and schedule references</summary>
+    <p>Save supplemental reporting or read-only schedule references for {cycle}.</p>
+    <div className="filterbar">
+      <Select label="Reference type" value={kind} options={[{ value: 'organization', label: 'Organization' },
+        { value: 'schedule', label: 'Schedule' }]} onChange={value => { if (!busy) { setKind(value); clear() } }} />
+      <label>Reference workbook or CSV<input type="file" accept=".xlsx,.xlsm,.csv" disabled={busy}
+        onChange={event => { setFile(event.target.files[0] ?? null); clear() }} /></label>
+      {preview?.sheets.length > 1 && <Select label="Reference worksheet" value={sheet}
+        options={[{ value: '', label: 'Choose a worksheet' }, ...preview.sheets]}
+        onChange={value => { if (!busy) { setSheet(value); setPreview({ sheets: preview.sheets }) } }} />}
+      <Button disabled={!file || busy} onClick={() => upload(false)}>Validate reference</Button>
+    </div>
+    {preview?.digest && <>
+      <p>{preview.count.toLocaleString()} valid rows in {preview.sheet}. Saving makes this the selected reference type’s latest file for the cycle.</p>
+      <Grid id="row" rows={preview.sample} columns={kind === 'schedule' ? { store: 'Store', technician: 'Technician', month: 'Scheduled month' }
+        : { store: 'Store', technician: 'Technician', asm: 'ASM', rsm: 'RSM', area: 'Area' }} />
+      <Button variant="primary" disabled={busy} onClick={() => upload(true)}>Save reporting reference</Button>
+    </>}
+    {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+  </details>
 }
 
 function EquipmentReleaseHeatmap({ data, release, onSelect }) {

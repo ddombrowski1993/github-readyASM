@@ -1182,6 +1182,40 @@ def process_equipment_import(request, actor, schema, filename, payload):
         request.app.state.equipment_import_lock.release()
 
 
+async def equipment_reference_import(request):
+    require_origin(request)
+    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    filename, payload = await read_file(request, workflows.EQUIPMENT_UPLOAD_LIMIT)
+    return await run_in_threadpool(process_equipment_reference, request, actor, schema, filename, payload)
+
+
+def process_equipment_reference(request, actor, schema, filename, payload):
+    lock = request.app.state.equipment_import_lock
+    if not lock.acquire(blocking=False):
+        raise ApiError(429, "Another workbook is being processed. Try again shortly.")
+    try:
+        params = request.query_params
+        snapshot_id = request.path_params["snapshot"]
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            snapshot = next((row for row in workflows.reporting_snapshots(session) if row["id"] == snapshot_id), None)
+            if snapshot is None:
+                raise ApiError(404, "Reporting snapshot not found.")
+            cycle = snapshot["cycle"].replace("-H", " H")
+            kind = params.get("kind")
+            preview, rows = workflows.equipment_reference_preview(filename, payload, kind, cycle, params.get("sheet"))
+            if params.get("confirm") != "true":
+                return JSONResponse(preview)
+            if rows is None or params.get("digest") != preview["digest"]:
+                raise ApiError(409, "Validate this reference and worksheet again before saving.")
+            workflows.equipment_storage.save_reference(session, actor["email"] or actor["username"], kind, cycle, filename, rows)
+            session.commit()
+            return JSONResponse({"count": len(rows)})
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    finally:
+        lock.release()
+
+
 def safe_json(value):
     class DateResponse(JSONResponse):
         def render(self, content):
@@ -1286,6 +1320,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment", equipment_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/planned", equipment_planned_progress),
+        Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/reference", equipment_reference_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),
         Route("/api/managed-attendance", managed_attendance),
