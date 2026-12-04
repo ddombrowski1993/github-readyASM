@@ -3,6 +3,7 @@ import pandas as pd
 
 from src import equipment_reporting as metrics
 from src import equipment_reporting_schedule as schedule
+from src.equipment_reporting_settings import DEFAULT_VENDORS
 
 
 TEAM_COLUMNS = ["technician", "total", "closed", "accepted", "wip", "open", "completion", "stores", "insight"]
@@ -18,8 +19,6 @@ MONTH_COLUMNS = ["scheduled_technician", "scheduled_month", "scheduled_stores", 
                  "no_data", "mismatches", "completion", "store_completion"]
 
 SUMMARY_COLUMNS = ["total", "closed", "open", "accepted", "wip", "cancelled", "unknown", "completion", "technicians", "workload", "open_per_tech", "stores"]
-
-DEFAULT_VENDORS = ["Vixxo", "Smart Care Equipment Solutions", "Mako Industries"]
 
 def columns(frame, names):
     return frame[list(dict.fromkeys(name for name in names if name in frame))]

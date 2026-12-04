@@ -21,6 +21,7 @@ from src.equipment_report_tables import (
     DEFAULT_VENDORS, MONTH_COLUMNS, SCHEDULE_DETAIL, SUMMARY_COLUMNS, TEAM_COLUMNS, TEMPLATES,
     columns, dispatch_analysis, equipment_heatmap, heatmap_matrix, monthly_display, report_tables, vendor_analysis,
 )
+from src.equipment_reporting_settings import parse_form
 from src.equipment_reporting_exports import PERCENT_FIELDS, excel_report, label, pdf_report, present
 from src.utils import can_edit_current_scope, switch_workspace
 
@@ -36,7 +37,6 @@ COMPARISON_COLUMNS = ["total", "closed", "accepted", "wip", "open", "completion"
                       "open_per_tech", "stores", "workload_vs_region", "completion_difference_pp", "completion_rank", "workload_rank", "insight"]
 AUTHORIZED = "Authorized population"
 ALL = "All"
-ASSIGNEE_CLASSES = ["Field Technician", "Management-held", "Unverified Assignee", "Help Desk", "Vendor", "Unassigned", "Other assignee"]
 COMPLETION_COLORS = {"Green": "#198754", "Yellow": "#e6a700", "Orange": "#e67e22", "Red": "#c83e4d"}
 
 
@@ -454,30 +454,13 @@ def methodology(engine, baseline, config, thresholds, prefix):
             submitted = st.form_submit_button("Save reporting settings")
         if submitted:
             try:
-                mapping = {}
-                for line in aliases.splitlines():
-                    if not line.strip():
-                        continue
-                    first, sep, second = line.partition("=")
-                    if not sep or not first.strip() or not second.strip():
-                        raise ValueError("Enter aliases as Scheduled Name = Reported Name.")
-                    mapping[metrics.person_key(first)] = metrics.person_key(second)
-                class_mapping = {}
-                for line in assignee_classes.splitlines():
-                    if not line.strip():
-                        continue
-                    first, sep, second = line.partition("=")
-                    if not sep or not first.strip() or second.strip() not in ASSIGNEE_CLASSES:
-                        raise ValueError("Enter assignee overrides as Reported Name = one of the listed classifications.")
-                    class_mapping[metrics.person_key(first)] = second.strip()
+                settings = parse_form({
+                    "heavy": heavy, "low": low, "gap": gap, "completion_green": green,
+                    "completion_yellow": yellow, "completion_orange": orange, "vendors": vendors,
+                    "aliases": aliases, "assignee_classifications": assignee_classes,
+                })
                 with Session(engine) as session, session.begin():
-                    if not 0 <= orange < yellow < green <= 100:
-                        raise ValueError("Completion thresholds must be ordered: orange < yellow < green.")
-                    storage.save_configuration(session, {"heavy": heavy / 100, "low": low / 100, "gap": gap / 100,
-                                                "completion_green": green / 100, "completion_yellow": yellow / 100,
-                                                "completion_orange": orange / 100,
-                                                "vendors": [name.strip() for name in vendors.splitlines() if name.strip()],
-                                                "aliases": mapping, "assignee_classifications": class_mapping})
+                    storage.save_configuration(session, settings)
                 st.session_state[prefix + "notice"] = "Reporting settings saved."
                 st.rerun()
             except (ValueError, PermissionError) as exc:

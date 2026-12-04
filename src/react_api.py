@@ -949,6 +949,41 @@ def process_pmt_planning(request, data):
             raise ApiError(400, str(error)) from None
 
 
+def equipment_settings(request):
+    from src import equipment_reporting_settings as settings, equipment_reporting_store as storage
+
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        config = storage.configuration(session)
+    return JSONResponse({"values": settings.form_values(config), "revision": storage.configuration_revision(config),
+                         "numeric": settings.NUMERIC_FIELDS, "classifications": settings.ASSIGNEE_CLASSES})
+
+
+async def write_equipment_settings(request):
+    require_origin(request)
+    data = await json_payload(request, limit=65536)
+    return await run_in_threadpool(save_equipment_settings, request, data)
+
+
+def save_equipment_settings(request, data):
+    from src import equipment_reporting_settings as settings, equipment_reporting_store as storage
+
+    schema = workspace_schema(request)
+    revision = data.get("revision")
+    if not isinstance(revision, str) or len(revision) != 64:
+        raise ApiError(400, "Load the latest reporting settings before saving.")
+    try:
+        parsed = settings.parse_form(data.get("values"))
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            storage.save_configuration(session, parsed, expected_revision=revision)
+            session.commit()
+    except storage.EquipmentConfigurationConflict as error:
+        raise ApiError(409, str(error)) from None
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    return equipment_settings(request)
+
+
 def equipment_snapshots(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -1374,6 +1409,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/pmt-carryover/imports", pmt_import_workbook, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover/records/{record:int}", pmt_carryover_review, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment", equipment_snapshots),
+        Route("/api/workspaces/{workspace}/equipment/settings", equipment_settings),
+        Route("/api/workspaces/{workspace}/equipment/settings", write_equipment_settings, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/compare/{previous:int}", equipment_compare_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/planned", equipment_planned_progress),

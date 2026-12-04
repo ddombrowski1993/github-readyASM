@@ -1179,3 +1179,40 @@ def test_equipment_report_templates_preview_and_download(api_environment):
         assert client.get(path, params={**params, "source": "none"}).status_code == 200
         assert client.get(path, params={**params, "section": "unknown"}).status_code == 400
         assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403
+
+
+def test_equipment_settings_persist_and_affect_report_calculations(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    root = "/api/workspaces/3/equipment"
+    path = root + "/settings"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        before = client.get(path).json()
+        assert before["values"]["completion_green"] == 90
+        assert client.get(root + "/1").json()["totals"]["technicians"] == 1
+        valid = {**before["values"], "completion_green": 85, "completion_yellow": 75, "completion_orange": 65,
+                 "aliases": "Field Technician = Second PMT", "assignee_classifications": "Field Technician = Vendor",
+                 "vendors": "Vendor A\nVendor B"}
+        payload = {"revision": before["revision"], "values": valid}
+        assert client.post(path, json=payload).status_code == 403
+        assert client.post(path.replace("/3/", "/4/"), headers=headers, json=payload).status_code == 403
+        for key, value in [("completion_orange", 80), ("aliases", "invalid"), ("assignee_classifications", "Field Technician = Invalid")]:
+            rejected = {**payload, "values": {**valid, key: value}}
+            assert client.post(path, headers=headers, json=rejected).status_code == 400
+        saved = client.post(path, headers=headers, json=payload)
+        assert saved.status_code == 200
+        assert client.post(path, headers=headers, json=payload).status_code == 409
+        after = client.get(path).json()
+        assert after["values"]["aliases"] == "field technician = second pmt"
+        assert after["values"]["vendors"] == "Vendor A\nVendor B"
+        report = client.get(root + "/1").json()
+        assert report["thresholds"] == [.85, .75, .65]
+        assert report["totals"]["technicians"] == 0
+        assert report["totals"]["completion"] == .5
+        planned = client.get(root + "/1/planned").json()
+        assert planned["stores"][0]["other_assignee_wos"] == 2

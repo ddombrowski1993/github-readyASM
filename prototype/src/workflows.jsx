@@ -302,16 +302,67 @@ export function WorkOrderRegister({ workspace, onExpired }) {
 export function EquipmentReporting({ workspace, onExpired }) {
   const base = 'workspaces/' + workspace + '/equipment'
   const [revision, setRevision] = useState(0)
+  const [settingsRevision, setSettingsRevision] = useState(0)
   const { data, error } = useResource(base + "?rev=" + revision, onExpired, true)
   const [selected, setSelected] = useState('')
   const snapshot = data?.find(row => String(row.id) === selected) ?? data?.[0]
   return <><div className="page-title"><div><p className="eyebrow">REPORTING & ANALYTICS</p><h1>Equipment Reporting</h1></div></div>
     <EquipmentImport path={base + "/import"} onExpired={onExpired} onImported={id => { setSelected(String(id)); setRevision(value => value + 1) }} />
+    <details className="panel"><summary>Equipment reporting settings</summary>
+      <EquipmentSettings path={base + '/settings'} onExpired={onExpired} onSaved={() => setSettingsRevision(value => value + 1)} />
+    </details>
     {!data ? <Pending error={error} /> : snapshot ? <>
       <Panel title="Reporting snapshot"><Select label="Snapshot" value={String(snapshot.id)} onChange={setSelected} options={data.map(row => ({ value: String(row.id), label: `${row.cycle} · ${row.date} · ${row.label}` }))} /></Panel>
-      <EquipmentSnapshot key={snapshot.id} base={base} snapshot={snapshot} snapshots={data} onExpired={onExpired} />
+      <EquipmentSnapshot key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data} onExpired={onExpired} />
     </> : <Panel title="Reporting snapshots"><p className="empty">No equipment reporting snapshots are available in this workspace.</p></Panel>}
   </>
+}
+
+function EquipmentSettings({ path, onExpired, onSaved }) {
+  const [load, setLoad] = useState(0)
+  const [draft, setDraft] = useState(null)
+  const [message, setMessage] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const { data, error } = useResource(load ? path + '?load=' + load : null, onExpired)
+  const form = draft ?? data
+  const update = (key, value) => setDraft({ ...form, values: { ...form.values, [key]: value } })
+  async function save(event) {
+    event.preventDefault()
+    setBusy(true)
+    setMessage(null)
+    try {
+      const result = await post(path, { revision: form.revision, values: form.values })
+      setDraft(result)
+      setMessage({ text: 'Reporting settings saved.' })
+      onSaved()
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setMessage({ error: true, text: error.message })
+    } finally { setBusy(false) }
+  }
+  if (!load) return <p><Button onClick={() => setLoad(1)}>Load reporting settings</Button></p>
+  if (!form) return <Pending error={error} />
+  return <form onSubmit={save}>
+    <div className="filterbar">{Object.entries(form.numeric).map(([key, [label, min, max]]) =>
+      <label key={key} className="select-control">{label}
+        <input type="number" min={min} max={max} step="any" required value={form.values[key] ?? ''} disabled={busy}
+          onChange={event => update(key, event.target.value === '' ? '' : event.target.valueAsNumber)} />
+      </label>)}</div>
+    <div className="dashboard-grid">
+      {Object.entries({ vendors: 'Approved vendor patterns, one per line',
+        aliases: 'Schedule name aliases, one Scheduled Name = Reported Name per line',
+        assignee_classifications: 'Assignee overrides, one Reported Name = Classification per line' }).map(([key, label]) =>
+        <label className="select-control" key={key}>{label}
+          <textarea rows={4} value={form.values[key]} disabled={busy} onChange={event => update(key, event.target.value)} />
+        </label>)}
+    </div>
+    <p>Assignee classifications: {form.classifications.join(', ')}.</p>
+    <div className="filterbar">
+      <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Save reporting settings'}</Button>
+      <Button type="button" disabled={busy} onClick={() => { setDraft(null); setMessage(null); setLoad(value => value + 1) }}>Reload reporting settings</Button>
+    </div>
+    {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+  </form>
 }
 
 function completionTone(value, [green, yellow, orange]) {

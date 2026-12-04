@@ -1,5 +1,7 @@
 """Workspace-scoped persistence for Equipment Reporting."""
 from datetime import date
+from hashlib import sha256
+import json
 import re
 from pathlib import Path
 
@@ -117,11 +119,22 @@ def configuration(session):
     return record.settings if record else {}
 
 
-def save_configuration(session, settings):
+def configuration_revision(settings):
+    return sha256(json.dumps(settings, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+class EquipmentConfigurationConflict(ValueError):
+    pass
+
+
+def save_configuration(session, settings, expected_revision=None):
     session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_config'))"))
     existing = session.get(EquipmentConfiguration, 1)
+    previous = existing.settings if existing else {}
+    if expected_revision is not None and expected_revision != configuration_revision(previous):
+        raise EquipmentConfigurationConflict("Reporting settings changed. Reload the current values before saving.")
     if existing:
-        existing.settings = settings
+        existing.settings = {**previous, **settings}
     else:
         session.add(EquipmentConfiguration(id=1, settings=settings))
 
