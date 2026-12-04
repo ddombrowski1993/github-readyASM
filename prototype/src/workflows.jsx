@@ -351,6 +351,11 @@ function EquipmentSnapshot({ base, snapshot, onExpired }) {
       </div>)}</div>
     </Panel>)}</div>
     <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); setPage(1) }} />
+    <details className="panel">
+      <summary>PMT schedule and store progress</summary>
+      <EquipmentPlannedProgress key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/planned'}
+        filters={filters} thresholds={data.thresholds} onExpired={onExpired} />
+    </details>
     <Panel title="Equipment work orders" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" />}>
       {release && <p>Released work for {release.technician} in {formatReleaseMonth(release.month)}. <Button onClick={() => { setRelease(null); setPage(1) }}>Show all release months</Button></p>}
       <Grid rows={data.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', asm: 'ASM', equipment: 'Equipment', status: 'Status' }} /><Pager page={page} total={data.orders_total} setPage={setPage} />
@@ -360,6 +365,61 @@ function EquipmentSnapshot({ base, snapshot, onExpired }) {
 
 function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
+}
+
+function EquipmentPlannedProgress({ path, filters, thresholds, onExpired }) {
+  const [open, setOpen] = useState(false)
+  const [source, setSource] = useState('')
+  const [mode, setMode] = useState('Work orders')
+  const [selection, setSelection] = useState(null)
+  const [page, setPage] = useState(1)
+  const params = new URLSearchParams({ ...filters, page, ...(source && { source }),
+    ...(selection && { month: selection.month, technician: selection.technician }) })
+  const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
+  const reset = () => { setSelection(null); setPage(1) }
+  if (!open) return <p><Button onClick={() => setOpen(true)}>Load schedule progress</Button></p>
+  if (!data) return <Pending error={error} />
+  if (!data.sources.length) return <p className="empty">No saved PMT schedule sources overlap this reporting cycle.</p>
+  const completionField = mode === 'Work orders' ? 'completion' : 'store_completion'
+  const technicians = new Map()
+  for (const row of data.monthly) {
+    if (!technicians.has(row.scheduled_technician)) technicians.set(row.scheduled_technician, new Map())
+    technicians.get(row.scheduled_technician).set(row.scheduled_month.slice(0, 10), row)
+  }
+  return <>
+    <div className="filterbar">
+      <Select label="Schedule source" value={data.source} options={data.sources} onChange={value => { setSource(value); reset() }} />
+      <Select label="Completion measure" value={mode} options={['Work orders', 'Fully completed stores']} onChange={setMode} />
+    </div>
+    <p>Uses months from the PMT schedule. Stores without eligible reporting work orders are excluded from the store completion percentage.</p>
+    <div className="table-wrap"><table><thead><tr><th scope="col">Scheduled technician</th>{data.months.map(month =>
+      <th scope="col" key={month}>{formatReleaseMonth(month)}</th>)}</tr></thead>
+      <tbody>{Array.from(technicians, ([technician, months]) => <tr key={technician}><th scope="row">{technician}</th>{data.months.map(month => {
+        const row = months.get(month)
+        const completion = row?.[completionField]
+        const value = completion == null ? null : Math.round(completion * 100)
+        const selected = selection?.month === month && selection.technician === technician
+        return <td key={month}>{row ? <button type="button" className="equipment-heatmap-cell" aria-pressed={selected}
+          aria-label={`${technician}, ${formatReleaseMonth(month)} scheduled, ${value == null ? 'No reporting data' : value + '% complete'}`}
+          onClick={() => { setSelection(selected ? null : { month, technician }); setPage(1) }}>
+          <strong>{value == null ? 'N/A' : value + '%'}</strong>
+          <Progress value={value} tone={completionTone(completion, thresholds)} />
+          <small>{row.scheduled_stores} scheduled · {row.no_data} without data</small>
+        </button> : '—'}</td>
+      })}</tr>)}</tbody>
+    </table></div>
+    <h3>Earlier unfinished months</h3>
+    <Grid id="technician" rows={data.earlier.map(row => ({ ...row, earliest_month: formatReleaseMonth(row.earliest_month) }))}
+      columns={{ technician: 'Technician', earliest_month: 'Earliest month', remaining_stores: 'Remaining stores',
+        open: 'Open work orders', later_completed_wos: 'Work orders completed in later months' }} />
+    <h3>Scheduled store details</h3>
+    {selection && <p>{selection.technician} · {formatReleaseMonth(selection.month)} <Button onClick={reset}>Show all scheduled stores</Button></p>}
+    <Grid id="store" rows={data.stores.map(row => ({ ...row, scheduled_month: formatReleaseMonth(row.scheduled_month) }))}
+      columns={{ store: 'Store', scheduled_month: 'Scheduled month', scheduled_technician: 'Scheduled technician',
+        completion_status: 'Store status', closed: 'Completed orders', eligible: 'Eligible orders',
+        open: 'Open orders', other_assignee_wos: 'Orders with another assignee' }} />
+    <Pager page={page} total={data.total} setPage={setPage} />
+  </>
 }
 
 function EquipmentReleaseHeatmap({ data, release, onSelect }) {

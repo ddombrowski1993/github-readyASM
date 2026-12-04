@@ -136,16 +136,20 @@ def _options(frame, column):
     return sorted(frame[column].dropna().unique().tolist(), key=str.casefold)
 
 
-def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None):
+def equipment_reporting_data(session, snapshot):
     raw = equipment_storage.work_orders(session, snapshot["id"])
+    config = equipment_storage.configuration(session)
+    roles = equipment_schedule.employee_roles(session)
+    return metrics.prepared(raw, roles, config.get("assignee_classifications", {})), config
+
+
+def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None):
     cycle = snapshot["cycle"].replace("-H", " H")
     try:
         release_months = [month.isoformat() for month in metrics.cycle_months(cycle)]
     except ValueError:
         release_months = []
-    configuration = equipment_storage.configuration(session)
-    roles = equipment_schedule.employee_roles(session)
-    frame = metrics.prepared(raw, roles, configuration.get("assignee_classifications", {}))
+    frame, configuration = equipment_reporting_data(session, snapshot)
     choices = {}
     for key in ORG_FILTERS:
         choices[key] = _options(frame, key)
@@ -173,6 +177,59 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         "release_months": release_months,
         "released_progress": json_records(equipment_schedule.released_monthly_progress(filtered, cycle)) if release_months else [],
         "orders": json_records(lookup[["wo", "store", "technician", "asm", "equipment", "status"]]),
+    }
+
+
+def equipment_planned_progress(session, snapshot, filters, source, month, technician, page):
+    cycle = snapshot["cycle"].replace("-H", " H")
+    months = [month.isoformat() for month in metrics.cycle_months(cycle)]
+    if month and month not in months:
+        raise ValueError("Choose a scheduled month in this reporting cycle.")
+    runs = equipment_schedule.schedule_runs(session, cycle)
+    refs = equipment_storage.reference(session, cycle, "schedule")
+    sources = [{"value": str(run.id), "label": f"{run.run_name} · {run.status} · #{run.id}"} for run in runs]
+    if refs:
+        sources.append({"value": "reference", "label": "Imported schedule reference"})
+    if not sources:
+        return {"sources": [], "months": months, "monthly": [], "earlier": [], "stores": [], "total": 0}
+    source = source or sources[0]["value"]
+    if source not in {row["value"] for row in sources}:
+        raise ValueError("That schedule source is unavailable in this reporting cycle.")
+    if source == "reference":
+        plan = equipment_schedule.reference_schedule(refs)
+    else:
+        run = next(run for run in runs if str(run.id) == source)
+        plan = equipment_schedule.read_schedule(session, run, cycle)
+    frame, config = equipment_reporting_data(session, snapshot)
+    team = frame
+    org_filters = {key: filters[key] for key in ("director", "rsm", "asm") if key in filters}
+    for key, value in org_filters.items():
+        team = team[team[key].eq(value)]
+    if org_filters:
+        stores = set(team["store"])
+        if "director" not in org_filters:
+            stores.update(
+                ref["store"] for ref in equipment_storage.reference(session, cycle, "organization")
+                if all(metrics.person_key(ref.get(key)) == metrics.person_key(value) for key, value in org_filters.items())
+            )
+        people = set(team.loc[team["is_person"], "technician_key"])
+        plan = plan[plan["store"].isin(stores) | plan["scheduled_technician"].map(metrics.person_key).isin(people)]
+    if "equipment" in filters:
+        frame = frame[frame["equipment"].eq(filters["equipment"])]
+    progress = equipment_schedule.scheduled_progress(plan, frame[frame["store"].isin(plan["store"])], config.get("aliases"))
+    monthly = equipment_schedule.monthly_progress(progress)
+    detail = progress
+    if month:
+        detail = detail[detail["scheduled_month"].astype(str).eq(month)]
+    if technician is not None:
+        detail = detail[detail["scheduled_technician"].eq(technician)]
+    start = (page - 1) * 25
+    fields = ["store", "scheduled_month", "scheduled_technician", "completion_status", "closed",
+              "eligible", "open", "other_assignee_wos"]
+    return {
+        "sources": sources, "source": source, "months": months, "monthly": json_records(monthly),
+        "earlier": json_records(equipment_schedule.earlier_incomplete(monthly)),
+        "stores": json_records(detail[fields].iloc[start:start + 25]), "total": len(detail),
     }
 
 

@@ -23,6 +23,7 @@ export function useResource(path, onExpired, keepPrevious = false) {
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
   useEffect(() => {
+    if (!path) return
     const controller = new AbortController()
     api(path, { signal: controller.signal })
       .then(data => setResult({ path, data }))

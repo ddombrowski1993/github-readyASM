@@ -985,3 +985,41 @@ def test_equipment_release_heatmap_and_drilldown(api_environment):
         assert response.json()["totals"]["completion"] == 0.5
         assert client.get(path, params={"release_month": "2027-02-01"}).status_code == 400
         assert client.get("/api/workspaces/4/equipment/1").status_code == 403
+
+
+def test_equipment_planned_progress_and_earlier_unfinished(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            INSERT INTO fp_member.stores (store_number, store_name, active, created_at, updated_at)
+            VALUES ('202', 'February store', true, now(), now()),
+                   ('303', 'Unreported store', true, now(), now());
+            INSERT INTO fp_member.schedule_items
+                (schedule_id, schedule_date, sequence_number, store_id, employee_id,
+                 pmt_schedule_run_id, work_type, status, rain_delay, created_at, updated_at)
+            VALUES (1, '2027-02-10', 1, 2, 1, 1, 'PMT', 'Scheduled', false, now(), now()),
+                   (1, '2027-01-11', 1, 3, 1, 1, 'PMT', 'Scheduled', false, now(), now());
+            UPDATE fp_member.equipment_reporting_work_orders
+            SET store = '202', store_raw = '202', dispatched = 'March' WHERE wo = 'WO-complete';
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/1/planned"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        response = client.get(path)
+        assert response.status_code == 200
+        result = response.json()
+        assert result["sources"] == [{"value": "1", "label": "January cycle · Published · #1"}]
+        january, february = result["monthly"]
+        assert (january["scheduled_stores"], january["no_data"], january["store_completion"]) == (2, 1, 0)
+        assert (february["closed"], february["completion"], february["store_completion"]) == (1, 1, 1)
+        assert result["earlier"][0]["remaining_stores"] == 1
+        assert result["earlier"][0]["later_completed_wos"] == 1
+        detail = client.get(path, params={"month": "2027-01-01", "technician": "Field Technician"}).json()
+        assert {row["store"] for row in detail["stores"]} == {"101", "303"}
+        assert client.get(path, params={"asm": "unmatched"}).json()["total"] == 0
+        assert client.get(path, params={"source": "2"}).status_code == 400
+        assert client.get("/api/workspaces/4/equipment/1/planned").status_code == 403
