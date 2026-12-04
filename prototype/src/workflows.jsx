@@ -232,7 +232,7 @@ function ScheduleRun({ run, base, onExpired }) {
   const params = new URLSearchParams(valid ? range : {})
   const path = base + '/' + run.id
   const { data, error } = useResource(path + '?' + params, onExpired)
-  const visible = valid && data ? data.filter(row => !technician || row.technician === technician) : []
+  const visible = valid && data ? data.filter(row => !technician || String(row.employee_id) === technician) : []
   const routes = useMemo(() => {
     const groups = new Map()
     for (const row of visible) {
@@ -247,11 +247,14 @@ function ScheduleRun({ run, base, onExpired }) {
   return <Panel title={run.run_name} subtitle={run.status + ' · ' + run.cycle_start + ' to ' + run.cycle_end}>
     <div className="filterbar"><label className="select-control">Start date <input type="date" value={range.start} onChange={event => setRange({ ...range, start: event.target.value })} /></label>
       <label className="select-control">End date <input type="date" value={range.end} onChange={event => setRange({ ...range, end: event.target.value })} /></label>
-      <Select label="Technician" value={technician} onChange={setTechnician} options={[{ value: '', label: 'All' }, ...new Set((data ?? []).map(row => row.technician).filter(Boolean))]} />
+      <Select label="Technician" value={technician} onChange={setTechnician} options={[{ value: '', label: 'All' }, ...new Map((data ?? []).filter(row => row.technician).map(row => [row.employee_id, { value: String(row.employee_id), label: row.technician }])).values()]} />
       <Button onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide route map' : 'Show route map'}</Button>
     </div>
     {!valid ? <p role="alert">Choose an end date on or after the start date.</p> : !data ? <Pending error={error} /> : <>
       <div className="download-row">{['xlsx', 'pdf'].map(format => <a className="button" key={format} href={'/api/' + path + '?' + new URLSearchParams({ ...range, format })}><Download size={16} />{format === 'xlsx' ? 'Team table Excel' : 'Team table PDF'}</a>)}</div>
+      <div className="download-row">{['xlsx', 'pdf'].map(format => <a className="button" key={format}
+        href={'/api/' + path + '?' + new URLSearchParams({ ...range, format, variant: 'route-report', employee: technician })}>
+        <Download size={16} />{format === 'xlsx' ? 'Route workbook' : 'Route report PDF'}</a>)}</div>
       {showMap && <Suspense fallback={<Pending />}>
         <p className="thresholds">Dashed lines connect stops in schedule order. They do not show driving directions.</p>
         <GeographicMap title="PMT schedule route map" stores={visible} routes={routes} fitKey={technician + ":" + range.start + ":" + range.end}

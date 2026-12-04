@@ -697,7 +697,8 @@ def test_full_team_workbook_uses_selected_run_dates_and_saved_stops(database, sc
     from PIL import Image
     image = io.BytesIO()
     Image.new("RGB", (8, 8), "white").save(image, "PNG")
-    monkeypatch.setitem(scheduler, "pmt_route_map_png", lambda *args, **kwargs: io.BytesIO(image.getvalue()))
+    from src import pmt_schedule_exports
+    monkeypatch.setattr(pmt_schedule_exports, "pmt_route_map_png", lambda *args, **kwargs: io.BytesIO(image.getvalue()))
     rows["notes"] = "Carryover | Priority score: 750 | Review completed"
     rows["rotation_priority_score"] = 750
     workbook = load_workbook(io.BytesIO(scheduler["pmt_schedule_workbook_bytes"](rows, saved_run=metadata)))

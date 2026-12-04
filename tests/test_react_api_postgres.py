@@ -407,7 +407,11 @@ def test_attendance_create_edit_reports_and_workspace_permissions(api_environmen
         assert client.get(route, params=filters | {"category": ""}).json()["rows"] == []
 
 
-def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_environment):
+def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_environment, monkeypatch):
+    from openpyxl import load_workbook
+    from src import pmt_schedule_exports
+
+    monkeypatch.setattr(pmt_schedule_exports, "pmt_route_map_png", lambda *args, **kwargs: None)
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
@@ -449,6 +453,18 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         published = response.json()
         assert (published["created"], published["archived"]) == (2, 1)
         assert client.post(endpoint + "/publish-new-cycle", headers=headers, json=publish).status_code == 409
+        reports = "/api/workspaces/3/published-schedules/"
+        snapshots = [run for run in client.get(reports.rstrip("/")).json() if run["status"] == "Snapshot"]
+        assert len(snapshots) == 1
+        historical = reports + str(snapshots[0]["id"])
+        params = {"variant": "route-report", "employee": 1, "format": "xlsx"}
+        workbook_response = client.get(historical, params=params)
+        assert workbook_response.is_success, workbook_response.text[:300]
+        workbook = load_workbook(BytesIO(workbook_response.content), read_only=True)
+        assert list(workbook["Full Team"].values)[1][3] == "101"
+        assert dict(list(workbook["Schedule Details"].values)[1:])["Run ID"] == snapshots[0]["id"]
+        assert client.get(historical, params=params | {"format": "pdf"}).content.startswith(b"%PDF")
+        assert client.get(historical.replace("/3/", "/4/"), params=params).status_code == 403
         with api_environment.connect() as conn:
             assert conn.execute(text("select status from fp_member.schedule_items where id=1")).scalar_one() == "Archived"
             assert conn.execute(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")).scalar_one() == 1

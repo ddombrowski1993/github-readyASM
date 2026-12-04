@@ -63,6 +63,21 @@ def published_stops(session, run, start=None, end=None):
     return result.reindex(columns=[*SCHEDULE_FIELDS, "schedule_item_id", "employee_id", "latitude", "longitude"])
 
 
+def saved_schedule_report(session, run, format_name, start=None, end=None, employee=None):
+    from src.pmt_schedule_exports import pmt_schedule_workbook_bytes, render_pmt_schedule_pdf
+
+    stops = get_current_active_pmt_schedule_rows(
+        run["id"], employee_id=employee, start_date=start, end_date=end, include_completed=True,
+        session=session, deduplicate=False,
+        include_snapshot=run["status"].strip().lower() in {"snapshot", "archived", "historical"},
+    )
+    if format_name == "xlsx":
+        return pmt_schedule_workbook_bytes(stops, saved_run=run)
+    output = BytesIO()
+    render_pmt_schedule_pdf(stops, output, run["run_name"], saved_run=True)
+    return output.getvalue()
+
+
 def schedule_download(frame, run, format_name):
     displayed = frame.reindex(columns=list(SCHEDULE_FIELDS)).rename(columns=SCHEDULE_FIELDS)
     # Source strings are literal cells, including names and store identifiers that begin with '='.

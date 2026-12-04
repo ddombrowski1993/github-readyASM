@@ -280,14 +280,25 @@ def schedule_stops(request):
     download = params.get("format")
     if download not in {None, "xlsx", "pdf"}:
         raise ApiError(400, "Choose Excel or PDF.")
+    variant = params.get("variant", "table")
+    if variant not in {"table", "route-report"} or (variant == "route-report" and not download):
+        raise ApiError(400, "Choose a supported schedule export.")
+    employee = params.get("employee", "")
+    if employee and (not employee.isascii() or not employee.isdecimal() or len(employee) > 9):
+        raise ApiError(400, "Choose a valid technician.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         run = next((row for row in workflows.published_runs(session) if row["id"] == request.path_params["run"]), None)
         if run is None:
             raise ApiError(404, "Published schedule not found.")
-        frame = workflows.published_stops(session, run, start, end)
+        if variant == "route-report":
+            content = workflows.saved_schedule_report(session, run, download, start, end, int(employee) if employee else None)
+        else:
+            frame = workflows.published_stops(session, run, start, end)
+            if download:
+                content = workflows.schedule_download(frame, run, download)
     if download:
         mime = "application/pdf" if download == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        return Response(workflows.schedule_download(frame, run, download), media_type=mime, headers={
+        return Response(content, media_type=mime, headers={
             "Content-Disposition": f"attachment; filename=pmt-schedule-{run['id']}.{download}",
         })
     return JSONResponse(workflows.json_records(frame))
