@@ -379,7 +379,6 @@ function EquipmentPlannedProgress({ path, filters, thresholds, onExpired }) {
   const reset = () => { setSelection(null); setPage(1) }
   if (!open) return <p><Button onClick={() => setOpen(true)}>Load schedule progress</Button></p>
   if (!data) return <Pending error={error} />
-  if (!data.sources.length) return <p className="empty">No saved PMT schedule sources overlap this reporting cycle.</p>
   const completionField = mode === 'Work orders' ? 'completion' : 'store_completion'
   const technicians = new Map()
   for (const row of data.monthly) {
@@ -392,6 +391,7 @@ function EquipmentPlannedProgress({ path, filters, thresholds, onExpired }) {
       <Select label="Completion measure" value={mode} options={['Work orders', 'Fully completed stores']} onChange={setMode} />
     </div>
     <p>Uses months from the PMT schedule. Stores without eligible reporting work orders are excluded from the store completion percentage.</p>
+    {data.source === 'none' && <p className="empty">Choose a schedule source to see planned completion.</p>}
     <div className="table-wrap"><table><thead><tr><th scope="col">Scheduled technician</th>{data.months.map(month =>
       <th scope="col" key={month}>{formatReleaseMonth(month)}</th>)}</tr></thead>
       <tbody>{Array.from(technicians, ([technician, months]) => <tr key={technician}><th scope="row">{technician}</th>{data.months.map(month => {
@@ -419,6 +419,17 @@ function EquipmentPlannedProgress({ path, filters, thresholds, onExpired }) {
         completion_status: 'Store status', closed: 'Completed orders', eligible: 'Eligible orders',
         open: 'Open orders', other_assignee_wos: 'Orders with another assignee' }} />
     <Pager page={page} total={data.total} setPage={setPage} />
+    <details>
+      <summary>Schedule and reporting reconciliation</summary>
+      <p>A store can match even when its reported work-order assignee differs from the scheduled technician.</p>
+      <Grid rows={[data.coverage]} columns={{ scheduled_technicians: 'Scheduled technicians', reporting_technicians: 'Reporting technicians',
+        matched_technicians: 'Matched technicians', scheduled_stores: 'Scheduled stores', matched_stores: 'Matched stores',
+        unmatched_scheduled_stores: 'Unmatched scheduled stores', unscheduled_reporting_stores: 'Reporting stores without a schedule' }} />
+      <Grid id="technician_key" rows={data.reconciliation} columns={{ technician: 'Technician', scheduled_technician: 'Scheduled as',
+        reporting_technician: 'Reported as', current_pmt: 'Current PMT', scheduled_stores: 'Scheduled stores',
+        reporting_stores: 'Reporting stores', reporting_wos: 'Reported work orders', current_roster_stores: 'Current roster stores',
+        reconciliation: 'Match status' }} />
+    </details>
   </>
 }
 

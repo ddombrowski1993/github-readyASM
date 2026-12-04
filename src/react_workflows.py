@@ -190,12 +190,13 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     sources = [{"value": str(run.id), "label": f"{run.run_name} · {run.status} · #{run.id}"} for run in runs]
     if refs:
         sources.append({"value": "reference", "label": "Imported schedule reference"})
-    if not sources:
-        return {"sources": [], "months": months, "monthly": [], "earlier": [], "stores": [], "total": 0}
+    sources.append({"value": "none", "label": "No schedule selected"})
     source = source or sources[0]["value"]
     if source not in {row["value"] for row in sources}:
         raise ValueError("That schedule source is unavailable in this reporting cycle.")
-    if source == "reference":
+    if source == "none":
+        plan = equipment_schedule.reference_schedule([])
+    elif source == "reference":
         plan = equipment_schedule.reference_schedule(refs)
     else:
         run = next(run for run in runs if str(run.id) == source)
@@ -205,8 +206,9 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     org_filters = {key: filters[key] for key in ("director", "rsm", "asm") if key in filters}
     for key, value in org_filters.items():
         team = team[team[key].eq(value)]
+    reporting_stores = set(team["store"])
+    stores = set(reporting_stores)
     if org_filters:
-        stores = set(team["store"])
         if "director" not in org_filters:
             stores.update(
                 ref["store"] for ref in equipment_storage.reference(session, cycle, "organization")
@@ -214,9 +216,15 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
             )
         people = set(team.loc[team["is_person"], "technician_key"])
         plan = plan[plan["store"].isin(stores) | plan["scheduled_technician"].map(metrics.person_key).isin(people)]
+    aliases = config.get("aliases") or {}
+    scheduled_stores = set(plan["store"])
+    scheduled_people = {aliases.get(key, key) for key in plan["scheduled_technician"].map(metrics.person_key)}
+    reporting_people = {aliases.get(key, key) for key in team.loc[team["is_person"], "technician_key"]}
+    operational = equipment_schedule.operational_stores(session, stores)
+    reconciliation = equipment_schedule.technician_reconciliation(plan, team, operational, stores, aliases)
     if "equipment" in filters:
         frame = frame[frame["equipment"].eq(filters["equipment"])]
-    progress = equipment_schedule.scheduled_progress(plan, frame[frame["store"].isin(plan["store"])], config.get("aliases"))
+    progress = equipment_schedule.scheduled_progress(plan, frame[frame["store"].isin(scheduled_stores)], aliases)
     monthly = equipment_schedule.monthly_progress(progress)
     detail = progress
     if month:
@@ -230,6 +238,14 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
         "sources": sources, "source": source, "months": months, "monthly": json_records(monthly),
         "earlier": json_records(equipment_schedule.earlier_incomplete(monthly)),
         "stores": json_records(detail[fields].iloc[start:start + 25]), "total": len(detail),
+        "coverage": {
+            "scheduled_technicians": len(scheduled_people), "reporting_technicians": len(reporting_people),
+            "matched_technicians": len(scheduled_people & reporting_people),
+            "scheduled_stores": len(scheduled_stores), "matched_stores": len(scheduled_stores & reporting_stores),
+            "unmatched_scheduled_stores": len(scheduled_stores - reporting_stores),
+            "unscheduled_reporting_stores": len(reporting_stores - scheduled_stores),
+        },
+        "reconciliation": json_records(reconciliation),
     }
 
 

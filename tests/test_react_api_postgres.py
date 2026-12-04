@@ -1003,6 +1003,16 @@ def test_equipment_planned_progress_and_earlier_unfinished(api_environment):
                    (1, '2027-01-11', 1, 3, 1, 1, 'PMT', 'Scheduled', false, now(), now());
             UPDATE fp_member.equipment_reporting_work_orders
             SET store = '202', store_raw = '202', dispatched = 'March' WHERE wo = 'WO-complete';
+            INSERT INTO fp_member.pmt_schedule_runs
+                (run_name, cycle_start, cycle_end, months, default_monthly_target, status, created_at, updated_at)
+            VALUES ('Original cycle', '2027-01-01', '2027-06-30', 6, 8, 'Historical', now(), now());
+            INSERT INTO fp_member.schedule_items
+                (schedule_id, schedule_date, sequence_number, store_id, employee_id,
+                 pmt_schedule_run_id, work_type, status, rain_delay, created_at, updated_at)
+            VALUES (1, '2027-03-10', 1, 2, 2, 3, 'PMT', 'Scheduled', false, now(), now());
+            INSERT INTO fp_member.equipment_reporting_references (kind, cycle, filename, imported_by, rows)
+            VALUES ('schedule', '2027 H1', 'sample.xlsx', 'Fixture',
+                    '[{"store":"101","technician":"Reference tech","month":"2027-04-01"}]');
         """)
     origin = "https://field-planner.example.test"
     path = "/api/workspaces/3/equipment/1/planned"
@@ -1012,7 +1022,25 @@ def test_equipment_planned_progress_and_earlier_unfinished(api_environment):
         response = client.get(path)
         assert response.status_code == 200
         result = response.json()
-        assert result["sources"] == [{"value": "1", "label": "January cycle · Published · #1"}]
+        assert result["source"] == "1"
+        assert [source["value"] for source in result["sources"]] == ["1", "3", "reference", "none"]
+        assert result["coverage"] == {
+            "scheduled_technicians": 1, "reporting_technicians": 1, "matched_technicians": 1,
+            "scheduled_stores": 3, "matched_stores": 2, "unmatched_scheduled_stores": 1,
+            "unscheduled_reporting_stores": 0,
+        }
+        assert result["reconciliation"][0]["current_roster_stores"] == 1
+        assert result["reconciliation"][0]["reconciliation"] == "Matched"
+        history = client.get(path, params={"source": "3"}).json()
+        assert history["stores"][0]["scheduled_technician"] == "Second PMT"
+        assert history["coverage"]["matched_technicians"] == 0
+        assert history["coverage"]["matched_stores"] == 1
+        reference = client.get(path, params={"source": "reference"}).json()
+        assert reference["stores"][0]["scheduled_technician"] == "Reference tech"
+        assert reference["stores"][0]["scheduled_month"].startswith("2027-04")
+        unscheduled = client.get(path, params={"source": "none"}).json()
+        assert unscheduled["coverage"]["unscheduled_reporting_stores"] == 2
+        assert unscheduled["stores"] == []
         january, february = result["monthly"]
         assert (january["scheduled_stores"], january["no_data"], january["store_completion"]) == (2, 1, 0)
         assert (february["closed"], february["completion"], february["store_completion"]) == (1, 1, 1)
