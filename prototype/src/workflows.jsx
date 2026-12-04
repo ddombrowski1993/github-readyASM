@@ -397,6 +397,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
       <Stat icon={ClipboardList} tone="orange" label="Outstanding" value={data.totals.open} detail="Accepted and work in progress" />
     </div>
     <p className="thresholds">Configured completion bands · Green ≥ {Math.round(data.thresholds[0] * 100)}% · Yellow ≥ {Math.round(data.thresholds[1] * 100)}% · Orange ≥ {Math.round(data.thresholds[2] * 100)}%</p>
+    <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm} />
     <div className="dashboard-grid">{Object.entries({ ...fields, technician: 'Technician' }).map(([key, label]) => <Panel key={key} title={label + ' performance'}
       action={key === 'technician' && <Select label="Rank by" value={rank} options={Object.keys(ranks)} onChange={setRank} />}>
       <div className="rankings">{[...data.summary[key]].sort((a,b) => (b[ranks[rank]] ?? -1) - (a[ranks[rank]] ?? -1)).map(row => <div key={row[key]} className="rank-row">
@@ -438,6 +439,36 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
 
 function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
+}
+
+function EquipmentHierarchy({ hierarchy, thresholds, selectedAsm }) {
+  const [sort, setSort] = useState('Highest completion')
+  const sortFields = { 'Highest completion': 'completion', 'Most work orders': 'total', 'Most open work': 'open' }
+  const ranked = rows => [...rows].sort((left, right) => (right[sortFields[sort]] ?? -1) - (left[sortFields[sort]] ?? -1))
+  const percent = value => value == null ? '—' : Math.round(value * 1000) / 10 + '%'
+  const summary = row => `${row.total.toLocaleString()} work orders · ${row.open.toLocaleString()} open · ${percent(row.completion)} complete`
+  return <Panel title="Director, RSM, and ASM performance" subtitle="Completion is weighted by eligible work orders."
+    action={<Select label="Organizational summary order" value={sort} onChange={setSort} options={Object.keys(sortFields)} />}>
+    <Grid id="director" rows={ranked(hierarchy.directors).map(row => ({
+      ...row, director: row.director || 'Director not listed', completion: percent(row.completion),
+      accepted_pct: percent(row.accepted_pct), wip_pct: percent(row.wip_pct), closed_pct: percent(row.closed_pct),
+    }))} columns={{ director: 'Director', total: 'Work orders', accepted: 'Accepted', accepted_pct: 'Accepted share',
+      wip: 'In progress', wip_pct: 'In-progress share', closed: 'Closed complete', closed_pct: 'Closed share',
+      completion: 'Completion', named_asms: 'ASMs' }} />
+    {ranked(hierarchy.directors).map(director => <details key={director.director}>
+      <summary>{director.director || 'Director not listed'} · {summary(director)}</summary>
+      {ranked(hierarchy.rsms.filter(row => row.director === director.director)).map(rsm => <details key={rsm.rsm}>
+        <summary>{rsm.rsm || 'RSM not listed'} · {summary(rsm)}</summary>
+        <Grid id="asm_key" rows={ranked(hierarchy.asms.filter(row => row.director === rsm.director && row.rsm === rsm.rsm)).map(row => ({
+          ...row, asm: <strong>{row.asm || 'ASM not listed'}{row.asm && row.asm === selectedAsm && <span className="badge blue">Selected</span>}</strong>,
+          accepted_pct: percent(row.accepted_pct), wip_pct: percent(row.wip_pct), closed_pct: percent(row.closed_pct),
+          completion: <><span>{percent(row.completion)}</span><Progress value={row.completion == null ? null : Math.round(row.completion * 100)}
+            tone={completionTone(row.completion, thresholds)} /></>,
+        }))} columns={{ asm: 'ASM', total: 'Work orders', accepted: 'Accepted', accepted_pct: 'Accepted share',
+          wip: 'In progress', wip_pct: 'In-progress share', closed: 'Closed complete', closed_pct: 'Closed share', completion: 'Completion' }} />
+      </details>)}
+    </details>)}
+  </Panel>
 }
 
 function EquipmentPerformance({ path, filters, thresholds, onExpired }) {
@@ -787,11 +818,13 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
   const [page, setPage] = useState(1)
   const [detailKind, setDetailKind] = useState('stores')
   const [storeStatus, setStoreStatus] = useState('')
+  const [priority, setPriority] = useState('')
   const params = new URLSearchParams({ ...filters, page, rev: referenceRevision, detail: detailKind, ...(source && { source }),
+    ...(priority && { priority }),
     ...(storeStatus && detailKind === 'stores' && { store_status: storeStatus }),
     ...(selection && { month: selection.month, technician: selection.technician }) })
   const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
-  const reset = () => { setSelection(null); setDetailKind('stores'); setStoreStatus(''); setPage(1) }
+  const reset = () => { setSelection(null); setDetailKind('stores'); setStoreStatus(''); setPriority(''); setPage(1) }
   if (!open) return <p><Button onClick={() => setOpen(true)}>Load schedule progress</Button></p>
   if (!data) return <Pending error={error} />
   const completionField = mode === 'Work orders' ? 'completion' : 'store_completion'
@@ -806,6 +839,12 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
       <Select label="Completion measure" value={mode} options={['Work orders', 'Fully completed stores']} onChange={setMode} />
     </div>
     <p>Uses months from the PMT schedule. Stores without eligible reporting work orders are excluded from the store completion percentage.</p>
+    {data.source !== 'none' && <Panel title="Operational priorities">
+      <div className="stats">{Object.entries(data.priorities).map(([label, value]) =>
+        <Stat key={label} label={label} value={value} detail={priority === label ? 'Filter applied' : 'View scheduled stores'}
+          icon={ClipboardList} tone={value ? 'orange' : 'blue'} onClick={() => { reset(); setPriority(priority === label ? '' : label) }} />)}</div>
+      {!!data.frequently_unfinished.length && <p>Frequently unfinished equipment: {data.frequently_unfinished.join(', ')}.</p>}
+    </Panel>}
     {data.source === 'none' && <p className="empty">Choose a schedule source to see planned completion.</p>}
     <div className="table-wrap"><table><thead><tr><th scope="col">Scheduled technician</th>{data.months.map(month =>
       <th scope="col" key={month}>{formatReleaseMonth(month)}</th>)}</tr></thead>
@@ -816,7 +855,7 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
         const selected = selection?.month === month && selection.technician === technician
         return <td key={month}>{row ? <button type="button" className="equipment-heatmap-cell" aria-pressed={selected}
           aria-label={`${technician}, ${formatReleaseMonth(month)} scheduled, ${value == null ? 'No reporting data' : value + '% complete'}`}
-          onClick={() => { if (selected) reset(); else { setSelection({ month, technician }); setPage(1) } }}>
+          onClick={() => { if (selected) reset(); else { setPriority(''); setSelection({ month, technician }); setPage(1) } }}>
           <strong>{value == null ? 'N/A' : value + '%'}</strong>
           <Progress value={value} tone={completionTone(completion, thresholds)} />
           <small>{row.scheduled_stores} scheduled · {row.no_data} without data</small>
@@ -828,6 +867,7 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
       columns={{ technician: 'Technician', earliest_month: 'Earliest month', remaining_stores: 'Remaining stores',
         open: 'Open work orders', later_completed_wos: 'Work orders completed in later months' }} />
     <h3>{detailKind === 'stores' ? 'Scheduled store details' : 'Outstanding work at scheduled stores'}</h3>
+    {priority && <p>{priority} <Button onClick={reset}>Clear operational priority</Button></p>}
     {selection && <div className="filterbar"><span>{selection.technician} · {formatReleaseMonth(selection.month)}</span>
       <Select label="Scheduled detail" value={detailKind} options={[{ value: 'stores', label: 'Scheduled stores' },
         { value: 'orders', label: 'Outstanding work orders' }]} onChange={value => { setDetailKind(value); setPage(1) }} />

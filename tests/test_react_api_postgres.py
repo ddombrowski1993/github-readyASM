@@ -1334,3 +1334,43 @@ def test_equipment_performance_comparison_cohorts_and_vendor_dispatch(api_enviro
         assert vendor["benchmarks"]["completion"] == 0
         assert client.get(path, params={"group": "Unknown"}).status_code == 400
         assert client.get(path.replace("/3/", "/4/")).status_code == 403
+
+
+def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            UPDATE fp_member.equipment_reporting_snapshots SET as_of = '2027-02-15' WHERE id = 1;
+            INSERT INTO fp_member.equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            VALUES (1, 'WO-other-director', '404', '404', 'PM', 'Second PMT', 'second pmt', true,
+                 'Other ASM', 'other asm', 'Regional Manager', 'Other Director', 'Accepted', 'Accepted',
+                 'Bean-to-Cup', '', '', '', '', '', '', '');
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/1"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        full = client.get(path).json()
+        directors = {row["director"]: row for row in full["hierarchy"]["directors"]}
+        assert directors["Director"]["completion"] == .5
+        assert directors["Other Director"]["completion"] == 0
+        pairs = {(row["director"], row["rsm"]) for row in full["hierarchy"]["rsms"]}
+        assert pairs == {("Director", "Regional Manager"), ("Other Director", "Regional Manager")}
+        scoped = client.get(path, params={"director": "Director", "asm": "Unknown"}).json()
+        assert scoped["totals"]["total"] == 0
+        assert scoped["hierarchy"]["asms"][0]["asm"] == "Area Manager"
+        planned = path + "/planned"
+        priority = client.get(planned, params={"priority": "Prior-month incomplete"}).json()
+        assert priority["priorities"] == {"Prior-month incomplete": 1, "Partially complete": 1,
+                                          "One to three remaining": 1, "Missing reporting data": 0,
+                                          "Assignment discrepancies": 0}
+        assert priority["frequently_unfinished"] == ["Bean-to-Cup"]
+        assert [row["store"] for row in priority["stores"]] == ["101"]
+        assert client.get(planned, params={"priority": "Missing reporting data"}).json()["total"] == 0
+        assert client.get(planned, params={"priority": "Unknown"}).status_code == 400
+        assert client.get(planned.replace("/3/", "/4/")).status_code == 403

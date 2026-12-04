@@ -1166,7 +1166,7 @@ def equipment_planned_progress(request):
             raise ApiError(404, "Reporting snapshot not found.")
         try:
             return JSONResponse(workflows.equipment_planned_progress(
-                session, snapshot, filters, source, month, technician, page, store_status, detail_kind,
+                session, snapshot, filters, source, month, technician, page, store_status, detail_kind, params.get("priority"),
             ))
         except ValueError as error:
             raise ApiError(400, str(error)) from None

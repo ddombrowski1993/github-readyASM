@@ -361,6 +361,16 @@ def equipment_totals(population):
     return result.sort_values(["open", "equipment"], ascending=[False, True], ignore_index=True)
 
 
+def operational_priorities(progress, as_of_month):
+    return {
+        "Prior-month incomplete": progress["scheduled_month"].lt(as_of_month) & progress["open"].gt(0),
+        "Partially complete": progress["completion_status"].eq(PARTIAL),
+        "One to three remaining": progress["open"].between(1, 3),
+        "Missing reporting data": progress["completion_status"].eq(MISSING),
+        "Assignment discrepancies": progress["assignment_mismatch"],
+    }
+
+
 def earlier_incomplete(monthly):
     output = []
     for technician, rows in monthly.groupby("scheduled_technician"):

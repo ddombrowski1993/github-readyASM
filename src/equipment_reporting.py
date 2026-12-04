@@ -304,6 +304,17 @@ def aggregate(frame, by=()):
     return result
 
 
+def hierarchy_rows(frame, by):
+    if frame.empty:
+        return pd.DataFrame()
+    grouped = aggregate(frame, by)
+    grouped["accepted_pct"] = grouped["accepted"] / grouped["total"].where(grouped["total"].ne(0))
+    grouped["wip_pct"] = grouped["wip"] / grouped["total"].where(grouped["total"].ne(0))
+    grouped["closed_pct"] = grouped["closed"] / grouped["total"].where(grouped["total"].ne(0))
+    grouped["display_total"] = grouped["total"]
+    return grouped
+
+
 def totals(frame):
     result = aggregate(frame)
     if result.empty:

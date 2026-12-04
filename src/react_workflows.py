@@ -174,6 +174,19 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     except ValueError:
         release_months = []
     frame, configuration = equipment_reporting_data(session, snapshot)
+    hierarchy = frame
+    for key in ("director", "rsm", "equipment"):
+        if key in filters:
+            hierarchy = hierarchy[hierarchy[key].eq(filters[key])]
+    hierarchy_levels = {}
+    for level, columns in (
+        ("directors", ["director"]), ("rsms", ["director", "rsm"]), ("asms", ["director", "rsm", "asm_key"]),
+    ):
+        rows = metrics.hierarchy_rows(hierarchy, columns)
+        if level == "asms" and not rows.empty:
+            names = hierarchy.drop_duplicates("asm_key").set_index("asm_key")["asm"]
+            rows["asm"] = rows["asm_key"].map(names)
+        hierarchy_levels[level] = json_records(rows)
     choices = {}
     for key in ORG_FILTERS:
         choices[key] = _options(frame, key)
@@ -198,6 +211,7 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     lookup = frame.sort_values(["store", "wo"]).iloc[start:start + 25]
     return {
         "thresholds": metrics.configured_completion_thresholds(configuration), "totals": json_records(pd.DataFrame([metrics.totals(filtered)]))[0], "filters": choices, "summary": summaries, "orders_total": len(frame),
+        "hierarchy": hierarchy_levels,
         "release_months": release_months,
         "released_progress": json_records(equipment_schedule.released_monthly_progress(filtered, cycle)) if release_months else [],
         "orders": json_records(lookup[["wo", "store", "technician", "asm", "equipment", "status"]]),
@@ -514,7 +528,7 @@ def equipment_report(session, snapshot, filters, params):
 
 
 def equipment_planned_progress(session, snapshot, filters, source, month, technician, page,
-                               store_status=None, detail_kind="stores"):
+                               store_status=None, detail_kind="stores", priority=None):
     cycle = snapshot["cycle"].replace("-H", " H")
     months = [month.isoformat() for month in metrics.cycle_months(cycle)]
     if month and month not in months:
@@ -533,7 +547,15 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
         frame = frame[frame["equipment"].eq(filters["equipment"])]
     progress = equipment_schedule.scheduled_progress(plan, frame[frame["store"].isin(scheduled_stores)], aliases)
     monthly = equipment_schedule.monthly_progress(progress)
+    priorities = equipment_schedule.operational_priorities(progress, snapshot["date"].replace(day=1))
+    if priority is not None and priority not in priorities:
+        raise ValueError("Choose a valid operational priority.")
+    trends = equipment_schedule.equipment_trends(
+        equipment_schedule.action_orders(frame[frame["store"].isin(scheduled_stores)], progress, True),
+    )
     detail = progress
+    if priority:
+        detail = detail[priorities[priority]]
     if month:
         detail = detail[detail["scheduled_month"].astype(str).eq(month)]
     if technician is not None:
@@ -556,6 +578,8 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     return {
         "sources": sources, "source": source, "months": months, "monthly": json_records(monthly),
         "earlier": json_records(equipment_schedule.earlier_incomplete(monthly)),
+        "priorities": {label: int(mask.sum()) for label, mask in priorities.items()},
+        "frequently_unfinished": trends.groupby("equipment")["open"].sum().nlargest(3).index.tolist() if not trends.empty else [],
         detail_kind: json_records(detail[fields].iloc[start:start + 25]), "total": len(detail),
         "store_statuses": status_options,
         "coverage": {

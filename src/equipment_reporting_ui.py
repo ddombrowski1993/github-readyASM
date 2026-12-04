@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from src import database as db
 from src import equipment_reporting as metrics
-from src.equipment_reporting import configured_completion_thresholds
+from src.equipment_reporting import configured_completion_thresholds, hierarchy_rows
 from src import equipment_reporting_schedule as schedule
 from src import equipment_reporting_store as storage
 from src.auth import authenticated_user_id, can_access_account_slug, current_account_schema, effective_account_slug
@@ -280,17 +280,6 @@ def charts(frame, group, baseline, key, green_threshold=.9, yellow_threshold=.8,
             fig.update_xaxes(tickformat=".0%", range=[0, 1])
         fig.update_layout(height=max(360, min(900, 80 + 30 * len(view))))
     st.plotly_chart(fig, width="stretch")
-
-
-def hierarchy_rows(frame, by):
-    if frame.empty:
-        return pd.DataFrame()
-    grouped = metrics.aggregate(frame, by)
-    grouped["accepted_pct"] = grouped["accepted"] / grouped["total"].where(grouped["total"].ne(0))
-    grouped["wip_pct"] = grouped["wip"] / grouped["total"].where(grouped["total"].ne(0))
-    grouped["closed_pct"] = grouped["closed"] / grouped["total"].where(grouped["total"].ne(0))
-    grouped["display_total"] = grouped["total"]
-    return grouped
 
 
 def hierarchy_table(frame, by, sort_field="completion"):
@@ -961,11 +950,7 @@ def render_equipment_reporting():
                                       labels={"technician": "Technician", "work_orders": "Work orders", "status": "Status"}),
                                 width="stretch")
         heading("Operational priorities")
-        priority = [("Prior-month incomplete", progress["scheduled_month"].lt(as_of_month) & progress["open"].gt(0)),
-                    ("Partially complete", progress["completion_status"].eq(schedule.PARTIAL)),
-                    ("One to three remaining", progress["open"].between(1, 3)),
-                    ("Missing reporting data", progress["completion_status"].eq(schedule.MISSING)),
-                    ("Assignment discrepancies", progress["assignment_mismatch"])]
+        priority = list(schedule.operational_priorities(progress, as_of_month).items())
         for col, (name, mask) in zip(st.columns(len(priority)), priority):
             col.metric(name, int(mask.sum()))
         trends = schedule.equipment_trends(schedule.action_orders(baseline[baseline["store"].isin(plan_store_ids)], progress, True))
