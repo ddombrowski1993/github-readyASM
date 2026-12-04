@@ -1,10 +1,13 @@
 """Workspace reports using the original report builder and file formats."""
 from datetime import date
-from functools import partial
+
+import pandas as pd
+from sqlalchemy import inspect
 
 from src import report_builder
+from src.manager_rollup import _account_label, _rollup_manager_label
 from src.pmt_schedule_reader import read_query
-from src.react_workflows import json_records
+from src.react_workflows import json_records, workspace_session
 
 RANGES = ("Today", "This Week", "Last Week", "This Month", "Last Month", "This Quarter", "Year to Date", "Custom Date Range")
 STATUSES = ("All", "Open", "Scheduled", "Completed", "Needs Rescheduled", "Rain Delay", "Not Completed", "Cancelled", "Skipped")
@@ -12,15 +15,14 @@ PRIORITIES = ("All", "Critical", "High", "Medium", "Low")
 WORKSPACE_REPORTS = [name for name in report_builder.REPORT_ORDER if name != "Manager Roll-Up"]
 
 
-def properties(session):
-    query = partial(read_query, session=session)
+def properties(query):
     choices = {}
     for key, sql in {
         "employee": "select distinct full_name as name from employees where full_name is not null order by name",
         "team": "select distinct team_name as name from teams where team_name is not null order by name",
         "city": "select distinct city as name from stores where city is not null order by name",
     }.items():
-        choices[key] = ["All", *[name for name in query(sql)["name"] if name.strip()]]
+        choices[key] = ["All", *sorted({name for name in query(sql).get("name", []) if name.strip()})]
     return {
         "types": WORKSPACE_REPORTS,
         "guides": {name: report_builder.REPORT_GUIDE[name] for name in WORKSPACE_REPORTS},
@@ -30,7 +32,7 @@ def properties(session):
     }
 
 
-def generate(session, body, *, actor, label):
+def generate(query, body, *, actor, label, rollup=False):
     kind, period = body.get("type"), body.get("range", "This Week")
     if kind not in WORKSPACE_REPORTS or period not in RANGES:
         raise ValueError("Choose a supported report type and date range.")
@@ -53,9 +55,50 @@ def generate(session, body, *, actor, label):
     if kind == "Individual Performance" and filters["employee"] == "All":
         raise ValueError("Select an employee for the Individual Performance report.")
     return report_builder.build_report(
-        kind, start, end, filters=filters, query=lambda sql, params=None, rollup=False: read_query(sql, params, session=session),
-        generated_by=actor, scope=label,
+        kind, start, end, filters=filters, query=query, rollup=rollup, generated_by=actor, scope=label,
     )
+
+
+REQUIRED_REPORT_TABLES = {
+    "employees", "stores", "teams", "schedule_items", "followups", "deferred_work_orders",
+    "calloff_pto", "pm_completion_report_rows", "pmt_schedule_backlog",
+}
+
+
+def workspace_query(session):
+    def query(sql, params=None, rollup=False):
+        return read_query(sql, params, session=session)
+    return query
+
+
+def managed_query(engine, accounts, user_id):
+    by_id = {int(account["id"]): account for account in accounts}
+    workspaces, unavailable = [], []
+    with engine.connect() as connection:
+        inspector = inspect(connection)
+        for account in accounts:
+            if int(account["id"]) == user_id:
+                continue
+            label = _account_label(account)
+            slug = account["account_slug"]
+            schema = "fp_" + slug if slug else ""
+            if not schema or not REQUIRED_REPORT_TABLES.issubset(inspector.get_table_names(schema=schema)):
+                unavailable.append(label)
+                continue
+            workspaces.append((schema, label, _rollup_manager_label(account, user_id, by_id), account["email"]))
+
+    def query(sql, params=None, rollup=False):
+        frames = []
+        for schema, label, manager, email in workspaces:
+            with workspace_session(engine, schema) as session:
+                frame = read_query(sql, params, session=session)
+            frame.insert(0, "Roll-Up Manager", manager)
+            frame.insert(1, "Managed Area", label)
+            frame.insert(2, "Managed Email", email)
+            frames.append(frame)
+        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+    return query, unavailable
 
 
 def preview(report):

@@ -290,9 +290,24 @@ def process_weekly_pm_report_upload(request, actor, schema, filename, payload):
 def reports_options(request):
     from src import react_reports
 
-    schema = workspace_schema(request)
-    with workflows.workspace_session(request.app.state.engine, schema) as session:
-        return JSONResponse(react_reports.properties(session))
+    actor, _, schema = workspace_context(request)
+    scope = request.query_params.get("scope", "workspace")
+    engine = request.app.state.engine
+    if scope == "managed":
+        query, unavailable = managed_reports_query(engine, actor)
+        return JSONResponse({**react_reports.properties(query), "unavailable": unavailable})
+    if scope != "workspace":
+        raise ApiError(400, "Choose a valid report scope.")
+    with workflows.workspace_session(engine, schema) as session:
+        return JSONResponse({**react_reports.properties(react_reports.workspace_query(session)), "unavailable": []})
+
+
+def managed_reports_query(engine, actor):
+    from src import react_reports
+
+    if actor["account_role"] not in {"Manager", "Admin"}:
+        raise ApiError(403, "Only managers and administrators can report across managed workspaces.")
+    return react_reports.managed_query(engine, allowed_accounts(engine, actor), actor["id"])
 
 
 async def reports_generate(request):
@@ -307,11 +322,22 @@ def process_reports(request, body):
     format_name = request.path_params["operation"]
     if format_name not in {"preview", "xlsx", "pdf", "csv"}:
         raise ApiError(404, "Choose a supported report action.")
-    with workflows.workspace_session(request.app.state.engine, schema) as session:
-        try:
-            report = react_reports.generate(session, body, actor=actor["email"] or actor["username"], label=slug)
-        except ValueError as error:
-            raise ApiError(400, str(error)) from None
+    scope = body.get("scope", "workspace")
+    if scope not in {"workspace", "managed"}:
+        raise ApiError(400, "Choose a valid report scope.")
+    engine = request.app.state.engine
+    name = actor["email"] or actor["username"]
+    try:
+        if scope == "managed":
+            query, unavailable = managed_reports_query(engine, actor)
+            report = react_reports.generate(query, body, actor=name, label="Managed workspaces", rollup=True)
+            if unavailable:
+                report["insights"].append("Reporting data was unavailable for " + ", ".join(unavailable) + ".")
+        else:
+            with workflows.workspace_session(engine, schema) as session:
+                report = react_reports.generate(react_reports.workspace_query(session), body, actor=name, label=slug)
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
     if format_name == "preview":
         return safe_json(react_reports.preview(report))
     if format_name == "csv":

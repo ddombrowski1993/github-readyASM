@@ -157,7 +157,7 @@ function App() {
         </Suspense>}
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Report generation' && <Suspense fallback={<p role="status">Loading report generation…</p>}>
-          <Reports key={workspace} workspace={workspace} onExpired={expire} />
+          <Reports key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} />
         </Suspense>}
         {page === 'Weather' && <Suspense fallback={<p role="status">Loading weather…</p>}>
           <Weather key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />

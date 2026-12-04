@@ -874,6 +874,22 @@ def test_workspace_report_types_preview_details_and_export(api_environment):
         assert b"101" in client.post(path + "/csv", headers=headers, json=payload).content
         assert client.post(path + "/preview", headers=headers, json=base | {"type": "Individual Performance"}).status_code == 400
         assert client.post(path.replace("/3/", "/4/") + "/preview", headers=headers, json=payload).status_code == 403
+        managed = payload | {"scope": "managed"}
+        assert client.get(path, params={"scope": "managed"}).status_code == 403
+        assert client.post(path + "/preview", headers=headers, json=managed).status_code == 403
+        assert client.post("/api/logout", headers=headers).is_success
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        view = client.post(path + "/preview", headers=headers, json=managed)
+        assert view.is_success, view.text
+        assert view.json()["scope"] == "All Managed Users"
+        assert view.json()["summary"]["Active Stores"] == 1
+        schedule = next(table for table in view.json()["tables"] if table["name"] == "Schedule Detail")
+        assert schedule["rows"][0]["Managed Area"] == "member Sample"
+        assert client.post("/api/logout", headers=headers).is_success
+        assert client.post("/api/login", headers=headers, json={"identifier": "admin", "password": "test-password"}).is_success
+        admin_report = client.post(path + "/preview", headers=headers, json=managed)
+        assert admin_report.is_success, admin_report.text
+        assert admin_report.json()["summary"]["Active Stores"] == 2
 
 
 def test_weekly_pm_upload_previews_maps_and_updates_existing_rows(api_environment):

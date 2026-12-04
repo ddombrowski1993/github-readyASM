@@ -8,16 +8,16 @@ const WeeklyPmUpload = lazy(() => import('./WeeklyPmUpload'))
 const ReportChart = lazy(() => import('./ReportChart'))
 
 const initial = {
-  type: 'Executive Summary', range: 'This Week', work_group: 'All Work Groups',
+  type: 'Executive Summary', range: 'This Week', work_group: 'All Work Groups', scope: 'workspace',
   employee: 'All', team: 'All', city: 'All', status: 'All', priority: 'All', exceptions_only: false,
 }
 const readable = value => value.replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase())
 
-export default function Reports({ workspace, onExpired }) {
+export default function Reports({ workspace, role, onExpired }) {
   const path = 'workspaces/' + workspace + '/reports'
-  const { data, error } = useResource(path, onExpired)
   const [template, setTemplate] = useState('Custom')
   const [form, setForm] = useState(initial)
+  const { data, error } = useResource(path + '?' + new URLSearchParams({ scope: form.scope }), onExpired, true)
   const [report, setReport] = useState(null)
   const [recipe, setRecipe] = useState(null)
   const [selectedTable, selectTable] = useState('')
@@ -36,7 +36,7 @@ export default function Reports({ workspace, onExpired }) {
     const preset = data.templates[value]
     if (!preset) return
     const [type, range] = preset
-    setForm({ ...initial, type, range, exceptions_only: ['Exception / Problem Report', 'Data Quality'].includes(type) })
+    setForm({ ...initial, scope: form.scope, type, range, exceptions_only: ['Exception / Problem Report', 'Data Quality'].includes(type) })
     setReport(null)
   }
 
@@ -79,6 +79,11 @@ export default function Reports({ workspace, onExpired }) {
   }
 
   if (!data) return <Pending error={error} />
+  function switchScope(scope) {
+    setForm(previous => ({ ...previous, scope, employee: 'All', team: 'All', city: 'All' }))
+    setReport(null)
+    setProblem('')
+  }
   const guide = data.guides[form.type]
   const table = report?.tables.find(item => item.name === selectedTable)
   const chartTable = report?.tables.find(item => item.total && item.columns.includes('Count'))
@@ -87,8 +92,13 @@ export default function Reports({ workspace, onExpired }) {
       <Suspense fallback={<Pending />}><WeeklyPmUpload path={path + '/weekly-pm'} onExpired={onExpired} /></Suspense>
     </details>
     <Panel title="Generate an operations report">
+      {error && <Pending error={error} />}
+      {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
       <form onSubmit={generate}>
         <div className="filterbar">
+          {['Manager', 'Admin'].includes(role) && <Select label="Report scope" value={form.scope}
+            options={[{ value: 'workspace', label: 'Current workspace' }, { value: 'managed', label: 'All managed areas' }]}
+            onChange={switchScope} />}
           <Select label="Report template" value={template} options={['Custom', ...Object.keys(data.templates)]} onChange={selectTemplate} />
           <Select label="Report type" value={form.type} options={data.types} onChange={value => {
             setTemplate('Custom'); change('type', value)
