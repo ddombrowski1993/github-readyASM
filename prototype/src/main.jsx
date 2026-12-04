@@ -9,11 +9,12 @@ import './styles.css'
 const Help = lazy(() => import('./Help'))
 const Attendance = lazy(() => import('./Attendance'))
 const PmtReconciliation = lazy(() => import('./PmtReconciliation'))
+const ViewSchedule = lazy(() => import('./ViewSchedule'))
 const PmtPlanning = lazy(() => import('./PmtPlanning'))
 
 const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred', 'Site Visits': 'visits' }
 const groups = [
-  { name: 'Planning', links: [['PMT Monthly Scheduler', CalendarDays], ['Published schedules', CalendarDays], ['Schedule reconciliation', Activity], ['Carryover & Backlog', CalendarDays], ['Brand Enhancement', CalendarDays], ['BET Scheduler', CalendarDays], ['Calibration', CalendarDays], ['Landscaping', Map]] },
+  { name: 'Planning', links: [['PMT Monthly Scheduler', CalendarDays], ['View Schedule', CalendarDays], ['Published schedules', CalendarDays], ['Schedule reconciliation', Activity], ['Carryover & Backlog', CalendarDays], ['Brand Enhancement', CalendarDays], ['BET Scheduler', CalendarDays], ['Calibration', CalendarDays], ['Landscaping', Map]] },
   { name: 'Field operations', links: [['Employees', Users], ['Call-Off & PTO', CalendarDays], ['Stores', Store], ['Areas & Maps', Map], ['Site Visits', Map], ['Follow-Ups', Activity], ['Deferred Work Orders', Activity], ['Weather', CloudSun]] },
   { name: 'Analytics', links: [['Equipment Reporting', BarChart3, 'equipment'], ['Work Order Analytics', Activity], ['Report generation', FileBarChart]] },
   { name: 'Administration', links: [['Admin controls', Shield], ['Manager tools', Users], ['Manager Playbook', CircleHelp], ['My profile', Users], ['Settings', Activity], ['Help', CircleHelp]] },
@@ -21,7 +22,7 @@ const groups = [
 
 const legacyPaths = {
   dashboard: '/', Employees: '/Employees', Stores: '/Stores', 'Areas & Maps': '/Map_Center',
-  'Published schedules': '/View_Schedule', 'PMT Monthly Scheduler': '/PMT_Monthly_Scheduler',
+  'View Schedule': '/View_Schedule', 'Published schedules': '/View_Schedule', 'PMT Monthly Scheduler': '/PMT_Monthly_Scheduler',
   'Schedule reconciliation': '/PMT_Monthly_Scheduler', 'Carryover & Backlog': '/PMT_Monthly_Scheduler',
   'Brand Enhancement': '/BET_Service_Tracker', 'BET Scheduler': '/Scheduler', Calibration: '/Calibration_Scheduler',
   Landscaping: '/Landscaping_Map', 'Call-Off & PTO': '/Call_Off_PTO', 'Site Visits': '/Site_Visits',
@@ -30,7 +31,7 @@ const legacyPaths = {
   'Report generation': '/Reports', 'Admin controls': '/Admin_Controls', 'Manager tools': '/',
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
-const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps',
+const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO'])
@@ -151,6 +152,9 @@ function App() {
           <PmtReconciliation key={workspace} workspace={workspace} onExpired={expire} />
         </Suspense>}
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire} />}
+        {page === 'View Schedule' && <Suspense fallback={<p role="status">Loading schedule views…</p>}>
+          <ViewSchedule key={workspace} workspace={workspace} onExpired={expire} />
+        </Suspense>}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire} />}

@@ -937,7 +937,8 @@ def hybrid_return_link():
     path = urlsplit(st.context.url or "").path.rstrip("/").rsplit("/", 1)[-1]
     available = {
         "Employees": {"Employees"}, "Stores": {"Stores"}, "Map_Center": {"Areas & Maps"},
-        "View_Schedule": {"Published schedules"}, "PMT_Monthly_Scheduler": {"PMT Monthly Scheduler", "Carryover & Backlog"},
+        "View_Schedule": {"View Schedule", "Published schedules"},
+        "PMT_Monthly_Scheduler": {"PMT Monthly Scheduler", "Schedule reconciliation", "Carryover & Backlog"},
         "PM_Work_Order_Analytics": {"equipment", "Work Order Analytics"},
         "15_Help_How_It_Works": {"Help", "Manager Playbook"}, "Help_How_It_Works": {"Help", "Manager Playbook"},
         "Call_Off_PTO": {"Call-Off & PTO"}, "Follow_Ups": {"Follow-Ups"},

@@ -4,7 +4,7 @@ from functools import partial
 from hashlib import sha256
 import json
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 import secrets
 from time import monotonic
@@ -263,6 +263,69 @@ def pmt_dashboard(request):
         raise ApiError(400, "Choose a valid month.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         return JSONResponse(workflows.pmt_dashboard_summary(session, start))
+
+
+def combined_schedule(request):
+    from src import schedule_views
+    from src.pmt_schedule_reader import read_query
+
+    schema = workspace_schema(request)
+    params = request.query_params
+    view = params.get("group", "all")
+    format_name = params.get("format")
+    if view not in {"all", *schedule_views.WORK_GROUPS} or format_name not in {None, "csv", "xlsx", "pdf"}:
+        raise ApiError(400, "Choose a supported schedule view and export format.")
+    today = date.today()
+    try:
+        start, end = workflows.date_range(params.get("start"), params.get("end"))
+        start = start or today - timedelta(days=today.weekday())
+        end = end or start + timedelta(days=6)
+        if not 0 <= (end - start).days <= 370:
+            raise ValueError
+    except ValueError:
+        raise ApiError(400, "Choose an ordered date range up to one year.") from None
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        query = partial(read_query, session=session)
+        if view == "all":
+            frame = schedule_views.build_all_in_one_schedule(
+                start, end, "All active stores" if params.get("active") == "true" else "Stores with any schedule in range",
+                query=query, current_only=True,
+            )
+            filters = {}
+            totals = {label: int(frame[column].fillna("").ne("").sum()) for label, column in
+                      [("pmt", "PMT Service Month"), ("bet", "Brand Enhancement Date"), ("calibration", "Calibration Date")]}
+        else:
+            frame = schedule_views.agenda(query, schedule_views.WORK_GROUPS[view], start, end)
+            filters = {
+                key: [{"value": str(int(identifier)), "label": name} for identifier, name in
+                      sorted(frame[[identifier_key, name_key]].dropna().drop_duplicates().itertuples(index=False, name=None),
+                             key=lambda item: (item[1].casefold(), item[0]))]
+                for key, identifier_key, name_key in [("team", "team_id", "team_name"), ("employee", "employee_id", "technician")]
+            }
+            filters["status"] = sorted(str(status) for status in frame["status"].dropna().unique())
+            for query_key, column in [("team", "team_id"), ("employee", "employee_id")]:
+                value = params.get(query_key, "")
+                if value:
+                    if not value.isascii() or not value.isdecimal() or len(value) > 9:
+                        raise ApiError(400, "Choose a valid team or technician.")
+                    frame = frame[frame[column].eq(int(value))]
+            if params.get("status"):
+                frame = frame[frame["status"].eq(params["status"])]
+            if params.get("problems") == "true":
+                frame = frame[frame["problem"].notna()]
+            totals = {"completed": int(frame["status"].eq("Completed").sum()), "problems": int(frame["problem"].notna().sum())}
+    if format_name:
+        if view != "all":
+            frame = frame.reindex(columns=[
+                "schedule_date", "day_of_week", "sequence_number", "team_name", "technician", "store_number",
+                "address", "city", "work_type", "status", "completion_notes",
+            ])
+        mime = {"csv": "text/csv", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "pdf": "application/pdf"}[format_name]
+        return Response(schedule_views.report_bytes(frame, format_name, "Schedule agenda"), media_type=mime, headers={
+            "Content-Disposition": f'attachment; filename="schedule-{view}.{format_name}"',
+        })
+    return JSONResponse({"rows": workflows.json_records(frame), "totals": totals, "filters": filters})
 
 
 def schedule_runs(request):
@@ -942,6 +1005,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/directory/{directory}/{record:int}", directory_edit, methods=["PATCH"]),
+        Route("/api/workspaces/{workspace}/schedule-view", combined_schedule),
         Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
         Route("/api/workspaces/{workspace}/map", workspace_map),

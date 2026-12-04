@@ -640,3 +640,45 @@ def test_territory_rebalance_preserves_existing_assignment_layers(api_environmen
             assert assignment == (2, 1, None)
             assert conn.execute(text("select count(*) from fp_member.pmt_assignment_changes")).scalar_one() == 1
         assert client.post(endpoint, headers=headers, json=apply).status_code == 409
+
+
+def test_combined_schedule_lists_services_and_filters_owner(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO fp_member.stores (store_number, store_name, active, created_at, updated_at)
+            VALUES ('202','Unscheduled fixture',true,now(),now());
+            INSERT INTO fp_member.schedule_items (schedule_id, schedule_date, sequence_number, store_id,
+                                         employee_id, team_id, work_type, status, rain_delay, created_at, updated_at)
+            VALUES (1,'2027-01-10',1,1,null,1,'Brand Enhancement','Needs Rescheduled',false,now(),now()),
+                   (1,'2027-01-10',1,1,2,null,'Calibration','Completed',false,now(),now()),
+                   (1,'2027-01-11',1,1,2,null,'PMT','Scheduled',false,now(),now());
+            UPDATE fp_member.schedule_items SET pmt_schedule_run_id=2 WHERE schedule_date='2027-01-11';
+        """))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    endpoint = "/api/workspaces/3/schedule-view"
+    period = {"start": "2027-01-01", "end": "2027-01-31"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        overall = client.get(endpoint, params=period)
+        assert overall.is_success, overall.text
+        row, = overall.json()["rows"]
+        assert row["PMT Technician"] == "Field Technician"
+        assert row["Brand Enhancement Team"] == "Existing BET team"
+        assert row["Calibration Technician"] == "Second PMT"
+        assert row["Same-Day Overlap"] == "01/10/2027: Brand Enhancement, Calibration, PMT"
+        assert overall.json()["totals"] == {"pmt": 1, "bet": 1, "calibration": 1}
+        assert len(client.get(endpoint, params=period | {"active": "true"}).json()["rows"]) == 2
+        bet = client.get(endpoint, params=period | {"group": "bet", "team": 1, "problems": "true"})
+        assert bet.is_success, bet.text
+        assert bet.json()["rows"][0]["status"] == "Needs Rescheduled"
+        cal = client.get(endpoint, params=period | {"group": "calibration", "employee": 2, "status": "Completed"})
+        assert cal.json()["totals"] == {"completed": 1, "problems": 0}
+        workbook = client.get(endpoint, params=period | {"format": "xlsx"})
+        assert load_workbook(BytesIO(workbook.content), read_only=True).active["A2"].value == "101"
+        assert client.get(endpoint, params=period | {"group": "bet", "format": "pdf"}).content.startswith(b"%PDF")
+        assert client.get(endpoint.replace("/3/", "/4/"), params=period).status_code == 403
