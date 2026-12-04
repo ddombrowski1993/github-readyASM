@@ -113,9 +113,19 @@ def managed_query(engine, accounts, user_id):
 def preview(report):
     return {
         **report,
-        "tables": [{"name": name, "columns": frame.columns.tolist(), "rows": json_records(frame.head(25)), "total": len(frame)}
-                   for name, frame in report["tables"].items()],
+        "tables": [report_detail(report, name, 1) for name in report["tables"]],
     }
+
+
+def report_detail(report, name, page):
+    if not isinstance(name, str) or name not in report["tables"]:
+        raise ValueError("Choose a detail table in this report.")
+    if type(page) is not int or not 1 <= page <= 10000:
+        raise ValueError("Choose a valid report detail page.")
+    frame = report["tables"][name]
+    offset = (page - 1) * 25
+    return {"name": name, "columns": frame.columns.tolist(), "rows": json_records(frame.iloc[offset:offset + 25]),
+            "total": len(frame), "page": page}
 
 
 PM_TARGETS = {

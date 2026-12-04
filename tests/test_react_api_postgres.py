@@ -901,6 +901,19 @@ def test_workspace_report_types_preview_details_and_export(api_environment):
         admin_report = client.post(path + "/preview", headers=headers, json=managed)
         assert admin_report.is_success, admin_report.text
         assert admin_report.json()["summary"]["Active Stores"] == 2
+        with api_environment.begin() as conn:
+            conn.execute(text("""
+                INSERT INTO fp_member.schedule_items (schedule_id, schedule_date, sequence_number, store_id,
+                    employee_id, work_type, status, rain_delay, created_at, updated_at)
+                SELECT 1, '2027-01-11', stop, 1, 1, 'PMT', 'Scheduled', false, now(), now()
+                FROM generate_series(1, 30) stop
+            """))
+        page = client.post(path + "/detail", headers=headers, json=payload | {"table": "Schedule Detail", "page": 2})
+        assert page.is_success, page.text
+        data = page.json()
+        assert (data["total"], data["page"], len(data["rows"])) == (31, 2, 6)
+        assert data["rows"][0]["sequence_number"] == 25
+        assert client.post(path + "/detail", headers=headers, json=payload | {"table": "bogus", "page": 1}).status_code == 400
 
 
 def test_weekly_pm_upload_previews_maps_and_updates_existing_rows(api_environment):

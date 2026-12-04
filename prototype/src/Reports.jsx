@@ -13,7 +13,7 @@ const initial = {
 }
 const readable = value => value.replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase())
 
-export default function Reports({ workspace, role, onExpired }) {
+export default function Reports({ workspace, role, navigate, onExpired }) {
   const path = 'workspaces/' + workspace + '/reports'
   const [template, setTemplate] = useState('Custom')
   const [form, setForm] = useState(initial)
@@ -21,6 +21,7 @@ export default function Reports({ workspace, role, onExpired }) {
   const [report, setReport] = useState(null)
   const [recipe, setRecipe] = useState(null)
   const [selectedTable, selectTable] = useState('')
+  const [detail, setDetail] = useState(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
 
@@ -47,8 +48,21 @@ export default function Reports({ workspace, role, onExpired }) {
     try {
       const result = await post(path + '/preview', form)
       setReport(result)
+      setDetail(null)
       setRecipe(form)
       selectTable(result.tables.find(table => table.total)?.name ?? result.tables[0]?.name ?? '')
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setProblem(failure.message)
+    } finally { setBusy(false) }
+  }
+
+  async function detailPage(page) {
+    if (page === 1) { setDetail(null); return }
+    setBusy(true)
+    setProblem('')
+    try {
+      setDetail(await post(path + '/detail', { ...recipe, table: selectedTable, page }))
     } catch (failure) {
       if (failure.status === 401) onExpired()
       else setProblem(failure.message)
@@ -88,13 +102,14 @@ export default function Reports({ workspace, role, onExpired }) {
     setProblem('')
   }
   const guide = data.guides[form.type]
-  const table = report?.tables.find(item => item.name === selectedTable)
+  const table = detail?.name === selectedTable ? detail : report?.tables.find(item => item.name === selectedTable)
   const chartTable = report?.tables.find(item => item.total && item.columns.includes('Count'))
   return <>
     <details className="panel"><summary>Upload weekly PM report</summary>
       <Suspense fallback={<Pending />}><WeeklyPmUpload path={path + '/weekly-pm'} onExpired={onExpired} /></Suspense>
     </details>
-    <Panel title="Generate an operations report">
+    <Panel title="Generate an operations report"
+      action={<Button onClick={() => navigate('Work Order Analytics')}>Open Work Order Analytics</Button>}>
       {error && <Pending error={error} />}
       {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
       <form onSubmit={generate}>
@@ -146,10 +161,14 @@ export default function Reports({ workspace, role, onExpired }) {
         <div className="filterbar">
           <Select label="Detail table" value={selectedTable} options={report.tables.map(item => ({
             value: item.name, label: item.name + ' · ' + item.total,
-          }))} onChange={selectTable} />
-          {table.total > table.rows.length && <span>Showing first {table.rows.length} of {table.total} rows</span>}
+          }))} onChange={value => { setDetail(null); selectTable(value) }} />
+          <span>{table.total.toLocaleString()} rows</span>
         </div>
         <Grid rows={table.rows} columns={Object.fromEntries(table.columns.map(column => [column, readable(column)]))} />
+        {table.total > 25 && <div className="pagination"><span>Page {table.page}</span><div>
+          <Button disabled={busy || table.page <= 1} onClick={() => detailPage(table.page - 1)}>Previous details</Button>
+          <Button disabled={busy || table.page * 25 >= table.total} onClick={() => detailPage(table.page + 1)}>More details</Button>
+        </div></div>}
       </Panel>}
     </>}
   </>

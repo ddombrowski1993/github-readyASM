@@ -38,7 +38,7 @@ const legacyPaths = {
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
-const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO'])
+const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
 })
@@ -157,7 +157,7 @@ function App() {
         </Suspense>}
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Report generation' && <Suspense fallback={<p role="status">Loading report generation…</p>}>
-          <Reports key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} />
+          <Reports key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'Weather' && <Suspense fallback={<p role="status">Loading weather…</p>}>
           <Weather key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />

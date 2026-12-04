@@ -328,7 +328,7 @@ def process_reports(request, body):
 
     actor, slug, schema = workspace_context(request)
     format_name = request.path_params["operation"]
-    if format_name not in {"preview", "xlsx", "pdf", "csv"}:
+    if format_name not in {"preview", "detail", "xlsx", "pdf", "csv"}:
         raise ApiError(404, "Choose a supported report action.")
     scope = body.get("scope", "workspace")
     if scope not in {"workspace", "managed"}:
@@ -347,6 +347,11 @@ def process_reports(request, body):
                 report = react_reports.generate(react_reports.workspace_query(session), body, actor=name, label=slug)
     except ValueError as error:
         raise ApiError(400, str(error)) from None
+    if format_name == "detail":
+        try:
+            return safe_json(react_reports.report_detail(report, body.get("table"), body.get("page")))
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
     if format_name == "preview":
         return safe_json(react_reports.preview(report))
     if format_name == "csv":
