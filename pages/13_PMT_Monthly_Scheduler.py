@@ -39,7 +39,7 @@ from src.pmt_schedule_exports import (
 )
 from src.pmt_reconciliation import (
     RECONCILIATION_COLOR_RULES, pmt_reconciliation_package_bytes, reconciliation_row_color, reconciliation_row_color_name,
-    pmt_team_for_employee, is_active_pmt_schedule_item,
+    pmt_team_for_employee, is_active_pmt_schedule_item, pmt_reconciliation_compare_workbook_bytes,
 )
 from src.pmt_carryover_ui import render_cancelled_carryover, render_priority_route
 from src.pmt_schedule_reader import (
@@ -1941,16 +1941,6 @@ def build_pmt_reconciliation_compare_preview(scan, selected_item_ids, monthly_ta
     return pmt_reconciliation.compare_preview(
         scan, selected_item_ids, monthly_target_override, query=safe_query, workday=first_workday,
     )
-
-
-def pmt_reconciliation_compare_workbook_bytes(preview):
-    buffer = io.BytesIO()
-    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        pmt_excel_output_rows(preview.get("compare", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Compare Old vs New")
-        pmt_excel_output_rows(preview.get("old_schedule", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Old Schedule")
-        pmt_excel_output_rows(preview.get("new_schedule", pd.DataFrame())).to_excel(writer, index=False, sheet_name="New Schedule Preview")
-        pmt_excel_output_rows(preview.get("protected", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Protected Techs")
-    return buffer.getvalue()
 
 
 SCHEDULE_EXPORT_COLOR_RULES = [

@@ -509,6 +509,17 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         assert (comparison["old_technician"], comparison["new_technician"]) == ("Field Technician", "Second PMT")
         assert client.post(reconciliation + "/compare", params=selection, headers=headers,
                            json=request_data | {"stops": [99999]}).status_code == 409
+        exported = client.post(reconciliation + "/compare", params=selection, headers=headers,
+                               json=request_data | {"export": True, "signature": compare.json()["signature"]})
+        assert exported.is_success, exported.text[:400]
+        comparison_book = load_workbook(BytesIO(exported.content), read_only=True)
+        assert comparison_book.sheetnames == [
+            "Compare Old vs New", "Old Schedule", "New Schedule Preview", "Protected Techs",
+        ]
+        sheet = iter(comparison_book["Compare Old vs New"].values)
+        columns = next(sheet)
+        assert any(row[columns.index("store_number")] == "101" and row[columns.index("new_technician")] == "Second PMT"
+                   for row in sheet)
         stale = request_data | {"apply": True, "signature": "0" * 64, "reason": "Fixture transfer"}
         assert client.post(reconciliation + "/compare", params=selection, headers=headers, json=stale).status_code == 409
         transfer = stale | {"signature": compare.json()["signature"]}

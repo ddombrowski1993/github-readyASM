@@ -328,20 +328,25 @@ async def pmt_reconciliation_compare(request):
     if type(target) is not int or not 1 <= target <= 60:
         raise ApiError(400, "Select a monthly target from 1 to 60.")
     apply = data.get("apply") is True
+    export = data.get("export") is True
     signature = data.get("signature")
     reason = data.get("reason", "")
     if apply and (not isinstance(signature, str) or len(signature) != 64
                   or not isinstance(reason, str) or len(reason) > 250):
         raise ApiError(400, "Confirm the reviewed transfer and limit its reason to 250 characters.")
+    if export and (apply or not isinstance(signature, str) or len(signature) != 64):
+        raise ApiError(400, "Review the selected changes before downloading the comparison.")
     return await run_in_threadpool(
-        pmt_reconciliation_response, request, comparison=(selected, target),
+        pmt_reconciliation_response, request, comparison=(selected, target), export_signature=signature if export else None,
         transfer=(signature, reason) if apply else None,
     )
 
 
-def pmt_reconciliation_response(request, *, reason=None, comparison=None, transfer=None):
+def pmt_reconciliation_response(request, *, reason=None, comparison=None, transfer=None, export_signature=None):
     from src.pmt_planning import first_workday
-    from src.pmt_reconciliation import apply_transfers, compare_preview, pmt_reconciliation_package_bytes, scan
+    from src.pmt_reconciliation import (
+        apply_transfers, compare_preview, pmt_reconciliation_compare_workbook_bytes, pmt_reconciliation_package_bytes, scan,
+    )
     from src.pmt_carryover import lock_import_writes
     from src.pmt_schedule_reader import read_query
 
@@ -385,6 +390,14 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
             fingerprint = sha256(json.dumps([
                 str(start), identifier, target, workflows.json_records(reviewed), display,
             ], sort_keys=True).encode()).hexdigest()
+            if export_signature is not None:
+                if fingerprint != export_signature:
+                    raise ApiError(409, "The reviewed transfer changed. Preview the selected stops again.")
+                return Response(
+                    pmt_reconciliation_compare_workbook_bytes(preview),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="pmt-reconciliation-comparison.xlsx"'},
+                )
             if transfer:
                 signature, transfer_reason = transfer
                 if fingerprint != signature:

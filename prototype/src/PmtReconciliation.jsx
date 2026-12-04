@@ -59,12 +59,14 @@ export default function PmtReconciliation({ workspace, onExpired }) {
     } finally { setBusy(false) }
   }
 
-  async function download() {
+  async function download(compareWorkbook = false) {
     setBusy(true)
     setExportError('')
     try {
-      const response = await fetch('/api/' + endpoint, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }),
+      const path = compareWorkbook ? ('workspaces/' + workspace + '/pmt-reconciliation/compare?' + params) : endpoint
+      const payload = compareWorkbook ? { stops: selection, target: Number(target), export: true, signature: comparison.signature } : { reason }
+      const response = await fetch('/api/' + path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       })
       if (response.status === 401) { onExpired(); return }
       if (!response.ok) {
@@ -74,7 +76,7 @@ export default function PmtReconciliation({ workspace, onExpired }) {
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement('a')
       link.href = url
-      link.download = 'pmt-reconciliation.xlsx'
+      link.download = compareWorkbook ? 'pmt-reconciliation-comparison.xlsx' : 'pmt-reconciliation.xlsx'
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (problem) {
@@ -102,7 +104,7 @@ export default function PmtReconciliation({ workspace, onExpired }) {
         <div className="filterbar">
           <label className="select-control">Report reason <input maxLength={250} value={reason}
             onChange={event => setReason(event.target.value)} /></label>
-          <Button icon={Download} onClick={download} disabled={busy}>Download reconciliation workbook</Button>
+          <Button icon={Download} onClick={() => download()} disabled={busy}>Download reconciliation workbook</Button>
         </div>
         {exportError && <p role="alert">{exportError}</p>}
       </Panel>
@@ -131,6 +133,7 @@ export default function PmtReconciliation({ workspace, onExpired }) {
           }))} columns={{ store_number: 'Store', change_status: 'Change', old_technician: 'Current technician',
             new_technician: 'Proposed technician', old_schedule_date: 'Current date', new_schedule_date: 'Proposed date',
             old_sequence_number: 'Current stop', new_sequence_number: 'Proposed stop' }} />
+          <Button icon={Download} onClick={() => download(true)} disabled={busy}>Download comparison workbook</Button>
           {!!comparison.compare.length && <>
             <label className="checkbox-row"><input type="checkbox" checked={confirmed}
               onChange={event => setConfirmed(event.target.checked)} /> Confirm the reviewed schedule changes</label>

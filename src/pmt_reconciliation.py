@@ -963,3 +963,18 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
         "monthly_target": monthly_target,
         "months_available": months_available,
     }
+
+
+def pmt_reconciliation_compare_workbook_bytes(preview):
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        pmt_excel_output_rows(preview.get("compare", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Compare Old vs New")
+        pmt_excel_output_rows(preview.get("old_schedule", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Old Schedule")
+        pmt_excel_output_rows(preview.get("new_schedule", pd.DataFrame())).to_excel(writer, index=False, sheet_name="New Schedule Preview")
+        pmt_excel_output_rows(preview.get("protected", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Protected Techs")
+        for sheet in writer.sheets.values():
+            for row in sheet.iter_rows():
+                for cell in row:
+                    if cell.data_type == "f":
+                        cell.data_type = "s"
+    return buffer.getvalue()
