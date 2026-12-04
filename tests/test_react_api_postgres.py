@@ -509,3 +509,15 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         assert (comparison["old_technician"], comparison["new_technician"]) == ("Field Technician", "Second PMT")
         assert client.post(reconciliation + "/compare", params=selection, headers=headers,
                            json=request_data | {"stops": [99999]}).status_code == 409
+        stale = request_data | {"apply": True, "signature": "0" * 64, "reason": "Fixture transfer"}
+        assert client.post(reconciliation + "/compare", params=selection, headers=headers, json=stale).status_code == 409
+        transfer = stale | {"signature": compare.json()["signature"]}
+        applied = client.post(reconciliation + "/compare", params=selection, headers=headers, json=transfer)
+        assert applied.is_success, applied.text
+        assert applied.json()["transferred"] == 1
+        assert applied.json()["snapshots_created"] == 1
+        with api_environment.connect() as conn:
+            employee_id = conn.execute(text("select employee_id from fp_member.schedule_items where id=:id"),
+                                       {"id": changed["schedule_item_id"]}).scalar_one()
+            assert employee_id == 2
+        assert client.post(reconciliation + "/compare", params=selection, headers=headers, json=transfer).status_code == 409

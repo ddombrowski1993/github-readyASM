@@ -327,15 +327,25 @@ async def pmt_reconciliation_compare(request):
         raise ApiError(400, "Select up to 500 affected stops.")
     if type(target) is not int or not 1 <= target <= 60:
         raise ApiError(400, "Select a monthly target from 1 to 60.")
-    return await run_in_threadpool(pmt_reconciliation_response, request, comparison=(selected, target))
+    apply = data.get("apply") is True
+    signature = data.get("signature")
+    reason = data.get("reason", "")
+    if apply and (not isinstance(signature, str) or len(signature) != 64
+                  or not isinstance(reason, str) or len(reason) > 250):
+        raise ApiError(400, "Confirm the reviewed transfer and limit its reason to 250 characters.")
+    return await run_in_threadpool(
+        pmt_reconciliation_response, request, comparison=(selected, target),
+        transfer=(signature, reason) if apply else None,
+    )
 
 
-def pmt_reconciliation_response(request, *, reason=None, comparison=None):
+def pmt_reconciliation_response(request, *, reason=None, comparison=None, transfer=None):
     from src.pmt_planning import first_workday
-    from src.pmt_reconciliation import compare_preview, pmt_reconciliation_package_bytes, scan
+    from src.pmt_reconciliation import apply_transfers, compare_preview, pmt_reconciliation_package_bytes, scan
+    from src.pmt_carryover import lock_import_writes
     from src.pmt_schedule_reader import read_query
 
-    schema = workspace_schema(request)
+    actor, _, schema = workspace_context(request)
     params = request.query_params
     run_id = params.get("run", "")
     if run_id and (not run_id.isascii() or not run_id.isdecimal() or len(run_id) > 9):
@@ -345,6 +355,12 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None):
     except ValueError:
         raise ApiError(400, "Enter a valid effective date.") from None
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if transfer:
+            lock_import_writes(session)
+            session.execute(text("""
+                select si.id from schedule_items si join stores s on s.id = si.store_id
+                where si.id = any(:stops) order by si.id for update of si, s
+            """), {"stops": comparison[0]}).all()
         runs = [row for row in workflows.published_runs(session) if row["status"].strip().lower() == "published"]
         identifier = int(run_id) if run_id else None
         if identifier is not None and not any(row["id"] == identifier for row in runs):
@@ -354,14 +370,36 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None):
         if comparison is not None:
             selected, target = comparison
             conflicts = result["conflicts"]
-            transferable = conflicts.loc[
+            eligible = conflicts.loc[
                 conflicts["assigned_employee_id"].notna()
-                & conflicts["scheduled_employee_id"].ne(conflicts["assigned_employee_id"]), "schedule_item_id",
+                & conflicts["scheduled_employee_id"].notna()
+                & conflicts["scheduled_employee_id"].ne(conflicts["assigned_employee_id"])
+                & conflicts["pmt_schedule_run_id"].isin([run["id"] for run in runs]),
             ]
-            if not set(selected).issubset(transferable):
-                raise ApiError(409, "Selected stops changed or no longer have an assigned receiving technician.")
-            preview = compare_preview(result, selected, target, query=query, workday=partial(first_workday, query=query))
-            return JSONResponse({key: workflows.json_records(frame) for key, frame in preview.items()})
+            if not set(selected).issubset(eligible["schedule_item_id"]):
+                raise ApiError(409, "Selected stops changed or no longer have an assigned receiving technician in a published run.")
+            workday = partial(first_workday, query=query)
+            preview = compare_preview(result, selected, target, query=query, workday=workday)
+            display = {key: workflows.json_records(frame) for key, frame in preview.items()}
+            reviewed = eligible.loc[eligible["schedule_item_id"].isin(selected)]
+            fingerprint = sha256(json.dumps([
+                str(start), identifier, target, workflows.json_records(reviewed), display,
+            ], sort_keys=True).encode()).hexdigest()
+            if transfer:
+                signature, transfer_reason = transfer
+                if fingerprint != signature:
+                    raise ApiError(409, "The reviewed transfer changed. Preview the selected stops again.")
+                from src.models import AuditLog
+                result = apply_transfers(
+                    session, sorted(set(selected)), start, transfer_reason, target,
+                    actor=actor["username"], query=query, workday=workday,
+                )
+                session.add(AuditLog(action_type="pmt schedule reconciliation applied", table_name="schedule_items",
+                                     description=("Transferred {transferred}, superseded {superseded}, "
+                                                  "saved {snapshots_created} snapshots.").format(**result)))
+                session.commit()
+                return JSONResponse(result)
+            return JSONResponse({**display, "signature": fingerprint})
     if reason is not None:
         return Response(
             pmt_reconciliation_package_bytes(result, start, reason),

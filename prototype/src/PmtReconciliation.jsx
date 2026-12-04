@@ -19,26 +19,40 @@ export default function PmtReconciliation({ workspace, onExpired }) {
   const [target, setTarget] = useState(10)
   const [selection, setSelection] = useState([])
   const [comparison, setComparison] = useState(null)
+  const [confirmed, setConfirmed] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const [result, setResult] = useState('')
   const [busy, setBusy] = useState(false)
   const [exportError, setExportError] = useState('')
   const [allDates, setAllDates] = useState(false)
-  const params = new URLSearchParams({ date, run, 'all-dates': allDates })
+  const params = new URLSearchParams({ date, run, 'all-dates': allDates, revision })
   const endpoint = 'workspaces/' + workspace + '/pmt-reconciliation?' + params
   const { data, error } = useResource(endpoint, onExpired, true)
 
   function resetComparison() {
     setSelection([])
     setComparison(null)
+    setConfirmed(false)
     setExportError('')
   }
 
-  async function compare() {
+  async function compare(apply = false) {
     setBusy(true)
     setExportError('')
     try {
-      setComparison(await post('workspaces/' + workspace + '/pmt-reconciliation/compare?' + params, {
+      const response = await post('workspaces/' + workspace + '/pmt-reconciliation/compare?' + params, {
         stops: selection, target: Number(target),
-      }))
+        ...(apply ? { apply: true, signature: comparison.signature, reason } : {}),
+      })
+      setConfirmed(false)
+      if (apply) {
+        resetComparison()
+        setResult(response.transferred + ' stops transferred. ' + response.snapshots_created + ' schedule snapshots saved.')
+        setRevision(value => value + 1)
+      } else {
+        setComparison(response)
+        setResult('')
+      }
     } catch (problem) {
       if (problem.status === 401) onExpired()
       else setExportError(problem.message)
@@ -82,6 +96,7 @@ export default function PmtReconciliation({ workspace, onExpired }) {
           onChange={event => { setAllDates(event.target.checked); resetComparison() }} /> Scan all dates</label>
       </div>
     </Panel>
+    {result && <p role="status">{result}</p>}
     {error || !data ? <Pending error={error} /> : <>
       <Panel title="Reconciliation workbook" subtitle="Download conflicts, schedule gaps, affected technicians, and the original color legend.">
         <div className="filterbar">
@@ -108,7 +123,7 @@ export default function PmtReconciliation({ workspace, onExpired }) {
         <div className="filterbar">
           <label className="select-control">Monthly target <input type="number" min={1} max={60} value={target}
             onChange={event => { setTarget(event.target.value); setComparison(null) }} /></label>
-          <Button onClick={compare} disabled={busy || !selection.length}>Preview selected changes</Button>
+          <Button onClick={() => compare()} disabled={busy || !selection.length}>Preview selected changes</Button>
         </div>
         {comparison && <Panel title="Proposed schedule changes">
           <Grid rows={comparison.compare.map(row => ({
@@ -116,6 +131,11 @@ export default function PmtReconciliation({ workspace, onExpired }) {
           }))} columns={{ store_number: 'Store', change_status: 'Change', old_technician: 'Current technician',
             new_technician: 'Proposed technician', old_schedule_date: 'Current date', new_schedule_date: 'Proposed date',
             old_sequence_number: 'Current stop', new_sequence_number: 'Proposed stop' }} />
+          {!!comparison.compare.length && <>
+            <label className="checkbox-row"><input type="checkbox" checked={confirmed}
+              onChange={event => setConfirmed(event.target.checked)} /> Confirm the reviewed schedule changes</label>
+            <Button variant="primary" onClick={() => compare(true)} disabled={!confirmed || busy}>Apply selected transfers</Button>
+          </>}
         </Panel>}
       </Panel>
       <Panel title="Assigned stores missing a schedule">
