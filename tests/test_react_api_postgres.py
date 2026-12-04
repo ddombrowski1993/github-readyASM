@@ -224,6 +224,30 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         assert client.post(backlog + "/records/1", json={**review, "confirm": True}, headers=headers).status_code == 200
         assert client.post(backlog + "/records/1", json={**review, "confirm": True}, headers=headers).status_code == 409
         assert client.get(backlog).json()["totals"]["Carryover Stores"] == 0
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("insert into fp_member.stores (store_number, assigned_pmt_employee_id, active, created_at, updated_at) values ('45555', 2, true, now(), now())")
+        importer = backlog + "/imports"
+        dates = {"name": "cancelled.csv", "start": "2025-01-01", "end": "2025-01-31"}
+        upload = (b"Number,Site Number,State,Work type,PM Technician\n"
+                  b"CWO-101,45555,Cancelled,Planned Maintenance,Prior PMT\n"
+                  b"CWO-101,45555,Cancelled,Planned Maintenance,Prior PMT\n"
+                  b"OTHER,45555,Cancelled,Corrective,Prior PMT\n")
+        upload_headers = {**headers, "Content-Type": "application/octet-stream"}
+        review = client.post(importer, params=dates, content=upload, headers=upload_headers)
+        assert review.status_code == 200
+        assert review.json()["counts"]["Matched stores"] == 1
+        assert review.json()["counts"]["Duplicate work orders"] == 1
+        params = {**dates, "confirm": "true", "review": review.json()["review"]}
+        assert client.post(importer, params={**params, "end": "2025-02-01"},
+                           content=upload, headers=upload_headers).status_code == 409
+        assert client.post(importer.replace("/3/", "/4/"), params=params,
+                           content=upload, headers=upload_headers).status_code == 403
+        saved = client.post(importer, params=params, content=upload, headers=upload_headers)
+        assert saved.status_code == 200 and saved.json()["created"]
+        assert client.post(importer, params=params, content=upload, headers=upload_headers).json() == {
+            "id": saved.json()["id"], "created": False,
+        }
+        assert client.get(backlog).json()["details"][0]["WO Numbers"] == "CWO-101"
         assert client.get(workspace + "/equipment").json()[0]["id"] == 1
         overview = client.get(workspace + "/equipment/1").json()
         assert overview["totals"]["completion"] == 0.5

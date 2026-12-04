@@ -28,7 +28,7 @@ from src.auth import (
 from src.database import dashboard_counts
 from src import react_workflows as workflows
 from src import react_territories as territories
-from src import react_carryover
+from src import react_carryover, react_carryover_import
 from src.shared_web_session import COOKIE, revoke_session, user_for_session
 
 SESSION_SECONDS = 8 * 60 * 60
@@ -383,6 +383,72 @@ def write_pmt_carryover_review(request, data):
     return JSONResponse({"ok": True})
 
 
+def pmt_carryover_import_choices(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(react_carryover.import_choices(session, date.today()))
+
+
+async def pmt_carryover_import(request):
+    require_origin(request)
+    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    filename, payload = await read_file(request, workflows.EQUIPMENT_UPLOAD_LIMIT)
+    return await run_in_threadpool(process_carryover_import, request, actor, schema, filename, payload)
+
+
+def process_carryover_import(request, actor, schema, filename, payload):
+    lock = request.app.state.equipment_import_lock
+    if not lock.acquire(blocking=False):
+        raise ApiError(429, "Another workbook is being processed. Try again shortly.")
+    try:
+        try:
+            preview = react_carryover.parse_import(filename, payload)
+            save = request.query_params.get("confirm") == "true"
+            with workflows.workspace_session(request.app.state.engine, schema) as session:
+                result = react_carryover.import_workbook(session, preview, request.query_params,
+                                                        actor["email"] or actor["username"], date.today(), save=save)
+                if save:
+                    session.commit()
+                return JSONResponse(result)
+        except react_carryover.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    finally:
+        lock.release()
+
+
+def pmt_import_choices(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(react_carryover_import.choices(session, date.today()))
+
+
+async def pmt_import_workbook(request):
+    require_origin(request)
+    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    filename, payload = await read_file(request, workflows.EQUIPMENT_UPLOAD_LIMIT)
+    return await run_in_threadpool(process_pmt_import, request, schema, actor, filename, payload)
+
+
+def process_pmt_import(request, schema, actor, filename, payload):
+    lock = request.app.state.equipment_import_lock
+    if not lock.acquire(blocking=False):
+        raise ApiError(429, "Another workbook is being processed. Try again shortly.")
+    try:
+        preview = react_carryover_import.parse(filename, payload)
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            result = react_carryover_import.review_or_save(session, preview, request.query_params,
+                                                           actor["email"] or actor["username"], date.today())
+        return JSONResponse(result)
+    except territories.TerritoryConflict as error:
+        raise ApiError(409, str(error)) from None
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    finally:
+        lock.release()
+
+
 def equipment_snapshots(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -598,6 +664,10 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/map/{operation}", map_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover", pmt_carryover_view),
         Route("/api/workspaces/{workspace}/pmt-carryover/records", pmt_carryover_records),
+        Route("/api/workspaces/{workspace}/pmt-carryover/imports", pmt_import_choices),
+        Route("/api/workspaces/{workspace}/pmt-carryover/imports", pmt_import_workbook, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-carryover/imports", pmt_carryover_import_choices),
+        Route("/api/workspaces/{workspace}/pmt-carryover/imports", pmt_carryover_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover/records/{record:int}", pmt_carryover_review, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment", equipment_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
