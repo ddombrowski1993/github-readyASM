@@ -1,9 +1,11 @@
 """Shared PMT schedule and assignment discrepancy analysis."""
 from datetime import date, datetime
+import io
 
 import pandas as pd
 
 from src.pmt_planning import month_start
+from src.pmt_schedule_exports import pmt_excel_output_rows
 from src.pmt_schedule_reader import clean, month_label
 
 
@@ -271,3 +273,123 @@ def scan(effective_date, run_id=None, ignore_effective_date=False, *, query, wor
         "protected": protected,
         "diagnostics": diagnostics,
     }
+
+
+def pmt_reconciliation_package_bytes(scan, effective_date, reason=""):
+    from openpyxl.styles import Font, PatternFill
+
+    buffer = io.BytesIO()
+    conflicts = scan.get("conflicts", pd.DataFrame())
+    assigned_not_scheduled = scan.get("assigned_not_scheduled", pd.DataFrame())
+    affected = scan.get("affected", pd.DataFrame())
+    protected = scan.get("protected", pd.DataFrame())
+    color_legend = pd.DataFrame(
+        [
+            {"Color Code": color_name, "Meaning": meaning, "Excel Fill": color}
+            for color, color_name, meaning in RECONCILIATION_COLOR_RULES
+        ]
+    )
+
+    def add_color_code(df):
+        if df.empty:
+            return df
+        coded = df.copy()
+        coded.insert(0, "Color Code", coded.apply(reconciliation_row_color_name, axis=1))
+        return coded
+
+    conflict_export = add_color_code(conflicts)
+    assigned_export = add_color_code(assigned_not_scheduled)
+    summary = pd.DataFrame(
+        [
+            {"Metric": "Effective Date", "Value": str(effective_date)},
+            {"Metric": "Reason", "Value": reason},
+            {"Metric": "Schedule Conflicts", "Value": len(conflicts)},
+            {"Metric": "Assigned But Not Scheduled", "Value": len(assigned_not_scheduled)},
+            {"Metric": "Affected Technicians", "Value": len(affected)},
+            {"Metric": "Protected Unaffected Technicians", "Value": len(protected)},
+            {"Metric": "Color Coding", "Value": "See Color Legend tab. Colored rows use the same rules as the Reconciliation page."},
+        ]
+    )
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        summary.to_excel(writer, index=False, sheet_name="Summary")
+        color_legend.to_excel(writer, index=False, sheet_name="Color Legend")
+        pmt_excel_output_rows(conflict_export).to_excel(writer, index=False, sheet_name="Schedule Conflicts")
+        pmt_excel_output_rows(assigned_export).to_excel(writer, index=False, sheet_name="Assigned Not Scheduled")
+        pmt_excel_output_rows(affected).to_excel(writer, index=False, sheet_name="Affected Techs")
+        pmt_excel_output_rows(protected).to_excel(writer, index=False, sheet_name="Unaffected Techs")
+        manual_review = conflicts[
+            conflicts.get("assigned_employee_id", pd.Series(dtype=float)).isna()
+        ].copy() if not conflicts.empty else pd.DataFrame()
+        manual_review_export = add_color_code(manual_review)
+        pmt_excel_output_rows(manual_review_export).to_excel(writer, index=False, sheet_name="Manual Review")
+
+        workbook = writer.book
+        for sheet_name in ["Summary", "Color Legend", "Schedule Conflicts", "Assigned Not Scheduled", "Affected Techs", "Unaffected Techs", "Manual Review"]:
+            sheet = workbook[sheet_name]
+            sheet.freeze_panes = "A2"
+            if sheet.max_row and sheet.max_column:
+                sheet.auto_filter.ref = sheet.dimensions
+            for row in sheet.iter_rows():
+                for cell in row:
+                    if cell.data_type == "f":
+                        cell.data_type = "s"
+            for cell in sheet[1]:
+                cell.font = Font(bold=True)
+
+        for row_index, (color, _, _) in enumerate(RECONCILIATION_COLOR_RULES, start=2):
+            fill = PatternFill("solid", fgColor=color.replace("#", "").upper())
+            for cell in workbook["Color Legend"][row_index]:
+                cell.fill = fill
+
+        def apply_reconciliation_fills(sheet_name, source_df):
+            if source_df.empty:
+                return
+            sheet = workbook[sheet_name]
+            for excel_row, (_, source_row) in enumerate(source_df.iterrows(), start=2):
+                color = reconciliation_row_color(source_row)
+                if not color:
+                    continue
+                fill = PatternFill("solid", fgColor=color.replace("#", "").upper())
+                for cell in sheet[excel_row]:
+                    cell.fill = fill
+
+        apply_reconciliation_fills("Schedule Conflicts", conflicts)
+        apply_reconciliation_fills("Assigned Not Scheduled", assigned_not_scheduled)
+        apply_reconciliation_fills("Manual Review", manual_review)
+    return buffer.getvalue()
+
+
+RECONCILIATION_COLOR_RULES = [
+    ("#fee2e2", "Red", "Scheduled to inactive technician or inactive owner issue"),
+    ("#ffedd5", "Orange", "Earlier unfinished work that still needs reassignment"),
+    ("#dbeafe", "Blue", "Scheduled PMT does not match current assigned PMT"),
+    ("#f3e8ff", "Purple", "Duplicate future/unfinished schedule row"),
+    ("#fef9c3", "Yellow", "Assigned store is missing from receiving PMT schedule"),
+    ("#e5e7eb", "Gray", "Store is unassigned but still scheduled"),
+]
+
+
+def reconciliation_row_color(row):
+    conflict_text = clean(row.get("conflict_type", "")).lower()
+    timing_text = clean(row.get("work_timing", "")).lower()
+    if "inactive" in conflict_text:
+        return "#fee2e2"
+    if "earlier unfinished" in timing_text:
+        return "#ffedd5"
+    if "does not match" in conflict_text or "after reassignment" in conflict_text:
+        return "#dbeafe"
+    if "duplicate" in conflict_text:
+        return "#f3e8ff"
+    if "missing" in conflict_text or "no schedule" in conflict_text:
+        return "#fef9c3"
+    if "unassigned" in conflict_text:
+        return "#e5e7eb"
+    return ""
+
+
+def reconciliation_row_color_name(row):
+    color = reconciliation_row_color(row)
+    for rule_color, color_name, _ in RECONCILIATION_COLOR_RULES:
+        if rule_color == color:
+            return color_name
+    return ""

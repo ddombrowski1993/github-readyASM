@@ -306,7 +306,20 @@ def schedule_stops(request):
 
 
 def pmt_reconciliation_scan(request):
-    from src.pmt_reconciliation import scan
+    return pmt_reconciliation_response(request)
+
+
+async def pmt_reconciliation_export(request):
+    require_origin(request)
+    data = await json_payload(request)
+    reason = data.get("reason", "")
+    if not isinstance(reason, str) or len(reason) > 250:
+        raise ApiError(400, "Keep the reconciliation report reason to 250 characters.")
+    return await run_in_threadpool(pmt_reconciliation_response, request, reason=reason)
+
+
+def pmt_reconciliation_response(request, *, reason=None):
+    from src.pmt_reconciliation import pmt_reconciliation_package_bytes, scan
     from src.pmt_schedule_reader import read_query
 
     schema = workspace_schema(request)
@@ -325,6 +338,12 @@ def pmt_reconciliation_scan(request):
             raise ApiError(404, "Published schedule not found.")
         result = scan(start, identifier, params.get("all-dates") == "true",
                       query=partial(read_query, session=session), workspace=schema)
+    if reason is not None:
+        return Response(
+            pmt_reconciliation_package_bytes(result, start, reason),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="pmt-reconciliation.xlsx"'},
+        )
     frames = ("conflicts", "assigned_not_scheduled", "affected", "protected")
     return safe_json({
         "runs": runs, "diagnostics": result["diagnostics"],
@@ -751,6 +770,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/map/{operation}/{territory:int}", map_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/{operation}", map_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_scan),
+        Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_export, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),
         Route("/api/workspaces/{workspace}/pmt-planning/{operation}", pmt_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover", pmt_carryover_view),

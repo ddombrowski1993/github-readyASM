@@ -495,3 +495,10 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         assert [row["store_number"] for row in scanned.json()["assigned_not_scheduled"]] == ["101"]
         assert client.get(reconciliation.replace("/3/", "/4/"), params=selection).status_code == 403
         assert client.get(reconciliation, params=selection | {"run": "2"}).status_code == 404
+        report = client.post(reconciliation, params=selection, headers=headers, json={"reason": "=2+2"})
+        assert report.is_success, report.text[:400]
+        workbook = load_workbook(BytesIO(report.content))
+        assert workbook["Summary"]["B3"].value == "=2+2"
+        assert workbook["Summary"]["B3"].data_type == "s"
+        assert workbook["Schedule Conflicts"]["A2"].value == "Blue"
+        assert client.post(reconciliation, params=selection, json={"reason": "Example"}).status_code == 403

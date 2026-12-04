@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
-import { CalendarDays, ClipboardList, Shield } from 'lucide-react'
-import { Panel, Select, Stat } from './ui'
+import { CalendarDays, ClipboardList, Download, Shield } from 'lucide-react'
+import { Button, Panel, Select, Stat } from './ui'
 import { Pending, useResource } from './live'
 import { Grid } from './workflows'
 
@@ -15,9 +15,36 @@ export default function PmtReconciliation({ workspace, onExpired }) {
   const today = new Date(local.getTime() - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
   const [date, setDate] = useState(today)
   const [run, setRun] = useState('')
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [exportError, setExportError] = useState('')
   const [allDates, setAllDates] = useState(false)
   const params = new URLSearchParams({ date, run, 'all-dates': allDates })
-  const { data, error } = useResource('workspaces/' + workspace + '/pmt-reconciliation?' + params, onExpired, true)
+  const endpoint = 'workspaces/' + workspace + '/pmt-reconciliation?' + params
+  const { data, error } = useResource(endpoint, onExpired, true)
+
+  async function download() {
+    setBusy(true)
+    setExportError('')
+    try {
+      const response = await fetch('/api/' + endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }),
+      })
+      if (response.status === 401) { onExpired(); return }
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}))
+        throw new Error(body.error || 'Could not export the reconciliation report.')
+      }
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'pmt-reconciliation.xlsx'
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (problem) {
+      setExportError(problem.message)
+    } finally { setBusy(false) }
+  }
   return <>
     <Panel title="Review schedule discrepancies" subtitle="Compare saved PMT stops with current store assignments and identify work that needs attention.">
       <div className="filterbar">
@@ -32,6 +59,14 @@ export default function PmtReconciliation({ workspace, onExpired }) {
       </div>
     </Panel>
     {error || !data ? <Pending error={error} /> : <>
+      <Panel title="Reconciliation workbook" subtitle="Download conflicts, schedule gaps, affected technicians, and the original color legend.">
+        <div className="filterbar">
+          <label className="select-control">Report reason <input maxLength={250} value={reason}
+            onChange={event => setReason(event.target.value)} /></label>
+          <Button icon={Download} onClick={download} disabled={busy}>Download reconciliation workbook</Button>
+        </div>
+        {exportError && <p role="alert">{exportError}</p>}
+      </Panel>
       <div className="stats-grid">
         <Stat label="Schedule conflicts" value={data.conflicts.length} icon={ClipboardList} tone="orange" />
         <Stat label="Assigned stores missing a schedule" value={data.assigned_not_scheduled.length} icon={CalendarDays} tone="blue" />
