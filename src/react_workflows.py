@@ -241,6 +241,37 @@ def equipment_schedule_scope(session, cycle, frame, filters, plan):
     return team, stores, plan
 
 
+def equipment_store_detail(session, snapshot, number, mode, source):
+    from src.equipment_report_tables import SCHEDULE_DETAIL, columns
+
+    cycle = snapshot["cycle"].replace("-H", " H")
+    number = metrics.store_number(number)
+    if not number:
+        raise ValueError("Enter a store number.")
+    if mode not in {"all", "open", "closed"}:
+        raise ValueError("Choose a supported work-order status.")
+    sources, source, plan = equipment_schedule_source(session, cycle, source)
+    frame, config = equipment_reporting_data(session, snapshot)
+    records = frame[frame["store"].eq(number)]
+    matches = plan[plan["store"].eq(number)]
+    if records.empty and matches.empty:
+        return None
+    locations = equipment_schedule.operational_stores(session, {number})
+    if locations.empty:
+        locations = matches
+    location = json_records(locations[["address", "current_pmt"]].head(1))
+    progress = equipment_schedule.scheduled_progress(matches, records, config.get("aliases"))
+    totals = json_records(pd.DataFrame([metrics.totals(records)]))[0]
+    if mode != "all":
+        records = records[records["open" if mode == "open" else "completed"]]
+    table = columns(records, [*metrics.DETAIL_COLUMNS, "rsm"]).sort_values("wo")
+    return {
+        "number": number, "location": location[0] if location else None, "totals": totals,
+        "schedule": json_records(columns(progress, [*SCHEDULE_DETAIL, "other_assignee_wos"])),
+        "sources": sources, "source": source,
+    }, table
+
+
 def equipment_report(session, snapshot, filters, params):
     from src.equipment_report_tables import TEMPLATES, report_tables
 

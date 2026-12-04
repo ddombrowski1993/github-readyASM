@@ -376,6 +376,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
   const [filters, setFilters] = useState({})
   const [referenceRevision, setReferenceRevision] = useState(0)
   const [release, setRelease] = useState(null)
+  const [storeLookup, setStoreLookup] = useState(null)
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
   const [rank, setRank] = useState('Highest completion')
@@ -403,6 +404,8 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
       </div>)}</div>
     </Panel>)}</div>
     <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); setPage(1) }} />
+    <EquipmentStoreLookup path={base + '/' + snapshot.id + '/store'} selectedStore={storeLookup}
+      onExpired={onExpired} referenceRevision={referenceRevision} />
     <EquipmentSnapshotHistory path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
     <details className="panel"><summary>Generate equipment reports</summary>
@@ -418,13 +421,70 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
     </details>
     <Panel title="Equipment work orders" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" />}>
       {release && <p>Released work for {release.technician} in {formatReleaseMonth(release.month)}. <Button onClick={() => { setRelease(null); setPage(1) }}>Show all release months</Button></p>}
-      <Grid rows={data.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', asm: 'ASM', equipment: 'Equipment', status: 'Status' }} /><Pager page={page} total={data.orders_total} setPage={setPage} />
+      <Grid rows={data.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', asm: 'ASM', equipment: 'Equipment', status: 'Status' }}
+        action={row => <Button onClick={() => setStoreLookup({ number: row.store })}>View store {row.store}</Button>} /><Pager page={page} total={data.orders_total} setPage={setPage} />
     </Panel></>}
   </>
 }
 
 function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
+}
+
+function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevision }) {
+  const [expanded, setExpanded] = useState(false)
+  const [input, setInput] = useState('')
+  const [store, setStore] = useState('')
+  const [source, setSource] = useState('')
+  const [mode, setMode] = useState('all')
+  const [page, setPage] = useState(1)
+  const [message, setMessage] = useState('')
+  const startLookup = number => { setStore(number); setPage(1); setMessage('') }
+  useEffect(() => {
+    if (!selectedStore) return
+    setExpanded(true)
+    setInput(selectedStore.number)
+    startLookup(selectedStore.number)
+  }, [selectedStore])
+  const params = new URLSearchParams({ store, source, mode, page, rev: referenceRevision })
+  const query = path + '?' + params
+  const { data, error } = useResource(store ? query : null, onExpired)
+  const totals = data?.totals
+  return <details className="panel" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>Find a store in Equipment Reporting</summary>
+    <form className="filterbar" onSubmit={event => { event.preventDefault(); startLookup(input.trim()) }}>
+      <label className="select-control">Equipment store number
+        <input value={input} inputMode="numeric" maxLength={32} required onChange={event => setInput(event.target.value)} />
+      </label>
+      <Button type="submit" variant="primary">Find equipment store</Button>
+    </form>
+    {store && (data ? <>
+      <h3>Store {data.number}</h3>
+      {data.location && <p>{data.location.address} · Current PMT: {data.location.current_pmt || 'Unassigned'}</p>}
+      <div className="filterbar">
+        <Select label="Store detail schedule" value={data.source} options={data.sources} onChange={value => { setSource(value); setPage(1) }} />
+        <Select label="Store work order status" value={mode} options={[{ value: 'all', label: 'All work orders' },
+          { value: 'open', label: 'Open only' }, { value: 'closed', label: 'Closed Complete' }]}
+          onChange={value => { setMode(value); setPage(1); setMessage('') }} />
+      </div>
+      <p>{totals.eligible} eligible · {totals.closed} complete · {totals.open} open · {totals.cancelled} cancelled · {totals.unknown} unknown</p>
+      {!!data.schedule.length && <Grid id="store" rows={data.schedule.map(row => ({ ...row, scheduled_month: formatReleaseMonth(row.scheduled_month) }))}
+        columns={{ scheduled_month: 'Scheduled month', scheduled_technician: 'Scheduled technician', completion_status: 'Scheduled store progress',
+          total_assigned: 'Assigned work orders', other_assignee_wos: 'Other assignees' }} />}
+      <Grid id="wo" rows={data.orders} columns={{ wo: 'Work order', description: 'Description', equipment: 'Equipment',
+        technician: 'Reported technician', status: 'Status', raw_status: 'Source status', priority: 'Priority',
+        asm: 'ASM', rsm: 'RSM', vendor: 'Vendor', dispatched: 'Month dispatched' }}
+        action={row => <Button onClick={async () => {
+          try { await navigator.clipboard.writeText(row.wo); setMessage('Copied ' + row.wo + '.') }
+          catch { setMessage('Copy the work-order number from the table.') }
+        }}>Copy {row.wo}</Button>} />
+      {message && <p role="status">{message}</p>}
+      <Pager page={page} total={data.total} setPage={setPage} />
+      {data.total > 0 && <div className="filterbar">{[['xlsx', 'Excel', 125000], ['pdf', 'PDF', 5000]].map(([format, label, limit]) =>
+        data.total <= limit && <a key={format} className="button secondary" href={'/api/' + query + '&format=' + format}>
+          <Download size={16} />Download Store {label}</a>)}</div>}
+    </> : <Pending error={error} />)}
+  </details>
 }
 
 function EquipmentReports({ path, filters, referenceRevision, onExpired }) {

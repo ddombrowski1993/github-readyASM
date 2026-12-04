@@ -1028,9 +1028,48 @@ def equipment_compare_snapshots(request):
         return JSONResponse(workflows.equipment_snapshot_comparison(session, previous, current, filters))
 
 
-def equipment_report(request):
+def equipment_document(title, context, tables, output, filename):
     from src.equipment_reporting_exports import excel_report, pdf_report
 
+    if output == "pdf":
+        body, mime = pdf_report(title, context, tables), "application/pdf"
+    else:
+        body, mime = excel_report(title, context, tables), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(body, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{filename}.{output}"'})
+
+
+def equipment_store_detail(request):
+    schema = workspace_schema(request)
+    _, page = search_params(request)
+    params = request.query_params
+    output = params.get("format")
+    number = params.get("store", "")
+    if len(number) > 32 or (output is not None and output not in {"xlsx", "pdf"}):
+        raise ApiError(400, "Enter a store number and choose Excel or PDF for downloads.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        snapshot = next((row for row in workflows.reporting_snapshots(session)
+                         if row["id"] == request.path_params["snapshot"]), None)
+        if snapshot is None:
+            raise ApiError(404, "Reporting snapshot not found.")
+        try:
+            result = workflows.equipment_store_detail(session, snapshot, number, params.get("mode", "all"), params.get("source"))
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    if result is None:
+        raise ApiError(404, "No authorized work orders or schedule rows match this store.")
+    details, table = result
+    if output is None:
+        start = (page - 1) * 25
+        return JSONResponse({**details, "total": len(table), "orders": workflows.json_records(table.iloc[start:start + 25])})
+    limit = 5000 if output == "pdf" else 125000
+    if not 0 < len(table) <= limit:
+        raise ApiError(400, f"Choose a store status with data and no more than {limit:,} rows.")
+    context = f"{details['number']} · {snapshot['cycle']} · Data as of {snapshot['date']}"
+    return equipment_document("Equipment Store Report", context, {"Work Orders": table}, output,
+                              f"equipment-store-{details['number']}")
+
+
+def equipment_report(request):
     schema = workspace_schema(request)
     params = request.query_params
     if len(request.scope["query_string"]) > 16384:
@@ -1059,11 +1098,7 @@ def equipment_report(request):
     limit = 5000 if output == "pdf" else 125000
     if not has_data or row_count > limit:
         raise ApiError(400, f"Choose a report with data and no more than {limit:,} rows.")
-    if output == "pdf":
-        body, mime = pdf_report(title, context, tables), "application/pdf"
-    else:
-        body, mime = excel_report(title, context, tables), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    return Response(body, media_type=mime, headers={"Content-Disposition": f'attachment; filename="equipment-report.{output}"'})
+    return equipment_document(title, context, tables, output, "equipment-report")
 
 
 def equipment_planned_progress(request):
@@ -1415,6 +1450,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/compare/{previous:int}", equipment_compare_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/planned", equipment_planned_progress),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/report", equipment_report),
+        Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/store", equipment_store_detail),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/reference", equipment_reference_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),

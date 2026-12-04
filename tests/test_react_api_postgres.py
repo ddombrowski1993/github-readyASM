@@ -1216,3 +1216,34 @@ def test_equipment_settings_persist_and_affect_report_calculations(api_environme
         assert report["totals"]["completion"] == .5
         planned = client.get(root + "/1/planned").json()
         assert planned["stores"][0]["other_assignee_wos"] == 2
+
+
+def test_equipment_store_detail_and_quick_exports(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/1/store"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        all_orders = client.get(path, params={"store": "00101"}).json()
+        assert all_orders["number"] == "101"
+        assert all_orders["location"]["current_pmt"] == "Field Technician"
+        assert all_orders["schedule"][0]["scheduled_technician"] == "Field Technician"
+        assert all_orders["totals"]["completion"] == .5
+        assert {row["wo"] for row in all_orders["orders"]} == {"WO-complete", "WO-open"}
+        params = {"store": "101", "mode": "open"}
+        filtered = client.get(path, params=params).json()
+        assert filtered["total"] == 1 and filtered["orders"][0]["wo"] == "WO-open"
+        assert filtered["totals"]["total"] == 2
+        excel = client.get(path, params={**params, "format": "xlsx"})
+        workbook = load_workbook(BytesIO(excel.content), read_only=True)
+        values = {str(value) for row in workbook["Work Orders"].values for value in row}
+        assert "WO-open" in values and "WO-complete" not in values
+        assert 'filename="equipment-store-101.xlsx"' in excel.headers["content-disposition"]
+        pdf = client.get(path, params={**params, "format": "pdf"})
+        assert pdf.content.startswith(b"%PDF") and pdf.content.rstrip().endswith(b"%%EOF")
+        assert client.get(path, params={"store": "404"}).status_code == 404
+        assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403
