@@ -10,9 +10,9 @@ from src.database import active_employees, log_action, safe_query, session_scope
 from src.exports import download_table
 from src.manager_rollup import manager_rollup_query
 from src.maps import render_plain_table
-from src.models import Followup, FollowupOption, UploadedFile
+from src.models import Followup, FollowupOption
 from src.pdf_reports import build_pdf_report, pdf_bytes
-from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, save_upload, sidebar_nav
+from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, persist_workflow_attachment, sidebar_nav
 
 
 apply_theme()
@@ -321,8 +321,7 @@ with st.container(border=True):
             session.flush()
             follow_id = follow.id
             if attachment:
-                path = save_upload(attachment)
-                session.add(UploadedFile(related_table="followups", related_id=follow_id, file_name=attachment.name, file_type=attachment.type, file_path_or_url=str(path)))
+                persist_workflow_attachment(session, "followups", follow_id, attachment)
         log_action("followup added", "followups", follow_id, title)
         st.success("Follow-up saved.")
 

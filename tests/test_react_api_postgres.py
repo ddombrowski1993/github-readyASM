@@ -23,12 +23,12 @@ def api_environment(monkeypatch):
     with engine.begin() as connection:
         assert not inspect(connection).has_table("app_users", schema="public"), "Requires a fresh test database"
         connection.execute(text("""
-            CREATE TABLE public.app_metadata (metadata_key text PRIMARY KEY, metadata_value text NOT NULL);
-            INSERT INTO public.app_metadata VALUES ('database_instance_id', 'react-test');
+            CREATE TABLE public.app_metadata (metadata_key text PRIMARY KEY, metadata_value text NOT NULL, updated_at timestamp default now());
+            INSERT INTO public.app_metadata (metadata_key, metadata_value) VALUES ('database_instance_id', 'react-test');
             CREATE TABLE public.app_users (
-                id integer PRIMARY KEY, username text, email text, first_name text, last_name text,
+                id serial PRIMARY KEY, username text, email text, first_name text, last_name text,
                 account_slug text, account_role text, manager_user_id integer, active integer,
-                password_hash text, last_login timestamptz
+                password_hash text, last_login timestamptz, created_at timestamp not null default now()
             );
         """))
         for index, name, role, manager, active in [
@@ -37,7 +37,7 @@ def api_environment(monkeypatch):
             (5, "disabled", "User", None, 0),
         ]:
             connection.execute(text("""
-                INSERT INTO public.app_users VALUES (
+                INSERT INTO public.app_users (id, username, email, first_name, last_name, account_slug, account_role, manager_user_id, active, password_hash, last_login) VALUES (
                     :id, :name, :email, :name, 'Sample', :slug, :role, :manager, :active, :password, null
                 )
             """), dict(id=index, name=name, email=f"{name}@example.test", slug=name, role=role,

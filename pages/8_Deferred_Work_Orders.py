@@ -9,9 +9,9 @@ from src.database import active_employees, log_action, safe_query, session_scope
 from src.exports import download_table, excel_bytes
 from src.imports import import_deferred_work_orders, read_upload, sample_deferred_wo_template
 from src.manager_rollup import manager_rollup_query
-from src.models import DeferredWorkOrder, Schedule, ScheduleItem, UploadedFile
+from src.models import DeferredWorkOrder, Schedule, ScheduleItem
 from src.pdf_reports import build_pdf_report, pdf_bytes
-from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, save_upload, sidebar_nav
+from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, persist_workflow_attachment, sidebar_nav
 
 
 apply_theme()
@@ -192,8 +192,7 @@ with tabs[2]:
             session.flush()
             dwo_id = dwo.id
             if file:
-                path = save_upload(file)
-                session.add(UploadedFile(related_table="deferred_work_orders", related_id=dwo_id, file_name=file.name, file_type=file.type, file_path_or_url=str(path)))
+                persist_workflow_attachment(session, "deferred", dwo_id, file)
         log_action("deferred WO added", "deferred_work_orders", dwo_id, title)
         st.success("Work order saved.")
 

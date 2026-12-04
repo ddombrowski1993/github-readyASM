@@ -226,11 +226,11 @@ export function OperationsRegister({ workspace, register, onExpired }) {
         <Pager page={page} total={data.total} setPage={setPage} /></> : <Pending error={error} />}
     </Panel>
     {selected && <Attachments key={selected.id} path={base + '/' + selected.id + '/attachments'}
-      title={selected.issue_title ?? selected.title} onClose={() => setSelected(null)} onExpired={onExpired} />}
+      title={selected.issue_title ?? selected.title} spreadsheets={register === "followups"} onClose={() => setSelected(null)} onExpired={onExpired} />}
   </>
 }
 
-function Attachments({ path, title, onClose, onExpired }) {
+function Attachments({ path, title, spreadsheets, onClose, onExpired }) {
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
@@ -262,7 +262,7 @@ function Attachments({ path, title, onClose, onExpired }) {
         : <span className="badge gray">File unavailable</span>}
     </div>) : <p>No attachments yet.</p>}</div> : <Pending error={error} />}
     <form className="inline-edit" onSubmit={upload}>
-      <label>Add PDF, PNG, or JPEG<input type="file" name="attachment" accept=".pdf,.png,.jpg,.jpeg" required disabled={busy} /></label>
+      <label>{spreadsheets ? 'Add PDF, photo, or spreadsheet' : 'Add PDF, PNG, or JPEG'}<input type="file" name="attachment" accept={spreadsheets ? '.pdf,.png,.jpg,.jpeg,.xlsx,.csv' : '.pdf,.png,.jpg,.jpeg'} required disabled={busy} /></label>
       <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save attachment'}</Button>
       {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     </form>

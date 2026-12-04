@@ -209,6 +209,8 @@ ATTACHMENT_TYPES = {
     ".png": ("image/png", b"\x89PNG\r\n\x1a\n"),
     ".jpg": ("image/jpeg", b"\xff\xd8\xff"),
     ".jpeg": ("image/jpeg", b"\xff\xd8\xff"),
+    ".xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", b"PK\x03\x04"),
+    ".csv": ("text/csv", b""),
 }
 
 
@@ -236,9 +238,23 @@ def list_attachments(session, register, record_id):
 
 
 def add_attachment(session, register, record_id, filename, payload, actor_id):
-    file_type = ATTACHMENT_TYPES.get(PurePath(filename).suffix.lower())
-    if not file_type or not payload.startswith(file_type[1]):
-        raise ValueError("Choose a PDF, PNG, or JPEG file.")
+    if not filename or len(filename) > 255 or any(ord(char) < 32 or char in "/\\" for char in filename):
+        raise ValueError("Enter a valid attachment file name.")
+    suffix = PurePath(filename).suffix.lower()
+    file_type = ATTACHMENT_TYPES.get(suffix)
+    if not 0 < len(payload) <= ATTACHMENT_LIMIT:
+        raise ValueError("Attachments must be nonempty and at most 10 MB.")
+    if (not file_type or not payload.startswith(file_type[1])
+            or (register != "followups" and suffix in {".xlsx", ".csv"})
+            or (suffix == ".csv" and b"\x00" in payload)):
+        raise ValueError("Choose a supported attachment file.")
+    if suffix == ".xlsx":
+        try:
+            with ZipFile(BytesIO(payload)) as archive:
+                if "xl/workbook.xml" not in archive.namelist():
+                    raise ValueError("Choose an Excel workbook.")
+        except BadZipFile:
+            raise ValueError("Choose a valid Excel workbook.") from None
     if not inspect(session.connection()).has_table("attachment_content"):
         raise RuntimeError("Attachment storage has not been initialized for this workspace.")
     table = attachment_parent(session, register, record_id, lock=True)

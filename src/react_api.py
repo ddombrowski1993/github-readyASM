@@ -27,8 +27,8 @@ from src.auth import (
 )
 from src.database import dashboard_counts
 from src import react_workflows as workflows
+from src.shared_web_session import COOKIE, revoke_session, user_for_session
 
-COOKIE = "fp_react_session"
 SESSION_SECONDS = 8 * 60 * 60
 DUMMY_HASH = hash_password(secrets.token_hex(24))
 ACCOUNT_COLUMNS = """
@@ -55,20 +55,7 @@ class ApiError(Exception):
 
 
 def auth_required(request):
-    token = request.cookies.get(COOKIE, "")
-    if not token or len(token) > 100:
-        raise ApiError(401, "Sign in to continue.")
-    digest = sha256(token.encode()).hexdigest()
-    with request.app.state.engine.connect() as connection:
-        user = connection.execute(text(f"""
-            select {ACCOUNT_COLUMNS}
-            from public.app_users u
-            where coalesce(u.active, 1) = 1 and exists (
-                select 1 from public.fp_react_sessions s where s.token_digest = :digest
-                and s.user_id = u.id and s.expires_at > now()
-                and s.password_version = encode(sha256(convert_to(u.password_hash, 'UTF8')), 'hex')
-            )
-        """), {"digest": digest}).mappings().first()
+    user = user_for_session(request.app.state.engine, request.cookies.get(COOKIE))
     if user is None or user["account_role"] not in {"Admin", "Manager", "User"}:
         raise ApiError(401, "Sign in to continue.")
     return user
@@ -168,11 +155,7 @@ def sign_in(request, login_key, password):
 
 def logout(request):
     require_origin(request)
-    token = request.cookies.get(COOKIE, "")
-    if token and len(token) <= 100:
-        with request.app.state.engine.begin() as connection:
-            connection.execute(text("delete from public.fp_react_sessions where token_digest = :digest"),
-                               {"digest": sha256(token.encode()).hexdigest()})
+    revoke_session(request.app.state.engine, request.cookies.get(COOKIE))
     response = JSONResponse({"ok": True})
     response.delete_cookie(COOKIE, secure=request.app.state.secure_cookie, httponly=True, samesite="strict")
     return response
@@ -491,8 +474,15 @@ async def missing_api(request):
     return JSONResponse({"error": "API endpoint not found."}, status_code=404)
 
 
+def health(request):
+    with request.app.state.engine.connect() as connection:
+        connection.execute(text("select 1"))
+    return JSONResponse({"status": "ok"})
+
+
 def create_app(frontend=None):
     routes = [
+        Route("/api/health", health),
         Route("/api/login", login, methods=["POST"]),
         Route("/api/logout", logout, methods=["POST"]),
         Route("/api/session", session),

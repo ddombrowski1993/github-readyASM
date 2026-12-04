@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react'
+import React, { lazy, Suspense, useEffect, useState } from 'react'
 import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Store, Users } from 'lucide-react'
 import { Button, Panel, SearchBox, Stat } from './ui'
+
+const DashboardCharts = lazy(() => import('./dashboardCharts'))
 
 export async function api(path, options) {
   const response = await fetch('/api/' + path, options)
@@ -55,6 +57,7 @@ export function LiveDashboard({ workspace, navigate, onExpired }) {
         <Stat icon={ClipboardList} tone="orange" label="Available deferred work orders" value={data.deferred_available} />
         <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} />
       </div>
+      <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
     </> : <Pending error={error} />}
   </>
 }

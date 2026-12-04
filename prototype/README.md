@@ -25,9 +25,9 @@ python -m uvicorn src.react_api:production_app --factory --host 127.0.0.1 --port
 
 Open `http://127.0.0.1:8000` and sign in with an account in the isolated database. The local PostgreSQL integration test uses generated fixture accounts and is enabled by setting `FIELD_PLANNER_REACT_TEST_URL` to a fresh database on a test Unix socket. Install `httpx2` in the test environment to run that check.
 
-## Release status
+## Release architecture
 
-This branch is an integration work in progress. Registration, account recovery, manager aggregate views, full employee/store management, schedule creation and reconciliation, interactive territory editing, the remaining reporting workflows, administration, recovery of existing attachment files, and import/export parity still require React and API integration. Equipment and dashboard prototype source is retained as a design reference and is excluded from the integrated entry point. The initial sign-in limiter runs in one server process. A production design needs throttling across instances, along with an independent credentials and attachment-storage check, parity testing, and cutover approval.
+The Render configuration uses the same-origin gateway described in [the deployment runbook](../deploy/RENDER.md). React provides the integrated workflows and links to the complete original Streamlit pages for tasks still served there. Both use the same PostgreSQL database and the gateway checks both internal applications. The production URL remains the existing Render URL.
 
 ## Phase 1 application inventory
 

@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import re
 import hashlib
 from contextlib import contextmanager
@@ -257,6 +258,14 @@ def _init_db_for_schema(url, schema):
     ensure_pm_work_order_analytics_tables(engine)
     ensure_performance_indexes(engine)
     ensure_schema_updates(engine)
+    if schema and os.getenv("FIELD_PLANNER_HYBRID") == "true" and engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(text("""
+                create table if not exists attachment_content (
+                    attachment_id integer primary key references uploaded_files (id) on delete cascade,
+                    content bytea not null check (octet_length(content) between 1 and 10485760)
+                )
+            """))
     seed_core_data()
     return True
 

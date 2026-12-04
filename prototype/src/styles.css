@@ -208,3 +208,9 @@ td:last-child{border-radius:0 8px 8px 0}
 .import-counts span{display:grid;gap:3px;background:var(--base);border-radius:8px;padding:8px;color:var(--muted)}
 .import-counts b{color:var(--ink)}
 .inline-edit .checkbox-row{display:flex;align-items:center;padding-bottom:8px}
+.nav-link,.legacy-toolbar a{text-decoration:none}
+.legacy-toolbar{display:flex;justify-content:flex-end}
+.login-links{margin-top:18px;text-align:center}
+.login-links a{color:var(--mint-text);font-weight:650}
+
+.priority a{text-decoration:none}

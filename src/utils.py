@@ -1,6 +1,7 @@
 from datetime import date
 from html import escape
 import logging
+import os
 from pathlib import Path
 
 import streamlit as st
@@ -880,12 +881,66 @@ def step_flow(steps, hint=""):
         st.caption(f"↳ {hint}")
 
 
+def hybrid_session_active():
+    return os.getenv("FIELD_PLANNER_HYBRID") == "true"
+
+
+def refresh_hybrid_login():
+    if not hybrid_session_active():
+        return
+    from src.auth import _engine
+    from src.shared_web_session import COOKIE, user_for_session
+
+    token = st.context.cookies.get(COOKIE)
+    if not token and not st.session_state.get("_react_auth_bridge"):
+        return
+    expected = os.getenv("FIELD_PLANNER_DATABASE_INSTANCE_ID", "")
+    if not expected:
+        st.error("The deployment is missing its verified database identifier.")
+        st.stop()
+    try:
+        user = user_for_session(_engine(), token, expected)
+    except Exception:
+        if st.session_state.get("_react_auth_bridge"):
+            sign_out()
+            st.session_state.pop("_react_auth_bridge", None)
+        st.error("Field Planner could not verify your session. Return to the main page to try again.")
+        st.stop()
+    if user is None:
+        if st.session_state.pop("_react_auth_bridge", False):
+            sign_out()
+        return
+    identity = (int(user["id"]), user["account_role"], user["manager_user_id"])
+    current = (st.session_state.get("user_id"), st.session_state.get("account_role"), st.session_state.get("manager_user_id"))
+    if not st.session_state.get("authenticated") or identity != current:
+        sign_in(user)
+    st.session_state["_react_auth_bridge"] = True
+
+
+def revoke_hybrid_login():
+    if not hybrid_session_active():
+        return True
+    from src.auth import _engine
+    from src.shared_web_session import COOKIE, revoke_session
+
+    try:
+        revoke_session(_engine(), st.context.cookies.get(COOKIE))
+    except Exception:
+        st.sidebar.error("Sign-out could not be confirmed. Please try again.")
+        return False
+    st.session_state.pop("_react_auth_bridge", None)
+    return True
+
+
 def sidebar_nav():
+    refresh_hybrid_login()
     if not st.session_state.get("authenticated"):
         return
 
     from src.database import latest_undo_snapshot, restore_latest_undo_snapshot, workspace_context_diagnostics
 
+    if hybrid_session_active():
+        st.sidebar.markdown('<a href="/" target="_self">← Field Planner dashboard</a>', unsafe_allow_html=True)
     if st.session_state.get("authenticated"):
         display_name = f"{st.session_state.get('first_name', '')} {st.session_state.get('last_name', '')}".strip()
         actual_role = st.session_state.get("account_role", "User")
@@ -895,7 +950,7 @@ def sidebar_nav():
             f'<div class="sidebar-user">Signed in as<br><strong>{display_name or st.session_state.get("username", "")}</strong><br>{role_label}</div>',
             unsafe_allow_html=True,
         )
-        if st.sidebar.button("Sign out", type="secondary"):
+        if st.sidebar.button("Sign out", type="secondary") and revoke_hybrid_login():
             sign_out()
             st.cache_resource.clear()
             st.cache_data.clear()
@@ -1163,10 +1218,13 @@ def sidebar_nav():
 
 
 def require_login():
+    refresh_hybrid_login()
     if st.session_state.get("authenticated") and st.session_state.get("account_slug"):
         return True
     if st.session_state.get("authenticated") and not st.session_state.get("account_slug"):
         sign_out()
+    if hybrid_session_active():
+        st.markdown('<a href="/" target="_self">← Return to Field Planner sign-in</a>', unsafe_allow_html=True)
     st.markdown(
         """
         <style>
@@ -1194,7 +1252,8 @@ def require_login():
         )
         st.error("The persistent database is currently unavailable. Existing information has not been intentionally deleted.")
         st.info("No new first account can be created until the configured database connection is restored.")
-        st.code(str(exc))
+        if not hybrid_session_active():
+            st.code(str(exc))
         return False
     st.markdown(
         """
@@ -1708,6 +1767,24 @@ def require_login():
 def badge(status):
     color = STATUS_COLORS.get(status, "#475569")
     return f'<span class="status-badge" style="background:{color}">{status}</span>'
+
+
+def persist_workflow_attachment(session, register, record_id, upload):
+    from src.models import UploadedFile
+
+    if hybrid_session_active():
+        from src.react_workflows import add_attachment
+        try:
+            add_attachment(session, register, record_id, upload.name, upload.getvalue(),
+                           st.session_state.get("user_id"))
+        except (ValueError, RuntimeError) as exc:
+            st.error(str(exc))
+            st.stop()
+        return
+    table = "followups" if register == "followups" else "deferred_work_orders"
+    path = save_upload(upload)
+    session.add(UploadedFile(related_table=table, related_id=record_id, file_name=upload.name,
+                             file_type=upload.type, file_path_or_url=str(path)))
 
 
 def save_upload(uploaded_file, folder=UPLOAD_DIR):

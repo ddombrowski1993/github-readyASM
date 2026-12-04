@@ -8,11 +8,27 @@ import './styles.css'
 
 const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred', 'Site Visits': 'visits', 'Call-Off & PTO': 'attendance' }
 const groups = [
-  { name: 'Planning', links: [['PMT Monthly Scheduler', CalendarDays], ['Published schedules', CalendarDays], ['Schedule reconciliation', Activity], ['Carryover & Backlog', CalendarDays], ['Brand Enhancement', CalendarDays], ['Calibration', CalendarDays], ['Landscaping', Map]] },
+  { name: 'Planning', links: [['PMT Monthly Scheduler', CalendarDays], ['Published schedules', CalendarDays], ['Schedule reconciliation', Activity], ['Carryover & Backlog', CalendarDays], ['Brand Enhancement', CalendarDays], ['BET Scheduler', CalendarDays], ['Calibration', CalendarDays], ['Landscaping', Map]] },
   { name: 'Field operations', links: [['Employees', Users], ['Call-Off & PTO', CalendarDays], ['Stores', Store], ['Areas & Maps', Map], ['Site Visits', Map], ['Follow-Ups', Activity], ['Deferred Work Orders', Activity], ['Weather', CloudSun]] },
   { name: 'Analytics', links: [['Equipment Reporting', BarChart3, 'equipment'], ['Work Order Analytics', Activity], ['Report generation', FileBarChart]] },
-  { name: 'Administration', links: [['Admin controls', Shield], ['Manager tools', Users], ['Manager Playbook', CircleHelp], ['Settings', Activity], ['Help', CircleHelp]] },
+  { name: 'Administration', links: [['Admin controls', Shield], ['Manager tools', Users], ['Manager Playbook', CircleHelp], ['My profile', Users], ['Settings', Activity], ['Help', CircleHelp]] },
 ]
+
+const legacyPaths = {
+  dashboard: '/', Employees: '/Employees', Stores: '/Stores', 'Areas & Maps': '/Map_Center',
+  'Published schedules': '/View_Schedule', 'PMT Monthly Scheduler': '/PMT_Monthly_Scheduler',
+  'Schedule reconciliation': '/PMT_Monthly_Scheduler', 'Carryover & Backlog': '/PMT_Monthly_Scheduler',
+  'Brand Enhancement': '/BET_Service_Tracker', 'BET Scheduler': '/Scheduler', Calibration: '/Calibration_Scheduler',
+  Landscaping: '/Landscaping_Map', 'Call-Off & PTO': '/Call_Off_PTO', 'Site Visits': '/Site_Visits',
+  'Follow-Ups': '/Follow_Ups', 'Deferred Work Orders': '/Deferred_Work_Orders', Weather: '/Weather',
+  equipment: '/PM_Work_Order_Analytics', 'Work Order Analytics': '/PM_Work_Order_Analytics',
+  'Report generation': '/Reports', 'Admin controls': '/Admin_Controls', 'Manager tools': '/',
+  'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
+}
+const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps',
+  'equipment', 'Work Order Analytics', ...Object.keys(operations)])
+const adminPages = new Set(['Admin controls', 'Settings'])
+const legacyUrl = page => '/legacy' + legacyPaths[page]
 
 function Login({ enter, startupError }) {
   const [show, setShow] = useState(false)
@@ -40,6 +56,7 @@ function Login({ enter, startupError }) {
     <label className="login-field">Password<span className="password"><input type={show ? 'text' : 'password'} name="password" required autoComplete="current-password" /><IconButton icon={show ? EyeOff : Eye} label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)} type="button" /></span></label>
     {(error || startupError) && <p role="alert" className="form-error">{error || startupError}</p>}
     <Button variant="primary" icon={ArrowRight} type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</Button>
+    <div className="login-links"><a href="/legacy/">Register or recover an account</a></div>
     </form></section>
   </main>
 }
@@ -86,13 +103,19 @@ function App() {
       <div className="sidebar-header"><Brand compact={collapsed && !mobile} /><IconButton icon={X} className="icon-button mobile-close" label="Close navigation" onClick={() => setMobile(false)} /></div>
       <button className="workspace-shortcut" title="Current workspace" onClick={() => document.querySelector('.top-workspace select')?.focus()}><span><Building2 size={17} /></span><div><b>Field Operations</b><small>{workspaceName}</small></div><ChevronDown size={15} /></button>
       <nav aria-label="Main navigation"><p className="nav-label">WORKSPACE</p><button className={'nav-link ' + (page === 'dashboard' ? 'active' : '')} aria-current={page === 'dashboard' ? 'page' : undefined} title="Dashboard" onClick={() => navigate('dashboard')}><LayoutDashboard size={19} /><span>Dashboard</span></button>
-        {groups.map(group => <div className="nav-group" key={group.name}><button className="group-button" title={group.name} aria-expanded={!!expanded[group.name] && !collapsed} onClick={() => { if (collapsed) { setCollapsed(false); setExpanded({ ...expanded, [group.name]: true }) } else setExpanded({ ...expanded, [group.name]: !expanded[group.name] }) }}><span>{group.name}</span><ChevronDown size={15} /></button>{expanded[group.name] && group.links.map(([label, Icon, id = label]) => <button className={'nav-link ' + (page === id ? 'active' : '')} aria-current={page === id ? 'page' : undefined} key={id} title={label} onClick={() => navigate(id)}><Icon size={17} /><span>{label}</span></button>)}</div>)}
+        {groups.map(group => <div className="nav-group" key={group.name}><button className="group-button" title={group.name} aria-expanded={!!expanded[group.name] && !collapsed} onClick={() => { if (collapsed) { setCollapsed(false); setExpanded({ ...expanded, [group.name]: true }) } else setExpanded({ ...expanded, [group.name]: !expanded[group.name] }) }}><span>{group.name}</span><ChevronDown size={15} /></button>{expanded[group.name] && group.links
+          .filter(([label]) => (!adminPages.has(label) || session.user.role === 'Admin') &&
+            (label !== 'Manager tools' || ['Manager', 'Admin'].includes(session.user.role)))
+          .map(([label, Icon, id = label]) => modernPages.has(id)
+            ? <button className={'nav-link ' + (page === id ? 'active' : '')} aria-current={page === id ? 'page' : undefined} key={id} title={label} onClick={() => navigate(id)}><Icon size={17} /><span>{label}</span></button>
+            : <a className="nav-link" key={id} title={label} href={legacyUrl(id)}><Icon size={17} /><span>{label}</span></a>)}</div>)}
       </nav>
       <div className="sidebar-bottom"><button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>Collapse sidebar</span></button></div>
     </aside>
     <div className="main-area">
       <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={setWorkspace} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu"><Button icon={LogOut} onClick={signOut}>Sign out</Button></div>}</div></div></header>
       <main className="content">
+        <div className="legacy-toolbar"><a className="button" href={legacyUrl(page)}>{page === 'dashboard' ? 'Open full operations workspace' : 'Open full workflow'}</a></div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />}
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace} kind={page.toLowerCase()} onExpired={expire} />}
@@ -101,8 +124,7 @@ function App() {
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}
         {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]} onExpired={expire} />}
-        {!operations[page] && !['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps', 'equipment', 'Work Order Analytics'].includes(page) &&
-          <section className="panel staged"><h1>{title}</h1><p>This workflow is still available in the current Field Planner application while the React integration is being completed.</p><Button variant="primary" onClick={() => navigate('dashboard')}>Return to dashboard</Button></section>}
+
       </main>
     </div>
   </div>

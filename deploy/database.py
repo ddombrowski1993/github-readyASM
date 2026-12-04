@@ -1,0 +1,141 @@
+"""Read-only deployment preflight, with an explicit additive migration action."""
+import argparse
+import os
+from pathlib import Path
+import sys
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATIONS = ("react_api_sessions.sql", "react_attachment_content.sql")
+PRODUCTION_ID = "field-planner-production"
+APPLICATION_SCHEMAS = "(n.nspname = 'public' or n.nspname ~ '^fp_[a-z0-9_]+$')"
+
+
+def check_identity(connection, expected):
+    identity = connection.scalar(text("""
+        select metadata_value from public.app_metadata where metadata_key = 'database_instance_id'
+    """))
+    if identity != expected:
+        raise ValueError("Database identity mismatch. No migration was run.")
+    if expected == PRODUCTION_ID and connection.scalar(text("select current_database()")) != "fieldplanner":
+        raise ValueError("Production database name mismatch. No migration was run.")
+
+
+def counts(connection, statement):
+    return tuple(connection.execute(text(statement)).one())
+
+
+def permissions(connection):
+    schemas, usable, creatable = counts(connection, f"""
+        select count(*), count(*) filter (where has_schema_privilege(n.oid, 'USAGE')),
+               count(*) filter (where has_schema_privilege(n.oid, 'CREATE'))
+        from pg_namespace n where {APPLICATION_SCHEMAS}
+    """)
+    tables, writable, owned = counts(connection, f"""
+        select count(*), count(*) filter (where
+            has_table_privilege(c.oid, 'SELECT') and has_table_privilege(c.oid, 'INSERT')
+            and has_table_privilege(c.oid, 'UPDATE') and has_table_privilege(c.oid, 'DELETE')),
+            count(*) filter (where pg_has_role(c.relowner, 'USAGE'))
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where {APPLICATION_SCHEMAS} and c.relkind in ('r', 'p')
+    """)
+    sequences, usable_sequences = counts(connection, f"""
+        select count(*), count(*) filter (where has_sequence_privilege(c.oid, 'SELECT')
+            and has_sequence_privilege(c.oid, 'USAGE') and has_sequence_privilege(c.oid, 'UPDATE'))
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where {APPLICATION_SCHEMAS} and c.relkind = 'S'
+    """)
+    accounts = connection.scalar(text("select count(*) from public.app_users"))
+    can_create_workspace = connection.scalar(text("select has_database_privilege(current_user, current_database(), 'CREATE')"))
+    print(f"Application schemas {schemas}; usable {usable}; creatable {creatable}.")
+    print(f"Application tables {tables}; read/write {writable}; ownership privileges {owned}.")
+    print(f"Application sequences {sequences}; usable {usable_sequences}. Accounts {accounts}.")
+    print(f"Can create a workspace: {can_create_workspace}.")
+    return (schemas > 1 and usable == creatable == schemas and tables > 0 and tables == writable == owned
+            and sequences == usable_sequences and accounts > 0 and can_create_workspace)
+
+
+def report_credential_dependencies(connection):
+    for role in ("fieldplanner_user", "fieldplanner_user_v2"):
+        row = connection.execute(text(f"""
+            select r.rolcanlogin, pg_has_role(r.oid, 'USAGE'),
+                   (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                    where {APPLICATION_SCHEMAS} and c.relowner = r.oid and c.relkind in ('r', 'p', 'S')),
+                   (select count(*) from pg_namespace n where {APPLICATION_SCHEMAS} and n.nspowner = r.oid)
+            from pg_roles r where r.rolname = :role
+        """), {"role": role}).one_or_none()
+        if row is None:
+            print(f"{role}: role absent.")
+        else:
+            login, inherits, objects, schemas = row
+            print(f"{role}: login={login}; inherited={inherits}; owned tables/sequences={objects}; owned schemas={schemas}.")
+
+
+def readiness(connection):
+    session_ready = connection.scalar(text("select to_regclass('public.fp_react_sessions') is not null"))
+    legacy, unavailable = counts(connection, """
+        with workspaces as (
+            select n.nspname from pg_namespace n join pg_class c on c.relnamespace = n.oid
+            where n.nspname ~ '^fp_[a-z0-9_]+$' and c.relname = 'uploaded_files' and c.relkind = 'r'
+        )
+        select count(*), count(*) filter (where to_regclass(format('%I.attachment_content', nspname)) is null)
+        from workspaces
+    """)
+    print(f"Session table present: {session_ready}. Attachment storage: {legacy - unavailable}/{legacy} workspaces.")
+    return session_ready and legacy > 0 and unavailable == 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true", help="Apply only the two additive migrations to the verified database.")
+    args = parser.parse_args()
+    expected = os.environ.get("FIELD_PLANNER_DATABASE_INSTANCE_ID", "")
+    url = os.environ.get("DATABASE_URL", "")
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if not url or not expected:
+        raise ValueError("Set DATABASE_URL and FIELD_PLANNER_DATABASE_INSTANCE_ID in the process environment.")
+    parsed = make_url(url)
+    if parsed.get_backend_name() != "postgresql" or "options" in parsed.query:
+        raise ValueError("Use the direct PostgreSQL URL without custom startup options.")
+    if expected == PRODUCTION_ID and not (parsed.host or "").startswith("dpg-"):
+        raise ValueError("Production preflight requires the Render PostgreSQL endpoint.")
+    engine = create_engine(parsed, hide_parameters=True)
+    try:
+        with engine.begin() as connection:
+            if not args.apply:
+                connection.execute(text("set transaction read only"))
+            check_identity(connection, expected)
+            if not permissions(connection):
+                raise ValueError("The connected role did not pass the permission preflight.")
+            if expected == PRODUCTION_ID:
+                report_credential_dependencies(connection)
+            if args.apply:
+                connection.execute(text("set local lock_timeout = '5s'"))
+                connection.execute(text("set local statement_timeout = '45s'"))
+                for filename in MIGRATIONS:
+                    connection.execute(text((ROOT / "database_migrations" / filename).read_text()))
+            ready = readiness(connection)
+            if args.apply and not ready:
+                raise ValueError("Schema verification failed. Both migrations were rolled back.")
+        if args.apply:
+            print("Both migrations committed. Repeat without --apply to confirm readiness.")
+        elif not ready:
+            print("The additive migrations are pending. No data was modified.")
+            return 2
+        return 0
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)
+    except Exception as error:
+        print(f"Database preparation failed ({type(error).__name__}); review database permissions and availability.", file=sys.stderr)
+        sys.exit(1)
