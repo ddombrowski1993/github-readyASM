@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from hashlib import sha256
 import json
 import os
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 import secrets
 from time import monotonic
@@ -249,6 +249,19 @@ def edit_record(request, data):
     return JSONResponse({"ok": True})
 
 
+def pmt_dashboard(request):
+    schema = workspace_schema(request)
+    month = request.query_params.get("month") or date.today().strftime("%Y-%m")
+    try:
+        start = date.fromisoformat(month + "-01")
+    except ValueError:
+        raise ApiError(400, "Choose a valid month.") from None
+    if not 1900 <= start.year <= 9998:
+        raise ApiError(400, "Choose a valid month.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return JSONResponse(workflows.pmt_dashboard_summary(session, start))
+
+
 def schedule_runs(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -487,6 +500,7 @@ def create_app(frontend=None):
         Route("/api/logout", logout, methods=["POST"]),
         Route("/api/session", session),
         Route("/api/workspaces/{workspace}/dashboard", dashboard),
+        Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/directory/{directory}/{record:int}", directory_edit, methods=["PATCH"]),
         Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),
@@ -517,10 +531,10 @@ async def private_responses(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        "img-src 'self' data: https://tile.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Referrer-Policy"] = "strict-origin"
     response.headers["X-Frame-Options"] = "DENY"
     return response
 

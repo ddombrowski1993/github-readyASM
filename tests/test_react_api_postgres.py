@@ -143,7 +143,17 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         assert client.get(route, params={"start": "2027-02-01"}).json() == []
         assert client.get(route, params={"format": "xlsx"}).content.startswith(b"PK")
         assert client.get(route, params={"format": "pdf"}).content.startswith(b"%PDF")
-        assert client.get(workspace + "/map").json()["stores"][0]["pmt"] == "Field Technician"
+        mapped = client.get(workspace + "/map")
+        assert mapped.json()["stores"][0]["pmt"] == "Field Technician"
+        assert mapped.json()["stores"][0]["pmt_id"] == 1
+        assert mapped.json()["stores"][0]["bet_id"] is None
+        assert mapped.json()["stores"][0]["calibration_id"] is None
+        assert "https://tile.openstreetmap.org" in mapped.headers["content-security-policy"]
+        pmt = client.get(workspace + "/dashboard/pmt", params={"month": "2027-01"}).json()
+        assert (pmt["scheduled"], pmt["completed"]) == (1, 0)
+        assert pmt["technicians"][0]["technician"] == "Field Technician"
+        assert client.get(workspace + "/dashboard/pmt", params={"month": "2027-99"}).status_code == 400
+        assert client.get(workspace.replace("/3", "/4") + "/dashboard/pmt").status_code == 403
         assert client.get(workspace.replace("/3", "/4") + "/map").status_code == 403
         assert client.get(workspace + "/equipment").json()[0]["id"] == 1
         overview = client.get(workspace + "/equipment/1").json()

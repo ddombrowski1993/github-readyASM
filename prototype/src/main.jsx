@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Activity, ArrowRight, BarChart3, Building2, CalendarDays, ChevronDown, ChevronsLeft, CircleHelp, CloudSun, Eye, EyeOff, FileBarChart, LayoutDashboard, LogOut, Map, Menu, Moon, Shield, Store, Sun, Users, X } from 'lucide-react'
 import { Brand, Button, IconButton, Select } from './ui'
 import { api, LiveDashboard, LiveDirectory, post } from './live'
 import { EquipmentReporting, OperationsRegister, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
 import './styles.css'
+
+const Help = lazy(() => import('./Help'))
 
 const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred', 'Site Visits': 'visits', 'Call-Off & PTO': 'attendance' }
 const groups = [
@@ -26,7 +28,7 @@ const legacyPaths = {
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', ...Object.keys(operations)])
+  'equipment', 'Work Order Analytics', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const legacyUrl = page => '/legacy' + legacyPaths[page]
 
@@ -123,6 +125,9 @@ function App() {
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}
+        {(page === 'Help' || page === 'Manager Playbook') && <Suspense fallback={<p role="status">Loading guide…</p>}>
+          <Help key={page} playbook={page === 'Manager Playbook'} navigate={navigate} />
+        </Suspense>}
         {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]} onExpired={expire} />}
 
       </main>

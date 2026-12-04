@@ -1,0 +1,177 @@
+import React, { useEffect, useRef, useState } from 'react'
+import L from 'leaflet'
+import { LocateFixed, Maximize2, Minus, Pencil, Plus, RotateCcw } from 'lucide-react'
+import { Button } from './ui'
+import 'leaflet/dist/leaflet.css'
+
+const STREET_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+const ROUTE_COLORS = ['#058260', '#2563eb', '#b54d14', '#8b5cf6']
+const FALLBACK_VIEW = [39.8, -84.9]
+const attributes = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>'
+export const located = row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude) &&
+  Math.abs(row.latitude) <= 90 && Math.abs(row.longitude) <= 180
+
+function insidePolygon([x, y], polygon) {
+  let inside = false
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [xi, yi] = polygon[i]
+    const [xj, yj] = polygon[j]
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside
+  }
+  return inside
+}
+
+function markerPopup(row, describe) {
+  const body = document.createElement('div')
+  const title = document.createElement('strong')
+  title.textContent = 'Store ' + row.store_number
+  body.append(title)
+  for (const line of describe(row)) {
+    if (!line) continue
+    const detail = document.createElement('div')
+    detail.textContent = line
+    body.append(detail)
+  }
+  return body
+}
+
+function validColor(value) {
+  return /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#0aa977'
+}
+
+export default function GeographicMap({
+  stores, areas = [], routes = [], describe, colorFor = () => '#2563eb', title,
+  onSelection, selected = [], fitKey,
+}) {
+  const container = useRef(null)
+  const mapRef = useRef(null)
+  const groups = useRef(null)
+  const wrapper = useRef(null)
+  const home = useRef(null)
+  const activeFit = useRef(fitKey)
+  const [tileError, setTileError] = useState(false)
+  const [full, setFull] = useState(false)
+  const [vertices, setVertices] = useState(null)
+
+  useEffect(() => {
+    const map = L.map(container.current, {
+      minZoom: 3, maxZoom: 19, zoomControl: false, preferCanvas: true,
+      scrollWheelZoom: true, worldCopyJump: true, zoomAnimation: false,
+    }).setView(FALLBACK_VIEW, 5)
+    mapRef.current = map
+    groups.current = {
+      areas: L.featureGroup().addTo(map), routes: L.layerGroup().addTo(map),
+      markers: L.layerGroup().addTo(map), drawing: L.layerGroup().addTo(map),
+    }
+    const tileLayer = L.tileLayer(STREET_TILES, { attribution: attributes, maxZoom: 19, noWrap: true })
+    const unavailable = () => setTileError(true)
+    const loaded = () => setTileError(false)
+    tileLayer.on('tileerror', unavailable).on('tileload', loaded).addTo(map)
+    const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }))
+    observer.observe(container.current)
+    return () => {
+      observer.disconnect()
+      map.remove()
+      mapRef.current = null
+      groups.current = null
+    }
+  }, [])
+
+  function fit(bounds) {
+    if (bounds?.isValid()) mapRef.current?.fitBounds(bounds, { padding: [32, 32], maxZoom: 16 })
+  }
+
+  function storeBounds() {
+    return L.latLngBounds(stores.filter(located).map(row => [row.latitude, row.longitude]))
+  }
+
+  useEffect(() => {
+    const map = mapRef.current
+    const layers = groups.current
+    if (!map || !layers) return
+    layers.areas.clearLayers()
+    layers.routes.clearLayers()
+    layers.markers.clearLayers()
+    for (const area of areas) {
+      if (!['Polygon', 'MultiPolygon'].includes(area.geometry?.type)) continue
+      try {
+        const boundary = L.geoJSON(area.geometry, {
+          style: { color: validColor(area.color), weight: 2, fillOpacity: .13 },
+        })
+        const label = document.createElement('span')
+        label.textContent = area.area_name
+        boundary.bindTooltip(label).addTo(layers.areas)
+      } catch {
+        // Keep the remaining map usable when an old territory contains invalid geometry.
+      }
+    }
+    routes.forEach((route, index) => {
+      if (route.length > 1) L.polyline(route.map(([longitude, latitude]) => [latitude, longitude]), {
+        color: ROUTE_COLORS[index % ROUTE_COLORS.length], weight: 3, opacity: .85, dashArray: '7 6', interactive: false,
+      }).addTo(layers.routes)
+    })
+    const selectedIds = new Set(selected)
+    for (const row of stores.filter(located)) {
+      const highlighted = selectedIds.has(row.id)
+      const button = document.createElement('span')
+      button.className = 'field-map-dot' + (highlighted ? ' is-selected' : '')
+      button.style.setProperty('--map-marker', validColor(colorFor(row)))
+      L.marker([row.latitude, row.longitude], {
+        icon: L.divIcon({ className: 'field-map-marker', html: button, iconSize: [16, 16], iconAnchor: [8, 8] }),
+        title: 'Store ' + row.store_number, alt: 'Store ' + row.store_number, riseOnHover: true,
+      }).bindPopup(markerPopup(row, describe)).addTo(layers.markers)
+    }
+    if (!home.current || activeFit.current !== fitKey) {
+      const bounds = storeBounds().extend(layers.areas.getBounds())
+      if (bounds.isValid()) {
+        home.current ??= bounds
+        fit(bounds)
+      }
+      activeFit.current = fitKey
+    }
+  }, [stores, areas, routes, describe, colorFor, selected, fitKey])
+
+  useEffect(() => {
+    const map = mapRef.current
+    const layer = groups.current?.drawing
+    if (!map || !layer) return
+    layer.clearLayers()
+    if (vertices === null) return
+    const click = ({ latlng }) => setVertices(points => [...points, [latlng.lng, latlng.lat]])
+    map.on('click', click)
+    const points = vertices.map(([longitude, latitude]) => [latitude, longitude])
+    if (points.length >= 3) L.polygon(points, { color: '#ff7a00', interactive: false }).addTo(layer)
+    else if (points.length) L.polyline(points, { color: '#ff7a00', interactive: false }).addTo(layer)
+    for (const point of points) L.circleMarker(point, { radius: 4, color: '#ff7a00', interactive: false }).addTo(layer)
+    return () => map.off('click', click)
+  }, [vertices])
+
+  async function toggleFullscreen() {
+    if (document.fullscreenElement === wrapper.current) await document.exitFullscreen()
+    else if (wrapper.current?.requestFullscreen) {
+      try { await wrapper.current.requestFullscreen() } catch { setFull(value => !value) }
+    } else setFull(value => !value)
+  }
+
+  return <div className={'geographic-map' + (full ? ' geographic-map-expanded' : '')} ref={wrapper}>
+    <div className="map-controls">
+      <Button icon={Minus} aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()} />
+      <Button icon={Plus} aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()} />
+      <Button icon={LocateFixed} onClick={() => fit(storeBounds())}>Fit stores</Button>
+      {!!areas.length && <Button onClick={() => fit(groups.current?.areas.getBounds())}>Fit territories</Button>}
+      <Button icon={RotateCcw} onClick={() => home.current ? fit(home.current) : mapRef.current?.setView(FALLBACK_VIEW, 5)}>Reset view</Button>
+      <Button icon={Maximize2} onClick={toggleFullscreen}>{full ? 'Exit full screen' : 'Full screen'}</Button>
+      {onSelection && vertices === null && <Button icon={Pencil} onClick={() => setVertices([])}>Draw selection</Button>}
+      {vertices !== null && <>
+        <Button variant="primary" disabled={vertices.length < 3} onClick={() => {
+          onSelection(stores.filter(row => located(row) && insidePolygon([row.longitude, row.latitude], vertices)).map(row => row.id))
+          setVertices(null)
+        }}>Select stores</Button>
+        <Button onClick={() => setVertices(null)}>Cancel drawing</Button>
+      </>}
+    </div>
+    {vertices !== null && <p className="thresholds" role="status">Click the map to add at least three boundary points, then select the stores inside.</p>}
+    {tileError && <p className="thresholds" role="status">Some geographic tiles are unavailable. Store markers and saved territory boundaries remain visible.</p>}
+    <div className="leaflet-viewport" aria-label={title} role="region" ref={container} />
+  </div>
+}

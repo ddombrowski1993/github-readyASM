@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, ClipboardList, Download, MapPin, Minus, Plus } from 'lucide-react'
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight, ClipboardList, Download } from 'lucide-react'
 import { api, useResource, Pending } from './live'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
@@ -27,67 +27,78 @@ function useSearch() {
   return [text, setText, search]
 }
 
-const validPoint = point => Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1])
-function territoryRings(geometry) {
-  if (geometry?.type === 'Polygon' && Array.isArray(geometry.coordinates)) return [geometry.coordinates]
-  if (geometry?.type === 'MultiPolygon' && Array.isArray(geometry.coordinates)) return geometry.coordinates
-  return []
-}
+const GeographicMap = lazy(() => import('./GeographicMap'))
+const serviceLabels = { pmt: 'PMT', bet: 'Brand Enhancement', calibration: 'Calibration' }
+const palette = ['#2563eb', '#007d57', '#9b46d5', '#bd4c06', '#078392', '#b12667', '#386514', '#845121']
+const technicianColor = id => id == null ? '#64748b' : palette[Number(id) % palette.length]
 
-function RegionMap({ stores, areas = [], routes = [], describe, title }) {
-  const [active, setActive] = useState(null)
-  const [zoom, setZoom] = useState(1)
-  const points = stores.filter(row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude))
-  const shapes = areas.map(area => ({ ...area, polygons: territoryRings(area.geometry) }))
-  const coordinates = [...points.map(row => [row.longitude, row.latitude]),
-    ...shapes.flatMap(area => area.polygons.flat(2)).filter(validPoint)]
-  if (!coordinates.length) return <p className="empty">No coordinates were recorded for this view.</p>
-  const bounds = coordinates.reduce(([minX, minY, maxX, maxY], [x, y]) =>
-    [Math.min(minX, x), Math.min(minY, y), Math.max(maxX, x), Math.max(maxY, y)],
-    [Infinity, Infinity, -Infinity, -Infinity])
-  const [west, south, east, north] = bounds
-  const width = 960
-  const height = 430
-  const ratio = Math.max(.2, Math.cos((north + south) * Math.PI / 360))
-  const scale = Math.min((width - 70) / Math.max(.012, (east - west) * ratio), (height - 70) / Math.max(.012, north - south))
-  const project = ([x, y]) => [width / 2 + (x - (east + west) / 2) * ratio * scale, height / 2 - (y - (north + south) / 2) * scale]
-  const color = value => /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#0aa977'
-  const viewport = [(width - width / zoom) / 2, (height - height / zoom) / 2, width / zoom, height / zoom].join(' ')
-  return <>
-    <div className="map-controls"><Button icon={Minus} aria-label="Zoom out" disabled={zoom === 1} onClick={() => setZoom(value => Math.max(1, value / 1.4))} /><Button icon={Plus} aria-label="Zoom in" disabled={zoom >= 3.8} onClick={() => setZoom(value => value * 1.4)} /><Button onClick={() => setZoom(1)}>Fit map</Button></div>
-    <svg viewBox={viewport} className="workspace-map" role="group" aria-label={title}>
-      {shapes.flatMap(area => area.polygons.map((polygon, index) => <path key={area.id + '-' + index}
-        d={polygon.filter(Array.isArray).map(ring => ring.filter(validPoint)).filter(ring => ring.length >= 3).map(ring => ring.map((point, i) => (i ? 'L' : 'M') + project(point).join(',')).join(' ') + ' Z').join(' ')}
-        style={{ fill: color(area.color), stroke: color(area.color) }} fillRule="evenodd" fillOpacity=".16" strokeWidth="2" vectorEffect="non-scaling-stroke"><title>{area.area_name}</title></path>))}
-      {routes.map((route, index) => <polyline key={index} points={route.map(project).map(point => point.join(',')).join(' ')} fill="none" stroke={['#058260','#2563eb','#b54d14','#8b5cf6'][index % 4]} strokeWidth="2.4" vectorEffect="non-scaling-stroke" />)}
-      {points.map(row => {
-        const [x, y] = project([row.longitude, row.latitude])
-        const key = row.schedule_item_id ?? row.id
-        return <circle key={key} role="button" tabIndex="0" aria-label={'Store ' + row.store_number} cx={x} cy={y}
-          r={(active === key ? 7 : 4.5) / zoom} fill={active === key ? '#ff7a00' : '#2563eb'} stroke="white" strokeWidth={1.2 / zoom}
-          onClick={() => setActive(key)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setActive(key) } }}>
-          <title>{'Store ' + row.store_number}</title>
-        </circle>
-      })}
-    </svg>
-    {active !== null && (() => {
-      const store = points.find(row => (row.schedule_item_id ?? row.id) === active)
-      return store && <p className="map-store"><MapPin size={17} /> {describe(store)}</p>
-    })()}
-  </>
+function exportSelection(rows, service) {
+  const csvValue = raw => {
+    let value = String(raw ?? '')
+    if (/^[\s]*[=+@-]/.test(value)) value = "'" + value
+    return '"' + value.replaceAll('"', '""') + '"'
+  }
+  const csv = [['Store', 'Name', 'Address', 'City', 'State', serviceLabels[service]],
+    ...rows.map(row => [row.store_number, row.store_name, row.address, row.city, row.state, (row[service] ?? row[service + "_team"])])]
+    .map(row => row.map(csvValue).join(',')).join('\r\n')
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'selected-stores-' + service + '.csv'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export function WorkspaceMap({ workspace, onExpired }) {
   const { data, error } = useResource('workspaces/' + workspace + '/map', onExpired)
-  const [layer, setLayer] = useState('All areas')
+  const [areaType, setAreaType] = useState('')
+  const [service, setService] = useState('pmt')
+  const [employee, setEmployee] = useState('')
   const [query, setQuery] = useState('')
-  return <><h1>Areas & Maps</h1><Panel title="Workspace territory map" subtitle="Saved boundaries and store coordinates" action={<SearchBox value={query} onChange={setQuery} placeholder="Search store, name, or city…" />}>
-    {data ? <>
-      <div className="filterbar"><Select label="Territory type" value={layer} onChange={setLayer} options={['All areas', ...new Set(data.areas.map(area => area.area_type))]} /></div>
-      <RegionMap title="Workspace store and territory map" areas={data.areas.filter(area => layer === 'All areas' || area.area_type === layer)}
-        stores={data.stores.filter(row => [row.store_number, row.store_name, row.city].some(value => value?.toLowerCase().includes(query.toLowerCase())))}
-        describe={row => ['Store ' + row.store_number, row.store_name, row.pmt && 'PMT: ' + row.pmt, row.bet && 'BET: ' + row.bet, row.calibration && 'Calibration: ' + row.calibration].filter(Boolean).join(' · ')} />
-    </> : <Pending error={error} />}
+  const [selected, setSelected] = useState([])
+  if (!data) return <><h1>Areas & Maps</h1><Pending error={error} /></>
+  const idKey = service + '_id'
+  const teamKey = service + '_team_id'
+  const assigned = row => row[idKey] != null || row[teamKey] != null
+  const technicians = [...new Map(data.stores.flatMap(row => [
+    ...(row[idKey] != null ? [{ value: String(row[idKey]), label: row[service], color: technicianColor(row[idKey]) }] : []),
+    ...(row[teamKey] != null ? [{ value: 'team:' + row[teamKey], label: row[service + '_team'] + ' (team)', color: technicianColor(row[teamKey]) }] : []),
+  ]).map(item => [item.value, item])).values()].sort((a, b) => a.label.localeCompare(b.label))
+  const visible = data.stores.filter(row => {
+    const matchesEmployee = !employee || (employee === 'unassigned' ? !assigned(row)
+      : employee.startsWith('team:') ? 'team:' + row[teamKey] === employee : String(row[idKey]) === employee)
+    return matchesEmployee && [row.store_number, row.store_name, row.address, row.city, row.state, row.zip]
+      .some(value => String(value ?? '').toLowerCase().includes(query.trim().toLowerCase()))
+  })
+  const areas = data.areas.filter(area => (!areaType || area.area_type === areaType) &&
+    (!employee || (employee === 'unassigned' ? area.employee_id == null && area.team_id == null
+      : employee.startsWith('team:') ? 'team:' + area.team_id === employee : String(area.employee_id) === employee)))
+  const selectedStores = data.stores.filter(row => selected.includes(row.id))
+  return <><h1>Areas & Maps</h1><Panel title="Workspace territory map"
+    subtitle={visible.length.toLocaleString() + ' stores with coordinates'}
+    action={<SearchBox value={query} onChange={setQuery} placeholder="Search store or address…" />}>
+    <div className="filterbar">
+      <Select label="Assignment layer" value={service} onChange={value => { setService(value); setEmployee('') }}
+        options={Object.entries(serviceLabels).map(([value, label]) => ({ value, label }))} />
+      <Select label="Technician" value={employee} onChange={setEmployee}
+        options={[{ value: '', label: 'All technicians and teams' }, { value: 'unassigned', label: 'Unassigned stores' }, ...technicians]} />
+      <Select label="Territory type" value={areaType} onChange={setAreaType}
+        options={[{ value: '', label: 'All areas' }, ...new Set(data.areas.map(area => area.area_type).filter(Boolean))]} />
+      <Button onClick={() => { setEmployee(''); setAreaType(''); setQuery(''); setSelected([]) }}>Clear filters and selection</Button>
+    </div>
+    <Suspense fallback={<Pending />}><GeographicMap title="Workspace store and territory map"
+      areas={areas} stores={visible} fitKey={service + ":" + employee + ":" + areaType} selected={selected} onSelection={setSelected}
+      colorFor={row => technicianColor(row[idKey] ?? row[teamKey])}
+      describe={row => [row.store_name, row.address, [row.city, row.state, row.zip].filter(Boolean).join(' '),
+        ...Object.entries(serviceLabels).map(([key, name]) => name + ': ' + ([row[key], row[key + '_team']].filter(Boolean).join(' · ') || 'Unassigned'))]} /></Suspense>
+    <div className="map-legend" aria-label="Technician legend">
+      <Button aria-pressed={employee === 'unassigned'} onClick={() => setEmployee(employee === 'unassigned' ? '' : 'unassigned')}><i style={{ background: technicianColor(null) }} />Unassigned</Button>
+      {technicians.map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}
+        onClick={() => setEmployee(employee === tech.value ? '' : tech.value)}><i style={{ background: tech.color }} />{tech.label}</Button>)}
+    </div>
+    {!!selectedStores.length && <div className="map-selection"><strong>{selectedStores.length} stores selected</strong>
+      <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
+      <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
   </Panel></>
 }
 
@@ -121,7 +132,7 @@ function ScheduleRun({ run, base, onExpired }) {
       if (!groups.has(key)) groups.set(key, [])
       groups.get(key).push(row)
     }
-    return [...groups.values()].map(rows => rows.sort((a,b) => a.sequence_number - b.sequence_number)
+    return [...groups.values()].map(rows => rows.sort((a, b) => a.schedule_date.localeCompare(b.schedule_date) || a.sequence_number - b.sequence_number)
       .map(row => [row.longitude, row.latitude]))
   }, [visible])
   return <Panel title={run.run_name} subtitle={run.status + ' · ' + run.cycle_start + ' to ' + run.cycle_end}>
@@ -132,7 +143,11 @@ function ScheduleRun({ run, base, onExpired }) {
     </div>
     {!valid ? <p role="alert">Choose an end date on or after the start date.</p> : !data ? <Pending error={error} /> : <>
       <div className="download-row">{['xlsx', 'pdf'].map(format => <a className="button" key={format} href={'/api/' + path + '?' + new URLSearchParams({ ...range, format })}><Download size={16} />{format === 'xlsx' ? 'Team table Excel' : 'Team table PDF'}</a>)}</div>
-      {showMap && <RegionMap title="PMT schedule route map" stores={visible} routes={routes} describe={row => `Stop ${row.sequence_number} · Store ${row.store_number} · ${row.technician}`} />}
+      {showMap && <Suspense fallback={<Pending />}>
+        <p className="thresholds">Dashed lines connect stops in schedule order. They do not show driving directions.</p>
+        <GeographicMap title="PMT schedule route map" stores={visible} routes={routes} fitKey={technician + ":" + range.start + ":" + range.end}
+          describe={row => [`Stop ${row.sequence_number}`, row.technician, row.city, row.status]} />
+      </Suspense>}
       <Grid rows={visible} id="schedule_item_id" columns={{ schedule_date: 'Date', sequence_number: 'Stop', technician: 'Technician', store_number: 'Store', city: 'City', status: 'Status' }} />
     </>}
   </Panel>

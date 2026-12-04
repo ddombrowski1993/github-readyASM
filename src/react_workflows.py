@@ -76,7 +76,7 @@ def schedule_download(frame, run, format_name):
 
 def map_overlays(session):
     areas = records(session.execute(text("""
-        select id, area_name, area_type, assignment_type, color, geometry_json
+        select id, area_name, area_type, assignment_type, employee_id, team_id, color, geometry_json
         from map_areas where active = true order by area_type, area_name, id
     """)))
     for area in areas:
@@ -85,12 +85,19 @@ def map_overlays(session):
         except (ValueError, TypeError):
             area["geometry"] = None
     stores = records(session.execute(text("""
-        select s.id, s.store_number, s.store_name, s.city, s.state, s.latitude, s.longitude,
-               p.full_name as pmt, b.full_name as bet, c.full_name as calibration
+        select s.id, s.store_number, s.store_name, s.address, s.city, s.state, s.zip, s.latitude, s.longitude,
+               p.id as pmt_id, b.id as bet_id, c.id as calibration_id,
+               p.full_name as pmt, b.full_name as bet, c.full_name as calibration,
+               pt.id as pmt_team_id, pt.team_name as pmt_team,
+               bt.id as bet_team_id, bt.team_name as bet_team,
+               ct.id as calibration_team_id, ct.team_name as calibration_team
         from stores s
         left join employees p on p.id = s.assigned_pmt_employee_id
         left join employees b on b.id = s.assigned_brand_employee_id
         left join employees c on c.id = s.assigned_calibration_employee_id
+        left join teams pt on pt.id = s.assigned_pmt_team_id
+        left join teams bt on bt.id = s.assigned_brand_team_id
+        left join teams ct on ct.id = s.assigned_calibration_team_id
         where s.active = true and s.latitude between -90 and 90 and s.longitude between -180 and 180
         order by s.store_number, s.id
     """)))
@@ -333,3 +340,28 @@ def save_equipment_import(session, actor, filename, prepared, params):
         session, uploader[:120], prepared.preview, filename, prepared.details["sheet"], cycle, as_of, scope, label,
     )
     return {"id": snapshot_id, "created": created}
+
+
+def pmt_dashboard_summary(session, month):
+    next_month = date(month.year + (month.month == 12), month.month % 12 + 1, 1)
+    stats = records(session.execute(text("""
+        select si.employee_id, coalesce(e.full_name, 'Unassigned') as technician,
+               count(*) as scheduled, count(*) filter (where si.status = 'Completed') as completed,
+               count(*) filter (where si.status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped')) as exceptions
+        from schedule_items si left join employees e on si.employee_id = e.id
+        where si.work_type = 'PMT' and si.schedule_date >= :start and si.schedule_date < :end
+        group by si.employee_id, e.full_name
+        order by scheduled desc, technician
+    """), {"start": month, "end": next_month}))
+    counts = records(session.execute(text("""
+        select count(*) filter (where status in ('Carryover','Not Completed','Skipped')) as carryover,
+               count(*) filter (where status = 'Not Scheduled') as not_scheduled,
+               count(*) filter (where status = 'Overdue' or coalesce(cycles_missed, 0) >= 2) as overdue
+        from pmt_schedule_backlog
+        where status in ('Not Scheduled','Not Completed','Carryover','Overdue','Skipped')
+    """)))[0]
+    return {
+        "month": month.strftime("%Y-%m"), "technicians": stats, "backlog": counts,
+        "scheduled": sum(row["scheduled"] for row in stats), "completed": sum(row["completed"] for row in stats),
+        "exceptions": sum(row["exceptions"] for row in stats),
+    }

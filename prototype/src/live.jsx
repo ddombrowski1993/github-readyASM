@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react'
 import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Store, Users } from 'lucide-react'
-import { Button, Panel, SearchBox, Stat } from './ui'
+import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
 const DashboardCharts = lazy(() => import('./dashboardCharts'))
 
@@ -57,9 +57,54 @@ export function LiveDashboard({ workspace, navigate, onExpired }) {
         <Stat icon={ClipboardList} tone="orange" label="Available deferred work orders" value={data.deferred_available} />
         <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} />
       </div>
+      <PmtProgress workspace={workspace} onExpired={onExpired} navigate={navigate} />
       <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
     </> : <Pending error={error} />}
   </>
+}
+
+const completion = row => row.scheduled ? row.completed / row.scheduled : -1
+const pmtSort = {
+  'Highest completion': (a, b) => completion(b) - completion(a),
+  'Lowest completion': (a, b) => completion(a) - completion(b),
+  'Highest workload': (a, b) => b.scheduled - a.scheduled,
+  'Most remaining': (a, b) => (b.scheduled - b.completed) - (a.scheduled - a.completed),
+}
+function PmtProgress({ workspace, onExpired, navigate }) {
+  const [month, setMonth] = useState('')
+  const [employee, setEmployee] = useState('')
+  const [order, setOrder] = useState('Highest completion')
+  const { data, error } = useResource('workspaces/' + workspace + '/dashboard/pmt?' + new URLSearchParams({ month }), onExpired, true)
+  const rows = data?.technicians ?? []
+  const visible = rows.filter(row => !employee || String(row.employee_id) === employee).sort(pmtSort[order])
+  const scheduled = visible.reduce((total, row) => total + row.scheduled, 0)
+  const completed = visible.reduce((total, row) => total + row.completed, 0)
+  const percent = scheduled ? Math.round(completed * 100 / scheduled) : null
+  return <Panel title="PMT monthly progress" subtitle="Completion counts stops marked Completed. Backlog totals cover the workspace."
+    action={<Button onClick={() => navigate('Published schedules')}>Published schedules</Button>}>
+    <div className="filterbar">
+      <label className="select-control">Month <input type="month" aria-label="Month" value={month || data?.month || ''}
+        onChange={event => { setMonth(event.target.value); setEmployee('') }} /></label>
+      <Select label="Technician" value={employee} onChange={setEmployee} options={[
+        { label: 'All technicians', value: '' }, ...rows.map(row => ({ label: row.technician, value: String(row.employee_id) })),
+      ]} />
+      <Select label="Rank by" value={order} onChange={setOrder} options={Object.keys(pmtSort)} />
+    </div>
+    {error ? <Pending error={error} /> : !data ? <Pending /> : <>
+      <div className="import-counts">
+        <span><b>{scheduled}</b>Scheduled stops</span><span><b>{completed}</b>Completed stops</span>
+        <span><b>{scheduled - completed}</b>Stops without completion</span>
+        <span><b>{percent == null ? 'Unavailable' : percent + '%'}</b>Completion</span>
+        <span><b>{data.backlog.carryover}</b>Carryover entries</span>
+        <span><b>{data.backlog.overdue}</b>Overdue backlog entries</span>
+      </div>
+      <div className="rankings">{visible.map(row => <div className="rank-row" key={String(row.employee_id)}>
+        <b>{row.technician}</b><Progress value={Math.round(completion(row) * 100)} />
+        <span>{Math.round(completion(row) * 100)}%</span><small>{row.completed} / {row.scheduled}</small>
+      </div>)}</div>
+      {!visible.length && <p className="empty">No recorded PMT stops match the selected month and technician.</p>}
+    </>}
+  </Panel>
 }
 
 export function LiveDirectory({ workspace, kind, onExpired }) {
