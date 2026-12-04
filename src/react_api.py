@@ -265,6 +265,61 @@ def pmt_dashboard(request):
         return JSONResponse(workflows.pmt_dashboard_summary(session, start))
 
 
+def weather_forecast(request):
+    from sqlalchemy import inspect
+    import pandas as pd
+    from src.pmt_schedule_reader import read_query
+    from src.react_weather import SORT_DIRECTIONS, SORT_OPTIONS, weather_window
+    from src.schedule_views import report_bytes
+    from src.weather import brand_weather_team_query
+
+    actor, _, schema = workspace_context(request)
+    params = request.query_params
+    scope = params.get("scope", "workspace")
+    engine = request.app.state.engine
+    allowed = allowed_accounts(engine, actor)
+    if scope == "managed":
+        if actor["account_role"] not in {"Manager", "Admin"}:
+            raise ApiError(403, "Only managers and administrators can view managed weather.")
+        accounts = [row for row in allowed if row["id"] != actor["id"]]
+    elif scope == "workspace":
+        accounts = [row for row in allowed if str(row["id"]) == request.path_params["workspace"]]
+    else:
+        raise ApiError(400, "Choose a valid weather scope.")
+    teams, unavailable = [], []
+    for row in accounts:
+        label = " ".join(filter(None, [row["first_name"], row["last_name"]])) or row["username"]
+        if not row["account_slug"]:
+            unavailable.append(label)
+            continue
+        selected = schema if scope == "workspace" else _safe_identifier("fp_" + row["account_slug"])
+        with workflows.workspace_session(engine, selected) as session:
+            if not {"teams", "stores"}.issubset(inspect(session.connection()).get_table_names(schema=selected)):
+                unavailable.append(label)
+                continue
+            frame = read_query(brand_weather_team_query(), session=session)
+        frame["Managed Area"] = label
+        teams.append(frame)
+    try:
+        frame, options, errors, hourly = weather_window(pd.concat(teams, ignore_index=True) if teams else pd.DataFrame(), params)
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    format_name = params.get("format")
+    if format_name:
+        if format_name not in {"xlsx", "csv"}:
+            raise ApiError(400, "Choose Excel or CSV.")
+        mime = "text/csv" if format_name == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        return Response(report_bytes(frame, format_name, "Weather forecast"), media_type=mime, headers={
+            "Content-Disposition": f'attachment; filename="filtered-weather.{format_name}"',
+        })
+    totals = {str(label): int(count) for label, count in frame["Severity"].value_counts().items()}
+    return JSONResponse({
+        "rows": workflows.json_records(frame), "options": options, "errors": errors, "unavailable": unavailable,
+        "hourly": workflows.json_records(hourly) if isinstance(hourly, pd.DataFrame) else [],
+        "sorts": SORT_OPTIONS, "directions": SORT_DIRECTIONS, "totals": totals,
+    })
+
+
 def combined_schedule(request):
     from src import schedule_views
     from src.pmt_schedule_reader import read_query
@@ -1060,6 +1115,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/directory/{directory}/{record:int}", directory_edit, methods=["PATCH"]),
+        Route("/api/workspaces/{workspace}/weather", weather_forecast),
         Route("/api/workspaces/{workspace}/schedule-view", combined_schedule),
         Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),

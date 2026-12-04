@@ -781,3 +781,62 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
             """), {"id": result.json()["id"]}).all()
             assert rows == [(2, date(2027, 1, 11), "Scheduled"), (1, date(2027, 1, 12), "Rescheduled")]
             assert conn.execute(text("select count(*) from fp_member.schedule_items where work_type='PMT'")).scalar_one() == 1
+
+
+def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, monkeypatch):
+    import json
+    from urllib.parse import parse_qs, urlsplit
+
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src import weather
+    from src.react_api import create_app
+
+    def provider(request, timeout):
+        url = urlsplit(request.full_url)
+        args = parse_qs(url.query)
+        if "geocoding" in url.netloc:
+            name = args["name"][0]
+            payload = {"results": [{"name": name, "admin1": "Ohio", "country_code": "US",
+                                    "latitude": 40.1, "longitude": -82.4}]}
+        elif "daily" in args:
+            payload = {"daily": {"time": ["2026-12-04", "2026-12-05"], "weather_code": [95, 0],
+                                 "temperature_2m_max": [55, 48], "temperature_2m_min": [37, 31],
+                                 "precipitation_probability_max": [73, 0], "precipitation_sum": [0.51, 0],
+                                 "wind_gusts_10m_max": [42, 12]}}
+        else:
+            payload = {"hourly": {"time": ["2026-12-04T10:00", "2026-12-04T11:00"],
+                                  "weather_code": [95, 61], "precipitation": [0.2, 0.1],
+                                  "precipitation_probability": [80, 65]}}
+        return BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(weather, "urlopen", provider)
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            UPDATE fp_member.teams SET city='Fixture Columbus', state='OH';
+            INSERT INTO fp_outside.teams (team_name, team_type, city, state, active, created_at, updated_at)
+            VALUES ('Outside weather team','Brand Enhancement','Outside Erie','OH',true,now(),now());
+        """))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    route = "/api/workspaces/3/weather"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        daily = client.get(route)
+        assert daily.is_success, daily.text
+        assert [row["Severity"] for row in daily.json()["rows"]] == ["Severe / Major Weather", "Good / Low Concern"]
+        assert daily.json()["rows"][0]["Rain Timeframes"] == "10 AM-12 PM"
+        params = {"city": "Fixture Columbus, Ohio", "severity": "Severe / Major Weather"}
+        hourly = client.get(route, params=params | {"hourly": "true"})
+        assert hourly.is_success, hourly.text
+        assert len(hourly.json()["hourly"]) == 2
+        assert client.get(route, params={"scope": "managed"}).status_code == 403
+        workbook = client.get(route, params=params | {"format": "xlsx"})
+        frame = list(load_workbook(BytesIO(workbook.content), read_only=True).active.values)
+        assert len(frame) == 2 and "Severe / Major Weather" in frame[1]
+        assert client.post("/api/logout", headers=headers).is_success
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        managed = client.get(route, params={"scope": "managed"})
+        assert managed.is_success, managed.text
+        assert {row["City"] for row in managed.json()["rows"]} == {"Fixture Columbus, Ohio"}
+        assert client.get(route.replace("/3/", "/4/")).status_code == 403

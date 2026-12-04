@@ -161,8 +161,8 @@ def geocode_weather_city(city_name, state=""):
     label_parts = [result.get("name"), result.get("admin1")]
     label = ", ".join([part for part in label_parts if part])
     return {
-        "key": area_key(label or query),
-        "label": label or query.title(),
+        "key": area_key(label or city),
+        "label": label or city.title(),
         "latitude": float(result["latitude"]),
         "longitude": float(result["longitude"]),
     }
@@ -456,3 +456,90 @@ def weather_alerts(team_df, start_date=None):
     alerts["_alert_rank"] = alerts["Weather Alert"].apply(weather_alert_rank)
     alerts = alerts.sort_values(["_alert_rank", "Date", "City"], ascending=[True, True, True]).drop(columns=["_alert_rank"])
     return alerts, errors
+
+
+SEVERITY_ORDER = {
+    "Severe / Major Weather": 4,
+    "High Weather Concern": 3,
+    "Possible Weather Concern": 2,
+    "Good / Low Concern": 1,
+}
+def severity_for_row(row):
+    alert = str(row.get("Weather Alert", ""))
+    forecast = str(row.get("Forecast", "")).lower()
+    rain = float(row.get("Rain Chance %", 0) or 0)
+    total = float(row.get("Rain/Snow Total", 0) or 0)
+    wind = float(row.get("Max Wind Gust", 0) or 0)
+    if "severe" in alert.lower() or rain >= 70 or "severe" in forecast or wind >= 40:
+        return "Severe / Major Weather"
+    if rain >= 50 or total >= 0.25 or "thunder" in forecast or wind >= 30:
+        return "High Weather Concern"
+    if rain >= 30 or total > 0 or "rain" in forecast or "showers" in forecast:
+        return "Possible Weather Concern"
+    return "Good / Low Concern"
+
+
+def prepare_weather(df, owner="My Workspace"):
+    if df.empty:
+        return df
+    prepared = add_rain_timeframes(df).copy()
+    if "Owner / Managed User" not in prepared.columns:
+        prepared.insert(0, "Owner / Managed User", owner)
+    if "Area / Team" not in prepared.columns:
+        prepared.insert(1, "Area / Team", "")
+    if "State" not in prepared.columns:
+        prepared["State"] = ""
+    if "Forecast Type" not in prepared.columns:
+        prepared["Forecast Type"] = "Daily"
+    prepared["Date"] = pd.to_datetime(prepared["Date"], errors="coerce").dt.date
+    prepared["Severity"] = prepared.apply(severity_for_row, axis=1)
+    prepared["_severity_rank"] = prepared["Severity"].map(SEVERITY_ORDER).fillna(0).astype(int)
+    for column in ["Rain Chance %", "Rain/Snow Total", "Max Wind Gust"]:
+        prepared[column] = pd.to_numeric(prepared[column], errors="coerce").fillna(0)
+    return prepared
+
+
+def sort_weather(df, sort_by, direction):
+    if sort_by == "Severity":
+        columns = ["_severity_rank", "Date", "Rain Chance %"]
+        ascending = [direction == "Lowest Risk First", True, False]
+    elif sort_by == "Date":
+        columns = ["Date", "_severity_rank"]
+        ascending = [direction != "Newest Date First", False]
+    elif sort_by == "City":
+        columns = ["City", "_severity_rank", "Date"]
+        ascending = [True, False, True]
+    elif sort_by == "Owner":
+        columns = ["Owner / Managed User", "_severity_rank", "Date"]
+        ascending = [True, False, True]
+    elif sort_by == "Rain Chance":
+        columns = ["Rain Chance %", "_severity_rank", "Date"]
+        ascending = [direction == "Lowest Risk First", False, True]
+    elif sort_by == "Max Wind Gust":
+        columns = ["Max Wind Gust", "_severity_rank", "Date"]
+        ascending = [direction == "Lowest Risk First", False, True]
+    else:
+        columns = ["Weather Alert", "_severity_rank", "Date"]
+        ascending = [True, False, True]
+    return df.sort_values(columns, ascending=ascending)
+
+
+def brand_weather_team_query():
+    return """
+        select distinct t.id, t.team_name, t.team_type, t.city, t.state, t.active
+        from teams t
+        where t.active is true
+          and (
+            t.team_type = 'Brand Enhancement'
+            or (
+              coalesce(t.team_type, '') in ('', 'Other')
+              and exists (
+                select 1
+                from stores s
+                where s.active is true
+                  and s.assigned_brand_team_id = t.id
+              )
+            )
+          )
+        order by t.team_name
+    """

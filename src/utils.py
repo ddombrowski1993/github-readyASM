@@ -941,7 +941,7 @@ def hybrid_return_link():
         "PMT_Monthly_Scheduler": {"PMT Monthly Scheduler", "Schedule reconciliation", "Carryover & Backlog"},
         "PM_Work_Order_Analytics": {"equipment", "Work Order Analytics"},
         "15_Help_How_It_Works": {"Help", "Manager Playbook"}, "Help_How_It_Works": {"Help", "Manager Playbook"},
-        "Call_Off_PTO": {"Call-Off & PTO"}, "Follow_Ups": {"Follow-Ups"},
+        "Weather": {"Weather"}, "Call_Off_PTO": {"Call-Off & PTO"}, "Follow_Ups": {"Follow-Ups"},
         "Deferred_Work_Orders": {"Deferred Work Orders"}, "Site_Visits": {"Site Visits"},
     }.get(path, {"dashboard"})
     requested = st.query_params.get("fp_page")
