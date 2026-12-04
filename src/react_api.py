@@ -1038,6 +1038,33 @@ def equipment_document(title, context, tables, output, filename):
     return Response(body, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{filename}.{output}"'})
 
 
+def equipment_outstanding(request):
+    schema = workspace_schema(request)
+    _, page = search_params(request)
+    params = request.query_params
+    if len(request.scope["query_string"]) > 16384:
+        raise ApiError(400, "Too many outstanding equipment filters.")
+    output = params.get("format")
+    if output is not None and output not in {"xlsx", "pdf"}:
+        raise ApiError(400, "Choose Excel or PDF.")
+    filters = {key: params[key] for key in (*workflows.ORG_FILTERS, "status") if key in params}
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        snapshot = next((row for row in workflows.reporting_snapshots(session)
+                         if row["id"] == request.path_params["snapshot"]), None)
+        if snapshot is None:
+            raise ApiError(404, "Reporting snapshot not found.")
+        try:
+            result, context, tables = workflows.equipment_outstanding(session, snapshot, filters, params, page)
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    if output is None:
+        return JSONResponse(result)
+    limit = 5000 if output == "pdf" else 125000
+    if not result["total"] or sum(map(len, tables.values())) > limit:
+        raise ApiError(400, f"Choose filters with open work and no more than {limit:,} report rows.")
+    return equipment_document("Outstanding Equipment PM Report", context, tables, output, "outstanding-equipment")
+
+
 def equipment_store_detail(request):
     schema = workspace_schema(request)
     _, page = search_params(request)
@@ -1451,6 +1478,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/planned", equipment_planned_progress),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/report", equipment_report),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/store", equipment_store_detail),
+        Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/outstanding", equipment_outstanding),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/reference", equipment_reference_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),

@@ -241,6 +241,76 @@ def equipment_schedule_scope(session, cycle, frame, filters, plan):
     return team, stores, plan
 
 
+EQUIPMENT_POPULATIONS = (
+    "Partially completed stores only", "All incomplete scheduled stores",
+    "All outstanding work orders in reporting scope",
+)
+EQUIPMENT_MATRIX_MEASURES = (
+    "Outstanding WO count", "Completed WO count", "Completion percentage", "Percentage remaining",
+)
+EQUIPMENT_TECH_SORTS = {
+    "Most outstanding WOs": ("open", False),
+    "Highest percentage outstanding": ("open_pct", False),
+    "Lowest completion": ("completion", True),
+    "Highest completion": ("completion", False),
+}
+
+
+def equipment_outstanding(session, snapshot, filters, params, page):
+    from src.equipment_report_tables import columns, equipment_heatmap
+
+    cycle = snapshot["cycle"].replace("-H", " H")
+    sources, source, regional_plan = equipment_schedule_source(session, cycle, params.get("source"))
+    regional, config = equipment_reporting_data(session, snapshot)
+    team, _, plan = equipment_schedule_scope(session, cycle, regional, filters, regional_plan)
+    baseline = regional
+    for key in ("equipment", "status"):
+        if key in filters:
+            baseline = baseline[baseline[key].eq(filters[key])]
+            team = team[team[key].eq(filters[key])]
+    mode = params.get("population", EQUIPMENT_POPULATIONS[0])
+    measure = params.get("measure", EQUIPMENT_MATRIX_MEASURES[0])
+    sort = params.get("sort", next(iter(EQUIPMENT_TECH_SORTS)))
+    if mode not in EQUIPMENT_POPULATIONS or measure not in EQUIPMENT_MATRIX_MEASURES or sort not in EQUIPMENT_TECH_SORTS:
+        raise ValueError("Choose valid outstanding equipment filters.")
+    progress = equipment_schedule.scheduled_progress(
+        plan, baseline[baseline["store"].isin(plan["store"])], config.get("aliases"),
+    )
+    population = equipment_schedule.equipment_population(team, progress, mode)
+    summary = equipment_schedule.equipment_totals(population)
+    breakdown = equipment_schedule.equipment_breakdown(population)
+    available = summary["equipment"].tolist()
+    category = params.get("category") or (available[0] if available else None)
+    if category is not None and category not in available:
+        raise ValueError("Choose an equipment category in this reporting scope.")
+    detail = breakdown[breakdown["equipment"].eq(category)].copy()
+    open_count = int(detail["open"].sum())
+    detail["team_backlog_share"] = detail["open"].div(open_count) if open_count else 0
+    technician = params.get("technician")
+    if technician and technician not in detail["technician"].tolist():
+        raise ValueError("Choose a technician for the selected equipment category.")
+    orders = population[population["open"] & population["equipment"].eq(category)]
+    if technician:
+        orders = orders[orders["technician"].eq(technician)]
+    order_table = columns(orders, ["store", "scheduled_month", "wo", "description", "equipment", "status",
+                                  "priority", "technician", "vendor"])
+    matrix = equipment_heatmap(breakdown, summary, measure)
+    field, ascending = EQUIPMENT_TECH_SORTS[sort]
+    start = (page - 1) * 25
+    result = {
+        "sources": sources, "source": source, "categories": available, "category": category,
+        "populations": EQUIPMENT_POPULATIONS, "measures": EQUIPMENT_MATRIX_MEASURES, "sorts": list(EQUIPMENT_TECH_SORTS),
+        "totals": json_records(pd.DataFrame([metrics.totals(population)]))[0], "equipment": json_records(summary),
+        "technicians": json_records(detail.sort_values(field, ascending=ascending, na_position="last")),
+        "matrix": {"columns": list(matrix.columns), "rows": json_records(matrix)},
+        "orders": json_records(order_table.iloc[start:start + 25]), "total": len(order_table), "category_open": open_count,
+    }
+    context = " · ".join((cycle, f"Data as of {snapshot['date']}", mode, category or "No category", *([technician] if technician else [])))
+    tables = {"Team Equipment Totals": summary, "Outstanding Equipment by Technician": detail.sort_values("open", ascending=False),
+              "Outstanding Work Orders": order_table}
+    return result, context, tables
+
+
 def equipment_store_detail(session, snapshot, number, mode, source):
     from src.equipment_report_tables import SCHEDULE_DETAIL, columns
 

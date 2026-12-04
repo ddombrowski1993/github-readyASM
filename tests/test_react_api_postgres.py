@@ -1247,3 +1247,45 @@ def test_equipment_store_detail_and_quick_exports(api_environment):
         assert pdf.content.startswith(b"%PDF") and pdf.content.rstrip().endswith(b"%%EOF")
         assert client.get(path, params={"store": "404"}).status_code == 404
         assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403
+
+
+def test_equipment_outstanding_populations_and_quick_exports(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            INSERT INTO fp_member.equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            VALUES (1, 'WO-unscheduled', '202', '202', 'Ice maker PM', 'Second PMT', 'second pmt', true,
+                 'Area Manager', 'area manager', 'Regional Manager', 'Director', 'Accepted', 'Accepted',
+                 'Ice Maker', '', '', '', '', '', '', '');
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/1/outstanding"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        default = client.get(path).json()
+        assert default["totals"]["open"] == 1
+        assert default["equipment"][0]["equipment"] == "Bean-to-Cup"
+        assert default["orders"][0]["wo"] == "WO-open"
+        assert client.get(path, params={"population": "All incomplete scheduled stores"}).json()["totals"]["open"] == 1
+        params = {"population": "All outstanding work orders in reporting scope", "category": "Ice Maker",
+                  "technician": "Second PMT", "measure": "Completion percentage"}
+        expanded = client.get(path, params=params).json()
+        assert expanded["totals"]["open"] == 2
+        assert expanded["technicians"][0]["team_backlog_share"] == 1
+        assert expanded["orders"][0]["wo"] == "WO-unscheduled"
+        assert expanded["matrix"]["rows"][-1]["Bean-to-Cup"] == .5
+        assert client.get(path, params={"asm": "Unknown scope"}).json()["total"] == 0
+        assert client.get(path, params={**params, "category": "Unknown category"}).status_code == 400
+        assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403
+        workbook = load_workbook(BytesIO(client.get(path, params={**params, "format": "xlsx"}).content), read_only=True)
+        assert workbook.sheetnames == ["Team Equipment Totals", "Outstanding Equipment by Techni", "Outstanding Work Orders"]
+        values = {str(value) for row in workbook["Outstanding Work Orders"].values for value in row}
+        assert "WO-unscheduled" in values and "WO-open" not in values
+        pdf = client.get(path, params={**params, "format": "pdf"})
+        assert pdf.content.startswith(b"%PDF") and pdf.content.rstrip().endswith(b"%%EOF")

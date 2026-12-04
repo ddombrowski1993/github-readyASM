@@ -406,6 +406,11 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
     <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); setPage(1) }} />
     <EquipmentStoreLookup path={base + '/' + snapshot.id + '/store'} selectedStore={storeLookup}
       onExpired={onExpired} referenceRevision={referenceRevision} />
+    <details className="panel"><summary>Outstanding Equipment PMs</summary>
+      <EquipmentOutstanding key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/outstanding'}
+        filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired}
+        onStore={number => setStoreLookup({ number })} />
+    </details>
     <EquipmentSnapshotHistory path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
     <details className="panel"><summary>Generate equipment reports</summary>
@@ -429,6 +434,89 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
 
 function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
+}
+
+function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, onExpired, onStore }) {
+  const [open, setOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const [settings, setSettings] = useState({
+    source: '', population: 'Partially completed stores only', category: '', technician: '',
+    sort: 'Most outstanding WOs', measure: 'Outstanding WO count',
+  })
+  const update = (key, value, resetCategory = false, resetTechnician = false) => {
+    setSettings(previous => ({ ...previous, ...(resetCategory && { category: '' }),
+      ...(resetTechnician && { technician: '' }), [key]: value }))
+    setPage(1)
+  }
+  const params = new URLSearchParams({ ...filters, ...settings, page, rev: referenceRevision })
+  const query = path + '?' + params
+  const { data, error } = useResource(open ? query : null, onExpired)
+  if (!open) return <p><Button onClick={() => setOpen(true)}>Load outstanding equipment</Button></p>
+  if (!data) return <Pending error={error} />
+  const percent = value => value == null ? '—' : Math.round(value * 1000) / 10 + '%'
+  const teamRows = data.equipment.map(row => ({ ...row, completion: percent(row.completion), open_pct: percent(row.open_pct) }))
+  const people = data.technicians.map(row => ({ ...row, completion: percent(row.completion), open_pct: percent(row.open_pct),
+    team_backlog_share: percent(row.team_backlog_share) }))
+  const percentageMatrix = ['Completion percentage', 'Percentage remaining'].includes(settings.measure)
+  const maxOutstanding = Math.max(1, ...data.equipment.map(row => row.open))
+  const matrixColumns = data.matrix.columns.filter(column => column !== 'Technician')
+  const reportRows = data.total + data.equipment.length + data.technicians.length
+  return <>
+    <div className="filterbar">
+      <Select label="Outstanding schedule source" value={data.source} options={data.sources} onChange={value => update('source', value, true, true)} />
+      <Select label="Analysis population" value={settings.population} options={data.populations} onChange={value => update('population', value, true, true)} />
+    </div>
+    {data.totals.open ? <>
+      <div className="stats">
+        <Stat icon={ClipboardList} tone="orange" label="Outstanding equipment work orders" value={data.totals.open} />
+        <Stat icon={ClipboardList} tone="mint" label="Closed complete" value={data.totals.closed} />
+        <Stat icon={ClipboardList} tone="blue" label="Eligible work-order completion" value={percent(data.totals.completion)} />
+      </div>
+      <Panel title="Outstanding work by equipment">
+        <div className="rankings">{data.equipment.filter(row => row.open > 0).slice(0, 20).map(row =>
+          <button className="equipment-heatmap-cell" type="button" key={row.equipment} aria-pressed={row.equipment === data.category}
+            onClick={() => update('category', row.equipment, false, true)}>
+            <strong>{row.equipment} · {row.open} open</strong><Progress value={Math.round(100 * row.open / maxOutstanding)} tone="orange" />
+            <small>{row.stores} stores · {row.technicians} technicians</small>
+          </button>)}</div>
+        <Grid id="equipment" rows={teamRows} columns={{ equipment: 'Equipment', assigned: 'Assigned', completed: 'Completed',
+          open: 'Open', completion: 'Completion', open_pct: 'Outstanding', stores: 'Stores', technicians: 'Technicians' }} />
+      </Panel>
+      <Panel title="Technician equipment comparison">
+        <div className="filterbar">
+          <Select label="Equipment breakdown" value={data.category} options={data.categories} onChange={value => update('category', value, false, true)} />
+          <Select label="Technician equipment sort" value={settings.sort} options={data.sorts} onChange={value => update('sort', value)} />
+        </div>
+        <p>{data.category} · {data.category_open} open work orders</p>
+        <Grid id="technician_key" rows={people} columns={{ technician: 'Technician', assigned: 'Assigned',
+          completed: 'Completed', open: 'Open', completion: 'Completion', open_pct: 'Outstanding',
+          team_backlog_share: 'Share of category backlog', stores: 'Stores' }} />
+      </Panel>
+      <Panel title="Equipment performance matrix" action={<Select label="Equipment matrix measure" value={settings.measure}
+        options={data.measures} onChange={value => update('measure', value)} />}>
+        <div className="table-wrap"><table><thead><tr>{data.matrix.columns.map(column => <th scope="col" key={column}>{column}</th>)}</tr></thead>
+          <tbody>{data.matrix.rows.map(row => <tr key={row.Technician}><th scope="row">{row.Technician}</th>
+            {matrixColumns.map(column => {
+              const value = row[column]
+              return <td key={column}>{percentageMatrix ? percent(value) : value ?? '—'}
+                {percentageMatrix && value != null && <Progress value={Math.round(value * 100)}
+                  tone={completionTone(settings.measure === 'Percentage remaining' ? 1 - value : value, thresholds)} />}</td>
+            })}</tr>)}</tbody></table></div>
+      </Panel>
+      <Panel title="Outstanding equipment work orders">
+        <Select label="Equipment technician drill-down" value={settings.technician} options={[{ value: '', label: 'All technicians' },
+          ...data.technicians.map(row => row.technician).filter(Boolean)]} onChange={value => update('technician', value)} />
+        <Grid id="wo" rows={data.orders.map(row => ({ ...row, scheduled_month: row.scheduled_month ? formatReleaseMonth(row.scheduled_month) : 'Unscheduled' }))}
+          columns={{ wo: 'Work order', store: 'Store', scheduled_month: 'Scheduled month', description: 'Description',
+            status: 'Status', priority: 'Priority', technician: 'Technician', vendor: 'Vendor' }}
+          action={row => <Button onClick={() => onStore(row.store)}>View equipment store {row.store}</Button>} />
+        <Pager page={page} total={data.total} setPage={setPage} />
+        {data.total > 0 && <div className="filterbar">{[['xlsx', 'Excel', 125000], ['pdf', 'PDF', 5000]].map(([format, label, limit]) =>
+          reportRows <= limit && <a key={format} className="button secondary" href={'/api/' + query + '&format=' + format}>
+            <Download size={16} />Download Outstanding Equipment {label}</a>)}</div>}
+      </Panel>
+    </> : <p className="empty">No outstanding equipment work orders match this population.</p>}
+  </>
 }
 
 function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevision }) {
