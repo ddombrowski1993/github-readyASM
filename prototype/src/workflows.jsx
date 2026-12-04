@@ -309,7 +309,7 @@ export function EquipmentReporting({ workspace, onExpired }) {
     <EquipmentImport path={base + "/import"} onExpired={onExpired} onImported={id => { setSelected(String(id)); setRevision(value => value + 1) }} />
     {!data ? <Pending error={error} /> : snapshot ? <>
       <Panel title="Reporting snapshot"><Select label="Snapshot" value={String(snapshot.id)} onChange={setSelected} options={data.map(row => ({ value: String(row.id), label: `${row.cycle} · ${row.date} · ${row.label}` }))} /></Panel>
-      <EquipmentSnapshot key={snapshot.id} base={base} snapshot={snapshot} onExpired={onExpired} />
+      <EquipmentSnapshot key={snapshot.id} base={base} snapshot={snapshot} snapshots={data} onExpired={onExpired} />
     </> : <Panel title="Reporting snapshots"><p className="empty">No equipment reporting snapshots are available in this workspace.</p></Panel>}
   </>
 }
@@ -321,7 +321,7 @@ function completionTone(value, [green, yellow, orange]) {
   return value >= orange ? 'orange' : 'red'
 }
 const ranks = { 'Highest completion': 'completion', 'Largest workload': 'eligible', 'Most outstanding': 'open' }
-function EquipmentSnapshot({ base, snapshot, onExpired }) {
+function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
   const [filters, setFilters] = useState({})
   const [referenceRevision, setReferenceRevision] = useState(0)
   const [release, setRelease] = useState(null)
@@ -352,6 +352,8 @@ function EquipmentSnapshot({ base, snapshot, onExpired }) {
       </div>)}</div>
     </Panel>)}</div>
     <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); setPage(1) }} />
+    <EquipmentSnapshotHistory path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
+      snapshots={snapshots} filters={filters} onExpired={onExpired} />
     <EquipmentReferenceImport path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
       onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
     <details className="panel">
@@ -368,6 +370,47 @@ function EquipmentSnapshot({ base, snapshot, onExpired }) {
 
 function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
+}
+
+function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpired }) {
+  const [peer, setPeer] = useState('')
+  const [technician, setTechnician] = useState('')
+  const [status, setStatus] = useState('')
+  const compatible = snapshots.filter(row => ['cycle', 'scope', 'label'].every(key => row[key] === snapshot[key]))
+  const peers = compatible.filter(row => row.id !== snapshot.id && row.date <= snapshot.date)
+  const params = new URLSearchParams({ ...filters, ...(technician && { technician }), ...(status && { status }) })
+  const { data, error } = useResource(peer ? path + peer + '?' + params : null, onExpired)
+  const percent = value => value == null ? '—' : Math.round(value * 100) + '%'
+  return <details className="panel"><summary>Snapshot history and comparison</summary>
+    <Grid id="id" rows={compatible.map((row, index) => ({ ...row, state: index === 0 ? 'Active' : 'Historical',
+      imported_at: row.imported_at ? new Date(row.imported_at).toLocaleString() : null }))}
+      columns={{ date: 'Data as of', id: 'Snapshot', state: 'Status', work_orders: 'Work orders',
+        file: 'Workbook', imported_by: 'Imported by', imported_at: 'Imported at' }} />
+    {peers.length ? <Select label="Comparison snapshot" value={peer}
+      options={[{ value: '', label: 'Choose a snapshot' }, ...peers.map(row => ({ value: String(row.id), label: `${row.date} · #${row.id}` }))]}
+      onChange={setPeer} /> : <p>No earlier snapshot is available for this cycle and scope.</p>}
+    {peer && (data ? <>
+      <div className="filterbar">
+        <Select label="Comparison technician" value={technician} onChange={setTechnician}
+          options={[{ value: '', label: 'All technicians' }, ...data.filters.technician.filter(Boolean)]} />
+        <Select label="Comparison status" value={status} onChange={setStatus}
+          options={[{ value: '', label: 'All statuses' }, ...data.filters.status.filter(Boolean)]} />
+      </div>
+      <Grid id="version" rows={data.totals.map(row => ({ ...row, date: row.date.slice(0, 10), completion: percent(row.completion) }))}
+        columns={{ version: 'Snapshot', date: 'Data as of', total: 'Work orders', closed: 'Completed', open: 'Open',
+          accepted: 'Accepted', wip: 'In progress', cancelled: 'Cancelled', unknown: 'Unknown', completion: 'Completion',
+          technicians: 'Technicians', workload: 'Workload', open_per_tech: 'Open per technician', stores: 'Stores' }} />
+      <p>{data.changed_assignees} common work orders changed assignee. Technician–ASM relationships: {data.relationships_added} added, {data.relationships_absent} absent.</p>
+      <p>Absence from a workbook does not establish completion or employment status.</p>
+      {data.new_people.length > 0 && <p>Newly listed: {data.new_people.join(', ')}</p>}
+      {data.missing_people.length > 0 && <p>No longer listed: {data.missing_people.join(', ')}</p>}
+      <h3>ASM rank changes</h3>
+      <Grid id="asm_key" rows={data.ranks.map(row => ({ ...row, completion_previous: percent(row.completion_previous), completion_current: percent(row.completion_current) }))}
+        columns={{ asm_key: 'ASM', completion_rank_previous: 'Prior completion rank', completion_rank_current: 'Current completion rank',
+          workload_rank_previous: 'Prior workload rank', workload_rank_current: 'Current workload rank',
+          completion_previous: 'Prior completion', completion_current: 'Current completion', total_previous: 'Prior work orders', total_current: 'Current work orders' }} />
+    </> : <Pending error={error} />)}
+  </details>
 }
 
 function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds, onExpired }) {

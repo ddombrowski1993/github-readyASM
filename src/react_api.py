@@ -975,6 +975,24 @@ def equipment_snapshot(request):
         ))
 
 
+def equipment_compare_snapshots(request):
+    schema = workspace_schema(request)
+    params = request.query_params
+    filters = {key: params[key] for key in (*workflows.ORG_FILTERS, "technician", "status") if key in params}
+    if any(len(value) > 250 for value in filters.values()):
+        raise ApiError(400, "Invalid reporting filter.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        snapshots = {row["id"]: row for row in workflows.reporting_snapshots(session)}
+        current = snapshots.get(request.path_params["snapshot"])
+        previous = snapshots.get(request.path_params["previous"])
+        if current is None or previous is None:
+            raise ApiError(404, "Reporting snapshot not found.")
+        if (current["id"] == previous["id"] or previous["date"] > current["date"]
+                or any(current[key] != previous[key] for key in ("cycle", "scope", "label"))):
+            raise ApiError(400, "Choose an earlier or same-date snapshot from the same reporting cycle and scope.")
+        return JSONResponse(workflows.equipment_snapshot_comparison(session, previous, current, filters))
+
+
 def equipment_planned_progress(request):
     schema = workspace_schema(request)
     _, page = search_params(request)
@@ -1319,6 +1337,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/pmt-carryover/records/{record:int}", pmt_carryover_review, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment", equipment_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
+        Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/compare/{previous:int}", equipment_compare_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/planned", equipment_planned_progress),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/reference", equipment_reference_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),

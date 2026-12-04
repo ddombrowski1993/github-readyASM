@@ -1105,3 +1105,43 @@ def test_equipment_reference_import_validates_and_updates_cycle_source(api_envir
         """)).all()
         assert [(row.kind, row.cycle) for row in rows] == [("schedule", "2027 H1"), ("organization", "2027 H1")]
         assert rows[1].rows[0]["asm_key"] == "area manager"
+
+
+def test_equipment_snapshot_comparison_scope_and_assignee_changes(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            INSERT INTO fp_member.equipment_reporting_snapshots
+                (cycle, scope_kind, scope_label, as_of, imported_by, filename, worksheet, fingerprint, row_count, validation, status)
+            VALUES ('2027-H1', 'Full regional snapshot', 'Ohio', '2027-01-01', 'Fixture', 'older.xlsx', 'Data', 'older', 1, '{}', 'Validated'),
+                   ('2027-H1', 'Full regional snapshot', 'Indiana', '2027-01-01', 'Fixture', 'other.xlsx', 'Data', 'other', 1, '{}', 'Validated');
+            INSERT INTO fp_member.equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            VALUES (2, 'WO-complete', '101', '101', 'PM', 'Second PMT', 'second pmt', true,
+                 'Area Manager', 'area manager', 'Regional Manager', 'Director', 'Accepted', 'Accepted',
+                 'Bean-to-Cup', '', '', '', '', '', '', '');
+        """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/equipment"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        assert client.get(base).json()[1]["file"] == "other.xlsx"
+        path = base + "/1/compare/2"
+        response = client.get(path)
+        assert response.status_code == 200
+        result = response.json()
+        assert [row["completion"] for row in result["totals"]] == [0, 0.5]
+        assert result["changed_assignees"] == 1
+        assert (result["relationships_added"], result["relationships_absent"]) == (1, 1)
+        assert (result["new_people"], result["missing_people"]) == (["field technician"], ["second pmt"])
+        assert result["ranks"][0]["completion_rank_current"] == 1
+        filtered = client.get(path, params={"technician": "Second PMT"}).json()
+        assert [row["total"] for row in filtered["totals"]] == [1, 0]
+        assert client.get(base + "/1/compare/3").status_code == 400
+        assert client.get(base + "/2/compare/1").status_code == 400
+        assert client.get(base + "/1/compare/999").status_code == 404
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403

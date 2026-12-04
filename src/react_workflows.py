@@ -124,7 +124,8 @@ def reporting_snapshots(session):
         return []
     return [
         {"id": snapshot.id, "cycle": snapshot.cycle, "date": snapshot.as_of,
-         "scope": snapshot.scope_kind, "label": snapshot.scope_label, "work_orders": snapshot.row_count}
+         "scope": snapshot.scope_kind, "label": snapshot.scope_label, "work_orders": snapshot.row_count,
+         "file": snapshot.filename, "imported_by": snapshot.imported_by, "imported_at": snapshot.imported_at}
         for snapshot in equipment_storage.snapshots(session)
     ]
 
@@ -141,6 +142,29 @@ def equipment_reporting_data(session, snapshot):
     config = equipment_storage.configuration(session)
     roles = equipment_schedule.employee_roles(session)
     return metrics.prepared(raw, roles, config.get("assignee_classifications", {})), config
+
+
+def equipment_snapshot_comparison(session, previous, current, filters):
+    before, _ = equipment_reporting_data(session, previous)
+    after, config = equipment_reporting_data(session, current)
+    for key in ORG_FILTERS:
+        if key in filters:
+            before = before[before[key].eq(filters[key])]
+            after = after[after[key].eq(filters[key])]
+    choices = {key: _options(pd.concat([before[[key]], after[[key]]]), key) for key in ("technician", "status")}
+    for key, value in filters.items():
+        if key not in ORG_FILTERS:
+            before = before[before[key].eq(value)]
+            after = after[after[key].eq(value)]
+    thresholds = metrics.Thresholds(**{key: config[key] for key in ("heavy", "low", "gap") if key in config})
+    result = metrics.snapshot_comparison(before, after, thresholds)
+    result["ranks"] = json_records(result["ranks"])
+    result["filters"] = choices
+    result["totals"] = json_records(pd.DataFrame([
+        {"version": "Previous", "date": previous["date"], **metrics.totals(before).to_dict()},
+        {"version": "Current", "date": current["date"], **metrics.totals(after).to_dict()},
+    ]))
+    return result
 
 
 def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None):

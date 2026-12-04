@@ -362,6 +362,28 @@ def comparison(frame, baseline, by, thresholds=Thresholds()):
     return result
 
 
+def snapshot_comparison(previous, current, thresholds=Thresholds()):
+    tracked = current[["wo", "technician_key"]].merge(
+        previous[["wo", "technician_key"]], on="wo", suffixes=("_current", "_previous"),
+    )
+    previous_assignments = set(zip(previous["technician_key"], previous["asm_key"]))
+    current_assignments = set(zip(current["technician_key"], current["asm_key"]))
+    previous_people = set(previous.loc[previous["is_person"], "technician_key"])
+    current_people = set(current.loc[current["is_person"], "technician_key"])
+    rank_columns = ["asm_key", "completion_rank", "workload_rank", "completion", "total"]
+    older_ranks = comparison(previous, previous, ["asm_key"], thresholds)
+    current_ranks = comparison(current, current, ["asm_key"], thresholds)
+    return {
+        "changed_assignees": int(tracked["technician_key_current"].ne(tracked["technician_key_previous"]).sum()),
+        "relationships_added": len(current_assignments - previous_assignments),
+        "relationships_absent": len(previous_assignments - current_assignments),
+        "new_people": sorted(current_people - previous_people),
+        "missing_people": sorted(previous_people - current_people),
+        "ranks": older_ranks[rank_columns].merge(current_ranks[rank_columns], on="asm_key",
+                                                suffixes=("_previous", "_current")),
+    }
+
+
 def technician_comparison(scope, baseline, thresholds=Thresholds()):
     people = scope[scope["is_person"] & scope["staffing_contributor"]]
     regional = baseline[baseline["is_person"] & baseline["staffing_contributor"]]

@@ -1706,21 +1706,14 @@ def render_equipment_reporting():
                 before, after = metrics.totals(previous), metrics.totals(frame)
                 dataframe(pd.DataFrame([{"snapshot": str(peer.as_of), **before[SUMMARY_COLUMNS].to_dict()},
                                         {"snapshot": str(snapshot.as_of), **after[SUMMARY_COLUMNS].to_dict()}]), prefix + "snapshot_diff")
-                tracked = frame[["wo", "technician_key"]].merge(previous[["wo", "technician_key"]], on="wo", suffixes=("_new", "_old"))
-                previous_asms = set(zip(previous["technician_key"], previous["asm_key"]))
-                current_asms = set(zip(frame["technician_key"], frame["asm_key"]))
-                new_people = set(frame.loc[frame["is_person"], "technician_key"]) - set(previous.loc[previous["is_person"], "technician_key"])
-                missing_people = set(previous.loc[previous["is_person"], "technician_key"]) - set(frame.loc[frame["is_person"], "technician_key"])
-                st.caption(f"{tracked['technician_key_new'].ne(tracked['technician_key_old']).sum():,} common WOs changed assignee. "
-                           f"{len(current_asms - previous_asms):,} technician/ASM relationships added and {len(previous_asms - current_asms):,} absent in the newer snapshot. "
+                changes = metrics.snapshot_comparison(previous, frame, thresholds)
+                st.caption(f"{changes['changed_assignees']:,} common WOs changed assignee. "
+                           f"{changes['relationships_added']:,} technician/ASM relationships added and "
+                           f"{changes['relationships_absent']:,} absent in the newer snapshot. "
                            "Absence does not establish completion or employment status.")
-                if new_people or missing_people:
-                    st.write({"Newly listed": sorted(new_people), "No longer listed": sorted(missing_people)})
-                ranks = ["asm_key"]
-                older_ranks = metrics.comparison(previous, previous, ranks, thresholds)
-                current_ranks = metrics.comparison(frame, frame, ranks, thresholds)
-                rank_columns = ranks + ["completion_rank", "workload_rank", "completion", "total"]
-                dataframe(older_ranks[rank_columns].merge(current_ranks[rank_columns], on=ranks, suffixes=("_previous", "_current")), prefix + "rank_change")
+                if changes["new_people"] or changes["missing_people"]:
+                    st.write({"Newly listed": changes["new_people"], "No longer listed": changes["missing_people"]})
+                dataframe(changes["ranks"], prefix + "rank_change")
         reference_panel(engine, actor, cycle, prefix)
         with st.expander("Assignment reconciliation"):
             dataframe(schedule.reference_discrepancies(frame, refs), prefix + "reconcile")
