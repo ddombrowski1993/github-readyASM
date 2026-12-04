@@ -190,6 +190,14 @@ def pmt_monthly_routes(prioritized, target, months, direction):
     return routes, ranked.iloc[capacity:]
 
 
+def refresh_pmt_draft_miles(draft):
+    draft = draft.copy()
+    for _, stops in draft.groupby(["employee_id", "month_start"]):
+        ordered = stops.sort_values(["sequence_number", "store_number"])
+        draft.loc[ordered.index, "miles_from_previous_stop"] = pmt_stop_miles(ordered)
+    return draft
+
+
 def pmt_full_route_miles(stops):
     return float(pd.Series(pmt_stop_miles(stops), dtype=float).sum())
 

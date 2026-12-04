@@ -411,16 +411,30 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO fp_member.stores (store_number, store_name, latitude, longitude,
+                                          assigned_pmt_employee_id, active, created_at, updated_at)
+            VALUES ('202', 'Second assigned store', 40.2, -82.5, 1, true, now(), now())
+        """))
     origin = "https://field-planner.example.test"
     headers = {"Origin": origin}
     endpoint = "/api/workspaces/3/pmt-planning"
-    proposal = {"start": "2027-01", "end": "2027-02", "default_target": 1,
+    proposal = {"start": "2027-01", "end": "2027-02", "default_target": 2,
                 "mode": "Monthly schedule with daily stops", "direction": "North to South",
                 "technicians": [{"id": 1}], "name": "Reviewed test cycle"}
     with TestClient(create_app(), base_url=origin) as client:
         assert client.post("/api/login", headers=headers, json={
             "identifier": "member", "password": "test-password",
         }).is_success
+        draft = client.post(endpoint + "/draft", headers=headers, json=proposal).json()["draft"]
+        assert len(draft) == 2
+        edits = [{"employee_id": row["employee_id"], "store_id": row["store_id"],
+                  "schedule_date": "2027-01-20", "sequence_number": 3 - row["sequence_number"]} for row in draft]
+        invalid = edits[:1] + [edits[1] | {"schedule_date": "2027-02-20"}]
+        assert client.post(endpoint + "/draft", headers=headers, json=proposal | {"edits": invalid}).status_code == 400
+        assert client.post(endpoint + "/draft", headers=headers, json=proposal | {"edits": edits[:1]}).status_code == 400
+        proposal["edits"] = edits
         response = client.post(endpoint + "/publish-review", headers=headers, json=proposal)
         assert response.is_success, response.text
         reviewed = response.json()
@@ -433,10 +447,16 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         response = client.post(endpoint + "/publish-new-cycle", headers=headers, json=publish)
         assert response.is_success, response.text
         published = response.json()
-        assert (published["created"], published["archived"]) == (1, 1)
+        assert (published["created"], published["archived"]) == (2, 1)
         assert client.post(endpoint + "/publish-new-cycle", headers=headers, json=publish).status_code == 409
         with api_environment.connect() as conn:
             assert conn.execute(text("select status from fp_member.schedule_items where id=1")).scalar_one() == "Archived"
             assert conn.execute(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")).scalar_one() == 1
             assert conn.execute(text("select run_name from fp_member.pmt_schedule_runs where id=:id"),
                                 {"id": published["run_id"]}).scalar_one() == proposal["name"]
+            rows = conn.execute(text("""
+                select store_id, schedule_date, sequence_number from fp_member.schedule_items
+                where pmt_schedule_run_id=:id order by sequence_number
+            """), {"id": published["run_id"]}).all()
+            assert rows == [(draft[index]["store_id"], date(2027, 1, 20), sequence)
+                            for index, sequence in [(1, 1), (0, 2)]]

@@ -70,7 +70,7 @@ from src.pmt_schedule_writes import (
 )
 from src.pmt_planning import (
     apply_pmt_rotation_priority, pmt_stop_miles, directional_pmt_stops, optimize_open_store_route,
-    recommended_pmt_stops, pmt_monthly_routes, pmt_full_route_miles, pmt_monthly_target_summary, priority_route_context,
+    recommended_pmt_stops, pmt_monthly_routes, pmt_full_route_miles, pmt_monthly_target_summary, priority_route_context, refresh_pmt_draft_miles,
 )
 from src.smart_import import scan_issue_rows, scan_workbook
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, section_header, sidebar_nav, step_flow
@@ -4923,14 +4923,6 @@ def pmt_route_inputs(assignments, start_month):
 def recommended_pmt_miles(prioritized, target, months):
     routes, _ = pmt_monthly_routes(prioritized, target, months, PMT_RECOMMENDED_ROUTE)
     return pmt_full_route_miles(pd.concat(routes)) if routes else 0.0
-
-
-def refresh_pmt_draft_miles(draft):
-    draft = draft.copy()
-    for _, stops in draft.groupby(["employee_id", "month_start"]):
-        ordered = stops.sort_values(["sequence_number", "store_number"])
-        draft.loc[ordered.index, "miles_from_previous_stop"] = pmt_stop_miles(ordered)
-    return draft
 
 
 def build_pmt_draft(

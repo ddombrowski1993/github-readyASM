@@ -100,6 +100,8 @@ def draft_preview(session, data, *, actor=None, review=False):
         assignments, start, months, target_values, direction, data.get("avoid_weekends", True) is True,
         data.get("avoid_holidays", True) is True, data.get("avoid_pto", True) is True, mode, territories, workday=workday,
     )
+    if "edits" in data:
+        draft = apply_draft_edits(draft, data["edits"])
     payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow)}
     if not review and actor is None:
         return payload
@@ -134,6 +136,38 @@ def draft_preview(session, data, *, actor=None, review=False):
                          )))
     session.commit()
     return result
+
+
+def apply_draft_edits(draft, edits):
+    if not isinstance(edits, list) or len(edits) > len(draft) or any(not isinstance(edit, dict) for edit in edits):
+        raise ValueError("Provide one edit per generated stop.")
+    if not edits:
+        return draft
+    edited = draft.copy()
+    keys = {(int(row.employee_id), int(row.store_id)): index for index, row in draft.iterrows()}
+    seen = set()
+    for edit in edits:
+        key = (edit.get("employee_id"), edit.get("store_id"))
+        if any(type(identifier) is not int for identifier in key) or key in seen or key not in keys:
+            raise TerritoryConflict("A draft stop changed. Regenerate the draft before applying edits.")
+        seen.add(key)
+        index = keys[key]
+        try:
+            scheduled = date.fromisoformat(edit.get("schedule_date"))
+        except (TypeError, ValueError):
+            raise ValueError("Choose a valid schedule date for each stop.") from None
+        month = edited.at[index, "month_start"]
+        if scheduled.replace(day=1) != month:
+            raise ValueError("Choose a date within the stop’s planned month.")
+        sequence = edit.get("sequence_number")
+        group = (draft["employee_id"] == key[0]) & (draft["month_start"] == month)
+        if type(sequence) is not int or not 1 <= sequence <= int(group.sum()):
+            raise ValueError("Stop order must be within the number of stops in the technician’s planned month.")
+        edited.at[index, "sequence_number"] = sequence
+        edited.at[index, "schedule_date"] = scheduled
+    if edited.duplicated(["employee_id", "month_start", "sequence_number"]).any():
+        raise ValueError("Each technician’s stops must have a unique position within the planned month.")
+    return planning.refresh_pmt_draft_miles(edited).sort_values(["month_start", "employee_id", "sequence_number"])
 
 
 def save_targets(session, data, actor):

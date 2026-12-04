@@ -40,6 +40,8 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
   const [options, setOptions] = useState({ avoid_weekends: true, avoid_holidays: true, avoid_pto: true })
   const [draft, setDraft] = useState(null)
   const [review, setReview] = useState(null)
+  const [edits, setEdits] = useState([])
+  const [editorOpen, setEditorOpen] = useState(false)
   const [runName, setRunName] = useState('')
   const [publishConfirmed, setPublishConfirmed] = useState(false)
   const effectiveName = runName || ('PMT · ' + start + (end !== start ? ' to ' + end : ''))
@@ -49,7 +51,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
   const [confirm, setConfirm] = useState(false)
   const selected = data.technicians.filter(row => !disabled.includes(row.id))
   const activeTarget = row => overrides[row.id] == null ? (useSaved ? row.saved_target : Number(target)) : Number(overrides[row.id])
-  function invalidate() { setDraft(null); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
+  function invalidate() { setDraft(null); setEdits([]); setEditorOpen(false); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
   function draftParameters() {
     return {
       start, end, mode, direction, default_target: Number(target), use_saved: useSaved, ...options,
@@ -74,7 +76,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
     setBusy(true); setProblem(''); setNotice('')
     try {
       const result = await post(endpoint + (save ? '/publish-new-cycle' : '/publish-review'), {
-        ...draftParameters(), name: effectiveName,
+        ...draftParameters(), edits, name: effectiveName,
         ...(save ? { confirm: publishConfirmed, signature: review.signature } : {}),
       })
       if (save) {
@@ -87,6 +89,19 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
     } catch (error) {
       setReview(null)
       setPublishConfirmed(false)
+      if (error.status === 401) onExpired()
+      else setProblem(error.message)
+    } finally { setBusy(false) }
+  }
+  async function applyEdits(changes) {
+    setBusy(true); setProblem(''); setReview(null); setPublishConfirmed(false)
+    try {
+      const updated = await post(endpoint + '/draft', { ...draftParameters(), edits: changes })
+      setDraft(updated)
+      setEdits(changes)
+      setEditorOpen(false)
+      setNotice('Draft dates and stop order updated.')
+    } catch (error) {
       if (error.status === 401) onExpired()
       else setProblem(error.message)
     } finally { setBusy(false) }
@@ -158,6 +173,10 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
       {!!draft.unscheduled.length && <Grid id="store_id" rows={draft.unscheduled} columns={{
         Technician: 'Technician', 'Store Number': 'Store', Reason: 'Unscheduled reason',
       }} />}
+      {!!draft.draft.length && <Button onClick={() => setEditorOpen(!editorOpen)}>
+        {editorOpen ? 'Close draft editor' : 'Edit draft dates and stop order'}
+      </Button>}
+      {editorOpen && <DraftEditor rows={draft.draft} busy={busy} apply={applyEdits} />}
       {!!draft.draft.length && <div className="inline-edit">
         <label>Schedule name <input maxLength={220} value={effectiveName} onChange={event => {
           setRunName(event.target.value); setReview(null); setPublishConfirmed(false)
@@ -178,6 +197,31 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
       </Panel>}
     </>}
   </Panel>
+}
+
+function DraftEditor({ rows, busy, apply }) {
+  const [changes, setChanges] = useState(() => rows.map(row => ({
+    employee_id: row.employee_id, store_id: row.store_id,
+    schedule_date: row.schedule_date.slice(0, 10), sequence_number: row.sequence_number,
+  })))
+
+  function update(index, field, value) {
+    setChanges(current => current.map((row, position) => index === position ? { ...row, [field]: value } : row))
+  }
+
+  return <form onSubmit={event => { event.preventDefault(); apply(changes) }}>
+    <Grid columns={{ technician: 'Technician', store: 'Store', month: 'Planned month', date: 'Scheduled date', position: 'Stop order' }}
+      rows={rows.map((row, index) => ({
+        technician: row.technician,
+        store: row.store_number,
+        month: row.month,
+        date: <input required type="date" aria-label={'Date for store ' + row.store_number} value={changes[index].schedule_date}
+          onChange={event => update(index, 'schedule_date', event.target.value)} />,
+        position: <input required type="number" min="1" aria-label={'Stop order for store ' + row.store_number} value={changes[index].sequence_number}
+          onChange={event => update(index, 'sequence_number', Number(event.target.value))} />,
+      }))} />
+    <Button type="submit" variant="primary" disabled={busy}>Apply draft edits</Button>
+  </form>
 }
 
 function PriorityRoute({ data, endpoint, onExpired }) {
