@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Activity, ArrowRight, BarChart3, Building2, CalendarDays, ChevronDown, ChevronsLeft, CircleHelp, CloudSun, Eye, EyeOff, FileBarChart, LayoutDashboard, LogOut, Map, Menu, Moon, Shield, Store, Sun, Users, X } from 'lucide-react'
 import { Brand, Button, IconButton, Select } from './ui'
 import { api, LiveDashboard, LiveDirectory, post } from './live'
-import { EquipmentReporting, OperationsRegister, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
+import { EquipmentReporting, OperationsRegister, PmtCarryover, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
 import './styles.css'
 
 const Help = lazy(() => import('./Help'))
@@ -28,7 +28,7 @@ const legacyPaths = {
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', 'Help', 'Manager Playbook', ...Object.keys(operations)])
+  'equipment', 'Work Order Analytics', 'Carryover & Backlog', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const legacyUrl = page => '/legacy' + legacyPaths[page]
 
@@ -121,6 +121,7 @@ function App() {
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />}
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace} kind={page.toLowerCase()} onExpired={expire} />}
+        {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire} />}

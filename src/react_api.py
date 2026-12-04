@@ -28,6 +28,7 @@ from src.auth import (
 from src.database import dashboard_counts
 from src import react_workflows as workflows
 from src import react_territories as territories
+from src import react_carryover
 from src.shared_web_session import COOKIE, revoke_session, user_for_session
 
 SESSION_SECONDS = 8 * 60 * 60
@@ -336,6 +337,52 @@ def map_edit_transaction(request, data):
         return JSONResponse(result)
 
 
+def pmt_carryover_view(request):
+    schema = workspace_schema(request)
+    technician = request.query_params.get("technician")
+    try:
+        technician = int(technician) if technician else None
+    except ValueError:
+        raise ApiError(400, "Choose a valid technician.") from None
+    scope = request.query_params.get("scope", "all")
+    search, _ = search_params(request)
+    export_format = request.query_params.get("format")
+    if scope not in {"all", "assigned", "unassigned"} or export_format not in {None, "xlsx", "pdf"}:
+        raise ApiError(400, "Choose valid carryover filters.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        overview = react_carryover.overview(session, technician, scope, search)
+    if not export_format:
+        return safe_json(overview)
+    mime = "application/pdf" if export_format == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(react_carryover.export(overview, export_format), media_type=mime, headers={
+        "Content-Disposition": f"attachment; filename=pmt-carryover.{export_format}",
+    })
+
+
+def pmt_carryover_records(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(react_carryover.review_options(session))
+
+
+async def pmt_carryover_review(request):
+    require_origin(request)
+    return await run_in_threadpool(write_pmt_carryover_review, request, await json_payload(request))
+
+
+def write_pmt_carryover_review(request, data):
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            react_carryover.save_review(session, request.path_params["record"], data, actor["email"] or actor["username"])
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        session.commit()
+    return JSONResponse({"ok": True})
+
+
 def equipment_snapshots(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -549,6 +596,9 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/map/history", map_history),
         Route("/api/workspaces/{workspace}/map/{operation}/{territory:int}", map_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/{operation}", map_edit, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-carryover", pmt_carryover_view),
+        Route("/api/workspaces/{workspace}/pmt-carryover/records", pmt_carryover_records),
+        Route("/api/workspaces/{workspace}/pmt-carryover/records/{record:int}", pmt_carryover_review, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment", equipment_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),

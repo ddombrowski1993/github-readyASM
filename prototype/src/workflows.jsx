@@ -463,3 +463,108 @@ function EquipmentImport({ path, onImported, onExpired }) {
     </details>
   </Panel>
 }
+
+const CARRYOVER_STATUSES = ['Open Carryover', 'Resolved / Completed', 'Excluded / Invalid']
+
+export function PmtCarryover({ workspace, onExpired }) {
+  const endpoint = 'workspaces/' + workspace + '/pmt-carryover'
+  const [technician, setTechnician] = useState('')
+  const [scope, setScope] = useState('all')
+  const [input, setInput, query] = useSearch()
+  const [showMap, setShowMap] = useState(false)
+  const [reviews, setReviews] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const params = { q: query, scope, ...(technician ? { technician } : {}) }
+  const { data, error } = useResource(endpoint + '?' + new URLSearchParams({ ...params, rev: revision }), onExpired, true)
+  const rows = data?.details ?? []
+  return <>
+    <h1>Carryover &amp; Backlog</h1>
+    {!data ? <Pending error={error} /> : <>
+      {error && <p role="alert">{error}</p>}
+      <div className="stats">{Object.entries(data.totals).map(([label, value], i) =>
+        <Stat key={label} icon={ClipboardList} tone={['blue','violet','orange','mint'][i % 4]} label={label} value={value} />)}</div>
+      <Panel title="Current technician backlog" subtitle="Prior-cycle cancelled work orders matched to current stores and assignments">
+        <Grid rows={data.summary} id="employee_id" columns={{
+          'Current PMT': 'Technician', 'Assigned Stores': 'Assigned', 'Carryover Stores': 'Carryover',
+          'Cancelled WOs': 'Cancelled WOs', 'Carryover Scheduled': 'Scheduled', '% Carryover': 'Carryover %',
+        }} />
+      </Panel>
+      <Panel title="Carryover store evidence" action={<SearchBox value={input} onChange={setInput} placeholder="Find store or technician…" />}>
+        <div className="filterbar">
+          <Select label="Technician" value={technician} onChange={setTechnician} options={[
+            { value: '', label: 'All technicians' }, ...data.summary.map(row => ({ value: String(row.employee_id), label: row['Current PMT'] })),
+          ]} />
+          <Select label="Assignment status" value={scope} onChange={value => { setScope(value); setTechnician('') }}
+            options={[{ value: 'all', label: 'All stores' }, { value: 'assigned', label: 'Assigned' }, { value: 'unassigned', label: 'Unassigned' }]} />
+          <Button onClick={() => setShowMap(value => !value)}>{showMap ? 'Hide carryover map' : 'Show carryover map'}</Button>
+          <Button onClick={() => setReviews(value => !value)}>{reviews ? 'Close carryover review' : 'Review status and routing priority'}</Button>
+        </div>
+        <div className="download-row">{['xlsx', 'pdf'].map(format => <a key={format} className="button"
+          href={'/api/' + endpoint + '?' + new URLSearchParams({ ...params, format })}>
+          <Download size={15} />{format === 'xlsx' ? 'Carryover Excel' : 'Carryover PDF'}
+        </a>)}</div>
+        {showMap && <Suspense fallback={<Pending />}><GeographicMap title="PMT carryover map"
+          stores={rows.map(row => ({ ...row, id: row.store_id, store_number: row.Store }))}
+          colorFor={row => row.Status === 'Scheduled' ? '#007d57' : '#bd4c06'}
+          describe={row => [row.Address, row['Current PMT'], row['Current Schedule Status'], row['Source Cycle']]} /></Suspense>}
+        <Grid rows={rows} id="store_id" columns={{ Store: 'Store', Address: 'Address', City: 'City', 'Current PMT': 'Technician',
+          'Cancelled WOs': 'Cancelled WOs', 'Source Cycle': 'Source cycle', 'Current Schedule Status': 'Schedule status',
+          'Last Completed': 'Last completed', 'Previous PM Tech': 'Previous PMT', 'WO Numbers': 'Work orders' }} />
+      </Panel>
+      {!!data.unresolved.length && <Panel title="Unmatched or out-of-scope evidence">
+        <Grid rows={data.unresolved} columns={{ Store: 'Store', 'Source Cycle': 'Source cycle', 'Raw Store Value': 'Original value', Reason: 'Reason' }} />
+      </Panel>}
+      {reviews && <CarryoverReview endpoint={endpoint} revision={revision} onExpired={onExpired}
+        onSave={() => setRevision(value => value + 1)} />}
+    </>}
+  </>
+}
+
+function CarryoverReview({ endpoint, revision, onExpired, onSave }) {
+  const path = endpoint + '/records'
+  const { data, error } = useResource(path + '?rev=' + revision, onExpired)
+  const [selected, setSelected] = useState('')
+  const [notice, setNotice] = useState('')
+  const row = data?.find(record => String(record.id) === selected)
+  return <Panel title="Review carryover evidence" subtitle="A reason and confirmation are required for a status or routing-priority change.">
+    {notice && <p role="status">{notice}</p>}
+    {!data ? <Pending error={error} /> : <Select label="Store and source cycle" value={selected} onChange={value => { setSelected(value); setNotice('') }}
+      options={[{ value: '', label: 'Choose a record' }, ...data.map(record => ({
+        value: String(record.id), label: [record.store || 'Unidentified store', record.cycle, record.status].join(' · '),
+      }))]} />}
+    {row && <CarryoverReviewForm key={row.id + ':' + row.version} path={path} row={row} onExpired={onExpired}
+      onSave={() => { setNotice('Carryover review saved.'); onSave() }} />}
+  </Panel>
+}
+
+function CarryoverReviewForm({ path, row, onExpired, onSave }) {
+  const [status, setStatus] = useState(row.status)
+  const [priority, setPriority] = useState(row.priority)
+  const [confirmed, setConfirmed] = useState(false)
+  const [reason, setReason] = useState('')
+  const [pending, setPending] = useState(false)
+  const [problem, setProblem] = useState('')
+  async function submit(event) {
+    event.preventDefault()
+    setPending(true)
+    setProblem('')
+    try {
+      await post(path + '/' + row.id, { status, priority, confirm: confirmed, reason, version: row.version })
+      onSave()
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setProblem(error.message)
+    } finally { setPending(false) }
+  }
+  return <>
+    {row.reason && <p>Last review by {row.reviewer || 'Unknown'} · {row.reason}</p>}
+    <form className="inline-edit" onSubmit={submit}>
+      <Select label="Review status" value={status} onChange={setStatus} options={CARRYOVER_STATUSES} />
+      <label>Reason or completion reference<input value={reason} maxLength={1000} required onChange={event => setReason(event.target.value)} /></label>
+      <label className="checkbox-row"><input type="checkbox" checked={priority} onChange={event => setPriority(event.target.checked)} />Use as routing priority while open</label>
+      <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />Confirm carryover change</label>
+      <Button variant="primary" type="submit" disabled={pending || !confirmed || !reason.trim()}>Save carryover review</Button>
+    </form>
+    {problem && <p role="alert">{problem}</p>}
+  </>
+}

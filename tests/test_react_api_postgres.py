@@ -1,5 +1,6 @@
 """Run against a fresh, disposable PostgreSQL instance on a local Unix socket."""
 import os
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,15 @@ def api_environment(monkeypatch):
             INSERT INTO schedule_items (schedule_id, schedule_date, sequence_number, store_id, employee_id, pmt_schedule_run_id,
                                         work_type, status, rain_delay, created_at, updated_at)
             VALUES (1, '2027-01-10', 1, 1, 1, 1, 'PMT', 'Scheduled', false, now(), now());
+            INSERT INTO pmt_carryover_imports
+                (filename, fingerprint, source_start, source_end, imported_by, raw_row_count, cancelled_pm_row_count,
+                 unique_store_count, matched_count, unmatched_count, duplicate_wo_count, filters, created_at, updated_at)
+            VALUES ('fixture.csv', 'fixture', '2026-07-01', '2026-12-31', 'Fixture', 1, 1, 1, 1, 0, 0, '{}', now(), now());
+            INSERT INTO pmt_carryover_stores
+                (import_id, store_id, source_start, source_end, source_store_key, store_number, cancelled_wo_count,
+                 source_detail, status, routing_priority, priority_reason, created_at, updated_at)
+            VALUES (1, 1, '2026-07-01', '2026-12-31', '101', '101', 1, '{"work_orders":["PM-1001"]}',
+                    'Open Carryover', true, 'Prior-cycle cancelled WOs', now(), now());
             INSERT INTO pm_work_order_snapshots (workspace_key, work_order_id, store_number, normalized_status, first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
             VALUES ('member', 'WO-member', '101', 'Open', now(), now(), true, now(), now()),
                    ('outside', 'WO-outside', '101', 'Open', now(), now(), true, now(), now());
@@ -193,6 +203,27 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
                            "version": current_area["updated_at"]}).status_code == 200
         assert not client.get(map_path).json()["areas"]
         assert client.get(map_path).json()["stores"][0]["pmt_id"] == 2
+        backlog = workspace + "/pmt-carryover"
+        backlog_view = client.get(backlog, params={"technician": 2})
+        assert backlog_view.status_code == 200
+        assert backlog_view.json()["totals"]["Carryover Stores"] == 1
+        assert backlog_view.json()["details"][0]["WO Numbers"] == "PM-1001"
+        assert client.get(backlog, params={"scope": "unassigned"}).json()["details"] == []
+        assert client.get(backlog.replace("/3/", "/4/")).status_code == 403
+        from openpyxl import load_workbook
+        export = client.get(backlog, params={"format": "xlsx", "technician": 2})
+        book = load_workbook(BytesIO(export.content), read_only=True)
+        assert book.sheetnames == ["Technician backlog", "Carryover stores", "Needs review"]
+        assert "101" in list(book["Carryover stores"].values)[1]
+        book.close()
+        assert client.get(backlog, params={"format": "pdf"}).content.startswith(b"%PDF")
+        evidence = client.get(backlog + "/records").json()[0]
+        review = {"status": "Resolved / Completed", "priority": False, "reason": "Completion evidence",
+                  "version": evidence["version"]}
+        assert client.post(backlog + "/records/1", json=review, headers=headers).status_code == 400
+        assert client.post(backlog + "/records/1", json={**review, "confirm": True}, headers=headers).status_code == 200
+        assert client.post(backlog + "/records/1", json={**review, "confirm": True}, headers=headers).status_code == 409
+        assert client.get(backlog).json()["totals"]["Carryover Stores"] == 0
         assert client.get(workspace + "/equipment").json()[0]["id"] == 1
         overview = client.get(workspace + "/equipment/1").json()
         assert overview["totals"]["completion"] == 0.5
