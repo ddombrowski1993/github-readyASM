@@ -407,6 +407,46 @@ def test_attendance_create_edit_reports_and_workspace_permissions(api_environmen
         assert client.get(route, params=filters | {"category": ""}).json()["rows"] == []
 
 
+def test_managed_attendance_rollup_preserves_manager_scope(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    params = {"start": "2027-01-01", "end": "2027-01-31"}
+    route = "/api/managed-attendance"
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO fp_outside.employees (full_name, role, active, created_at, updated_at)
+            VALUES ('Outside Technician','PMT',true,now(),now());
+            INSERT INTO fp_member.calloff_pto (employee_id, event_type, status, event_date, end_date, notes, created_at, updated_at)
+            VALUES (1,'PTO','Approved','2027-01-30','2027-02-02','Managed absence',now(),now()),
+                   (1,'PTO','Denied','2027-01-31',null,'Denied fixture',now(),now());
+            INSERT INTO fp_outside.calloff_pto (employee_id, event_type, status, event_date, notes, created_at, updated_at)
+            VALUES (1,'Call Off','Logged','2027-01-31','Outside absence',now(),now());
+        """))
+    for username in ["member", "manager", "admin"]:
+        with TestClient(create_app(), base_url=origin) as client:
+            assert client.post("/api/login", headers=headers, json={"identifier": username, "password": "test-password"}).is_success
+            rollup = client.get(route, params=params | {"workspace": "4"})
+            if username == "member":
+                assert rollup.status_code == 403
+                continue
+            assert rollup.is_success, rollup.text
+            payload = rollup.json()
+            notes = {row["notes"] for row in payload["rows"]}
+            expected = {"Managed absence"} if username == "manager" else {"Managed absence", "Outside absence"}
+            assert notes == expected
+            assert payload["totals"]["pto"] == 2
+            assert payload["totals"]["call_off"] == (username == "admin")
+            downloaded = client.get(route, params=params | {"format": "xlsx"})
+            workbook = load_workbook(BytesIO(downloaded.content), read_only=True)
+            assert "Managed absence" in next(row for row in workbook.active.values if "Managed absence" in row)
+            assert (b"Outside absence" in client.get(route, params=params | {"format": "csv"}).content) == (username == "admin")
+            assert client.post(route, headers=headers, json={}).status_code == 405
+
+
 def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_environment, monkeypatch):
     from openpyxl import load_workbook
     from src import pmt_schedule_exports

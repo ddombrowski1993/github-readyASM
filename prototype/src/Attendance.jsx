@@ -41,7 +41,7 @@ function Calendar({ rows, start, end }) {
   </div>
 }
 
-export default function Attendance({ workspace, onExpired }) {
+export default function Attendance({ workspace, role, onExpired }) {
   const [tab, setTab] = useState(tabs[0])
   const [calendar, setCalendar] = useState(false)
   const [filters, setFilters] = useState(initialFilters)
@@ -82,13 +82,14 @@ export default function Attendance({ workspace, onExpired }) {
     }
   }
 
-  if (!data) return <Pending error={error} />
+  const sections = ['Manager', 'Admin'].includes(role) ? [...tabs, 'Managed areas'] : tabs
   return <>
     <nav className="attendance-tabs" aria-label="Attendance sections">
-      {tabs.map(name => <Button key={name} aria-pressed={tab === name} variant={tab === name ? 'primary' : 'secondary'}
+      {sections.map(name => <Button key={name} aria-pressed={tab === name} variant={tab === name ? 'primary' : 'secondary'}
         onClick={() => name === 'Add Event' ? openForm() : setTab(name)}>{name}</Button>)}
     </nav>
     {feedback && <p className="panel" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+    {tab === 'Managed areas' ? <ManagedAttendance onExpired={onExpired} /> : !data ? <Pending error={error} /> : <>
     {tab === tabs[0] && <>
       <div className="stats-grid">{['Call Off', 'PTO', 'Left Early', 'No Call No Show'].map((kind, index) =>
         <Stat key={kind} label={kind} value={data.totals[kind]} detail="Days in the selected range" icon={CalendarDays} tone={['blue', 'green', 'orange', 'teal'][index]} />)}</div>
@@ -141,5 +142,39 @@ export default function Attendance({ workspace, onExpired }) {
       <div className="attendance-tabs">{[['csv', 'CSV'], ['xlsx', 'Excel'], ['pdf', 'PDF']].map(([format, label]) =>
         <a className="button secondary" key={format} href={'/api/' + base + '/' + format} download><Download size={16} /> {label}</a>)}</div>
     </Panel>}
+    </>}
   </>
+}
+
+
+function ManagedAttendance({ onExpired }) {
+  const [start, setStart] = useState(monthStart)
+  const [end, setEnd] = useState(localDay)
+  const params = { start, end }
+  const path = 'managed-attendance?' + new URLSearchParams(params)
+  const { data, error } = useResource(path, onExpired)
+  const totals = data?.totals
+  return <Panel title="Managed attendance" subtitle="Review attendance across managed workspaces. Choose an individual workspace to make changes.">
+    <div className="attendance-fields">
+      <Field label="Managed attendance start"><input type="date" value={start} onChange={e => e.target.value && setStart(e.target.value)} /></Field>
+      <Field label="Managed attendance through"><input type="date" value={end} onChange={e => e.target.value && setEnd(e.target.value)} /></Field>
+    </div>
+    {!data ? <Pending error={error} /> : <>
+      {!!totals.unavailable.length && <p role="status">Attendance unavailable for {totals.unavailable.join(', ')}.</p>}
+      <div className="stats-grid">{[
+        ['Managed areas with records', totals.areas, 'teal'], ['Employees off today', totals.off_today, 'orange'],
+        ['Call-off days', totals.call_off, 'blue'], ['PTO days', totals.pto, 'green'],
+      ].map(([label, value, tone]) => <Stat key={label} label={label} value={value} icon={CalendarDays} tone={tone} />)}</div>
+      <div className="attendance-tabs">{[['csv', 'CSV'], ['xlsx', 'Excel']].map(([format, label]) => (
+        <a key={format} className="button secondary" href={'/api/managed-attendance?' + new URLSearchParams({ ...params, format })} download>
+          <Download size={16} /> {label}
+        </a>
+      ))}</div>
+      <Grid columns={{ 'Roll-Up Manager': 'Roll-up manager', 'Managed Area': 'Managed area', employee: 'Employee', team_name: 'Team',
+        event_type: 'Event type', event_date: 'Starts', end_date: 'Ends', days_in_range: 'Days in range',
+        status: 'Status', approved_by: 'Approved by', notes: 'Notes' }} rows={data.rows.map(row => ({
+        ...row, event_date: isoDay(row.event_date), end_date: isoDay(row.end_date || row.event_date),
+      }))} />
+    </>}
+  </Panel>
 }

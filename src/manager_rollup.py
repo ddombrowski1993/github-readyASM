@@ -17,7 +17,11 @@ def _rollup_manager_label(account, current_user_id, users_by_id):
         return _account_label(account)
     manager_id = int(manager_id)
     manager = users_by_id.get(manager_id)
+    seen = set()
     while manager and manager.get("manager_user_id") and int(manager["manager_user_id"]) != current_user_id:
+        if manager_id in seen:
+            return _account_label(account)
+        seen.add(manager_id)
         manager_id = int(manager["manager_user_id"])
         manager = users_by_id.get(manager_id)
     if manager_id == current_user_id:

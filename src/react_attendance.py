@@ -3,15 +3,16 @@ from datetime import date, timedelta
 from io import BytesIO
 
 import pandas as pd
-from sqlalchemy import Date, Integer, bindparam, select, text
+from sqlalchemy import Date, Integer, bindparam, inspect, select, text
 
 from src.attendance import EVENT_TYPES, EVENT_STATUSES, add_event_days, countable_attendance_events, event_days_total
 from src.database import write_undo_snapshot
 from src.exports import csv_bytes, excel_bytes
+from src.manager_rollup import _account_label, _rollup_manager_label
 from src.models import AuditLog, CalloffPTO, Employee
 from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
-from src.react_workflows import json_records
+from src.react_workflows import json_records, workspace_session
 
 FIELDS = {
     "employee": "Employee", "event_type": "Event type", "event_date": "Start date", "end_date": "End date",
@@ -156,3 +157,47 @@ def download(session, kind):
     stream = BytesIO()
     build_pdf_document(stream, "Call Off / PTO Report", frame, max_rows=None)
     return stream.getvalue()
+
+
+
+def managed_rollup(engine, accounts, params, user_id):
+    start, end = bounds(params)
+    areas = {int(account["id"]): account for account in accounts}
+    frames, unavailable = [], []
+    for identifier, account in areas.items():
+        if identifier == user_id:
+            continue
+        label = _account_label(account)
+        schema = "fp_" + (account["account_slug"] or "")
+        with workspace_session(engine, schema) as session:
+            tables = inspect(session.connection()).get_table_names(schema=schema)
+            if not {"calloff_pto", "employees", "teams"}.issubset(tables):
+                unavailable.append(label)
+                continue
+            frame = countable_attendance_events(events(session, start, end))
+        if frame.empty:
+            continue
+        frame = frame.drop(columns=["id", "employee_id", "updated_at"])
+        frame.insert(0, "Roll-Up Manager", _rollup_manager_label(account, user_id, areas))
+        frame.insert(1, "Managed Area", label)
+        for heading, key in [("Managed Email", "email"), ("Managed Position", "position_title"),
+                             ("Managed S Number", "s_number"), ("Managed City", "city"), ("Managed State", "state")]:
+            frame[heading] = account.get(key) or ""
+        frames.append(frame)
+    rows = add_event_days(pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(), start, end, "days_in_range")
+    today = date.today()
+    off_today = 0
+    if not rows.empty:
+        event_start = pd.to_datetime(rows["event_date"], errors="coerce")
+        event_end = pd.to_datetime(rows["end_date"], errors="coerce").fillna(event_start)
+        off_today = rows.loc[(event_start <= pd.Timestamp(today)) & (event_end >= pd.Timestamp(today)), "employee"].nunique()
+    return rows, {
+        "areas": int(rows["Managed Area"].nunique()) if not rows.empty else 0,
+        "off_today": int(off_today), "call_off": event_days_total(rows, "Call Off", start, end),
+        "pto": event_days_total(rows, "PTO", start, end), "unavailable": unavailable,
+    }
+
+
+def managed_download(frame, kind):
+    sanitized = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
+    return excel_bytes(sanitized) if kind == "xlsx" else csv_bytes(sanitized)

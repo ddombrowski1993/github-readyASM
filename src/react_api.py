@@ -657,6 +657,34 @@ def work_order_register(request):
         return safe_json(workflows.work_order_register(session, slug, query, page))
 
 
+def managed_attendance(request):
+    user = auth_required(request)
+    if user["account_role"] not in {"Admin", "Manager"}:
+        raise ApiError(403, "Only managers and administrators can view managed attendance.")
+    engine = request.app.state.engine
+    permitted = {row["id"] for row in allowed_accounts(engine, user)}
+    with engine.connect() as connection:
+        accounts = [dict(row) for row in connection.execute(text("""
+            select id, first_name, last_name, email, account_slug, manager_user_id,
+                   to_jsonb(u)->>'position_title' as position_title, to_jsonb(u)->>'s_number' as s_number,
+                   to_jsonb(u)->>'city' as city, to_jsonb(u)->>'state' as state
+            from public.app_users u where id = any(:permitted) order by id
+        """), {"permitted": sorted(permitted)}).mappings()]
+    try:
+        frame, totals = react_attendance.managed_rollup(engine, accounts, request.query_params, user["id"])
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    kind = request.query_params.get("format")
+    if kind is None:
+        return JSONResponse({"rows": workflows.json_records(frame), "totals": totals})
+    if kind not in {"csv", "xlsx"}:
+        raise ApiError(400, "Choose CSV or Excel.")
+    mime = "text/csv" if kind == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(react_attendance.managed_download(frame, kind), media_type=mime, headers={
+        "Content-Disposition": f"attachment; filename=manager_rollup_calloff_pto.{kind}",
+    })
+
+
 def attendance_read(request):
     schema = workspace_schema(request)
     operation = request.path_params.get("view")
@@ -898,6 +926,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),
+        Route("/api/managed-attendance", managed_attendance),
         Route("/api/workspaces/{workspace}/attendance", attendance_read),
         Route("/api/workspaces/{workspace}/attendance", attendance_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),

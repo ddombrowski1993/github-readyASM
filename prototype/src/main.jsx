@@ -33,7 +33,7 @@ const legacyPaths = {
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps',
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
-const comparisonPages = new Set(['Help', 'Manager Playbook'])
+const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
 })
@@ -159,7 +159,7 @@ function App() {
           <Help key={page} playbook={page === 'Manager Playbook'} navigate={navigate} />
         </Suspense>}
         {page === 'Call-Off & PTO' && <Suspense fallback={<p role="status">Loading attendance…</p>}>
-          <Attendance key={workspace} workspace={workspace} onExpired={expire} />
+          <Attendance key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} />
         </Suspense>}
         {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]} onExpired={expire} />}
 
