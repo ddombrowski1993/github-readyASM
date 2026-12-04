@@ -1,5 +1,6 @@
 """Same-origin React API. Uses an explicitly configured Field Planner database."""
 from contextlib import asynccontextmanager
+from functools import partial
 from hashlib import sha256
 import json
 import os
@@ -302,6 +303,33 @@ def schedule_stops(request):
             "Content-Disposition": f"attachment; filename=pmt-schedule-{run['id']}.{download}",
         })
     return JSONResponse(workflows.json_records(frame))
+
+
+def pmt_reconciliation_scan(request):
+    from src.pmt_reconciliation import scan
+    from src.pmt_schedule_reader import read_query
+
+    schema = workspace_schema(request)
+    params = request.query_params
+    run_id = params.get("run", "")
+    if run_id and (not run_id.isascii() or not run_id.isdecimal() or len(run_id) > 9):
+        raise ApiError(400, "Choose a valid schedule run.")
+    try:
+        start = date.fromisoformat(params["date"]) if params.get("date") else date.today()
+    except ValueError:
+        raise ApiError(400, "Enter a valid effective date.") from None
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        runs = [row for row in workflows.published_runs(session) if row["status"].strip().lower() == "published"]
+        identifier = int(run_id) if run_id else None
+        if identifier is not None and not any(row["id"] == identifier for row in runs):
+            raise ApiError(404, "Published schedule not found.")
+        result = scan(start, identifier, params.get("all-dates") == "true",
+                      query=partial(read_query, session=session), workspace=schema)
+    frames = ("conflicts", "assigned_not_scheduled", "affected", "protected")
+    return safe_json({
+        "runs": runs, "diagnostics": result["diagnostics"],
+        **{key: workflows.json_records(result[key]) for key in frames},
+    })
 
 
 def workspace_map(request):
@@ -722,6 +750,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/map/history", map_history),
         Route("/api/workspaces/{workspace}/map/{operation}/{territory:int}", map_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/{operation}", map_edit, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_scan),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),
         Route("/api/workspaces/{workspace}/pmt-planning/{operation}", pmt_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover", pmt_carryover_view),

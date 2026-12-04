@@ -8,6 +8,7 @@ import './styles.css'
 
 const Help = lazy(() => import('./Help'))
 const Attendance = lazy(() => import('./Attendance'))
+const PmtReconciliation = lazy(() => import('./PmtReconciliation'))
 const PmtPlanning = lazy(() => import('./PmtPlanning'))
 
 const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred', 'Site Visits': 'visits' }
@@ -30,7 +31,7 @@ const legacyPaths = {
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'Carryover & Backlog', 'Call-Off & PTO', 'Help', 'Manager Playbook', ...Object.keys(operations)])
+  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Help', 'Manager Playbook'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
@@ -145,6 +146,9 @@ function App() {
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace} kind={page.toLowerCase()} onExpired={expire} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
           <PmtPlanning key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />
+        </Suspense>}
+        {page === 'Schedule reconciliation' && <Suspense fallback={<p role="status">Loading reconciliation…</p>}>
+          <PmtReconciliation key={workspace} workspace={workspace} onExpired={expire} />
         </Suspense>}
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} onExpired={expire} />}

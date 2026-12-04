@@ -482,3 +482,16 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
             """), {"id": published["run_id"]}).all()
             assert rows == [(draft[index]["store_id"], date(2027, 1, 20), sequence)
                             for index, sequence in [(1, 1), (0, 2)]]
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.stores set assigned_pmt_employee_id=2 where store_number='101'"))
+        reconciliation = "/api/workspaces/3/pmt-reconciliation"
+        selection = {"date": "2027-01-17", "run": published["run_id"]}
+        scanned = client.get(reconciliation, params=selection)
+        assert scanned.is_success, scanned.text[:500]
+        changed, = scanned.json()["conflicts"]
+        assert (changed["store_number"], changed["scheduled_technician"], changed["assigned_technician"]) == (
+            "101", "Field Technician", "Second PMT",
+        )
+        assert [row["store_number"] for row in scanned.json()["assigned_not_scheduled"]] == ["101"]
+        assert client.get(reconciliation.replace("/3/", "/4/"), params=selection).status_code == 403
+        assert client.get(reconciliation, params=selection | {"run": "2"}).status_code == 404
