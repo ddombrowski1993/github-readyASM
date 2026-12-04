@@ -81,6 +81,14 @@ def api_environment(monkeypatch):
                  'Area Manager', 'area manager', 'Regional Manager', 'Director', 'Accepted', 'Accepted',
                  'Bean-to-Cup', '', '', '', '', '', '', '');
         """)
+        connection.exec_driver_sql("""
+            INSERT INTO fp_member.followups (issue_title, status, created_at, updated_at)
+            VALUES ('Inspect cooler', 'Open', now(), now()), ('Other task', 'Open', now(), now());
+            INSERT INTO fp_member.uploaded_files (related_table, related_id, file_name, file_path_or_url, uploaded_at)
+            VALUES ('followups', 1, 'missing.png', 'uploads/missing.png', now());
+        """)
+        connection.execute(text(Path("database_migrations/react_attachment_content.sql").read_text()))
+        connection.execute(text(Path("database_migrations/react_attachment_content.sql").read_text()))
     monkeypatch.setenv("FIELD_PLANNER_API_DATABASE_URL", raw_url)
     monkeypatch.setenv("FIELD_PLANNER_DATABASE_INSTANCE_ID", "react-test")
     monkeypatch.setenv("FIELD_PLANNER_API_ORIGIN", "https://field-planner.example.test")
@@ -143,6 +151,44 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         assert overview["summary"]["asm"][0]["open"] == 1
         assert client.get(workspace + "/equipment/1", params={"asm": "missing"}).json()["orders_total"] == 0
         assert client.get(workspace + "/work-orders").json()["rows"][0]["work_order_id"] == "WO-member"
+        register = workspace + "/operations/followups"
+        assert client.get(register, params={"q": "cooler"}).json()["total"] == 1
+        attachment_path = register + "/1/attachments"
+        assert not client.get(attachment_path).json()[0]["available"]
+        assert client.get(attachment_path + "/1").status_code == 404
+        pdf = b"%PDF-1.4\n%%EOF"
+        mime = {"Content-Type": "application/octet-stream"}
+        assert client.post(attachment_path, params={"name": "receipt.pdf"}, content=pdf, headers=mime).status_code == 403
+        assert client.post(attachment_path, params={"name": "../receipt.pdf"}, content=pdf, headers={**headers, **mime}).status_code == 400
+        assert client.post(attachment_path, params={"name": "receipt.pdf"}, content=b"not a PDF", headers={**headers, **mime}).status_code == 400
+        upload = client.post(attachment_path, params={"name": "receipt.pdf"}, content=pdf, headers={**headers, **mime})
+        assert upload.status_code == 201
+        attachment_id = str(upload.json()["id"])
+        downloaded = client.get(attachment_path + "/" + attachment_id)
+        assert downloaded.content == pdf
+        assert downloaded.headers["content-disposition"].endswith("receipt.pdf")
+        assert client.get(register + "/2/attachments/" + attachment_id).status_code == 404
+        assert client.get(attachment_path.replace("/3/", "/4/") + "/" + attachment_id).status_code == 403
+        import_path = workspace + "/equipment/import"
+        csv = (
+            b"7-11 ID,Work Order,WO Description,Assigned Tech,ASM,RSM,Director,Functional Status\n"
+            b"101,5001,2027 1st half bean-to-cup PM,Field Technician,Area Manager,Regional Manager,Director,Accepted\n"
+        )
+        import_headers = {**headers, **mime}
+        preview = client.post(import_path, params={"name": "new.csv"}, content=csv, headers=import_headers)
+        assert preview.status_code == 200
+        validation = preview.json()
+        assert validation["valid"] and validation["cycle"] == "2027 H1"
+        assert len(client.get(workspace + "/equipment").json()) == 1
+        options = {"name": "new.csv", "sheet": "CSV", "confirm": "true", "digest": validation["digest"],
+                   "date": "2027-02-12", "cycle": "2027 H1"}
+        assert client.post(import_path, params={**options, "digest": "invalid"}, content=csv, headers=import_headers).status_code == 409
+        saved = client.post(import_path, params=options, content=csv, headers=import_headers)
+        assert saved.status_code == 200 and saved.json()["created"]
+        duplicate = client.post(import_path, params=options, content=csv, headers=import_headers)
+        assert duplicate.json() == {"id": saved.json()["id"], "created": False}
+        assert len(client.get(workspace + "/equipment").json()) == 2
+        assert client.post(import_path.replace("/3/", "/4/"), params=options, content=csv, headers=import_headers).status_code == 403
         assert client.post("/api/logout", headers={"Origin": "https://other.example.test"}).status_code == 403
         raw_session = client.cookies.get("fp_react_session")
         assert client.post("/api/logout", headers=headers).status_code == 200

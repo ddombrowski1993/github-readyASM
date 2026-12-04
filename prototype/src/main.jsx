@@ -3,9 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { Activity, ArrowRight, BarChart3, Building2, CalendarDays, ChevronDown, ChevronsLeft, CircleHelp, CloudSun, Eye, EyeOff, FileBarChart, LayoutDashboard, LogOut, Map, Menu, Moon, Shield, Store, Sun, Users, X } from 'lucide-react'
 import { Brand, Button, IconButton, Select } from './ui'
 import { api, LiveDashboard, LiveDirectory, post } from './live'
-import { EquipmentReporting, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
+import { EquipmentReporting, OperationsRegister, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
 import './styles.css'
 
+const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred', 'Site Visits': 'visits', 'Call-Off & PTO': 'attendance' }
 const groups = [
   { name: 'Planning', links: [['PMT Monthly Scheduler', CalendarDays], ['Published schedules', CalendarDays], ['Schedule reconciliation', Activity], ['Carryover & Backlog', CalendarDays], ['Brand Enhancement', CalendarDays], ['Calibration', CalendarDays], ['Landscaping', Map]] },
   { name: 'Field operations', links: [['Employees', Users], ['Call-Off & PTO', CalendarDays], ['Stores', Store], ['Areas & Maps', Map], ['Site Visits', Map], ['Follow-Ups', Activity], ['Deferred Work Orders', Activity], ['Weather', CloudSun]] },
@@ -99,7 +100,8 @@ function App() {
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}
-        {!['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps', 'equipment', 'Work Order Analytics'].includes(page) &&
+        {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]} onExpired={expire} />}
+        {!operations[page] && !['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps', 'equipment', 'Work Order Analytics'].includes(page) &&
           <section className="panel staged"><h1>{title}</h1><p>This workflow is still available in the current Field Planner application while the React integration is being completed.</p><Button variant="primary" onClick={() => navigate('dashboard')}>Return to dashboard</Button></section>}
       </main>
     </div>

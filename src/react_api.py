@@ -8,7 +8,7 @@ from pathlib import Path
 import secrets
 from time import monotonic
 from threading import Lock
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from sqlalchemy import create_engine, text
 from starlette.concurrency import run_in_threadpool
@@ -327,6 +327,114 @@ def work_order_register(request):
         return safe_json(workflows.work_order_register(session, slug, query, page))
 
 
+def operation_register(request):
+    schema = workspace_schema(request)
+    register = request.path_params["register"]
+    if register not in workflows.OPERATION_REGISTERS:
+        raise ApiError(404, "Register not found.")
+    query, page = search_params(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(workflows.operations_register(session, register, query, page))
+
+
+def attachment_target(request):
+    actor, _, schema = workspace_context(request)
+    register = request.path_params["register"]
+    if register not in {"deferred", "followups"}:
+        raise ApiError(404, "Attachment record not found.")
+    return actor, schema, register, request.path_params["record"]
+
+
+def attachment_list(request):
+    _, schema, register, record = attachment_target(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            return safe_json(workflows.list_attachments(session, register, record))
+        except LookupError:
+            raise ApiError(404, "Attachment record not found.") from None
+
+
+async def read_file(request, limit):
+    filename = request.query_params.get("name", "")
+    if not filename or len(filename) > 255 or any(ord(char) < 32 or char in "/\\" for char in filename):
+        raise ApiError(400, "Enter a valid file name.")
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise ApiError(415, "Upload the original file.")
+    payload = bytearray()
+    async for chunk in request.stream():
+        if len(payload) + len(chunk) > limit:
+            raise ApiError(413, "The file exceeds the upload size limit.")
+        payload.extend(chunk)
+    return filename, bytes(payload)
+
+
+async def attachment_upload(request):
+    require_origin(request)
+    target = await run_in_threadpool(attachment_target, request)
+    filename, payload = await read_file(request, workflows.ATTACHMENT_LIMIT)
+    return await run_in_threadpool(save_attachment, request, target, filename, payload)
+
+
+def save_attachment(request, target, filename, content):
+    actor, schema, register, record = target
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            identifier = workflows.add_attachment(session, register, record, filename, content, actor["id"])
+        except LookupError:
+            raise ApiError(404, "Attachment record not found.") from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        except RuntimeError:
+            raise ApiError(503, "Attachment storage is unavailable.") from None
+        session.commit()
+    return JSONResponse({"id": identifier}, status_code=201)
+
+
+def attachment_download(request):
+    _, schema, register, record = attachment_target(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            item = workflows.get_attachment(session, register, record, request.path_params["attachment"])
+        except LookupError:
+            raise ApiError(404, "Attachment record not found.") from None
+        if item is None:
+            raise ApiError(404, "The attachment content is unavailable.")
+        return Response(bytes(item["content"]), media_type="application/octet-stream", headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(item["file_name"], safe=""),
+        })
+
+
+async def equipment_import(request):
+    require_origin(request)
+    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    filename, payload = await read_file(request, workflows.EQUIPMENT_UPLOAD_LIMIT)
+    return await run_in_threadpool(process_equipment_import, request, actor, schema, filename, payload)
+
+
+def process_equipment_import(request, actor, schema, filename, payload):
+    params = request.query_params
+    if not request.app.state.equipment_import_lock.acquire(blocking=False):
+        raise ApiError(429, "An equipment workbook is already being processed. Try again shortly.")
+    try:
+        try:
+            prepared = workflows.equipment_import_preview(filename, payload, params.get("sheet"))
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        if params.get("confirm") != "true":
+            return safe_json(prepared.details)
+        if prepared.preview is None or params.get("digest") != prepared.details["digest"]:
+            raise ApiError(409, "Validate this workbook and worksheet again before importing.")
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            try:
+                result = workflows.save_equipment_import(session, actor, filename, prepared, params)
+            except ValueError as error:
+                raise ApiError(400, str(error)) from None
+            session.commit()
+        return JSONResponse(result)
+    finally:
+        request.app.state.equipment_import_lock.release()
+
+
 def safe_json(value):
     class DateResponse(JSONResponse):
         def render(self, content):
@@ -362,6 +470,7 @@ async def lifespan(app):
         app.state.origin = origin
         app.state.secure_cookie = parsed.scheme == "https"
         app.state.attempt_lock = Lock()
+        app.state.equipment_import_lock = Lock()
         app.state.attempts = {}
         yield
     except SQLAlchemyError:
@@ -395,7 +504,12 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/map", workspace_map),
         Route("/api/workspaces/{workspace}/equipment", equipment_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
+        Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),
+        Route("/api/workspaces/{workspace}/operations/{register}", operation_register),
+        Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/attachments", attachment_list),
+        Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/attachments", attachment_upload, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/attachments/{attachment:int}", attachment_download),
         Route("/api/{path:path}", missing_api),
     ]
     if frontend is not None:

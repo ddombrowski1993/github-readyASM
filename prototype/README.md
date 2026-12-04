@@ -1,10 +1,10 @@
 # Field Planner 2.0 integration
 
-The React build now requires the same-origin Python API. It uses real application account hashes and workspace authorization and reads dashboard counts and employee/store directories from PostgreSQL. The directory endpoints support limited, audited employee contact and store-name edits. React also shows published and historical PMT runs, downloadable schedule tables, route and territory overlays, uploaded Equipment Reporting summaries, and the current Work Order Analytics register. The original Streamlit entry point remains independent.
+The React build now requires the same-origin Python API. It uses real application account hashes and workspace authorization and reads dashboard counts and employee/store directories from PostgreSQL. The directory endpoints support limited, audited employee contact and store-name edits. React also shows published and historical PMT runs, downloadable schedule tables, route and territory overlays, uploaded Equipment Reporting summaries, the current Work Order Analytics register, and searchable Follow-Ups, Deferred Work Orders, Site Visits, and Call-Off/PTO registers. Equipment Reporting supports workbook validation and transactional snapshot import. The original Streamlit entry point remains independent.
 
 ## Local integration setup
 
-Use a disposable PostgreSQL fixture or an approved isolated copy with a distinct database instance ID. Apply `database_migrations/react_api_sessions.sql` only after confirming the target. It adds the server-side session table and does not alter existing account rows. The local integration explicitly rejects the production database instance ID.
+Use a disposable PostgreSQL fixture or an approved isolated copy with a distinct database instance ID. Apply `database_migrations/react_api_sessions.sql` only after confirming the target. It adds the server-side session table and leaves existing account rows intact. Apply `database_migrations/react_attachment_content.sql` to the isolated database to enable PDF, PNG, and JPEG uploads on Follow-Ups and Deferred Work Orders. It adds workspace-local binary storage beside the existing metadata. Provision that storage for newly created workspaces before enabling their uploads. An old attachment entry can only be made downloadable when its original file bytes are recovered and imported into that workspace. The local integration explicitly rejects the production database instance ID.
 
 From the repository root, using an activated Python environment:
 
@@ -27,7 +27,7 @@ Open `http://127.0.0.1:8000` and sign in with an account in the isolated databas
 
 ## Release status
 
-This branch is an integration work in progress. Registration, account recovery, manager aggregate views, full employee/store management, schedule creation and reconciliation, interactive territory editing, the remaining reporting workflows, administration, durable attachments, and import/export parity still require React and API integration. Equipment and dashboard prototype source is retained as a design reference and is excluded from the integrated entry point. The initial sign-in limiter runs in one server process. A production design needs throttling across instances, along with an independent credentials and attachment-storage check, parity testing, and cutover approval.
+This branch is an integration work in progress. Registration, account recovery, manager aggregate views, full employee/store management, schedule creation and reconciliation, interactive territory editing, the remaining reporting workflows, administration, recovery of existing attachment files, and import/export parity still require React and API integration. Equipment and dashboard prototype source is retained as a design reference and is excluded from the integrated entry point. The initial sign-in limiter runs in one server process. A production design needs throttling across instances, along with an independent credentials and attachment-storage check, parity testing, and cutover approval.
 
 ## Phase 1 application inventory
 

@@ -1,8 +1,15 @@
 """Workspace-scoped readers for the React application."""
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date
+from hashlib import sha256
+from pathlib import PurePath
 from io import BytesIO
 import json
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
+
+from openpyxl.utils.exceptions import InvalidFileException
 
 import pandas as pd
 from sqlalchemy import inspect, text
@@ -162,3 +169,151 @@ def date_range(start, end):
     if first and last and first > last:
         raise ValueError("The end date must be on or after the start date.")
     return first, last
+
+
+OPERATION_REGISTERS = {
+    "followups": (
+        "followups", ("id", "issue_title", "category", "priority", "status", "due_date"), ("issue_title", "category", "status"),
+    ),
+    "deferred": (
+        "deferred_work_orders", ("id", "work_order_number", "title", "priority", "status", "due_date"),
+        ("work_order_number", "title", "status"),
+    ),
+    "visits": (
+        "site_visits", ("id", "store_id", "visit_type", "scheduled_date", "visit_date", "status"),
+        ("store_id", "visit_type", "status"),
+    ),
+    "attendance": (
+        "calloff_pto", ("id", "employee_id", "event_type", "event_date", "end_date", "status"),
+        ("employee_id", "event_type", "status"),
+    ),
+}
+
+
+def operations_register(session, register, query, page):
+    table, fields, searchable = OPERATION_REGISTERS[register]
+    condition = "where strpos(lower(concat_ws(' ', " + ", ".join(searchable) + ")), lower(:query)) > 0" if query else ""
+    args = {"query": query, "offset": (page - 1) * 25}
+    available = session.scalar(text(f"select count(*) from {table} {condition}"), args)
+    rows = records(session.execute(text(f"""
+        select {", ".join(fields)} from {table} {condition}
+        order by id desc limit 25 offset :offset
+    """), args))
+    return {"rows": rows, "total": available}
+
+
+ATTACHMENT_TABLES = frozenset({"followups", "deferred_work_orders"})
+ATTACHMENT_LIMIT = 10 * 1024 * 1024
+ATTACHMENT_TYPES = {
+    ".pdf": ("application/pdf", b"%PDF-"),
+    ".png": ("image/png", b"\x89PNG\r\n\x1a\n"),
+    ".jpg": ("image/jpeg", b"\xff\xd8\xff"),
+    ".jpeg": ("image/jpeg", b"\xff\xd8\xff"),
+}
+
+
+def attachment_parent(session, register, record_id, *, lock=False):
+    table = OPERATION_REGISTERS[register][0]
+    if table not in ATTACHMENT_TABLES:
+        raise ValueError("This register does not support attachments.")
+    suffix = " for key share" if lock else ""
+    exists = session.scalar(text(f"select id from {table} where id = :id{suffix}"), {"id": record_id})
+    if exists is None:
+        raise LookupError("Record not found.")
+    return table
+
+
+def list_attachments(session, register, record_id):
+    table = attachment_parent(session, register, record_id)
+    installed = inspect(session.connection()).has_table("attachment_content")
+    join = "left join attachment_content c on c.attachment_id = f.id" if installed else ""
+    available = "c.attachment_id is not null" if installed else "false"
+    return records(session.execute(text(f"""
+        select f.id, f.file_name, f.uploaded_at, {available} as available
+        from uploaded_files f {join}
+        where f.related_table = :table and f.related_id = :id order by f.uploaded_at desc, f.id desc
+    """), {"table": table, "id": record_id}))
+
+
+def add_attachment(session, register, record_id, filename, payload, actor_id):
+    file_type = ATTACHMENT_TYPES.get(PurePath(filename).suffix.lower())
+    if not file_type or not payload.startswith(file_type[1]):
+        raise ValueError("Choose a PDF, PNG, or JPEG file.")
+    if not inspect(session.connection()).has_table("attachment_content"):
+        raise RuntimeError("Attachment storage has not been initialized for this workspace.")
+    table = attachment_parent(session, register, record_id, lock=True)
+    attachment_id = session.scalar(text("""
+        insert into uploaded_files (related_table, related_id, file_name, file_type, file_path_or_url, uploaded_by, uploaded_at)
+        values (:table, :id, :name, :type, 'database:attachment_content', :actor, timezone('UTC', now())) returning id
+    """), {"table": table, "id": record_id, "name": filename, "type": file_type[0], "actor": str(actor_id)})
+    session.execute(text("insert into attachment_content values (:id, :content)"), {"id": attachment_id, "content": payload})
+    return attachment_id
+
+
+def get_attachment(session, register, record_id, attachment_id):
+    table = attachment_parent(session, register, record_id)
+    if not inspect(session.connection()).has_table("attachment_content"):
+        return None
+    return session.execute(text("""
+        select f.file_name, c.content from uploaded_files f
+        join attachment_content c on c.attachment_id = f.id
+        where f.id = :attachment and f.related_table = :table and f.related_id = :id
+    """), {"attachment": attachment_id, "table": table, "id": record_id}).mappings().first()
+
+
+EQUIPMENT_UPLOAD_LIMIT = 32 * 1024 * 1024
+
+
+@dataclass
+class EquipmentImport:
+    details: dict
+    preview: metrics.ImportPreview | None = None
+
+
+def equipment_import_preview(filename, payload, sheet):
+    if PurePath(filename).suffix.lower() not in {".xlsx", ".xlsm", ".csv"}:
+        raise ValueError("Choose an XLSX, XLSM, or CSV reporting workbook.")
+    try:
+        sheets = metrics.detect_sheets(filename, payload)
+        if not sheets:
+            raise ValueError("Required worksheet headers were not found.")
+        if not sheet and len(sheets) > 1:
+            return EquipmentImport({"sheets": sheets})
+        selected = sheet or sheets[0]
+        if selected not in sheets:
+            raise ValueError("Invalid worksheet.")
+        preview = metrics.parse_upload(filename, payload, selected)
+    except (ValueError, KeyError, OSError, SyntaxError, EOFError, TypeError, BadZipFile, InvalidFileException, ParseError) as error:
+        raise ValueError("The workbook could not be read. Check the file format and raw DATA headers.") from error
+    scope, label = equipment_storage.detected_scope(preview)
+    digest = sha256(filename.encode() + b"\0" + selected.encode() + b"\0" + payload).hexdigest()
+    return EquipmentImport({
+        "sheet": selected, "sheets": sheets, "digest": digest, "valid": preview.valid,
+        "counts": preview.counts, "issues": preview.issues,
+        "cycle": preview.detected_cycles[0] if len(preview.detected_cycles) == 1 else "",
+        "date": preview.report_date or date.today(), "date_source": preview.report_date_source or "Upload date",
+        "scope": scope, "label": label, "detected_cycles": preview.detected_cycles,
+    }, preview)
+
+
+def save_equipment_import(session, actor, filename, prepared, params):
+    schema = session.scalar(text("select current_schema()"))
+    equipment_storage.require_schema(session.connection(), schema)
+    label = params.get("label", "").strip()
+    scope = prepared.details["scope"]
+    if scope == equipment_storage.SCOPES[2] or params.get("full_region") != "true":
+        label = prepared.details["label"]
+    else:
+        if not label:
+            raise ValueError("Enter the full regional series name.")
+        scope = equipment_storage.SCOPES[0]
+    try:
+        as_of = date.fromisoformat(params.get("date", ""))
+    except ValueError:
+        raise ValueError("Enter a valid reporting date.") from None
+    cycle = params.get("cycle", "").strip().upper()
+    uploader = " ".join(filter(None, [actor["first_name"], actor["last_name"]])) or actor["username"]
+    snapshot_id, created = equipment_storage.save_snapshot(
+        session, uploader[:120], prepared.preview, filename, prepared.details["sheet"], cycle, as_of, scope, label,
+    )
+    return {"id": snapshot_id, "created": created}

@@ -198,3 +198,13 @@ td:last-child{border-radius:0 8px 8px 0}
 .inline-edit{display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding-top:12px}
 .inline-edit label{display:grid;gap:5px}
 .inline-edit input,input[type=date]{background:var(--base);color:var(--ink);border:0;border-radius:8px;padding:8px}
+.attachment-list{display:grid;gap:6px;margin-top:12px}
+.attachment-row{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--base);padding:8px;border-radius:8px;overflow-wrap:anywhere}
+.attachment-row a{text-decoration:none}
+.import-controls{margin-top:9px}
+.import-controls>summary{cursor:pointer;font-weight:600}
+.import-controls p,.import-controls details{margin-top:9px}
+.import-counts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.import-counts span{display:grid;gap:3px;background:var(--base);border-radius:8px;padding:8px;color:var(--muted)}
+.import-counts b{color:var(--ink)}
+.inline-edit .checkbox-row{display:flex;align-items:center;padding-bottom:8px}

@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, ClipboardList, Download, MapPin, Minus, Plus } from 'lucide-react'
-import { useResource, Pending } from './live'
+import { api, useResource, Pending } from './live'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
-function Grid({ columns, rows, id }) {
-  return <div className="table-wrap"><table><thead><tr>{Object.values(columns).map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
-    <tbody>{rows.map((row, index) => <tr key={row[id] ?? index}>{Object.keys(columns).map(key => <td key={key}>{row[key] ?? '—'}</td>)}</tr>)}</tbody></table>
+function Grid({ columns, rows, id, action }) {
+  return <div className="table-wrap"><table><thead><tr>{Object.values(columns).map(name => <th scope="col" key={name}>{name}</th>)}{action && <th scope="col">Actions</th>}</tr></thead>
+    <tbody>{rows.map((row, index) => <tr key={row[id] ?? index}>{Object.keys(columns).map(key => <td key={key}>{row[key] ?? '—'}</td>)}{action && <td>{action(row)}</td>}</tr>)}</tbody></table>
     {!rows.length && <p className="empty">No records match this view.</p>}</div>
 }
 
@@ -153,10 +153,12 @@ export function WorkOrderRegister({ workspace, onExpired }) {
 
 export function EquipmentReporting({ workspace, onExpired }) {
   const base = 'workspaces/' + workspace + '/equipment'
-  const { data, error } = useResource(base, onExpired)
+  const [revision, setRevision] = useState(0)
+  const { data, error } = useResource(base + "?rev=" + revision, onExpired, true)
   const [selected, setSelected] = useState('')
   const snapshot = data?.find(row => String(row.id) === selected) ?? data?.[0]
   return <><div className="page-title"><div><p className="eyebrow">REPORTING & ANALYTICS</p><h1>Equipment Reporting</h1></div></div>
+    <EquipmentImport path={base + "/import"} onExpired={onExpired} onImported={id => { setSelected(String(id)); setRevision(value => value + 1) }} />
     {!data ? <Pending error={error} /> : snapshot ? <>
       <Panel title="Reporting snapshot"><Select label="Snapshot" value={String(snapshot.id)} onChange={setSelected} options={data.map(row => ({ value: String(row.id), label: `${row.cycle} · ${row.date} · ${row.label}` }))} /></Panel>
       <EquipmentSnapshot key={snapshot.id} base={base} snapshot={snapshot} onExpired={onExpired} />
@@ -201,4 +203,139 @@ function EquipmentSnapshot({ base, snapshot, onExpired }) {
       <Grid rows={data.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', asm: 'ASM', equipment: 'Equipment', status: 'Status' }} /><Pager page={page} total={data.orders_total} setPage={setPage} />
     </Panel></>}
   </>
+}
+
+const operationPages = {
+  followups: { title: 'Follow-Ups', attachment: true, columns: { issue_title: 'Issue', category: 'Category', priority: 'Priority', status: 'Status', due_date: 'Due date' } },
+  deferred: { title: 'Deferred Work Orders', attachment: true, columns: { work_order_number: 'Work order', title: 'Title', priority: 'Priority', status: 'Status', due_date: 'Due date' } },
+  visits: { title: 'Site Visits', columns: { store_id: 'Store ID', visit_type: 'Visit type', scheduled_date: 'Scheduled', visit_date: 'Visited', status: 'Status' } },
+  attendance: { title: 'Call-Off & PTO', columns: { employee_id: 'Employee ID', event_type: 'Event', event_date: 'Start', end_date: 'End', status: 'Status' } },
+}
+
+export function OperationsRegister({ workspace, register, onExpired }) {
+  const config = operationPages[register]
+  const [text, setText, query] = useSearch()
+  const [page, setPage] = useState(1)
+  const [selected, setSelected] = useState(null)
+  const base = 'workspaces/' + workspace + '/operations/' + register
+  const { data, error } = useResource(base + '?' + new URLSearchParams({ q: query, page }), onExpired, true)
+  return <><h1>{config.title}</h1>
+    <Panel title="Workspace records" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Search records…" />}>
+      {error && data && <p role="alert">{error}</p>}
+      {data ? <><Grid rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <Button onClick={() => setSelected(row)}>Attachments</Button> : null} />
+        <Pager page={page} total={data.total} setPage={setPage} /></> : <Pending error={error} />}
+    </Panel>
+    {selected && <Attachments key={selected.id} path={base + '/' + selected.id + '/attachments'}
+      title={selected.issue_title ?? selected.title} onClose={() => setSelected(null)} onExpired={onExpired} />}
+  </>
+}
+
+function Attachments({ path, title, onClose, onExpired }) {
+  const [revision, setRevision] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(null)
+  const { data, error } = useResource(path + '?rev=' + revision, onExpired)
+  const upload = async event => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const file = new FormData(form).get('attachment')
+    if (!file?.size) return
+    if (file.size > 10 * 1024 * 1024) { setNotice({ error: true, text: 'Attachments must be 10 MB or smaller.' }); return }
+    setBusy(true)
+    setNotice(null)
+    try {
+      await api(path + '?' + new URLSearchParams({ name: file.name }), {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+      })
+      form.reset()
+      setRevision(value => value + 1)
+      setNotice({ error: false, text: 'Attachment saved.' })
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setNotice({ error: true, text: error.message })
+    } finally { setBusy(false) }
+  }
+  return <Panel title="Attachments" subtitle={title} action={<Button onClick={onClose}>Close attachments</Button>}>
+    {data ? <div className="attachment-list">{data.length ? data.map(file => <div className="attachment-row" key={file.id}>
+      <span>{file.file_name}</span>{file.available
+        ? <a className="button" href={'/api/' + path + '/' + file.id}><Download size={16} />Download</a>
+        : <span className="badge gray">File unavailable</span>}
+    </div>) : <p>No attachments yet.</p>}</div> : <Pending error={error} />}
+    <form className="inline-edit" onSubmit={upload}>
+      <label>Add PDF, PNG, or JPEG<input type="file" name="attachment" accept=".pdf,.png,.jpg,.jpeg" required disabled={busy} /></label>
+      <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save attachment'}</Button>
+      {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+    </form>
+  </Panel>
+}
+
+function EquipmentImport({ path, onImported, onExpired }) {
+  const [file, setFile] = useState(null)
+  const [sheet, setSheet] = useState('')
+  const [preview, setPreview] = useState(null)
+  const [cycle, setCycle] = useState('')
+  const [date, setDate] = useState('')
+  const [region, setRegion] = useState('')
+  const [fullRegion, setFullRegion] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState(null)
+
+  async function run(confirm = false) {
+    if (!file || busy) return
+    if (file.size > 32 * 1024 * 1024) {
+      setMessage({ error: true, text: 'The workbook must be 32 MB or smaller.' })
+      return
+    }
+    setBusy(true)
+    setMessage(null)
+    const params = new URLSearchParams({ name: file.name, sheet })
+    if (confirm) {
+      for (const [key, value] of Object.entries({
+        confirm: 'true', digest: preview.digest, cycle, date, label: region, full_region: String(fullRegion),
+      })) params.set(key, value)
+    }
+    try {
+      const result = await api(path + '?' + params, {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+      })
+      if (confirm) {
+        setMessage({ error: false, text: result.created ? 'Reporting snapshot saved.' : 'This snapshot was already imported.' })
+        onImported(result.id)
+      } else {
+        setPreview(result)
+        if (result.sheet) {
+          setSheet(result.sheet)
+          setCycle(result.cycle)
+          setDate(result.date)
+        }
+      }
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setMessage({ error: true, text: error.message })
+    } finally { setBusy(false) }
+  }
+
+  return <Panel title="Import equipment workbook">
+    <details className="import-controls"><summary>Upload and validate a reporting workbook</summary>
+      <div className="inline-edit"><label>Workbook<input type="file" accept=".xlsx,.xlsm,.csv" disabled={busy} onChange={event => {
+        setFile(event.target.files[0] ?? null); setSheet(''); setPreview(null); setMessage(null); setFullRegion(false); setRegion('')
+      }} /></label>
+      {preview?.sheets?.length > 1 && <Select label="Worksheet" value={sheet} onChange={value => { setSheet(value); setPreview({ sheets: preview.sheets }) }} options={[{ label: 'Choose worksheet', value: '' }, ...preview.sheets]} />}
+      <Button variant="primary" disabled={!file || busy} onClick={() => run()}>{busy ? 'Processing…' : 'Validate workbook'}</Button></div>
+      {preview && !preview.digest && <p>Choose the worksheet and validate it.</p>}
+      {preview?.digest && <>
+        <div className="import-counts">{[['Work orders', 'unique_work_orders'], ['Stores', 'unique_stores'], ['Invalid rows', 'invalid_rows'], ['Identical duplicates', 'identical_duplicates'], ['Conflicting duplicates', 'conflicting_duplicates']].map(([label,key]) =>
+          <span key={key}><b>{preview.counts[key]}</b>{label}</span>)}</div>
+        {preview.issues.length > 0 && <details><summary>Validation details</summary><ul>{preview.issues.map((issue, index) => <li key={index}>{issue.join(' · ')}</li>)}</ul></details>}
+        {preview.valid ? <form className="inline-edit" onSubmit={event => { event.preventDefault(); run(true) }}>
+          <label>Reporting cycle<input value={cycle} onChange={event => setCycle(event.target.value)} pattern="20[0-9]{2} H[12]" placeholder="2027 H1" required /></label>
+          <label>As-of date<input type="date" value={date} onChange={event => setDate(event.target.value)} required /></label>
+          {preview.scope !== 'ASM-only report' && <label className="checkbox-row"><input type="checkbox" checked={fullRegion} onChange={event => setFullRegion(event.target.checked)} /> Covers the full named region</label>}
+          {fullRegion && <label>Regional series<input value={region} onChange={event => setRegion(event.target.value)} required maxLength={120} /></label>}
+          <Button type="submit" variant="primary" disabled={busy}>Import snapshot</Button>
+        </form> : <p role="alert">Correct invalid or conflicting work orders before importing.</p>}
+      </>}
+      {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+    </details>
+  </Panel>
 }
