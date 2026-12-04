@@ -694,16 +694,24 @@ def test_full_team_workbook_uses_selected_run_dates_and_saved_stops(database, sc
     with factory() as session:
         rows = scheduler["pmt_selected_full_team_rows"](metadata, session=session)
     assert rows["pmt_schedule_run_id"].unique().tolist() == [metadata["id"]]
-    monkeypatch.setitem(scheduler, "pmt_route_map_png", lambda *args, **kwargs: None)
+    from PIL import Image
+    image = io.BytesIO()
+    Image.new("RGB", (8, 8), "white").save(image, "PNG")
+    monkeypatch.setitem(scheduler, "pmt_route_map_png", lambda *args, **kwargs: io.BytesIO(image.getvalue()))
     rows["notes"] = "Carryover | Priority score: 750 | Review completed"
     rows["rotation_priority_score"] = 750
-    workbook = load_workbook(io.BytesIO(scheduler["pmt_schedule_workbook_bytes"](rows, saved_run=metadata)), read_only=True)
+    workbook = load_workbook(io.BytesIO(scheduler["pmt_schedule_workbook_bytes"](rows, saved_run=metadata)))
     try:
         heading, *stops = workbook["Full Team"].values
         stores = [dict(zip(heading, stop)) for stop in stops]
         assert [(stop["Store/Site Number"], stop["Stop Number"], stop["Status"]) for stop in stores] == [
-            ("45555", 3, "Completed"), ("45556", 8, "Scheduled"),
+            ("45555", 3, "Completed"), ("45556", 8, None),
         ]
+        for sheet_name in ("January", "June"):
+            sheet = workbook[sheet_name]
+            assert sheet["J1"].value == "Status"
+            assert sheet["L1"].value == "Route Map Screenshots"
+            assert sheet._images[0].anchor._from.col == 11
         assert "July" not in workbook.sheetnames
         assert [stop["Schedule Date"].date() for stop in stores] == [start, end]
         details = dict(list(workbook["Schedule Details"].values)[1:])

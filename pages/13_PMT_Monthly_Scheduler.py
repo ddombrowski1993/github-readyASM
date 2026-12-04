@@ -1001,8 +1001,9 @@ def pmt_export_views(draft, *, saved_run=False):
         }
     )
     if saved_run:
+        displayed_status = export_df["status"].mask(export_df["status"].map(normalize_schedule_status).eq("scheduled"), "")
         schedule_view = schedule_view.assign(
-            **{"Schedule Date": export_df["schedule_date"], "Status": export_df["status"]}
+            **{"Schedule Date": export_df["schedule_date"], "Status": displayed_status}
         )
     route_view = route_table_view(saved_route_rows(export_df, preserve_stop_numbers=saved_run))
     return schedule_view, route_view
@@ -1122,6 +1123,8 @@ def pmt_excel_bytes(rows):
 
 
 def pmt_schedule_workbook_bytes(draft, *, saved_run=None):
+    from openpyxl.utils import get_column_letter
+
     if saved_run is None:
         draft = canonicalize_pmt_export_draft(draft)
     draft = pmt_excel_output_rows(draft)
@@ -1165,9 +1168,10 @@ def pmt_schedule_workbook_bytes(draft, *, saved_run=None):
                     "R": 16, "S": 16, "T": 16, "U": 16, "V": 16, "W": 16, "X": 16, "Y": 16, "Z": 16,
                 }.items():
                     sheet.column_dimensions[column_letter].width = width
-                sheet["J1"] = "Route Map Screenshots"
+                map_column = get_column_letter(len(month_df.columns) + 2)
+                sheet[f"{map_column}1"] = "Route Map Screenshots"
                 if OpenpyxlImage is None:
-                    sheet["J2"] = "Install Pillow to include route map images in Excel exports."
+                    sheet[f"{map_column}2"] = "Install Pillow to include route map images in Excel exports."
                     continue
                 map_month_df = map_draft[map_draft["month"] == month].copy() if not map_draft.empty else pd.DataFrame()
                 image_row = 2
@@ -1175,14 +1179,14 @@ def pmt_schedule_workbook_bytes(draft, *, saved_run=None):
                     tech_route = map_month_df[map_month_df["technician"] == tech].copy()
                     image_stream = pmt_route_map_png(tech_route, f"{tech} - {month}")
                     if image_stream is None:
-                        sheet[f"J{image_row}"] = "Route map image unavailable."
+                        sheet[f"{map_column}{image_row}"] = "Route map image unavailable."
                         image_row += 3
                         continue
                     image_streams.append(image_stream)
                     image = OpenpyxlImage(image_stream)
                     image.width = 620
                     image.height = 360
-                    sheet.add_image(image, f"J{image_row}")
+                    sheet.add_image(image, f"{map_column}{image_row}")
                     image_row += 22
         route_view.to_excel(writer, index=False, sheet_name=safe_sheet_name("Recommended Routes", used_sheets))
     return buffer.getvalue()
