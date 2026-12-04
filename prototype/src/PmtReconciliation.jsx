@@ -15,6 +15,7 @@ export default function PmtReconciliation({ workspace, onExpired }) {
   const today = new Date(local.getTime() - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
   const [date, setDate] = useState(today)
   const [run, setRun] = useState('')
+  const [snapshot, setSnapshot] = useState('')
   const [reason, setReason] = useState('')
   const [target, setTarget] = useState(10)
   const [selection, setSelection] = useState([])
@@ -113,6 +114,16 @@ export default function PmtReconciliation({ workspace, onExpired }) {
         <Stat label="Assigned stores missing a schedule" value={data.assigned_not_scheduled.length} icon={CalendarDays} tone="blue" />
         <Stat label="Protected technicians" value={data.protected.length} icon={Shield} tone="green" />
       </div>
+      {!!run && <Panel title="Reconciled schedule history" subtitle="Download remaining stops, the optional older snapshot, and changes by month.">
+        <div className="filterbar">
+          <Select label="Old schedule snapshot" value={snapshot} onChange={setSnapshot}
+            options={[{ value: '', label: 'No snapshot' }, ...data.snapshots.map(row => ({
+              value: String(row.id), label: '#' + row.id + ' · ' + row.run_name,
+            }))]} />
+          <a className="button" href={'/api/workspaces/' + workspace + '/pmt-reconciliation/' + run + '/history?' +
+            new URLSearchParams({ snapshot })}><Download size={16} /> Reconciled schedule package</a>
+        </div>
+      </Panel>}
       <Panel title="Schedule conflicts">
         <Grid rows={data.conflicts.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))}
           id="schedule_item_id" columns={conflictColumns} action={row => row.assigned_employee_id &&

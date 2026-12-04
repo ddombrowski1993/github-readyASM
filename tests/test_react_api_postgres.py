@@ -532,3 +532,12 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
                                        {"id": changed["schedule_item_id"]}).scalar_one()
             assert employee_id == 2
         assert client.post(reconciliation + "/compare", params=selection, headers=headers, json=transfer).status_code == 409
+        recon_history = reconciliation + f"/{published['run_id']}/history"
+        snapshot_options = client.get(reconciliation, params=selection).json()["snapshots"]
+        transfer_snapshot = next(row for row in snapshot_options if "before reconciliation" in row["run_name"])
+        package = client.get(recon_history, params={"snapshot": transfer_snapshot["id"]})
+        assert package.is_success, package.text[:400]
+        package_book = load_workbook(BytesIO(package.content), read_only=True)
+        assert {"New Schedule Changes", "Old Schedule Snapshot"}.issubset(package_book.sheetnames)
+        assert client.get(recon_history, params={"snapshot": published["run_id"]}).status_code == 404
+        assert client.get(recon_history.replace("/3/", "/4/")).status_code == 403

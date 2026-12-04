@@ -305,6 +305,43 @@ def schedule_stops(request):
     return JSONResponse(workflows.json_records(frame))
 
 
+def pmt_reconciled_schedule_report(request):
+    from src.pmt_reconciliation import (
+        current_month_forward_schedule_rows, pmt_manage_run_items, reconciliation_schedule_export_workbook_bytes,
+    )
+    from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows, read_query
+
+    schema = workspace_schema(request)
+    run_id = request.path_params["run"]
+    snapshot_id = request.query_params.get("snapshot", "")
+    if snapshot_id and (not snapshot_id.isascii() or not snapshot_id.isdecimal() or len(snapshot_id) > 9):
+        raise ApiError(400, "Choose a valid schedule snapshot.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        runs = {row["id"]: row for row in workflows.published_runs(session)}
+        run = runs.get(run_id)
+        snapshot = runs.get(int(snapshot_id)) if snapshot_id else None
+        if not run or run["status"].strip().lower() != "published":
+            raise ApiError(404, "Published schedule not found.")
+        if snapshot_id and (not snapshot or snapshot["status"].strip().lower() != "snapshot"):
+            raise ApiError(404, "Schedule snapshot not found.")
+        start, end = run["cycle_start"], run["cycle_end"]
+        new = current_month_forward_schedule_rows(get_current_active_pmt_schedule_rows(
+            run_id, start_date=start, end_date=end, session=session,
+        ))
+        old = current_month_forward_schedule_rows(
+            pmt_manage_run_items(snapshot["id"], query=partial(read_query, session=session)), start, end,
+        ) if snapshot else None
+    if new.empty:
+        raise ApiError(400, "This schedule has no remaining stops from the current month onward.")
+    return Response(
+        reconciliation_schedule_export_workbook_bytes(
+            new, old, run_name=run["run_name"], snapshot_name=snapshot["run_name"] if snapshot else "",
+        ),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="pmt-reconciled-schedule-{run_id}.xlsx"'},
+    )
+
+
 def pmt_reconciliation_scan(request):
     return pmt_reconciliation_response(request)
 
@@ -366,7 +403,9 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
                 select si.id from schedule_items si join stores s on s.id = si.store_id
                 where si.id = any(:stops) order by si.id for update of si, s
             """), {"stops": comparison[0]}).all()
-        runs = [row for row in workflows.published_runs(session) if row["status"].strip().lower() == "published"]
+        saved = workflows.published_runs(session)
+        runs = [row for row in saved if row["status"].strip().lower() == "published"]
+        snapshots = [row for row in saved if row["status"].strip().lower() == "snapshot"]
         identifier = int(run_id) if run_id else None
         if identifier is not None and not any(row["id"] == identifier for row in runs):
             raise ApiError(404, "Published schedule not found.")
@@ -421,7 +460,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
         )
     frames = ("conflicts", "assigned_not_scheduled", "affected", "protected")
     return safe_json({
-        "runs": runs, "diagnostics": result["diagnostics"],
+        "runs": runs, "snapshots": snapshots, "diagnostics": result["diagnostics"],
         **{key: workflows.json_records(result[key]) for key in frames},
     })
 
@@ -844,6 +883,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/map/history", map_history),
         Route("/api/workspaces/{workspace}/map/{operation}/{territory:int}", map_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/{operation}", map_edit, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-reconciliation/{run:int}/history", pmt_reconciled_schedule_report),
         Route("/api/workspaces/{workspace}/pmt-reconciliation/compare", pmt_reconciliation_compare, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_scan),
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_export, methods=["POST"]),
