@@ -161,6 +161,20 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         assert client.get(route, params={"start": "2027-02-01"}).json() == []
         assert client.get(route, params={"format": "xlsx"}).content.startswith(b"PK")
         assert client.get(route, params={"format": "pdf"}).content.startswith(b"%PDF")
+        from openpyxl import load_workbook
+
+        assignments = workspace + "/map/export"
+        workbook = client.get(assignments, params={"layer": "all", "scope": "all"})
+        assert workbook.is_success, workbook.text[:400]
+        raw_rows = list(load_workbook(BytesIO(workbook.content), read_only=True).active.values)
+        store = dict(zip(raw_rows[0], raw_rows[1]))
+        assert (store["Assigned Brand Team"], store["Assigned PMT"]) == ("Existing BET team", "Field Technician")
+        assert client.get(assignments.replace("/3/", "/4/"), params={"layer": "pmt", "scope": "all"}).status_code == 403
+        for layer in ["pmt", "bet", "calibration"]:
+            for scope in ["all", "unassigned", "coverage"]:
+                exported = client.get(assignments, params={"layer": layer, "scope": scope})
+                assert exported.is_success, exported.text[:300]
+                assert exported.content.startswith(b"PK")
         mapped = client.get(workspace + "/map")
         assert mapped.json()["stores"][0]["pmt"] == "Field Technician"
         assert mapped.json()["stores"][0]["pmt_id"] == 1

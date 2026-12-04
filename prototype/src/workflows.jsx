@@ -80,6 +80,11 @@ export function WorkspaceMap({ workspace, onExpired }) {
   const selectedStores = data.stores.filter(row => selected.includes(row.id))
   const refresh = () => setRevision(value => value + 1)
   const toggleStore = id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
+  const assignmentExport = (layer, scope, recipient = '') => '/api/' + path + '/export?' +
+    new URLSearchParams({ layer, scope, recipient })
+  const recipient = service === 'bet'
+    ? (employee.startsWith('team:') ? employee.slice(5) : '')
+    : (/^\d+$/.test(employee) ? employee : '')
   return <><h1>Areas & Maps</h1><Panel title="Workspace territory map"
     subtitle={visible.length.toLocaleString() + ' stores with coordinates'}
     action={<SearchBox value={query} onChange={setQuery} placeholder="Search store or address…" />}>
@@ -114,6 +119,15 @@ export function WorkspaceMap({ workspace, onExpired }) {
     {!!selectedStores.length && <div className="map-selection"><strong>{selectedStores.length} stores selected</strong>
       <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
       <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
+  </Panel>
+  <Panel title="Assignment workbooks" subtitle="Includes active stores without coordinates.">
+    <div className="download-row">
+      <a className="button" href={assignmentExport('all', 'all')}><Download size={16} /> All assignment layers</a>
+      <a className="button" href={assignmentExport(service, 'all')}><Download size={16} /> {serviceLabels[service]} assignments</a>
+      <a className="button" href={assignmentExport(service, 'unassigned')}><Download size={16} /> Unassigned stores</a>
+      <a className="button" href={assignmentExport(service, 'coverage')}><Download size={16} /> Geographic coverage</a>
+      {recipient && <a className="button" href={assignmentExport(service, 'recipient', recipient)}><Download size={16} /> Selected technician or team</a>}
+    </div>
   </Panel>
   {!!selectedStores.length && <AssignmentReview key={service + ':' + selected.join(',') + ':' + revision} path={path} service={service}
     rows={selectedStores} onExpired={onExpired} onSave={refresh} />}

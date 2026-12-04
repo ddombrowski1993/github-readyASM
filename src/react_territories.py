@@ -1,12 +1,18 @@
 """Workspace-local territory edits, assignment review, and audit history."""
+from functools import partial
 import json
 from math import isfinite
 import re
 from uuid import uuid4
 
+import pandas as pd
 from sqlalchemy import select, text
 
 from src.database import write_undo_snapshot
+from src.exports import excel_bytes
+from src.geo_coverage import geographic_coverage_summary
+from src.pmt_schedule_reader import read_query
+from src import territory_reports
 from src.models import AuditLog, Employee, MapArea, Store, Team
 from src.territory_assignments import (
     GROUPS, apply_pmt_assignment_change, employee_role_matches, ensure_technician_team,
@@ -179,3 +185,33 @@ def history(session):
         order by created_at desc, id desc limit 100
     """)).mappings()
     return {"pmt": [dict(row) for row in assignment], "events": [dict(row) for row in events]}
+
+
+
+def export_assignments(session, layer, scope, recipient):
+    stores = territory_reports.stores_query(partial(read_query, session=session))
+    group = LAYERS.get(layer)
+    if scope == "coverage":
+        frame = geographic_coverage_summary(stores, group or "All Work Groups")
+    elif layer == "all" and scope == "all":
+        frame = territory_reports.all_assignment_export(stores)
+    elif group and compatible_scope(scope, recipient):
+        if layer == "bet":
+            frame = territory_reports.group_assignment_export(stores, group, recipient, scope == "unassigned")
+        else:
+            employees = pd.DataFrame(session.execute(
+                select(Employee.id.label("employee_id"), Employee.home_latitude, Employee.home_longitude)
+                .where(Employee.id == recipient)
+            ).mappings().all())
+            frame = territory_reports.technician_store_export(
+                stores, group, GROUPS[group]["employee_field"], f"{layer}_person", f"{layer}_area",
+                recipient, scope == "unassigned", recipient is not None, employees,
+            )
+    else:
+        raise ValueError("Choose a supported assignment export.")
+    printable = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
+    return excel_bytes(printable)
+
+
+def compatible_scope(scope, recipient):
+    return (scope in {"all", "unassigned"} and recipient is None) or (scope == "recipient" and recipient is not None)

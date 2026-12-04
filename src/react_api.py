@@ -471,6 +471,24 @@ def workspace_map(request):
         return safe_json(workflows.map_overlays(session))
 
 
+def map_assignment_export(request):
+    schema = workspace_schema(request)
+    params = request.query_params
+    layer, scope, raw_recipient = (params.get(key, "") for key in ("layer", "scope", "recipient"))
+    if layer not in {"all", *territories.LAYERS} or scope not in {"all", "unassigned", "recipient", "coverage"}:
+        raise ApiError(400, "Choose a valid assignment export.")
+    if raw_recipient and (not raw_recipient.isascii() or not raw_recipient.isdecimal() or len(raw_recipient) > 9):
+        raise ApiError(400, "Choose a valid recipient.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            content = territories.export_assignments(session, layer, scope, int(raw_recipient) if raw_recipient else None)
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={
+        "Content-Disposition": f'attachment; filename="assignments-{layer}-{scope}.xlsx"',
+    })
+
+
 def map_assignment_options(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -907,6 +925,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
         Route("/api/workspaces/{workspace}/map", workspace_map),
+        Route("/api/workspaces/{workspace}/map/export", map_assignment_export),
         Route("/api/workspaces/{workspace}/map/options", map_assignment_options),
         Route("/api/workspaces/{workspace}/map/history", map_history),
         Route("/api/workspaces/{workspace}/map/{operation}/{territory:int}", map_edit, methods=["POST"]),
