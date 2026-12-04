@@ -959,3 +959,29 @@ def test_weekly_pm_upload_previews_maps_and_updates_existing_rows(api_environmen
                 select work_order_number, status, category, days_open
                 from fp_member.pm_completion_report_rows
             """)).one() == ("WO-PM-1", "Completed", "Coffee", 4)
+
+
+def test_equipment_release_heatmap_and_drilldown(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.execute(text("""
+            update fp_member.equipment_reporting_work_orders
+            set dispatched = case when wo = 'WO-complete' then 'January' else '2027-02' end
+        """))
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/1"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        overview = client.get(path).json()
+        assert overview["release_months"] == [f"2027-{month:02d}-01" for month in range(1, 7)]
+        january, february = overview["released_progress"]
+        assert (january["closed"], january["completion"], february["open"], february["completion"]) == (1, 1, 1, 0)
+        response = client.get(path, params={"release_month": "2027-02-01", "reported_technician": "Field Technician"})
+        assert response.status_code == 200
+        assert [row["wo"] for row in response.json()["orders"]] == ["WO-open"]
+        assert response.json()["totals"]["completion"] == 0.5
+        assert client.get(path, params={"release_month": "2027-02-01"}).status_code == 400
+        assert client.get("/api/workspaces/4/equipment/1").status_code == 403

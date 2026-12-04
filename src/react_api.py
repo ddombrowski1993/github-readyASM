@@ -963,9 +963,16 @@ def equipment_snapshot(request):
         raise ApiError(400, "Invalid reporting filter.")
     snapshot_id = request.path_params["snapshot"]
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        if not any(row["id"] == snapshot_id for row in workflows.reporting_snapshots(session)):
+        snapshot = next((row for row in workflows.reporting_snapshots(session) if row["id"] == snapshot_id), None)
+        if snapshot is None:
             raise ApiError(404, "Reporting snapshot not found.")
-        return JSONResponse(workflows.equipment_overview(session, snapshot_id, filters, query, page))
+        release_month = request.query_params.get("release_month")
+        technician = request.query_params.get("reported_technician")
+        if (release_month is None) != (technician is None) or (technician is not None and len(technician) > 250):
+            raise ApiError(400, "Select a release month and reported technician together.")
+        return JSONResponse(workflows.equipment_overview(
+            session, snapshot, filters, query, page, release_month, technician,
+        ))
 
 
 def work_order_register(request):

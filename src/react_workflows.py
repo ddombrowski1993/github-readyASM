@@ -136,8 +136,13 @@ def _options(frame, column):
     return sorted(frame[column].dropna().unique().tolist(), key=str.casefold)
 
 
-def equipment_overview(session, snapshot_id, filters, query, page):
-    raw = equipment_storage.work_orders(session, snapshot_id)
+def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None):
+    raw = equipment_storage.work_orders(session, snapshot["id"])
+    cycle = snapshot["cycle"].replace("-H", " H")
+    try:
+        release_months = [month.isoformat() for month in metrics.cycle_months(cycle)]
+    except ValueError:
+        release_months = []
     configuration = equipment_storage.configuration(session)
     roles = equipment_schedule.employee_roles(session)
     frame = metrics.prepared(raw, roles, configuration.get("assignee_classifications", {}))
@@ -151,6 +156,12 @@ def equipment_overview(session, snapshot_id, filters, query, page):
     by_equipment = metrics.aggregate(frame, ["technician", "equipment"])
     summaries["workload"] = json_records(by_equipment[["technician", "equipment", "open"]])
     filtered = frame
+    if release_month in release_months:
+        frame = frame[frame["technician"].eq(technician)]
+        dispatched_month = frame["dispatched"].map(lambda value: equipment_schedule.release_month(value, cycle))
+        frame = frame[dispatched_month.astype(str).eq(release_month)]
+    elif release_month is not None:
+        frame = frame.iloc[:0]
     if query:
         keys = ["wo", "store", "technician", "equipment"]
         matches = frame[keys].fillna("").apply(lambda column: column.str.contains(query, case=False, regex=False))
@@ -159,6 +170,8 @@ def equipment_overview(session, snapshot_id, filters, query, page):
     lookup = frame.sort_values(["store", "wo"]).iloc[start:start + 25]
     return {
         "thresholds": metrics.configured_completion_thresholds(configuration), "totals": json_records(pd.DataFrame([metrics.totals(filtered)]))[0], "filters": choices, "summary": summaries, "orders_total": len(frame),
+        "release_months": release_months,
+        "released_progress": json_records(equipment_schedule.released_monthly_progress(filtered, cycle)) if release_months else [],
         "orders": json_records(lookup[["wo", "store", "technician", "asm", "equipment", "status"]]),
     }
 

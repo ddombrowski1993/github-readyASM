@@ -323,17 +323,20 @@ function completionTone(value, [green, yellow, orange]) {
 const ranks = { 'Highest completion': 'completion', 'Largest workload': 'eligible', 'Most outstanding': 'open' }
 function EquipmentSnapshot({ base, snapshot, onExpired }) {
   const [filters, setFilters] = useState({})
+  const [release, setRelease] = useState(null)
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
   const [rank, setRank] = useState('Highest completion')
-  const { data, error } = useResource(base + '/' + snapshot.id + '?' + new URLSearchParams({ ...filters, q: query, page }), onExpired, true)
+  const releaseFilters = release ? { release_month: release.month, reported_technician: release.technician } : {}
+  const { data, error } = useResource(base + '/' + snapshot.id + '?' + new URLSearchParams({ ...filters, ...releaseFilters, q: query, page }), onExpired, true)
   const fields = { director: 'Director', rsm: 'RSM', asm: 'ASM', equipment: 'Equipment' }
   return <><Panel title="Reporting scope">{data ? <div className="filterbar">
     {Object.entries(fields).map(([key, label], index) => <Select key={key} label={label} value={filters[key] ?? ''} options={[{ value: '', label: 'All' }, ...data.filters[key].filter(Boolean)]} onChange={value => {
       setPage(1)
+      setRelease(null)
       setFilters(Object.fromEntries([...Object.entries(filters).filter(([name]) => Object.keys(fields).indexOf(name) < index), ...(value ? [[key, value]] : [])]))
     }} />)}
-    <Button onClick={() => { setFilters({}); setPage(1); setText('') }}>Clear filters</Button>
+    <Button onClick={() => { setFilters({}); setRelease(null); setPage(1); setText('') }}>Clear filters</Button>
   </div> : <Pending error={error} />}</Panel>
     {data && <><div className="stats">
       <Stat icon={ClipboardList} tone="mint" label="Completion" value={data.totals.completion == null ? '—' : Math.round(data.totals.completion * 100) + '%'} />
@@ -347,10 +350,42 @@ function EquipmentSnapshot({ base, snapshot, onExpired }) {
         <b>{row[key] || 'Unspecified'}</b><Progress value={row.completion == null ? null : Math.round(row.completion * 100)} tone={completionTone(row.completion, data.thresholds)} /><span>{row.completion == null ? '—' : Math.round(row.completion * 100) + '%'}</span><small>{row.open} open</small>
       </div>)}</div>
     </Panel>)}</div>
+    <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); setPage(1) }} />
     <Panel title="Equipment work orders" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" />}>
+      {release && <p>Released work for {release.technician} in {formatReleaseMonth(release.month)}. <Button onClick={() => { setRelease(null); setPage(1) }}>Show all release months</Button></p>}
       <Grid rows={data.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', asm: 'ASM', equipment: 'Equipment', status: 'Status' }} /><Pager page={page} total={data.orders_total} setPage={setPage} />
     </Panel></>}
   </>
+}
+
+function formatReleaseMonth(month) {
+  return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
+}
+
+function EquipmentReleaseHeatmap({ data, release, onSelect }) {
+  const technicians = new Map()
+  for (const row of data.released_progress) {
+    if (!technicians.has(row.technician)) technicians.set(row.technician, new Map())
+    technicians.get(row.technician).set(row.release_month.slice(0, 10), row)
+  }
+  return <Panel title="Work order completion by release month">
+    <p>Uses the workbook’s Month Dispatched field. Select a cell to inspect the underlying stores and work orders.</p>
+    {!technicians.size ? <p className="empty">No work orders have a release month in this cycle for the selected scope.</p> :
+      <div className="table-wrap"><table><thead><tr><th scope="col">Reported technician</th>{data.release_months.map(month =>
+        <th scope="col" key={month}>{formatReleaseMonth(month)}</th>)}</tr></thead>
+        <tbody>{Array.from(technicians, ([technician, months]) => <tr key={technician}>
+          <th scope="row">{technician || 'Unassigned'}</th>{data.release_months.map(month => {
+            const row = months.get(month)
+            const selected = release?.month === month && release.technician === technician
+            return <td key={month}>{row ? <button type="button" className="equipment-heatmap-cell" aria-pressed={selected}
+              aria-label={`${technician || 'Unassigned'}, ${formatReleaseMonth(month)}, ${row.closed} of ${row.eligible} eligible complete, ${row.open} open`}
+              onClick={() => onSelect(selected ? null : { technician, month })}>
+              <strong>{row.completion == null ? 'N/A' : Math.round(row.completion * 100) + '%'}</strong>
+              <Progress value={row.completion == null ? null : Math.round(row.completion * 100)} tone={completionTone(row.completion, data.thresholds)} />
+              <small>{row.open} open · {row.stores} stores</small></button> : '—'}</td>
+          })}</tr>)}</tbody>
+      </table></div>}
+  </Panel>
 }
 
 const operationPages = {
