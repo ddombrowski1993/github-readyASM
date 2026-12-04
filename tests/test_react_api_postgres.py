@@ -730,3 +730,54 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
             """), {"id": published.json()["id"]}).all()
             assert rows == [(1, "Brand Enhancement", 1), (2, "Brand Enhancement", 1)]
             assert conn.execute(text("select count(*) from fp_member.schedule_items where work_type='PMT'")).scalar_one() == 1
+
+
+def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            UPDATE fp_member.employees SET role='Calibration', home_latitude=40.1, home_longitude=-82.4,
+                                              base_latitude=40.9, base_longitude=-82.8 WHERE id=2;
+            UPDATE fp_member.stores SET assigned_calibration_employee_id=2 WHERE id=1;
+            INSERT INTO fp_member.stores (store_number, store_name, latitude, longitude, assigned_calibration_employee_id,
+                                          active, created_at, updated_at)
+            VALUES ('202','Calibration store near base',40.9,-82.8,2,true,now(),now());
+        """))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/calibration-planning"
+    payload = {"employee": 2, "start": "2027-01-11", "end": "2027-01-15", "capacity": 2,
+               "weekdays": ["Monday", "Tuesday"], "direction": "closest to start",
+               "basis": "Assigned Base City", "name": "Fixture Calibration"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        assert [row["id"] for row in client.get(path).json()["technicians"]] == [2]
+        base = client.post(path + "/draft", headers=headers, json=payload)
+        assert base.is_success, base.text
+        assert [row["store_number"] for row in base.json()["rows"]] == ["202", "101"]
+        home = client.post(path + "/draft", headers=headers, json=payload | {"basis": "Technician Home Address"})
+        assert [row["store_number"] for row in home.json()["rows"]] == ["101", "202"]
+        proposal = payload | {"edits": [{"store_id": 1, "schedule_date": "2027-01-12", "sequence_number": 1, "status": "Rescheduled"}]}
+        updated = client.post(path + "/draft", headers=headers, json=proposal)
+        assert updated.is_success, updated.text
+        assert updated.json()["rows"][1]["schedule_date"].startswith("2027-01-12")
+        signed = proposal | {"signature": updated.json()["signature"], "confirm": True}
+        workbook = client.post(path + "/xlsx", headers=headers, json=signed)
+        assert workbook.is_success, workbook.text[:400]
+        assert load_workbook(BytesIO(workbook.content), read_only=True).active["C3"].value == "101"
+        assert client.post(path + "/pdf", headers=headers, json=signed).content.startswith(b"%PDF")
+        assert client.post(path.replace("/3/", "/4/") + "/publish", headers=headers, json=signed).status_code == 403
+        result = client.post(path + "/publish", headers=headers, json=signed)
+        assert result.is_success, result.text
+        assert result.json()["created"] == 2
+        assert client.post(path + "/publish", headers=headers, json=signed).status_code == 409
+        with api_environment.connect() as conn:
+            rows = conn.execute(text("""
+                select store_id, schedule_date, status from fp_member.schedule_items
+                where schedule_id=:id and employee_id=2 and work_type='Calibration' order by schedule_date
+            """), {"id": result.json()["id"]}).all()
+            assert rows == [(2, date(2027, 1, 11), "Scheduled"), (1, date(2027, 1, 12), "Rescheduled")]
+            assert conn.execute(text("select count(*) from fp_member.schedule_items where work_type='PMT'")).scalar_one() == 1

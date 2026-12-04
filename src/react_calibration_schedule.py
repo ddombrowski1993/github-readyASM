@@ -1,0 +1,117 @@
+"""Workspace adapter for Calibration draft generation and publication."""
+from datetime import date
+from functools import partial
+from hashlib import sha256
+import json
+from math import isfinite
+
+import pandas as pd
+from sqlalchemy import text
+
+from src import calibration_schedule, scheduler
+from src.models import AuditLog
+from src.pmt_schedule_reader import read_query
+from src.react_brand_schedule import DAYS, DIRECTIONS as EDGE_DIRECTIONS
+from src.react_territories import TerritoryConflict, workspace_geocoder
+from src.react_workflows import json_records
+
+GROUP = "Calibration"
+DIRECTIONS = ("closest to start", *[direction for direction in EDGE_DIRECTIONS if direction != "start center"])
+BASES = ("Technician Home Address", "Assigned Base City", "Manual Start Location")
+STATUSES = ("Scheduled", "Completed", "Not Completed", "Skipped", "Cancelled", "Needs Rescheduled", "Rescheduled", "Rain Delay")
+
+
+def options(session):
+    technicians = calibration_schedule.calibration_technicians(partial(read_query, session=session))
+    return {"technicians": json_records(technicians), "directions": DIRECTIONS, "bases": BASES,
+            "days": DAYS, "statuses": STATUSES}
+
+
+def apply_edits(draft, edits, start, end):
+    if not isinstance(edits, list) or len(edits) > len(draft):
+        raise ValueError("Provide one edit per drafted store.")
+    if not edits:
+        return draft
+    positions = dict(zip(draft["store_id"], draft.index))
+    adjusted = draft.copy()
+    seen = set()
+    for edit in edits:
+        identifier = edit.get("store_id") if isinstance(edit, dict) else None
+        if type(identifier) is not int or identifier not in positions or identifier in seen:
+            raise TerritoryConflict("One or more draft stops changed. Regenerate the draft.")
+        seen.add(identifier)
+        index = positions[identifier]
+        try:
+            day = date.fromisoformat(edit.get("schedule_date"))
+        except (TypeError, ValueError):
+            raise ValueError("Enter valid Calibration stop dates.") from None
+        sequence, status = edit.get("sequence_number"), edit.get("status")
+        if not start <= day <= end or type(sequence) is not int or sequence < 1 or sequence > 1000 or status not in STATUSES:
+            raise ValueError("Choose a date within the schedule, a positive sequence and a valid status.")
+        adjusted.loc[index, ["schedule_date", "sequence_number", "status"]] = [day, sequence, status]
+    if adjusted.duplicated(["schedule_date", "sequence_number"]).any():
+        raise ValueError("Set unique stop positions on each work day.")
+    return adjusted.sort_values(["schedule_date", "sequence_number"])
+
+
+def prepare(session, data, *, actor=None):
+    employee, capacity = data.get("employee"), data.get("capacity")
+    weekdays, direction, basis = (data.get(key) for key in ("weekdays", "direction", "basis"))
+    if type(employee) is not int or type(capacity) is not int or not 1 <= capacity <= 10:
+        raise ValueError("Choose a Calibration technician and a daily capacity from 1 to 10.")
+    try:
+        start, end = date.fromisoformat(data.get("start")), date.fromisoformat(data.get("end"))
+    except (ValueError, TypeError):
+        raise ValueError("Choose a valid first and last work day.") from None
+    if not 0 <= (end - start).days <= 370:
+        raise ValueError("Choose a schedule range up to one year.")
+    if (not isinstance(weekdays, list) or not weekdays or any(day not in DAYS for day in weekdays)
+            or direction not in DIRECTIONS or basis not in BASES):
+        raise ValueError("Choose working days, a route direction, and a start location.")
+    city, state, location = (data.get(key, "") for key in ("base_city", "base_state", "location"))
+    coordinates = (data.get("latitude"), data.get("longitude"))
+    if (any(not isinstance(value, str) or len(value) > limit for value, limit in [(city, 120), (state, 2), (location, 200)])
+            or any(value is not None and (type(value) not in (float, int) or not isfinite(value) or abs(value) > limit)
+                   for value, limit in zip(coordinates, (90, 180)))):
+        raise ValueError("Check the start address and coordinates.")
+    if actor is not None:
+        session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('calibration_schedule'))"))
+    query = partial(read_query, session=session)
+    technicians = calibration_schedule.calibration_technicians(query)
+    selected = technicians[technicians["id"].eq(employee)]
+    if selected.empty:
+        raise ValueError("Choose an active Calibration technician.")
+    tech = selected.iloc[0]
+    _, geocode = workspace_geocoder(session, query)
+    lat, lon, label, warning = calibration_schedule.resolve_start_location(
+        basis, tech, city or tech.get("base_city") or tech.get("home_city"),
+        state or tech.get("base_state") or tech.get("home_state"), location, *coordinates, geocode=geocode,
+    )
+    stores = calibration_schedule.assigned_calibration_stores(employee, query=query)
+    draft = scheduler.build_schedule_preview(stores, start, end, weekdays, capacity, direction, lat, lon)
+    draft = apply_edits(draft, data.get("edits", []), start, end)
+    conflicts = scheduler.schedule_publish_conflicts(draft, GROUP, employee_id=employee, session=session)
+    rows = json_records(draft)
+    first = draft.iloc[0] if not draft.empty else {}
+    first_miles = scheduler.haversine_miles(lat, lon, first.get("latitude"), first.get("longitude")) if first is not None else 0
+    route_miles = float(pd.to_numeric(draft.get("distance_from_previous", pd.Series(dtype="float64")), errors="coerce").sum())
+    payload = {"rows": rows, "conflicts": json_records(conflicts), "eligible": len(stores), "start_label": label,
+               "warning": warning, "total_miles": round(float(first_miles) + route_miles, 1)}
+    signature = sha256(json.dumps([employee, str(start), str(end), weekdays, payload], sort_keys=True).encode()).hexdigest()
+    if actor is None:
+        return {**payload, "signature": signature}
+    if data.get("confirm") is not True or data.get("signature") != signature:
+        raise TerritoryConflict("The draft changed. Review it again before publishing.")
+    if draft.empty or not conflicts.empty:
+        raise ValueError("Review overlapping stops and generate at least one eligible store.")
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 200:
+        raise ValueError("Enter a schedule name up to 200 characters.")
+    identifier = scheduler.save_schedule_in_session(
+        session, draft, name.strip(), None, employee, "Calibration Scheduler", start, end, "Published", GROUP, actor,
+        f"Routing basis: {basis} | Start: {label}", weekdays,
+    )
+    session.add(AuditLog(action_type="Calibration schedule published", table_name="schedules", record_id=identifier,
+                         description=name.strip()))
+    session.commit()
+    return {"id": identifier, "created": len(draft)}

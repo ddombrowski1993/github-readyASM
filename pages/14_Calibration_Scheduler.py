@@ -13,6 +13,7 @@ from src.exports import excel_bytes
 from src.geocoding import geocode_address
 from src.maps import map_html, render_plain_table, render_route_preview, render_store_map, stable_color
 from src.pdf_reports import build_pdf_report, pdf_bytes
+from src import calibration_schedule
 from src.scheduler import build_schedule_preview, cascade_schedule_items, delete_schedule, haversine_miles, is_company_holiday, save_schedule, schedule_publish_conflicts
 from src.models import MapArea, ScheduleItem, Team
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, section_header, sidebar_nav, step_flow
@@ -166,31 +167,11 @@ step_flow(
 
 
 def calibration_technicians():
-    return safe_query(
-        """
-        select id, full_name, home_city, home_state, home_latitude, home_longitude,
-               base_city, base_state, base_latitude, base_longitude
-        from employees
-        where active = true and role = 'Calibration'
-        order by full_name
-        """
-    )
+    return calibration_schedule.calibration_technicians(safe_query)
 
 
 def assigned_calibration_stores(employee_id):
-    return safe_query(
-        """
-        select id, store_number, address, city, state, zip, latitude, longitude
-        from stores
-        where active = true
-          and coalesce(service_type, 'Standard') = 'Standard'
-          and assigned_calibration_employee_id = :employee_id
-          and latitude is not null
-          and longitude is not null
-        order by store_number
-        """,
-        {"employee_id": int(employee_id)},
-    )
+    return calibration_schedule.assigned_calibration_stores(employee_id, query=safe_query)
 
 
 def projected_completion_date(start_date, workdays, days_needed):
@@ -229,32 +210,9 @@ def workflow_break(title, body):
 
 
 def resolve_start_location(basis, tech_row, base_city="", base_state="", manual_location="", manual_lat=None, manual_lon=None):
-    if basis == "Technician Home Address":
-        lat = tech_row.get("home_latitude") if pd.notna(tech_row.get("home_latitude")) else None
-        lon = tech_row.get("home_longitude") if pd.notna(tech_row.get("home_longitude")) else None
-        label = ", ".join([value for value in [tech_row.get("home_city"), tech_row.get("home_state")] if value]) or "Technician home"
-        return lat, lon, label, "" if lat is not None and lon is not None else "Technician home coordinates are missing. The route will fall back to the assigned store center."
-    if basis == "Assigned Base City":
-        city = str(base_city or "").strip()
-        state = str(base_state or "").strip()
-        saved_lat = tech_row.get("base_latitude") if pd.notna(tech_row.get("base_latitude")) else None
-        saved_lon = tech_row.get("base_longitude") if pd.notna(tech_row.get("base_longitude")) else None
-        if saved_lat is not None and saved_lon is not None:
-            return saved_lat, saved_lon, f"{city}, {state}".strip(" ,") or "Saved base city", ""
-        result = geocode_address("", city, state, "") if city or state else None
-        if result:
-            return float(result["latitude"]), float(result["longitude"]), f"{city}, {state}".strip(" ,"), ""
-        return None, None, f"{city}, {state}".strip(" ,") or "Base city", "Base city could not be geocoded. The route will fall back to the assigned store center."
-    lat = float(manual_lat) if manual_lat not in ("", None) else None
-    lon = float(manual_lon) if manual_lon not in ("", None) else None
-    if lat is not None and lon is not None and (lat != 0 or lon != 0):
-        return lat, lon, "Manual coordinates", ""
-    location = str(manual_location or "").strip()
-    result = geocode_address(location, "", "", "") if location else None
-    if result:
-        return float(result["latitude"]), float(result["longitude"]), location, ""
-    return None, None, location or "Manual start", "Manual start location could not be geocoded. Enter coordinates or the route will fall back to the assigned store center."
-
+    return calibration_schedule.resolve_start_location(
+        basis, tech_row, base_city, base_state, manual_location, manual_lat, manual_lon, geocode=geocode_address,
+    )
 
 
 tab_build, tab_manage, tab_export = st.tabs([

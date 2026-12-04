@@ -1,0 +1,175 @@
+import React, { lazy, Suspense, useState } from 'react'
+import { CalendarDays, Download } from 'lucide-react'
+import { Button, Panel, Select, Stat } from './ui'
+import { Pending, post, useResource } from './live'
+import { Grid } from './workflows'
+
+const GeographicMap = lazy(() => import('./GeographicMap'))
+const defaultDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
+const home = 'Technician Home Address'
+const base = 'Assigned Base City'
+const manual = 'Manual Start Location'
+const draftColumns = { schedule_date: 'Date', sequence_number: 'Stop', store_number: 'Store',
+  city: 'City', status: 'Status', distance_from_previous: 'Miles from previous' }
+
+function Field({ label, ...props }) {
+  return <label className="select-control">{label}<input aria-label={label} {...props} /></label>
+}
+
+function DraftEditor({ draft, statuses, busy, save }) {
+  const [rows, setRows] = useState(() => draft.rows.map(row => ({
+    store_id: row.store_id, store_number: row.store_number, schedule_date: row.schedule_date.slice(0, 10),
+    sequence_number: row.sequence_number, status: row.status,
+  })))
+  const change = (id, field, value) => setRows(previous => previous.map(row => row.store_id === id ? { ...row, [field]: value } : row))
+  return <form onSubmit={event => { event.preventDefault(); save(rows) }}>
+    <Grid id="store_id" columns={{ store_number: 'Store', date: 'Date', order: 'Stop order', statusEditor: 'Status' }}
+      rows={rows.map(row => ({
+        ...row,
+        date: <Field label={'Date for store ' + row.store_number} type="date" required value={row.schedule_date}
+          onChange={e => change(row.store_id, 'schedule_date', e.target.value)} />,
+        order: <Field label={'Order for store ' + row.store_number} type="number" min={1} required value={row.sequence_number}
+          onChange={e => change(row.store_id, 'sequence_number', Number(e.target.value))} />,
+        statusEditor: <Select label={'Status for store ' + row.store_number} value={row.status} options={statuses}
+          onChange={value => change(row.store_id, 'status', value)} />,
+      }))} />
+    <Button variant="primary" type="submit" disabled={busy}>Apply Calibration draft edits</Button>
+  </form>
+}
+
+export default function CalibrationPlanning({ workspace, navigate, onExpired }) {
+  const now = new Date()
+  const dateText = value => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+  const [settings, setSettings] = useState({
+    start: dateText(now), end: dateText(new Date(now.getFullYear(), now.getMonth() + 1, 0)), basis: home,
+    capacity: 2, weekdays: defaultDays, direction: 'closest to start', base_city: '', base_state: '', location: '',
+    latitude: '', longitude: '',
+  })
+  const [technician, setTechnician] = useState('')
+  const [draft, setDraft] = useState(null)
+  const [edits, setEdits] = useState([])
+  const [editing, setEditing] = useState(false)
+  const [map, setMap] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [notice, setNotice] = useState('')
+  const path = 'workspaces/' + workspace + '/calibration-planning'
+  const options = useResource(path, onExpired)
+  const selected = options.data?.technicians.find(row => String(row.id) === technician) ?? options.data?.technicians[0]
+
+  function reset() {
+    setDraft(null); setEdits([]); setEditing(false); setConfirmed(false); setProblem(''); setNotice('')
+  }
+  function set(key, value) {
+    setSettings(previous => ({ ...previous, [key]: value }))
+    reset()
+  }
+  async function run(action, changes = edits) {
+    setBusy(true); setProblem(''); setNotice('')
+    const recipe = {
+      ...settings, employee: selected?.id, capacity: Number(settings.capacity), edits: changes,
+      latitude: settings.latitude === '' ? null : Number(settings.latitude),
+      longitude: settings.longitude === '' ? null : Number(settings.longitude),
+    }
+    try {
+      if (action === 'draft') {
+        setDraft(await post(path + '/draft', recipe))
+        setEdits(changes); setEditing(false); setConfirmed(false)
+      } else if (action === 'publish') {
+        const result = await post(path + '/publish', { ...recipe, confirm: confirmed, signature: draft.signature,
+          name: name || 'Calibration · ' + selected.full_name + ' · ' + settings.start })
+        reset()
+        setNotice('Published Calibration schedule #' + result.id + ' with ' + result.created + ' stops.')
+      } else {
+        const response = await fetch('/api/' + path + '/' + action, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...recipe, signature: draft.signature }),
+        })
+        if (response.status === 401) { onExpired(); return }
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}))
+          throw new Error(body.error || 'Could not export the draft.')
+        }
+        const url = URL.createObjectURL(await response.blob())
+        const link = document.createElement('a')
+        link.href = url
+        link.download = 'calibration-draft.' + action
+        link.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setProblem(failure.message)
+    } finally { setBusy(false) }
+  }
+
+  if (!options.data) return <Pending error={options.error} />
+  return <>
+    <Panel title="Build Calibration schedule" action={<Button onClick={() => navigate('View Schedule')}>View schedules</Button>}>
+      {!selected ? <p>No active Calibration technicians are available.</p> : <form onSubmit={e => { e.preventDefault(); run('draft', []) }}>
+        <div className="filterbar">
+          <Select label="Calibration technician" value={String(selected.id)} onChange={value => { setTechnician(value); reset() }}
+            options={options.data.technicians.map(row => ({ value: String(row.id), label: row.full_name }))} />
+          <Field label="Start date" type="date" required value={settings.start} onChange={e => set('start', e.target.value)} />
+          <Field label="End date" type="date" required value={settings.end} onChange={e => set('end', e.target.value)} />
+          <Field label="Stores per day" type="number" required min={1} max={10} value={settings.capacity} onChange={e => set('capacity', e.target.value)} />
+        </div>
+        <div className="filterbar">
+          <Select label="Routing start" options={options.data.bases} value={settings.basis} onChange={value => set('basis', value)} />
+          <Select label="Route direction" options={options.data.directions} value={settings.direction} onChange={value => set('direction', value)} />
+          {settings.basis === base && <>
+            <Field label="Base city" maxLength={120} value={settings.base_city} placeholder={selected.base_city || selected.home_city}
+              onChange={e => set('base_city', e.target.value)} />
+            <Field label="Base state" maxLength={2} value={settings.base_state} placeholder={selected.base_state || selected.home_state}
+              onChange={e => set('base_state', e.target.value)} />
+          </>}
+          {settings.basis === manual && <>
+            <Field label="Manual start location" maxLength={200} value={settings.location} onChange={e => set('location', e.target.value)} />
+            <Field label="Start latitude" type="number" step="any" min={-90} max={90} value={settings.latitude} onChange={e => set('latitude', e.target.value)} />
+            <Field label="Start longitude" type="number" step="any" min={-180} max={180} value={settings.longitude} onChange={e => set('longitude', e.target.value)} />
+          </>}
+        </div>
+        <fieldset><legend>Allowed work days</legend><div className="filterbar">
+          {options.data.days.map(day => <label className="checkbox-row" key={day}><input type="checkbox"
+            checked={settings.weekdays.includes(day)} onChange={e => set('weekdays', e.target.checked
+              ? [...settings.weekdays, day] : settings.weekdays.filter(value => value !== day))} /> {day}</label>)}
+        </div></fieldset>
+        <Button type="submit" variant="primary" disabled={busy || !settings.weekdays.length}>Generate Calibration draft</Button>
+      </form>}
+    </Panel>
+    {problem && <p role="alert">{problem}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {draft && <Panel title="Review Calibration draft" subtitle={'Route start · ' + draft.start_label}>
+      {draft.warning && <p role="status">{draft.warning}</p>}
+      <div className="stats-grid">
+        <Stat label="Assigned stores with coordinates" value={draft.eligible} icon={CalendarDays} tone="blue" />
+        <Stat label="Draft stops" value={draft.rows.length} icon={CalendarDays} tone="green" />
+        <Stat label="Estimated route miles" value={draft.total_miles} icon={CalendarDays} tone="orange" />
+      </div>
+      {!!draft.conflicts.length && <Grid rows={draft.conflicts} columns={{ store_number: 'Conflicting store', schedule_name: 'Saved schedule',
+        schedule_date: 'Date', status: 'Status' }} />}
+      <Grid rows={draft.rows.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10) }))} columns={draftColumns} />
+      {!!draft.rows.length && <>
+        <div className="download-row">
+          <Button onClick={() => setEditing(!editing)}>{editing ? 'Close editor' : 'Edit Calibration draft'}</Button>
+          <Button onClick={() => setMap(!map)}>{map ? 'Hide Calibration map' : 'Show Calibration map'}</Button>
+          {['xlsx', 'pdf', 'csv'].map(format => <Button key={format} icon={Download} disabled={busy} onClick={() => run(format)}>
+            {({ xlsx: 'Draft Excel', pdf: 'Draft PDF', csv: 'Draft CSV' })[format]}</Button>)}
+        </div>
+        {editing && <DraftEditor draft={draft} statuses={options.data.statuses} busy={busy} save={changes => run('draft', changes)} />}
+        {map && <Suspense fallback={<Pending />}><GeographicMap title="Calibration draft map"
+          stores={draft.rows.map(row => ({ ...row, id: row.store_id }))}
+          describe={row => ['Stop ' + row.sequence_number, row.schedule_date.slice(0, 10)]} /></Suspense>}
+        <div className="filterbar">
+          <Field label="Calibration schedule name" maxLength={200} value={name} onChange={e => setName(e.target.value)} />
+          <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+            Confirm publishing the reviewed Calibration draft</label>
+          <Button variant="primary" disabled={busy || !confirmed || !!draft.conflicts.length}
+            onClick={() => run('publish')}>Publish Calibration schedule</Button>
+        </div>
+      </>}
+    </Panel>}
+  </>
+}

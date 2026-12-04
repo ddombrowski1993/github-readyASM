@@ -29,7 +29,7 @@ from src.auth import (
 from src.database import dashboard_counts
 from src import react_workflows as workflows
 from src import react_territories as territories
-from src import react_brand_schedule, react_attendance, react_carryover, react_carryover_import, react_pmt_planning
+from src import react_brand_schedule, react_calibration_schedule, react_attendance, react_carryover, react_carryover_import, react_pmt_planning
 from src.shared_web_session import COOKIE, revoke_session, user_for_session
 
 SESSION_SECONDS = 8 * 60 * 60
@@ -698,17 +698,32 @@ def bet_planning_options(request):
 
 async def bet_planning_action(request):
     require_origin(request)
-    return await run_in_threadpool(process_bet_planning, request, await json_payload(request, limit=32 * 1024))
+    return await run_in_threadpool(
+        process_service_planning, request, await json_payload(request, limit=32 * 1024), react_brand_schedule, "bet",
+    )
 
 
-def process_bet_planning(request, data):
+def calibration_planning_options(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return JSONResponse(react_calibration_schedule.options(session))
+
+
+async def calibration_planning_action(request):
+    require_origin(request)
+    return await run_in_threadpool(
+        process_service_planning, request, await json_payload(request, limit=32 * 1024), react_calibration_schedule, "calibration",
+    )
+
+
+def process_service_planning(request, data, adapter, prefix):
     actor, _, schema = workspace_context(request)
     operation = request.path_params["operation"]
     if operation not in {"draft", "publish", "xlsx", "pdf", "csv"}:
-        raise ApiError(404, "Brand Enhancement planning action not found.")
+        raise ApiError(404, "Planning action not found.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
-            result = react_brand_schedule.prepare(session, data, actor=actor["username"] if operation == "publish" else None)
+            result = adapter.prepare(session, data, actor=actor["username"] if operation == "publish" else None)
         except territories.TerritoryConflict as error:
             raise ApiError(409, str(error)) from None
         except ValueError as error:
@@ -722,8 +737,8 @@ def process_bet_planning(request, data):
     mime = {"csv": "text/csv", "pdf": "application/pdf",
             "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}[operation]
     return Response(
-        report_bytes(pd.DataFrame(result["rows"]).drop(columns="store_id"), operation, "Brand Enhancement draft schedule"),
-        media_type=mime, headers={"Content-Disposition": f'attachment; filename="bet-draft.{operation}"'},
+        report_bytes(pd.DataFrame(result["rows"]).drop(columns="store_id"), operation, adapter.GROUP + " draft schedule"),
+        media_type=mime, headers={"Content-Disposition": f'attachment; filename="{prefix}-draft.{operation}"'},
     )
 
 
@@ -1059,6 +1074,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/pmt-reconciliation/compare", pmt_reconciliation_compare, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_scan),
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_export, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/calibration-planning", calibration_planning_options),
+        Route("/api/workspaces/{workspace}/calibration-planning/{operation}", calibration_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning", bet_planning_options),
         Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),

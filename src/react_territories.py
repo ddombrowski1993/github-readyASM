@@ -227,6 +227,18 @@ REBALANCE_SOURCES = ("Unassigned stores only", "Pull from selected technicians",
                      "Pull from overloaded technicians", "All stores")
 
 
+def workspace_geocoder(session, query):
+    anchors = {}
+    if inspect(session.connection()).has_table("custom_city_anchors"):
+        anchors = {(normalize_city(row.city), normalize_state(row.state)): (row.latitude, row.longitude)
+                   for row in session.scalars(select(CustomCityAnchor).where(CustomCityAnchor.active.is_(True)))}
+
+    def center(city, state):
+        return anchors.get((normalize_city(city), normalize_state(state))) or city_center_for(city, state)
+
+    return center, partial(geocode_address, city_center=center, local_estimate=partial(local_coordinate_estimate, query=query))
+
+
 def rebalance_preview(session, data):
     layer, targets, sources, source_mode = (data.get(key) for key in ("layer", "targets", "sources", "source_mode"))
     count, distance = data.get("count"), data.get("distance")
@@ -249,18 +261,11 @@ def rebalance_preview(session, data):
         raise ValueError("Choose source technicians in this workspace.")
     stores = territory_reports.stores_query(query)
     stores = stores[stores["service_type"].eq("Standard")]
-    anchors = {}
-    if inspect(session.connection()).has_table("custom_city_anchors"):
-        anchors = {(normalize_city(row.city), normalize_state(row.state)): (row.latitude, row.longitude)
-                   for row in session.scalars(select(CustomCityAnchor).where(CustomCityAnchor.active.is_(True)))}
-
-    def center(city, state):
-        return anchors.get((normalize_city(city), normalize_state(state))) or city_center_for(city, state)
+    center, geocode = workspace_geocoder(session, query)
 
     @lru_cache(maxsize=128)
     def geocode_city(city, state):
-        result = geocode_address("", city, state, "", city_center=center,
-                                 local_estimate=partial(local_coordinate_estimate, query=query))
+        result = geocode("", city, state, "")
         return (result["latitude"], result["longitude"]) if result else None
 
     locate = partial(territory_rebalance.technician_start_location, city_center=center, geocode_city=geocode_city)
