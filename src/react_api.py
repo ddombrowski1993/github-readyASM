@@ -294,8 +294,8 @@ def reports_options(request):
     scope = request.query_params.get("scope", "workspace")
     engine = request.app.state.engine
     if scope == "managed":
-        query, unavailable = managed_reports_query(engine, actor)
-        return JSONResponse({**react_reports.properties(query), "unavailable": unavailable})
+        query, unavailable, _ = managed_reports_query(engine, actor)
+        return JSONResponse({**react_reports.properties(query, managed=True), "unavailable": unavailable})
     if scope != "workspace":
         raise ApiError(400, "Choose a valid report scope.")
     with workflows.workspace_session(engine, schema) as session:
@@ -307,7 +307,15 @@ def managed_reports_query(engine, actor):
 
     if actor["account_role"] not in {"Manager", "Admin"}:
         raise ApiError(403, "Only managers and administrators can report across managed workspaces.")
-    return react_reports.managed_query(engine, allowed_accounts(engine, actor), actor["id"])
+    allowed = allowed_accounts(engine, actor)
+    with engine.connect() as connection:
+        profile = connection.execute(text("""
+            select id, to_jsonb(u)->>'position_title' as position_title, to_jsonb(u)->>'s_number' as s_number,
+                   to_jsonb(u)->>'city' as city, to_jsonb(u)->>'state' as state, to_jsonb(u)->>'zip_code' as zip_code
+            from public.app_users u where id = any(:ids)
+        """), {"ids": [row["id"] for row in allowed]}).mappings()
+        by_id = {row["id"]: dict(row) for row in profile}
+    return react_reports.managed_query(engine, [{**row, **by_id.get(row["id"], {})} for row in allowed], actor["id"])
 
 
 async def reports_generate(request):
@@ -329,8 +337,9 @@ def process_reports(request, body):
     name = actor["email"] or actor["username"]
     try:
         if scope == "managed":
-            query, unavailable = managed_reports_query(engine, actor)
-            report = react_reports.generate(query, body, actor=name, label="Managed workspaces", rollup=True)
+            query, unavailable, manager_data = managed_reports_query(engine, actor)
+            report = react_reports.generate(query, body, actor=name, label="Managed workspaces",
+                                            rollup=True, manager_data=manager_data)
             if unavailable:
                 report["insights"].append("Reporting data was unavailable for " + ", ".join(unavailable) + ".")
         else:

@@ -80,7 +80,10 @@ export default function Reports({ workspace, role, onExpired }) {
 
   if (!data) return <Pending error={error} />
   function switchScope(scope) {
-    setForm(previous => ({ ...previous, scope, employee: 'All', team: 'All', city: 'All' }))
+    setForm(previous => ({ ...previous, scope, employee: 'All', team: 'All', city: 'All',
+      ...(scope === 'workspace' && previous.type === 'Manager Roll-Up' ? { type: 'Executive Summary' } : {}),
+    }))
+    if (scope === 'workspace' && form.type === 'Manager Roll-Up') setTemplate('Custom')
     setReport(null)
     setProblem('')
   }

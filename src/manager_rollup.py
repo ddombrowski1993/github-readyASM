@@ -2,6 +2,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 
 import pandas as pd
+from sqlalchemy import inspect, text
 
 from src.auth import account_db_path, accessible_accounts_for_current_user, list_app_users
 
@@ -46,7 +47,7 @@ def _scalar(conn, table_name, sql, params=None):
         return 0
 
 
-def _workspace_counts(account):
+def _operational_counts(account, scalar, rows, table_exists):
     today = date.today()
     week_start = today - timedelta(days=today.weekday())
     week_end = week_start + timedelta(days=7)
@@ -54,7 +55,6 @@ def _workspace_counts(account):
     next_month_start = date(today.year + (1 if today.month == 12 else 0), 1 if today.month == 12 else today.month + 1, 1)
     days_in_month = (next_month_start - current_month_start).days
     days_elapsed = min(max((today - current_month_start).days + 1, 1), days_in_month)
-    db_path = account_db_path(account["account_slug"])
     label = _account_label(account)
     counts = {
         "Roll-Up Manager": account.get("rollup_manager", label),
@@ -110,252 +110,258 @@ def _workspace_counts(account):
         "Calibration Scheduled": 0,
         "Database Status": "Missing database",
     }
-    if not db_path.exists():
-        return counts
-
-    conn = sqlite3.connect(db_path)
-    try:
-        counts["Database Status"] = "Connected"
-        counts["Active Employees"] = _scalar(conn, "employees", "select count(*) from employees where active = 1")
-        counts["Active Stores"] = _scalar(conn, "stores", "select count(*) from stores where active = 1")
-        counts["Scheduled Today"] = _scalar(
-            conn,
-            "schedule_items",
-            "select count(*) from schedule_items where work_type in ('Brand Enhancement','Calibration') and schedule_date = ? and status in ('Scheduled','In Progress')",
-            (today.isoformat(),),
-        )
-        counts["Completed This Week"] = _scalar(
-            conn,
-            "schedule_items",
-            "select count(*) from schedule_items where work_type in ('Brand Enhancement','Calibration') and status = 'Completed' and schedule_date >= ? and schedule_date < ?",
-            (week_start.isoformat(), week_end.isoformat()),
-        )
-        counts["Brand Scheduled Today"] = _scalar(conn, "schedule_items", "select count(*) from schedule_items where work_type = 'Brand Enhancement' and schedule_date = ? and status in ('Scheduled','In Progress')", (today.isoformat(),))
-        counts["Calibration Scheduled Today"] = _scalar(conn, "schedule_items", "select count(*) from schedule_items where work_type = 'Calibration' and schedule_date = ? and status in ('Scheduled','In Progress')", (today.isoformat(),))
-        counts["Brand Completed This Week"] = _scalar(conn, "schedule_items", "select count(*) from schedule_items where work_type = 'Brand Enhancement' and status = 'Completed' and schedule_date >= ? and schedule_date < ?", (week_start.isoformat(), week_end.isoformat()))
-        counts["Calibration Completed This Week"] = _scalar(conn, "schedule_items", "select count(*) from schedule_items where work_type = 'Calibration' and status = 'Completed' and schedule_date >= ? and schedule_date < ?", (week_start.isoformat(), week_end.isoformat()))
-        counts["Brand Remaining This Week"] = _scalar(conn, "schedule_items", "select count(*) from schedule_items where work_type = 'Brand Enhancement' and schedule_date >= ? and schedule_date < ? and status in ('Scheduled','In Progress')", (week_start.isoformat(), week_end.isoformat()))
-        counts["Calibration Remaining This Week"] = _scalar(conn, "schedule_items", "select count(*) from schedule_items where work_type = 'Calibration' and schedule_date >= ? and schedule_date < ? and status in ('Scheduled','In Progress')", (week_start.isoformat(), week_end.isoformat()))
-        counts["Brand Delayed"] = _scalar(
-            conn,
-            "schedule_items",
-            """
-            select count(*)
-            from schedule_items
-            where work_type = 'Brand Enhancement'
-              and (
-                status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled')
-                or coalesce(rain_delay, 0) = 1
-                or (original_schedule_date is not null and original_schedule_date <> schedule_date and status <> 'Completed')
-              )
-            """,
-        )
-        counts["Calibration Delayed"] = _scalar(
-            conn,
-            "schedule_items",
-            """
-            select count(*)
-            from schedule_items
-            where work_type = 'Calibration'
-              and (
-                status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled')
-                or coalesce(rain_delay, 0) = 1
-                or (original_schedule_date is not null and original_schedule_date <> schedule_date and status <> 'Completed')
-              )
-            """,
-        )
-        counts["PMT Scheduled This Month"] = _scalar(conn, "schedule_items", "select count(*) from schedule_items where work_type = 'PMT' and schedule_date >= ? and schedule_date < ?", (current_month_start.isoformat(), next_month_start.isoformat()))
-        counts["PMT Completed This Month"] = _scalar(conn, "schedule_items", "select count(*) from schedule_items where work_type = 'PMT' and status = 'Completed' and schedule_date >= ? and schedule_date < ?", (current_month_start.isoformat(), next_month_start.isoformat()))
-        counts["PMT Not Completed This Month"] = _scalar(conn, "schedule_items", "select count(*) from schedule_items where work_type = 'PMT' and status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped') and schedule_date >= ? and schedule_date < ?", (current_month_start.isoformat(), next_month_start.isoformat()))
-        pmt_exceptions = _scalar(conn, "schedule_items", "select count(*) from schedule_items where work_type = 'PMT' and status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled') and schedule_date >= ? and schedule_date < ?", (current_month_start.isoformat(), next_month_start.isoformat()))
-        counts["PMT Remaining This Month"] = max(counts["PMT Scheduled This Month"] - counts["PMT Completed This Month"] - pmt_exceptions, 0)
-        counts["PMT Carryover Stores"] = _scalar(conn, "pmt_schedule_backlog", "select count(*) from pmt_schedule_backlog where status in ('Carryover','Not Completed','Skipped')")
-        counts["PMT Stores Not Scheduled"] = _scalar(conn, "pmt_schedule_backlog", "select count(*) from pmt_schedule_backlog where status = 'Not Scheduled'")
-        latest_not_scheduled = _scalar(
-            conn,
-            "pmt_schedule_runs",
-            """
-            select count(*)
-            from (
-                select id, cycle_start, cycle_end
-                from pmt_schedule_runs
-                order by created_at desc, id desc
-                limit 1
-            ) r
-            join stores s on s.active = 1
-            join employees e on e.id = s.assigned_pmt_employee_id and e.active = 1
-            where not exists (
-                select 1
-                from schedule_items si
-                where si.work_type = 'PMT'
-                  and si.employee_id = e.id
-                  and si.store_id = s.id
-                  and date(si.schedule_date) >= date(r.cycle_start)
-                  and date(si.schedule_date) <= date(r.cycle_end)
-            )
-            """,
-        )
-        counts["PMT Stores Not Scheduled"] = max(counts["PMT Stores Not Scheduled"], latest_not_scheduled)
-        counts["PMT Overdue Stores"] = _scalar(conn, "pmt_schedule_backlog", "select count(*) from pmt_schedule_backlog where status = 'Overdue' or coalesce(cycles_missed, 0) >= 2")
-        counts["PMT Expected By Today"] = min(counts["PMT Scheduled This Month"], round(counts["PMT Scheduled This Month"] * days_elapsed / days_in_month)) if counts["PMT Scheduled This Month"] else 0
-        counts["PMT Month Progress"] = round((counts["PMT Completed This Month"] / counts["PMT Scheduled This Month"]) * 100, 1) if counts["PMT Scheduled This Month"] else 0
-        pmt_behind = 0
-        if _table_exists(conn, "schedule_items") and counts["PMT Completed This Month"] > 0:
-            try:
-                rows = conn.execute(
-                    """
-                    select employee_id, count(*) as scheduled,
-                           sum(case when status = 'Completed' then 1 else 0 end) as completed
-                    from schedule_items
-                    where work_type = 'PMT'
-                      and schedule_date >= ?
-                      and schedule_date < ?
-                    group by employee_id
-                    """,
-                    (current_month_start.isoformat(), next_month_start.isoformat()),
-                ).fetchall()
-                for _, scheduled, completed in rows:
-                    expected = min(int(scheduled or 0), round(int(scheduled or 0) * days_elapsed / days_in_month))
-                    if int(completed or 0) < expected:
-                        pmt_behind += 1
-            except Exception:
-                pmt_behind = 0
-        counts["PMT Technicians Behind Pace"] = pmt_behind
-        counts["Needs Rescheduled"] = _scalar(conn, "schedule_items", "select count(*) from schedule_items where status = 'Needs Rescheduled'")
-        counts["Deferred WOs Available"] = _scalar(conn, "deferred_work_orders", "select count(*) from deferred_work_orders where status = 'Available'")
-        counts["Employees Off Today"] = _scalar(
-            conn,
-            "calloff_pto",
-            "select count(*) from calloff_pto where event_date <= ? and coalesce(end_date,event_date) >= ? and lower(trim(coalesce(status, ''))) not in ('denied','cancelled','canceled')",
-            (today.isoformat(), today.isoformat()),
-        )
-        counts["Open Follow-Ups"] = _scalar(conn, "followups", "select count(*) from followups where status not in ('Completed','Cancelled')")
-        counts["Completed Follow-Ups"] = _scalar(conn, "followups", "select count(*) from followups where status = 'Completed'")
-        counts["Overdue Follow-Ups"] = _scalar(
-            conn,
-            "followups",
-            "select count(*) from followups where status not in ('Completed','Cancelled') and coalesce(due_date,next_followup_date) < ?",
-            (today.isoformat(),),
-        )
-        counts["Missing Coordinates"] = _scalar(
-            conn,
-            "stores",
-            "select count(*) from stores where active = 1 and (latitude is null or longitude is null)",
-        )
-        inactive_scheduled = _scalar(
-            conn,
-            "schedule_items",
-            """
-            select count(*)
+    counts["Database Status"] = "Connected"
+    counts["Active Employees"] = scalar("employees", "select count(*) from employees where active is true")
+    counts["Active Stores"] = scalar("stores", "select count(*) from stores where active is true")
+    counts["Scheduled Today"] = scalar(
+        "schedule_items",
+        "select count(*) from schedule_items where work_type in ('Brand Enhancement','Calibration') and schedule_date = ? and status in ('Scheduled','In Progress')",
+        (today.isoformat(),),
+    )
+    counts["Completed This Week"] = scalar(
+        "schedule_items",
+        "select count(*) from schedule_items where work_type in ('Brand Enhancement','Calibration') and status = 'Completed' and schedule_date >= ? and schedule_date < ?",
+        (week_start.isoformat(), week_end.isoformat()),
+    )
+    counts["Brand Scheduled Today"] = scalar("schedule_items", "select count(*) from schedule_items where work_type = 'Brand Enhancement' and schedule_date = ? and status in ('Scheduled','In Progress')", (today.isoformat(),))
+    counts["Calibration Scheduled Today"] = scalar("schedule_items", "select count(*) from schedule_items where work_type = 'Calibration' and schedule_date = ? and status in ('Scheduled','In Progress')", (today.isoformat(),))
+    counts["Brand Completed This Week"] = scalar("schedule_items", "select count(*) from schedule_items where work_type = 'Brand Enhancement' and status = 'Completed' and schedule_date >= ? and schedule_date < ?", (week_start.isoformat(), week_end.isoformat()))
+    counts["Calibration Completed This Week"] = scalar("schedule_items", "select count(*) from schedule_items where work_type = 'Calibration' and status = 'Completed' and schedule_date >= ? and schedule_date < ?", (week_start.isoformat(), week_end.isoformat()))
+    counts["Brand Remaining This Week"] = scalar("schedule_items", "select count(*) from schedule_items where work_type = 'Brand Enhancement' and schedule_date >= ? and schedule_date < ? and status in ('Scheduled','In Progress')", (week_start.isoformat(), week_end.isoformat()))
+    counts["Calibration Remaining This Week"] = scalar("schedule_items", "select count(*) from schedule_items where work_type = 'Calibration' and schedule_date >= ? and schedule_date < ? and status in ('Scheduled','In Progress')", (week_start.isoformat(), week_end.isoformat()))
+    counts["Brand Delayed"] = scalar(
+        "schedule_items",
+        """
+        select count(*)
+        from schedule_items
+        where work_type = 'Brand Enhancement'
+          and (
+            status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled')
+            or coalesce(rain_delay, false)
+            or (original_schedule_date is not null and original_schedule_date <> schedule_date and status <> 'Completed')
+          )
+        """,
+    )
+    counts["Calibration Delayed"] = scalar(
+        "schedule_items",
+        """
+        select count(*)
+        from schedule_items
+        where work_type = 'Calibration'
+          and (
+            status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled')
+            or coalesce(rain_delay, false)
+            or (original_schedule_date is not null and original_schedule_date <> schedule_date and status <> 'Completed')
+          )
+        """,
+    )
+    counts["PMT Scheduled This Month"] = scalar("schedule_items", "select count(*) from schedule_items where work_type = 'PMT' and schedule_date >= ? and schedule_date < ?", (current_month_start.isoformat(), next_month_start.isoformat()))
+    counts["PMT Completed This Month"] = scalar("schedule_items", "select count(*) from schedule_items where work_type = 'PMT' and status = 'Completed' and schedule_date >= ? and schedule_date < ?", (current_month_start.isoformat(), next_month_start.isoformat()))
+    counts["PMT Not Completed This Month"] = scalar("schedule_items", "select count(*) from schedule_items where work_type = 'PMT' and status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped') and schedule_date >= ? and schedule_date < ?", (current_month_start.isoformat(), next_month_start.isoformat()))
+    pmt_exceptions = scalar("schedule_items", "select count(*) from schedule_items where work_type = 'PMT' and status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled') and schedule_date >= ? and schedule_date < ?", (current_month_start.isoformat(), next_month_start.isoformat()))
+    counts["PMT Remaining This Month"] = max(counts["PMT Scheduled This Month"] - counts["PMT Completed This Month"] - pmt_exceptions, 0)
+    counts["PMT Carryover Stores"] = scalar("pmt_schedule_backlog", "select count(*) from pmt_schedule_backlog where status in ('Carryover','Not Completed','Skipped')")
+    counts["PMT Stores Not Scheduled"] = scalar("pmt_schedule_backlog", "select count(*) from pmt_schedule_backlog where status = 'Not Scheduled'")
+    latest_not_scheduled = scalar(
+        "pmt_schedule_runs",
+        """
+        select count(*)
+        from (
+            select id, cycle_start, cycle_end
+            from pmt_schedule_runs
+            order by created_at desc, id desc
+            limit 1
+        ) r
+        join stores s on s.active is true
+        join employees e on e.id = s.assigned_pmt_employee_id and e.active is true
+        where not exists (
+            select 1
             from schedule_items si
-            join stores s on s.id = si.store_id
-            where s.active = 0
-              and si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay')
-            """,
+            where si.work_type = 'PMT'
+              and si.employee_id = e.id
+              and si.store_id = s.id
+              and date(si.schedule_date) >= date(r.cycle_start)
+              and date(si.schedule_date) <= date(r.cycle_end)
         )
-        counts["Inactive Stores Scheduled"] = inactive_scheduled
-        duplicate_open = _scalar(
-            conn,
-            "schedule_items",
-            """
-            select count(*)
-            from (
-                select si.store_id, si.work_type, si.schedule_date, si.employee_id, si.team_id
-                from schedule_items si
-                where si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay')
-                  and si.work_type != 'Deferred Work Order'
-                group by si.store_id, si.work_type, si.schedule_date, si.employee_id, si.team_id
-                having count(*) > 1
-            ) duplicates
-            """,
-        )
-        counts["Duplicate Open Schedule Items"] = duplicate_open
-        counts["Paused Schedules"] = _scalar(conn, "schedules", "select count(*) from schedules where status = 'Paused'")
-        counts["Unassigned Stores"] = _scalar(
-            conn,
-            "stores",
-            """
-            select count(*)
-            from stores
-            where active = 1
-              and assigned_brand_team_id is null
-              and assigned_pmt_team_id is null
-              and assigned_calibration_team_id is null
-              and assigned_pmt_employee_id is null
-              and assigned_calibration_employee_id is null
-            """,
-        )
-        counts["Deferred WOs Completed"] = _scalar(conn, "deferred_work_orders", "select count(*) from deferred_work_orders where status = 'Completed'")
-        counts["PMTs Missing Home"] = _scalar(
-            conn,
-            "employees",
-            """
-            select count(*)
-            from employees
-            where active = 1
-              and role = 'PMT'
-              and (home_latitude is null or home_longitude is null)
-            """,
-        )
-        counts["Calibration Missing Start"] = _scalar(
-            conn,
-            "employees",
-            """
-            select count(*)
-            from employees
-            where active = 1
-              and role = 'Calibration'
-              and (home_latitude is null or home_longitude is null)
-              and (base_latitude is null or base_longitude is null)
-            """,
-        )
-        counts["PMTs With Zero Stores"] = _scalar(
-            conn,
-            "employees",
-            """
-            select count(*)
-            from employees e
-            where e.active = 1
-              and e.role = 'PMT'
-              and not exists (
-                  select 1 from stores s
-                  where s.active = 1 and s.assigned_pmt_employee_id = e.id
-              )
-            """,
-        )
-        counts["Calibration Techs With Zero Stores"] = _scalar(
-            conn,
-            "employees",
-            """
-            select count(*)
-            from employees e
-            where e.active = 1
-              and e.role = 'Calibration'
-              and not exists (
-                  select 1 from stores s
-                  where s.active = 1 and s.assigned_calibration_employee_id = e.id
-              )
-            """,
-        )
-        counts["Schedule Problems"] = inactive_scheduled + duplicate_open + counts["Needs Rescheduled"]
-        counts["PMT Scheduled"] = _scalar(
-            conn,
-            "schedule_items",
-            "select count(*) from schedule_items where work_type = 'PMT' and status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay','Not Completed')",
-        )
-        counts["Brand Scheduled"] = _scalar(
-            conn,
-            "schedule_items",
-            "select count(*) from schedule_items where work_type = 'Brand Enhancement' and status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay')",
-        )
-        counts["Calibration Scheduled"] = _scalar(
-            conn,
-            "schedule_items",
-            "select count(*) from schedule_items where work_type = 'Calibration' and status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay','Not Completed')",
+        """,
+    )
+    counts["PMT Stores Not Scheduled"] = max(counts["PMT Stores Not Scheduled"], latest_not_scheduled)
+    counts["PMT Overdue Stores"] = scalar("pmt_schedule_backlog", "select count(*) from pmt_schedule_backlog where status = 'Overdue' or coalesce(cycles_missed, 0) >= 2")
+    counts["PMT Expected By Today"] = min(counts["PMT Scheduled This Month"], round(counts["PMT Scheduled This Month"] * days_elapsed / days_in_month)) if counts["PMT Scheduled This Month"] else 0
+    counts["PMT Month Progress"] = round((counts["PMT Completed This Month"] / counts["PMT Scheduled This Month"]) * 100, 1) if counts["PMT Scheduled This Month"] else 0
+    pmt_behind = 0
+    if table_exists("schedule_items") and counts["PMT Completed This Month"] > 0:
+        try:
+            result = rows(
+                """
+                select employee_id, count(*) as scheduled,
+                       sum(case when status = 'Completed' then 1 else 0 end) as completed
+                from schedule_items
+                where work_type = 'PMT'
+                  and schedule_date >= ?
+                  and schedule_date < ?
+                group by employee_id
+                """,
+                (current_month_start.isoformat(), next_month_start.isoformat()),
+            )
+            for _, scheduled, completed in result:
+                expected = min(int(scheduled or 0), round(int(scheduled or 0) * days_elapsed / days_in_month))
+                if int(completed or 0) < expected:
+                    pmt_behind += 1
+        except Exception:
+            pmt_behind = 0
+    counts["PMT Technicians Behind Pace"] = pmt_behind
+    counts["Needs Rescheduled"] = scalar("schedule_items", "select count(*) from schedule_items where status = 'Needs Rescheduled'")
+    counts["Deferred WOs Available"] = scalar("deferred_work_orders", "select count(*) from deferred_work_orders where status = 'Available'")
+    counts["Employees Off Today"] = scalar(
+        "calloff_pto",
+        "select count(*) from calloff_pto where event_date <= ? and coalesce(end_date,event_date) >= ? and lower(trim(coalesce(status, ''))) not in ('denied','cancelled','canceled')",
+        (today.isoformat(), today.isoformat()),
+    )
+    counts["Open Follow-Ups"] = scalar("followups", "select count(*) from followups where status not in ('Completed','Cancelled')")
+    counts["Completed Follow-Ups"] = scalar("followups", "select count(*) from followups where status = 'Completed'")
+    counts["Overdue Follow-Ups"] = scalar(
+        "followups",
+        "select count(*) from followups where status not in ('Completed','Cancelled') and coalesce(due_date,next_followup_date) < ?",
+        (today.isoformat(),),
+    )
+    counts["Missing Coordinates"] = scalar(
+        "stores",
+        "select count(*) from stores where active is true and (latitude is null or longitude is null)",
+    )
+    inactive_scheduled = scalar(
+        "schedule_items",
+        """
+        select count(*)
+        from schedule_items si
+        join stores s on s.id = si.store_id
+        where s.active is false
+          and si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay')
+        """,
+    )
+    counts["Inactive Stores Scheduled"] = inactive_scheduled
+    duplicate_open = scalar(
+        "schedule_items",
+        """
+        select count(*)
+        from (
+            select si.store_id, si.work_type, si.schedule_date, si.employee_id, si.team_id
+            from schedule_items si
+            where si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay')
+              and si.work_type != 'Deferred Work Order'
+            group by si.store_id, si.work_type, si.schedule_date, si.employee_id, si.team_id
+            having count(*) > 1
+        ) duplicates
+        """,
+    )
+    counts["Duplicate Open Schedule Items"] = duplicate_open
+    counts["Paused Schedules"] = scalar("schedules", "select count(*) from schedules where status = 'Paused'")
+    counts["Unassigned Stores"] = scalar(
+        "stores",
+        """
+        select count(*)
+        from stores
+        where active is true
+          and assigned_brand_team_id is null
+          and assigned_pmt_team_id is null
+          and assigned_calibration_team_id is null
+          and assigned_pmt_employee_id is null
+          and assigned_calibration_employee_id is null
+        """,
+    )
+    counts["Deferred WOs Completed"] = scalar("deferred_work_orders", "select count(*) from deferred_work_orders where status = 'Completed'")
+    counts["PMTs Missing Home"] = scalar(
+        "employees",
+        """
+        select count(*)
+        from employees
+        where active is true
+          and role = 'PMT'
+          and (home_latitude is null or home_longitude is null)
+        """,
+    )
+    counts["Calibration Missing Start"] = scalar(
+        "employees",
+        """
+        select count(*)
+        from employees
+        where active is true
+          and role = 'Calibration'
+          and (home_latitude is null or home_longitude is null)
+          and (base_latitude is null or base_longitude is null)
+        """,
+    )
+    counts["PMTs With Zero Stores"] = scalar(
+        "employees",
+        """
+        select count(*)
+        from employees e
+        where e.active is true
+          and e.role = 'PMT'
+          and not exists (
+              select 1 from stores s
+              where s.active is true and s.assigned_pmt_employee_id = e.id
+          )
+        """,
+    )
+    counts["Calibration Techs With Zero Stores"] = scalar(
+        "employees",
+        """
+        select count(*)
+        from employees e
+        where e.active is true
+          and e.role = 'Calibration'
+          and not exists (
+              select 1 from stores s
+              where s.active is true and s.assigned_calibration_employee_id = e.id
+          )
+        """,
+    )
+    counts["Schedule Problems"] = inactive_scheduled + duplicate_open + counts["Needs Rescheduled"]
+    counts["PMT Scheduled"] = scalar(
+        "schedule_items",
+        "select count(*) from schedule_items where work_type = 'PMT' and status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay','Not Completed')",
+    )
+    counts["Brand Scheduled"] = scalar(
+        "schedule_items",
+        "select count(*) from schedule_items where work_type = 'Brand Enhancement' and status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay')",
+    )
+    counts["Calibration Scheduled"] = scalar(
+        "schedule_items",
+        "select count(*) from schedule_items where work_type = 'Calibration' and status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay','Not Completed')",
+    )
+    return counts
+
+
+def _workspace_counts(account):
+    path = account_db_path(account["account_slug"])
+    if not path.exists():
+        counts = _operational_counts(account, lambda *args: 0, lambda *args: [], lambda table: False)
+        counts["Database Status"] = "Missing database"
+        return counts
+    conn = sqlite3.connect(path)
+    try:
+        return _operational_counts(
+            account, lambda table, sql, params=None: _scalar(conn, table, sql, params),
+            lambda sql, params: conn.execute(sql, params).fetchall(), lambda table: _table_exists(conn, table),
         )
     finally:
         conn.close()
-    return counts
+
+
+def workspace_operational_counts(account, session, schema):
+    tables = set(inspect(session.connection()).get_table_names(schema=schema))
+
+    def rows(sql, parameters=()):
+        segments = sql.split("?")
+        bindings = {f"value_{index}": date.fromisoformat(value) for index, value in enumerate(parameters)}
+        statement = segments[0] + "".join(f":value_{index}" + suffix for index, suffix in enumerate(segments[1:]))
+        return session.execute(text(statement), bindings).all()
+
+    def scalar(table, sql, params=()):
+        return (rows(sql, params)[0][0] or 0) if table in tables else 0
+
+    return _operational_counts(account, scalar, rows, tables.__contains__)
 
 
 def manager_rollup_accounts(current_user_id, include_self=False):

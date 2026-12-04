@@ -885,6 +885,17 @@ def test_workspace_report_types_preview_details_and_export(api_environment):
         assert view.json()["summary"]["Active Stores"] == 1
         schedule = next(table for table in view.json()["tables"] if table["name"] == "Schedule Detail")
         assert schedule["rows"][0]["Managed Area"] == "member Sample"
+        manager = managed | {"type": "Manager Roll-Up"}
+        rollup = client.post(path + "/preview", headers=headers, json=manager)
+        assert rollup.is_success, rollup.text
+        result = rollup.json()
+        assert result["summary"]["Active Employees"] == 2
+        assert result["summary"]["PMT Scheduled"] == 1
+        manager_table = next(table for table in result["tables"] if table["name"] == "Manager Summary")
+        assert [row["Managed Area"] for row in manager_table["rows"]] == ["member Sample"]
+        manager_file = client.post(path + "/xlsx", headers=headers, json=manager)
+        assert manager_file.is_success, manager_file.text[:400]
+        assert "Manager Summary" in load_workbook(BytesIO(manager_file.content), read_only=True).sheetnames
         assert client.post("/api/logout", headers=headers).is_success
         assert client.post("/api/login", headers=headers, json={"identifier": "admin", "password": "test-password"}).is_success
         admin_report = client.post(path + "/preview", headers=headers, json=managed)
