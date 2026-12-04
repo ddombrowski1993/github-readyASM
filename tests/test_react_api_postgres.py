@@ -1048,6 +1048,18 @@ def test_equipment_planned_progress_and_earlier_unfinished(api_environment):
         assert result["earlier"][0]["later_completed_wos"] == 1
         detail = client.get(path, params={"month": "2027-01-01", "technician": "Field Technician"}).json()
         assert {row["store"] for row in detail["stores"]} == {"101", "303"}
+        missing_status = next(row["completion_status"] for row in detail["stores"] if row["store"] == "303")
+        assert [row["store"] for row in client.get(path, params={"store_status": missing_status}).json()["stores"]] == ["303"]
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("""
+                UPDATE fp_member.equipment_reporting_work_orders
+                SET technician = 'Second PMT', technician_key = 'second pmt' WHERE wo = 'WO-open'
+            """)
+        params = {"month": "2027-01-01", "technician": "Field Technician", "detail": "orders"}
+        orders = client.get(path, params=params).json()["orders"]
+        assert [(row["wo"], row["technician"]) for row in orders] == [("WO-open", "Second PMT")]
+        assert client.get(path, params={**params, "month": "2027-02-01"}).json()["orders"] == []
+        assert client.get(path, params={"detail": "orders"}).status_code == 400
         assert client.get(path, params={"asm": "unmatched"}).json()["total"] == 0
         assert client.get(path, params={"source": "2"}).status_code == 400
         assert client.get("/api/workspaces/4/equipment/1/planned").status_code == 403

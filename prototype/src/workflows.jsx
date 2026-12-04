@@ -373,10 +373,13 @@ function EquipmentPlannedProgress({ path, filters, thresholds, onExpired }) {
   const [mode, setMode] = useState('Work orders')
   const [selection, setSelection] = useState(null)
   const [page, setPage] = useState(1)
-  const params = new URLSearchParams({ ...filters, page, ...(source && { source }),
+  const [detailKind, setDetailKind] = useState('stores')
+  const [storeStatus, setStoreStatus] = useState('')
+  const params = new URLSearchParams({ ...filters, page, detail: detailKind, ...(source && { source }),
+    ...(storeStatus && detailKind === 'stores' && { store_status: storeStatus }),
     ...(selection && { month: selection.month, technician: selection.technician }) })
   const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
-  const reset = () => { setSelection(null); setPage(1) }
+  const reset = () => { setSelection(null); setDetailKind('stores'); setStoreStatus(''); setPage(1) }
   if (!open) return <p><Button onClick={() => setOpen(true)}>Load schedule progress</Button></p>
   if (!data) return <Pending error={error} />
   const completionField = mode === 'Work orders' ? 'completion' : 'store_completion'
@@ -401,7 +404,7 @@ function EquipmentPlannedProgress({ path, filters, thresholds, onExpired }) {
         const selected = selection?.month === month && selection.technician === technician
         return <td key={month}>{row ? <button type="button" className="equipment-heatmap-cell" aria-pressed={selected}
           aria-label={`${technician}, ${formatReleaseMonth(month)} scheduled, ${value == null ? 'No reporting data' : value + '% complete'}`}
-          onClick={() => { setSelection(selected ? null : { month, technician }); setPage(1) }}>
+          onClick={() => { if (selected) reset(); else { setSelection({ month, technician }); setPage(1) } }}>
           <strong>{value == null ? 'N/A' : value + '%'}</strong>
           <Progress value={value} tone={completionTone(completion, thresholds)} />
           <small>{row.scheduled_stores} scheduled · {row.no_data} without data</small>
@@ -412,12 +415,22 @@ function EquipmentPlannedProgress({ path, filters, thresholds, onExpired }) {
     <Grid id="technician" rows={data.earlier.map(row => ({ ...row, earliest_month: formatReleaseMonth(row.earliest_month) }))}
       columns={{ technician: 'Technician', earliest_month: 'Earliest month', remaining_stores: 'Remaining stores',
         open: 'Open work orders', later_completed_wos: 'Work orders completed in later months' }} />
-    <h3>Scheduled store details</h3>
-    {selection && <p>{selection.technician} · {formatReleaseMonth(selection.month)} <Button onClick={reset}>Show all scheduled stores</Button></p>}
+    <h3>{detailKind === 'stores' ? 'Scheduled store details' : 'Outstanding work at scheduled stores'}</h3>
+    {selection && <div className="filterbar"><span>{selection.technician} · {formatReleaseMonth(selection.month)}</span>
+      <Select label="Scheduled detail" value={detailKind} options={[{ value: 'stores', label: 'Scheduled stores' },
+        { value: 'orders', label: 'Outstanding work orders' }]} onChange={value => { setDetailKind(value); setPage(1) }} />
+      <Button onClick={reset}>Show all scheduled stores</Button>
+    </div>}
+    {detailKind === 'stores' ? <>
+    <Select label="Scheduled store status" value={storeStatus} options={[{ value: '', label: 'All statuses' }, ...data.store_statuses]}
+      onChange={value => { setStoreStatus(value); setPage(1) }} />
     <Grid id="store" rows={data.stores.map(row => ({ ...row, scheduled_month: formatReleaseMonth(row.scheduled_month) }))}
       columns={{ store: 'Store', scheduled_month: 'Scheduled month', scheduled_technician: 'Scheduled technician',
         completion_status: 'Store status', closed: 'Completed orders', eligible: 'Eligible orders',
         open: 'Open orders', other_assignee_wos: 'Orders with another assignee' }} />
+    </> : <Grid id="wo" rows={data.orders} columns={{ store: 'Store', wo: 'Work order', description: 'Description',
+      equipment: 'Equipment', technician: 'Reported technician', status: 'Status', raw_status: 'Source status',
+      priority: 'Priority', asm: 'ASM', vendor: 'Vendor', dispatched: 'Month dispatched' }} />}
     <Pager page={page} total={data.total} setPage={setPage} />
     <details>
       <summary>Schedule and reporting reconciliation</summary>

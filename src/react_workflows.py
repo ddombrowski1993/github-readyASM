@@ -180,7 +180,8 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     }
 
 
-def equipment_planned_progress(session, snapshot, filters, source, month, technician, page):
+def equipment_planned_progress(session, snapshot, filters, source, month, technician, page,
+                               store_status=None, detail_kind="stores"):
     cycle = snapshot["cycle"].replace("-H", " H")
     months = [month.isoformat() for month in metrics.cycle_months(cycle)]
     if month and month not in months:
@@ -232,12 +233,25 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     if technician is not None:
         detail = detail[detail["scheduled_technician"].eq(technician)]
     start = (page - 1) * 25
+    status_options = [equipment_schedule.COMPLETE, equipment_schedule.PARTIAL, equipment_schedule.NOT_STARTED,
+                      equipment_schedule.STARTED, equipment_schedule.MISSING]
+    if store_status is not None and store_status not in status_options:
+        raise ValueError("Choose a valid scheduled store status.")
     fields = ["store", "scheduled_month", "scheduled_technician", "completion_status", "closed",
               "eligible", "open", "other_assignee_wos"]
+    if detail_kind == "orders":
+        # Match the legacy drill-down: include open work at selected stores even
+        # when the work order is reported under a different assignee.
+        open_stores = detail.loc[detail["open"].gt(0), "store"]
+        detail = frame.loc[frame["store"].isin(open_stores) & frame["open"]].sort_values(["store", "wo"])
+        fields = metrics.DETAIL_COLUMNS
+    elif store_status:
+        detail = detail[detail["completion_status"].eq(store_status)]
     return {
         "sources": sources, "source": source, "months": months, "monthly": json_records(monthly),
         "earlier": json_records(equipment_schedule.earlier_incomplete(monthly)),
-        "stores": json_records(detail[fields].iloc[start:start + 25]), "total": len(detail),
+        detail_kind: json_records(detail[fields].iloc[start:start + 25]), "total": len(detail),
+        "store_statuses": status_options,
         "coverage": {
             "scheduled_technicians": len(scheduled_people), "reporting_technicians": len(reporting_people),
             "matched_technicians": len(scheduled_people & reporting_people),
