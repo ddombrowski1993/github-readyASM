@@ -1038,6 +1038,25 @@ def equipment_document(title, context, tables, output, filename):
     return Response(body, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{filename}.{output}"'})
 
 
+def equipment_performance(request):
+    actor, _, schema = workspace_context(request)
+    _, page = search_params(request)
+    params = request.query_params
+    if len(request.scope["query_string"]) > 16384:
+        raise ApiError(400, "Too many equipment comparison filters.")
+    filters = {key: params[key] for key in (*workflows.ORG_FILTERS, "status") if key in params}
+    profile = " ".join(str(actor.get(key) or "") for key in ("first_name", "last_name"))
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        snapshot = next((row for row in workflows.reporting_snapshots(session)
+                         if row["id"] == request.path_params["snapshot"]), None)
+        if snapshot is None:
+            raise ApiError(404, "Reporting snapshot not found.")
+        try:
+            return JSONResponse(workflows.equipment_performance(session, snapshot, profile, filters, params, page))
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+
+
 def equipment_outstanding(request):
     schema = workspace_schema(request)
     _, page = search_params(request)
@@ -1479,6 +1498,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/report", equipment_report),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/store", equipment_store_detail),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/outstanding", equipment_outstanding),
+        Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/performance", equipment_performance),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/reference", equipment_reference_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),

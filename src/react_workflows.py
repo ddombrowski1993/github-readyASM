@@ -241,6 +241,95 @@ def equipment_schedule_scope(session, cycle, frame, filters, plan):
     return team, stores, plan
 
 
+EQUIPMENT_COMPARISON_GROUPS = {
+    "ASM": ["asm_key"], "RSM": ["rsm"], "Director / RSM Group": ["director", "rsm"],
+    "Director": ["director"], "Technician": ["technician_key"],
+}
+EQUIPMENT_COMPARISON_SORTS = {
+    "Highest completion": ("completion", False), "Lowest completion": ("completion", True),
+    "Highest workload": ("workload", False), "Lowest workload": ("workload", True),
+    "Most open work orders": ("open", False), "Average WOs per technician": ("workload", False),
+}
+
+
+def equipment_performance(session, snapshot, profile, filters, params, page):
+    from src.equipment_report_tables import DEFAULT_VENDORS, dispatch_analysis, vendor_analysis
+
+    regional, config = equipment_reporting_data(session, snapshot)
+    group = params.get("group", "ASM")
+    sort = params.get("sort", "Highest completion")
+    dimension = params.get("dimension", "asm")
+    if (group not in EQUIPMENT_COMPARISON_GROUPS or sort not in EQUIPMENT_COMPARISON_SORTS
+            or dimension not in {"technician", "asm", "rsm", "director"}):
+        raise ValueError("Choose valid equipment comparison filters.")
+    statuses = _options(regional, "status")
+    baseline = regional
+    for key in ("equipment", "status"):
+        if key in filters:
+            baseline = baseline[baseline[key].eq(filters[key])]
+    own_groups = regional.loc[regional["asm_key"].eq(metrics.person_key(profile)), ["director", "rsm"]].drop_duplicates()
+    populations = ["Entire uploaded reporting population", "Selected RSM", "Selected Director"]
+    if group == "ASM":
+        populations.insert(0, "All uploaded ASMs")
+    if not own_groups.empty:
+        populations.append("My RSM group")
+    cohort = params.get("cohort") or populations[0]
+    if cohort not in populations:
+        raise ValueError("Choose a comparison population available to this snapshot.")
+    population = baseline
+    if cohort == "All uploaded ASMs":
+        population = baseline[~baseline["asm_key"].isin(metrics.UNNAMED_ASMS)]
+    elif cohort == "My RSM group":
+        population = baseline.merge(own_groups, on=["director", "rsm"], how="inner")
+    elif cohort in {"Selected RSM", "Selected Director"}:
+        keys = ("director", "rsm") if cohort == "Selected RSM" else ("director",)
+        for key in keys:
+            if key in filters:
+                population = population[population[key].eq(filters[key])]
+    thresholds = metrics.Thresholds(**{key: config[key] for key in ("heavy", "low", "gap") if key in config})
+    if group == "Technician":
+        table = metrics.technician_comparison(population, baseline, thresholds)
+        table["name"] = table["technician"]
+    else:
+        keys = EQUIPMENT_COMPARISON_GROUPS[group]
+        table = metrics.comparison(population, baseline, keys, thresholds)
+        if group == "ASM":
+            names = baseline.drop_duplicates("asm_key").set_index("asm_key")["asm"]
+            table["name"] = table["asm_key"].map(names)
+            relationships = baseline[["asm_key", "director", "rsm"]].drop_duplicates().groupby("asm_key").size()
+            table["management_group_count"] = table["asm_key"].map(relationships).fillna(0).astype(int)
+            table["identity_review"] = table["management_group_count"].gt(1).map(
+                {True: "Listed in multiple Director/RSM groups", False: ""},
+            )
+        elif len(keys) == 1:
+            table["name"] = table[keys[0]]
+        else:
+            table["name"] = table["director"].str.cat(table["rsm"], sep=" · ")
+    for name in ("accepted", "wip", "closed"):
+        table[name + "_share"] = table[name].div(table["total"].where(table["total"].ne(0)))
+    field, ascending = EQUIPMENT_COMPARISON_SORTS[sort]
+    if group == "Technician" and sort in {"Highest workload", "Lowest workload"}:
+        field = "eligible"
+    table = table.sort_values([field, "name"], ascending=[ascending, True], na_position="last")
+    scoped = baseline
+    for key in ("director", "rsm", "asm"):
+        if key in filters:
+            scoped = scoped[scoped[key].eq(filters[key])]
+    choices = {"vendor": _options(scoped, "vendor"), "dispatched": _options(scoped, "dispatched"), "status": statuses}
+    for key in ("vendor", "dispatched"):
+        if params.get(key):
+            scoped = scoped[scoped[key].eq(params[key])]
+    start = (page - 1) * 25
+    return {
+        "groups": list(EQUIPMENT_COMPARISON_GROUPS), "populations": populations, "cohort": cohort,
+        "sorts": list(EQUIPMENT_COMPARISON_SORTS), "choices": choices, "total": len(table),
+        "benchmarks": json_records(pd.DataFrame([metrics.benchmarks(baseline)]))[0],
+        "rows": json_records(table.iloc[start:start + 25]),
+        "vendors": json_records(vendor_analysis(scoped, config.get("vendors", DEFAULT_VENDORS))),
+        "dispatch": json_records(dispatch_analysis(scoped, dimension)),
+    }
+
+
 EQUIPMENT_POPULATIONS = (
     "Partially completed stores only", "All incomplete scheduled stores",
     "All outstanding work orders in reporting scope",

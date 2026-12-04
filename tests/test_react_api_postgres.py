@@ -1289,3 +1289,48 @@ def test_equipment_outstanding_populations_and_quick_exports(api_environment):
         assert "WO-unscheduled" in values and "WO-open" not in values
         pdf = client.get(path, params={**params, "format": "pdf"})
         assert pdf.content.startswith(b"%PDF") and pdf.content.rstrip().endswith(b"%%EOF")
+
+
+def test_equipment_performance_comparison_cohorts_and_vendor_dispatch(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            UPDATE public.app_users SET first_name = 'Area', last_name = 'Manager' WHERE id = 3;
+            UPDATE fp_member.equipment_reporting_work_orders
+            SET vendor = 'Vixxo Service', dispatched = 'January' WHERE wo = 'WO-open';
+            INSERT INTO fp_member.equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            VALUES (1, 'WO-other-1', '202', '202', 'PM', 'Second PMT', 'second pmt', true,
+                 'Other ASM', 'other asm', 'Other RSM', 'Other Director', 'Accepted', 'Accepted',
+                 'Ice Maker', '', 'Outside Vendor', 'February', '', '', '', ''),
+                   (1, 'WO-other-2', '202', '202', 'PM', 'Second PMT', 'second pmt', true,
+                 'Other ASM', 'other asm', 'Other RSM', 'Other Director', 'Accepted', 'Accepted',
+                 'Ice Maker', '', 'Outside Vendor', 'February', '', '', '', '');
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/1/performance"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        result = client.get(path).json()
+        assert result["benchmarks"]["completion"] == .25
+        assert [(row["name"], row["completion_rank"]) for row in result["rows"]] == [("Area Manager", 1), ("Other ASM", 2)]
+        assert result["rows"][0]["completion_difference_pp"] == 25
+        assert result["rows"][0]["closed_share"] == .5
+        assert "My RSM group" in result["populations"]
+        own = client.get(path, params={"group": "Technician", "cohort": "My RSM group"}).json()
+        assert own["rows"][0]["name"] == "Field Technician"
+        assert own["total"] == 1
+        rsm = client.get(path, params={"group": "Director / RSM Group", "cohort": "Selected RSM", "rsm": "Other RSM"}).json()
+        assert rsm["rows"][0]["name"] == "Other Director · Other RSM"
+        assert rsm["benchmarks"]["completion"] == .25
+        vendor = client.get(path, params={"vendor": "Vixxo Service", "dispatched": "January",
+                                          "dimension": "technician", "status": "Accepted"}).json()
+        assert vendor["vendors"][0]["configured_list_status"] == "On configured list"
+        assert vendor["dispatch"] == [{"technician": "Field Technician", "dispatched": "January", "open": 1}]
+        assert vendor["benchmarks"]["completion"] == 0
+        assert client.get(path, params={"group": "Unknown"}).status_code == 400
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403

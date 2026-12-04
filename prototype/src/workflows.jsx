@@ -403,6 +403,10 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
         <b>{row[key] || 'Unspecified'}</b><Progress value={row.completion == null ? null : Math.round(row.completion * 100)} tone={completionTone(row.completion, data.thresholds)} /><span>{row.completion == null ? '—' : Math.round(row.completion * 100) + '%'}</span><small>{row.open} open</small>
       </div>)}</div>
     </Panel>)}</div>
+    <details className="panel"><summary>Equipment performance comparison</summary>
+      <EquipmentPerformance key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/performance'}
+        filters={filters} thresholds={data.thresholds} onExpired={onExpired} />
+    </details>
     <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); setPage(1) }} />
     <EquipmentStoreLookup path={base + '/' + snapshot.id + '/store'} selectedStore={storeLookup}
       onExpired={onExpired} referenceRevision={referenceRevision} />
@@ -434,6 +438,95 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
 
 function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
+}
+
+function EquipmentPerformance({ path, filters, thresholds, onExpired }) {
+  const [open, setOpen] = useState(false)
+  const [showBenchmarks, setShowBenchmarks] = useState(false)
+  const [showVendors, setShowVendors] = useState(false)
+  const [page, setPage] = useState(1)
+  const [chart, setChart] = useState('Completion ranking')
+  const [settings, setSettings] = useState({
+    group: 'ASM', cohort: '', sort: 'Highest completion', dimension: 'asm', vendor: '', dispatched: '', status: '',
+  })
+  const update = (key, value, reset = {}) => {
+    setSettings(current => ({ ...current, ...reset, [key]: value }))
+    setPage(1)
+  }
+  const params = new URLSearchParams({ ...filters, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value)), page })
+  const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
+  if (!open) return <p><Button onClick={() => setOpen(true)}>Load performance comparison</Button></p>
+  if (!data) return <Pending error={error} />
+  const percent = value => value == null ? '—' : Math.round(value * 1000) / 10 + '%'
+  const decimal = value => value == null ? '—' : Math.round(value * 10) / 10
+  const group = settings.group
+  const workload = group === 'Technician' ? 'eligible' : 'workload'
+  const chartField = chart === 'Workload ranking' ? workload : chart === 'Open workload ranking' ? 'open' : 'completion'
+  const chartRows = [...data.rows].filter(row => row[chartField] != null)
+    .sort((a, b) => b[chartField] - a[chartField]).slice(0, 20)
+  const ceiling = Math.max(1, ...chartRows.map(row => row[chartField]))
+  const workloadCeiling = Math.max(1, ...chartRows.map(row => row[workload] ?? 0))
+  const comparison = data.rows.map(row => ({ ...row, name: row.name || 'Unspecified', completion: percent(row.completion),
+    workload: decimal(row.workload), open_per_tech: decimal(row.open_per_tech), accepted_share: percent(row.accepted_share),
+    wip_share: percent(row.wip_share), closed_share: percent(row.closed_share), workload_vs_region: percent(row.workload_vs_region),
+    completion_difference_pp: decimal(row.completion_difference_pp), benchmark_closed: decimal(row.benchmark_closed),
+    closed_gap: decimal(row.closed_gap), share_under_selection: percent(row.share_under_selection) }))
+  return <>
+    <div className="filterbar">
+      <Select label="Compare by" value={group} options={data.groups} onChange={value => update('group', value, { cohort: '' })} />
+      <Select label="Comparison population" value={data.cohort} options={data.populations} onChange={value => update('cohort', value)} />
+      <Select label="Sort comparisons" value={settings.sort} options={data.sorts} onChange={value => update('sort', value)} />
+      <Select label="Comparison functional status" value={settings.status}
+        options={[{ value: '', label: 'All statuses' }, ...data.choices.status]} onChange={value => update('status', value, { vendor: '', dispatched: '' })} />
+    </div>
+    <div className="stats">
+      <Stat icon={ClipboardList} tone="mint" label="Authorized completion benchmark" value={percent(data.benchmarks.completion)} />
+      <Stat icon={ClipboardList} tone="blue" label="Average work orders per technician" value={decimal(data.benchmarks.workload)} />
+      <Stat icon={ClipboardList} tone="orange" label="Median technician workload" value={decimal(data.benchmarks.median_workload)} />
+    </div>
+    <Panel title="Performance ranking" subtitle="Charts show the current results page."
+      action={<Select label="Comparison chart" value={chart} options={['Completion ranking', 'Workload ranking',
+        'Open workload ranking', 'Workload vs. completion']} onChange={setChart} />}>
+      <div className="rankings">{chartRows.map((row, index) => <div className="rank-row" key={row.name + index}>
+        <b>{row.name || 'Unspecified'}</b>
+        <Progress value={Math.round(row[chartField] * 100 / ceiling)} tone={chartField === 'completion'
+          ? completionTone(row.completion, thresholds) : chartField === 'open' ? 'orange' : 'blue'} />
+        <span>{chartField === 'completion' ? percent(row.completion) : decimal(row[chartField])}</span>
+        {chart === 'Workload vs. completion' ? <div aria-label="Workload"><Progress value={Math.round((row[workload] ?? 0) * 100 / workloadCeiling)} tone="blue" />
+          <small>{decimal(row[workload])} workload</small></div> : <small>{row.open} open</small>}
+      </div>)}</div>
+    </Panel>
+    <Grid rows={comparison} columns={{ name: group, ...(group === 'Technician' && { primary_asm: 'Primary ASM', rsm: 'RSM', director: 'Director' }),
+      total: 'Work orders', accepted: 'Accepted', wip: 'In progress', closed: 'Closed complete', open: 'Open',
+      completion: 'Completion', technicians: 'Technicians', workload: 'Work orders per technician',
+      open_per_tech: 'Open per technician', stores: 'Stores', completion_rank: 'Completion rank', workload_rank: 'Workload rank',
+      insight: 'Benchmark context', ...(group === 'ASM' && { management_group_count: 'Management groups' }),
+      ...(['ASM', 'Technician'].includes(group) && { identity_review: 'Identity review' }) }} />
+    <Pager page={page} total={data.total} setPage={setPage} />
+    <details open={showBenchmarks} onToggle={event => setShowBenchmarks(event.currentTarget.open)}>
+      <summary>Advanced benchmarks and status percentages</summary>
+      <Grid rows={comparison} columns={{ name: group, accepted_share: 'Accepted share', wip_share: 'In-progress share',
+        closed_share: 'Closed share', workload_vs_region: 'Workload vs. benchmark', completion_difference_pp: 'Completion difference (points)',
+        benchmark_closed: 'Expected completed at benchmark', closed_gap: 'Completed above or below benchmark',
+        ...(group === 'Technician' && { asm_relationships: 'ASM relationships', share_under_selection: 'Share under selection' }) }} />
+    </details>
+    <details open={showVendors} onToggle={event => setShowVendors(event.currentTarget.open)}>
+      <summary>Vendor analysis and open work by dispatch month</summary>
+      <div className="filterbar">
+        <Select label="Comparison vendor" value={settings.vendor} options={[{ value: '', label: 'All vendors' },
+          ...data.choices.vendor.filter(Boolean)]} onChange={value => update('vendor', value)} />
+        <Select label="Comparison month dispatched" value={settings.dispatched} options={[{ value: '', label: 'All months' },
+          ...data.choices.dispatched.filter(Boolean)]} onChange={value => update('dispatched', value)} />
+        <Select label="Dispatch-month grouping" value={settings.dimension}
+          options={[{ value: 'technician', label: 'Technician' }, { value: 'asm', label: 'ASM' },
+            { value: 'rsm', label: 'RSM' }, { value: 'director', label: 'Director' }]}
+          onChange={value => update('dimension', value)} />
+      </div>
+      <Grid id="vendor" rows={data.vendors} columns={{ vendor: 'Vendor', configured_list_status: 'Vendor list',
+        total: 'Work orders', closed: 'Closed', open: 'Open', stores: 'Stores' }} />
+      <Grid rows={data.dispatch} columns={{ [settings.dimension]: 'Group', dispatched: 'Month dispatched', open: 'Open work orders' }} />
+    </details>
+  </>
 }
 
 function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, onExpired, onStore }) {
