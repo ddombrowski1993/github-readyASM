@@ -840,3 +840,37 @@ def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, m
         assert managed.is_success, managed.text
         assert {row["City"] for row in managed.json()["rows"]} == {"Fixture Columbus, Ohio"}
         assert client.get(route.replace("/3/", "/4/")).status_code == 403
+
+
+def test_workspace_report_types_preview_details_and_export(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/reports"
+    base = {"range": "Custom Date Range", "start": "2027-01-01", "end": "2027-01-31"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        options = client.get(path)
+        assert options.is_success, options.text
+        kinds = options.json()["types"]
+        assert len(kinds) == 12
+        for kind in kinds:
+            response = client.post(path + "/preview", headers=headers, json=base | {"type": kind, "employee": "Field Technician"})
+            assert response.is_success, f"{kind}: {response.text}"
+            assert response.json()["title"] == kind
+        payload = base | {"type": "Executive Summary"}
+        preview = client.post(path + "/preview", headers=headers, json=payload).json()
+        assert preview["summary"]["Scheduled Items"] == 1
+        detail = next(table for table in preview["tables"] if table["name"] == "Schedule Detail")
+        assert detail["rows"][0]["store_number"] == "101"
+        xlsx = client.post(path + "/xlsx", headers=headers, json=payload)
+        assert xlsx.is_success, xlsx.text[:400]
+        workbook = load_workbook(BytesIO(xlsx.content), read_only=True)
+        assert dict(list(workbook["Summary"].values)[1:])["Scheduled Items"] == 1
+        assert client.post(path + "/pdf", headers=headers, json=payload).content.startswith(b"%PDF")
+        assert b"101" in client.post(path + "/csv", headers=headers, json=payload).content
+        assert client.post(path + "/preview", headers=headers, json=base | {"type": "Individual Performance"}).status_code == 400
+        assert client.post(path.replace("/3/", "/4/") + "/preview", headers=headers, json=payload).status_code == 403

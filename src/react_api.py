@@ -265,6 +265,51 @@ def pmt_dashboard(request):
         return JSONResponse(workflows.pmt_dashboard_summary(session, start))
 
 
+def reports_options(request):
+    from src import react_reports
+
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return JSONResponse(react_reports.properties(session))
+
+
+async def reports_generate(request):
+    require_origin(request)
+    return await run_in_threadpool(process_reports, request, await json_payload(request, limit=16 * 1024))
+
+
+def process_reports(request, body):
+    from src import react_reports, report_builder
+
+    actor, slug, schema = workspace_context(request)
+    format_name = request.path_params["operation"]
+    if format_name not in {"preview", "xlsx", "pdf", "csv"}:
+        raise ApiError(404, "Choose a supported report action.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            report = react_reports.generate(session, body, actor=actor["email"] or actor["username"], label=slug)
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    if format_name == "preview":
+        return safe_json(react_reports.preview(report))
+    if format_name == "csv":
+        from src.schedule_views import report_bytes
+
+        frame = next((table for table in report["tables"].values() if not table.empty), None)
+        if frame is None:
+            raise ApiError(400, "This report has no detail to export.")
+        filename = report_builder.report_filename(report, format_name)
+        return Response(report_bytes(frame, "csv", report["title"]), media_type="text/csv", headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        })
+    if format_name == "xlsx":
+        content, mime = report_builder.formatted_excel_bytes(report), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    else:
+        content, mime = report_builder.pdf_report_bytes(report), "application/pdf"
+    filename = report_builder.report_filename(report, format_name)
+    return Response(content, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
 def weather_forecast(request):
     from sqlalchemy import inspect
     import pandas as pd
@@ -1115,6 +1160,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/directory/{directory}/{record:int}", directory_edit, methods=["PATCH"]),
+        Route("/api/workspaces/{workspace}/reports", reports_options),
+        Route("/api/workspaces/{workspace}/reports/{operation}", reports_generate, methods=["POST"]),
         Route("/api/workspaces/{workspace}/weather", weather_forecast),
         Route("/api/workspaces/{workspace}/schedule-view", combined_schedule),
         Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),

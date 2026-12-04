@@ -1,0 +1,66 @@
+"""Workspace reports using the original report builder and file formats."""
+from datetime import date
+from functools import partial
+
+from src import report_builder
+from src.pmt_schedule_reader import read_query
+from src.react_workflows import json_records
+
+RANGES = ("Today", "This Week", "Last Week", "This Month", "Last Month", "This Quarter", "Year to Date", "Custom Date Range")
+STATUSES = ("All", "Open", "Scheduled", "Completed", "Needs Rescheduled", "Rain Delay", "Not Completed", "Cancelled", "Skipped")
+PRIORITIES = ("All", "Critical", "High", "Medium", "Low")
+WORKSPACE_REPORTS = [name for name in report_builder.REPORT_ORDER if name != "Manager Roll-Up"]
+
+
+def properties(session):
+    query = partial(read_query, session=session)
+    choices = {}
+    for key, sql in {
+        "employee": "select distinct full_name as name from employees where full_name is not null order by name",
+        "team": "select distinct team_name as name from teams where team_name is not null order by name",
+        "city": "select distinct city as name from stores where city is not null order by name",
+    }.items():
+        choices[key] = ["All", *[name for name in query(sql)["name"] if name.strip()]]
+    return {
+        "types": WORKSPACE_REPORTS,
+        "guides": {name: report_builder.REPORT_GUIDE[name] for name in WORKSPACE_REPORTS},
+        "templates": {name: details for name, details in report_builder.TEMPLATES.items() if details[0] in WORKSPACE_REPORTS},
+        "ranges": RANGES, "groups": report_builder.WORK_GROUPS, "statuses": STATUSES, "priorities": PRIORITIES,
+        "choices": choices,
+    }
+
+
+def generate(session, body, *, actor, label):
+    kind, period = body.get("type"), body.get("range", "This Week")
+    if kind not in WORKSPACE_REPORTS or period not in RANGES:
+        raise ValueError("Choose a supported report type and date range.")
+    try:
+        if period == "Custom Date Range":
+            start, end = date.fromisoformat(body.get("start")), date.fromisoformat(body.get("end"))
+        else:
+            start, end = report_builder.date_range_for(period)
+    except (TypeError, ValueError):
+        raise ValueError("Choose valid report dates.") from None
+    if start > end:
+        raise ValueError("Start date must be on or before the end date.")
+    filters = {key: body.get(key, "All") for key in ("employee", "team", "city", "status", "priority")}
+    filters["work_group"] = body.get("work_group", "All Work Groups")
+    filters["exceptions_only"] = body.get("exceptions_only") is True
+    if (any(not isinstance(value, str) or len(value) > 250 for key, value in filters.items() if key != "exceptions_only")
+            or filters["work_group"] not in report_builder.WORK_GROUPS
+            or filters["status"] not in STATUSES or filters["priority"] not in PRIORITIES):
+        raise ValueError("Choose valid report filters.")
+    if kind == "Individual Performance" and filters["employee"] == "All":
+        raise ValueError("Select an employee for the Individual Performance report.")
+    return report_builder.build_report(
+        kind, start, end, filters=filters, query=lambda sql, params=None, rollup=False: read_query(sql, params, session=session),
+        generated_by=actor, scope=label,
+    )
+
+
+def preview(report):
+    return {
+        **report,
+        "tables": [{"name": name, "columns": frame.columns.tolist(), "rows": json_records(frame.head(25)), "total": len(frame)}
+                   for name, frame in report["tables"].items()],
+    }

@@ -1,0 +1,139 @@
+import React, { lazy, Suspense, useState } from 'react'
+import { ClipboardList, Download } from 'lucide-react'
+import { Button, Panel, Select, Stat } from './ui'
+import { Pending, post, useResource } from './live'
+import { Grid } from './workflows'
+
+const ReportChart = lazy(() => import('./ReportChart'))
+
+const initial = {
+  type: 'Executive Summary', range: 'This Week', work_group: 'All Work Groups',
+  employee: 'All', team: 'All', city: 'All', status: 'All', priority: 'All', exceptions_only: false,
+}
+const readable = value => value.replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase())
+
+export default function Reports({ workspace, onExpired }) {
+  const path = 'workspaces/' + workspace + '/reports'
+  const { data, error } = useResource(path, onExpired)
+  const [template, setTemplate] = useState('Custom')
+  const [form, setForm] = useState(initial)
+  const [report, setReport] = useState(null)
+  const [recipe, setRecipe] = useState(null)
+  const [selectedTable, selectTable] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+
+  function change(key, value) {
+    setForm(previous => ({ ...previous, [key]: value, ...(key === 'type'
+      ? { exceptions_only: ['Exception / Problem Report', 'Data Quality'].includes(value) } : {}) }))
+    setReport(null)
+    setProblem('')
+  }
+
+  function selectTemplate(value) {
+    setTemplate(value)
+    const preset = data.templates[value]
+    if (!preset) return
+    const [type, range] = preset
+    setForm({ ...initial, type, range, exceptions_only: ['Exception / Problem Report', 'Data Quality'].includes(type) })
+    setReport(null)
+  }
+
+  async function generate(event) {
+    event.preventDefault()
+    setBusy(true)
+    setProblem('')
+    try {
+      const result = await post(path + '/preview', form)
+      setReport(result)
+      setRecipe(form)
+      selectTable(result.tables.find(table => table.total)?.name ?? result.tables[0]?.name ?? '')
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setProblem(failure.message)
+    } finally { setBusy(false) }
+  }
+
+  async function download(format) {
+    setBusy(true)
+    setProblem('')
+    try {
+      const response = await fetch('/api/' + path + '/' + format, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(recipe),
+      })
+      if (response.status === 401) { onExpired(); return }
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}))
+        throw new Error(body.error || 'Could not export the report.')
+      }
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? ('field-planner-report.' + format)
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (failure) {
+      setProblem(failure.message)
+    } finally { setBusy(false) }
+  }
+
+  if (!data) return <Pending error={error} />
+  const guide = data.guides[form.type]
+  const table = report?.tables.find(item => item.name === selectedTable)
+  const chartTable = report?.tables.find(item => item.total && item.columns.includes('Count'))
+  return <>
+    <Panel title="Generate an operations report">
+      <form onSubmit={generate}>
+        <div className="filterbar">
+          <Select label="Report template" value={template} options={['Custom', ...Object.keys(data.templates)]} onChange={selectTemplate} />
+          <Select label="Report type" value={form.type} options={data.types} onChange={value => {
+            setTemplate('Custom'); change('type', value)
+          }} />
+          <Select label="Date range" value={form.range} options={data.ranges} onChange={value => change('range', value)} />
+          {form.range === 'Custom Date Range' && ['start', 'end'].map(key => <label className="select-control" key={key}>
+            {readable(key)} <input aria-label={readable(key)} type="date" required value={form[key] ?? ''}
+              onChange={event => change(key, event.target.value)} />
+          </label>)}
+        </div>
+        {guide && <p className="thresholds">{guide.answers} {guide.includes}</p>}
+        <div className="filterbar">
+          <Select label="Work group" value={form.work_group} options={data.groups} onChange={value => change('work_group', value)} />
+          {Object.entries(data.choices).map(([key, choices]) => <Select key={key} label={readable(key)} value={form[key]}
+            options={choices} onChange={value => change(key, value)} />)}
+          <Select label="Status" value={form.status} options={data.statuses} onChange={value => change('status', value)} />
+          <Select label="Priority" value={form.priority} options={data.priorities} onChange={value => change('priority', value)} />
+          <label className="checkbox-row"><input type="checkbox" checked={form.exceptions_only}
+            onChange={event => change('exceptions_only', event.target.checked)} /> Exceptions only</label>
+        </div>
+        <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Working…' : 'Generate report'}</Button>
+      </form>
+    </Panel>
+    {problem && <p role="alert">{problem}</p>}
+    {report && <>
+      <Panel title={report.title} subtitle={report.date_range}
+        action={<div className="download-row">{['xlsx', 'pdf', 'csv'].map(format => <Button icon={Download} key={format}
+          disabled={busy || (format === 'csv' && !report.tables.some(table => table.total))} onClick={() => download(format)}>
+          {({ xlsx: 'Download Excel', pdf: 'Download PDF', csv: 'Download detail CSV' })[format]}</Button>)}</div>}>
+        <div className="stats-grid">{Object.entries(report.summary).slice(0, 4).map(([label, value], index) => (
+          <Stat key={label} label={label} value={value} icon={ClipboardList} tone={['green', 'blue', 'orange', 'teal'][index]} />
+        ))}</div>
+        <details><summary>All summary metrics</summary><Grid columns={{ item: 'Metric', value: 'Value' }}
+          rows={Object.entries(report.summary).map(([item, value]) => ({ item, value }))} /></details>
+      </Panel>
+      <div className="report-findings">
+        <Panel title="Key findings"><ul>{report.insights.map(item => <li key={item}>{item}</li>)}</ul></Panel>
+        <Panel title="Recommended actions"><ul>{report.actions.map(item => <li key={item}>{item}</li>)}</ul></Panel>
+      </div>
+      {chartTable && <Suspense fallback={<Pending />}><ReportChart table={chartTable} /></Suspense>}
+      {table && <Panel title="Report details">
+        <div className="filterbar">
+          <Select label="Detail table" value={selectedTable} options={report.tables.map(item => ({
+            value: item.name, label: item.name + ' · ' + item.total,
+          }))} onChange={selectTable} />
+          {table.total > table.rows.length && <span>Showing first {table.rows.length} of {table.total} rows</span>}
+        </div>
+        <Grid rows={table.rows} columns={Object.fromEntries(table.columns.map(column => [column, readable(column)]))} />
+      </Panel>}
+    </>}
+  </>
+}

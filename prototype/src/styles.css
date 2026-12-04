@@ -256,3 +256,6 @@ td:last-child{border-radius:0 8px 8px 0}
   .attendance-calendar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .attendance-calendar article:first-child { grid-column-start: auto !important; }
 }
+
+.report-findings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+@media (max-width: 680px) { .report-findings { grid-template-columns: 1fr; } }

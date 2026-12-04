@@ -9,6 +9,7 @@ import './styles.css'
 const Help = lazy(() => import('./Help'))
 const Attendance = lazy(() => import('./Attendance'))
 const PmtReconciliation = lazy(() => import('./PmtReconciliation'))
+const Reports = lazy(() => import('./Reports'))
 const Weather = lazy(() => import('./Weather'))
 const CalibrationPlanning = lazy(() => import('./CalibrationPlanning'))
 const BetPlanning = lazy(() => import('./BetPlanning'))
@@ -35,7 +36,7 @@ const legacyPaths = {
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Calibration', 'Weather', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Help', 'Manager Playbook', ...Object.keys(operations)])
+  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
@@ -155,6 +156,9 @@ function App() {
           <PmtReconciliation key={workspace} workspace={workspace} onExpired={expire} />
         </Suspense>}
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire} />}
+        {page === 'Report generation' && <Suspense fallback={<p role="status">Loading report generation…</p>}>
+          <Reports key={workspace} workspace={workspace} onExpired={expire} />
+        </Suspense>}
         {page === 'Weather' && <Suspense fallback={<p role="status">Loading weather…</p>}>
           <Weather key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
