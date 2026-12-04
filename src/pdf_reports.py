@@ -70,16 +70,16 @@ def fit_pdf_dataframe(df, available_width, max_columns=9, max_rows=80, font_size
     table_df = df.copy().fillna("")
     if len(table_df.columns) > max_columns:
         table_df = table_df.iloc[:, :max_columns]
-    rows = [list(table_df.columns)] + table_df.astype(str).head(max_rows).values.tolist()
+    shown = table_df.head(max_rows) if max_rows is not None else table_df
+    rows = [list(table_df.columns)] + shown.astype(str).values.tolist()
     return fit_pdf_table(rows, available_width, font_size=font_size, header_color=header_color)
 
 
-def build_pdf_report(title, df, filename, notes=""):
-    path = REPORT_DIR / filename
-    doc = SimpleDocTemplate(str(path), pagesize=landscape(letter), rightMargin=32, leftMargin=32, topMargin=28, bottomMargin=28)
+def build_pdf_document(destination, title, df, notes="", max_rows=80):
+    doc = SimpleDocTemplate(destination, pagesize=landscape(letter), rightMargin=32, leftMargin=32, topMargin=28, bottomMargin=28)
     styles = getSampleStyleSheet()
     story = [
-        Paragraph(title, styles["Title"]),
+        Paragraph(escape(title), styles["Title"]),
         Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')}", styles["Normal"]),
     ]
     if notes:
@@ -88,8 +88,13 @@ def build_pdf_report(title, df, filename, notes=""):
     if df.empty:
         story.append(Paragraph("No records matched the selected filters.", styles["Normal"]))
     else:
-        story.append(fit_pdf_dataframe(df, doc.width, max_columns=9, max_rows=80, font_size=7))
+        story.append(fit_pdf_dataframe(df, doc.width, max_columns=9, max_rows=max_rows, font_size=7))
     doc.build(story)
+
+
+def build_pdf_report(title, df, filename, notes=""):
+    path = REPORT_DIR / filename
+    build_pdf_document(str(path), title, df, notes)
     log_action("PDF exported", "reports", description=title)
     return path
 

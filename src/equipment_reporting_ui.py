@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from src import database as db
 from src import equipment_reporting as metrics
+from src.equipment_reporting import configured_completion_thresholds
 from src import equipment_reporting_schedule as schedule
 from src import equipment_reporting_store as storage
 from src.auth import authenticated_user_id, can_access_account_slug, current_account_schema, effective_account_slug
@@ -231,18 +232,6 @@ def completion_band(value, green_threshold=.9, yellow_threshold=.8, orange_thres
     if value >= orange_threshold:
         return "Orange"
     return "Red"
-
-
-def configured_completion_thresholds(config):
-    green = float(config.get("completion_green", .9))
-    yellow = float(config.get("completion_yellow", .8))
-    orange = float(config.get("completion_orange", .7))
-    # Older settings stored .7 as the yellow boundary and had no orange band.
-    if "completion_orange" not in config and yellow <= orange:
-        yellow = min(.8, green - .01)
-    if not 0 <= orange < yellow < green <= 1:
-        return .9, .8, .7
-    return green, yellow, orange
 
 
 def completion_leaderboard(frame, green_threshold=.9, yellow_threshold=.8, orange_threshold=.7, limit=30):

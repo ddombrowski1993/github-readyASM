@@ -392,3 +392,15 @@ def technician_comparison(scope, baseline, thresholds=Thresholds()):
     output["workload_vs_team"] = output["eligible"] / team_average - 1 if pd.notna(team_average) and team_average else float("nan")
     output["regional_average"] = totals(baseline)["workload"]
     return output
+
+
+def configured_completion_thresholds(config):
+    green = float(config.get("completion_green", .9))
+    yellow = float(config.get("completion_yellow", .8))
+    orange = float(config.get("completion_orange", .7))
+    # Older settings stored .7 as the yellow boundary and had no orange band.
+    if "completion_orange" not in config and yellow <= orange:
+        yellow = min(.8, green - .01)
+    if not 0 <= orange < yellow < green <= 1:
+        return .9, .8, .7
+    return green, yellow, orange

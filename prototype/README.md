@@ -1,6 +1,6 @@
 # Field Planner 2.0 integration
 
-The React build now requires the same-origin Python API. It uses real application account hashes and workspace authorization and reads dashboard counts and employee/store directories from PostgreSQL. The directory endpoints are read-only. The original Streamlit entry point remains independent.
+The React build now requires the same-origin Python API. It uses real application account hashes and workspace authorization and reads dashboard counts and employee/store directories from PostgreSQL. The directory endpoints support limited, audited employee contact and store-name edits. React also shows published and historical PMT runs, downloadable schedule tables, route and territory overlays, uploaded Equipment Reporting summaries, and the current Work Order Analytics register. The original Streamlit entry point remains independent.
 
 ## Local integration setup
 
@@ -27,7 +27,7 @@ Open `http://127.0.0.1:8000` and sign in with an account in the isolated databas
 
 ## Release status
 
-This branch is an integration work in progress. Registration, account recovery, manager aggregate views, employee/store writes, schedules, maps, equipment and work-order reporting, administrative workflows, attachments, imports, and exports still require React and API integration. Equipment and dashboard prototype source is retained as a design reference and is excluded from the integrated entry point. The initial sign-in limiter runs in one server process. A production design needs throttling across instances, along with an independent credentials and attachment-storage check, parity testing, and cutover approval.
+This branch is an integration work in progress. Registration, account recovery, manager aggregate views, full employee/store management, schedule creation and reconciliation, interactive territory editing, the remaining reporting workflows, administration, durable attachments, and import/export parity still require React and API integration. Equipment and dashboard prototype source is retained as a design reference and is excluded from the integrated entry point. The initial sign-in limiter runs in one server process. A production design needs throttling across instances, along with an independent credentials and attachment-storage check, parity testing, and cutover approval.
 
 ## Phase 1 application inventory
 

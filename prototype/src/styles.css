@@ -187,3 +187,14 @@ td:last-child{border-radius:0 8px 8px 0}
 .loading{min-height:150px;color:var(--muted);background:linear-gradient(110deg,var(--surface) 30%,var(--hover) 51%,var(--surface) 72%);background-size:250% 100%;animation:loading-shade 1.4s linear infinite}
 @keyframes loading-shade{to{background-position:-160% 0}}
 @media(max-width:760px){.content{grid-template-columns:minmax(0,1fr)}.breadcrumbs{min-width:0;gap:6px}.breadcrumbs b{overflow:hidden;text-overflow:ellipsis}.top-actions{flex:none}.page-title .badge{max-width:100%;white-space:normal}}
+.workspace-map{width:100%;max-height:550px;border-radius:13px;background-color:var(--base);background-image:linear-gradient(var(--track) 1px,transparent 1px),linear-gradient(90deg,var(--track) 1px,transparent 1px);background-size:25px 25px;margin-top:8px}
+.workspace-map [role=button]{cursor:pointer}
+.map-controls,.download-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.download-row a{text-decoration:none}
+.map-store{display:flex;align-items:center;gap:8px;color:var(--muted);padding:9px}
+.rankings{display:grid;gap:8px;margin-top:12px}
+.rank-row{display:grid;grid-template-columns:minmax(95px,1.4fr) minmax(32px,1fr) 40px 60px;align-items:center;gap:8px;background:var(--base);padding:9px;border-radius:8px}
+.rank-row small{color:var(--muted)}
+.inline-edit{display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding-top:12px}
+.inline-edit label{display:grid;gap:5px}
+.inline-edit input,input[type=date]{background:var(--base);color:var(--ink);border:0;border-radius:8px;padding:8px}

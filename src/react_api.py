@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from hashlib import sha256
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 import secrets
 from time import monotonic
@@ -10,12 +11,13 @@ from threading import Lock
 from urllib.parse import urlsplit
 
 from sqlalchemy import create_engine, text
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -24,6 +26,7 @@ from src.auth import (
     normalize_database_url, normalize_login_identifier, remove_startup_search_path_options, verify_password,
 )
 from src.database import dashboard_counts
+from src import react_workflows as workflows
 
 COOKIE = "fp_react_session"
 SESSION_SECONDS = 8 * 60 * 60
@@ -35,11 +38,11 @@ ACCOUNT_COLUMNS = """
 """
 DIRECTORIES = {
     "employees": (
-        "employees", "id, full_name, employee_number, role, base_city, base_state, active",
+        "employees", "id, full_name, employee_number, role, base_city, base_state, phone, active, updated_at",
         "full_name", "coalesce(full_name, '') || ' ' || coalesce(employee_number, '')",
     ),
     "stores": (
-        "stores", "id, store_number, store_name, city, state, area, active",
+        "stores", "id, store_number, store_name, city, state, area, active, updated_at",
         "store_number", "store_number || ' ' || coalesce(store_name, '') || ' ' || coalesce(city, '')",
     ),
 }
@@ -77,7 +80,7 @@ def allowed_accounts(engine, user):
     return accessible_accounts(accounts, user["id"], user["account_role"])
 
 
-def workspace_schema(request):
+def workspace_context(request):
     user = auth_required(request)
     identifier = request.path_params["workspace"]
     selected = next((row for row in allowed_accounts(request.app.state.engine, user)
@@ -87,7 +90,11 @@ def workspace_schema(request):
     slug = selected["account_slug"]
     if not slug:
         raise ApiError(404, "This workspace is unavailable.")
-    return _safe_identifier(f"fp_{slug}")
+    return user, slug, _safe_identifier(f"fp_{slug}")
+
+
+def workspace_schema(request):
+    return workspace_context(request)[2]
 
 
 def require_origin(request):
@@ -95,26 +102,30 @@ def require_origin(request):
         raise ApiError(403, "This request must come from Field Planner.")
 
 
-async def login(request):
-    require_origin(request)
+async def json_payload(request):
     if request.headers.get("content-type", "").partition(";")[0] != "application/json":
-        raise ApiError(415, "Send the sign-in form again.")
+        raise ApiError(415, "Send a JSON request.")
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > 4096:
-            raise ApiError(413, "Sign-in request is too large.")
+            raise ApiError(413, "The request is too large.")
         body.extend(chunk)
     try:
         data = json.loads(body)
     except (ValueError, UnicodeError):
-        raise ApiError(400, "Enter your username or email and password.") from None
+        raise ApiError(400, "Send a valid JSON object.") from None
     if not isinstance(data, dict):
-        raise ApiError(400, "Enter your username or email and password.")
+        raise ApiError(400, "Send a valid JSON object.")
+    return data
+
+
+async def login(request):
+    require_origin(request)
+    data = await json_payload(request)
     login_key = data.get("identifier")
     password = data.get("password")
     if not isinstance(login_key, str) or not isinstance(password, str) or len(login_key) > 250 or len(password) > 1024:
         raise ApiError(400, "Enter your username or email and password.")
-    from starlette.concurrency import run_in_threadpool
     return await run_in_threadpool(sign_in, request, normalize_login_identifier(login_key), password)
 
 
@@ -189,13 +200,7 @@ def directory(request):
     if config is None:
         raise ApiError(404, "Directory not found.")
     table, fields, order, searchable = config
-    query = request.query_params.get("q", "").strip()
-    try:
-        page = int(request.query_params.get("page", "1"))
-    except ValueError:
-        raise ApiError(400, "Invalid page.") from None
-    if len(query) > 120 or not 1 <= page <= 10000:
-        raise ApiError(400, "Invalid search or page.")
+    query, page = search_params(request)
     params = {"query": query, "offset": (page - 1) * 25}
     criteria = f"strpos(lower({searchable}), lower(:query)) > 0" if query else "true"
     with request.app.state.engine.connect() as connection:
@@ -204,7 +209,129 @@ def directory(request):
             SELECT {fields} FROM "{schema}".{table} WHERE {criteria}
             ORDER BY {order}, id LIMIT 25 OFFSET :offset
         """), params).mappings().all()
-    return JSONResponse({"rows": [dict(row) for row in rows], "total": count, "page_size": 25})
+    return safe_json({"rows": [dict(row) for row in rows], "total": count, "page_size": 25})
+
+
+def search_params(request):
+    query = request.query_params.get("q", "").strip()
+    try:
+        page = int(request.query_params.get("page", "1"))
+    except ValueError:
+        raise ApiError(400, "Invalid page.") from None
+    if len(query) > 120 or not 1 <= page <= 10000:
+        raise ApiError(400, "Invalid search or page.")
+    return query, page
+
+
+DIRECTORY_EDITS = {
+    "employees": {"phone": 50},
+    "stores": {"store_name": 200},
+}
+
+
+async def directory_edit(request):
+    require_origin(request)
+    return await run_in_threadpool(edit_record, request, await json_payload(request))
+
+
+def edit_record(request, data):
+    actor, _, schema = workspace_context(request)
+    directory_name = request.path_params["directory"]
+    fields = DIRECTORY_EDITS.get(directory_name)
+    changes = data.get("changes")
+    if not fields or not isinstance(changes, dict) or not changes or not changes.keys() <= fields.keys():
+        raise ApiError(400, "Choose supported fields to edit.")
+    if any(not isinstance(value, str) or len(value.strip()) > fields[key] for key, value in changes.items()):
+        raise ApiError(400, "One or more values exceed their allowed length.")
+    try:
+        version = datetime.fromisoformat(data["version"])
+    except (KeyError, TypeError, ValueError):
+        raise ApiError(400, "A current record version is required.") from None
+    assigns = ", ".join(f"{key} = :{key}" for key in changes)
+    params = {key: value.strip() or None for key, value in changes.items()}
+    identifier = request.path_params["record"]
+    engine = request.app.state.engine
+    with engine.begin() as connection:
+        updated = connection.scalar(text(f"""
+            update "{schema}".{directory_name} set {assigns}, updated_at = timezone('UTC', clock_timestamp())
+            where id = :id and updated_at = :version returning id
+        """), {**params, "id": identifier, "version": version})
+        if updated is None:
+            raise ApiError(409, "This record changed. Reload it and review the latest values before saving.")
+        connection.execute(text(f"""
+            insert into "{schema}".audit_log (action_type, table_name, record_id, description, created_at)
+            values ('React directory edited', :table, :id, :description, timezone('UTC', now()))
+        """), {"table": directory_name, "id": identifier,
+               "description": f"Account #{actor['id']} edited {', '.join(sorted(changes))}"})
+    return JSONResponse({"ok": True})
+
+
+def schedule_runs(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(workflows.published_runs(session))
+
+
+def schedule_stops(request):
+    schema = workspace_schema(request)
+    params = request.query_params
+    try:
+        start, end = workflows.date_range(params.get("start"), params.get("end"))
+    except ValueError:
+        raise ApiError(400, "Enter a valid start and end date in order.") from None
+    download = params.get("format")
+    if download not in {None, "xlsx", "pdf"}:
+        raise ApiError(400, "Choose Excel or PDF.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        run = next((row for row in workflows.published_runs(session) if row["id"] == request.path_params["run"]), None)
+        if run is None:
+            raise ApiError(404, "Published schedule not found.")
+        frame = workflows.published_stops(session, run, start, end)
+    if download:
+        mime = "application/pdf" if download == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        return Response(workflows.schedule_download(frame, run, download), media_type=mime, headers={
+            "Content-Disposition": f"attachment; filename=pmt-schedule-{run['id']}.{download}",
+        })
+    return JSONResponse(workflows.json_records(frame))
+
+
+def workspace_map(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return JSONResponse(workflows.map_overlays(session))
+
+
+def equipment_snapshots(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(workflows.reporting_snapshots(session))
+
+
+def equipment_snapshot(request):
+    schema = workspace_schema(request)
+    query, page = search_params(request)
+    filters = {key: request.query_params[key] for key in workflows.ORG_FILTERS if key in request.query_params}
+    if any(len(value) > 250 for value in filters.values()):
+        raise ApiError(400, "Invalid reporting filter.")
+    snapshot_id = request.path_params["snapshot"]
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if not any(row["id"] == snapshot_id for row in workflows.reporting_snapshots(session)):
+            raise ApiError(404, "Reporting snapshot not found.")
+        return JSONResponse(workflows.equipment_overview(session, snapshot_id, filters, query, page))
+
+
+def work_order_register(request):
+    _, slug, schema = workspace_context(request)
+    query, page = search_params(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(workflows.work_order_register(session, slug, query, page))
+
+
+def safe_json(value):
+    class DateResponse(JSONResponse):
+        def render(self, content):
+            return json.dumps(content, default=lambda date: date.isoformat(), allow_nan=False).encode("utf-8")
+    return DateResponse(value)
 
 
 @asynccontextmanager
@@ -262,6 +389,13 @@ def create_app(frontend=None):
         Route("/api/session", session),
         Route("/api/workspaces/{workspace}/dashboard", dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
+        Route("/api/workspaces/{workspace}/directory/{directory}/{record:int}", directory_edit, methods=["PATCH"]),
+        Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),
+        Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
+        Route("/api/workspaces/{workspace}/map", workspace_map),
+        Route("/api/workspaces/{workspace}/equipment", equipment_snapshots),
+        Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
+        Route("/api/workspaces/{workspace}/work-orders", work_order_register),
         Route("/api/{path:path}", missing_api),
     ]
     if frontend is not None:

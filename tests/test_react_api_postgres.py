@@ -8,6 +8,7 @@ from sqlalchemy.engine import make_url
 
 from src.auth import hash_password
 from src.models import Base
+from src.equipment_reporting_models import EquipmentReportingBase
 
 
 @pytest.fixture
@@ -49,6 +50,37 @@ def api_environment(monkeypatch):
             Base.metadata.create_all(connection)
             connection.execute(text("INSERT INTO stores (store_number, store_name, active, created_at, updated_at) VALUES ('101', :label, true, now(), now())"),
                                {"label": label})
+        connection.exec_driver_sql("SET LOCAL search_path TO fp_member")
+        EquipmentReportingBase.metadata.create_all(connection)
+        connection.exec_driver_sql("""
+            UPDATE stores SET latitude = 40.1, longitude = -82.4 WHERE store_number = '101';
+            INSERT INTO employees (full_name, active, created_at, updated_at) VALUES ('Field Technician', true, now(), now());
+            INSERT INTO schedules (schedule_name, start_date, end_date, created_at, updated_at)
+            VALUES ('Published route', '2027-01-01', '2027-06-30', now(), now());
+            INSERT INTO pmt_schedule_runs (run_name, cycle_start, cycle_end, months, default_monthly_target, status, created_at, updated_at)
+            VALUES ('January cycle', '2027-01-01', '2027-06-30', 6, 8, 'Published', now(), now()),
+                   ('Hidden draft', '2027-01-01', '2027-06-30', 6, 8, 'Draft', now(), now());
+            UPDATE stores SET assigned_pmt_employee_id = 1;
+            INSERT INTO schedule_items (schedule_id, schedule_date, sequence_number, store_id, employee_id, pmt_schedule_run_id,
+                                        work_type, status, rain_delay, created_at, updated_at)
+            VALUES (1, '2027-01-10', 1, 1, 1, 1, 'PMT', 'Scheduled', false, now(), now());
+            INSERT INTO pm_work_order_snapshots (workspace_key, work_order_id, store_number, normalized_status, first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
+            VALUES ('member', 'WO-member', '101', 'Open', now(), now(), true, now(), now()),
+                   ('outside', 'WO-outside', '101', 'Open', now(), now(), true, now(), now());
+            INSERT INTO equipment_reporting_snapshots
+                (cycle, scope_kind, scope_label, as_of, imported_by, filename, worksheet, fingerprint, row_count, validation, status)
+            VALUES ('2027-H1', 'Full regional snapshot', 'Ohio', '2027-01-31', 'Fixture', 'example.xlsx', 'Data', 'abc', 2, '{}', 'Validated');
+            INSERT INTO equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            VALUES
+                (1, 'WO-complete', '101', '101', 'PM', 'Field Technician', 'field technician', true,
+                 'Area Manager', 'area manager', 'Regional Manager', 'Director', 'Closed Complete', 'Closed Complete',
+                 'Bean-to-Cup', '', '', '', '', '', '', ''),
+                (1, 'WO-open', '101', '101', 'PM', 'Field Technician', 'field technician', true,
+                 'Area Manager', 'area manager', 'Regional Manager', 'Director', 'Accepted', 'Accepted',
+                 'Bean-to-Cup', '', '', '', '', '', '', '');
+        """)
     monkeypatch.setenv("FIELD_PLANNER_API_DATABASE_URL", raw_url)
     monkeypatch.setenv("FIELD_PLANNER_DATABASE_INSTANCE_ID", "react-test")
     monkeypatch.setenv("FIELD_PLANNER_API_ORIGIN", "https://field-planner.example.test")
@@ -86,6 +118,31 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         assert [row["store_name"] for row in member["rows"]] == ["Member store"]
         assert client.get("/api/workspaces/3/directory/stores", params={"q": "outside"}).json()["total"] == 0
         assert client.get("/api/workspaces/4/directory/stores").status_code == 403
+        workspace = "/api/workspaces/3"
+        current = member["rows"][0]
+        edit_path = workspace + "/directory/stores/" + str(current["id"])
+        change = {"version": current["updated_at"], "changes": {"store_name": "Renamed test store"}}
+        assert client.patch(edit_path, json=change).status_code == 403
+        assert client.patch(edit_path.replace("/3/", "/4/"), json=change, headers=headers).status_code == 403
+        assert client.patch(edit_path, json={**change, "changes": {"latitude": 0}}, headers=headers).status_code == 400
+        assert client.patch(edit_path, json=change, headers=headers).status_code == 200
+        assert client.patch(edit_path, json=change, headers=headers).status_code == 409
+        assert client.get(workspace + "/directory/stores").json()["rows"][0]["store_name"] == "Renamed test store"
+        assert [run["id"] for run in client.get(workspace + "/published-schedules").json()] == [1]
+        assert client.get(workspace + "/published-schedules/2").status_code == 404
+        route = workspace + "/published-schedules/1"
+        assert [stop["store_number"] for stop in client.get(route).json()] == ["101"]
+        assert client.get(route, params={"start": "2027-02-01"}).json() == []
+        assert client.get(route, params={"format": "xlsx"}).content.startswith(b"PK")
+        assert client.get(route, params={"format": "pdf"}).content.startswith(b"%PDF")
+        assert client.get(workspace + "/map").json()["stores"][0]["pmt"] == "Field Technician"
+        assert client.get(workspace.replace("/3", "/4") + "/map").status_code == 403
+        assert client.get(workspace + "/equipment").json()[0]["id"] == 1
+        overview = client.get(workspace + "/equipment/1").json()
+        assert overview["totals"]["completion"] == 0.5
+        assert overview["summary"]["asm"][0]["open"] == 1
+        assert client.get(workspace + "/equipment/1", params={"asm": "missing"}).json()["orders_total"] == 0
+        assert client.get(workspace + "/work-orders").json()["rows"][0]["work_order_id"] == "WO-member"
         assert client.post("/api/logout", headers={"Origin": "https://other.example.test"}).status_code == 403
         raw_session = client.cookies.get("fp_react_session")
         assert client.post("/api/logout", headers=headers).status_code == 200

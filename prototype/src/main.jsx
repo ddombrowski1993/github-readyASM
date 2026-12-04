@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Activity, ArrowRight, BarChart3, Building2, CalendarDays, ChevronDown, ChevronsLeft, CircleHelp, CloudSun, Eye, EyeOff, FileBarChart, LayoutDashboard, LogOut, Map, Menu, Moon, Shield, Store, Sun, Users, X } from 'lucide-react'
 import { Brand, Button, IconButton, Select } from './ui'
 import { api, LiveDashboard, LiveDirectory, post } from './live'
+import { EquipmentReporting, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
 import './styles.css'
 
 const groups = [
@@ -92,10 +93,14 @@ function App() {
       <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={setWorkspace} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu"><Button icon={LogOut} onClick={signOut}>Sign out</Button></div>}</div></div></header>
       <main className="content">
         {startupError && <p role="alert" className="panel">{startupError}</p>}
-        {page === 'dashboard' ? <LiveDashboard key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />
-          : page === 'Employees' || page === 'Stores'
-            ? <LiveDirectory key={workspace + page} workspace={workspace} kind={page.toLowerCase()} onExpired={expire} />
-            : <section className="panel staged"><h1>{title}</h1><p>This workflow is still available in the current Field Planner application while the React integration is being completed.</p><Button variant="primary" onClick={() => navigate('dashboard')}>Return to dashboard</Button></section>}
+        {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />}
+        {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace} kind={page.toLowerCase()} onExpired={expire} />}
+        {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} onExpired={expire} />}
+        {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} onExpired={expire} />}
+        {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire} />}
+        {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}
+        {!['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps', 'equipment', 'Work Order Analytics'].includes(page) &&
+          <section className="panel staged"><h1>{title}</h1><p>This workflow is still available in the current Field Planner application while the React integration is being completed.</p><Button variant="primary" onClick={() => navigate('dashboard')}>Return to dashboard</Button></section>}
       </main>
     </div>
   </div>
