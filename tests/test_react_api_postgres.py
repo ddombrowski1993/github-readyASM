@@ -682,3 +682,51 @@ def test_combined_schedule_lists_services_and_filters_owner(api_environment):
         assert load_workbook(BytesIO(workbook.content), read_only=True).active["A2"].value == "101"
         assert client.get(endpoint, params=period | {"group": "bet", "format": "pdf"}).content.startswith(b"%PDF")
         assert client.get(endpoint.replace("/3/", "/4/"), params=period).status_code == 403
+
+
+def test_bet_route_drafts_and_publication_use_original_algorithms(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO fp_member.stores (store_number, store_name, latitude, longitude, assigned_brand_team_id,
+                                         active, created_at, updated_at)
+            VALUES ('202','Northern assigned store',40.5,-82.6,1,true,now(),now());
+        """))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/bet-planning"
+    payload = {"team": 1, "start": "2027-01-11", "end": "2027-01-15", "capacity": 1,
+               "weekdays": ["Monday", "Tuesday"], "direction": "start north", "name": "Fixture BET route"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        options = client.get(path, params={"manual": "true"}).json()
+        assert [row["store_number"] for row in options["stores"]] == ["101", "202"]
+        auto = client.post(path + "/draft", headers=headers, json=payload)
+        assert auto.is_success, auto.text
+        assert [row["store_number"] for row in auto.json()["rows"]] == ["202", "101"]
+        manual = payload | {"manual": [1, 2]}
+        reviewed = client.post(path + "/draft", headers=headers, json=manual)
+        assert reviewed.is_success, reviewed.text
+        assert [(row["store_number"], row["schedule_date"][:10]) for row in reviewed.json()["rows"]] == [
+            ("101", "2027-01-11"), ("202", "2027-01-12"),
+        ]
+        signed = manual | {"signature": reviewed.json()["signature"], "confirm": True}
+        workbook = client.post(path + "/xlsx", headers=headers, json=signed)
+        assert workbook.is_success, workbook.text[:400]
+        assert load_workbook(BytesIO(workbook.content), read_only=True).active["C2"].value == "101"
+        assert client.post(path + "/pdf", headers=headers, json=signed).content.startswith(b"%PDF")
+        assert client.post(path.replace("/3/", "/4/") + "/publish", headers=headers, json=signed).status_code == 403
+        assert client.post(path + "/publish", headers=headers, json=signed | {"confirm": False}).status_code == 409
+        published = client.post(path + "/publish", headers=headers, json=signed)
+        assert published.is_success, published.text
+        assert published.json()["created"] == 2
+        assert client.post(path + "/publish", headers=headers, json=signed).status_code == 409
+        with api_environment.connect() as conn:
+            rows = conn.execute(text("""
+                select store_id, work_type, team_id from fp_member.schedule_items where schedule_id=:id order by schedule_date
+            """), {"id": published.json()["id"]}).all()
+            assert rows == [(1, "Brand Enhancement", 1), (2, "Brand Enhancement", 1)]
+            assert conn.execute(text("select count(*) from fp_member.schedule_items where work_type='PMT'")).scalar_one() == 1

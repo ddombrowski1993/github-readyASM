@@ -163,7 +163,7 @@ def build_schedule_preview(stores_df, start_date, end_date, weekdays, stores_per
     return pd.DataFrame(rows)
 
 
-def save_schedule(preview_df, schedule_name, team_id, employee_id, schedule_type, start_date, end_date, status, work_type, created_by="", notes="", workdays=None):
+def save_schedule_in_session(session, preview_df, schedule_name, team_id, employee_id, schedule_type, start_date, end_date, status, work_type, created_by="", notes="", workdays=None):
     if preview_df.empty:
         return None
     note_parts = []
@@ -172,39 +172,52 @@ def save_schedule(preview_df, schedule_name, team_id, employee_id, schedule_type
     if workdays:
         note_parts.append("Workdays: " + ", ".join(str(day) for day in workdays))
     schedule_notes = " | ".join(part for part in note_parts if part)
-    with session_scope() as session:
-        schedule = Schedule(
-            schedule_name=schedule_name,
-            team_id=team_id,
-            employee_id=employee_id,
-            schedule_type=schedule_type,
-            start_date=start_date,
-            end_date=end_date,
-            created_by=created_by,
-            status=status,
-            notes=schedule_notes,
-        )
-        session.add(schedule)
-        session.flush()
-        for _, row in preview_df.iterrows():
-            session.add(
-                ScheduleItem(
-                    schedule_id=schedule.id,
-                    schedule_date=row["schedule_date"],
-                    sequence_number=int(row["sequence_number"]),
-                    store_id=int(row["store_id"]),
-                    employee_id=employee_id,
-                    team_id=team_id,
-                    work_type=work_type,
-                    status=row.get("status", "Scheduled"),
-                )
+    schedule = Schedule(
+        schedule_name=schedule_name,
+        team_id=team_id,
+        employee_id=employee_id,
+        schedule_type=schedule_type,
+        start_date=start_date,
+        end_date=end_date,
+        created_by=created_by,
+        status=status,
+        notes=schedule_notes,
+    )
+    session.add(schedule)
+    session.flush()
+    for _, row in preview_df.iterrows():
+        session.add(
+            ScheduleItem(
+                schedule_id=schedule.id,
+                schedule_date=row["schedule_date"],
+                sequence_number=int(row["sequence_number"]),
+                store_id=int(row["store_id"]),
+                employee_id=employee_id,
+                team_id=team_id,
+                work_type=work_type,
+                status=row.get("status", "Scheduled"),
             )
-        schedule_id = schedule.id
+        )
+    schedule_id = schedule.id
+    return schedule_id
+
+
+def save_schedule(preview_df, schedule_name, team_id, employee_id, schedule_type, start_date, end_date, status, work_type, created_by="", notes="", workdays=None):
+    if preview_df.empty:
+        return None
+    with session_scope() as session:
+        schedule_id = save_schedule_in_session(
+            session, preview_df, schedule_name, team_id, employee_id, schedule_type, start_date, end_date,
+            status, work_type, created_by, notes, workdays,
+        )
     log_action("schedule generated", "schedules", schedule_id, f"{schedule_name} saved as {status}")
     return schedule_id
 
 
-def schedule_publish_conflicts(preview_df, work_type, employee_id=None, team_id=None):
+def schedule_publish_conflicts(preview_df, work_type, employee_id=None, team_id=None, *, session=None):
+    if session is None:
+        with session_scope() as scoped:
+            return schedule_publish_conflicts(preview_df, work_type, employee_id, team_id, session=scoped)
     if preview_df.empty or "store_id" not in preview_df.columns or "schedule_date" not in preview_df.columns:
         return pd.DataFrame()
     checks = preview_df[["store_id", "schedule_date"]].dropna().copy()
@@ -216,31 +229,30 @@ def schedule_publish_conflicts(preview_df, work_type, employee_id=None, team_id=
     checks["store_id"] = checks["store_id"].astype(int)
     store_ids = sorted(checks["store_id"].unique().tolist())
     open_statuses = ["Scheduled", "Needs Rescheduled", "Rescheduled", "Rain Delay", "Not Completed"]
-    with session_scope() as session:
-        stmt = (
-            select(
-                ScheduleItem.id.label("existing_item_id"),
-                ScheduleItem.schedule_id,
-                Schedule.schedule_name,
-                ScheduleItem.store_id,
-                Store.store_number,
-                Store.city,
-                ScheduleItem.schedule_date,
-                ScheduleItem.status,
-            )
-            .join(Schedule, Schedule.id == ScheduleItem.schedule_id)
-            .join(Store, Store.id == ScheduleItem.store_id)
-            .where(
-                ScheduleItem.work_type == work_type,
-                ScheduleItem.status.in_(open_statuses),
-                ScheduleItem.store_id.in_(store_ids),
-            )
+    stmt = (
+        select(
+            ScheduleItem.id.label("existing_item_id"),
+            ScheduleItem.schedule_id,
+            Schedule.schedule_name,
+            ScheduleItem.store_id,
+            Store.store_number,
+            Store.city,
+            ScheduleItem.schedule_date,
+            ScheduleItem.status,
         )
-        if employee_id is not None:
-            stmt = stmt.where(ScheduleItem.employee_id == int(employee_id))
-        if team_id is not None:
-            stmt = stmt.where(ScheduleItem.team_id == int(team_id))
-        rows = session.execute(stmt.order_by(ScheduleItem.schedule_date, Store.store_number)).mappings().all()
+        .join(Schedule, Schedule.id == ScheduleItem.schedule_id)
+        .join(Store, Store.id == ScheduleItem.store_id)
+        .where(
+            ScheduleItem.work_type == work_type,
+            ScheduleItem.status.in_(open_statuses),
+            ScheduleItem.store_id.in_(store_ids),
+        )
+    )
+    if employee_id is not None:
+        stmt = stmt.where(ScheduleItem.employee_id == int(employee_id))
+    if team_id is not None:
+        stmt = stmt.where(ScheduleItem.team_id == int(team_id))
+    rows = session.execute(stmt.order_by(ScheduleItem.schedule_date, Store.store_number)).mappings().all()
     existing = pd.DataFrame(rows)
     if existing.empty:
         return existing

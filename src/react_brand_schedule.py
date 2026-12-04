@@ -1,0 +1,95 @@
+"""Authenticated workspace adapter for the original BET route builder."""
+from datetime import date
+from functools import partial
+from hashlib import sha256
+import json
+
+from sqlalchemy import text
+
+from src import brand_schedule, scheduler
+from src.models import AuditLog
+from src.pmt_schedule_reader import read_query
+from src.react_territories import TerritoryConflict
+from src.react_workflows import json_records
+
+
+GROUP = "Brand Enhancement"
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+DIRECTIONS = tuple("start " + direction for direction in (
+    "center", "north", "northeast", "northwest", "south", "southeast", "southwest", "east", "west",
+))
+
+
+def options(session, *, manual=False, exclude_completed=True):
+    query = partial(read_query, session=session)
+    teams = query("""
+        select distinct t.id, t.team_name, t.city, t.state from teams t
+        where t.active = true and (
+            t.team_type = 'Brand Enhancement' or (coalesce(t.team_type, '') in ('', 'Other') and exists (
+                select 1 from stores s where s.assigned_brand_team_id = t.id and s.active = true
+            ))
+        )
+        order by t.team_name, t.id
+    """)
+    return {
+        "teams": json_records(teams), "days": DAYS, "directions": DIRECTIONS,
+        "stores": json_records(brand_schedule.brand_manual_route_pool(exclude_completed, GROUP, query=query)) if manual else [],
+    }
+
+
+def prepare(session, data, *, actor=None):
+    team, capacity = data.get("team"), data.get("capacity")
+    weekdays, direction = data.get("weekdays"), data.get("direction")
+    manual = data.get("manual")
+    if type(team) is not int or type(capacity) is not int or not 1 <= capacity <= 40:
+        raise ValueError("Choose a valid team and a capacity of 1 to 40 stores per day.")
+    try:
+        start, end = date.fromisoformat(data.get("start")), date.fromisoformat(data.get("end"))
+    except (ValueError, TypeError):
+        raise ValueError("Choose a valid first and last work day.") from None
+    if not 0 <= (end - start).days <= 370:
+        raise ValueError("Choose a schedule range up to one year.")
+    if (not isinstance(weekdays, list) or not weekdays or any(day not in DAYS for day in weekdays)
+            or direction not in DIRECTIONS):
+        raise ValueError("Choose working days and a supported route direction.")
+    if actor is not None:
+        session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('bet_schedule'))"))
+    if team not in {row["id"] for row in options(session)["teams"]}:
+        raise ValueError("Choose an active Brand Enhancement team.")
+    query = partial(read_query, session=session)
+    exclude = data.get("exclude_completed") is not False
+    if manual is not None:
+        if (not isinstance(manual, list) or not 1 <= len(manual) <= 1000 or any(type(item) is not int for item in manual)
+                or len(set(manual)) != len(manual)):
+            raise ValueError("Select distinct stores in route order.")
+        pool = brand_schedule.brand_manual_route_pool(exclude, GROUP, query=query).set_index("id", drop=False)
+        if not set(manual).issubset(pool.index):
+            raise TerritoryConflict("Selected stores changed eligibility. Review the manual route again.")
+        draft = brand_schedule.build_manual_brand_preview(pool.loc[manual].to_dict("records"), start, end, weekdays, capacity)
+        stats = {"eligible": len(manual)}
+        unavailable = []
+    else:
+        counts = brand_schedule.assigned_store_counts(team, data.get("include_unassigned") is True, exclude, GROUP, query=query)
+        draft = scheduler.build_schedule_preview(counts["pool"], start, end, weekdays, capacity, direction)
+        stats = {"assigned": counts["assigned"], "eligible": len(counts["pool"]), "remaining": counts["remaining"]}
+        unavailable = json_records(counts["missing_coords"])
+    conflicts = scheduler.schedule_publish_conflicts(draft, GROUP, team_id=team, session=session)
+    rows = json_records(draft)
+    payload = {"rows": rows, "stats": stats, "missing_coordinates": unavailable, "conflicts": json_records(conflicts)}
+    signature = sha256(json.dumps([team, str(start), str(end), weekdays, payload], sort_keys=True).encode()).hexdigest()
+    if actor is None:
+        return {**payload, "signature": signature}
+    if data.get("confirm") is not True or data.get("signature") != signature:
+        raise TerritoryConflict("The draft changed. Generate and review it again before publishing.")
+    if draft.empty or not conflicts.empty:
+        raise ValueError("Review any conflicts and generate at least one eligible stop.")
+    name, notes = data.get("name"), data.get("notes", "")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 200 or not isinstance(notes, str) or len(notes) > 1000:
+        raise ValueError("Enter a schedule name up to 200 characters and notes up to 1,000 characters.")
+    identifier = scheduler.save_schedule_in_session(
+        session, draft, name.strip(), team, None, "Weekly", start, end, "Published", GROUP, actor, notes, weekdays,
+    )
+    session.add(AuditLog(action_type="Brand Enhancement schedule published", table_name="schedules",
+                         record_id=identifier, description=name.strip()))
+    session.commit()
+    return {"id": identifier, "created": len(draft)}

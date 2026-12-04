@@ -29,7 +29,7 @@ from src.auth import (
 from src.database import dashboard_counts
 from src import react_workflows as workflows
 from src import react_territories as territories
-from src import react_attendance, react_carryover, react_carryover_import, react_pmt_planning
+from src import react_brand_schedule, react_attendance, react_carryover, react_carryover_import, react_pmt_planning
 from src.shared_web_session import COOKIE, revoke_session, user_for_session
 
 SESSION_SECONDS = 8 * 60 * 60
@@ -687,6 +687,46 @@ def process_pmt_import(request, schema, actor, filename, payload):
         lock.release()
 
 
+def bet_planning_options(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return JSONResponse(react_brand_schedule.options(
+            session, manual=request.query_params.get("manual") == "true",
+            exclude_completed=request.query_params.get("exclude-completed") != "false",
+        ))
+
+
+async def bet_planning_action(request):
+    require_origin(request)
+    return await run_in_threadpool(process_bet_planning, request, await json_payload(request, limit=32 * 1024))
+
+
+def process_bet_planning(request, data):
+    actor, _, schema = workspace_context(request)
+    operation = request.path_params["operation"]
+    if operation not in {"draft", "publish", "xlsx", "pdf", "csv"}:
+        raise ApiError(404, "Brand Enhancement planning action not found.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = react_brand_schedule.prepare(session, data, actor=actor["username"] if operation == "publish" else None)
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    if operation in {"draft", "publish"}:
+        return JSONResponse(result)
+    if not result["rows"] or data.get("signature") != result["signature"]:
+        raise ApiError(409, "Generate and review the draft again before exporting.")
+    import pandas as pd
+    from src.schedule_views import report_bytes
+    mime = {"csv": "text/csv", "pdf": "application/pdf",
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}[operation]
+    return Response(
+        report_bytes(pd.DataFrame(result["rows"]).drop(columns="store_id"), operation, "Brand Enhancement draft schedule"),
+        media_type=mime, headers={"Content-Disposition": f'attachment; filename="bet-draft.{operation}"'},
+    )
+
+
 def pmt_planning_properties(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -1019,6 +1059,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/pmt-reconciliation/compare", pmt_reconciliation_compare, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_scan),
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_export, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/bet-planning", bet_planning_options),
+        Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),
         Route("/api/workspaces/{workspace}/pmt-planning/{operation}", pmt_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover", pmt_carryover_view),

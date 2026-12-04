@@ -1,0 +1,173 @@
+import React, { lazy, Suspense, useState } from 'react'
+import { ArrowDown, ArrowUp, CalendarDays, Download } from 'lucide-react'
+import { Button, Panel, Select, Stat } from './ui'
+import { Pending, post, useResource } from './live'
+import { Grid } from './workflows'
+
+const GeographicMap = lazy(() => import('./GeographicMap'))
+const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
+const localDay = value => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+const directionName = value => 'Start ' + value.slice(6) + ', then closest store'
+
+export default function BetPlanning({ workspace, navigate, onExpired }) {
+  const today = new Date()
+  const end = new Date(today)
+  end.setDate(end.getDate() + 4)
+  const [settings, setSettings] = useState({
+    start: localDay(today), end: localDay(end), capacity: 2, direction: 'start center',
+    weekdays, exclude_completed: true, include_unassigned: false,
+  })
+  const [team, setTeam] = useState('')
+  const [manual, setManual] = useState(false)
+  const [order, setOrder] = useState([])
+  const [draft, setDraft] = useState(null)
+  const [showMap, setShowMap] = useState(false)
+  const [name, setName] = useState('')
+  const [notes, setNotes] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [notice, setNotice] = useState('')
+  const [revision, setRevision] = useState(0)
+  const path = 'workspaces/' + workspace + '/bet-planning'
+  const options = useResource(path + '?' + new URLSearchParams({
+    manual, 'exclude-completed': settings.exclude_completed, revision,
+  }), onExpired, true)
+  const selectedTeam = team || String(options.data?.teams[0]?.id ?? '')
+  const teamName = options.data?.teams.find(row => String(row.id) === selectedTeam)?.team_name ?? ''
+  const params = { ...settings, team: Number(selectedTeam), capacity: Number(settings.capacity), ...(manual ? { manual: order } : {}) }
+
+  function invalidate() {
+    setDraft(null); setConfirmed(false); setProblem(''); setNotice('')
+  }
+
+  function setting(key, value) {
+    setSettings(previous => ({ ...previous, [key]: value }))
+    invalidate()
+  }
+
+  function changeOrder(ids) {
+    setOrder(ids)
+    invalidate()
+  }
+
+  function move(index, delta) {
+    const next = order.slice()
+    ;[next[index], next[index + delta]] = [next[index + delta], next[index]]
+    changeOrder(next)
+  }
+
+  async function run(action) {
+    setBusy(true); setProblem(''); setNotice('')
+    try {
+      if (action === 'draft') {
+        setConfirmed(false)
+        setDraft(await post(path + '/draft', params))
+      } else if (action === 'publish') {
+        const result = await post(path + '/publish', {
+          ...params, confirm: confirmed, signature: draft.signature, name: name || teamName + ' · ' + settings.start, notes,
+        })
+        invalidate()
+        setOrder([])
+        setRevision(value => value + 1)
+        setNotice('Published ' + result.created + ' Brand Enhancement stops in schedule #' + result.id + '.')
+      } else {
+        const response = await fetch('/api/' + path + '/' + action, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...params, signature: draft.signature }),
+        })
+        if (response.status === 401) { onExpired(); return }
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}))
+          throw new Error(body.error || 'Could not export the draft.')
+        }
+        const url = URL.createObjectURL(await response.blob())
+        const link = document.createElement('a')
+        link.href = url
+        link.download = 'bet-draft.' + action
+        link.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setProblem(failure.message)
+    } finally { setBusy(false) }
+  }
+
+  if (!options.data) return <Pending error={options.error} />
+  const manualStores = options.data.stores
+  const indexedStores = new Map(manualStores.map(row => [row.id, row]))
+  return <>
+    <Panel title="Build Brand Enhancement schedule" action={<Button onClick={() => navigate('View Schedule')}>View schedules</Button>}>
+      {options.error && <Pending error={options.error} />}
+      <form onSubmit={event => { event.preventDefault(); run('draft') }}>
+        <div className="filterbar">
+          <Select label="Brand Enhancement team" value={selectedTeam}
+            options={options.data.teams.map(row => ({ value: String(row.id), label: row.team_name }))}
+            onChange={value => { setTeam(value); invalidate() }} />
+          <label className="select-control">First work day <input required type="date" value={settings.start}
+            onChange={e => setting('start', e.target.value)} /></label>
+          <label className="select-control">Last work day <input required type="date" value={settings.end}
+            onChange={e => setting('end', e.target.value)} /></label>
+          <label className="select-control">Stores per day <input required type="number" min={1} max={40} value={settings.capacity}
+            onChange={e => setting('capacity', e.target.value)} /></label>
+          {!manual && <Select label="Route direction" value={settings.direction} onChange={value => setting('direction', value)}
+            options={options.data.directions.map(value => ({ value, label: directionName(value) }))} />}
+        </div>
+        <fieldset><legend>Allowed work days</legend><div className="filterbar">{options.data.days.map(day => <label className="checkbox-row" key={day}>
+          <input type="checkbox" checked={settings.weekdays.includes(day)} onChange={e => setting('weekdays',
+            e.target.checked ? [...settings.weekdays, day] : settings.weekdays.filter(value => value !== day))} /> {day}
+        </label>)}</div></fieldset>
+        <div className="filterbar">
+          <label className="checkbox-row"><input type="checkbox" checked={manual}
+            onChange={e => { setManual(e.target.checked); invalidate() }} /> Build a manual map route</label>
+          {!manual && <label className="checkbox-row"><input type="checkbox" checked={settings.include_unassigned}
+            onChange={e => setting('include_unassigned', e.target.checked)} /> Include unassigned stores</label>}
+          <label className="checkbox-row"><input type="checkbox" checked={settings.exclude_completed}
+            onChange={e => { setOrder([]); setting('exclude_completed', e.target.checked) }} /> Exclude stores marked completed</label>
+        </div>
+        <Button type="submit" variant="primary" disabled={!selectedTeam || !settings.weekdays.length || (manual && !order.length) || busy}>Generate BET draft</Button>
+      </form>
+    </Panel>
+    {manual && <Panel title="Manual stop order" subtitle="Select individual stores on the map or draw a selection, then adjust the order.">
+      <Suspense fallback={<Pending />}><GeographicMap title="BET route builder map" stores={manualStores} selectOnMarker
+        selected={order} onSelection={ids => changeOrder([...order.filter(id => ids.includes(id)), ...ids.filter(id => !order.includes(id))])}
+        onStore={id => changeOrder(order.includes(id) ? order.filter(value => value !== id) : [...order, id])}
+        describe={row => [row.address, row.city, row.brand_area]} /></Suspense>
+      <Grid id="id" columns={{ position: 'Stop', store_number: 'Store', city: 'City' }}
+        rows={order.map((id, index) => ({ ...indexedStores.get(id), id, position: index + 1 }))}
+        action={row => <>
+          <Button icon={ArrowUp} aria-label={'Move store ' + row.store_number + ' earlier'} disabled={row.position === 1}
+            onClick={() => move(row.position - 1, -1)} />
+          <Button icon={ArrowDown} aria-label={'Move store ' + row.store_number + ' later'} disabled={row.position === order.length}
+            onClick={() => move(row.position - 1, 1)} />
+        </>} />
+    </Panel>}
+    {problem && <p role="alert">{problem}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {draft && <Panel title="Review BET draft">
+      <div className="stats-grid"><Stat label="Eligible stores" value={draft.stats.eligible} icon={CalendarDays} tone="blue" />
+        <Stat label="Draft stops" value={draft.rows.length} icon={CalendarDays} tone="green" /></div>
+      {!!draft.missing_coordinates.length && <Grid rows={draft.missing_coordinates} columns={{ store_number: 'Store without coordinates', city: 'City', address: 'Address' }} />}
+      {!!draft.conflicts.length && <Grid rows={draft.conflicts} columns={{ store_number: 'Conflicting store', schedule_name: 'Saved schedule', schedule_date: 'Date', status: 'Status' }} />}
+      <Grid rows={draft.rows.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10) }))}
+        columns={{ schedule_date: 'Date', sequence_number: 'Stop', store_number: 'Store', city: 'City', distance_from_previous: 'Miles from previous stop' }} />
+      {!!draft.rows.length && <>
+        <div className="download-row"><Button onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide BET draft map' : 'Show BET draft map'}</Button>
+          {['xlsx', 'pdf', 'csv'].map(format => <Button key={format} icon={Download} onClick={() => run(format)} disabled={busy}>
+            {({ xlsx: 'Draft Excel', pdf: 'Draft PDF', csv: 'Draft route CSV' })[format]}</Button>)}
+        </div>
+        {showMap && <Suspense fallback={<Pending />}><GeographicMap title="BET draft stops" stores={draft.rows.map(row => ({ ...row, id: row.store_id }))}
+          describe={row => ['Stop ' + row.sequence_number, row.schedule_date.slice(0, 10)]} /></Suspense>}
+        <div className="filterbar">
+          <label className="select-control">Schedule name <input value={name} maxLength={200}
+            placeholder={teamName + ' · ' + settings.start} onChange={e => setName(e.target.value)} /></label>
+          <label className="select-control">Publish notes <input value={notes} maxLength={1000} onChange={e => setNotes(e.target.value)} /></label>
+          <label className="checkbox-row"><input type="checkbox" checked={confirmed}
+            onChange={e => setConfirmed(e.target.checked)} /> Confirm publishing the reviewed BET draft</label>
+          <Button variant="primary" disabled={busy || !confirmed || !!draft.conflicts.length} onClick={() => run('publish')}>Publish BET schedule</Button>
+        </div>
+      </>}
+    </Panel>}
+  </>
+}

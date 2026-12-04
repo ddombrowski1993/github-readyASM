@@ -49,7 +49,7 @@ function validColor(value) {
 
 export default function GeographicMap({
   stores, areas = [], routes = [], describe, colorFor = () => '#2563eb', title,
-  onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed,
+  onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false,
 }) {
   const container = useRef(null)
   const mapRef = useRef(null)
@@ -124,10 +124,17 @@ export default function GeographicMap({
       const button = document.createElement('span')
       button.className = 'field-map-dot' + (highlighted ? ' is-selected' : '')
       button.style.setProperty('--map-marker', validColor(colorFor(row)))
-      L.marker([row.latitude, row.longitude], {
+      const marker = L.marker([row.latitude, row.longitude], {
         icon: L.divIcon({ className: 'field-map-marker', html: button, iconSize: [16, 16], iconAnchor: [8, 8] }),
         title: 'Store ' + row.store_number, alt: 'Store ' + row.store_number, riseOnHover: true,
-      }).bindPopup(markerPopup(row, describe, onStore, highlighted)).addTo(layers.markers)
+      })
+      if (selectOnMarker && onStore) {
+        marker.on('click', () => onStore(row.id))
+          .bindTooltip(markerPopup(row, describe, null, highlighted), { direction: 'top' })
+      } else {
+        marker.bindPopup(markerPopup(row, describe, onStore, highlighted))
+      }
+      marker.addTo(layers.markers)
     }
     if (!home.current || activeFit.current !== fitKey) {
       const bounds = storeBounds().extend(layers.areas.getBounds())
@@ -137,7 +144,7 @@ export default function GeographicMap({
       }
       activeFit.current = fitKey
     }
-  }, [stores, areas, routes, describe, colorFor, selected, fitKey, onStore])
+  }, [stores, areas, routes, describe, colorFor, selected, fitKey, onStore, selectOnMarker])
 
   useEffect(() => {
     const map = mapRef.current
