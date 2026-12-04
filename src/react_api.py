@@ -28,7 +28,7 @@ from src.auth import (
 from src.database import dashboard_counts
 from src import react_workflows as workflows
 from src import react_territories as territories
-from src import react_carryover, react_carryover_import, react_pmt_planning
+from src import react_attendance, react_carryover, react_carryover_import, react_pmt_planning
 from src.shared_web_session import COOKIE, revoke_session, user_for_session
 
 SESSION_SECONDS = 8 * 60 * 60
@@ -472,6 +472,45 @@ def work_order_register(request):
         return safe_json(workflows.work_order_register(session, slug, query, page))
 
 
+def attendance_read(request):
+    schema = workspace_schema(request)
+    operation = request.path_params.get("view")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            if operation == "report":
+                month = request.query_params.get("month", date.today().strftime("%Y-%m"))
+                return JSONResponse(react_attendance.report(session, month))
+            if operation in {"csv", "xlsx", "pdf"}:
+                mime = {"csv": "text/csv", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "pdf": "application/pdf"}[operation]
+                return Response(react_attendance.download(session, operation), media_type=mime,
+                                headers={"Content-Disposition": f"attachment; filename=calloff_pto_report.{operation}"})
+            if operation is None:
+                return JSONResponse(react_attendance.overview(session, request.query_params))
+            raise ApiError(404, "Attendance view not found.")
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+
+
+async def attendance_write(request):
+    require_origin(request)
+    return await run_in_threadpool(save_attendance, request, await json_payload(request, limit=16 * 1024))
+
+
+def save_attendance(request, data):
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            identifier = react_attendance.save(session, data, actor["email"] or actor["username"],
+                                               request.path_params.get("record"))
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        session.commit()
+    return JSONResponse({"id": identifier})
+
+
 def operation_register(request):
     schema = workspace_schema(request)
     register = request.path_params["register"]
@@ -670,6 +709,10 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),
+        Route("/api/workspaces/{workspace}/attendance", attendance_read),
+        Route("/api/workspaces/{workspace}/attendance", attendance_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/attendance/{view}", attendance_read),
         Route("/api/workspaces/{workspace}/operations/{register}", operation_register),
         Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/attachments", attachment_list),
         Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/attachments", attachment_upload, methods=["POST"]),

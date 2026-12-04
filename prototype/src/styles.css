@@ -243,3 +243,16 @@ td:last-child{border-radius:0 8px 8px 0}
 .planning-store-list label{display:flex;align-items:center;gap:5px}
 .legacy-toolbar{align-items:center;gap:8px;flex-wrap:wrap}
 .legacy-toolbar small{color:var(--muted);flex:1}
+
+.attendance-tabs { display: flex; gap: .65rem; flex-wrap: wrap; margin: 0 0 1rem; }
+.attendance-fields { display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; margin-bottom: 1rem; }
+.attendance-fields label { display: grid; gap: .35rem; flex: 1 1 10rem; color: var(--ink); font-size: .875rem; }
+.attendance-fields textarea { resize: vertical; min-height: 6rem; }
+.attendance-fields :is(input, select, textarea) { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--track); border-radius: .65rem; padding: .65rem; width: 100%; }
+.attendance-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .45rem; }
+.attendance-calendar article { min-height: 5.5rem; padding: .5rem; border-radius: .6rem; background: var(--base); font-size: .8rem; overflow-wrap: anywhere; }
+.attendance-calendar article span { display: block; border-left: 3px solid #00b86b; padding-left: .35rem; margin-top: .35rem; }
+@media (max-width: 640px) {
+  .attendance-calendar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .attendance-calendar article:first-child { grid-column-start: auto !important; }
+}

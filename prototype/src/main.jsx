@@ -7,9 +7,10 @@ import { EquipmentReporting, OperationsRegister, PmtCarryover, PublishedSchedule
 import './styles.css'
 
 const Help = lazy(() => import('./Help'))
+const Attendance = lazy(() => import('./Attendance'))
 const PmtPlanning = lazy(() => import('./PmtPlanning'))
 
-const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred', 'Site Visits': 'visits', 'Call-Off & PTO': 'attendance' }
+const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred', 'Site Visits': 'visits' }
 const groups = [
   { name: 'Planning', links: [['PMT Monthly Scheduler', CalendarDays], ['Published schedules', CalendarDays], ['Schedule reconciliation', Activity], ['Carryover & Backlog', CalendarDays], ['Brand Enhancement', CalendarDays], ['BET Scheduler', CalendarDays], ['Calibration', CalendarDays], ['Landscaping', Map]] },
   { name: 'Field operations', links: [['Employees', Users], ['Call-Off & PTO', CalendarDays], ['Stores', Store], ['Areas & Maps', Map], ['Site Visits', Map], ['Follow-Ups', Activity], ['Deferred Work Orders', Activity], ['Weather', CloudSun]] },
@@ -29,7 +30,7 @@ const legacyPaths = {
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'Carryover & Backlog', 'Help', 'Manager Playbook', ...Object.keys(operations)])
+  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'Carryover & Backlog', 'Call-Off & PTO', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Help', 'Manager Playbook'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
@@ -152,6 +153,9 @@ function App() {
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}
         {(page === 'Help' || page === 'Manager Playbook') && <Suspense fallback={<p role="status">Loading guide…</p>}>
           <Help key={page} playbook={page === 'Manager Playbook'} navigate={navigate} />
+        </Suspense>}
+        {page === 'Call-Off & PTO' && <Suspense fallback={<p role="status">Loading attendance…</p>}>
+          <Attendance key={workspace} workspace={workspace} onExpired={expire} />
         </Suspense>}
         {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]} onExpired={expire} />}
 

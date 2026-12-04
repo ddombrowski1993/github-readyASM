@@ -1,0 +1,145 @@
+import React, { useState } from 'react'
+import { CalendarDays, Download, Plus } from 'lucide-react'
+import { Button, Panel, Stat } from './ui'
+import { Pending, post, useResource } from './live'
+import { Grid } from './workflows'
+
+const today = new Date()
+const isoDay = value => value.slice(0, 10)
+const localDay = isoDay(new Date(today.getTime() - today.getTimezoneOffset() * 60_000).toISOString())
+const monthStart = localDay.slice(0, 7) + '-01'
+const initialFilters = { start: monthStart, end: localDay, employee: '', category: '', status: '' }
+const blank = { employee_id: '', event_type: '', status: '', event_date: localDay, end_date: localDay, approved_by: '', notes: '' }
+const tabs = ['Calendar & List', 'Add Event', 'Employee Summary', 'Monthly Report', 'Import / Export']
+const columns = { employee: 'Employee', event_type: 'Type', event_date: 'Starts', end_date: 'Ends', days: 'Days', status: 'Status', approved_by: 'Approved by', notes: 'Notes' }
+
+function Field({ label, children }) {
+  return <label>{label}{children}</label>
+}
+
+function Choices({ label, value, onChange, items, empty }) {
+  return <Field label={label}><select aria-label={label} value={value} onChange={e => onChange(e.target.value)} required={!empty}>
+    {empty && <option value="">{empty}</option>}
+    {items.map(item => <option key={item.id ?? item} value={item.id ?? item}>{item.full_name ?? item}</option>)}
+  </select></Field>
+}
+
+function Calendar({ rows, start, end }) {
+  const from = new Date(start + 'T00:00:00Z')
+  const to = new Date(end + 'T00:00:00Z')
+  const days = []
+  for (const date = new Date(from); date <= to; date.setUTCDate(date.getUTCDate() + 1)) {
+    const key = isoDay(date.toISOString())
+    days.push({ key, weekday: date.getUTCDay() })
+  }
+  return <div className="attendance-calendar" aria-label="Employee availability">
+    {days.map(({ key, weekday }, index) => <article key={key} style={index === 0 ? { gridColumnStart: weekday + 1 } : undefined}>
+      <strong>{new Date(key + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}</strong>
+      {rows.filter(row => isoDay(row.event_date) <= key && isoDay(row.end_date || row.event_date) >= key)
+        .map(row => <span key={row.id}>{row.employee} · {row.event_type}</span>)}
+    </article>)}
+  </div>
+}
+
+export default function Attendance({ workspace, onExpired }) {
+  const [tab, setTab] = useState(tabs[0])
+  const [calendar, setCalendar] = useState(false)
+  const [filters, setFilters] = useState(initialFilters)
+  const [month, setMonth] = useState(localDay.slice(0, 7))
+  const [form, setForm] = useState(blank)
+  const [revision, refresh] = useState(0)
+  const [feedback, setFeedback] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const base = 'workspaces/' + workspace + '/attendance'
+  const { data, error } = useResource(base + '?' + new URLSearchParams({ ...filters, revision }), onExpired, true)
+  const report = useResource(base + '/report?' + new URLSearchParams({ month, revision }), onExpired)
+  const field = key => value => setForm(previous => ({ ...previous, [key]: value }))
+  const filter = key => value => setFilters(previous => ({ ...previous, [key]: value }))
+
+  function openForm(row) {
+    setFeedback(null)
+    setRemoving(false)
+    setForm(row ? { ...row, approved_by: row.approved_by || '', notes: row.notes || '', event_date: isoDay(row.event_date), end_date: isoDay(row.end_date || row.event_date) } : blank)
+    setTab('Add Event')
+  }
+
+  async function persist(remove = false) {
+    setBusy(true)
+    setFeedback(null)
+    try {
+      await post(base + (form.id ? '/' + form.id : ''), remove
+        ? { version: form.version, remove: true, confirm: true } : { ...form, employee_id: Number(form.employee_id) })
+      if (!remove) setFilters({ ...initialFilters, start: form.event_date, end: form.event_date })
+      refresh(value => value + 1)
+      setFeedback({ message: remove ? 'Attendance entry removed.' : 'Attendance entry saved.' })
+      setTab(tabs[0])
+    } catch (err) {
+      if (err.status === 401) onExpired()
+      else setFeedback({ message: err.message, error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!data) return <Pending error={error} />
+  return <>
+    <nav className="attendance-tabs" aria-label="Attendance sections">
+      {tabs.map(name => <Button key={name} aria-pressed={tab === name} variant={tab === name ? 'primary' : 'secondary'}
+        onClick={() => name === 'Add Event' ? openForm() : setTab(name)}>{name}</Button>)}
+    </nav>
+    {feedback && <p className="panel" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+    {tab === tabs[0] && <>
+      <div className="stats-grid">{['Call Off', 'PTO', 'Left Early', 'No Call No Show'].map((kind, index) =>
+        <Stat key={kind} label={kind} value={data.totals[kind]} detail="Days in the selected range" icon={CalendarDays} tone={['blue', 'green', 'orange', 'teal'][index]} />)}</div>
+      <Panel title="Employee availability" action={<Button icon={Plus} variant="primary" onClick={() => openForm()}>Add event</Button>}>
+        <div className="attendance-fields">
+          <Field label="From"><input type="date" value={filters.start} onChange={e => e.target.value && filter('start')(e.target.value)} /></Field>
+          <Field label="Through"><input type="date" value={filters.end} onChange={e => e.target.value && filter('end')(e.target.value)} /></Field>
+          <Choices label="Employee" value={filters.employee} onChange={filter('employee')} items={data.employees} empty="All employees" />
+          <Choices label="Event type" value={filters.category} onChange={filter('category')} items={data.types} empty="All types" />
+          <Choices label="Status" value={filters.status} onChange={filter('status')} items={data.statuses} empty="All statuses" />
+          <Button onClick={() => setFilters(initialFilters)}>Reset filters</Button>
+          <Button onClick={() => setCalendar(!calendar)}>{calendar ? 'Show list' : 'Show calendar'}</Button>
+        </div>
+        {error ? <Pending error={error} /> : calendar
+          ? <Calendar rows={data.calendar} start={filters.start} end={filters.end} />
+          : <Grid columns={columns} rows={data.rows.map(row => ({ ...row, event_date: isoDay(row.event_date), end_date: isoDay(row.end_date || row.event_date) }))}
+            id="id" action={row => <Button onClick={() => openForm(row)}>Edit</Button>} />}
+      </Panel>
+    </>}
+    {tab === tabs[1] && <Panel title={form.id ? 'Edit attendance entry' : 'Record attendance'}>
+      <form onSubmit={e => { e.preventDefault(); persist() }}>
+        <div className="attendance-fields">
+          <Choices label="Employee" value={form.employee_id} onChange={field('employee_id')}
+            items={data.employees.filter(employee => employee.active || employee.id === Number(form.employee_id))} empty="Select an employee" />
+          <Choices label="Event type" value={form.event_type} onChange={field('event_type')} items={data.types} empty="Select a type" />
+          <Choices label="Status" value={form.status} onChange={field('status')} items={data.statuses} empty="Select a status" />
+          <Field label="Start date"><input required type="date" value={form.event_date} onChange={e => field('event_date')(e.target.value)} /></Field>
+          <Field label="End date"><input required type="date" min={form.event_date} value={form.end_date} onChange={e => field('end_date')(e.target.value)} /></Field>
+          <Field label="Approved by"><input maxLength={160} value={form.approved_by || ''} onChange={e => field('approved_by')(e.target.value)} /></Field>
+        </div>
+        <div className="attendance-fields"><Field label="Notes"><textarea aria-label="Notes" maxLength={3000} value={form.notes || ''} onChange={e => field('notes')(e.target.value)} /></Field></div>
+        <div className="attendance-tabs">
+          <Button variant="primary" type="submit" disabled={busy || removing}>{busy ? 'Saving…' : 'Save entry'}</Button>
+          <Button type="button" onClick={() => setTab(tabs[0])}>Cancel</Button>
+          {form.id && !removing && <Button type="button" onClick={() => setRemoving(true)}>Remove entry</Button>}
+          {removing && <><Button type="button" disabled={busy} onClick={() => persist(true)}>Confirm removal</Button>
+            <Button type="button" onClick={() => setRemoving(false)}>Keep entry</Button></>}
+        </div>
+      </form>
+    </Panel>}
+    {([tabs[2], tabs[3]].includes(tab)) && <Panel title={tab}>
+      <div className="attendance-fields"><Field label="Report month"><input type="month" value={month} onChange={e => e.target.value && setMonth(e.target.value)} /></Field></div>
+      {!report.data ? <Pending error={report.error} /> : tab === tabs[2]
+        ? <Grid id="id" rows={report.data.summary} columns={{ employee: 'Employee', call_off_month: 'Call off (month)', call_off_year: 'Call off (year)',
+          pto_month: 'PTO (month)', pto_year: 'PTO (year)', no_call_no_show_month: 'No call/no show (month)',
+          no_call_no_show_year: 'No call/no show (year)', late_left_early_count: 'Late / left early (all time)' }} />
+        : <Grid rows={report.data.monthly} columns={{ employee: 'Employee', event_type: 'Event type', days: 'Days' }} />}
+    </Panel>}
+    {tab === tabs[4] && <Panel title="Attendance exports" subtitle="Download the workspace attendance report. Denied and cancelled entries are excluded.">
+      <div className="attendance-tabs">{[['csv', 'CSV'], ['xlsx', 'Excel'], ['pdf', 'PDF']].map(([format, label]) =>
+        <a className="button secondary" key={format} href={'/api/' + base + '/' + format} download><Download size={16} /> {label}</a>)}</div>
+    </Panel>}
+  </>
+}

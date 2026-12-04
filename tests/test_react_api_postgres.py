@@ -359,3 +359,49 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
             connection.execute(text("update public.app_users set password_hash=:hash where id=3"),
                                {"hash": hash_password("changed-test-password")})
         assert client.get("/api/session").status_code == 401
+
+
+def test_attendance_create_edit_reports_and_workspace_permissions(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    route = "/api/workspaces/3/attendance"
+    filters = {"start": "2027-01-01", "end": "2027-02-28", "employee": 1, "category": "Call Off"}
+    body = {"employee_id": 1, "event_type": "Call Off", "event_date": "2027-01-31",
+            "end_date": "2027-02-02", "status": "Approved", "approved_by": "Supervisor", "notes": "Fixture attendance"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.post(route, json=body).status_code == 403
+        assert client.post(route.replace("/3/", "/4/"), headers=headers, json=body).status_code == 403
+        response = client.post(route, headers=headers, json=body)
+        assert response.is_success, response.text
+        record = response.json()["id"]
+        response = client.get(route, params=filters)
+        assert response.is_success, response.text
+        attendance = response.json()
+        row, = attendance["rows"]
+        assert (row["employee"], row["notes"], row["days"]) == ("Field Technician", body["notes"], 3)
+        assert attendance["totals"]["Call Off"] == 3
+        assert attendance["calendar"][0]["id"] == record
+        for month, days in [("2027-01", 1), ("2027-02", 2)]:
+            response = client.get(route + "/report", params={"month": month})
+            assert response.is_success, response.text
+            assert response.json()["monthly"] == [{"employee": "Field Technician", "event_type": "Call Off", "days": days}]
+        workbook = load_workbook(BytesIO(client.get(route + "/xlsx").content), read_only=True)
+        assert list(workbook.active.values)[1][0] == "Field Technician"
+        assert client.get(route + "/pdf").content.startswith(b"%PDF")
+        assert b"Fixture attendance" in client.get(route + "/csv").content
+        edit = body | {"event_type": "Left Early", "status": "Denied", "version": row["version"], "notes": "Updated note"}
+        response = client.post(f"{route}/{record}", headers=headers, json=edit)
+        assert response.is_success, response.text
+        assert client.post(f"{route}/{record}", headers=headers, json=edit).status_code == 409
+        updated = client.get(route, params=filters | {"category": "Left Early", "status": "Denied"}).json()
+        assert updated["rows"][0]["notes"] == "Updated note"
+        assert updated["calendar"] == []
+        assert b"Updated note" not in client.get(route + "/csv").content
+        assert client.post(f"{route}/{record}", headers=headers,
+                           json={"remove": True, "confirm": True, "version": updated["rows"][0]["version"]}).is_success
+        assert client.get(route, params=filters | {"category": ""}).json()["rows"] == []

@@ -5,6 +5,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Call Off / PTO", layout="wide")
 
+from src.attendance import EVENT_TYPES, EVENT_STATUSES, add_event_days, event_days_total
 from src.database import active_employees, log_action, safe_query, session_scope
 from src.exports import download_table
 from src.manager_rollup import manager_rollup_query
@@ -17,39 +18,10 @@ apply_theme()
 sidebar_nav()
 
 
-def add_event_days(df, start_date=None, end_date=None, column_name="days"):
-    df = df.copy()
-    if df.empty:
-        df[column_name] = pd.Series(dtype="int64")
-        return df
-    event_start = pd.to_datetime(df["event_date"], errors="coerce")
-    event_end = pd.to_datetime(df["end_date"], errors="coerce").fillna(event_start)
-    if start_date is not None:
-        period_start = pd.Timestamp(start_date)
-        event_start = event_start.where(event_start >= period_start, period_start)
-    if end_date is not None:
-        period_end = pd.Timestamp(end_date)
-        event_end = event_end.where(event_end <= period_end, period_end)
-    days = (event_end - event_start).dt.days + 1
-    df[column_name] = days.where(days > 0, 0).fillna(0).astype(int)
-    return df
 
 
-def event_days_total(df, event_type, start_date, end_date):
-    if df.empty:
-        return 0
-    filtered = df[df["event_type"].fillna("").astype(str).str.strip().str.lower() == str(event_type).strip().lower()]
-    if "status" in filtered.columns:
-        filtered = filtered[~filtered["status"].fillna("").astype(str).str.strip().str.lower().isin(["denied", "cancelled", "canceled"])]
-    if filtered.empty:
-        return 0
-    return int(add_event_days(filtered, start_date, end_date)["days"].sum())
 
 
-def countable_attendance_events(df):
-    if df.empty or "status" not in df.columns:
-        return df
-    return df[~df["status"].fillna("").astype(str).str.strip().str.lower().isin(["denied", "cancelled", "canceled"])].copy()
 
 
 def delete_attendance_events(event_ids):
@@ -123,11 +95,11 @@ with tabs[0]:
     with st.form("add_calloff"):
         c1, c2, c3, c4 = st.columns(4)
         employee_id = c1.selectbox("Employee", emp_df["id"].tolist() if not emp_df.empty else [], format_func=lambda x: emp_df.set_index("id").loc[x, "full_name"] if not emp_df.empty else "")
-        event_type = c2.selectbox("Event type", ["Call Off", "PTO", "Sick", "Late", "Left Early", "No Call No Show", "Other"])
+        event_type = c2.selectbox("Event type", EVENT_TYPES)
         start = c3.date_input("Start date", value=date.today())
         end = c4.date_input("End date", value=date.today())
         c5, c6 = st.columns(2)
-        status = c5.selectbox("Status", ["Pending", "Approved", "Denied", "Logged"])
+        status = c5.selectbox("Status", EVENT_STATUSES)
         approved_by = c6.text_input("Approved by")
         notes = st.text_area("Notes")
         submitted = st.form_submit_button("Add Event")
