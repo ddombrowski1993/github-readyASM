@@ -1,16 +1,33 @@
-# Field Planner 2.0 local preview
+# Field Planner 2.0 integration
 
-In Ubuntu/WSL, open the repository root and run the commands below. The temporary copy keeps npm installs on the Linux filesystem.
+The React build now requires the same-origin Python API. It uses real application account hashes and workspace authorization and reads dashboard counts and employee/store directories from PostgreSQL. The directory endpoints are read-only. The original Streamlit entry point remains independent.
+
+## Local integration setup
+
+Use a disposable PostgreSQL fixture or an approved isolated copy with a distinct database instance ID. Apply `database_migrations/react_api_sessions.sql` only after confirming the target. It adds the server-side session table and does not alter existing account rows. The local integration explicitly rejects the production database instance ID.
+
+From the repository root, using an activated Python environment:
 
 ```sh
-fp_preview="$(mktemp -d)"
-cp -r prototype/index.html prototype/package*.json prototype/src "$fp_preview/"
-npm --prefix "$fp_preview" ci && npm --prefix "$fp_preview" run dev
+python -m pip install -r requirements-api.txt
+fp_frontend="$(mktemp -d)"
+cp -r prototype/index.html prototype/package*.json prototype/src "$fp_frontend/"
+npm --prefix "$fp_frontend" ci && npm --prefix "$fp_frontend" run build
+mkdir -p prototype/dist
+cp -r "$fp_frontend/dist/." prototype/dist/
 ```
 
-Open [http://localhost:5173](http://localhost:5173), or use the address printed by Vite if the port is occupied. Select **Open demo** or use the sample credentials shown on the form. Stop the server with Ctrl+C. Run `npm --prefix "$fp_preview" run build` to check the production bundle locally.
+Set `FIELD_PLANNER_API_DATABASE_URL` securely to the isolated PostgreSQL connection. Set `FIELD_PLANNER_DATABASE_INSTANCE_ID` to the isolated database's actual instance ID and `FIELD_PLANNER_API_ORIGIN=http://127.0.0.1:8000`. Start the same-origin server with:
 
-The preview binds to loopback and uses synthetic fixtures. The login is a demonstration UI. It has no authentication backend, API, database connection, or real accounts. Only the dashboard and Equipment Reporting are implemented in React. Other destinations are included for navigation review. Weather is identified as unavailable in the preview. Completion colors and monthly data are examples for design review.
+```sh
+python -m uvicorn src.react_api:production_app --factory --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000` and sign in with an account in the isolated database. The local PostgreSQL integration test uses generated fixture accounts and is enabled by setting `FIELD_PLANNER_REACT_TEST_URL` to a fresh database on a test Unix socket. Install `httpx2` in the test environment to run that check.
+
+## Release status
+
+This branch is an integration work in progress. Registration, account recovery, manager aggregate views, employee/store writes, schedules, maps, equipment and work-order reporting, administrative workflows, attachments, imports, and exports still require React and API integration. Equipment and dashboard prototype source is retained as a design reference and is excluded from the integrated entry point. The initial sign-in limiter runs in one server process. A production design needs throttling across instances, along with an independent credentials and attachment-storage check, parity testing, and cutover approval.
 
 ## Phase 1 application inventory
 

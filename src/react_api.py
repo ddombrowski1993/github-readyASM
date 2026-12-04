@@ -1,0 +1,292 @@
+"""Same-origin React API. Uses an explicitly configured Field Planner database."""
+from contextlib import asynccontextmanager
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import secrets
+from time import monotonic
+from threading import Lock
+from urllib.parse import urlsplit
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from src.auth import (
+    _safe_identifier, accessible_accounts, hash_password, is_postgresql_url, match_login_user,
+    normalize_database_url, normalize_login_identifier, remove_startup_search_path_options, verify_password,
+)
+from src.database import dashboard_counts
+
+COOKIE = "fp_react_session"
+SESSION_SECONDS = 8 * 60 * 60
+DUMMY_HASH = hash_password(secrets.token_hex(24))
+ACCOUNT_COLUMNS = """
+    id, username, email, first_name, last_name, account_slug,
+    coalesce(account_role, 'User') as account_role, manager_user_id,
+    coalesce(active, 1) as active
+"""
+DIRECTORIES = {
+    "employees": (
+        "employees", "id, full_name, employee_number, role, base_city, base_state, active",
+        "full_name", "coalesce(full_name, '') || ' ' || coalesce(employee_number, '')",
+    ),
+    "stores": (
+        "stores", "id, store_number, store_name, city, state, area, active",
+        "store_number", "store_number || ' ' || coalesce(store_name, '') || ' ' || coalesce(city, '')",
+    ),
+}
+
+
+class ApiError(Exception):
+    def __init__(self, status, message):
+        self.status = status
+        self.message = message
+
+
+def auth_required(request):
+    token = request.cookies.get(COOKIE, "")
+    if not token or len(token) > 100:
+        raise ApiError(401, "Sign in to continue.")
+    digest = sha256(token.encode()).hexdigest()
+    with request.app.state.engine.connect() as connection:
+        user = connection.execute(text(f"""
+            select {ACCOUNT_COLUMNS}
+            from public.app_users u
+            where coalesce(u.active, 1) = 1 and exists (
+                select 1 from public.fp_react_sessions s where s.token_digest = :digest
+                and s.user_id = u.id and s.expires_at > now()
+                and s.password_version = encode(sha256(convert_to(u.password_hash, 'UTF8')), 'hex')
+            )
+        """), {"digest": digest}).mappings().first()
+    if user is None or user["account_role"] not in {"Admin", "Manager", "User"}:
+        raise ApiError(401, "Sign in to continue.")
+    return user
+
+
+def allowed_accounts(engine, user):
+    with engine.connect() as connection:
+        accounts = connection.execute(text(f"select {ACCOUNT_COLUMNS} from public.app_users")).mappings().all()
+    return accessible_accounts(accounts, user["id"], user["account_role"])
+
+
+def workspace_schema(request):
+    user = auth_required(request)
+    identifier = request.path_params["workspace"]
+    selected = next((row for row in allowed_accounts(request.app.state.engine, user)
+                     if str(row["id"]) == identifier), None)
+    if selected is None:
+        raise ApiError(403, "You do not have access to this workspace.")
+    slug = selected["account_slug"]
+    if not slug:
+        raise ApiError(404, "This workspace is unavailable.")
+    return _safe_identifier(f"fp_{slug}")
+
+
+def require_origin(request):
+    if request.headers.get("origin") != request.app.state.origin:
+        raise ApiError(403, "This request must come from Field Planner.")
+
+
+async def login(request):
+    require_origin(request)
+    if request.headers.get("content-type", "").partition(";")[0] != "application/json":
+        raise ApiError(415, "Send the sign-in form again.")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 4096:
+            raise ApiError(413, "Sign-in request is too large.")
+        body.extend(chunk)
+    try:
+        data = json.loads(body)
+    except (ValueError, UnicodeError):
+        raise ApiError(400, "Enter your username or email and password.") from None
+    if not isinstance(data, dict):
+        raise ApiError(400, "Enter your username or email and password.")
+    login_key = data.get("identifier")
+    password = data.get("password")
+    if not isinstance(login_key, str) or not isinstance(password, str) or len(login_key) > 250 or len(password) > 1024:
+        raise ApiError(400, "Enter your username or email and password.")
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(sign_in, request, normalize_login_identifier(login_key), password)
+
+
+def sign_in(request, login_key, password):
+    state = request.app.state
+    now = monotonic()
+    with state.attempt_lock:
+        state.attempts = {key: entry for key, entry in state.attempts.items() if entry[1] > now}
+        keys = (("account", sha256(login_key.encode()).digest()), ("global", None))
+        if any(state.attempts.get(key, (0, 0))[0] >= limit for key, limit in zip(keys, (8, 100))):
+            raise ApiError(429, "Too many sign-in attempts. Try again in a minute.")
+        for key in keys:
+            count, expiry = state.attempts.get(key, (0, now + 60))
+            state.attempts[key] = count + 1, expiry
+    token = secrets.token_urlsafe(32)
+    with state.engine.begin() as connection:
+        records = connection.execute(text(f"""
+            select {ACCOUNT_COLUMNS}, password_hash from public.app_users
+        """)).mappings().all()
+        user = match_login_user(records, login_key) if login_key else None
+        valid = verify_password(password, user["password_hash"] if user else DUMMY_HASH)
+        if not user or user["active"] != 1 or user["account_role"] not in {"Admin", "Manager", "User"} or not valid:
+            raise ApiError(401, "Username or password is incorrect.")
+        connection.execute(text("update public.app_users set last_login = now() where id = :id"), {"id": user["id"]})
+        old_token = request.cookies.get(COOKIE, "")
+        if old_token and len(old_token) <= 100:
+            connection.execute(text("delete from public.fp_react_sessions where token_digest = :digest"),
+                               {"digest": sha256(old_token.encode()).hexdigest()})
+        connection.execute(text("delete from public.fp_react_sessions where expires_at <= now()"))
+        connection.execute(text("""
+            insert into public.fp_react_sessions (token_digest, user_id, password_version, expires_at)
+            values (:digest, :id, encode(sha256(convert_to(:password_hash, 'UTF8')), 'hex'), now() + :seconds * interval '1 second')
+        """), {"digest": sha256(token.encode()).hexdigest(), "id": user["id"],
+               "password_hash": user["password_hash"], "seconds": SESSION_SECONDS})
+    response = JSONResponse({"ok": True})
+    response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, httponly=True, secure=state.secure_cookie,
+                        samesite="strict", path="/")
+    return response
+
+
+def logout(request):
+    require_origin(request)
+    token = request.cookies.get(COOKIE, "")
+    if token and len(token) <= 100:
+        with request.app.state.engine.begin() as connection:
+            connection.execute(text("delete from public.fp_react_sessions where token_digest = :digest"),
+                               {"digest": sha256(token.encode()).hexdigest()})
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(COOKIE, secure=request.app.state.secure_cookie, httponly=True, samesite="strict")
+    return response
+
+
+def session(request):
+    user = auth_required(request)
+    accounts = allowed_accounts(request.app.state.engine, user)
+    def label(account):
+        return " ".join(filter(None, [account["first_name"], account["last_name"]])) or account["username"]
+    return JSONResponse({
+        "user": {"id": user["id"], "name": label(user), "role": user["account_role"]},
+        "workspaces": [{"id": str(row["id"]), "name": label(row)} for row in accounts],
+    })
+
+
+def dashboard(request):
+    schema = workspace_schema(request)
+    return JSONResponse(dashboard_counts(engine=request.app.state.engine, schema=schema))
+
+
+def directory(request):
+    schema = workspace_schema(request)
+    config = DIRECTORIES.get(request.path_params["directory"])
+    if config is None:
+        raise ApiError(404, "Directory not found.")
+    table, fields, order, searchable = config
+    query = request.query_params.get("q", "").strip()
+    try:
+        page = int(request.query_params.get("page", "1"))
+    except ValueError:
+        raise ApiError(400, "Invalid page.") from None
+    if len(query) > 120 or not 1 <= page <= 10000:
+        raise ApiError(400, "Invalid search or page.")
+    params = {"query": query, "offset": (page - 1) * 25}
+    criteria = f"strpos(lower({searchable}), lower(:query)) > 0" if query else "true"
+    with request.app.state.engine.connect() as connection:
+        count = connection.scalar(text(f'SELECT count(*) FROM "{schema}".{table} WHERE {criteria}'), params)
+        rows = connection.execute(text(f"""
+            SELECT {fields} FROM "{schema}".{table} WHERE {criteria}
+            ORDER BY {order}, id LIMIT 25 OFFSET :offset
+        """), params).mappings().all()
+    return JSONResponse({"rows": [dict(row) for row in rows], "total": count, "page_size": 25})
+
+
+@asynccontextmanager
+async def lifespan(app):
+    url = normalize_database_url(os.environ.get("FIELD_PLANNER_API_DATABASE_URL", ""))
+    instance = os.environ.get("FIELD_PLANNER_DATABASE_INSTANCE_ID", "")
+    origin = os.environ.get("FIELD_PLANNER_API_ORIGIN", "").rstrip("/")
+    parsed = urlsplit(origin)
+    loopback = parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+    if not instance or not is_postgresql_url(url):
+        raise RuntimeError("Configure an explicit API PostgreSQL URL and database instance ID.")
+    if not parsed.netloc or parsed.path or parsed.query or parsed.fragment or not (
+        parsed.scheme == "https" or (loopback and parsed.scheme == "http")
+    ):
+        raise RuntimeError("Configure the exact API origin. HTTPS is required outside localhost.")
+    if loopback and instance == "field-planner-production":
+        raise RuntimeError("Use an isolated database for local API development.")
+    engine = create_engine(remove_startup_search_path_options(url), pool_pre_ping=True, hide_parameters=True)
+    try:
+        with engine.connect() as connection:
+            actual = connection.scalar(text("""
+                select metadata_value from public.app_metadata where metadata_key = 'database_instance_id'
+            """))
+            if actual != instance:
+                raise RuntimeError("Field Planner database identity mismatch.")
+            connection.execute(text("select token_digest from public.fp_react_sessions limit 0"))
+        app.state.engine = engine
+        app.state.origin = origin
+        app.state.secure_cookie = parsed.scheme == "https"
+        app.state.attempt_lock = Lock()
+        app.state.attempts = {}
+        yield
+    except SQLAlchemyError:
+        raise RuntimeError("Field Planner API database setup could not be verified.") from None
+    finally:
+        engine.dispose()
+
+
+async def api_error(request, exc):
+    return JSONResponse({"error": exc.message}, status_code=exc.status)
+
+
+async def database_error(request, exc):
+    return JSONResponse({"error": "Workspace data is temporarily unavailable."}, status_code=503)
+
+
+async def missing_api(request):
+    return JSONResponse({"error": "API endpoint not found."}, status_code=404)
+
+
+def create_app(frontend=None):
+    routes = [
+        Route("/api/login", login, methods=["POST"]),
+        Route("/api/logout", logout, methods=["POST"]),
+        Route("/api/session", session),
+        Route("/api/workspaces/{workspace}/dashboard", dashboard),
+        Route("/api/workspaces/{workspace}/directory/{directory}", directory),
+        Route("/api/{path:path}", missing_api),
+    ]
+    if frontend is not None:
+        routes.append(Mount("/", StaticFiles(directory=frontend, html=True), name="frontend"))
+    return Starlette(
+        routes=routes, lifespan=lifespan,
+        exception_handlers={ApiError: api_error, SQLAlchemyError: database_error},
+        middleware=[Middleware(BaseHTTPMiddleware, dispatch=private_responses)],
+    )
+
+
+async def private_responses(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+def production_app():
+    frontend = Path(__file__).resolve().parents[1] / "prototype" / "dist"
+    return create_app(frontend)

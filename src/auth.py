@@ -295,8 +295,12 @@ def find_user_by_login_identifier(identifier):
     users_table = _public_table("app_users")
     with _engine().connect() as conn:
         rows = conn.execute(text(f"select * from {users_table}")).fetchall()
+    return match_login_user(_rows_dict(rows), login_key)
+
+
+def match_login_user(users, login_key):
     matches = []
-    for row in _rows_dict(rows):
+    for row in users:
         if login_key in {
             normalize_login_identifier(row.get("username")),
             normalize_login_identifier(row.get("email")),
@@ -930,7 +934,10 @@ def accessible_accounts_for_current_user():
     if not current_user_id:
         return []
     current_role = st.session_state.get("account_role", "User")
-    users = list_app_users()
+    return accessible_accounts(list_app_users(), current_user_id, current_role)
+
+
+def accessible_accounts(users, current_user_id, current_role):
     def descendant_ids(manager_id):
         found = set()
         pending = [int(manager_id)]

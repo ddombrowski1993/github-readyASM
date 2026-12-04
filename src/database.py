@@ -786,12 +786,12 @@ def stores_for_select():
     return safe_query("select id, store_number, address, city, state from stores where active = true order by store_number")
 
 
-def dashboard_counts():
+def dashboard_counts(*, engine=None, schema=None):
     today = date.today()
     week_start = today - timedelta(days=today.weekday())
-    engine = get_engine(get_database_url())
+    engine = engine if engine is not None else get_engine(get_database_url())
     with engine.connect() as conn:
-        _apply_workspace_search_path(conn)
+        _apply_workspace_search_path(conn, schema)
         row = conn.execute(
             text(
                 """
