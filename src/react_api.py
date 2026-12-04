@@ -318,8 +318,21 @@ async def pmt_reconciliation_export(request):
     return await run_in_threadpool(pmt_reconciliation_response, request, reason=reason)
 
 
-def pmt_reconciliation_response(request, *, reason=None):
-    from src.pmt_reconciliation import pmt_reconciliation_package_bytes, scan
+async def pmt_reconciliation_compare(request):
+    require_origin(request)
+    data = await json_payload(request, limit=16 * 1024)
+    selected, target = data.get("stops"), data.get("target")
+    if (not isinstance(selected, list) or not 1 <= len(selected) <= 500
+            or any(type(item) is not int or item < 1 for item in selected)):
+        raise ApiError(400, "Select up to 500 affected stops.")
+    if type(target) is not int or not 1 <= target <= 60:
+        raise ApiError(400, "Select a monthly target from 1 to 60.")
+    return await run_in_threadpool(pmt_reconciliation_response, request, comparison=(selected, target))
+
+
+def pmt_reconciliation_response(request, *, reason=None, comparison=None):
+    from src.pmt_planning import first_workday
+    from src.pmt_reconciliation import compare_preview, pmt_reconciliation_package_bytes, scan
     from src.pmt_schedule_reader import read_query
 
     schema = workspace_schema(request)
@@ -336,8 +349,19 @@ def pmt_reconciliation_response(request, *, reason=None):
         identifier = int(run_id) if run_id else None
         if identifier is not None and not any(row["id"] == identifier for row in runs):
             raise ApiError(404, "Published schedule not found.")
-        result = scan(start, identifier, params.get("all-dates") == "true",
-                      query=partial(read_query, session=session), workspace=schema)
+        query = partial(read_query, session=session)
+        result = scan(start, identifier, params.get("all-dates") == "true", query=query, workspace=schema)
+        if comparison is not None:
+            selected, target = comparison
+            conflicts = result["conflicts"]
+            transferable = conflicts.loc[
+                conflicts["assigned_employee_id"].notna()
+                & conflicts["scheduled_employee_id"].ne(conflicts["assigned_employee_id"]), "schedule_item_id",
+            ]
+            if not set(selected).issubset(transferable):
+                raise ApiError(409, "Selected stops changed or no longer have an assigned receiving technician.")
+            preview = compare_preview(result, selected, target, query=query, workday=partial(first_workday, query=query))
+            return JSONResponse({key: workflows.json_records(frame) for key, frame in preview.items()})
     if reason is not None:
         return Response(
             pmt_reconciliation_package_bytes(result, start, reason),
@@ -769,6 +793,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/map/history", map_history),
         Route("/api/workspaces/{workspace}/map/{operation}/{territory:int}", map_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/{operation}", map_edit, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-reconciliation/compare", pmt_reconciliation_compare, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_scan),
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_export, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),

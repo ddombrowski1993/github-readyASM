@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { CalendarDays, ClipboardList, Download, Shield } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
-import { Pending, useResource } from './live'
+import { Pending, post, useResource } from './live'
 import { Grid } from './workflows'
 
 const conflictColumns = {
@@ -16,12 +16,34 @@ export default function PmtReconciliation({ workspace, onExpired }) {
   const [date, setDate] = useState(today)
   const [run, setRun] = useState('')
   const [reason, setReason] = useState('')
+  const [target, setTarget] = useState(10)
+  const [selection, setSelection] = useState([])
+  const [comparison, setComparison] = useState(null)
   const [busy, setBusy] = useState(false)
   const [exportError, setExportError] = useState('')
   const [allDates, setAllDates] = useState(false)
   const params = new URLSearchParams({ date, run, 'all-dates': allDates })
   const endpoint = 'workspaces/' + workspace + '/pmt-reconciliation?' + params
   const { data, error } = useResource(endpoint, onExpired, true)
+
+  function resetComparison() {
+    setSelection([])
+    setComparison(null)
+    setExportError('')
+  }
+
+  async function compare() {
+    setBusy(true)
+    setExportError('')
+    try {
+      setComparison(await post('workspaces/' + workspace + '/pmt-reconciliation/compare?' + params, {
+        stops: selection, target: Number(target),
+      }))
+    } catch (problem) {
+      if (problem.status === 401) onExpired()
+      else setExportError(problem.message)
+    } finally { setBusy(false) }
+  }
 
   async function download() {
     setBusy(true)
@@ -49,13 +71,15 @@ export default function PmtReconciliation({ workspace, onExpired }) {
     <Panel title="Review schedule discrepancies" subtitle="Compare saved PMT stops with current store assignments and identify work that needs attention.">
       <div className="filterbar">
         <label className="select-control">Effective date <input type="date" value={date}
-          onChange={event => event.target.value && setDate(event.target.value)} /></label>
-        <Select label="Published schedule" value={run} onChange={setRun}
+          onChange={event => {
+            if (event.target.value) { setDate(event.target.value); resetComparison() }
+          }} /></label>
+        <Select label="Published schedule" value={run} onChange={value => { setRun(value); resetComparison() }}
           options={[{ value: '', label: 'All saved schedules' }, ...(data?.runs ?? []).map(row => ({
             value: String(row.id), label: '#' + row.id + ' · ' + row.run_name,
           }))]} />
         <label className="checkbox-row"><input type="checkbox" checked={allDates}
-          onChange={event => setAllDates(event.target.checked)} /> Scan all dates</label>
+          onChange={event => { setAllDates(event.target.checked); resetComparison() }} /> Scan all dates</label>
       </div>
     </Panel>
     {error || !data ? <Pending error={error} /> : <>
@@ -74,7 +98,25 @@ export default function PmtReconciliation({ workspace, onExpired }) {
       </div>
       <Panel title="Schedule conflicts">
         <Grid rows={data.conflicts.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))}
-          id="schedule_item_id" columns={conflictColumns} />
+          id="schedule_item_id" columns={conflictColumns} action={row => row.assigned_employee_id &&
+            row.assigned_employee_id !== row.scheduled_employee_id ? <input type="checkbox"
+              aria-label={'Compare reassignment for store ' + row.store_number} checked={selection.includes(row.schedule_item_id)}
+              onChange={event => {
+                setSelection(event.target.checked ? [...selection, row.schedule_item_id] : selection.filter(id => id !== row.schedule_item_id))
+                setComparison(null)
+              }} /> : null} />
+        <div className="filterbar">
+          <label className="select-control">Monthly target <input type="number" min={1} max={60} value={target}
+            onChange={event => { setTarget(event.target.value); setComparison(null) }} /></label>
+          <Button onClick={compare} disabled={busy || !selection.length}>Preview selected changes</Button>
+        </div>
+        {comparison && <Panel title="Proposed schedule changes">
+          <Grid rows={comparison.compare.map(row => ({
+            ...row, old_schedule_date: row.old_schedule_date?.slice(0, 10), new_schedule_date: row.new_schedule_date?.slice(0, 10),
+          }))} columns={{ store_number: 'Store', change_status: 'Change', old_technician: 'Current technician',
+            new_technician: 'Proposed technician', old_schedule_date: 'Current date', new_schedule_date: 'Proposed date',
+            old_sequence_number: 'Current stop', new_sequence_number: 'Proposed stop' }} />
+        </Panel>}
       </Panel>
       <Panel title="Assigned stores missing a schedule">
         <Grid rows={data.assigned_not_scheduled} id="store_id"

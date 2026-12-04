@@ -502,3 +502,10 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         assert workbook["Summary"]["B3"].data_type == "s"
         assert workbook["Schedule Conflicts"]["A2"].value == "Blue"
         assert client.post(reconciliation, params=selection, json={"reason": "Example"}).status_code == 403
+        request_data = {"stops": [changed["schedule_item_id"]], "target": 2}
+        compare = client.post(reconciliation + "/compare", params=selection, headers=headers, json=request_data)
+        assert compare.is_success, compare.text
+        comparison, = [row for row in compare.json()["compare"] if row["store_number"] == "101"]
+        assert (comparison["old_technician"], comparison["new_technician"]) == ("Field Technician", "Second PMT")
+        assert client.post(reconciliation + "/compare", params=selection, headers=headers,
+                           json=request_data | {"stops": [99999]}).status_code == 409
