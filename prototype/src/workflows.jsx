@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, ClipboardList, Download } from 'lucide-react'
 import { api, post, useResource, Pending } from './live'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
@@ -377,6 +377,8 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
   const [referenceRevision, setReferenceRevision] = useState(0)
   const [release, setRelease] = useState(null)
   const [storeLookup, setStoreLookup] = useState(null)
+  const [reportPreset, setReportPreset] = useState(null)
+  const reportPanel = useRef(null)
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
   const [rank, setRank] = useState('Highest completion')
@@ -387,9 +389,10 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
     {Object.entries(fields).map(([key, label], index) => <Select key={key} label={label} value={filters[key] ?? ''} options={[{ value: '', label: 'All' }, ...data.filters[key].filter(Boolean)]} onChange={value => {
       setPage(1)
       setRelease(null)
+      setReportPreset(null)
       setFilters(Object.fromEntries([...Object.entries(filters).filter(([name]) => Object.keys(fields).indexOf(name) < index), ...(value ? [[key, value]] : [])]))
     }} />)}
-    <Button onClick={() => { setFilters({}); setRelease(null); setPage(1); setText('') }}>Clear filters</Button>
+    <Button onClick={() => { setFilters({}); setRelease(null); setReportPreset(null); setPage(1); setText('') }}>Clear filters</Button>
   </div> : <Pending error={error} />}</Panel>
     {data && <><div className="stats">
       <Stat icon={ClipboardList} tone="mint" label="Completion" value={data.totals.completion == null ? '—' : Math.round(data.totals.completion * 100) + '%'} />
@@ -400,7 +403,12 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
     <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm} />
     <details className="panel"><summary>Equipment team and technician analysis</summary>
       <EquipmentTeam key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/team'} filters={filters}
-        thresholds={data.thresholds} onExpired={onExpired} onStore={number => setStoreLookup({ number })} />
+        thresholds={data.thresholds} onExpired={onExpired} onStore={number => setStoreLookup({ number })}
+        onReport={(technician, source) => {
+          setReportPreset(previous => ({ technician, source, revision: (previous?.revision ?? 0) + 1 }))
+          reportPanel.current.open = true
+          reportPanel.current.querySelector('summary').focus()
+        }} />
     </details>
     <div className="dashboard-grid">{Object.entries({ ...fields, technician: 'Technician' }).map(([key, label]) => <Panel key={key} title={label + ' performance'}
       action={key === 'technician' && <Select label="Rank by" value={rank} options={Object.keys(ranks)} onChange={setRank} />}>
@@ -426,9 +434,9 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
     </details>
     <EquipmentSnapshotHistory path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
-    <details className="panel"><summary>Generate equipment reports</summary>
-      <EquipmentReports key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/report'}
-        filters={filters} referenceRevision={referenceRevision} onExpired={onExpired} />
+    <details className="panel" ref={reportPanel}><summary>Generate equipment reports</summary>
+      <EquipmentReports key={JSON.stringify([filters, reportPreset?.revision])} path={base + '/' + snapshot.id + '/report'}
+        filters={filters} referenceRevision={referenceRevision} onExpired={onExpired} preset={reportPreset} />
     </details>
     <EquipmentReferenceImport path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
       onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
@@ -453,19 +461,28 @@ function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
 }
 
-function EquipmentTeam({ path, filters, thresholds, onExpired, onStore }) {
+function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport }) {
   const [opened, setOpened] = useState(false)
   const [settings, setSettings] = useState({ source: '', population: '', view: 'All', rank: 'Highest completion',
     technician: '', mode: 'All', store: '' })
   const [store, setStore] = useState('')
   const [page, setPage] = useState(1)
-  const update = (key, value, other = {}) => { setSettings(current => ({ ...current, ...other, [key]: value })); setPage(1) }
+  const [chartRows, setChartRows] = useState('10')
+  const [chartStart, setChartStart] = useState(0)
+  const update = (key, value, other = {}) => {
+    setSettings(current => ({ ...current, ...other, [key]: value }))
+    setPage(1)
+    if (['source', 'population', 'view', 'rank'].includes(key)) setChartStart(0)
+  }
   const query = new URLSearchParams({ ...filters, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value)), page })
   const { data, error } = useResource(opened ? path + '?' + query : null, onExpired)
   if (!opened) return <Button onClick={() => setOpened(true)}>Load technician analysis</Button>
   if (!data) return <Pending error={error} />
   const percent = value => value == null ? '—' : Math.round(value * 1000) / 10 + '%'
   const ranked = data.ranked.map(row => ({ ...row, completion: percent(row.completion), workload_vs_region: percent(row.workload_vs_region) }))
+  const visible = Number(chartRows)
+  const chartCount = Math.max(data.leaderboard.length, data.workload.length, data.scheduled.length)
+  const chartWindow = rows => rows.slice(chartStart, chartStart + visible)
   return <>
     <div className="filterbar">
       <Select label="Technician analysis schedule" value={data.source} options={data.sources} onChange={v => update('source', v)} />
@@ -477,16 +494,23 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore }) {
       <Grid id="assignee_class" rows={data.classification} columns={{ assignee_class: 'Classification', assignees: 'Assignees',
         total_wos: 'Work orders', open_wos: 'Open', stores: 'Stores' }} />
     </details>
+    {chartCount > 0 && <div className="filterbar">
+      <Select label="Technicians visible in charts" value={chartRows} options={['5', '10', '25', '50']}
+        onChange={value => { setChartRows(value); setChartStart(0) }} />
+      <Button disabled={!chartStart} onClick={() => setChartStart(start => Math.max(0, start - visible))}>Previous chart group</Button>
+      <Button disabled={chartStart + visible >= chartCount} onClick={() => setChartStart(start => start + visible)}>Next chart group</Button>
+      <span>Chart rows {chartStart + 1}–{Math.min(chartStart + visible, chartCount)} of {chartCount}</span>
+    </div>}
     <Panel title="Completion leaderboard">
-      <div className="rankings">{data.leaderboard.map(row => <div className="rank-row" key={row.technician_key}>
+      <div className="rankings">{chartWindow(data.leaderboard).map(row => <div className="rank-row" key={row.technician_key}>
         <b>{row.technician}</b><Progress value={Math.round(row.completion * 100)} tone={completionTone(row.completion, thresholds)} />
         <span>{percent(row.completion)}</span><small>{row.open} open</small>
       </div>)}</div>
     </Panel>
     <div className="dashboard-grid">
-      <Panel title="Work-order volume by technician"><EquipmentStack rows={data.workload} name="technician"
+      <Panel title="Work-order volume by technician"><EquipmentStack rows={chartWindow(data.workload)} name="technician"
         fields={{ closed: ['Closed', '#00b86b'], accepted: ['Accepted', '#ff7a00'], wip: ['In progress', '#2563eb'] }} /></Panel>
-      <Panel title="Scheduled-store progress by technician"><EquipmentStack rows={data.scheduled} name="scheduled_technician"
+      <Panel title="Scheduled-store progress by technician"><EquipmentStack rows={chartWindow(data.scheduled)} name="scheduled_technician"
         fields={{ fully_complete: ['Complete', '#00b86b'], partial: ['Partial', '#06b6d4'], not_started: ['Not started', '#ef4444'],
           in_progress: ['In progress', '#ff7a00'], no_data: ['Missing reporting', '#8893a3'] }} /></Panel>
     </div>
@@ -508,6 +532,7 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore }) {
       </div>
       {data.detail && <>
         <p>{data.detail.totals.total} work orders · {data.detail.totals.open} open · {percent(data.detail.totals.completion)} complete</p>
+        <Button onClick={() => onReport(settings.technician, data.source)}>Open technician report options</Button>
         <Grid id="scheduled_month" rows={data.detail.monthly.map(row => ({ ...row, scheduled_month: formatReleaseMonth(row.scheduled_month),
           completion: percent(row.completion), store_completion: percent(row.store_completion) }))}
           columns={{ scheduled_month: 'Scheduled month', scheduled_stores: 'Scheduled stores', fully_complete: 'Fully complete',
@@ -869,13 +894,14 @@ function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevisio
   </details>
 }
 
-function EquipmentReports({ path, filters, referenceRevision, onExpired }) {
-  const [open, setOpen] = useState(false)
+function EquipmentReports({ path, filters, referenceRevision, onExpired, preset }) {
+  const [open, setOpen] = useState(Boolean(preset))
   const [settings, setSettings] = useState({
-    template: 'Team Performance Report', scope: 'Current filters', source: '', population: 'Partially completed stores only',
+    template: preset ? 'Individual Technician Action Report' : 'Team Performance Report', scope: 'Current filters',
+    source: preset?.source ?? '', population: 'Partially completed stores only',
     month: '', store: '', dimension: '',
   })
-  const [technicians, setTechnicians] = useState([])
+  const [technicians, setTechnicians] = useState(preset ? [preset.technician] : [])
   const [sections, setSections] = useState(['Executive Summary'])
   const [preview, setPreview] = useState(null)
   const optionsQuery = new URLSearchParams({ ...filters, rev: referenceRevision })

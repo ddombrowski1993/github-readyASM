@@ -338,7 +338,7 @@ def equipment_team(session, snapshot, filters, params, page):
         "sources": sources, "source": source, "populations": populations, "views": views, "ranks": list(ranks),
         "technicians": names, "classification": json_records(classified), "workload": json_records(workload),
         "scheduled": json_records(counts), "detail": detail, "total": len(table),
-        "leaderboard": json_records(table[table["completion"].notna()].sort_values("completion", ascending=False).head(25)),
+        "leaderboard": json_records(table[table["completion"].notna()].sort_values("completion", ascending=False)),
         "ranked": json_records(table.head(25) if selected else table.iloc[start:start + 25]),
     }
 
