@@ -1376,6 +1376,36 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
         assert client.get(planned.replace("/3/", "/4/")).status_code == 403
 
 
+def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            update fp_member.pm_work_order_snapshots
+            set pm_technician = 'Field Technician', work_type = 'PM', priority = 'High',
+                close_notes = 'Pump inspection', created_at_source = '2027-01-31 23:59'
+            where work_order_id = 'WO-member'
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/work-orders"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        params = {"work_type_group": "Planned Maintenance", "pm_technician": "Field Technician",
+                  "short_description": "inspection", "created_end": "2027-01-31", "size": "50"}
+        response = client.get(path, params=params)
+        assert response.status_code == 200
+        result = response.json()
+        assert result["page_size"] == 50 and result["total"] == 1
+        assert result["facets"]["priority"] == ["High"]
+        assert result["rows"][0]["work_order_id"] == "WO-member"
+        assert result["rows"][0]["close_notes"] == "Pump inspection"
+        assert client.get(path, params={**params, "created_end": "2027-01-30"}).json()["total"] == 0
+        assert client.get(path, params={"created_start": "2027-02-01", "created_end": "2027-01-30"}).status_code == 400
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403
+
+
 def test_equipment_team_rankings_and_technician_drilldown(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

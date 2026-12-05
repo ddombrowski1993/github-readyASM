@@ -787,26 +787,66 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     }
 
 
-def work_order_register(session, workspace_slug, query, page):
-    params = {"key": workspace_slug, "query": query, "offset": (page - 1) * 25}
-    base = """
-        from pm_work_order_snapshots
-        where workspace_key = :key and strpos(
-            lower(concat_ws(' ', work_order_id, store_number, assigned_to, short_description)), lower(:query)
-        ) > 0
-    """ if query else "from pm_work_order_snapshots where workspace_key = :key"
-    counts = records(session.execute(text("""
-        select coalesce(normalized_status, 'Other') as status, count(*) as total
-        from pm_work_order_snapshots where workspace_key = :key
+WORK_ORDER_FACETS = ("normalized_status", "pm_technician", "work_type_group", "priority")
+WORK_ORDER_SEARCH = ("store_number", "work_order_id", "category", "short_description")
+
+
+def work_order_register(session, workspace_slug, query, page, filters=None):
+    filters = filters or {}
+    size = int(filters.get("size", 25))
+    if size not in {25, 50, 100, 250}:
+        raise ValueError("Invalid page size.")
+    first, last = date_range(filters.get("created_start"), filters.get("created_end"))
+    params = {"key": workspace_slug, "query": query, "offset": (page - 1) * size, "size": size}
+    scoped = """
+        with scoped as (
+            select id, work_order_id, store_number, record_number, location, assigned_to,
+                   coalesce(nullif(trim(normalized_status), ''), 'Other') as normalized_status,
+                   coalesce(nullif(trim(pm_technician), ''), 'Unassigned') as pm_technician,
+                   coalesce(nullif(trim(priority), ''), 'Blank') as priority,
+                   case when lower(coalesce(work_type, '')) like '%corrective%' then 'Corrective'
+                        when lower(coalesce(work_type, '')) like '%planned%'
+                          or lower(coalesce(work_type, '')) like '%maintenance%'
+                          or lower(trim(coalesce(work_type, ''))) = 'pm' then 'Planned Maintenance'
+                        else 'Other' end as work_type_group,
+                   work_type, category, subcategory, line_of_service, short_description, original_status,
+                   created_at_source, duration_status, actual_work_duration_minutes, actual_work_start, actual_work_end,
+                   additional_comments, close_notes, work_notes, closed_by, present_in_latest_upload
+            from pm_work_order_snapshots where workspace_key = :key
+        )
+    """
+    conditions = []
+    if query:
+        conditions.append("strpos(lower(concat_ws(' ', work_order_id, store_number, assigned_to, short_description)), lower(:query)) > 0")
+    for key in WORK_ORDER_FACETS:
+        if filters.get(key):
+            conditions.append(f"{key} = any(:{key})")
+            params[key] = filters[key]
+    for key in WORK_ORDER_SEARCH:
+        if filters.get(key):
+            value = filters[key]
+            params[key] = value
+            field = "concat_ws(' ', short_description, additional_comments, close_notes, work_notes)" if key == "short_description" else key
+            conditions.append(f"strpos(lower(coalesce({field}, '')), lower(:{key})) > 0")
+    if first:
+        conditions.append("created_at_source >= :first")
+        params["first"] = first
+    if last:
+        conditions.append("created_at_source < cast(:last as date) + interval '1 day'")
+        params["last"] = last
+    base = "from scoped" + (" where " + " and ".join(conditions) if conditions else "")
+    facets = {key: list(session.scalars(text(f"{scoped} select distinct {key} from scoped order by {key}"), params))
+              for key in WORK_ORDER_FACETS}
+    counts = records(session.execute(text(scoped + f"""
+        select normalized_status as status, count(*) as total {base}
         group by 1 order by total desc, status
-    """), {"key": workspace_slug}))
-    rows = records(session.execute(text(f"""
-        select work_order_id, store_number, normalized_status, work_type, category, assigned_to, created_at_source
-        {base}
-        order by created_at_source desc nulls last, id desc limit 25 offset :offset
     """), params))
-    count = session.scalar(text(f"select count(*) {base}"), params)
-    return {"rows": rows, "total": count, "statuses": counts}
+    rows = records(session.execute(text(scoped + f"""
+        select *
+        {base}
+        order by created_at_source desc nulls last, id desc limit :size offset :offset
+    """), params))
+    return {"rows": rows, "total": sum(row["total"] for row in counts), "statuses": counts, "facets": facets, "page_size": size}
 
 
 def date_range(start, end):

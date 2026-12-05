@@ -1226,8 +1226,16 @@ def equipment_planned_progress(request):
 def work_order_register(request):
     _, slug, schema = workspace_context(request)
     query, page = search_params(request)
+    params = request.query_params
+    filters = {key: params.getlist(key) for key in workflows.WORK_ORDER_FACETS}
+    filters.update({key: params[key] for key in (*workflows.WORK_ORDER_SEARCH, "created_start", "created_end", "size") if key in params})
+    if len(request.scope["query_string"]) > 16384:
+        raise ApiError(400, "Too many work-order filters.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        return safe_json(workflows.work_order_register(session, slug, query, page))
+        try:
+            return safe_json(workflows.work_order_register(session, slug, query, page, filters))
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
 
 
 def managed_attendance(request):

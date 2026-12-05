@@ -9,11 +9,11 @@ export function Grid({ columns, rows, id, action }) {
     {!rows.length && <p className="empty">No records match this view.</p>}</div>
 }
 
-function Pager({ page, total, setPage }) {
+function Pager({ page, total, setPage, size = 25 }) {
   return <div className="pagination"><span>{total.toLocaleString()} results</span><div>
     <Button icon={ChevronLeft} disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
     <span>Page {page}</span>
-    <Button icon={ChevronRight} disabled={page * 25 >= total} onClick={() => setPage(page + 1)}>Next</Button>
+    <Button icon={ChevronRight} disabled={page * size >= total} onClick={() => setPage(page + 1)}>Next</Button>
   </div></div>
 }
 
@@ -289,13 +289,53 @@ function ScheduleRun({ run, base, onExpired }) {
 export function WorkOrderRegister({ workspace, onExpired }) {
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
-  const { data, error } = useResource('workspaces/' + workspace + '/work-orders?' + new URLSearchParams({ q: query, page }), onExpired, true)
+  const [size, setSize] = useState('50')
+  const [draft, setDraft] = useState({})
+  const [filters, setFilters] = useState({})
+  const [selected, setSelected] = useState(null)
+  const params = new URLSearchParams({ q: query, page, size })
+  for (const [key, value] of Object.entries(filters)) {
+    for (const item of Array.isArray(value) ? value : [value]) if (item) params.append(key, item)
+  }
+  const { data, error } = useResource('workspaces/' + workspace + '/work-orders?' + params, onExpired, true)
+  const update = (key, value) => setDraft(previous => ({ ...previous, [key]: value }))
+  const resetPage = value => { setPage(value); setSelected(null) }
+  const fields = { normalized_status: 'Normalized status', pm_technician: 'PM technician', work_type_group: 'Work type', priority: 'Priority' }
+  const searches = { store_number: 'Store search', work_order_id: 'Work-order search', category: 'Category search',
+    short_description: 'Description or notes', created_start: 'Created from', created_end: 'Created to' }
+  const detailColumns = { work_order_id: 'Work order', record_number: 'Record number', store_number: 'Store',
+    location: 'Location', assigned_to: 'Assigned to', pm_technician: 'PM technician', normalized_status: 'Status',
+    original_status: 'Source status', priority: 'Priority', category: 'Category', subcategory: 'Subcategory',
+    line_of_service: 'Line of service', short_description: 'Description', work_type: 'Work type', created_at_source: 'Created',
+    actual_work_duration_minutes: 'Recorded duration (minutes)', duration_status: 'Duration status', closed_by: 'Closed by',
+    additional_comments: 'Additional comments', close_notes: 'Close notes', work_notes: 'Work notes' }
   return <><h1>Work Order Analytics</h1>
+    {error && data && <p role="alert">{error}</p>}
     {data ? <><div className="stats">{data.statuses.map(row => <Stat key={row.status} icon={ClipboardList} tone="blue" label={row.status} value={row.total} />)}</div>
-      <Panel title="Current work order snapshot" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders…" />}>
-        <Grid rows={data.rows} id="work_order_id" columns={{ work_order_id: 'Work order', store_number: 'Store', work_type: 'Work type', normalized_status: 'Status', assigned_to: 'Assigned to', category: 'Category' }} />
-        <Pager page={page} total={data.total} setPage={setPage} />
-      </Panel></> : <Pending error={error} />}
+      <Panel title="Work Order Explorer" action={<SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" />}>
+        <form onSubmit={event => { event.preventDefault(); setFilters(draft); resetPage(1) }}>
+          <div className="filterbar">{Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
+            <select multiple aria-label={label} value={draft[key] ?? []}
+              onChange={event => update(key, Array.from(event.target.selectedOptions, option => option.value))}>
+              {data.facets[key].map(option => <option key={option}>{option}</option>)}
+            </select></label>)}</div>
+          <div className="filterbar">{Object.entries(searches).map(([key, label]) => <label className="select-control" key={key}>{label}
+            <input type={key.startsWith('created_') ? 'date' : 'text'} maxLength={250} value={draft[key] ?? ''}
+              onChange={event => update(key, event.target.value)} /></label>)}</div>
+          <div className="filterbar"><Button type="submit" variant="primary">Apply filters</Button>
+            <Button type="button" onClick={() => { setDraft({}); setFilters({}); setText(''); resetPage(1) }}>Clear filters</Button>
+            <Select label="Rows per page" options={['50', '100', '250']} value={size} onChange={value => { setSize(value); resetPage(1) }} />
+          </div>
+        </form>
+        <Grid rows={data.rows} id="work_order_id" columns={{ work_order_id: 'Work order', store_number: 'Store', work_type_group: 'Work type',
+          normalized_status: 'Status', pm_technician: 'PM technician', priority: 'Priority', category: 'Category' }}
+          action={row => <Button onClick={() => setSelected(row)}>View {row.work_order_id}</Button>} />
+        <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} />
+      </Panel>
+      {selected && <Panel title={'Work order ' + selected.work_order_id} action={<Button onClick={() => setSelected(null)}>Close work order</Button>}>
+        <Grid rows={Object.entries(detailColumns).map(([key, field]) => ({ field, value: selected[key] }))}
+          id="field" columns={{ field: 'Field', value: 'Value' }} />
+      </Panel>}</> : <Pending error={error} />}
   </>
 }
 
