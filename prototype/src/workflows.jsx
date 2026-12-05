@@ -411,6 +411,10 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
     <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); setPage(1) }} />
     <EquipmentStoreLookup path={base + '/' + snapshot.id + '/store'} selectedStore={storeLookup}
       onExpired={onExpired} referenceRevision={referenceRevision} />
+    <details className="panel"><summary>Incomplete stores and work orders</summary>
+      <EquipmentIncomplete key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/incomplete'} filters={filters}
+        referenceRevision={referenceRevision} onExpired={onExpired} onStore={number => setStoreLookup({ number })} />
+    </details>
     <details className="panel"><summary>Outstanding Equipment PMs</summary>
       <EquipmentOutstanding key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/outstanding'}
         filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired}
@@ -424,6 +428,10 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
     </details>
     <EquipmentReferenceImport path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
       onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
+    <details className="panel"><summary>Organization reference discrepancies</summary>
+      <EquipmentReferenceReview path={base + '/' + snapshot.id + '/reference-review'} filters={filters}
+        referenceRevision={referenceRevision} onExpired={onExpired} />
+    </details>
     <details className="panel">
       <summary>PMT schedule and store progress</summary>
       <EquipmentPlannedProgress key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/planned'}
@@ -439,6 +447,80 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
 
 function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
+}
+
+function EquipmentReferenceReview({ path, filters, referenceRevision, onExpired }) {
+  const [open, setOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const params = new URLSearchParams({ ...filters, page, rev: referenceRevision })
+  const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
+  if (!open) return <p><Button onClick={() => setOpen(true)}>Review reference discrepancies</Button></p>
+  if (!data) return <Pending error={error} />
+  if (!data.has_reference) return <p>No organizational reference has been saved for this reporting cycle.</p>
+  return <>
+    <Grid rows={data.rows} columns={{ store: 'Store', area: 'Reference area', reference_pmt: 'Reference PMT', technician: 'Reported technician',
+      reference_asm: 'Reference ASM', asm: 'Reported ASM', reference_rsm: 'Reference RSM', rsm: 'Reported RSM' }} />
+    <Pager page={page} total={data.total} setPage={setPage} />
+  </>
+}
+
+function EquipmentIncomplete({ path, filters, referenceRevision, onExpired, onStore }) {
+  const [open, setOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const [settings, setSettings] = useState({
+    source: '', population: 'Scheduled PMT stores', month: '', store_status: '', technician: '', sort: 'Earliest month first',
+    unscheduled_store: '',
+  })
+  const update = (key, value, reset = {}) => {
+    setSettings(current => ({ ...current, ...reset, [key]: value }))
+    setPage(1)
+  }
+  const params = new URLSearchParams({ ...filters, ...settings, page, rev: referenceRevision })
+  const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
+  if (!open) return <p><Button onClick={() => setOpen(true)}>Load incomplete store analysis</Button></p>
+  if (!data) return <Pending error={error} />
+  const any = (label, values) => [{ value: '', label }, ...values]
+  const maxOpen = Math.max(1, ...data.by_technician.map(row => row.open_wos))
+  const scheduled = settings.population === 'Scheduled PMT stores'
+  const unscheduled = Boolean(settings.unscheduled_store)
+  const action = row => <Button onClick={() => onStore(row.store)}>View incomplete store {row.store}</Button>
+  return <>
+    <div className="filterbar">
+      <Select label="Incomplete store schedule source" value={data.source} options={data.sources}
+        onChange={value => update('source', value, { month: '', technician: '', unscheduled_store: '' })} />
+      <Select label="Incomplete work population" value={settings.population} options={['Scheduled PMT stores', 'All reported stores']}
+        onChange={value => update('population', value, { month: '', store_status: '', technician: '' })} />
+      {scheduled && <Select label="Incomplete store month" value={settings.month}
+        options={any('All months', Object.entries(data.months).map(([value, label]) => ({ value, label })))} onChange={value => update('month', value)} />}
+      <Select label="Incomplete store status" value={settings.store_status} options={any('All incomplete statuses', data.statuses)}
+        onChange={value => update('store_status', value)} />
+      <Select label="Incomplete store technician" value={settings.technician}
+        options={any('All technicians', data.technicians.filter(Boolean))} onChange={value => update('technician', value)} />
+      <Select label="Incomplete store order" value={settings.sort} options={data.sorts} onChange={value => update('sort', value)} />
+    </div>
+    <div className="stats">{Object.entries(data.counts).map(([label, value]) =>
+      <Stat key={label} label={label} value={value} icon={ClipboardList} tone={value ? 'orange' : 'blue'} />)}</div>
+    {!!data.by_technician.length && <Panel title="Remaining work by technician">
+      <div className="rankings">{data.by_technician.map(row => <div className="rank-row" key={row.scheduled_technician}>
+        <b>{row.scheduled_technician || 'Unassigned'}</b><Progress value={Math.round(row.open_wos * 100 / maxOpen)} tone="orange" />
+        <span>{row.open_wos} open</span><small>{row.incomplete_stores} stores</small>
+      </div>)}</div>
+    </Panel>}
+    <Select label="Outstanding work outside the selected schedule" value={settings.unscheduled_store}
+      options={any('Show incomplete stores', data.unscheduled_stores)} onChange={value => update('unscheduled_store', value)} />
+    {unscheduled ? <Grid id="wo" rows={data.rows} action={action} columns={{ store: 'Store', wo: 'Work order',
+      description: 'Description', equipment: 'Equipment', technician: 'Reported technician', status: 'Status',
+      priority: 'Priority', asm: 'ASM', vendor: 'Vendor', dispatched: 'Month dispatched' }} /> :
+      <Grid id="store" action={action} rows={data.rows.map(row => ({
+        ...row, scheduled_month: row.scheduled_month ? formatReleaseMonth(row.scheduled_month) : 'Unscheduled',
+        completion: row.completion == null ? '—' : Math.round(row.completion * 100) + '%',
+        assignment_mismatch: row.assignment_mismatch ? 'Review assignment' : '—',
+      }))} columns={{ store: 'Store', scheduled_month: 'Scheduled month', scheduled_technician: 'Technician / PMT',
+        ...(!scheduled && { reported_technician: 'Reported technician' }), completion_status: 'Status', total: 'Work orders',
+        eligible: 'Eligible', closed: 'Closed', open: 'Open', cancelled: 'Cancelled', unknown: 'Unknown', completion: 'Completion',
+        assignment_mismatch: 'Assignment', outstanding_equipment: 'Outstanding equipment' }} />}
+    <Pager page={page} total={data.total} setPage={setPage} />
+  </>
 }
 
 function EquipmentHierarchy({ hierarchy, thresholds, selectedAsm }) {

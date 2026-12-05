@@ -1374,3 +1374,46 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
         assert client.get(planned, params={"priority": "Missing reporting data"}).json()["total"] == 0
         assert client.get(planned, params={"priority": "Unknown"}).status_code == 400
         assert client.get(planned.replace("/3/", "/4/")).status_code == 403
+
+
+def test_equipment_incomplete_stores_and_reference_review(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            UPDATE fp_member.equipment_reporting_snapshots SET as_of = '2027-02-15' WHERE id = 1;
+            INSERT INTO fp_member.equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            VALUES (1, 'WO-unscheduled', '202', '202', 'Refrigeration PM', 'Second PMT', 'second pmt', true,
+                 'Area Manager', 'area manager', 'Regional Manager', 'Director', 'Accepted', 'Accepted',
+                 'Refrigeration', '', '', '', '', '', '', '');
+            INSERT INTO fp_member.equipment_reporting_references (kind, cycle, filename, imported_by, rows)
+            VALUES ('organization', '2027 H1', 'fixture.csv', 'Fixture',
+                    '[{"store":"101","technician":"Reference PMT","asm":"Area Manager","rsm":"Regional Manager"},
+                      {"store":"202","technician":"Second PMT","asm":"Area Manager","rsm":"Regional Manager"}]');
+        """)
+    origin = "https://field-planner.example.test"
+    root = "/api/workspaces/3/equipment/1"
+    path = root + "/incomplete"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        scheduled = client.get(path, params={"month": "Prior months", "store_status": "Only 1–3 WOs remaining"})
+        assert scheduled.status_code == 200
+        assert scheduled.json()["counts"]["Prior-month incomplete"] == 1
+        assert scheduled.json()["rows"][0]["outstanding_equipment"] == "Bean-to-Cup"
+        assert scheduled.json()["by_technician"] == [{"scheduled_technician": "Field Technician", "incomplete_stores": 1, "open_wos": 1}]
+        reported = client.get(path, params={"population": "All reported stores"}).json()
+        assert {row["store"] for row in reported["rows"]} == {"101", "202"}
+        overdue = client.get(path, params={"population": "All reported stores", "store_status": "Overdue incomplete"}).json()
+        assert [row["store"] for row in overdue["rows"]] == ["101"]
+        outside = client.get(path, params={"unscheduled_store": "202"}).json()
+        assert [row["wo"] for row in outside["rows"]] == ["WO-unscheduled"]
+        assert client.get(path, params={"month": "Invalid"}).status_code == 400
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403
+        review = client.get(root + "/reference-review").json()
+        assert review["has_reference"] and review["total"] == 1
+        assert (review["rows"][0]["reference_pmt"], review["rows"][0]["technician"]) == ("Reference PMT", "Field Technician")
+        assert client.get(root.replace("/3/", "/4/") + "/reference-review").status_code == 403

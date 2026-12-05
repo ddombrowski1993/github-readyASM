@@ -445,6 +445,123 @@ def equipment_store_detail(session, snapshot, number, mode, source):
     }, table
 
 
+INCOMPLETE_EQUIPMENT_SORTS = {
+    "Earliest month first": ("scheduled_month", True), "Most WOs remaining": ("open", False),
+    "Fewest WOs remaining": ("open", True), "Highest completion": ("completion", False),
+    "Lowest completion": ("completion", True),
+}
+
+
+def equipment_reference_review(session, snapshot, filters, page):
+    cycle = snapshot["cycle"].replace("-H", " H")
+    refs = equipment_storage.reference(session, cycle, "organization")
+    if not refs:
+        return {"has_reference": False, "rows": [], "total": 0}
+    frame, _ = equipment_reporting_data(session, snapshot)
+    for key, value in filters.items():
+        frame = frame[frame[key].eq(value)]
+    result = equipment_schedule.reference_discrepancies(frame, refs).sort_values(["store", "reference_pmt", "technician"])
+    start = (page - 1) * 25
+    return {"has_reference": True, "total": len(result), "rows": json_records(result.iloc[start:start + 25])}
+
+
+def equipment_incomplete(session, snapshot, filters, params, page):
+    from src.equipment_report_tables import SCHEDULE_DETAIL, columns
+
+    cycle = snapshot["cycle"].replace("-H", " H")
+    sources, source, regional_plan = equipment_schedule_source(session, cycle, params.get("source"))
+    regional, config = equipment_reporting_data(session, snapshot)
+    scope, store_numbers, plan = equipment_schedule_scope(session, cycle, regional, filters, regional_plan)
+    baseline = regional
+    for key in ("equipment", "status"):
+        if key in filters:
+            baseline = baseline[baseline[key].eq(filters[key])]
+            scope = scope[scope[key].eq(filters[key])]
+    mode = params.get("population", "Scheduled PMT stores")
+    sort = params.get("sort", "Earliest month first")
+    if mode not in {"Scheduled PMT stores", "All reported stores"} or sort not in INCOMPLETE_EQUIPMENT_SORTS:
+        raise ValueError("Choose valid incomplete-store filters.")
+    statuses = [equipment_schedule.COMPLETE, equipment_schedule.PARTIAL, equipment_schedule.STARTED,
+                equipment_schedule.NOT_STARTED, equipment_schedule.MISSING, "Overdue incomplete"]
+    month_choices = {}
+    status = params.get("store_status") or ""
+    month = params.get("month") or ""
+    as_of_month = snapshot["date"].replace(day=1)
+    if mode == "Scheduled PMT stores":
+        selected = equipment_schedule.scheduled_progress(
+            plan, baseline[baseline["store"].isin(plan["store"])], config.get("aliases"),
+        )
+        statuses += ["Work In Progress", "Only 1–3 WOs remaining", "Assignment discrepancies"]
+        month_choices = {key: key for key in ("Prior months", "Current month", "Future months")}
+        month_choices.update({value.isoformat(): value.strftime("%b %Y") for value in sorted(selected["scheduled_month"].unique())})
+        fields = SCHEDULE_DETAIL
+    else:
+        operational = equipment_schedule.operational_stores(session, store_numbers)
+        selected = equipment_schedule.reported_store_progress(scope, operational, regional_plan)
+        selected["scheduled_technician"] = selected["current_pmt"].where(
+            selected["current_pmt"].ne(""), selected["reported_technician"],
+        )
+        fields = ["scheduled_technician", "reported_technician", "scheduled_month", "store", "total", "eligible",
+                  "closed", "open", "cancelled", "unknown", "completion", "completion_status", "assignment_mismatch"]
+    if (status and status not in statuses) or (month and month not in month_choices):
+        raise ValueError("Choose a valid store status or scheduled month.")
+    technicians = _options(selected, "scheduled_technician")
+    if params.get("technician"):
+        selected = selected[selected["scheduled_technician"].eq(params["technician"])]
+    if month == "Prior months":
+        selected = selected[selected["scheduled_month"].lt(as_of_month)]
+    elif month == "Current month":
+        selected = selected[selected["scheduled_month"].eq(as_of_month)]
+    elif month == "Future months":
+        selected = selected[selected["scheduled_month"].gt(as_of_month)]
+    elif month:
+        selected = selected[selected["scheduled_month"].astype(str).eq(month)]
+    if status == "Work In Progress":
+        selected = selected[selected["wip"].gt(0)]
+    elif status == "Only 1–3 WOs remaining":
+        selected = selected[selected["open"].between(1, 3)]
+    elif status == "Assignment discrepancies":
+        selected = selected[selected["assignment_mismatch"]]
+    elif status == "Overdue incomplete":
+        prior = pd.to_datetime(selected["scheduled_month"]).lt(pd.Timestamp(as_of_month))
+        selected = selected[selected["open"].gt(0) & prior]
+    elif status:
+        selected = selected[selected["completion_status"].eq(status)]
+    if not status or mode == "All reported stores":
+        selected = selected[~selected["completion_status"].eq(equipment_schedule.COMPLETE)]
+    overdue = selected["open"].gt(0) & pd.to_datetime(selected["scheduled_month"]).lt(pd.Timestamp(as_of_month))
+    field, ascending = INCOMPLETE_EQUIPMENT_SORTS[sort]
+    selected = selected.sort_values([field, "store"], ascending=[ascending, True], na_position="last")
+    by_tech = selected.groupby("scheduled_technician", as_index=False).agg(incomplete_stores=("store", "nunique"), open_wos=("open", "sum"))
+    other_work = scope[scope["open"] & ~scope["store"].isin(plan["store"])]
+    unscheduled_stores = sorted(other_work["store"].unique().tolist())
+    start = (page - 1) * 25
+    work_store = params.get("unscheduled_store")
+    if work_store:
+        work_rows = other_work[other_work["store"].eq(work_store)].sort_values("wo")
+        rows = json_records(columns(work_rows, metrics.DETAIL_COLUMNS).iloc[start:start + 25])
+        total = len(work_rows)
+    else:
+        store_page = selected.iloc[start:start + 25]
+        open_at_stores = baseline[baseline["open"] & baseline["store"].isin(store_page["store"])]
+        summaries = open_at_stores.groupby("store")["equipment"].agg(lambda values: ", ".join(values.value_counts().head(4).index))
+        rows = json_records(columns(store_page.assign(outstanding_equipment=store_page["store"].map(summaries)),
+                                    [*fields, "outstanding_equipment"]))
+        total = len(selected)
+    return {
+        "sources": sources, "source": source, "statuses": statuses, "sorts": list(INCOMPLETE_EQUIPMENT_SORTS),
+        "months": month_choices, "technicians": technicians, "unscheduled_stores": unscheduled_stores, "rows": rows,
+        "total": total, "by_technician": json_records(by_tech.sort_values("open_wos", ascending=False)),
+        "counts": {
+            "Incomplete stores": len(selected),
+            "Prior-month incomplete": int(overdue.sum()),
+            "Partially complete": int(selected["completion_status"].eq(equipment_schedule.PARTIAL).sum()),
+            "Not started": int(selected["completion_status"].eq(equipment_schedule.NOT_STARTED).sum()),
+            "Only 1–3 WOs remaining": int(selected["open"].between(1, 3).sum()),
+        },
+    }
+
+
 def equipment_report(session, snapshot, filters, params):
     from src.equipment_report_tables import TEMPLATES, report_tables
 
