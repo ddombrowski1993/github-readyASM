@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from src import database as db
 from src import equipment_reporting as metrics
-from src.equipment_reporting import configured_completion_thresholds, hierarchy_rows
+from src.equipment_reporting import assignee_population, configured_completion_thresholds, hierarchy_rows
 from src import equipment_reporting_schedule as schedule
 from src import equipment_reporting_store as storage
 from src.auth import authenticated_user_id, can_access_account_slug, current_account_schema, effective_account_slug
@@ -112,20 +112,6 @@ def options(frame, column):
 
 def filter_eq(frame, column, selected):
     return frame if selected == ALL else frame[frame[column].eq(selected)]
-
-
-def assignee_population(frame, mode):
-    result = frame.copy()
-    if mode == "Include management-held assignments":
-        result["staffing_contributor"] = result["is_person"] & result["assignee_class"].isin(
-            {"Field Technician", "Unverified Assignee", "Management-held"}
-        )
-    elif mode == "Verified field technicians only":
-        result["staffing_contributor"] = result["assignee_class"].eq("Field Technician")
-    result["staffing_wo"] = result["person_wo"] & result["staffing_contributor"]
-    result["staffing_open"] = result["person_open"] & result["staffing_contributor"]
-    result["contributing"] = result["technician_key"].where(result["staffing_wo"])
-    return result
 
 
 def kpis(row):

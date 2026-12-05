@@ -1376,6 +1376,30 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
         assert client.get(planned.replace("/3/", "/4/")).status_code == 403
 
 
+def test_equipment_team_rankings_and_technician_drilldown(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/1/team"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        response = client.get(path)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["leaderboard"][0]["completion"] == .5
+        assert data["workload"] == [{"technician": "Field Technician", "closed": 1, "accepted": 1, "wip": 0}]
+        assert data["scheduled"][0]["partial"] == 1
+        assert client.get(path, params={"view": "No open work orders"}).json()["ranked"] == []
+        detail = client.get(path, params={"technician": "Field Technician", "mode": "Open only", "store": "00101"}).json()["detail"]
+        assert detail["totals"]["total"] == 2
+        assert detail["monthly"][0]["scheduled_stores"] == 1
+        assert [row["wo"] for row in detail["rows"]] == ["WO-open"]
+        assert client.get(path, params={"technician": "Other"}).status_code == 400
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403
+
+
 def test_equipment_incomplete_stores_and_reference_review(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

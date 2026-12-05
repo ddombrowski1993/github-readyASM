@@ -266,6 +266,83 @@ EQUIPMENT_COMPARISON_SORTS = {
 }
 
 
+def equipment_team(session, snapshot, filters, params, page):
+    cycle = snapshot["cycle"].replace("-H", " H")
+    regional, config = equipment_reporting_data(session, snapshot)
+    sources, source, plan = equipment_schedule_source(session, cycle, params.get("source"))
+    team, _, plan = equipment_schedule_scope(session, cycle, regional, filters, plan)
+    baseline = regional
+    if "equipment" in filters:
+        team = team[team["equipment"].eq(filters["equipment"])]
+        baseline = baseline[baseline["equipment"].eq(filters["equipment"])]
+    populations = ["Field and unverified assignees (exclude management-held)",
+                   "Verified field technicians only", "Include management-held assignments"]
+    population = params.get("population", populations[0])
+    views = ["All", "Highest workload", "Lowest completion", "Heavy workload",
+             "Multiple ASM relationships", "No open work orders"]
+    view = params.get("view", "All")
+    ranks = {"Highest completion": ("completion", False), "Lowest completion": ("completion", True),
+             "Most completed WOs": ("closed", False), "Most open WOs": ("open", False),
+             "Highest workload": ("total", False)}
+    rank = params.get("rank", "Highest completion")
+    if population not in populations or view not in views or rank not in ranks:
+        raise ValueError("Choose valid technician ranking filters.")
+    thresholds = metrics.Thresholds(**{key: config[key] for key in ("heavy", "low", "gap") if key in config})
+    team_population = metrics.assignee_population(team, population)
+    table = metrics.technician_comparison(team_population, metrics.assignee_population(baseline, population), thresholds)
+    if view == "Heavy workload":
+        table = table[table["workload_vs_region"].ge(thresholds.heavy - 1)]
+    elif view == "Multiple ASM relationships":
+        table = table[table["asm_relationships"].gt(1)]
+    elif view == "No open work orders":
+        table = table[table["open"].eq(0)]
+    if view in {"Highest workload", "Lowest completion"}:
+        rank = view
+    field, ascending = ranks[rank]
+    table = table.sort_values([field, "technician"], ascending=[ascending, True], na_position="last")
+    classified = team.groupby("assignee_class", as_index=False).agg(
+        assignees=("technician_key", "nunique"), total_wos=("wo", "nunique"), open_wos=("open", "sum"), stores=("store", "nunique"),
+    )
+    staffing = team_population[team_population["staffing_contributor"]]
+    workload = staffing.groupby("technician", as_index=False).agg(
+        closed=("completed", "sum"), accepted=("accepted", "sum"), wip=("in_progress", "sum"),
+    )
+    progress = equipment_schedule.scheduled_progress(plan, baseline[baseline["store"].isin(plan["store"])], config.get("aliases"))
+    monthly = equipment_schedule.monthly_progress(progress)
+    counts = monthly.groupby("scheduled_technician", as_index=False)[
+        ["fully_complete", "partial", "not_started", "in_progress", "no_data"]
+    ].sum()
+    names = _options(team[team["is_person"]], "technician")
+    selected = params.get("technician")
+    mode = params.get("mode", "All")
+    if mode not in {"All", "Open only", metrics.CLOSED, metrics.WIP} or (selected and selected not in names):
+        raise ValueError("Choose a supported technician or work-order status.")
+    start = (page - 1) * 25
+    detail = None
+    if selected:
+        individual = team[team["technician"].eq(selected)]
+        totals = json_records(pd.DataFrame([metrics.totals(individual)]))[0]
+        if mode == "Open only":
+            individual = individual[individual["open"]]
+        elif mode != "All":
+            individual = individual[individual["status"].eq(mode)]
+        if params.get("store"):
+            number = metrics.store_number(params["store"])
+            if not number:
+                raise ValueError("Enter a store number.")
+            individual = individual[individual["store"].eq(number)]
+        tech_monthly = monthly[monthly["scheduled_technician"].map(metrics.person_key).eq(metrics.person_key(selected))]
+        detail = {"totals": totals, "monthly": json_records(tech_monthly), "total": len(individual),
+                  "rows": json_records(individual[metrics.DETAIL_COLUMNS].sort_values("wo").iloc[start:start + 25])}
+    return {
+        "sources": sources, "source": source, "populations": populations, "views": views, "ranks": list(ranks),
+        "technicians": names, "classification": json_records(classified), "workload": json_records(workload),
+        "scheduled": json_records(counts), "detail": detail, "total": len(table),
+        "leaderboard": json_records(table[table["completion"].notna()].sort_values("completion", ascending=False).head(25)),
+        "ranked": json_records(table.head(25) if selected else table.iloc[start:start + 25]),
+    }
+
+
 def equipment_performance(session, snapshot, profile, filters, params, page):
     from src.equipment_report_tables import DEFAULT_VENDORS, dispatch_analysis, vendor_analysis
 

@@ -398,6 +398,10 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
     </div>
     <p className="thresholds">Configured completion bands · Green ≥ {Math.round(data.thresholds[0] * 100)}% · Yellow ≥ {Math.round(data.thresholds[1] * 100)}% · Orange ≥ {Math.round(data.thresholds[2] * 100)}%</p>
     <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm} />
+    <details className="panel"><summary>Equipment team and technician analysis</summary>
+      <EquipmentTeam key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/team'} filters={filters}
+        thresholds={data.thresholds} onExpired={onExpired} onStore={number => setStoreLookup({ number })} />
+    </details>
     <div className="dashboard-grid">{Object.entries({ ...fields, technician: 'Technician' }).map(([key, label]) => <Panel key={key} title={label + ' performance'}
       action={key === 'technician' && <Select label="Rank by" value={rank} options={Object.keys(ranks)} onChange={setRank} />}>
       <div className="rankings">{[...data.summary[key]].sort((a,b) => (b[ranks[rank]] ?? -1) - (a[ranks[rank]] ?? -1)).map(row => <div key={row[key]} className="rank-row">
@@ -447,6 +451,90 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
 
 function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
+}
+
+function EquipmentTeam({ path, filters, thresholds, onExpired, onStore }) {
+  const [opened, setOpened] = useState(false)
+  const [settings, setSettings] = useState({ source: '', population: '', view: 'All', rank: 'Highest completion',
+    technician: '', mode: 'All', store: '' })
+  const [store, setStore] = useState('')
+  const [page, setPage] = useState(1)
+  const update = (key, value, other = {}) => { setSettings(current => ({ ...current, ...other, [key]: value })); setPage(1) }
+  const query = new URLSearchParams({ ...filters, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value)), page })
+  const { data, error } = useResource(opened ? path + '?' + query : null, onExpired)
+  if (!opened) return <Button onClick={() => setOpened(true)}>Load technician analysis</Button>
+  if (!data) return <Pending error={error} />
+  const percent = value => value == null ? '—' : Math.round(value * 1000) / 10 + '%'
+  const ranked = data.ranked.map(row => ({ ...row, completion: percent(row.completion), workload_vs_region: percent(row.workload_vs_region) }))
+  return <>
+    <div className="filterbar">
+      <Select label="Technician analysis schedule" value={data.source} options={data.sources} onChange={v => update('source', v)} />
+      <Select label="Technician ranking population" value={settings.population || data.populations[0]} options={data.populations} onChange={v => update('population', v)} />
+      <Select label="Technician view" value={settings.view} options={data.views} onChange={v => update('view', v)} />
+      <Select label="Team leaderboard order" value={settings.rank} options={data.ranks} onChange={v => update('rank', v)} />
+    </div>
+    <details><summary>Reporting assignee classifications</summary>
+      <Grid id="assignee_class" rows={data.classification} columns={{ assignee_class: 'Classification', assignees: 'Assignees',
+        total_wos: 'Work orders', open_wos: 'Open', stores: 'Stores' }} />
+    </details>
+    <Panel title="Completion leaderboard">
+      <div className="rankings">{data.leaderboard.map(row => <div className="rank-row" key={row.technician_key}>
+        <b>{row.technician}</b><Progress value={Math.round(row.completion * 100)} tone={completionTone(row.completion, thresholds)} />
+        <span>{percent(row.completion)}</span><small>{row.open} open</small>
+      </div>)}</div>
+    </Panel>
+    <div className="dashboard-grid">
+      <Panel title="Work-order volume by technician"><EquipmentStack rows={data.workload} name="technician"
+        fields={{ closed: ['Closed', '#00b86b'], accepted: ['Accepted', '#ff7a00'], wip: ['In progress', '#2563eb'] }} /></Panel>
+      <Panel title="Scheduled-store progress by technician"><EquipmentStack rows={data.scheduled} name="scheduled_technician"
+        fields={{ fully_complete: ['Complete', '#00b86b'], partial: ['Partial', '#06b6d4'], not_started: ['Not started', '#ef4444'],
+          in_progress: ['In progress', '#ff7a00'], no_data: ['Missing reporting', '#8893a3'] }} /></Panel>
+    </div>
+    <Grid id="technician_key" rows={ranked} columns={{ technician: 'Technician', primary_asm: 'Primary ASM', total: 'Work orders',
+      closed: 'Completed', accepted: 'Accepted', wip: 'In progress', open: 'Open', completion: 'Completion', stores: 'Stores',
+      workload_vs_region: 'Workload vs. benchmark', completion_difference_pp: 'Completion difference (points)',
+      completion_rank: 'Completion rank', asm_relationships: 'ASM relationships', identity_review: 'Identity review', insight: 'Benchmark context' }} />
+    {!settings.technician && <Pager page={page} total={data.total} setPage={setPage} />}
+    <Panel title="Technician drill-down">
+      <div className="filterbar">
+        <Select label="Drill-down technician" value={settings.technician} options={[{ value: '', label: 'Choose technician' }, ...data.technicians]}
+          onChange={v => { setStore(''); update('technician', v, { store: '', mode: 'All' }) }} />
+        {data.detail && <Select label="Technician WO status" value={settings.mode} options={['All', 'Open only', 'Closed Complete', 'Work In Progress']}
+          onChange={v => update('mode', v)} />}
+        {data.detail && <form className="filterbar" onSubmit={event => { event.preventDefault(); update('store', store.trim()) }}>
+          <label className="select-control">Technician store number<input value={store} onChange={event => setStore(event.target.value)} /></label>
+          <Button type="submit">Filter technician stores</Button>
+        </form>}
+      </div>
+      {data.detail && <>
+        <p>{data.detail.totals.total} work orders · {data.detail.totals.open} open · {percent(data.detail.totals.completion)} complete</p>
+        <Grid id="scheduled_month" rows={data.detail.monthly.map(row => ({ ...row, scheduled_month: formatReleaseMonth(row.scheduled_month),
+          completion: percent(row.completion), store_completion: percent(row.store_completion) }))}
+          columns={{ scheduled_month: 'Scheduled month', scheduled_stores: 'Scheduled stores', fully_complete: 'Fully complete',
+            no_data: 'Missing data', closed: 'Closed orders', open: 'Open orders', completion: 'Work-order completion',
+            store_completion: 'Store completion' }} />
+        <Grid id="wo" rows={data.detail.rows} columns={{ wo: 'Work order', store: 'Store', description: 'Description',
+          equipment: 'Equipment', status: 'Status', priority: 'Priority', vendor: 'Vendor' }}
+          action={row => <Button onClick={() => onStore(row.store)}>View technician store {row.store}</Button>} />
+        <Pager page={page} total={data.detail.total} setPage={setPage} />
+      </>}
+    </Panel>
+  </>
+}
+
+function EquipmentStack({ rows, name, fields }) {
+  const entries = Object.entries(fields)
+  const sum = row => entries.reduce((total, [key]) => total + row[key], 0)
+  const max = Math.max(1, ...rows.map(sum))
+  return <div className="rankings">
+    <p>{entries.map(([, [label]]) => label).join(' · ')}</p>
+    {rows.map(row => <div key={row[name]}>
+      <b>{row[name]}</b><small> · {entries.map(([key, [label]]) => `${label} ${row[key]}`).join(' · ')}</small>
+      <div aria-hidden="true" style={{ display: 'flex', height: 8, marginTop: 4, borderRadius: 4, overflow: 'hidden' }}>
+        {entries.map(([key, [, color]]) => <span key={key} style={{ backgroundColor: color, width: `${row[key] * 100 / max}%` }} />)}
+      </div>
+    </div>)}
+  </div>
 }
 
 function EquipmentReferenceReview({ path, filters, referenceRevision, onExpired }) {

@@ -281,6 +281,20 @@ def prepared(frame, employee_roles=None, classification_overrides=None):
     return result
 
 
+def assignee_population(frame, mode):
+    result = frame.copy()
+    if mode == "Include management-held assignments":
+        result["staffing_contributor"] = result["is_person"] & result["assignee_class"].isin(
+            {"Field Technician", "Unverified Assignee", "Management-held"}
+        )
+    elif mode == "Verified field technicians only":
+        result["staffing_contributor"] = result["assignee_class"].eq("Field Technician")
+    result["staffing_wo"] = result["person_wo"] & result["staffing_contributor"]
+    result["staffing_open"] = result["person_open"] & result["staffing_contributor"]
+    result["contributing"] = result["technician_key"].where(result["staffing_wo"])
+    return result
+
+
 def aggregate(frame, by=()):
     # Each imported work order is a single reporting fact. Keep a defensive
     # deduplication here as well as the import/database uniqueness checks so
