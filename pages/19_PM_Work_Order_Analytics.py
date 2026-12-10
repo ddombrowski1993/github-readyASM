@@ -30,7 +30,10 @@ from src.pm_work_order_analytics import (
     validate_normalized,
     workspace_key,
 )
-from src.utils import apply_theme, ensure_database_or_stop, metric_help_card, page_header, require_login, section_header, sidebar_nav
+from src.utils import (
+    apply_theme, ensure_database_or_stop, hybrid_return_link, hybrid_session_active,
+    metric_help_card, page_header, require_login, section_header, sidebar_nav,
+)
 from src.work_order_detail import DETAIL_COLUMNS, format_duration, inferred_duration_minutes, technician_summary
 
 
@@ -38,7 +41,11 @@ apply_theme()
 if not require_login():
     st.stop()
 sidebar_nav()
-workspace = st.radio("Analytics workspace", ["Work Order Analytics", "Equipment Reporting"], horizontal=True)
+equipment_requested = hybrid_session_active() and st.query_params.get("fp_page") == "equipment"
+workspace = st.radio("Analytics workspace", ["Work Order Analytics", "Equipment Reporting"],
+                     index=int(equipment_requested), horizontal=True)
+if hybrid_session_active():
+    hybrid_return_link(analytics_page="equipment" if workspace == "Equipment Reporting" else "Work Order Analytics")
 if workspace == "Equipment Reporting":
     from src.equipment_reporting_ui import render_equipment_reporting
 

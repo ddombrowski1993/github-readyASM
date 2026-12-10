@@ -933,8 +933,10 @@ def revoke_hybrid_login():
     return True
 
 
-def hybrid_return_link():
+def hybrid_return_link(*, analytics_page=None):
     path = urlsplit(st.context.url or "").path.rstrip("/").rsplit("/", 1)[-1]
+    if (path == "PM_Work_Order_Analytics") != (analytics_page is not None):
+        return
     available = {
         "Employees": {"Employees"}, "Stores": {"Stores"}, "Map_Center": {"Areas & Maps"},
         "View_Schedule": {"View Schedule", "Published schedules"}, "Scheduler": {"BET Scheduler"}, "Calibration_Scheduler": {"Calibration"},
@@ -944,14 +946,15 @@ def hybrid_return_link():
         "Weather": {"Weather"}, "Reports": {"Report generation"}, "Call_Off_PTO": {"Call-Off & PTO"}, "Follow_Ups": {"Follow-Ups"},
         "Deferred_Work_Orders": {"Deferred Work Orders"}, "Site_Visits": {"Site Visits"},
     }.get(path, {"dashboard"})
-    requested = st.query_params.get("fp_page")
+    requested = analytics_page or st.query_params.get("fp_page")
     defaults = {"PMT_Monthly_Scheduler": "PMT Monthly Scheduler", "PM_Work_Order_Analytics": "Work Order Analytics",
                 "15_Help_How_It_Works": "Help", "Help_How_It_Works": "Help"}
     page = requested if requested in available else defaults.get(path, next(iter(available)))
     label = {"dashboard": "Dashboard", "equipment": "Equipment Reporting"}.get(page, page)
     workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
     destination = "/?" + urlencode({"page": page, "workspace": workspace or ""})
-    st.sidebar.markdown(
+    link_container = st if analytics_page is not None else st.sidebar
+    link_container.markdown(
         f'<a href="{escape(destination)}" target="_self">← Return to React {escape(label)}</a>', unsafe_allow_html=True,
     )
 
