@@ -1428,7 +1428,7 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
 
 
 def test_work_order_import_persists_baseline_and_changes(api_environment):
-    from openpyxl import Workbook
+    from openpyxl import Workbook, load_workbook
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
@@ -1462,6 +1462,18 @@ def test_work_order_import_persists_baseline_and_changes(api_environment):
         assert updated.status_code == 200 and updated.json()["newly_closed_count"] == 1
         assert client.get(path.replace("/import", "")).json()["rows"][0]["normalized_status"] == "Completed"
         assert client.get(path.replace("/import", "/history")).json()["total"] == 2
+        changes = path.replace("/import", "/changes")
+        filters = {"run": updated.json()["upload_run_id"], "event_type": "NEWLY_COMPLETED"}
+        data = client.get(changes, params=filters).json()
+        assert data["total"] == 1 and data["rows"][0]["work_order_id"] == "WO-member"
+        assert data["daily"][0]["total"] == data["technicians"][0]["total"] == 1
+        assert client.get(changes, params={"run": 1}).json()["total"] == 0
+        assert client.get(changes, params={"run": 999}).status_code == 404
+        assert client.get(changes.replace("/3/", "/4/")).status_code == 403
+        excel = client.get(changes, params={**filters, "format": "xlsx"})
+        assert excel.status_code == 200
+        rows = list(load_workbook(BytesIO(excel.content), read_only=True)["Report"].values)
+        assert len(rows) == 2 and rows[1][2] == "WO-member" and rows[1][5] == "NEWLY_COMPLETED"
 
 
 def test_work_order_duration_rules_persist_and_are_workspace_scoped(api_environment):

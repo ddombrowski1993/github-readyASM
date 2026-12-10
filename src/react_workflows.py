@@ -922,6 +922,38 @@ def work_order_history(session, slug, page, export=False):
     return {"rows": rows, "total": total}
 
 
+def work_order_changes(session, slug, page, event_types, run_id, export=False):
+    columns = ("detected_at", "upload_run_id", "work_order_id", "store_number", "pm_technician",
+               "event_type", "field_name", "previous_value", "new_value")
+    scoped = "from pm_work_order_change_events where workspace_key = :slug"
+    params = {"slug": slug}
+    if run_id is not None:
+        params["run_id"] = run_id
+        if not session.scalar(text("select id from pm_work_order_upload_runs where id = :run_id and workspace_key = :slug"), params):
+            return None
+        scoped += " and upload_run_id = :run_id"
+    types = list(session.scalars(text(f"select distinct event_type {scoped} order by event_type"), params))
+    if event_types:
+        scoped += " and event_type = any(:types)"
+        params["types"] = event_types
+    ordered = f"select {', '.join(columns)} {scoped} order by detected_at desc, id desc"
+    if export:
+        result = session.execute(text(ordered).execution_options(yield_per=1000), params)
+        with result:
+            return work_order_workbook(columns, result.mappings())
+    total = session.scalar(text(f"select count(*) {scoped}"), params)
+    daily = records(session.execute(text(f"""
+        select cast(detected_at as date) as day, event_type, count(*) as total
+        {scoped} group by 1, 2 order by 1, 2
+    """), params))
+    technicians = records(session.execute(text(f"""
+        select pm_technician, event_type, count(*) as total
+        {scoped} group by 1, 2 order by total desc, pm_technician, event_type limit 30
+    """), params))
+    rows = records(session.execute(text(ordered + " limit 25 offset :offset"), {**params, "offset": (page - 1) * 25}))
+    return {"rows": rows, "total": total, "types": types, "daily": daily, "technicians": technicians}
+
+
 def work_order_workbook(columns, rows):
     from openpyxl import Workbook
     from openpyxl.cell import WriteOnlyCell

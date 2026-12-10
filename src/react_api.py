@@ -1292,6 +1292,27 @@ def save_work_order_duration_rule(request, data):
     return JSONResponse({"ok": True}, status_code=201)
 
 
+def work_order_changes(request):
+    _, slug, schema = workspace_context(request)
+    _, page = search_params(request)
+    params = request.query_params
+    output = params.get("format")
+    kinds = params.getlist("event_type")
+    run = params.get("run")
+    if output not in {None, "xlsx"} or len(kinds) > 30 or any(len(kind) > 80 for kind in kinds):
+        raise ApiError(400, "Choose valid work-order change filters.")
+    if run is not None and (not run.isascii() or not run.isdecimal() or len(run) > 9):
+        raise ApiError(400, "Choose a valid upload run.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        result = workflows.work_order_changes(session, slug, page, kinds, int(run) if run is not None else None, export=output == "xlsx")
+    if result is None:
+        raise ApiError(404, "Upload run not found.")
+    if output:
+        return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="pm_work_order_daily_changes.xlsx"'})
+    return safe_json(result)
+
+
 def work_order_history(request):
     _, slug, schema = workspace_context(request)
     _, page = search_params(request)
@@ -1655,6 +1676,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),
         Route("/api/workspaces/{workspace}/work-orders/history", work_order_history),
+        Route("/api/workspaces/{workspace}/work-orders/changes", work_order_changes),
         Route("/api/workspaces/{workspace}/work-orders/import", work_order_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", work_order_duration_rules),
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", write_work_order_duration_rule, methods=["POST"]),

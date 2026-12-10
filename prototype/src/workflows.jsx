@@ -298,6 +298,9 @@ export function WorkOrderRegister({ workspace, onExpired }) {
     for (const item of Array.isArray(value) ? value : [value]) if (item) params.append(key, item)
   }
   const [revision, setRevision] = useState(0)
+  const [changeRun, setChangeRun] = useState(null)
+  const [changeOpened, setChangeOpened] = useState(false)
+  const changePanel = useRef(null)
   const base = 'workspaces/' + workspace + '/work-orders'
   const path = base + '?' + params + '&rev=' + revision
   const { data, error } = useResource(path, onExpired, true)
@@ -316,7 +319,16 @@ export function WorkOrderRegister({ workspace, onExpired }) {
     <WorkOrderImport path={base + '/import'} onExpired={onExpired}
       onImported={() => { resetPage(1); setRevision(previous => previous + 1) }} />
     <details className="panel"><summary>Upload history</summary>
-      <WorkOrderHistory key={revision} path={base + '/history'} onExpired={onExpired} />
+      <WorkOrderHistory key={revision} path={base + '/history'} onExpired={onExpired} onReview={run => {
+        setChangeRun(run)
+        setChangeOpened(true)
+        changePanel.current.open = true
+        changePanel.current.querySelector('summary').focus()
+      }} />
+    </details>
+    <details className="panel" ref={changePanel}><summary>Daily work-order changes</summary>
+      <WorkOrderChanges key={`${revision}:${changeRun?.id ?? ''}`} path={base + '/changes'} run={changeRun}
+        loaded={changeOpened} onLoad={() => setChangeOpened(true)} onClearRun={() => setChangeRun(null)} onExpired={onExpired} />
     </details>
     <details className="panel"><summary>Work order duration settings</summary>
       <WorkOrderDurationRules path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
@@ -459,7 +471,41 @@ function WorkOrderDurationRules({ path, onExpired }) {
   </>
 }
 
-function WorkOrderHistory({ path, onExpired }) {
+const WorkOrderChangeCharts = lazy(() => import('./WorkOrderChangeCharts'))
+
+function WorkOrderChanges({ path, run, loaded, onLoad, onClearRun, onExpired }) {
+  const [types, setTypes] = useState([])
+  const [page, setPage] = useState(1)
+  const params = new URLSearchParams({ page })
+  if (run) params.set('run', run.id)
+  for (const type of types) params.append('event_type', type)
+  const query = path + '?' + params
+  const { data, error } = useResource(loaded ? query : null, onExpired)
+  if (!loaded) return <Button onClick={onLoad}>Load daily changes</Button>
+  if (!data) return <Pending error={error} />
+  return <>
+    <p>When the workbook has no closing timestamp, the date shows when the completed or canceled status was first observed.</p>
+    <div className="filterbar">
+      {run && <><span>Upload #{run.id} · {run.original_filename}</span><Button onClick={onClearRun}>Show all uploads</Button></>}
+      <label className="select-control">Event types
+        <select aria-label="Work-order event types" multiple value={types} onChange={event => {
+          setTypes(Array.from(event.target.selectedOptions, option => option.value)); setPage(1)
+        }}>{data.types.map(type => <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>)}</select>
+      </label>
+      {types.length > 0 && <Button onClick={() => { setTypes([]); setPage(1) }}>Clear event filters</Button>}
+      {data.total > 0 && <a className="button secondary" href={'/api/' + query + '&format=xlsx'}>
+        <Download size={16} />Export daily changes</a>}
+    </div>
+    {data.total ? <Suspense fallback={<Pending />}><WorkOrderChangeCharts daily={data.daily} technicians={data.technicians} /></Suspense>
+      : <p className="empty">No change events match this view. Changes are recorded after the baseline upload.</p>}
+    <Grid rows={data.rows.map(row => ({ ...row, detected_at: new Date(row.detected_at + 'Z').toLocaleString() }))}
+      columns={{ detected_at: 'Detected at', upload_run_id: 'Upload', work_order_id: 'Work order', store_number: 'Store',
+        pm_technician: 'PM technician', event_type: 'Change', field_name: 'Field', previous_value: 'Previous value', new_value: 'New value' }} />
+    <Pager page={page} total={data.total} setPage={setPage} />
+  </>
+}
+
+function WorkOrderHistory({ path, onExpired, onReview }) {
   const [loaded, setLoaded] = useState(false)
   const [page, setPage] = useState(1)
   const { data, error } = useResource(loaded ? path + '?page=' + page : null, onExpired)
@@ -468,6 +514,7 @@ function WorkOrderHistory({ path, onExpired }) {
   return <>
     <p>Upload history shows run summaries. Original workbooks are discarded after processing.</p>
     <Grid id="id" rows={data.rows.map(row => ({ ...row, uploaded_at: new Date(row.uploaded_at + 'Z').toLocaleString() }))}
+      action={run => <Button onClick={() => onReview(run)}>Review changes for upload {run.id}</Button>}
       columns={{ id: 'Run', uploaded_at: 'Uploaded', uploaded_by: 'Uploaded by', original_filename: 'Workbook',
         worksheet_name: 'Sheet', row_count: 'Rows', work_order_count: 'Work orders', new_count: 'New', changed_count: 'Changed',
         newly_closed_count: 'Newly closed', newly_canceled_count: 'Newly canceled', validation_status: 'Status', notes: 'Notes' }} />
