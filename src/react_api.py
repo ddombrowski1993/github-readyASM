@@ -1332,6 +1332,12 @@ def work_order_history(request):
     return safe_json(result)
 
 
+def work_order_schema_diagnostic(request):
+    _, slug, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return JSONResponse(workflows.work_order_schema_diagnostic(session, slug))
+
+
 def work_order_register(request):
     _, slug, schema = workspace_context(request)
     query, page = search_params(request)
@@ -1703,6 +1709,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),
         Route("/api/workspaces/{workspace}/work-orders/history", work_order_history),
+        Route("/api/workspaces/{workspace}/work-orders/schema", work_order_schema_diagnostic),
         Route("/api/workspaces/{workspace}/work-orders/changes", work_order_changes),
         Route("/api/workspaces/{workspace}/work-orders/import", work_order_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", work_order_duration_rules),

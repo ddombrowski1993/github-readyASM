@@ -1516,7 +1516,7 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
 
     origin = "https://field-planner.example.test"
     path = "/api/workspaces/3/work-orders"
-    routes = ("", "/history", "/changes", "/duration-rules")
+    routes = ("", "/history", "/changes", "/duration-rules", "/schema")
     for identifier, expected_other in (("member", 403), ("manager", 403), ("admin", 200)):
         with TestClient(create_app(), base_url=origin) as client:
             assert client.get(path).status_code == 401
@@ -1526,6 +1526,10 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
                 assert client.get(path + suffix).status_code == 200
                 assert client.get(path.replace("/3/", "/4/") + suffix).status_code == expected_other
             react = client.get(path).json()
+            diagnostic = client.get(path + "/schema").json()
+            assert diagnostic["total"] == legacy_metrics["Total Work Orders"]
+            assert diagnostic["missing_required"] == diagnostic["missing_optional"] == []
+            assert {row["column"] for row in diagnostic["columns"]} >= {"status", "created_at", "duration_display"}
             assert react["overview"]["total"] == legacy_metrics["Total Work Orders"]
             assert react["overview"]["duration_flags"] == legacy_metrics["Duration Flags"]
             assert {row["status"]: row["total"] for row in react["statuses"]} == {"Open": 1, "Completed": 1, "Canceled": 2}

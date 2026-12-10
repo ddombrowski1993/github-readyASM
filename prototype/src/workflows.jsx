@@ -316,6 +316,9 @@ export function WorkOrderRegister({ workspace, onExpired }) {
     actual_work_duration_minutes: 'Recorded duration (minutes)', duration_status: 'Duration status', closed_by: 'Closed by',
     additional_comments: 'Additional comments', close_notes: 'Close notes', work_notes: 'Work notes' }
   return <><h1>Work Order Analytics</h1>
+    <details className="panel"><summary>Snapshot schema diagnostic</summary>
+      <WorkOrderSchema path={base + '/schema?rev=' + revision} onExpired={onExpired} />
+    </details>
     <WorkOrderImport path={base + '/import'} onExpired={onExpired}
       onImported={() => { resetPage(1); setRevision(previous => previous + 1) }} />
     <details className="panel"><summary>Upload history</summary>
@@ -399,6 +402,19 @@ export function WorkOrderRegister({ workspace, onExpired }) {
         <Grid rows={Object.entries(detailColumns).map(([key, field]) => ({ field, value: selected[key] }))}
           id="field" columns={{ field: 'Field', value: 'Value' }} />
       </Panel>}</> : <Pending error={error} />}
+  </>
+}
+
+function WorkOrderSchema({ path, onExpired }) {
+  const [loaded, setLoaded] = useState(false)
+  const { data, error } = useResource(loaded ? path : null, onExpired)
+  if (!loaded) return <Button onClick={() => setLoaded(true)}>Check snapshot schema</Button>
+  if (!data) return <Pending error={error} />
+  return <>
+    <p>Snapshot rows · {data.total ?? 'Unavailable'}</p>
+    <p>Missing required detail fields · {data.missing_required.join(', ') || 'None'}</p>
+    <p>Missing optional detail fields · {data.missing_optional.join(', ') || 'None'}</p>
+    <Grid id="column" rows={data.columns} columns={{ column: 'Snapshot field', type: 'Data type' }} />
   </>
 }
 

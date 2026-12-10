@@ -791,6 +791,31 @@ WORK_ORDER_FACETS = ("normalized_status", "pm_technician", "work_type_group", "p
 WORK_ORDER_SEARCH = ("store_number", "work_order_id", "category", "short_description")
 
 
+def work_order_schema_diagnostic(session, slug):
+    from src.models import PMWorkOrderSnapshot
+    from src.pm_work_order_analytics import snapshot_to_dict
+    from src.work_order_detail import DETAIL_COLUMNS
+
+    table = PMWorkOrderSnapshot.__tablename__
+    schema = session.scalar(text("select current_schema()"))
+    inspector = inspect(session.connection())
+    actual = ({column["name"]: str(column["type"]) for column in inspector.get_columns(table, schema=schema)}
+              if inspector.has_table(table, schema=schema) else {})
+    aliases = {"status": "original_status", "created_at": "created_at_source"}
+    columns = {name: actual[aliases.get(name, name)] for name in snapshot_to_dict(PMWorkOrderSnapshot())
+               if aliases.get(name, name) in actual}
+    if "work_type" in columns:
+        columns["work_type_group"] = "Derived text"
+    if {"actual_work_duration_minutes", "actual_work_start", "actual_work_end"} <= columns.keys():
+        columns.update(duration_minutes_display="Derived minutes", duration_display="Derived text")
+    required = {"work_order_id", "store_number", "status", "normalized_status"}
+    count = session.scalar(text("select count(*) from pm_work_order_snapshots where workspace_key = :slug"),
+                           {"slug": slug}) if "workspace_key" in actual else None
+    return {"total": count, "columns": [{"column": name, "type": dtype} for name, dtype in columns.items()],
+            "missing_required": sorted(required - columns.keys()),
+            "missing_optional": [name for name in DETAIL_COLUMNS if name not in required and name not in columns]}
+
+
 def work_order_import(session, slug, actor, filename, payload, params):
     from src import pm_work_order_analytics as orders
 
