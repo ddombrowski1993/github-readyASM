@@ -1465,12 +1465,17 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
         connection.exec_driver_sql("""
             UPDATE fp_member.pm_work_order_snapshots
             SET original_status = 'Accepted', normalized_status = 'Open', duration_status = 'Above Expected Range',
-                pm_technician = 'Field Technician', category = 'Equipment', actual_work_duration_minutes = 75
+                pm_technician = 'Field Technician', category = 'Equipment', subcategory = 'Pump',
+                line_of_service = 'Maintenance', work_type = 'PM', actual_work_duration_minutes = 75, expected_max_minutes = 60
             WHERE work_order_id = 'WO-member';
             INSERT INTO fp_member.pm_work_order_snapshots
                 (workspace_key, work_order_id, store_number, original_status, normalized_status, duration_status,
                  first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
             VALUES ('member', 'WO-missing-duration', '101', 'Closed Complete', 'Completed', 'Missing Duration',
+                    now(), now(), true, now(), now()),
+                   ('member', 'WO-canceled-a', '101', 'Canceled', 'Canceled', 'No Rule Configured',
+                    now(), now(), true, now(), now()),
+                   ('member', 'WO-canceled-b', '101', 'Cancelled', 'Canceled', 'No Rule Configured',
                     now(), now(), true, now(), now());
         """)
     monkeypatch.setattr(legacy, "ensure_analytics_ready", lambda: None)
@@ -1485,7 +1490,7 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
     assert not legacy_page.exception, [exception.message for exception in legacy_page.exception]
     legacy_metrics = {metric.label: int(metric.value.replace(",", "")) for metric in legacy_page.metric
                       if metric.label in {"Total Work Orders", "Open", "Completed", "Duration Flags"}}
-    assert legacy_metrics == {"Total Work Orders": 2, "Open": 1, "Completed": 1, "Duration Flags": 1}
+    assert legacy_metrics == {"Total Work Orders": 4, "Open": 1, "Completed": 1, "Duration Flags": 1}
     legacy_page.button(key="view_open").click().run()
     assert not legacy_page.exception
     assert legacy_page.session_state["pm_wo_filters"]["normalized_status"] == "Open"
@@ -1495,6 +1500,19 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
     assert legacy_summary.iloc[0]["median_duration_display"] == "1 hr 15 min"
     legacy_page.button(key="pm_wo_clear_filters").click().run()
     assert not legacy_page.session_state["pm_wo_filters"]
+    next(widget for widget in legacy_page.selectbox if widget.label == "Drill into Category").select("Equipment").run()
+    next(widget for widget in legacy_page.selectbox if widget.label == "Optional Subcategory Drill-Down").select("Pump").run()
+    assert not legacy_page.exception
+    legacy_category = next(item.value for item in legacy_page.dataframe if "technician_count" in item.value.columns)
+    assert legacy_category.iloc[0]["line_of_service"] == "Maintenance"
+    legacy_duration = next(item.value for item in legacy_page.dataframe if "expected_max_minutes" in item.value.columns)
+    assert legacy_duration["work_order_id"].tolist() == ["WO-member"]
+    next(widget for widget in legacy_page.number_input if widget.label == "Repeat cancellation threshold").set_value(2)
+    next(widget for widget in legacy_page.button if widget.label == "Apply Cancellation Filters").click().run()
+    assert not legacy_page.exception
+    legacy_cancellations = {metric.label: int(metric.value) for metric in legacy_page.metric
+                            if metric.label in {"Canceled Work Orders", "Repeat Cancellation Stores"}}
+    assert legacy_cancellations == {"Canceled Work Orders": 2, "Repeat Cancellation Stores": 1}
 
     origin = "https://field-planner.example.test"
     path = "/api/workspaces/3/work-orders"
@@ -1510,15 +1528,23 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
             react = client.get(path).json()
             assert react["overview"]["total"] == legacy_metrics["Total Work Orders"]
             assert react["overview"]["duration_flags"] == legacy_metrics["Duration Flags"]
-            assert {row["status"]: row["total"] for row in react["statuses"]} == {"Open": 1, "Completed": 1}
+            assert {row["status"]: row["total"] for row in react["statuses"]} == {"Open": 1, "Completed": 1, "Canceled": 2}
             filtered = client.get(path, params={"normalized_status": "Open"}).json()
             assert [row["work_order_id"] for row in filtered["rows"]] == active_tables[0]["work_order_id"].tolist()
             assert filtered["statuses"] == [{"status": "Open", "total": 1}]
             assert filtered["snapshot_statuses"] == react["snapshot_statuses"]
             tech = client.get(path, params={"normalized_status": "Open", "analysis": "technician"}).json()
             assert tech["summary"][0]["median_duration_display"] == legacy_summary.iloc[0]["median_duration_display"]
-            for panel in ("category", "technician", "duration", "cancellations"):
-                assert client.get(path, params={"analysis": panel}).status_code == 200
+            category = client.get(path, params={"analysis": "category", "analysis_mode": "Planned Maintenance",
+                                                "analysis_category": "Equipment", "analysis_subcategory": "Pump"}).json()
+            assert category["services"][0]["name"] == legacy_category.iloc[0]["line_of_service"]
+            assert category["services"][0]["total"] == int(legacy_category.iloc[0]["total"])
+            duration = client.get(path, params={"analysis": "duration"}).json()
+            assert [row["work_order_id"] for row in duration["rows"]] == legacy_duration["work_order_id"].tolist()
+            assert duration["rows"][0]["expected_max_minutes"] == legacy_duration.iloc[0]["expected_max_minutes"]
+            cancellations = client.get(path, params={"analysis": "cancellations", "repeat_threshold": 2}).json()
+            assert cancellations["total"] == legacy_cancellations["Canceled Work Orders"]
+            assert cancellations["repeat_total"] == legacy_cancellations["Repeat Cancellation Stores"]
             assert "pm_work_order_filtered_overview.xlsx" in client.get(path, params={"format": "overview"}).headers["content-disposition"]
             assert "pm_work_order_active_filter_detail.xlsx" in client.get(path, params={"format": "active"}).headers["content-disposition"]
 
@@ -1562,10 +1588,17 @@ def test_work_order_review_panels_and_exports(api_environment):
         assert client.get(path.replace("/3/", "/4/"), params=filters).status_code == 403
 
 
-def test_work_order_import_persists_baseline_and_changes(api_environment):
+def test_work_order_import_persists_baseline_and_changes(api_environment, monkeypatch):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
     from openpyxl import Workbook, load_workbook
     from starlette.testclient import TestClient
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+    from src import pm_work_order_analytics as legacy, utils
     from src.react_api import create_app
+    from src.react_workflows import workspace_session
 
     def workbook(status, duplicates=False):
         output = BytesIO()
@@ -1623,6 +1656,34 @@ def test_work_order_import_persists_baseline_and_changes(api_environment):
         assert excel.status_code == 200
         rows = list(load_workbook(BytesIO(excel.content), read_only=True)["Report"].values)
         assert len(rows) == 2 and rows[1][2] == "WO-member" and rows[1][5] == "NEWLY_COMPLETED"
+        react_history = client.get(path.replace("/import", "/history")).json()["rows"]
+
+    @contextmanager
+    def isolated_legacy_session(*_):
+        with workspace_session(api_environment, "fp_outside") as session:
+            yield session
+            session.commit()
+
+    monkeypatch.setattr(legacy, "analytics_session", isolated_legacy_session)
+    monkeypatch.setattr(legacy, "ensure_analytics_ready", lambda: None)
+    monkeypatch.setattr(legacy, "workspace_key", lambda: "outside")
+    monkeypatch.setattr(legacy, "current_user_label", lambda: "Fixture")
+    for name in ("apply_theme", "sidebar_nav", "ensure_database_or_stop"):
+        monkeypatch.setattr(utils, name, lambda: None)
+    monkeypatch.setattr(utils, "require_login", lambda: True)
+    upload = SimpleNamespace(name=params["name"], getvalue=lambda: first)
+    monkeypatch.setattr(st, "file_uploader", lambda *args, **kwargs: upload)
+    legacy_file = Path(__file__).resolve().parents[1] / "pages/19_PM_Work_Order_Analytics.py"
+    page = AppTest.from_file(legacy_file, default_timeout=30).run()
+    assert not page.exception
+    next(button for button in page.button if button.label == "Import and Compare").click().run()
+    assert not page.exception
+    upload.getvalue = lambda: second
+    page.run()
+    next(button for button in page.button if button.label == "Import and Compare").click().run()
+    assert not page.exception
+    fields = ["row_count", "work_order_count", "new_count", "changed_count", "newly_closed_count", "newly_canceled_count", "validation_status"]
+    assert legacy.upload_runs_df()[fields].to_dict("records") == [{key: row[key] for key in fields} for row in react_history]
 
 
 def test_work_order_duration_rules_persist_and_are_workspace_scoped(api_environment):
