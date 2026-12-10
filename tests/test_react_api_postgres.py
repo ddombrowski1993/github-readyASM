@@ -1427,6 +1427,37 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert client.get(path.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
 
 
+def test_work_order_history_and_excel_are_workspace_scoped(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.pm_work_order_upload_runs
+                (workspace_key, uploaded_at, original_filename, row_count, work_order_count, created_at, updated_at)
+            select 'member', '2027-01-01'::timestamp + n * interval '1 hour', 'run-' || n || '.xlsx',
+                   n, n, now(), now() from generate_series(1, 26) as n;
+            insert into fp_member.pm_work_order_upload_runs
+                (workspace_key, uploaded_at, original_filename, created_at, updated_at)
+            values ('outside', now(), 'outside.xlsx', now(), now());
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/work-orders/history"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        first = client.get(path).json()
+        assert first["total"] == 26 and len(first["rows"]) == 25
+        assert first["rows"][0]["original_filename"] == "run-26.xlsx"
+        assert client.get(path, params={"page": 2}).json()["rows"][0]["original_filename"] == "run-1.xlsx"
+        result = client.get(path, params={"format": "xlsx"})
+        assert result.status_code == 200
+        rows = list(load_workbook(BytesIO(result.content), read_only=True)["Report"].values)
+        assert len(rows) == 27 and rows[-1][3] == "run-1.xlsx"
+        assert client.get(path.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
+
+
 def test_equipment_team_rankings_and_technician_drilldown(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

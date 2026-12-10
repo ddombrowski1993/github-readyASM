@@ -311,6 +311,9 @@ export function WorkOrderRegister({ workspace, onExpired }) {
     actual_work_duration_minutes: 'Recorded duration (minutes)', duration_status: 'Duration status', closed_by: 'Closed by',
     additional_comments: 'Additional comments', close_notes: 'Close notes', work_notes: 'Work notes' }
   return <><h1>Work Order Analytics</h1>
+    <details className="panel"><summary>Upload history</summary>
+      <WorkOrderHistory path={'workspaces/' + workspace + '/work-orders/history'} onExpired={onExpired} />
+    </details>
     {error && data && <p role="alert">{error}</p>}
     {data ? <><div className="stats">{data.statuses.map(row => <Stat key={row.status} icon={ClipboardList} tone="blue" label={row.status} value={row.total} />)}</div>
       <Panel title="Work Order Explorer" action={<SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" />}>
@@ -340,6 +343,24 @@ export function WorkOrderRegister({ workspace, onExpired }) {
         <Grid rows={Object.entries(detailColumns).map(([key, field]) => ({ field, value: selected[key] }))}
           id="field" columns={{ field: 'Field', value: 'Value' }} />
       </Panel>}</> : <Pending error={error} />}
+  </>
+}
+
+function WorkOrderHistory({ path, onExpired }) {
+  const [loaded, setLoaded] = useState(false)
+  const [page, setPage] = useState(1)
+  const { data, error } = useResource(loaded ? path + '?page=' + page : null, onExpired)
+  if (!loaded) return <Button onClick={() => setLoaded(true)}>Load upload history</Button>
+  if (!data) return <Pending error={error} />
+  return <>
+    <p>Upload history shows run summaries. Original workbooks are discarded after processing.</p>
+    <Grid id="id" rows={data.rows.map(row => ({ ...row, uploaded_at: new Date(row.uploaded_at + 'Z').toLocaleString() }))}
+      columns={{ id: 'Run', uploaded_at: 'Uploaded', uploaded_by: 'Uploaded by', original_filename: 'Workbook',
+        worksheet_name: 'Sheet', row_count: 'Rows', work_order_count: 'Work orders', new_count: 'New', changed_count: 'Changed',
+        newly_closed_count: 'Newly closed', newly_canceled_count: 'Newly canceled', validation_status: 'Status', notes: 'Notes' }} />
+    <Pager page={page} total={data.total} setPage={setPage} />
+    {data.total > 0 && <a className="button secondary" href={'/api/' + path + '?format=xlsx'}>
+      <Download size={16} />Export upload history</a>}
   </>
 }
 

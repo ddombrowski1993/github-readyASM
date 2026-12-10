@@ -854,19 +854,42 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
 
 
 def work_order_detail_workbook(rows):
+    from src.work_order_detail import DETAIL_COLUMNS, format_duration, inferred_duration_minutes
+
+    def format_row(row):
+        return dict(row, status=row["original_status"], created_at=row["created_at_source"],
+                    duration_display=format_duration(inferred_duration_minutes(row)))
+
+    return work_order_workbook(DETAIL_COLUMNS, (format_row(row) for row in rows))
+
+
+def work_order_history(session, slug, page, export=False):
+    columns = ("id", "uploaded_at", "uploaded_by", "original_filename", "worksheet_name", "row_count",
+               "work_order_count", "new_count", "changed_count", "newly_closed_count", "newly_canceled_count",
+               "validation_status", "notes")
+    table = "from pm_work_order_upload_runs where workspace_key = :slug"
+    sql = f"select {', '.join(columns)} {table} order by uploaded_at desc, id desc"
+    if export:
+        result = session.execute(text(sql).execution_options(yield_per=1000), {"slug": slug})
+        with result:
+            return work_order_workbook(columns, result.mappings())
+    params = {"slug": slug, "offset": (page - 1) * 25}
+    rows = records(session.execute(text(sql + " limit 25 offset :offset"), params))
+    total = session.scalar(text(f"select count(*) {table}"), {"slug": slug})
+    return {"rows": rows, "total": total}
+
+
+def work_order_workbook(columns, rows):
     from openpyxl import Workbook
     from openpyxl.cell import WriteOnlyCell
-    from src.work_order_detail import DETAIL_COLUMNS, format_duration, inferred_duration_minutes
 
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet("Report")
-    sheet.append(DETAIL_COLUMNS)
+    sheet.append(columns)
     for row in rows:
-        values = dict(row, status=row["original_status"], created_at=row["created_at_source"],
-                      duration_display=format_duration(inferred_duration_minutes(row)))
         cells = []
-        for column in DETAIL_COLUMNS:
-            value = values[column]
+        for column in columns:
+            value = row[column]
             cell = WriteOnlyCell(sheet, value=value)
             if isinstance(value, str):
                 cell.data_type = "s"

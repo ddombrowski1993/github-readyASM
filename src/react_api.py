@@ -1223,6 +1223,20 @@ def equipment_planned_progress(request):
             raise ApiError(400, str(error)) from None
 
 
+def work_order_history(request):
+    _, slug, schema = workspace_context(request)
+    _, page = search_params(request)
+    output = request.query_params.get("format")
+    if output not in {None, "xlsx"}:
+        raise ApiError(400, "Choose Excel for upload history.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        result = workflows.work_order_history(session, slug, page, export=output == "xlsx")
+    if output:
+        return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="pm_work_order_upload_history.xlsx"'})
+    return safe_json(result)
+
+
 def work_order_register(request):
     _, slug, schema = workspace_context(request)
     query, page = search_params(request)
@@ -1571,6 +1585,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/reference", equipment_reference_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),
+        Route("/api/workspaces/{workspace}/work-orders/history", work_order_history),
         Route("/api/managed-attendance", managed_attendance),
         Route("/api/workspaces/{workspace}/attendance", attendance_read),
         Route("/api/workspaces/{workspace}/attendance", attendance_write, methods=["POST"]),
