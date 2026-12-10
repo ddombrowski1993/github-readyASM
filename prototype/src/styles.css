@@ -153,6 +153,10 @@ td:last-child{border-radius:0 8px 8px 0}
 .person{display:flex;align-items:center;gap:8px;text-align:left;padding:4px;border-radius:8px}
 .table-progress{display:flex;gap:7px;align-items:center;min-width:90px}
 .pagination,.pagination>div{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--muted);margin-top:8px;font-size:12px}
+.pagination,.pagination>div,.page-jump{flex-wrap:wrap}
+.page-jump{display:flex;align-items:center;gap:8px}
+.page-jump label{display:flex;align-items:center;gap:6px}
+.page-jump input{width:5em}
 .empty{padding:26px;color:var(--muted);display:grid;justify-items:center;gap:7px}
 .detail{height:100dvh;max-height:none;margin:0 0 0 auto;max-width:min(100vw,440px);width:440px;border:0;background:var(--surface);color:var(--ink);padding:24px;box-shadow:var(--shadow)}
 .detail::backdrop{background:#0b14288c}

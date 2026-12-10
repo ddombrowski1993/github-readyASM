@@ -9,10 +9,20 @@ export function Grid({ columns, rows, id, action }) {
     {!rows.length && <p className="empty">No records match this view.</p>}</div>
 }
 
-function Pager({ page, total, setPage, size = 25 }) {
+function Pager({ page, total, setPage, size = 25, allowJump = false }) {
+  const lastPage = Math.max(1, Math.ceil(total / size))
   return <div className="pagination"><span>{total.toLocaleString()} results</span><div>
     <Button icon={ChevronLeft} disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
-    <span>Page {page}</span>
+    {allowJump && lastPage > 1 ? <form key={page} className="page-jump" onSubmit={event => {
+      event.preventDefault()
+      setPage(Number(new FormData(event.currentTarget).get('page')))
+    }}>
+      <label className="select-control">Page
+        <input name="page" type="number" min={1} max={lastPage} defaultValue={page} required />
+      </label>
+      <span>of {lastPage}</span>
+      <Button type="submit">Go to page</Button>
+    </form> : <span>Page {page}</span>}
     <Button icon={ChevronRight} disabled={page * size >= total} onClick={() => setPage(page + 1)}>Next</Button>
   </div></div>
 }
@@ -401,7 +411,7 @@ export function WorkOrderRegister({ workspace, onExpired }) {
         <Grid rows={data.rows} id="work_order_id" columns={{ work_order_id: 'Work order', store_number: 'Store', work_type_group: 'Work type',
           normalized_status: 'Status', pm_technician: 'PM technician', priority: 'Priority', category: 'Category' }}
           action={row => <Button onClick={() => setSelected(row)}>View {row.work_order_id}</Button>} />
-        <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} />
+        <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} allowJump />
       </Panel>
       {selected && <Panel title={'Work order ' + selected.work_order_id} action={<Button onClick={() => setSelected(null)}>Close work order</Button>}>
         <Grid rows={Object.entries(detailColumns).map(([key, field]) => {
