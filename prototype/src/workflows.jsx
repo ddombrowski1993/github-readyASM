@@ -330,6 +330,9 @@ export function WorkOrderRegister({ workspace, onExpired }) {
       <WorkOrderChanges key={`${revision}:${changeRun?.id ?? ''}`} path={base + '/changes'} run={changeRun}
         loaded={changeOpened} onLoad={() => setChangeOpened(true)} onClearRun={() => setChangeRun(null)} onExpired={onExpired} />
     </details>
+    <details className="panel"><summary>Category and line-of-service analysis</summary>
+      <WorkOrderCategories key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
+    </details>
     <details className="panel"><summary>Work order duration settings</summary>
       <WorkOrderDurationRules path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
     </details>
@@ -380,6 +383,68 @@ export function WorkOrderRegister({ workspace, onExpired }) {
         <Grid rows={Object.entries(detailColumns).map(([key, field]) => ({ field, value: selected[key] }))}
           id="field" columns={{ field: 'Field', value: 'Value' }} />
       </Panel>}</> : <Pending error={error} />}
+  </>
+}
+
+function WorkOrderCategories({ path, filters, onExpired }) {
+  const [opened, setOpened] = useState(false)
+  const [mode, setMode] = useState('Planned Maintenance')
+  const [category, setCategory] = useState('')
+  const [subcategory, setSubcategory] = useState('')
+  const [limit, setLimit] = useState('20')
+  const [page, setPage] = useState(1)
+  const params = new URLSearchParams(filters)
+  params.set('analysis', 'category')
+  params.set('page', page)
+  params.set('size', 25)
+  if (mode) params.set('analysis_mode', mode)
+  if (category) params.set('analysis_category', category)
+  const exportPath = path + '?' + params + '&format=xlsx'
+  if (subcategory) params.set('analysis_subcategory', subcategory)
+  const { data, error } = useResource(opened ? path + '?' + params : null, onExpired)
+  if (!opened) return <Button onClick={() => setOpened(true)}>Load category analysis</Button>
+  if (!data) return <Pending error={error} />
+  function summarize(rows) {
+    const names = new Map()
+    for (const { name, status, total } of rows) {
+      if (!names.has(name)) names.set(name, { name, Completed: 0, Canceled: 0, Open: 0, 'In Progress': 0, Other: 0, total: 0 })
+      const row = names.get(name)
+      const key = ['Completed', 'Canceled', 'Open', 'In Progress'].includes(status) ? status : 'Other'
+      row[key] += total
+      row.total += total
+    }
+    return [...names.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
+  }
+  const categories = summarize(data.categories)
+  const subcategories = summarize(data.subcategories)
+  const fields = { Completed: ['Completed', '#00b86b'], Open: ['Open', '#ff7a00'], 'In Progress': ['In progress', '#2563eb'],
+    Canceled: ['Canceled', '#ef4444'], Other: ['Other', '#8893a3'] }
+  return <>
+    <div className="filterbar">
+      <Select label="Category work type" value={mode} options={[{ value: '', label: 'All work types' }, 'Planned Maintenance', 'Corrective']}
+        onChange={value => { setMode(value); setCategory(''); setSubcategory(''); setPage(1) }} />
+      <Select label="Top categories" value={limit} options={['10', '20', '50', 'All']} onChange={setLimit} />
+      <Select label="Drill into category" value={category} options={[{ value: '', label: 'Choose category' }, ...categories.map(row => row.name)]}
+        onChange={value => { setCategory(value); setSubcategory(''); setPage(1) }} />
+      {category && <Select label="Optional subcategory drill-down" value={subcategory}
+        options={[{ value: '', label: 'All subcategories' }, ...subcategories.map(row => row.name)]}
+        onChange={value => { setSubcategory(value); setPage(1) }} />}
+    </div>
+    <Panel title="Category overview"><EquipmentStack rows={limit === 'All' ? categories : categories.slice(0, Number(limit))}
+      name="name" fields={fields} /></Panel>
+    {category && <>
+      <div className="dashboard-grid">
+        <Panel title="Subcategories"><EquipmentStack rows={subcategories} name="name" fields={fields} /></Panel>
+        <Panel title="Line of service"><EquipmentStack rows={summarize(data.services)} name="name" fields={fields} /></Panel>
+      </div>
+      <Grid rows={data.summary} columns={{ category: 'Category', subcategory: 'Subcategory', service: 'Line of service',
+        work_type_group: 'Work type', total: 'Work orders', completed: 'Completed', canceled: 'Canceled', open: 'Open',
+        in_progress: 'In progress', technicians: 'Technicians' }} />
+      <Grid id="work_order_id" rows={data.rows} columns={{ work_order_id: 'Work order', store_number: 'Store',
+        subcategory: 'Subcategory', line_of_service: 'Line of service', normalized_status: 'Status', pm_technician: 'Technician' }} />
+      <Pager page={page} total={data.total} setPage={setPage} />
+      <a className="button secondary" href={'/api/' + exportPath}><Download size={16} />Export category detail</a>
+    </>}
   </>
 }
 

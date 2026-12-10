@@ -1387,7 +1387,8 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
             update fp_member.pm_work_order_snapshots
             set pm_technician = 'Field Technician', work_type = 'PM', priority = 'High',
                 close_notes = 'Pump inspection', created_at_source = '2027-01-31 23:59',
-                short_description = '=1+1', actual_work_duration_minutes = 75
+                short_description = '=1+1', actual_work_duration_minutes = 75,
+                category = 'Equipment', subcategory = 'Pump', line_of_service = 'Maintenance'
             where work_order_id = 'WO-member'
         """)
     origin = "https://field-planner.example.test"
@@ -1406,6 +1407,14 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert result["rows"][0]["close_notes"] == "Pump inspection"
         assert result["work_types"] == [{"pm_technician": "Field Technician", "work_type_group": "Planned Maintenance", "total": 1}]
         assert result["overview"] == {"total": 1, "closed_latest": 0, "duration_flags": 0}
+        category_filters = {"analysis": "category", "analysis_category": "Equipment", "analysis_subcategory": "Pump"}
+        category = client.get(path, params=category_filters).json()
+        assert category["services"] == [{"name": "Maintenance", "status": "Open", "total": 1}]
+        assert category["summary"][0]["technicians"] == 1
+        assert category["rows"][0]["work_order_id"] == "WO-member"
+        assert client.get(path, params={**category_filters, "analysis_mode": "Corrective"}).json()["total"] == 0
+        category_download = client.get(path, params={**category_filters, "format": "xlsx"})
+        assert "pm_work_order_category_detail.xlsx" in category_download.headers["content-disposition"]
         diagnostics = client.get(path, params={"format": "diagnostics"})
         assert diagnostics.status_code == 200
         diagnostics_rows = list(load_workbook(BytesIO(diagnostics.content), read_only=True)["Report"].values)

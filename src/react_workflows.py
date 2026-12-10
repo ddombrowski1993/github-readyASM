@@ -885,7 +885,55 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
     if last:
         conditions.append("created_at_source < cast(:last as date) + interval '1 day'")
         params["last"] = last
+    if filters.get("analysis_mode") in {"Planned Maintenance", "Corrective"}:
+        conditions.append("work_type_group = :analysis_mode")
+        params["analysis_mode"] = filters["analysis_mode"]
     base = "from scoped" + (" where " + " and ".join(conditions) if conditions else "")
+    analysis = filters.get("analysis")
+    category_key = "coalesce(nullif(trim(category), ''), 'Blank')"
+    subcategory_key = "coalesce(nullif(trim(subcategory), ''), 'Blank')"
+    service_key = "coalesce(nullif(trim(line_of_service), ''), 'Blank')"
+    category = filters.get("analysis_category")
+    subcategory = filters.get("analysis_subcategory")
+    if analysis == "category":
+        breakdown = {}
+        for name, expression, scope, bindings in [
+            ("categories", category_key, base, params),
+            ("subcategories", subcategory_key, base + (" and " if conditions else " where ") + f"{category_key} = :analysis_category",
+             {**params, "analysis_category": category}),
+        ]:
+            if name == "subcategories" and not category:
+                breakdown[name] = []
+                continue
+            breakdown[name] = records(session.execute(text(
+                f"{scoped} select {expression} as name, normalized_status as status, count(*) as total {scope} group by 1, 2 order by 1, 2"
+            ), bindings))
+        if category:
+            base += (" and " if conditions else " where ") + f"{category_key} = :analysis_category"
+            params["analysis_category"] = category
+            if subcategory:
+                base += f" and {subcategory_key} = :analysis_subcategory"
+                params["analysis_subcategory"] = subcategory
+        if export is None:
+            breakdown["services"] = records(session.execute(text(f"""
+                {scoped} select {service_key} as name, normalized_status as status, count(*) as total
+                {base} group by 1, 2 order by 1, 2
+            """), params)) if category else []
+            breakdown["summary"] = records(session.execute(text(f"""
+                {scoped} select {category_key} as category, {subcategory_key} as subcategory, {service_key} as service,
+                    work_type_group, count(*) as total, count(distinct pm_technician) as technicians,
+                    count(*) filter (where normalized_status = 'Completed') as completed,
+                    count(*) filter (where normalized_status = 'Canceled') as canceled,
+                    count(*) filter (where normalized_status = 'Open') as open,
+                    count(*) filter (where normalized_status = 'In Progress') as in_progress
+                {base} group by 1, 2, 3, 4 order by total desc, 1, 2, 3, 4 limit 100
+            """), params))
+            count = session.scalar(text(f"{scoped} select count(*) {base}"), params)
+            rows = records(session.execute(text(f"""
+                {scoped} select work_order_id, store_number, category, subcategory, line_of_service, normalized_status, pm_technician
+                {base} order by created_at_source desc nulls last, id desc limit :size offset :offset
+            """), params))
+            return {**breakdown, "total": count, "rows": rows}
     ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
     diagnostics_sql = scoped + """
         select original_status as status, normalized_status, count(*) as "Count"
