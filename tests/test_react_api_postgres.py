@@ -1652,13 +1652,20 @@ def test_work_order_import_persists_baseline_and_changes(api_environment, monkey
         filters = {"run": updated.json()["upload_run_id"], "event_type": "NEWLY_COMPLETED"}
         data = client.get(changes, params=filters).json()
         assert data["total"] == 1 and data["rows"][0]["work_order_id"] == "WO-member"
+        default = client.get(changes, params={"default_event_type": "completed"}).json()
+        assert default["selected_types"] == ["NEWLY_COMPLETED"] and default["rows"] == data["rows"]
+        assert client.get(changes).json()["selected_types"] == []
+        assert client.get(changes, params={"run": 1, "default_event_type": "completed"}).json()["selected_types"] == []
         assert data["daily"][0]["total"] == data["technicians"][0]["total"] == 1
         assert client.get(changes, params={"run": 1}).json()["total"] == 0
         assert client.get(changes, params={"run": 999}).status_code == 404
         assert client.get(changes.replace("/3/", "/4/")).status_code == 403
         excel = client.get(changes, params={**filters, "format": "xlsx"})
         assert excel.status_code == 200
+        default_excel = client.get(changes, params={"default_event_type": "completed", "format": "xlsx"})
+        assert default_excel.status_code == 200
         rows = list(load_workbook(BytesIO(excel.content), read_only=True)["Report"].values)
+        assert list(load_workbook(BytesIO(default_excel.content), read_only=True)["Report"].values) == rows
         assert len(rows) == 2 and rows[1][2] == "WO-member" and rows[1][5] == "NEWLY_COMPLETED"
         react_history = client.get(path.replace("/import", "/history")).json()["rows"]
 

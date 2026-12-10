@@ -1309,7 +1309,10 @@ def work_order_changes(request):
     if run is not None and (not run.isascii() or not run.isdecimal() or len(run) > 9):
         raise ApiError(400, "Choose a valid upload run.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        result = workflows.work_order_changes(session, slug, page, kinds, int(run) if run is not None else None, export=output == "xlsx")
+        result = workflows.work_order_changes(
+            session, slug, page, kinds, int(run) if run is not None else None,
+            export=output == "xlsx", default_completed=params.get("default_event_type") == "completed",
+        )
     if result is None:
         raise ApiError(404, "Upload run not found.")
     if output:

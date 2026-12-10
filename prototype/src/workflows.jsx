@@ -710,25 +710,27 @@ const WorkOrderChangeCharts = lazy(() => import('./WorkOrderChangeCharts'))
 const WorkOrderOverviewCharts = lazy(() => import('./WorkOrderChangeCharts').then(module => ({ default: module.WorkOrderOverviewCharts })))
 
 function WorkOrderChanges({ path, run, loaded, onLoad, onClearRun, onExpired }) {
-  const [types, setTypes] = useState([])
+  const [types, setTypes] = useState(null)
   const [page, setPage] = useState(1)
   const params = new URLSearchParams({ page })
   if (run) params.set('run', run.id)
-  for (const type of types) params.append('event_type', type)
+  if (types === null && !run) params.set('default_event_type', 'completed')
+  for (const type of types ?? []) params.append('event_type', type)
   const query = path + '?' + params
   const { data, error } = useResource(loaded ? query : null, onExpired)
   if (!loaded) return <Button onClick={onLoad}>Load daily changes</Button>
   if (!data) return <Pending error={error} />
+  const selectedTypes = data.selected_types
   return <>
     <p>When the workbook has no closing timestamp, the date shows when the completed or canceled status was first observed.</p>
     <div className="filterbar">
       {run && <><span>Upload #{run.id} · {run.original_filename}</span><Button onClick={onClearRun}>Show all uploads</Button></>}
       <label className="select-control">Event types
-        <select aria-label="Work-order event types" multiple value={types} onChange={event => {
+        <select aria-label="Work-order event types" multiple value={selectedTypes} onChange={event => {
           setTypes(Array.from(event.target.selectedOptions, option => option.value)); setPage(1)
         }}>{data.types.map(type => <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>)}</select>
       </label>
-      {types.length > 0 && <Button onClick={() => { setTypes([]); setPage(1) }}>Clear event filters</Button>}
+      {selectedTypes.length > 0 && <Button onClick={() => { setTypes([]); setPage(1) }}>Clear event filters</Button>}
       {data.total > 0 && <a className="button secondary" href={'/api/' + query + '&format=xlsx'}>
         <Download size={16} />Export daily changes</a>}
     </div>

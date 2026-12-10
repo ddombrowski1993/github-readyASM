@@ -1106,7 +1106,7 @@ def work_order_history(session, slug, page, export=False):
     return {"rows": rows, "total": total}
 
 
-def work_order_changes(session, slug, page, event_types, run_id, export=False):
+def work_order_changes(session, slug, page, event_types, run_id, export=False, default_completed=False):
     columns = ("detected_at", "upload_run_id", "work_order_id", "store_number", "pm_technician",
                "event_type", "field_name", "previous_value", "new_value")
     scoped = "from pm_work_order_change_events where workspace_key = :slug"
@@ -1117,6 +1117,8 @@ def work_order_changes(session, slug, page, event_types, run_id, export=False):
             return None
         scoped += " and upload_run_id = :run_id"
     types = list(session.scalars(text(f"select distinct event_type {scoped} order by event_type"), params))
+    if default_completed and not event_types and "NEWLY_COMPLETED" in types:
+        event_types = ["NEWLY_COMPLETED"]
     if event_types:
         scoped += " and event_type = any(:types)"
         params["types"] = event_types
@@ -1135,7 +1137,8 @@ def work_order_changes(session, slug, page, event_types, run_id, export=False):
         {scoped} group by 1, 2 order by total desc, pm_technician, event_type limit 30
     """), params))
     rows = records(session.execute(text(ordered + " limit 25 offset :offset"), {**params, "offset": (page - 1) * 25}))
-    return {"rows": rows, "total": total, "types": types, "daily": daily, "technicians": technicians}
+    return {"rows": rows, "total": total, "types": types, "selected_types": event_types,
+            "daily": daily, "technicians": technicians}
 
 
 def work_order_workbook(columns, rows):
