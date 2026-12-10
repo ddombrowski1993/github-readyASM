@@ -1405,6 +1405,9 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert result["facets"]["priority"] == ["High"]
         assert result["rows"][0]["work_order_id"] == "WO-member"
         assert result["rows"][0]["close_notes"] == "Pump inspection"
+        assert result["rows"][0]["present_in_latest_upload"] is True
+        assert result["rows"][0]["first_seen_at"] and result["rows"][0]["last_seen_at"]
+        assert result["rows"][0]["duration_display"] == "1 hr 15 min"
         assert result["work_types"] == [{"pm_technician": "Field Technician", "work_type_group": "Planned Maintenance", "total": 1}]
         assert result["overview"] == {"total": 1, "closed_latest": 0, "duration_flags": 0}
         technician_filters = {"analysis": "technician", "analysis_technician": "Field Technician"}

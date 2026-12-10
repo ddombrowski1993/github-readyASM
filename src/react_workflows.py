@@ -868,6 +868,8 @@ def work_order_import(session, slug, actor, filename, payload, params):
 
 
 def work_order_register(session, workspace_slug, query, page, filters=None, export=False):
+    from src.work_order_detail import format_duration, inferred_duration_minutes
+
     filters = filters or {}
     size = int(filters.get("size", 25))
     if size not in {25, 50, 100, 250}:
@@ -888,7 +890,8 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
                    work_type, category, subcategory, line_of_service, short_description, original_status,
                    created_at_source, duration_status, expected_min_minutes, expected_max_minutes,
                    actual_work_duration_minutes, actual_work_start, actual_work_end,
-                   additional_comments, close_notes, work_notes, closed_by, present_in_latest_upload
+                   additional_comments, close_notes, work_notes, closed_by, present_in_latest_upload,
+                   first_seen_at, last_seen_at
             from pm_work_order_snapshots where workspace_key = :key
         )
     """
@@ -1029,6 +1032,8 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         group by 1 order by total desc, status
     """), params))
     rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
+    for row in rows:
+        row["duration_display"] = format_duration(inferred_duration_minutes(row))
     work_types = records(session.execute(text(f"""
         {scoped} select pm_technician, work_type_group, count(*) as total {base}
         group by 1, 2 order by 1, 2

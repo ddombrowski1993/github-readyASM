@@ -312,8 +312,13 @@ export function WorkOrderRegister({ workspace, onExpired }) {
   const detailColumns = { work_order_id: 'Work order', record_number: 'Record number', store_number: 'Store',
     location: 'Location', assigned_to: 'Assigned to', pm_technician: 'PM technician', normalized_status: 'Status',
     original_status: 'Source status', priority: 'Priority', category: 'Category', subcategory: 'Subcategory',
-    line_of_service: 'Line of service', short_description: 'Description', work_type: 'Work type', created_at_source: 'Created',
-    actual_work_duration_minutes: 'Recorded duration (minutes)', duration_status: 'Duration status', closed_by: 'Closed by',
+    line_of_service: 'Line of service', short_description: 'Description', work_type: 'Source work type',
+    work_type_group: 'Work type group', created_at_source: 'Created',
+    actual_work_start: 'Actual work started', actual_work_end: 'Actual work ended',
+    actual_work_duration_minutes: 'Recorded duration (minutes)', duration_display: 'Calculated duration',
+    expected_min_minutes: 'Expected minimum (minutes)', expected_max_minutes: 'Expected maximum (minutes)',
+    duration_status: 'Duration status', closed_by: 'Closed by',
+    present_in_latest_upload: 'Present in latest upload', first_seen_at: 'First seen in an upload', last_seen_at: 'Last seen in an upload',
     additional_comments: 'Additional comments', close_notes: 'Close notes', work_notes: 'Work notes' }
   return <><h1>Work Order Analytics</h1>
     <details className="panel"><summary>Snapshot schema diagnostic</summary>
@@ -399,7 +404,10 @@ export function WorkOrderRegister({ workspace, onExpired }) {
         <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} />
       </Panel>
       {selected && <Panel title={'Work order ' + selected.work_order_id} action={<Button onClick={() => setSelected(null)}>Close work order</Button>}>
-        <Grid rows={Object.entries(detailColumns).map(([key, field]) => ({ field, value: selected[key] }))}
+        <Grid rows={Object.entries(detailColumns).map(([key, field]) => {
+          const value = selected[key]
+          return { field, value: typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value }
+        })}
           id="field" columns={{ field: 'Field', value: 'Value' }} />
       </Panel>}</> : <Pending error={error} />}
   </>
