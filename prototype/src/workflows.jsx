@@ -373,17 +373,33 @@ function WorkOrderImport({ path, onExpired, onImported }) {
   const [digest, setDigest] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
-  async function upload(confirm) {
+  async function upload(action) {
     if (!file || busy) return
     setBusy(true)
     setNotice(null)
     const params = new URLSearchParams({ name: file.name, sheet })
     if (mapping) params.set('mapping', JSON.stringify(mapping))
-    if (confirm) { params.set('confirm', 'true'); params.set('digest', digest) }
+    if (action !== 'preview') params.set('digest', digest)
+    if (action === 'import') params.set('confirm', 'true')
+    if (action === 'duplicates') params.set('format', 'duplicates')
     try {
-      const result = await api(path + '?' + params, { method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream' }, body: file })
-      if (confirm) {
+      const options = { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }
+      if (action === 'duplicates') {
+        const response = await fetch('/api/' + path + '?' + params, options)
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}))
+          throw Object.assign(new Error(body.error || 'Could not download duplicate rows.'), { status: response.status })
+        }
+        const url = URL.createObjectURL(await response.blob())
+        const link = document.createElement('a')
+        link.href = url
+        link.download = 'pm_work_order_duplicate_preview.xlsx'
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+        return
+      }
+      const result = await api(path + '?' + params, options)
+      if (action === 'import') {
         setDigest('')
         setNotice({ text: `Imported ${result.work_order_count} work orders. ${result.baseline ? 'Baseline created.' : `${result.changed_count} changes recorded.`}` })
         onImported()
@@ -399,6 +415,7 @@ function WorkOrderImport({ path, onExpired, onImported }) {
     } finally { setBusy(false) }
   }
   const validation = preview?.validation
+  const fieldLabel = key => preview.fields.find(field => field.key === key)?.label ?? key
   const tableColumns = { work_order_id: 'Work order', store_number: 'Store', category: 'Category', normalized_status: 'Status',
     pm_technician: 'PM technician', duration_status: 'Duration status' }
   return <details className="panel"><summary>Upload work-order workbook</summary>
@@ -407,22 +424,30 @@ function WorkOrderImport({ path, onExpired, onImported }) {
         onChange={event => { setFile(event.target.files[0] ?? null); setSheet(''); setMapping(null); setPreview(null); setDigest(''); setNotice(null) }} /></label>
       {preview && <Select label="Work-order worksheet" value={sheet} options={preview.sheets}
         onChange={value => { if (!busy) { setSheet(value); setMapping(null); setDigest('') } }} />}
-      <Button disabled={!file || busy} onClick={() => upload(false)}>{busy ? 'Processing…' : 'Validate work-order workbook'}</Button>
+      <Button disabled={!file || busy} onClick={() => upload('preview')}>{busy ? 'Processing…' : 'Validate work-order workbook'}</Button>
     </div>
     {preview && sheet === preview.sheet && <details><summary>Column mapping</summary>
       <div className="filterbar">{preview.fields.map(({ key, label }) => <Select key={key} label={label} value={mapping?.[key] ?? ''}
         options={[{ value: '', label: 'No column' }, ...preview.columns]}
         onChange={value => { if (!busy) { setMapping(previous => ({ ...previous, [key]: value })); setDigest('') } }} />)}</div>
+      {!!Object.keys(validation.ambiguous).length && <details><summary>Column mapping recommendations</summary>
+        <Grid id="field" rows={Object.entries(validation.ambiguous).map(([key, recommendation]) => ({
+          field: fieldLabel(key), recommended: recommendation.recommended,
+          alternatives: (recommendation.other_candidates ?? []).join(', '),
+        }))} columns={{ field: 'Field', recommended: 'Strongest header match', alternatives: 'Other possible columns' }} />
+      </details>}
     </details>}
     {digest && <Panel title="Work-order validation preview">
       <p>{validation.rows} rows · {validation.unique_work_orders} unique work orders · {validation.duplicate_row_count} duplicate rows · {validation.missing_work_order_ids} missing IDs · {validation.missing_or_invalid_durations} missing or invalid durations</p>
-      {validation.missing_required.length > 0 && <p role="alert">Required mappings: {validation.missing_required.map(key => preview.fields.find(field => field.key === key)?.label ?? key).join(', ')}</p>}
+      {validation.missing_required.length > 0 && <p role="alert">Required mappings: {validation.missing_required.map(fieldLabel).join(', ')}</p>}
       {validation.mapping_errors.map(error => <p role="alert" key={error}>{error}</p>)}
       {validation.unrecognized_statuses.length > 0 && <p>Grouped as Other: {validation.unrecognized_statuses.join(', ')}</p>}
       <Grid rows={preview.rows} columns={tableColumns} />
       {preview.duplicates.length > 0 && <details><summary>Duplicate work order preview</summary>
-        <Grid rows={preview.duplicates} id="source_row_number" columns={{ source_row_number: 'Workbook row', ...tableColumns }} /></details>}
-      <Button variant="primary" disabled={busy || !validation.can_import} onClick={() => upload(true)}>Import and compare work orders</Button>
+        <p>Showing {preview.duplicates.length} of {preview.duplicate_preview_count} duplicate work-order rows.</p>
+        <Grid rows={preview.duplicates} id="source_row_number" columns={{ source_row_number: 'Workbook row', ...tableColumns, short_description: 'Description' }} />
+        <Button icon={Download} disabled={busy} onClick={() => upload('duplicates')}>Download duplicate preview</Button></details>}
+      <Button variant="primary" disabled={busy || !validation.can_import} onClick={() => upload('import')}>Import and compare work orders</Button>
     </Panel>}
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
   </details>

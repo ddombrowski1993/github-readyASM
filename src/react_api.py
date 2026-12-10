@@ -1235,6 +1235,8 @@ def process_work_order_import(request, actor, slug, schema, filename, payload):
     params = request.query_params
     if len(request.scope["query_string"]) > 16384:
         raise ApiError(400, "Too many workbook mapping inputs.")
+    if params.get("format") not in {None, "duplicates"} or (params.get("format") and params.get("confirm") == "true"):
+        raise ApiError(400, "Choose import or duplicate workbook export.")
     lock = request.app.state.equipment_import_lock
     if not lock.acquire(blocking=False):
         raise ApiError(429, "Another workbook is being processed. Try again shortly.")
@@ -1243,6 +1245,9 @@ def process_work_order_import(request, actor, slug, schema, filename, payload):
             result = workflows.work_order_import(session, slug, actor["email"] or actor["username"], filename, payload, params)
             if params.get("confirm") == "true":
                 session.commit()
+        if params.get("format") == "duplicates":
+            return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            headers={"Content-Disposition": 'attachment; filename="pm_work_order_duplicate_preview.xlsx"'})
         return JSONResponse(result)
     except ValueError as error:
         raise ApiError(400, str(error)) from None

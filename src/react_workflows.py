@@ -820,18 +820,26 @@ def work_order_import(session, slug, actor, filename, payload, params):
     validation = orders.validate_normalized(normalized, mapping, ambiguous)
     metadata = json.dumps([slug, filename, sheet, mapping], sort_keys=True).encode()
     digest = sha256(metadata + b"\0" + payload).hexdigest()
+    ids = normalized["work_order_id"]
+    duplicates = normalized[ids.ne("") & ids.duplicated(keep=False)]
+    if params.get("format") == "duplicates":
+        if digest != params.get("digest"):
+            raise ValueError("Validate this workbook, worksheet, and mapping before exporting.")
+        columns = ["source_row_number", "work_order_id", "record_number", "store_number", "status",
+                   "short_description", "pm_technician"]
+        rows = (dict(zip(columns, row)) for row in duplicates[columns].itertuples(index=False, name=None))
+        return work_order_workbook(columns, rows)
     if params.get("confirm") == "true":
         if digest != params.get("digest") or not validation["can_import"]:
             raise ValueError("Validate this workbook, worksheet, and mapping before importing.")
         return orders.import_work_order_snapshot(session, slug, actor, normalized, filename, payload, sheet)
     preview_fields = ["work_order_id", "record_number", "store_number", "created_at", "status", "normalized_status",
                       "category", "subcategory", "work_type", "pm_technician", "duration_status"]
-    ids = normalized["work_order_id"]
-    duplicates = normalized[ids.ne("") & ids.duplicated(keep=False)]
     return {"sheets": sheets, "sheet": sheet, "columns": columns, "mapping": mapping,
             "fields": [{"key": key, "label": orders.FIELD_LABELS.get(key, key)} for key in orders.NORMALIZED_FIELDS],
             "validation": validation, "digest": digest, "rows": json_records(normalized[preview_fields].head(50)),
-            "duplicates": json_records(duplicates[["source_row_number", *preview_fields]].head(100))}
+            "duplicate_preview_count": len(duplicates),
+            "duplicates": json_records(duplicates[["source_row_number", "short_description", *preview_fields]].head(100))}
 
 
 def work_order_register(session, workspace_slug, query, page, filters=None, export=False):

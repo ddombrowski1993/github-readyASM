@@ -1432,11 +1432,14 @@ def test_work_order_import_persists_baseline_and_changes(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
-    def workbook(status):
+    def workbook(status, duplicates=False):
         output = BytesIO()
         book = Workbook()
-        book.active.append(["Work Order", "Status", "Store Number"])
-        book.active.append(["WO-member", status, "101"])
+        book.active.append(["Work Order", "WO ID", "Status", "Store Number"])
+        book.active.append(["WO-member", "alternate", status, "101"])
+        if duplicates:
+            for _ in range(100):
+                book.active.append(["WO-member", "alternate", status, "101"])
         book.save(output)
         return output.getvalue()
 
@@ -1452,6 +1455,17 @@ def test_work_order_import_persists_baseline_and_changes(api_environment):
         assert preview.status_code == 200
         assert preview.json()["validation"]["can_import"]
         assert preview.json()["rows"][0]["store_number"] == "101"
+        assert preview.json()["validation"]["ambiguous"]["work_order_id"]["other_candidates"] == ["WO ID"]
+        duplicate_body = workbook("Open", duplicates=True)
+        duplicate = client.post(path, params=params, headers=headers, content=duplicate_body).json()
+        assert len(duplicate["duplicates"]) == 100 and duplicate["duplicate_preview_count"] == 101
+        duplicate_params = {**params, "format": "duplicates", "digest": duplicate["digest"]}
+        download = client.post(path, params=duplicate_params, headers=headers, content=duplicate_body)
+        assert download.status_code == 200
+        duplicate_rows = list(load_workbook(BytesIO(download.content), read_only=True)["Report"].values)
+        assert len(duplicate_rows) == 102 and duplicate_rows[-1][1] == "WO-member"
+        assert client.post(path, params=duplicate_params, headers=headers, content=first).status_code == 400
+        assert client.get(path.replace("/import", "/history")).json()["total"] == 0
         confirm = {**params, "confirm": "true", "digest": preview.json()["digest"]}
         assert client.post(path.replace("/3/", "/4/"), params=confirm, headers=headers, content=first).status_code == 403
         second = workbook("Closed Complete")
