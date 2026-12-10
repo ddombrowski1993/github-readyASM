@@ -861,7 +861,8 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
                           or lower(trim(coalesce(work_type, ''))) = 'pm' then 'Planned Maintenance'
                         else 'Other' end as work_type_group,
                    work_type, category, subcategory, line_of_service, short_description, original_status,
-                   created_at_source, duration_status, actual_work_duration_minutes, actual_work_start, actual_work_end,
+                   created_at_source, duration_status, expected_min_minutes, expected_max_minutes,
+                   actual_work_duration_minutes, actual_work_start, actual_work_end,
                    additional_comments, close_notes, work_notes, closed_by, present_in_latest_upload
             from pm_work_order_snapshots where workspace_key = :key
         )
@@ -888,6 +889,17 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
     if filters.get("analysis_mode") in {"Planned Maintenance", "Corrective"}:
         conditions.append("work_type_group = :analysis_mode")
         params["analysis_mode"] = filters["analysis_mode"]
+    if filters.get("analysis") == "cancellations":
+        conditions.append("normalized_status = 'Canceled'")
+        if filters.get("analysis_technician"):
+            conditions.append("strpos(lower(pm_technician), lower(:analysis_technician)) > 0")
+            params["analysis_technician"] = filters["analysis_technician"]
+        for key in WORK_ORDER_SEARCH:
+            if filters.get("cancel_" + key):
+                value = filters["cancel_" + key]
+                field = "concat_ws(' ', short_description, additional_comments, close_notes, work_notes)" if key == "short_description" else key
+                conditions.append(f"strpos(lower(coalesce({field}, '')), lower(:cancel_{key})) > 0")
+                params["cancel_" + key] = value
     base = "from scoped" + (" where " + " and ".join(conditions) if conditions else "")
     analysis = filters.get("analysis")
     category_key = "coalesce(nullif(trim(category), ''), 'Blank')"
@@ -937,6 +949,39 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
     ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
     if analysis == "technician":
         return work_order_technician_analysis(session, scoped, base, ordered, params, filters, export)
+    if analysis == "duration":
+        counts_sql = f"{scoped} select coalesce(duration_status, 'Unknown') as status, count(*) as total {base} group by 1 order by 1"
+        if export is None:
+            counts = records(session.execute(text(counts_sql), params))
+        base += (" and " if conditions else " where ") + "duration_status in ('Below Expected Range', 'Above Expected Range')"
+        ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
+        if export is None:
+            from src.work_order_detail import format_duration, inferred_duration_minutes
+
+            rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
+            for row in rows:
+                row["duration_display"] = format_duration(inferred_duration_minutes(row))
+            total = sum(row["total"] for row in counts if row["status"] in {"Below Expected Range", "Above Expected Range"})
+            return {"counts": counts, "rows": rows, "total": total}
+    if analysis == "cancellations" and export != "xlsx":
+        threshold = int(filters.get("repeat_threshold", 3))
+        if not 1 <= threshold <= 20:
+            raise ValueError("Choose a repeat cancellation threshold from 1 to 20.")
+        summary_sql = f"""
+            {scoped} select store_number, count(*) as canceled_count,
+                array_to_string((array_agg(distinct pm_technician order by pm_technician))[1:5], ', ') as technicians_involved,
+                min(created_at_source) as oldest_created, max(created_at_source) as newest_created,
+                array_to_string((array_agg(work_order_id order by created_at_source desc nulls last, id desc))[1:10], ', ') as work_orders
+                {base} group by store_number order by canceled_count desc, store_number
+        """
+        summary = records(session.execute(text(summary_sql), params))
+        repeats = [row for row in summary if row["canceled_count"] >= threshold]
+        if export == "repeats":
+            return work_order_workbook(("store_number", "Canceled Count"),
+                                       ({"store_number": row["store_number"], "Canceled Count": row["canceled_count"]} for row in repeats))
+        rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
+        return {"summary": summary[:100], "repeats": repeats[:30], "repeat_total": len(repeats),
+                "rows": rows, "total": sum(row["canceled_count"] for row in summary)}
     diagnostics_sql = scoped + """
         select original_status as status, normalized_status, count(*) as "Count"
         from scoped group by 1, 2 order by 3 desc, 1, 2

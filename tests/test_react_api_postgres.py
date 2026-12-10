@@ -1453,6 +1453,45 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert client.get(path.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
 
 
+def test_work_order_review_panels_and_exports(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            UPDATE fp_member.pm_work_order_snapshots
+            SET normalized_status = 'Canceled', pm_technician = 'Field Technician', close_notes = 'Rain delay',
+                duration_status = 'Above Expected Range', actual_work_duration_minutes = 75, expected_max_minutes = 60
+            WHERE work_order_id = 'WO-member';
+            INSERT INTO fp_member.pm_work_order_snapshots
+                (workspace_key, work_order_id, store_number, normalized_status, pm_technician, close_notes, duration_status,
+                 first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
+            VALUES ('member', 'WO-repeat', '101', 'Canceled', 'Field Technician', 'Rain delay', 'Missing Duration',
+                    now(), now(), true, now(), now());
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/work-orders"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        duration = client.get(path, params={"analysis": "duration"}).json()
+        assert duration["total"] == 1 and duration["rows"][0]["expected_max_minutes"] == 60
+        assert duration["rows"][0]["duration_display"] == "1 hr 15 min"
+        assert {row["status"] for row in duration["counts"]} == {"Above Expected Range", "Missing Duration"}
+        duration_file = client.get(path, params={"analysis": "duration", "format": "xlsx"})
+        assert len(list(load_workbook(BytesIO(duration_file.content), read_only=True)["Report"].values)) == 2
+        filters = {"analysis": "cancellations", "repeat_threshold": 2, "cancel_short_description": "rain"}
+        canceled = client.get(path, params=filters).json()
+        assert canceled["total"] == 2 and canceled["repeat_total"] == 1
+        assert canceled["summary"][0]["technicians_involved"] == "Field Technician"
+        assert client.get(path, params={**filters, "repeat_threshold": 3}).json()["repeat_total"] == 0
+        assert client.get(path, params={**filters, "analysis_technician": "someone else"}).json()["total"] == 0
+        repeats = client.get(path, params={**filters, "format": "repeats"})
+        assert list(load_workbook(BytesIO(repeats.content), read_only=True)["Report"].values)[1] == ("101", 2)
+        assert client.get(path.replace("/3/", "/4/"), params=filters).status_code == 403
+
+
 def test_work_order_import_persists_baseline_and_changes(api_environment):
     from openpyxl import Workbook, load_workbook
     from starlette.testclient import TestClient

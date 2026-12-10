@@ -336,6 +336,10 @@ export function WorkOrderRegister({ workspace, onExpired }) {
     <details className="panel"><summary>Work order technician performance</summary>
       <WorkOrderTechnicians key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
     </details>
+    {['duration', 'cancellations'].map(review => <details className="panel" key={review}>
+      <summary>{review === 'duration' ? 'Work order duration review' : 'Work order cancellations'}</summary>
+      <WorkOrderReview key={JSON.stringify([filters, query, revision])} path={base} filters={params} review={review} onExpired={onExpired} />
+    </details>)}
     <details className="panel"><summary>Work order duration settings</summary>
       <WorkOrderDurationRules path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
     </details>
@@ -386,6 +390,60 @@ export function WorkOrderRegister({ workspace, onExpired }) {
         <Grid rows={Object.entries(detailColumns).map(([key, field]) => ({ field, value: selected[key] }))}
           id="field" columns={{ field: 'Field', value: 'Value' }} />
       </Panel>}</> : <Pending error={error} />}
+  </>
+}
+
+function WorkOrderReview({ path, filters, review, onExpired }) {
+  const [opened, setOpened] = useState(false)
+  const [page, setPage] = useState(1)
+  const [applied, setApplied] = useState({})
+  const params = new URLSearchParams(filters)
+  params.set('analysis', review)
+  params.set('size', 25)
+  params.set('page', page)
+  for (const [key, value] of Object.entries(applied)) if (value) params.set(key, value)
+  const query = path + '?' + params
+  const { data, error } = useResource(opened ? query : null, onExpired, true)
+  const duration = review === 'duration'
+  if (!opened) return <Button onClick={() => setOpened(true)}>{duration ? 'Load duration review' : 'Load cancellation analysis'}</Button>
+  if (!data) return <Pending error={error} />
+  const durationRows = duration ? data.counts : []
+  return <>
+    {error && <p role="alert">{error}</p>}
+    {duration ? <>
+      <p>Duration flags identify records for review.</p>
+      <div className="stats">{durationRows.map(row => <Stat key={row.status} label={row.status} value={row.total} icon={ClipboardList}
+        tone={['Below Expected Range', 'Above Expected Range', 'Invalid Duration', 'Missing Duration'].includes(row.status) ? 'orange' : 'blue'} />)}</div>
+      <Panel title="Duration status"><EquipmentStack rows={durationRows} name="status" fields={{ total: ['Work orders', '#ff7a00'] }} /></Panel>
+    </> : <>
+      <form className="filterbar" onSubmit={event => {
+        event.preventDefault(); setApplied(Object.fromEntries(new FormData(event.currentTarget))); setPage(1)
+      }}>
+        {Object.entries({ cancel_store_number: 'Cancellation store number', analysis_technician: 'Cancellation technician',
+          cancel_work_order_id: 'Canceled work order', cancel_short_description: 'Cancellation notes or description' }).map(([key, label]) =>
+          <label className="select-control" key={key}>{label}<input name={key} maxLength={250} /></label>)}
+        <label className="select-control">Repeat cancellation threshold<input name="repeat_threshold" type="number" min="1" max="20" defaultValue="3" required /></label>
+        <Button type="submit" variant="primary">Apply cancellation filters</Button>
+      </form>
+      <div className="stats">
+        <Stat label="Canceled work orders" value={data.total} tone="orange" icon={ClipboardList} />
+        <Stat label="Repeat cancellation stores" value={data.repeat_total} tone="blue" icon={ClipboardList} />
+      </div>
+      <Panel title="Stores with repeat cancellations"><EquipmentStack rows={data.repeats.map(row => ({ ...row, store_number: row.store_number ?? 'Blank' }))}
+        name="store_number" fields={{ canceled_count: ['Canceled', '#ef4444'] }} /></Panel>
+      <Grid id="store_number" rows={data.summary} columns={{ store_number: 'Store', canceled_count: 'Canceled',
+        technicians_involved: 'Technicians', oldest_created: 'Oldest created', newest_created: 'Newest created', work_orders: 'Work orders' }} />
+      {data.repeat_total > 0 && <a className="button secondary" href={'/api/' + query + '&format=repeats'}>
+        <Download size={16} />Export repeat cancellation stores</a>}
+    </>}
+    <Grid id="work_order_id" rows={data.rows} columns={{ work_order_id: 'Work order', store_number: 'Store',
+      pm_technician: 'Technician', work_type_group: 'Work type', category: 'Category', subcategory: 'Subcategory',
+      line_of_service: 'Line of service', ...(duration ? { duration_display: 'Duration', expected_min_minutes: 'Expected minimum',
+        expected_max_minutes: 'Expected maximum', duration_status: 'Duration status' } : { normalized_status: 'Status', created_at_source: 'Created' }),
+      short_description: 'Description' }} />
+    <Pager page={page} total={data.total} setPage={setPage} />
+    {data.total > 0 && <a className="button secondary" href={'/api/' + query + '&format=xlsx'}>
+      <Download size={16} />{duration ? 'Export duration exceptions' : 'Export canceled work orders'}</a>}
   </>
 }
 

@@ -1342,10 +1342,13 @@ def work_order_register(request):
         filters.update({key: params[key] for key in ("analysis", "analysis_category", "analysis_subcategory", "analysis_mode") if key in params})
     elif params.get("analysis") == "technician":
         filters.update({key: params[key] for key in ("analysis", "analysis_technician") if key in params})
+    elif params.get("analysis") in {"duration", "cancellations"}:
+        keys = ("analysis", "analysis_technician", "repeat_threshold", "cancel_store_number", "cancel_work_order_id", "cancel_short_description")
+        filters.update({key: params[key] for key in keys if key in params})
     if len(request.scope["query_string"]) > 16384:
         raise ApiError(400, "Too many work-order filters.")
     export = params.get("format")
-    if export not in {None, "xlsx", "diagnostics"}:
+    if export not in {None, "xlsx", "diagnostics", "repeats"} or (export == "repeats" and filters.get("analysis") != "cancellations"):
         raise ApiError(400, "Choose Excel for work-order detail.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
@@ -1360,6 +1363,10 @@ def work_order_register(request):
             filename = "pm_work_order_category_detail.xlsx"
         elif filters.get("analysis") == "technician":
             filename = "pm_work_order_technician_summary.xlsx"
+        elif filters.get("analysis") == "duration":
+            filename = "pm_work_order_duration_exceptions.xlsx"
+        elif filters.get("analysis") == "cancellations":
+            filename = "pm_work_order_repeat_cancellations.xlsx" if export == "repeats" else "pm_work_order_canceled.xlsx"
         return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="{filename}"'})
     return safe_json(result)
