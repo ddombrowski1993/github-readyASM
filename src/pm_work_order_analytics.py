@@ -420,26 +420,30 @@ def load_duration_rules():
     ensure_analytics_ready()
     key = workspace_key()
     with analytics_session("PM work order duration rules") as session:
-        rows = session.execute(
-            select(PMWorkOrderDurationRule).where(
-                PMWorkOrderDurationRule.workspace_key == key,
-                PMWorkOrderDurationRule.active.is_(True),
-            )
-        ).scalars().all()
-        return [
-            {
-                "id": row.id,
-                "rule_name": row.rule_name,
-                "category": row.category or "",
-                "subcategory": row.subcategory or "",
-                "line_of_service": row.line_of_service or "",
-                "work_type": row.work_type or "",
-                "short_description_pattern": row.short_description_pattern or "",
-                "min_minutes": row.min_minutes,
-                "max_minutes": row.max_minutes,
-            }
-            for row in rows
-        ]
+        return duration_rules(session, key)
+
+
+def duration_rules(session, key):
+    rows = session.execute(
+        select(PMWorkOrderDurationRule).where(
+            PMWorkOrderDurationRule.workspace_key == key,
+            PMWorkOrderDurationRule.active.is_(True),
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": row.id,
+            "rule_name": row.rule_name,
+            "category": row.category or "",
+            "subcategory": row.subcategory or "",
+            "line_of_service": row.line_of_service or "",
+            "work_type": row.work_type or "",
+            "short_description_pattern": row.short_description_pattern or "",
+            "min_minutes": row.min_minutes,
+            "max_minutes": row.max_minutes,
+        }
+        for row in rows
+    ]
 
 
 def matching_rule(row, rules):
@@ -853,20 +857,24 @@ def save_duration_rule(rule):
     ensure_analytics_ready()
     key = workspace_key()
     with analytics_session("PM work order duration rule") as session:
-        session.add(
-            PMWorkOrderDurationRule(
-                workspace_key=key,
-                rule_name=rule["rule_name"],
-                category=rule.get("category") or None,
-                subcategory=rule.get("subcategory") or None,
-                line_of_service=rule.get("line_of_service") or None,
-                work_type=rule.get("work_type") or None,
-                short_description_pattern=rule.get("short_description_pattern") or None,
-                min_minutes=nullable_float(rule.get("min_minutes")),
-                max_minutes=nullable_float(rule.get("max_minutes")),
-                notes=rule.get("notes") or None,
-            )
+        add_duration_rule(session, key, rule)
+
+
+def add_duration_rule(session, key, rule):
+    session.add(
+        PMWorkOrderDurationRule(
+            workspace_key=key,
+            rule_name=rule["rule_name"],
+            category=rule.get("category") or None,
+            subcategory=rule.get("subcategory") or None,
+            line_of_service=rule.get("line_of_service") or None,
+            work_type=rule.get("work_type") or None,
+            short_description_pattern=rule.get("short_description_pattern") or None,
+            min_minutes=nullable_float(rule.get("min_minutes")),
+            max_minutes=nullable_float(rule.get("max_minutes")),
+            notes=rule.get("notes") or None,
         )
+    )
 
 
 def summary_counts():

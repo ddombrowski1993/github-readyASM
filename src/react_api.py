@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from functools import partial
 from hashlib import sha256
 import json
+from math import isfinite
 import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -1223,6 +1224,48 @@ def equipment_planned_progress(request):
             raise ApiError(400, str(error)) from None
 
 
+def work_order_duration_rules(request):
+    from src.pm_work_order_analytics import duration_rules
+
+    _, slug, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(duration_rules(session, slug))
+
+
+async def write_work_order_duration_rule(request):
+    require_origin(request)
+    data = await json_payload(request, limit=16384)
+    return await run_in_threadpool(save_work_order_duration_rule, request, data)
+
+
+def save_work_order_duration_rule(request, data):
+    from src.pm_work_order_analytics import add_duration_rule
+
+    _, slug, schema = workspace_context(request)
+    fields = {"rule_name": 180, "category": 180, "subcategory": 180, "line_of_service": 180,
+              "work_type": 120, "short_description_pattern": 255, "notes": 4000}
+    rule = {}
+    for key, maximum in fields.items():
+        value = data.get(key, "")
+        if not isinstance(value, str) or len(value.strip()) > maximum:
+            raise ApiError(400, f"Invalid {key.replace('_', ' ')}.")
+        rule[key] = value.strip()
+    if not rule["rule_name"]:
+        raise ApiError(400, "Enter a rule name.")
+    for key in ("min_minutes", "max_minutes"):
+        value = data.get(key)
+        if value is not None and (type(value) not in {int, float} or value < 0 or value > 1e308 or not isfinite(value)):
+            raise ApiError(400, "Enter valid nonnegative duration bounds.")
+        rule[key] = value or None
+    minimum, maximum = rule["min_minutes"], rule["max_minutes"]
+    if minimum is not None and maximum is not None and minimum > maximum:
+        raise ApiError(400, "Minimum duration must be at most the maximum duration.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        add_duration_rule(session, slug, rule)
+        session.commit()
+    return JSONResponse({"ok": True}, status_code=201)
+
+
 def work_order_history(request):
     _, slug, schema = workspace_context(request)
     _, page = search_params(request)
@@ -1586,6 +1629,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),
         Route("/api/workspaces/{workspace}/work-orders/history", work_order_history),
+        Route("/api/workspaces/{workspace}/work-orders/duration-rules", work_order_duration_rules),
+        Route("/api/workspaces/{workspace}/work-orders/duration-rules", write_work_order_duration_rule, methods=["POST"]),
         Route("/api/managed-attendance", managed_attendance),
         Route("/api/workspaces/{workspace}/attendance", attendance_read),
         Route("/api/workspaces/{workspace}/attendance", attendance_write, methods=["POST"]),

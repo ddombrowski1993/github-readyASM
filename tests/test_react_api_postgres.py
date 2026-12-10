@@ -1427,6 +1427,29 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert client.get(path.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
 
 
+def test_work_order_duration_rules_persist_and_are_workspace_scoped(api_environment):
+    from starlette.testclient import TestClient
+    from src.pm_work_order_analytics import matching_rule
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/work-orders/duration-rules"
+    headers = {"Origin": origin}
+    rule = {"rule_name": "Pump inspection", "category": "Equipment", "short_description_pattern": "pump",
+            "min_minutes": 10, "max_minutes": 60, "notes": "Fixture"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        assert client.get(path).json() == []
+        assert client.post(path, json=rule).status_code == 403
+        assert client.post(path.replace("/3/", "/4/"), headers=headers, json=rule).status_code == 403
+        assert client.post(path, headers=headers, json={**rule, "min_minutes": 120}).status_code == 400
+        assert client.post(path, headers=headers, json=rule).status_code == 201
+        saved = client.get(path).json()
+        assert len(saved) == 1 and saved[0]["rule_name"] == "Pump inspection"
+        assert matching_rule({"category": "Equipment", "short_description": "Check pump"}, saved)["max_minutes"] == 60
+
+
 def test_work_order_history_and_excel_are_workspace_scoped(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

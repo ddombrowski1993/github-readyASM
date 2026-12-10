@@ -314,6 +314,9 @@ export function WorkOrderRegister({ workspace, onExpired }) {
     <details className="panel"><summary>Upload history</summary>
       <WorkOrderHistory path={'workspaces/' + workspace + '/work-orders/history'} onExpired={onExpired} />
     </details>
+    <details className="panel"><summary>Work order duration settings</summary>
+      <WorkOrderDurationRules path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
+    </details>
     {error && data && <p role="alert">{error}</p>}
     {data ? <><div className="stats">{data.statuses.map(row => <Stat key={row.status} icon={ClipboardList} tone="blue" label={row.status} value={row.total} />)}</div>
       <Panel title="Work Order Explorer" action={<SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" />}>
@@ -343,6 +346,49 @@ export function WorkOrderRegister({ workspace, onExpired }) {
         <Grid rows={Object.entries(detailColumns).map(([key, field]) => ({ field, value: selected[key] }))}
           id="field" columns={{ field: 'Field', value: 'Value' }} />
       </Panel>}</> : <Pending error={error} />}
+  </>
+}
+
+function WorkOrderDurationRules({ path, onExpired }) {
+  const [loaded, setLoaded] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(null)
+  const { data, error } = useResource(loaded ? path + '?rev=' + revision : null, onExpired, true)
+  const fields = { rule_name: 'Rule name', category: 'Category', subcategory: 'Subcategory',
+    line_of_service: 'Line of service', work_type: 'Work type', short_description_pattern: 'Short-description contains',
+    min_minutes: 'Minimum minutes', max_minutes: 'Maximum minutes' }
+  if (!loaded) return <Button onClick={() => setLoaded(true)}>Load duration rules</Button>
+  if (!data) return <Pending error={error} />
+  async function save(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const values = Object.fromEntries(new FormData(form))
+    for (const key of ['min_minutes', 'max_minutes']) values[key] = values[key] ? Number(values[key]) : null
+    setBusy(true)
+    setNotice(null)
+    try {
+      await post(path, values)
+      form.reset()
+      setRevision(previous => previous + 1)
+      setNotice({ text: 'Duration rule saved. Re-import the current report to apply it to existing work orders.' })
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setNotice({ error: true, text: error.message })
+    } finally { setBusy(false) }
+  }
+  return <>
+    {error && <p role="alert">{error}</p>}
+    <Panel title="Active duration rules"><Grid id="id" rows={data} columns={fields} /></Panel>
+    <form onSubmit={save}>
+      <h3>Add a duration rule</h3>
+      <div className="filterbar">{Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
+        <input name={key} type={key.endsWith('_minutes') ? 'number' : 'text'} required={key === 'rule_name'}
+          min={key.endsWith('_minutes') ? 0 : undefined} step="any" disabled={busy} /></label>)}</div>
+      <label className="select-control">Rule notes<textarea name="notes" maxLength={4000} disabled={busy} /></label>
+      <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Save duration rule'}</Button>
+    </form>
+    {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
   </>
 }
 
