@@ -1464,7 +1464,8 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
     with api_environment.begin() as connection:
         connection.exec_driver_sql("""
             UPDATE fp_member.pm_work_order_snapshots
-            SET original_status = 'Accepted', normalized_status = 'Open', duration_status = 'Above Expected Range'
+            SET original_status = 'Accepted', normalized_status = 'Open', duration_status = 'Above Expected Range',
+                pm_technician = 'Field Technician', category = 'Equipment', actual_work_duration_minutes = 75
             WHERE work_order_id = 'WO-member';
             INSERT INTO fp_member.pm_work_order_snapshots
                 (workspace_key, work_order_id, store_number, original_status, normalized_status, duration_status,
@@ -1485,6 +1486,15 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
     legacy_metrics = {metric.label: int(metric.value.replace(",", "")) for metric in legacy_page.metric
                       if metric.label in {"Total Work Orders", "Open", "Completed", "Duration Flags"}}
     assert legacy_metrics == {"Total Work Orders": 2, "Open": 1, "Completed": 1, "Duration Flags": 1}
+    legacy_page.button(key="view_open").click().run()
+    assert not legacy_page.exception
+    assert legacy_page.session_state["pm_wo_filters"]["normalized_status"] == "Open"
+    active_tables = [item.value for item in legacy_page.dataframe if "work_order_id" in item.value.columns]
+    assert active_tables and active_tables[0]["work_order_id"].tolist() == ["WO-member"]
+    legacy_summary = next(item.value for item in legacy_page.dataframe if "median_duration_display" in item.value.columns)
+    assert legacy_summary.iloc[0]["median_duration_display"] == "1 hr 15 min"
+    legacy_page.button(key="pm_wo_clear_filters").click().run()
+    assert not legacy_page.session_state["pm_wo_filters"]
 
     origin = "https://field-planner.example.test"
     path = "/api/workspaces/3/work-orders"
@@ -1501,6 +1511,12 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
             assert react["overview"]["total"] == legacy_metrics["Total Work Orders"]
             assert react["overview"]["duration_flags"] == legacy_metrics["Duration Flags"]
             assert {row["status"]: row["total"] for row in react["statuses"]} == {"Open": 1, "Completed": 1}
+            filtered = client.get(path, params={"normalized_status": "Open"}).json()
+            assert [row["work_order_id"] for row in filtered["rows"]] == active_tables[0]["work_order_id"].tolist()
+            assert filtered["statuses"] == [{"status": "Open", "total": 1}]
+            assert filtered["snapshot_statuses"] == react["snapshot_statuses"]
+            tech = client.get(path, params={"normalized_status": "Open", "analysis": "technician"}).json()
+            assert tech["summary"][0]["median_duration_display"] == legacy_summary.iloc[0]["median_duration_display"]
             for panel in ("category", "technician", "duration", "cancellations"):
                 assert client.get(path, params={"analysis": panel}).status_code == 200
             assert "pm_work_order_filtered_overview.xlsx" in client.get(path, params={"format": "overview"}).headers["content-disposition"]

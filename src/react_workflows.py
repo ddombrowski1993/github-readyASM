@@ -1008,6 +1008,10 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         {scoped} select pm_technician, work_type_group, count(*) as total {base}
         group by 1, 2 order by 1, 2
     """), params))
+    snapshot_statuses = records(session.execute(text(scoped + """
+        select normalized_status as status, count(*) as total
+        from scoped group by 1 order by total desc, status
+    """), params))
     overview = records(session.execute(text(scoped + """
         select count(*) as total,
             count(*) filter (where duration_status in ('Below Expected Range','Above Expected Range')) as duration_flags
@@ -1018,7 +1022,8 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         and upload_run_id = (select id from pm_work_order_upload_runs where workspace_key = :key
                             order by uploaded_at desc, id desc limit 1)
     """), params)
-    return {"rows": rows, "total": sum(row["total"] for row in counts), "statuses": counts, "facets": facets, "page_size": size,
+    return {"rows": rows, "total": sum(row["total"] for row in counts), "statuses": counts,
+            "snapshot_statuses": snapshot_statuses, "facets": facets, "page_size": size,
             "work_types": work_types, "overview": overview,
             "diagnostics": records(session.execute(text(diagnostics_sql + " limit 100"), params))}
 

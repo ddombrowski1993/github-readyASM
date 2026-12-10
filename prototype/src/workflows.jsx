@@ -350,7 +350,7 @@ export function WorkOrderRegister({ workspace, onExpired }) {
           <Stat icon={ClipboardList} tone="blue" label="Snapshot work orders" value={data.overview.total} />
           <Stat icon={ClipboardList} tone="mint" label="Closed since last upload" value={data.overview.closed_latest} />
           <Stat icon={ClipboardList} tone="orange" label="Duration flags" value={data.overview.duration_flags} />
-          {data.statuses.map(row => <Stat key={row.status} icon={ClipboardList} tone="blue" label={row.status} value={row.total}
+          {data.snapshot_statuses.map(row => <Stat key={row.status} icon={ClipboardList} tone="blue" label={row.status} value={row.total}
             onClick={() => { const next = { ...filters, normalized_status: [row.status] }; setDraft(next); setFilters(next); resetPage(1) }} />)}
         </div>
         <div className="filterbar">{['Corrective', 'Planned Maintenance'].map(type => <Button key={type} onClick={() => {
@@ -366,6 +366,10 @@ export function WorkOrderRegister({ workspace, onExpired }) {
         </details>
       </Panel>
       <Panel title="Work Order Explorer" action={<SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" />}>
+        {Object.entries(filters).some(([, value]) => value.length > 0) && <p>
+          Active filters · {Object.entries(filters).filter(([, value]) => value.length > 0)
+            .map(([key, value]) => (fields[key] ?? searches[key]) + ': ' + (Array.isArray(value) ? value.join(', ') : value)).join(' · ')}
+        </p>}
         <form onSubmit={event => { event.preventDefault(); setFilters(draft); resetPage(1) }}>
           <div className="filterbar">{Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
             <select multiple aria-label={label} value={draft[key] ?? []}
