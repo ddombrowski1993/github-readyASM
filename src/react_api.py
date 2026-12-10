@@ -1231,11 +1231,18 @@ def work_order_register(request):
     filters.update({key: params[key] for key in (*workflows.WORK_ORDER_SEARCH, "created_start", "created_end", "size") if key in params})
     if len(request.scope["query_string"]) > 16384:
         raise ApiError(400, "Too many work-order filters.")
+    export = params.get("format")
+    if export not in {None, "xlsx"}:
+        raise ApiError(400, "Choose Excel for work-order detail.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
-            return safe_json(workflows.work_order_register(session, slug, query, page, filters))
+            result = workflows.work_order_register(session, slug, query, page, filters, export=export == "xlsx")
         except ValueError as error:
             raise ApiError(400, str(error)) from None
+    if export:
+        return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="pm_work_order_filtered_detail.xlsx"'})
+    return safe_json(result)
 
 
 def managed_attendance(request):

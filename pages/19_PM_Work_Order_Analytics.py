@@ -31,6 +31,7 @@ from src.pm_work_order_analytics import (
     workspace_key,
 )
 from src.utils import apply_theme, ensure_database_or_stop, metric_help_card, page_header, require_login, section_header, sidebar_nav
+from src.work_order_detail import DETAIL_COLUMNS, format_duration, inferred_duration_minutes
 
 
 apply_theme()
@@ -97,25 +98,6 @@ def stable_validation_result(validation):
     return result
 
 
-DETAIL_COLUMNS = [
-    "work_order_id",
-    "record_number",
-    "store_number",
-    "pm_technician",
-    "status",
-    "normalized_status",
-    "priority",
-    "work_type",
-    "work_type_group",
-    "category",
-    "subcategory",
-    "line_of_service",
-    "short_description",
-    "duration_display",
-    "duration_status",
-    "closed_by",
-    "created_at",
-]
 REQUIRED_DETAIL_COLUMNS = ["work_order_id", "store_number", "status", "normalized_status"]
 
 
@@ -128,28 +110,6 @@ def work_type_group(value):
     return "Other"
 
 
-def display_minutes(value):
-    if value is None or pd.isna(value):
-        return None
-    minutes = float(value)
-    if minutes > 12 * 60:
-        minutes = minutes / 60
-    return round(minutes, 2)
-
-
-def inferred_duration_minutes(row):
-    raw_minutes = display_minutes(row.get("actual_work_duration_minutes"))
-    start = pd.to_datetime(row.get("actual_work_start"), errors="coerce")
-    end = pd.to_datetime(row.get("actual_work_end"), errors="coerce")
-    if pd.notna(start) and pd.notna(end):
-        derived = (end - start).total_seconds() / 60
-        if 0 <= derived <= 24 * 60:
-            if raw_minutes is None:
-                return round(derived, 2)
-            return round(derived, 2) if abs(derived - raw_minutes) > max(10, derived * 0.25) else raw_minutes
-    return raw_minutes
-
-
 def safe_detail_df(df, required_columns=None):
     required_columns = required_columns or REQUIRED_DETAIL_COLUMNS
     missing_required = [col for col in required_columns if col not in df.columns]
@@ -157,17 +117,6 @@ def safe_detail_df(df, required_columns=None):
         st.error("The filtered work-order data is missing required fields: " + ", ".join(missing_required))
         return pd.DataFrame(columns=DETAIL_COLUMNS), missing_required
     return df.reindex(columns=DETAIL_COLUMNS).copy(), []
-
-
-def format_duration(value):
-    minutes = display_minutes(value)
-    if minutes is None:
-        return ""
-    total = int(round(minutes))
-    hours, mins = divmod(total, 60)
-    if hours:
-        return f"{hours} hr {mins} min"
-    return f"{mins} min"
 
 
 def prepare_snapshot(df):

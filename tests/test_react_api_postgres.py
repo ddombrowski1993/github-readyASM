@@ -1377,14 +1377,17 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
 
 
 def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
+    from openpyxl import load_workbook
     from starlette.testclient import TestClient
     from src.react_api import create_app
+    from src.work_order_detail import DETAIL_COLUMNS
 
     with api_environment.begin() as connection:
         connection.exec_driver_sql("""
             update fp_member.pm_work_order_snapshots
             set pm_technician = 'Field Technician', work_type = 'PM', priority = 'High',
-                close_notes = 'Pump inspection', created_at_source = '2027-01-31 23:59'
+                close_notes = 'Pump inspection', created_at_source = '2027-01-31 23:59',
+                short_description = '=1+1', actual_work_duration_minutes = 75
             where work_order_id = 'WO-member'
         """)
     origin = "https://field-planner.example.test"
@@ -1404,6 +1407,24 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert client.get(path, params={**params, "created_end": "2027-01-30"}).json()["total"] == 0
         assert client.get(path, params={"created_start": "2027-02-01", "created_end": "2027-01-30"}).status_code == 400
         assert client.get(path.replace("/3/", "/4/")).status_code == 403
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("""
+                insert into fp_member.pm_work_order_snapshots
+                    (workspace_key, work_order_id, pm_technician, work_type, close_notes, created_at_source,
+                     first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
+                select 'member', 'WO-fixture-' || n, 'Field Technician', 'PM', 'Pump inspection', '2027-01-01',
+                    now(), now(), true, now(), now() from generate_series(1, 52) as n
+            """)
+        export = client.get(path, params={**params, "page": 2, "format": "xlsx"})
+        assert export.status_code == 200
+        sheet = load_workbook(BytesIO(export.content), read_only=True)["Report"]
+        header, member, *remaining = list(sheet.rows)
+        assert [cell.value for cell in header] == DETAIL_COLUMNS
+        assert len(remaining) == 52 and member[0].value == "WO-member"
+        description = member[DETAIL_COLUMNS.index("short_description")]
+        assert description.value == "=1+1" and description.data_type == "s"
+        assert member[DETAIL_COLUMNS.index("duration_display")].value == "1 hr 15 min"
+        assert client.get(path.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
 
 
 def test_equipment_team_rankings_and_technician_drilldown(api_environment):

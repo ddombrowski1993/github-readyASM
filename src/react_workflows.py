@@ -791,7 +791,7 @@ WORK_ORDER_FACETS = ("normalized_status", "pm_technician", "work_type_group", "p
 WORK_ORDER_SEARCH = ("store_number", "work_order_id", "category", "short_description")
 
 
-def work_order_register(session, workspace_slug, query, page, filters=None):
+def work_order_register(session, workspace_slug, query, page, filters=None, export=False):
     filters = filters or {}
     size = int(filters.get("size", 25))
     if size not in {25, 50, 100, 250}:
@@ -835,18 +835,46 @@ def work_order_register(session, workspace_slug, query, page, filters=None):
         conditions.append("created_at_source < cast(:last as date) + interval '1 day'")
         params["last"] = last
     base = "from scoped" + (" where " + " and ".join(conditions) if conditions else "")
+    ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
+    if export:
+        count = session.scalar(text(f"{scoped} select count(*) {base}"), params)
+        if count > 125000:
+            raise ValueError("Narrow the filters to export no more than 125,000 work orders.")
+        result = session.execute(text(ordered).execution_options(yield_per=1000), params)
+        with result:
+            return work_order_detail_workbook(result.mappings())
     facets = {key: list(session.scalars(text(f"{scoped} select distinct {key} from scoped order by {key}"), params))
               for key in WORK_ORDER_FACETS}
     counts = records(session.execute(text(scoped + f"""
         select normalized_status as status, count(*) as total {base}
         group by 1 order by total desc, status
     """), params))
-    rows = records(session.execute(text(scoped + f"""
-        select *
-        {base}
-        order by created_at_source desc nulls last, id desc limit :size offset :offset
-    """), params))
+    rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
     return {"rows": rows, "total": sum(row["total"] for row in counts), "statuses": counts, "facets": facets, "page_size": size}
+
+
+def work_order_detail_workbook(rows):
+    from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from src.work_order_detail import DETAIL_COLUMNS, format_duration, inferred_duration_minutes
+
+    workbook = Workbook(write_only=True)
+    sheet = workbook.create_sheet("Report")
+    sheet.append(DETAIL_COLUMNS)
+    for row in rows:
+        values = dict(row, status=row["original_status"], created_at=row["created_at_source"],
+                      duration_display=format_duration(inferred_duration_minutes(row)))
+        cells = []
+        for column in DETAIL_COLUMNS:
+            value = values[column]
+            cell = WriteOnlyCell(sheet, value=value)
+            if isinstance(value, str):
+                cell.data_type = "s"
+            cells.append(cell)
+        sheet.append(cells)
+    output = BytesIO()
+    workbook.save(output)
+    return output.getvalue()
 
 
 def date_range(start, end):

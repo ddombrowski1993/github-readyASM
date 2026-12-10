@@ -297,7 +297,8 @@ export function WorkOrderRegister({ workspace, onExpired }) {
   for (const [key, value] of Object.entries(filters)) {
     for (const item of Array.isArray(value) ? value : [value]) if (item) params.append(key, item)
   }
-  const { data, error } = useResource('workspaces/' + workspace + '/work-orders?' + params, onExpired, true)
+  const path = 'workspaces/' + workspace + '/work-orders?' + params
+  const { data, error } = useResource(path, onExpired, true)
   const update = (key, value) => setDraft(previous => ({ ...previous, [key]: value }))
   const resetPage = value => { setPage(value); setSelected(null) }
   const fields = { normalized_status: 'Normalized status', pm_technician: 'PM technician', work_type_group: 'Work type', priority: 'Priority' }
@@ -325,6 +326,9 @@ export function WorkOrderRegister({ workspace, onExpired }) {
           <div className="filterbar"><Button type="submit" variant="primary">Apply filters</Button>
             <Button type="button" onClick={() => { setDraft({}); setFilters({}); setText(''); resetPage(1) }}>Clear filters</Button>
             <Select label="Rows per page" options={['50', '100', '250']} value={size} onChange={value => { setSize(value); resetPage(1) }} />
+            {!error && data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=xlsx'}>
+              <Download size={16} />Export filtered Excel detail</a>}
+            {data.total > 125000 && <span>Narrow the filters to export up to 125,000 work orders.</span>}
           </div>
         </form>
         <Grid rows={data.rows} id="work_order_id" columns={{ work_order_id: 'Work order', store_number: 'Store', work_type_group: 'Work type',
