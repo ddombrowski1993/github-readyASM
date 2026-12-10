@@ -1348,7 +1348,7 @@ def work_order_register(request):
     if len(request.scope["query_string"]) > 16384:
         raise ApiError(400, "Too many work-order filters.")
     export = params.get("format")
-    if export not in {None, "xlsx", "diagnostics", "repeats"} or (export == "repeats" and filters.get("analysis") != "cancellations"):
+    if export not in {None, "xlsx", "overview", "active", "diagnostics", "repeats"} or (export == "repeats" and filters.get("analysis") != "cancellations"):
         raise ApiError(400, "Choose Excel for work-order detail.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
@@ -1367,6 +1367,10 @@ def work_order_register(request):
             filename = "pm_work_order_duration_exceptions.xlsx"
         elif filters.get("analysis") == "cancellations":
             filename = "pm_work_order_repeat_cancellations.xlsx" if export == "repeats" else "pm_work_order_canceled.xlsx"
+        elif export == "overview":
+            filename = "pm_work_order_filtered_overview.xlsx"
+        elif export == "active":
+            filename = "pm_work_order_active_filter_detail.xlsx"
         return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="{filename}"'})
     return safe_json(result)

@@ -357,6 +357,8 @@ export function WorkOrderRegister({ workspace, onExpired }) {
           const next = { ...filters, work_type_group: [type] }; setDraft(next); setFilters(next); resetPage(1)
         }}>View {type} work orders</Button>)}</div>
         {data.total > 0 && <Suspense fallback={<Pending />}><WorkOrderOverviewCharts statuses={data.statuses} workTypes={data.work_types} /></Suspense>}
+        {!error && data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=overview'}>
+          <Download size={16} />Export filtered work orders from overview</a>}
         <details><summary>Status diagnostics</summary>
           <Grid rows={data.diagnostics} columns={{ status: 'Source status', normalized_status: 'Normalized status', Count: 'Work orders' }} />
           {data.diagnostics.length > 0 && <a className="button secondary" href={'/api/' + base + '?format=diagnostics'}>
@@ -378,6 +380,9 @@ export function WorkOrderRegister({ workspace, onExpired }) {
             <Select label="Rows per page" options={['50', '100', '250']} value={size} onChange={value => { setSize(value); resetPage(1) }} />
             {!error && data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=xlsx'}>
               <Download size={16} />Export filtered Excel detail</a>}
+            {!error && data.total > 0 && data.total <= 125000 && (query || Object.values(filters).some(value => value.length > 0)) &&
+              <a className="button secondary" href={'/api/' + path + '&format=active'}>
+                <Download size={16} />Export active filter detail</a>}
             {data.total > 125000 && <span>Narrow the filters to export up to 125,000 work orders.</span>}
           </div>
         </form>

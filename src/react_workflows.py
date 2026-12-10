@@ -908,6 +908,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
     category = filters.get("analysis_category")
     subcategory = filters.get("analysis_subcategory")
     if analysis == "category":
+        category_base = base
         breakdown = {}
         for name, expression, scope, bindings in [
             ("categories", category_key, base, params),
@@ -938,7 +939,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
                     count(*) filter (where normalized_status = 'Canceled') as canceled,
                     count(*) filter (where normalized_status = 'Open') as open,
                     count(*) filter (where normalized_status = 'In Progress') as in_progress
-                {base} group by 1, 2, 3, 4 order by total desc, 1, 2, 3, 4 limit 100
+                {category_base} group by 1, 2, 3, 4 order by total desc, 1, 2, 3, 4 limit 100
             """), params))
             count = session.scalar(text(f"{scoped} select count(*) {base}"), params)
             rows = records(session.execute(text(f"""
@@ -1009,7 +1010,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
     """), params))
     overview = records(session.execute(text(scoped + """
         select count(*) as total,
-            count(*) filter (where duration_status in ('Below Expected Range','Above Expected Range','Invalid Duration','Missing Duration')) as duration_flags
+            count(*) filter (where duration_status in ('Below Expected Range','Above Expected Range')) as duration_flags
         from scoped
     """), params))[0]
     overview["closed_latest"] = session.scalar(text("""

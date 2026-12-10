@@ -1453,6 +1453,60 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert client.get(path.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
 
 
+def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, monkeypatch):
+    import streamlit as st
+    from starlette.testclient import TestClient
+    from streamlit.testing.v1 import AppTest
+    from src import pm_work_order_analytics as legacy, utils
+    from src.react_api import create_app
+    from src.react_workflows import workspace_session
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            UPDATE fp_member.pm_work_order_snapshots
+            SET original_status = 'Accepted', normalized_status = 'Open', duration_status = 'Above Expected Range'
+            WHERE work_order_id = 'WO-member';
+            INSERT INTO fp_member.pm_work_order_snapshots
+                (workspace_key, work_order_id, store_number, original_status, normalized_status, duration_status,
+                 first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
+            VALUES ('member', 'WO-missing-duration', '101', 'Closed Complete', 'Completed', 'Missing Duration',
+                    now(), now(), true, now(), now());
+        """)
+    monkeypatch.setattr(legacy, "ensure_analytics_ready", lambda: None)
+    monkeypatch.setattr(legacy, "workspace_key", lambda: "member")
+    monkeypatch.setattr(legacy, "analytics_session", lambda *_: workspace_session(api_environment, "fp_member"))
+    for name in ("apply_theme", "sidebar_nav", "ensure_database_or_stop"):
+        monkeypatch.setattr(utils, name, lambda: None)
+    monkeypatch.setattr(utils, "require_login", lambda: True)
+    monkeypatch.setattr(utils, "metric_help_card", lambda label, value, _: st.metric(label, value))
+    legacy_file = Path(__file__).resolve().parents[1] / "pages/19_PM_Work_Order_Analytics.py"
+    legacy_page = AppTest.from_file(legacy_file, default_timeout=30).run()
+    assert not legacy_page.exception, [exception.message for exception in legacy_page.exception]
+    legacy_metrics = {metric.label: int(metric.value.replace(",", "")) for metric in legacy_page.metric
+                      if metric.label in {"Total Work Orders", "Open", "Completed", "Duration Flags"}}
+    assert legacy_metrics == {"Total Work Orders": 2, "Open": 1, "Completed": 1, "Duration Flags": 1}
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/work-orders"
+    routes = ("", "/history", "/changes", "/duration-rules")
+    for identifier, expected_other in (("member", 403), ("manager", 403), ("admin", 200)):
+        with TestClient(create_app(), base_url=origin) as client:
+            assert client.get(path).status_code == 401
+            assert client.post("/api/login", headers={"Origin": origin},
+                               json={"identifier": identifier, "password": "test-password"}).status_code == 200
+            for suffix in routes:
+                assert client.get(path + suffix).status_code == 200
+                assert client.get(path.replace("/3/", "/4/") + suffix).status_code == expected_other
+            react = client.get(path).json()
+            assert react["overview"]["total"] == legacy_metrics["Total Work Orders"]
+            assert react["overview"]["duration_flags"] == legacy_metrics["Duration Flags"]
+            assert {row["status"]: row["total"] for row in react["statuses"]} == {"Open": 1, "Completed": 1}
+            for panel in ("category", "technician", "duration", "cancellations"):
+                assert client.get(path, params={"analysis": panel}).status_code == 200
+            assert "pm_work_order_filtered_overview.xlsx" in client.get(path, params={"format": "overview"}).headers["content-disposition"]
+            assert "pm_work_order_active_filter_detail.xlsx" in client.get(path, params={"format": "active"}).headers["content-disposition"]
+
+
 def test_work_order_review_panels_and_exports(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
