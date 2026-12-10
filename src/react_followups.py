@@ -1,0 +1,104 @@
+"""Transactional follow-up edits within the authenticated workspace."""
+from datetime import date, timedelta
+
+from sqlalchemy import select
+
+from src.models import AuditLog, Employee, Followup, FollowupOption, Store
+from src.react_territories import TerritoryConflict
+
+STATUSES = ("Open", "Waiting on Vendor", "Waiting on Store", "Waiting on Internal Team",
+            "Scheduled", "Completed", "Cancelled")
+PRIORITIES = ("Low", "Normal", "High", "Urgent")
+TEXT_FIELDS = {
+    "issue_title": 255, "followup_type": 80, "category": 120, "issue_description": 8000,
+    "organization": 180, "vendor": 180, "internal_notes": 8000,
+}
+DATE_FIELDS = ("date_opened", "next_followup_date", "due_date")
+REFERENCES = {"store_id": Store, "assigned_employee_id": Employee}
+LOOKUPS = {
+    "followup_type": ("Store / National Account", "Personnel / Employee", "Leadership / Boss",
+                      "HR / Recruiting", "External Contact", "Other / Custom"),
+    "category": ("Vendor", "Store issue", "Maintenance", "Landscaping", "Pest", "HR", "Personal",
+                 "Operations", "PMT", "Brand Enhancement", "Calibration", "Invoice", "Work Order", "Other"),
+    "vendor": (),
+}
+
+
+def lookup_options(session):
+    options = {}
+    for field, defaults in LOOKUPS.items():
+        column = getattr(Followup, field)
+        custom = session.scalars(select(FollowupOption.option_value).where(
+            FollowupOption.option_type == field, FollowupOption.active.is_(True)).order_by(FollowupOption.option_value))
+        used = session.scalars(select(column).where(column.is_not(None)).distinct().order_by(column))
+        values = {}
+        for value in (*defaults, *custom, *used):
+            if value.strip():
+                values.setdefault(value.strip().casefold(), value.strip())
+        options[field] = list(values.values())
+    return options
+
+
+def form(session, identifier=None):
+    record = session.get(Followup, identifier) if identifier is not None else None
+    if identifier is not None and record is None:
+        return None
+    today = date.today()
+    values = {"date_opened": today, "next_followup_date": today + timedelta(days=2),
+              "due_date": today + timedelta(days=7)}
+    if record is not None:
+        fields = (*TEXT_FIELDS, *DATE_FIELDS, *REFERENCES, "priority", "status")
+        values = {field: getattr(record, field) for field in fields}
+        values["version"] = record.updated_at.isoformat() if record.updated_at else None
+    return {
+        "values": values, "statuses": STATUSES, "priorities": PRIORITIES, "lookups": lookup_options(session),
+        "stores": [{"id": id_, "label": " · ".join(filter(None, (number, city)))} for id_, number, city in
+                   session.execute(select(Store.id, Store.store_number, Store.city).order_by(Store.store_number))],
+        "employees": [{"id": id_, "label": name} for id_, name in
+                      session.execute(select(Employee.id, Employee.full_name).order_by(Employee.full_name))],
+    }
+
+
+def save(session, data, actor, identifier=None):
+    record = session.scalar(select(Followup).where(Followup.id == identifier).with_for_update()) if identifier is not None else None
+    if identifier is not None and record is None:
+        return None
+    if record and (record.updated_at.isoformat() if record.updated_at else None) != data.get("version"):
+        raise TerritoryConflict("This follow-up changed. Reload it before saving.")
+    values = {}
+    for field, maximum in TEXT_FIELDS.items():
+        value = data.get(field, "")
+        if not isinstance(value, str) or len(value) > maximum:
+            raise ValueError(f"Enter valid {field.replace('_', ' ')} text.")
+        values[field] = value.strip()
+    if not values["issue_title"]:
+        raise ValueError("Enter a follow-up title.")
+    for field, allowed in (("priority", PRIORITIES), ("status", STATUSES)):
+        value = data.get(field)
+        if value not in allowed and not (record and value == getattr(record, field)):
+            raise ValueError(f"Select a valid {field}.")
+        values[field] = value
+    for field in DATE_FIELDS:
+        value = data.get(field)
+        if value and not isinstance(value, str):
+            raise ValueError("Enter valid follow-up dates.")
+        values[field] = date.fromisoformat(value) if value else None
+    for field, model in REFERENCES.items():
+        value = data.get(field)
+        if value is not None and (type(value) is not int or session.get(model, value) is None):
+            raise ValueError("Select a store and employee from this workspace.")
+        values[field] = value
+    created = record is None
+    if created:
+        record = Followup()
+        session.add(record)
+    if values["status"] == "Completed" and record.status != "Completed":
+        record.completed_date = date.today()
+    elif record.status == "Completed" and values["status"] != "Completed":
+        record.completed_date = None
+    for field, value in values.items():
+        setattr(record, field, value)
+    session.flush()
+    session.add(AuditLog(action_type="followup added" if created else "followup updated", table_name="followups",
+                         record_id=record.id, description=f"{record.issue_title}. Saved by {actor}."))
+    return record.id

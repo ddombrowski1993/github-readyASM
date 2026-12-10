@@ -1683,17 +1683,90 @@ export function OperationsRegister({ workspace, register, onExpired }) {
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [revision, setRevision] = useState(0)
+  const [notice, setNotice] = useState('')
   const base = 'workspaces/' + workspace + '/operations/' + register
-  const { data, error } = useResource(base + '?' + new URLSearchParams({ q: query, page }), onExpired, true)
+  const { data, error } = useResource(base + '?' + new URLSearchParams({ q: query, page, revision }), onExpired, true)
   return <><h1>{config.title}</h1>
+    {register === 'followups' && <Button variant="primary" onClick={() => { setEditing('new'); setNotice('') }}>Add follow-up</Button>}
+    {notice && <p role="status">{notice}</p>}
+    {editing !== null && <FollowupForm key={editing} path={base + (editing === 'new' ? '/form' : '/' + editing + '/form')}
+      creating={editing === 'new'} onExpired={onExpired} onClose={() => setEditing(null)} onSaved={() => {
+        setEditing(null); setNotice('Follow-up saved.'); setPage(1); setRevision(value => value + 1)
+      }} />}
     <Panel title="Workspace records" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Search records…" />}>
       {error && data && <p role="alert">{error}</p>}
-      {data ? <><Grid rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <Button onClick={() => setSelected(row)}>Attachments</Button> : null} />
+      {data ? <><Grid rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <>
+        {register === 'followups' && <Button onClick={() => { setEditing(row.id); setNotice('') }}>Edit {row.issue_title}</Button>}
+        <Button onClick={() => setSelected(row)}>Attachments</Button>
+      </> : null} />
         <Pager page={page} total={data.total} setPage={setPage} /></> : <Pending error={error} />}
     </Panel>
     {selected && <Attachments key={selected.id} path={base + '/' + selected.id + '/attachments'}
       title={selected.issue_title ?? selected.title} spreadsheets={register === "followups"} onClose={() => setSelected(null)} onExpired={onExpired} />}
   </>
+}
+
+function FollowupForm({ path, creating, onExpired, onClose, onSaved }) {
+  const { data, error } = useResource(path, onExpired)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const save = async event => {
+    event.preventDefault()
+    const values = Object.fromEntries(new FormData(event.currentTarget))
+    for (const field of ['store_id', 'assigned_employee_id']) values[field] = values[field] ? Number(values[field]) : null
+    setBusy(true)
+    setFailure('')
+    try {
+      await post(path, { ...values, version: data.values.version })
+      onSaved()
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setFailure(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const fields = { issue_title: 'Follow-up title', organization: 'FM / Facilities Manager',
+    date_opened: 'Date submitted/opened', next_followup_date: 'Next follow-up', due_date: 'Due date' }
+  const selections = { ...data?.lookups, priority: data?.priorities, status: data?.statuses }
+  const labels = { followup_type: 'Follow-up type', category: 'Category', vendor: 'Vendor / person / company',
+    priority: 'Priority', status: 'Status' }
+  return <Panel title={creating ? 'New follow-up' : 'Edit follow-up'} action={<Button onClick={onClose}>Close form</Button>}>
+    {data ? <form onSubmit={save}>
+      <div className="filterbar">
+        {Object.entries(fields).map(([name, label]) => <label className="select-control" key={name}>{label}
+          <input name={name} type={['date_opened', 'next_followup_date', 'due_date'].includes(name) ? 'date' : 'text'}
+            required={name === 'issue_title'} defaultValue={data.values[name] ?? ''} />
+        </label>)}
+        {Object.entries(selections).map(([name, options]) => {
+          const optional = ['vendor'].includes(name)
+          const existing = data.values[name]
+          const choices = existing && !options.includes(existing) ? [existing, ...options] : options
+          return <label className="select-control" key={name}>{labels[name]}
+            <select name={name} aria-label={labels[name]} defaultValue={existing ?? (optional ? '' : choices[0])}>
+              {optional && <option value="">None</option>}
+              {choices.map(value => <option key={value}>{value}</option>)}
+            </select>
+          </label>
+        })}
+        {Object.entries({ store_id: data.stores, assigned_employee_id: data.employees }).map(([name, options]) =>
+          <label className="select-control" key={name}>{name === 'store_id' ? 'Store' : 'Responsible employee'}
+            <select name={name} defaultValue={data.values[name] ?? ''}>
+              <option value="">{name === 'store_id' ? 'No specific store' : 'Unassigned'}</option>
+              {options.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
+            </select>
+          </label>)}
+      </div>
+      <div className="filterbar">
+        <label className="select-control">Comments / details<textarea name="issue_description" defaultValue={data.values.issue_description ?? ''} /></label>
+        <label className="select-control">Internal notes<textarea name="internal_notes" defaultValue={data.values.internal_notes ?? ''} /></label>
+        <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Save follow-up'}</Button>
+      </div>
+      {failure && <p role="alert">{failure}</p>}
+    </form> : <Pending error={error} />}
+  </Panel>
 }
 
 function Attachments({ path, title, spreadsheets, onClose, onExpired }) {

@@ -1462,6 +1462,40 @@ def operation_register(request):
         return safe_json(workflows.operations_register(session, register, query, page))
 
 
+def followup_form(request):
+    from src import react_followups
+
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        form = react_followups.form(session, request.path_params.get("record"))
+    if form is None:
+        raise ApiError(404, "Follow-up not found.")
+    return safe_json(form)
+
+
+async def followup_write(request):
+    require_origin(request)
+    return await run_in_threadpool(save_followup, request, await json_payload(request, limit=32 * 1024))
+
+
+def save_followup(request, data):
+    from src import react_followups
+
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            identifier = react_followups.save(session, data, actor["email"] or actor["username"],
+                                              request.path_params.get("record"))
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        if identifier is None:
+            raise ApiError(404, "Follow-up not found.")
+        session.commit()
+    return JSONResponse({"id": identifier})
+
+
 def attachment_target(request):
     actor, _, schema = workspace_context(request)
     register = request.path_params["register"]
@@ -1723,6 +1757,10 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance/{view}", attendance_read),
         Route("/api/workspaces/{workspace}/operations/{register}", operation_register),
+        Route("/api/workspaces/{workspace}/operations/followups/form", followup_form),
+        Route("/api/workspaces/{workspace}/operations/followups/form", followup_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/operations/followups/{record:int}/form", followup_form),
+        Route("/api/workspaces/{workspace}/operations/followups/{record:int}/form", followup_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/attachments", attachment_list),
         Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/attachments", attachment_upload, methods=["POST"]),
         Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/attachments/{attachment:int}", attachment_download),

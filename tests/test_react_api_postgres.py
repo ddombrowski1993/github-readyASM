@@ -1558,6 +1558,39 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
             assert "pm_work_order_active_filter_detail.xlsx" in client.get(path, params={"format": "active"}).headers["content-disposition"]
 
 
+def test_followup_create_complete_and_workspace_isolation(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/operations/followups"
+    headers = {"Origin": origin}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        form = client.get(base + "/form").json()
+        data = {**form["values"], "issue_title": "Confirm cooler repair", "issue_description": "Call the vendor",
+                "followup_type": form["lookups"]["followup_type"][0], "category": "Maintenance", "priority": "High",
+                "status": "Open", "store_id": form["stores"][0]["id"], "assigned_employee_id": form["employees"][0]["id"]}
+        assert client.post(base.replace("/3/", "/4/") + "/form", headers=headers, json=data).status_code == 403
+        assert client.post(base + "/form", headers=headers, json={**data, "store_id": 99999}).status_code == 400
+        response = client.post(base + "/form", headers=headers, json=data)
+        assert response.status_code == 200
+        identifier = response.json()["id"]
+        url = f"{base}/{identifier}/form"
+        record = client.get(url).json()["values"]
+        assert record["issue_description"] == "Call the vendor" and record["status"] == "Open"
+        assert client.post(url, headers=headers, json={**record, "status": "Completed"}).status_code == 200
+        assert client.post(url, headers=headers, json=record).status_code == 409
+        assert client.get(url).json()["values"]["status"] == "Completed"
+        assert client.get(base, params={"q": "Confirm cooler repair"}).json()["rows"][0]["id"] == identifier
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select completed_date from fp_member.followups where id = :id"),
+                                 {"id": identifier}) == date.today()
+        assert connection.scalar(text("select count(*) from fp_member.audit_log where record_id = :id and table_name = 'followups'"),
+                                 {"id": identifier}) == 2
+
+
 def test_work_order_review_panels_and_exports(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
