@@ -1,9 +1,12 @@
 """Transactional follow-up edits within the authenticated workspace."""
 from datetime import date, timedelta
+from io import BytesIO
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
+from src.exports import csv_bytes, excel_bytes
 from src.models import AuditLog, Employee, Followup, FollowupOption, Store
+from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
 
 STATUSES = ("Open", "Waiting on Vendor", "Waiting on Store", "Waiting on Internal Team",
@@ -22,6 +25,82 @@ LOOKUPS = {
                  "Operations", "PMT", "Brand Enhancement", "Calibration", "Invoice", "Work Order", "Other"),
     "vendor": (),
 }
+
+QUEUE_CONDITIONS = {
+    "all": "true",
+    "open": "status not in ('Completed', 'Cancelled')",
+    "completed": "status = 'Completed'",
+    "attention": """status not in ('Completed', 'Cancelled') and
+        (coalesce(due_date, next_followup_date) < :today or priority in ('High', 'Urgent', 'Critical'))""",
+}
+QUEUE_ORDER = {
+    "all": "status, due_date nulls last",
+    "open": "due_date nulls last",
+    "completed": "completed_date desc nulls last",
+    "attention": "coalesce(due_date, next_followup_date) nulls last",
+}
+QUEUE_FILES = {"all": "followups_report", "open": "open_followups", "completed": "completed_followups",
+               "attention": "followups_needing_attention"}
+FILTER_FIELDS = ("status", "priority", "category", "vendor", "owner")
+
+
+def followup_base_query():
+    return """
+    select f.id, coalesce(f.followup_type,'Store / National Account') as type, f.priority, s.store_number,
+           f.issue_title, f.category, e.full_name as owner,
+           coalesce(f.related_person, f.external_contact, '') as person,
+           coalesce(f.organization, f.vendor, '') as organization,
+           f.vendor, f.date_opened, f.next_followup_date, f.due_date, f.completed_date, f.status
+    from followups f
+    left join stores s on s.id = f.store_id
+    left join employees e on e.id = f.assigned_employee_id
+    """
+
+
+def queue(session, query, page, params):
+    name = params.get("queue", "all")
+    output = params.get("format")
+    if name not in QUEUE_CONDITIONS or output not in (None, "csv", "xlsx", "pdf"):
+        raise ValueError("Select a valid follow-up queue and report format.")
+    if output == "pdf" and name != "all":
+        raise ValueError("PDF is available for the full follow-up report.")
+    source = f"from ({followup_base_query()}) as followup_queue"
+    base = f"{source} where {QUEUE_CONDITIONS[name]}"
+    conditions = []
+    args = {"today": date.today(), "offset": (page - 1) * 25}
+    if query:
+        conditions.append("strpos(lower(concat_ws(' ', issue_title, category, status, store_number, owner, vendor)), lower(:q)) > 0")
+        args["q"] = query
+    for field in FILTER_FIELDS:
+        if value := params.get(field):
+            conditions.append(f"coalesce({field}, '') = :{field}")
+            args[field] = value
+    if store := params.get("store"):
+        conditions.append("strpos(lower(coalesce(store_number, '')), lower(:store)) > 0")
+        args["store"] = store.strip()
+    if params.get("overdue") == "true":
+        conditions.append("status not in ('Completed', 'Cancelled') and due_date < :today")
+    scoped = base + "".join(f" and ({condition})" for condition in conditions)
+    ordered = f"select * {scoped} order by {QUEUE_ORDER[name]}, id desc"
+    if output:
+        import pandas as pd
+
+        result = session.execute(text(ordered), args)
+        frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
+        if output == "pdf":
+            buffer = BytesIO()
+            build_pdf_document(buffer, "Follow-Up Report", frame)
+            return buffer.getvalue(), QUEUE_FILES[name]
+        frame = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
+        return (csv_bytes(frame) if output == "csv" else excel_bytes(frame)), QUEUE_FILES[name]
+    choices = {
+        field: list(session.scalars(text(f"select distinct {field} {base} and coalesce({field}, '') <> '' order by {field}"), args))
+        for field in FILTER_FIELDS
+    }
+    result = session.execute(text(ordered + " limit 25 offset :offset"), args)
+    rows = [dict(row) for row in result.mappings()]
+    total = session.scalar(text(f"select count(*) {scoped}"), args)
+    return {"rows": rows, "total": total, "choices": choices}
 
 
 def lookup_options(session):

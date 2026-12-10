@@ -1559,6 +1559,7 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
 
 
 def test_followup_create_complete_and_workspace_isolation(api_environment):
+    from openpyxl import load_workbook
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
@@ -1578,11 +1579,24 @@ def test_followup_create_complete_and_workspace_isolation(api_environment):
         assert response.status_code == 200
         identifier = response.json()["id"]
         url = f"{base}/{identifier}/form"
+        matching = {"queue": "attention", "store": "101", "priority": "High"}
+        assert client.get(base, params=matching).json()["rows"][0]["id"] == identifier
+        assert client.get(base, params={**matching, "overdue": "true"}).json()["total"] == 0
+        workbook = client.get(base, params={**matching, "format": "xlsx"})
+        assert workbook.status_code == 200
+        rows = list(load_workbook(BytesIO(workbook.content), read_only=True)["Report"].values)
+        assert rows[1][rows[0].index("issue_title")] == data["issue_title"]
+        assert rows[1][rows[0].index("owner")] == form["employees"][0]["label"]
+        assert client.get(base, params={**matching, "format": "csv"}).content.count(b"Confirm cooler repair") == 1
+        assert client.get(base, params={"format": "pdf"}).content.startswith(b"%PDF-")
+        assert client.get(base.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
         record = client.get(url).json()["values"]
         assert record["issue_description"] == "Call the vendor" and record["status"] == "Open"
         assert client.post(url, headers=headers, json={**record, "status": "Completed"}).status_code == 200
         assert client.post(url, headers=headers, json=record).status_code == 409
         assert client.get(url).json()["values"]["status"] == "Completed"
+        assert client.get(base, params=matching).json()["total"] == 0
+        assert client.get(base, params={"queue": "completed"}).json()["rows"][0]["id"] == identifier
         assert client.get(base, params={"q": "Confirm cooler repair"}).json()["rows"][0]["id"] == identifier
     with api_environment.connect() as connection:
         assert connection.scalar(text("select completed_date from fp_member.followups where id = :id"),

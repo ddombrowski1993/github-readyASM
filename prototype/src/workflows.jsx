@@ -1672,7 +1672,10 @@ function EquipmentReleaseHeatmap({ data, release, onSelect }) {
 }
 
 const operationPages = {
-  followups: { title: 'Follow-Ups', attachment: true, columns: { issue_title: 'Issue', category: 'Category', priority: 'Priority', status: 'Status', due_date: 'Due date' } },
+  followups: { title: 'Follow-Ups', attachment: true, columns: { issue_title: 'Issue', type: 'Type', store_number: 'Store',
+    category: 'Category', priority: 'Priority', owner: 'Responsible employee', person: 'Contact', organization: 'Organization',
+    vendor: 'Vendor', date_opened: 'Opened', next_followup_date: 'Next follow-up', due_date: 'Due date',
+    completed_date: 'Completed on', status: 'Status' } },
   deferred: { title: 'Deferred Work Orders', attachment: true, columns: { work_order_number: 'Work order', title: 'Title', priority: 'Priority', status: 'Status', due_date: 'Due date' } },
   visits: { title: 'Site Visits', columns: { store_id: 'Store ID', visit_type: 'Visit type', scheduled_date: 'Scheduled', visit_date: 'Visited', status: 'Status' } },
   attendance: { title: 'Call-Off & PTO', columns: { employee_id: 'Employee ID', event_type: 'Event', event_date: 'Start', end_date: 'End', status: 'Status' } },
@@ -1686,8 +1689,16 @@ export function OperationsRegister({ workspace, register, onExpired }) {
   const [editing, setEditing] = useState(null)
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
+  const [queue, setQueue] = useState('all')
+  const [filters, setFilters] = useState({})
   const base = 'workspaces/' + workspace + '/operations/' + register
-  const { data, error } = useResource(base + '?' + new URLSearchParams({ q: query, page, revision }), onExpired, true)
+  const params = new URLSearchParams({ q: query, page, revision })
+  if (register === 'followups') {
+    params.set('queue', queue)
+    for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value)
+  }
+  const { data, error } = useResource(base + '?' + params, onExpired, true)
+  const filter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setPage(1) }
   return <><h1>{config.title}</h1>
     {register === 'followups' && <Button variant="primary" onClick={() => { setEditing('new'); setNotice('') }}>Add follow-up</Button>}
     {notice && <p role="status">{notice}</p>}
@@ -1696,6 +1707,22 @@ export function OperationsRegister({ workspace, register, onExpired }) {
         setEditing(null); setNotice('Follow-up saved.'); setPage(1); setRevision(value => value + 1)
       }} />}
     <Panel title="Workspace records" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Search records…" />}>
+      {register === 'followups' && <div className="filterbar">
+        <Select label="Follow-up queue" value={queue} options={[
+          { value: 'all', label: 'All follow-ups' }, { value: 'open', label: 'Open' },
+          { value: 'attention', label: 'Needs attention' }, { value: 'completed', label: 'Completed' },
+        ]} onChange={value => { setQueue(value); setFilters({}); setPage(1) }} />
+        {Object.entries({ status: 'Status filter', priority: 'Priority filter', category: 'Category filter',
+          vendor: 'Vendor filter', owner: 'Assigned to' }).map(([key, label]) =>
+          <Select key={key} label={label} value={filters[key] ?? ''} onChange={value => filter(key, value)}
+            options={[{ value: '', label: 'All' }, ...(data?.choices?.[key] ?? [])]} />)}
+        <label className="select-control">Store number<input value={filters.store ?? ''} onChange={event => filter('store', event.target.value)} /></label>
+        <label><input type="checkbox" checked={filters.overdue === 'true'} onChange={event => filter('overdue', event.target.checked ? 'true' : '')} /> Overdue only</label>
+        <Button onClick={() => { setFilters({}); setText(''); setPage(1) }}>Clear filters</Button>
+        {(queue === 'all' ? ['csv', 'xlsx', 'pdf'] : ['csv', 'xlsx']).map(format =>
+          <a key={format} className="button secondary" href={'/api/' + base + '?' + params + '&format=' + format}>
+            <Download size={16} />{format === 'xlsx' ? 'Excel' : format.toUpperCase()}</a>)}
+      </div>}
       {error && data && <p role="alert">{error}</p>}
       {data ? <><Grid rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <>
         {register === 'followups' && <Button onClick={() => { setEditing(row.id); setNotice('') }}>Edit {row.issue_title}</Button>}

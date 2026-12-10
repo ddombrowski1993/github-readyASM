@@ -1459,6 +1459,21 @@ def operation_register(request):
         raise ApiError(404, "Register not found.")
     query, page = search_params(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if register == "followups":
+            from src import react_followups
+
+            try:
+                result = react_followups.queue(session, query, page, request.query_params)
+            except ValueError as error:
+                raise ApiError(400, str(error)) from None
+            kind = request.query_params.get("format")
+            if kind:
+                content, filename = result
+                mime = {"csv": "text/csv", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "pdf": "application/pdf"}[kind]
+                return Response(content, media_type=mime,
+                                headers={"Content-Disposition": f'attachment; filename="{filename}.{kind}"'})
+            return safe_json(result)
         return safe_json(workflows.operations_register(session, register, query, page))
 
 
