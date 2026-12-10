@@ -1341,16 +1341,17 @@ def work_order_register(request):
     if len(request.scope["query_string"]) > 16384:
         raise ApiError(400, "Too many work-order filters.")
     export = params.get("format")
-    if export not in {None, "xlsx"}:
+    if export not in {None, "xlsx", "diagnostics"}:
         raise ApiError(400, "Choose Excel for work-order detail.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
-            result = workflows.work_order_register(session, slug, query, page, filters, export=export == "xlsx")
+            result = workflows.work_order_register(session, slug, query, page, filters, export=export)
         except ValueError as error:
             raise ApiError(400, str(error)) from None
     if export:
+        filename = "pm_work_order_status_diagnostics.xlsx" if export == "diagnostics" else "pm_work_order_filtered_detail.xlsx"
         return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition": 'attachment; filename="pm_work_order_filtered_detail.xlsx"'})
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
     return safe_json(result)
 
 

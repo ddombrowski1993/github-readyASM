@@ -1404,6 +1404,12 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert result["facets"]["priority"] == ["High"]
         assert result["rows"][0]["work_order_id"] == "WO-member"
         assert result["rows"][0]["close_notes"] == "Pump inspection"
+        assert result["work_types"] == [{"pm_technician": "Field Technician", "work_type_group": "Planned Maintenance", "total": 1}]
+        assert result["overview"] == {"total": 1, "closed_latest": 0, "duration_flags": 0}
+        diagnostics = client.get(path, params={"format": "diagnostics"})
+        assert diagnostics.status_code == 200
+        diagnostics_rows = list(load_workbook(BytesIO(diagnostics.content), read_only=True)["Report"].values)
+        assert diagnostics_rows == [("status", "normalized_status", "Count"), (None, "Open", 1)]
         assert client.get(path, params={**params, "created_end": "2027-01-30"}).json()["total"] == 0
         assert client.get(path, params={"created_start": "2027-02-01", "created_end": "2027-01-30"}).status_code == 400
         assert client.get(path.replace("/3/", "/4/")).status_code == 403

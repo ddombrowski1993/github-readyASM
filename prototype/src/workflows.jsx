@@ -334,7 +334,25 @@ export function WorkOrderRegister({ workspace, onExpired }) {
       <WorkOrderDurationRules path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
     </details>
     {error && data && <p role="alert">{error}</p>}
-    {data ? <><div className="stats">{data.statuses.map(row => <Stat key={row.status} icon={ClipboardList} tone="blue" label={row.status} value={row.total} />)}</div>
+    {data ? <>
+      <Panel title="Work order overview">
+        <div className="stats">
+          <Stat icon={ClipboardList} tone="blue" label="Snapshot work orders" value={data.overview.total} />
+          <Stat icon={ClipboardList} tone="mint" label="Closed since last upload" value={data.overview.closed_latest} />
+          <Stat icon={ClipboardList} tone="orange" label="Duration flags" value={data.overview.duration_flags} />
+          {data.statuses.map(row => <Stat key={row.status} icon={ClipboardList} tone="blue" label={row.status} value={row.total}
+            onClick={() => { const next = { ...filters, normalized_status: [row.status] }; setDraft(next); setFilters(next); resetPage(1) }} />)}
+        </div>
+        <div className="filterbar">{['Corrective', 'Planned Maintenance'].map(type => <Button key={type} onClick={() => {
+          const next = { ...filters, work_type_group: [type] }; setDraft(next); setFilters(next); resetPage(1)
+        }}>View {type} work orders</Button>)}</div>
+        {data.total > 0 && <Suspense fallback={<Pending />}><WorkOrderOverviewCharts statuses={data.statuses} workTypes={data.work_types} /></Suspense>}
+        <details><summary>Status diagnostics</summary>
+          <Grid rows={data.diagnostics} columns={{ status: 'Source status', normalized_status: 'Normalized status', Count: 'Work orders' }} />
+          {data.diagnostics.length > 0 && <a className="button secondary" href={'/api/' + base + '?format=diagnostics'}>
+            <Download size={16} />Export status diagnostics</a>}
+        </details>
+      </Panel>
       <Panel title="Work Order Explorer" action={<SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" />}>
         <form onSubmit={event => { event.preventDefault(); setFilters(draft); resetPage(1) }}>
           <div className="filterbar">{Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
@@ -497,6 +515,7 @@ function WorkOrderDurationRules({ path, onExpired }) {
 }
 
 const WorkOrderChangeCharts = lazy(() => import('./WorkOrderChangeCharts'))
+const WorkOrderOverviewCharts = lazy(() => import('./WorkOrderChangeCharts').then(module => ({ default: module.WorkOrderOverviewCharts })))
 
 function WorkOrderChanges({ path, run, loaded, onLoad, onClearRun, onExpired }) {
   const [types, setTypes] = useState([])

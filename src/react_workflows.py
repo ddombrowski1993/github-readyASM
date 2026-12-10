@@ -887,6 +887,13 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         params["last"] = last
     base = "from scoped" + (" where " + " and ".join(conditions) if conditions else "")
     ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
+    diagnostics_sql = scoped + """
+        select original_status as status, normalized_status, count(*) as "Count"
+        from scoped group by 1, 2 order by 3 desc, 1, 2
+    """
+    if export == "diagnostics":
+        rows = session.execute(text(diagnostics_sql), params).mappings()
+        return work_order_workbook(("status", "normalized_status", "Count"), rows)
     if export:
         count = session.scalar(text(f"{scoped} select count(*) {base}"), params)
         if count > 125000:
@@ -901,7 +908,23 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         group by 1 order by total desc, status
     """), params))
     rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
-    return {"rows": rows, "total": sum(row["total"] for row in counts), "statuses": counts, "facets": facets, "page_size": size}
+    work_types = records(session.execute(text(f"""
+        {scoped} select pm_technician, work_type_group, count(*) as total {base}
+        group by 1, 2 order by 1, 2
+    """), params))
+    overview = records(session.execute(text(scoped + """
+        select count(*) as total,
+            count(*) filter (where duration_status in ('Below Expected Range','Above Expected Range','Invalid Duration','Missing Duration')) as duration_flags
+        from scoped
+    """), params))[0]
+    overview["closed_latest"] = session.scalar(text("""
+        select count(*) from pm_work_order_change_events where workspace_key = :key and event_type = 'NEWLY_COMPLETED'
+        and upload_run_id = (select id from pm_work_order_upload_runs where workspace_key = :key
+                            order by uploaded_at desc, id desc limit 1)
+    """), params)
+    return {"rows": rows, "total": sum(row["total"] for row in counts), "statuses": counts, "facets": facets, "page_size": size,
+            "work_types": work_types, "overview": overview,
+            "diagnostics": records(session.execute(text(diagnostics_sql + " limit 100"), params))}
 
 
 def work_order_detail_workbook(rows):
