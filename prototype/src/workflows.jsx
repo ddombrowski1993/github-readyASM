@@ -318,6 +318,7 @@ export function WorkOrderRegister({ workspace, onExpired }) {
   const [revision, setRevision] = useState(0)
   const [changeRun, setChangeRun] = useState(null)
   const [changeOpened, setChangeOpened] = useState(false)
+  const [overviewDetailOpen, setOverviewDetailOpen] = useState(false)
   const changePanel = useRef(null)
   const base = 'workspaces/' + workspace + '/work-orders'
   const path = base + '?' + params + '&rev=' + revision
@@ -383,8 +384,15 @@ export function WorkOrderRegister({ workspace, onExpired }) {
           const next = { ...filters, work_type_group: [type] }; setDraft(next); setFilters(next); resetPage(1)
         }}>View {type} work orders</Button>)}</div>
         {data.total > 0 && <Suspense fallback={<Pending />}><WorkOrderOverviewCharts statuses={data.statuses} workTypes={data.work_types} /></Suspense>}
-        {!error && data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=overview'}>
-          <Download size={16} />Export filtered work orders from overview</a>}
+        <details onToggle={event => setOverviewDetailOpen(event.currentTarget.open)}>
+          <summary>Filtered work order detail</summary>
+          {overviewDetailOpen && <>
+            <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns} />
+            <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} />
+          </>}
+          {!error && data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=overview'}>
+            <Download size={16} />Export filtered work orders from overview</a>}
+        </details>
         <details><summary>Status diagnostics</summary>
           <Grid rows={data.diagnostics} columns={{ status: 'Source status', normalized_status: 'Normalized status', Count: 'Work orders' }} />
           {data.diagnostics.length > 0 && <a className="button secondary" href={'/api/' + base + '?format=diagnostics'}>
