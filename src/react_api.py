@@ -1340,6 +1340,8 @@ def work_order_register(request):
     filters.update({key: params[key] for key in (*workflows.WORK_ORDER_SEARCH, "created_start", "created_end", "size") if key in params})
     if params.get("analysis") == "category":
         filters.update({key: params[key] for key in ("analysis", "analysis_category", "analysis_subcategory", "analysis_mode") if key in params})
+    elif params.get("analysis") == "technician":
+        filters.update({key: params[key] for key in ("analysis", "analysis_technician") if key in params})
     if len(request.scope["query_string"]) > 16384:
         raise ApiError(400, "Too many work-order filters.")
     export = params.get("format")
@@ -1356,6 +1358,8 @@ def work_order_register(request):
             filename = "pm_work_order_status_diagnostics.xlsx"
         elif filters.get("analysis") == "category":
             filename = "pm_work_order_category_detail.xlsx"
+        elif filters.get("analysis") == "technician":
+            filename = "pm_work_order_technician_summary.xlsx"
         return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="{filename}"'})
     return safe_json(result)

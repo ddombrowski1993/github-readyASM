@@ -31,7 +31,7 @@ from src.pm_work_order_analytics import (
     workspace_key,
 )
 from src.utils import apply_theme, ensure_database_or_stop, metric_help_card, page_header, require_login, section_header, sidebar_nav
-from src.work_order_detail import DETAIL_COLUMNS, format_duration, inferred_duration_minutes
+from src.work_order_detail import DETAIL_COLUMNS, format_duration, inferred_duration_minutes, technician_summary
 
 
 apply_theme()
@@ -492,23 +492,7 @@ with tech_tab:
     tech["pm_technician"] = tech["pm_technician"].fillna("").replace("", "Unassigned")
     if selected_technician != "All Technicians":
         tech = tech[tech["pm_technician"].eq(selected_technician)]
-    tech_summary = tech.groupby("pm_technician").agg(
-        total=("work_order_id", "count"),
-        open=("normalized_status", lambda s: int((s == "Open").sum())),
-        in_progress=("normalized_status", lambda s: int((s == "In Progress").sum())),
-        completed=("normalized_status", lambda s: int((s == "Completed").sum())),
-        canceled=("normalized_status", lambda s: int((s == "Canceled").sum())),
-        corrective=("work_type_group", lambda s: int((s == "Corrective").sum())),
-        planned=("work_type_group", lambda s: int((s == "Planned Maintenance").sum())),
-        avg_duration=("duration_minutes_display", "mean"),
-        median_duration=("duration_minutes_display", "median"),
-        duration_flags=("duration_status", lambda s: int(s.isin(["Below Expected Range", "Above Expected Range"]).sum())),
-    ).reset_index()
-    if not tech_summary.empty:
-        tech_summary["completion_rate"] = (tech_summary["completed"] / tech_summary["total"]).fillna(0).map(lambda v: f"{v:.1%}")
-        tech_summary["cancellation_rate"] = (tech_summary["canceled"] / tech_summary["total"]).fillna(0).map(lambda v: f"{v:.1%}")
-        tech_summary["average_duration"] = tech_summary["avg_duration"].map(format_duration)
-        tech_summary["median_duration_display"] = tech_summary["median_duration"].map(format_duration)
+    tech_summary = technician_summary(tech)
     display_cols = ["pm_technician", "total", "open", "in_progress", "completed", "canceled", "corrective", "planned", "completion_rate", "cancellation_rate", "average_duration", "median_duration_display", "duration_flags"]
     display_df(tech_summary.sort_values("total", ascending=False), display_cols, max_rows=200)
     left, right = st.columns(2)

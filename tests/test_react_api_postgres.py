@@ -1407,6 +1407,17 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert result["rows"][0]["close_notes"] == "Pump inspection"
         assert result["work_types"] == [{"pm_technician": "Field Technician", "work_type_group": "Planned Maintenance", "total": 1}]
         assert result["overview"] == {"total": 1, "closed_latest": 0, "duration_flags": 0}
+        technician_filters = {"analysis": "technician", "analysis_technician": "Field Technician"}
+        technician = client.get(path, params=technician_filters).json()
+        assert technician["total"] == 1 and technician["summary"][0]["planned"] == 1
+        assert technician["summary"][0]["completion_rate"] == "0.0%"
+        assert technician["summary"][0]["median_duration_display"] == "1 hr 15 min"
+        assert technician["rows"][0]["duration_display"] == "1 hr 15 min"
+        assert client.get(path, params={**technician_filters, "analysis_technician": "Absent"}).json()["total"] == 0
+        tech_export = client.get(path, params={**technician_filters, "format": "xlsx"})
+        assert "pm_work_order_technician_summary.xlsx" in tech_export.headers["content-disposition"]
+        tech_rows = list(load_workbook(BytesIO(tech_export.content), read_only=True)["Report"].values)
+        assert tech_rows[1][0] == "Field Technician" and tech_rows[1][tech_rows[0].index("avg_duration")] == 75
         category_filters = {"analysis": "category", "analysis_category": "Equipment", "analysis_subcategory": "Pump"}
         category = client.get(path, params=category_filters).json()
         assert category["services"] == [{"name": "Maintenance", "status": "Open", "total": 1}]

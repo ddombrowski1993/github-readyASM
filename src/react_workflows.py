@@ -935,6 +935,8 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
             """), params))
             return {**breakdown, "total": count, "rows": rows}
     ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
+    if analysis == "technician":
+        return work_order_technician_analysis(session, scoped, base, ordered, params, filters, export)
     diagnostics_sql = scoped + """
         select original_status as status, normalized_status, count(*) as "Count"
         from scoped group by 1, 2 order by 3 desc, 1, 2
@@ -973,6 +975,33 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
     return {"rows": rows, "total": sum(row["total"] for row in counts), "statuses": counts, "facets": facets, "page_size": size,
             "work_types": work_types, "overview": overview,
             "diagnostics": records(session.execute(text(diagnostics_sql + " limit 100"), params))}
+
+
+def work_order_technician_analysis(session, scoped, base, ordered, params, filters, export):
+    from src.work_order_detail import format_duration, inferred_duration_minutes, technician_summary
+
+    choices = list(session.scalars(text(f"{scoped} select distinct pm_technician from scoped order by 1"), params))
+    technician = filters.get("analysis_technician")
+    if technician:
+        base += (" and " if " where " in base else " where ") + "pm_technician = :analysis_technician"
+        params = {**params, "analysis_technician": technician}
+        ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
+    fields = ("work_order_id", "pm_technician", "normalized_status", "work_type_group", "duration_status",
+              "actual_work_duration_minutes", "actual_work_start", "actual_work_end")
+    result = session.execute(text(f"{scoped} select {', '.join(fields)} {base}"), params)
+    frame = pd.DataFrame(result.mappings().all(), columns=fields)
+    frame["duration_minutes_display"] = (
+        frame.apply(inferred_duration_minutes, axis=1) if not frame.empty else pd.Series(dtype=float)
+    )
+    summary = technician_summary(frame).sort_values(["total", "pm_technician"], ascending=[False, True])
+    if export:
+        # Convert NaN to empty Excel cells while preserving numeric durations.
+        rows = summary.astype(object).where(summary.notna(), None).to_dict("records")
+        return work_order_workbook(summary.columns.tolist(), rows)
+    page = records(session.execute(text(ordered + " limit :size offset :offset"), params))
+    for row in page:
+        row["duration_display"] = format_duration(inferred_duration_minutes(row))
+    return {"choices": choices, "total": len(frame), "rows": page, "summary": json_records(summary)}
 
 
 def work_order_detail_workbook(rows):

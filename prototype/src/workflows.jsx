@@ -333,6 +333,9 @@ export function WorkOrderRegister({ workspace, onExpired }) {
     <details className="panel"><summary>Category and line-of-service analysis</summary>
       <WorkOrderCategories key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
     </details>
+    <details className="panel"><summary>Work order technician performance</summary>
+      <WorkOrderTechnicians key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
+    </details>
     <details className="panel"><summary>Work order duration settings</summary>
       <WorkOrderDurationRules path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
     </details>
@@ -383,6 +386,47 @@ export function WorkOrderRegister({ workspace, onExpired }) {
         <Grid rows={Object.entries(detailColumns).map(([key, field]) => ({ field, value: selected[key] }))}
           id="field" columns={{ field: 'Field', value: 'Value' }} />
       </Panel>}</> : <Pending error={error} />}
+  </>
+}
+
+function WorkOrderTechnicians({ path, filters, onExpired }) {
+  const [opened, setOpened] = useState(false)
+  const [technician, setTechnician] = useState('')
+  const [page, setPage] = useState(1)
+  const params = new URLSearchParams(filters)
+  params.set('analysis', 'technician')
+  params.set('page', page)
+  params.set('size', 25)
+  if (technician) params.set('analysis_technician', technician)
+  const query = path + '?' + params
+  const { data, error } = useResource(opened ? query : null, onExpired)
+  if (!opened) return <Button onClick={() => setOpened(true)}>Load technician performance</Button>
+  if (!data) return <Pending error={error} />
+  const outcomes = data.summary.map(row => ({ ...row, other: row.total - row.completed - row.canceled - row.open - row.in_progress }))
+  return <>
+    <div className="filterbar">
+      <Select label="Performance technician" value={technician} options={[{ value: '', label: 'All technicians' }, ...data.choices]}
+        onChange={value => { setTechnician(value); setPage(1) }} />
+      {data.summary.length > 0 && <a className="button secondary" href={'/api/' + query + '&format=xlsx'}>
+        <Download size={16} />Export technician summary</a>}
+    </div>
+    <Grid id="pm_technician" rows={data.summary} columns={{ pm_technician: 'Technician', total: 'Work orders',
+      open: 'Open', in_progress: 'In progress', completed: 'Completed', canceled: 'Canceled', corrective: 'Corrective',
+      planned: 'Planned', completion_rate: 'Completion rate', cancellation_rate: 'Cancellation rate',
+      average_duration: 'Average duration', median_duration_display: 'Median duration', duration_flags: 'Out-of-range flags' }} />
+    <div className="dashboard-grid">
+      <Panel title="Corrective vs. planned by technician"><EquipmentStack rows={data.summary} name="pm_technician"
+        fields={{ corrective: ['Corrective', '#ff7a00'], planned: ['Planned', '#2563eb'] }} /></Panel>
+      <Panel title="Work order outcomes by technician"><EquipmentStack rows={outcomes} name="pm_technician"
+        fields={{ completed: ['Completed', '#00b86b'], canceled: ['Canceled', '#ef4444'], open: ['Open', '#ff7a00'],
+          in_progress: ['In progress', '#2563eb'], other: ['Other', '#8893a3'] }} /></Panel>
+    </div>
+    <Panel title="Technician work orders">
+      <Grid id="work_order_id" rows={data.rows} columns={{ work_order_id: 'Work order', store_number: 'Store',
+        pm_technician: 'Technician', normalized_status: 'Status', work_type_group: 'Work type', category: 'Category',
+        duration_display: 'Duration', duration_status: 'Duration flag' }} />
+      <Pager page={page} total={data.total} setPage={setPage} />
+    </Panel>
   </>
 }
 

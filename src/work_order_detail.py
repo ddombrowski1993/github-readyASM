@@ -54,3 +54,24 @@ def format_duration(value):
     if hours:
         return f"{hours} hr {mins} min"
     return f"{mins} min"
+
+
+def technician_summary(tech):
+    tech_summary = tech.groupby("pm_technician").agg(
+        total=("work_order_id", "count"),
+        open=("normalized_status", lambda s: int((s == "Open").sum())),
+        in_progress=("normalized_status", lambda s: int((s == "In Progress").sum())),
+        completed=("normalized_status", lambda s: int((s == "Completed").sum())),
+        canceled=("normalized_status", lambda s: int((s == "Canceled").sum())),
+        corrective=("work_type_group", lambda s: int((s == "Corrective").sum())),
+        planned=("work_type_group", lambda s: int((s == "Planned Maintenance").sum())),
+        avg_duration=("duration_minutes_display", "mean"),
+        median_duration=("duration_minutes_display", "median"),
+        duration_flags=("duration_status", lambda s: int(s.isin(["Below Expected Range", "Above Expected Range"]).sum())),
+    ).reset_index()
+    if not tech_summary.empty:
+        tech_summary["completion_rate"] = (tech_summary["completed"] / tech_summary["total"]).fillna(0).map(lambda v: f"{v:.1%}")
+        tech_summary["cancellation_rate"] = (tech_summary["canceled"] / tech_summary["total"]).fillna(0).map(lambda v: f"{v:.1%}")
+        tech_summary["average_duration"] = tech_summary["avg_duration"].map(format_duration)
+        tech_summary["median_duration_display"] = tech_summary["median_duration"].map(format_duration)
+    return tech_summary
