@@ -1426,6 +1426,8 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert category["services"] == [{"name": "Maintenance", "status": "Open", "total": 1}]
         assert category["summary"][0]["technicians"] == 1
         assert category["rows"][0]["work_order_id"] == "WO-member"
+        assert category["rows"][0]["duration_display"] == "1 hr 15 min"
+        assert category["rows"][0]["close_notes"] == "Pump inspection"
         assert client.get(path, params={**category_filters, "analysis_mode": "Corrective"}).json()["total"] == 0
         category_download = client.get(path, params={**category_filters, "format": "xlsx"})
         assert "pm_work_order_category_detail.xlsx" in category_download.headers["content-disposition"]

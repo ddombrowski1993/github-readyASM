@@ -867,9 +867,16 @@ def work_order_import(session, slug, actor, filename, payload, params):
             "duplicates": json_records(duplicates[["source_row_number", "short_description", *preview_fields]].head(100))}
 
 
-def work_order_register(session, workspace_slug, query, page, filters=None, export=False):
+def work_order_page(session, ordered, params):
     from src.work_order_detail import format_duration, inferred_duration_minutes
 
+    rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
+    for row in rows:
+        row["duration_display"] = format_duration(inferred_duration_minutes(row))
+    return rows
+
+
+def work_order_register(session, workspace_slug, query, page, filters=None, export=False):
     filters = filters or {}
     size = int(filters.get("size", 25))
     if size not in {25, 50, 100, 250}:
@@ -970,10 +977,8 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
                 {category_base} group by 1, 2, 3, 4 order by total desc, 1, 2, 3, 4 limit 100
             """), params))
             count = session.scalar(text(f"{scoped} select count(*) {base}"), params)
-            rows = records(session.execute(text(f"""
-                {scoped} select work_order_id, store_number, category, subcategory, line_of_service, normalized_status, pm_technician
-                {base} order by created_at_source desc nulls last, id desc limit :size offset :offset
-            """), params))
+            ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
+            rows = work_order_page(session, ordered, params)
             return {**breakdown, "total": count, "rows": rows}
     ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
     if analysis == "technician":
@@ -985,11 +990,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         base += (" and " if conditions else " where ") + "duration_status in ('Below Expected Range', 'Above Expected Range')"
         ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
         if export is None:
-            from src.work_order_detail import format_duration, inferred_duration_minutes
-
-            rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
-            for row in rows:
-                row["duration_display"] = format_duration(inferred_duration_minutes(row))
+            rows = work_order_page(session, ordered, params)
             total = sum(row["total"] for row in counts if row["status"] in {"Below Expected Range", "Above Expected Range"})
             return {"counts": counts, "rows": rows, "total": total}
     if analysis == "cancellations" and export != "xlsx":
@@ -1008,7 +1009,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         if export == "repeats":
             return work_order_workbook(("store_number", "Canceled Count"),
                                        ({"store_number": row["store_number"], "Canceled Count": row["canceled_count"]} for row in repeats))
-        rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
+        rows = work_order_page(session, ordered, params)
         return {"summary": summary[:100], "repeats": repeats[:30], "repeat_total": len(repeats),
                 "rows": rows, "total": sum(row["canceled_count"] for row in summary)}
     diagnostics_sql = scoped + """
@@ -1031,9 +1032,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         select normalized_status as status, count(*) as total {base}
         group by 1 order by total desc, status
     """), params))
-    rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
-    for row in rows:
-        row["duration_display"] = format_duration(inferred_duration_minutes(row))
+    rows = work_order_page(session, ordered, params)
     work_types = records(session.execute(text(f"""
         {scoped} select pm_technician, work_type_group, count(*) as total {base}
         group by 1, 2 order by 1, 2
@@ -1059,7 +1058,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
 
 
 def work_order_technician_analysis(session, scoped, base, ordered, params, filters, export):
-    from src.work_order_detail import format_duration, inferred_duration_minutes, technician_summary
+    from src.work_order_detail import inferred_duration_minutes, technician_summary
 
     choices = list(session.scalars(text(f"{scoped} select distinct pm_technician from scoped order by 1"), params))
     technician = filters.get("analysis_technician")
@@ -1079,9 +1078,7 @@ def work_order_technician_analysis(session, scoped, base, ordered, params, filte
         # Convert NaN to empty Excel cells while preserving numeric durations.
         rows = summary.astype(object).where(summary.notna(), None).to_dict("records")
         return work_order_workbook(summary.columns.tolist(), rows)
-    page = records(session.execute(text(ordered + " limit :size offset :offset"), params))
-    for row in page:
-        row["duration_display"] = format_duration(inferred_duration_minutes(row))
+    page = work_order_page(session, ordered, params)
     return {"choices": choices, "total": len(frame), "rows": page, "summary": json_records(summary)}
 
 

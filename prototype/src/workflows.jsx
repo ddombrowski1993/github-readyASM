@@ -3,6 +3,14 @@ import { ChevronLeft, ChevronRight, ClipboardList, Download } from 'lucide-react
 import { api, post, useResource, Pending } from './live'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
+const workOrderDetailColumns = {
+  work_order_id: 'Work order', record_number: 'Record number', store_number: 'Store', pm_technician: 'PM technician',
+  original_status: 'Source status', normalized_status: 'Status', priority: 'Priority', work_type: 'Source work type',
+  work_type_group: 'Work type', category: 'Category', subcategory: 'Subcategory', line_of_service: 'Line of service',
+  short_description: 'Description', duration_display: 'Duration', duration_status: 'Duration status', closed_by: 'Closed by',
+  created_at_source: 'Created',
+}
+
 export function Grid({ columns, rows, id, action }) {
   return <div className="table-wrap"><table><thead><tr>{Object.values(columns).map(name => <th scope="col" key={name}>{name}</th>)}{action && <th scope="col">Actions</th>}</tr></thead>
     <tbody>{rows.map((row, index) => <tr key={row[id] ?? index}>{Object.keys(columns).map(key => <td key={key}>{row[key] ?? '—'}</td>)}{action && <td>{action(row)}</td>}</tr>)}</tbody></table>
@@ -408,8 +416,7 @@ export function WorkOrderRegister({ workspace, onExpired }) {
             {data.total > 125000 && <span>Narrow the filters to export up to 125,000 work orders.</span>}
           </div>
         </form>
-        <Grid rows={data.rows} id="work_order_id" columns={{ work_order_id: 'Work order', store_number: 'Store', work_type_group: 'Work type',
-          normalized_status: 'Status', pm_technician: 'PM technician', priority: 'Priority', category: 'Category' }}
+        <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns}
           action={row => <Button onClick={() => setSelected(row)}>View {row.work_order_id}</Button>} />
         <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} allowJump />
       </Panel>
@@ -479,11 +486,11 @@ function WorkOrderReview({ path, filters, review, onExpired }) {
       {data.repeat_total > 0 && <a className="button secondary" href={'/api/' + query + '&format=repeats'}>
         <Download size={16} />Export repeat cancellation stores</a>}
     </>}
-    <Grid id="work_order_id" rows={data.rows} columns={{ work_order_id: 'Work order', store_number: 'Store',
+    <Grid id="work_order_id" rows={data.rows} columns={duration ? { work_order_id: 'Work order', store_number: 'Store',
       pm_technician: 'Technician', work_type_group: 'Work type', category: 'Category', subcategory: 'Subcategory',
-      line_of_service: 'Line of service', ...(duration ? { duration_display: 'Duration', expected_min_minutes: 'Expected minimum',
-        expected_max_minutes: 'Expected maximum', duration_status: 'Duration status' } : { normalized_status: 'Status', created_at_source: 'Created' }),
-      short_description: 'Description' }} />
+      line_of_service: 'Line of service', duration_display: 'Duration', expected_min_minutes: 'Expected minimum',
+      expected_max_minutes: 'Expected maximum', duration_status: 'Duration status',
+      short_description: 'Description' } : workOrderDetailColumns} />
     <Pager page={page} total={data.total} setPage={setPage} />
     {data.total > 0 && <a className="button secondary" href={'/api/' + query + '&format=xlsx'}>
       <Download size={16} />{duration ? 'Export duration exceptions' : 'Export canceled work orders'}</a>}
@@ -523,9 +530,7 @@ function WorkOrderTechnicians({ path, filters, onExpired }) {
           in_progress: ['In progress', '#2563eb'], other: ['Other', '#8893a3'] }} /></Panel>
     </div>
     <Panel title="Technician work orders">
-      <Grid id="work_order_id" rows={data.rows} columns={{ work_order_id: 'Work order', store_number: 'Store',
-        pm_technician: 'Technician', normalized_status: 'Status', work_type_group: 'Work type', category: 'Category',
-        duration_display: 'Duration', duration_status: 'Duration flag' }} />
+      <Grid id="work_order_id" rows={data.rows} columns={workOrderDetailColumns} />
       <Pager page={page} total={data.total} setPage={setPage} />
     </Panel>
   </>
@@ -585,8 +590,7 @@ function WorkOrderCategories({ path, filters, onExpired }) {
       <Grid rows={data.summary} columns={{ category: 'Category', subcategory: 'Subcategory', service: 'Line of service',
         work_type_group: 'Work type', total: 'Work orders', completed: 'Completed', canceled: 'Canceled', open: 'Open',
         in_progress: 'In progress', technicians: 'Technicians' }} />
-      <Grid id="work_order_id" rows={data.rows} columns={{ work_order_id: 'Work order', store_number: 'Store',
-        subcategory: 'Subcategory', line_of_service: 'Line of service', normalized_status: 'Status', pm_technician: 'Technician' }} />
+      <Grid id="work_order_id" rows={data.rows} columns={workOrderDetailColumns} />
       <Pager page={page} total={data.total} setPage={setPage} />
       <a className="button secondary" href={'/api/' + exportPath}><Download size={16} />Export category detail</a>
     </>}
