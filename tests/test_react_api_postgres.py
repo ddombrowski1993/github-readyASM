@@ -1427,6 +1427,43 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert client.get(path.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
 
 
+def test_work_order_import_persists_baseline_and_changes(api_environment):
+    from openpyxl import Workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    def workbook(status):
+        output = BytesIO()
+        book = Workbook()
+        book.active.append(["Work Order", "Status", "Store Number"])
+        book.active.append(["WO-member", status, "101"])
+        book.save(output)
+        return output.getvalue()
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/work-orders/import"
+    headers = {"Origin": origin, "Content-Type": "application/octet-stream"}
+    params = {"name": "work-orders.xlsx"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        first = workbook("Open")
+        preview = client.post(path, params=params, headers=headers, content=first)
+        assert preview.status_code == 200
+        assert preview.json()["validation"]["can_import"]
+        assert preview.json()["rows"][0]["store_number"] == "101"
+        confirm = {**params, "confirm": "true", "digest": preview.json()["digest"]}
+        assert client.post(path.replace("/3/", "/4/"), params=confirm, headers=headers, content=first).status_code == 403
+        second = workbook("Closed Complete")
+        assert client.post(path, params=confirm, headers=headers, content=second).status_code == 400
+        assert client.post(path, params=confirm, headers=headers, content=first).json()["baseline"]
+        second_digest = client.post(path, params=params, headers=headers, content=second).json()["digest"]
+        updated = client.post(path, params={**confirm, "digest": second_digest}, headers=headers, content=second)
+        assert updated.status_code == 200 and updated.json()["newly_closed_count"] == 1
+        assert client.get(path.replace("/import", "")).json()["rows"][0]["normalized_status"] == "Completed"
+        assert client.get(path.replace("/import", "/history")).json()["total"] == 2
+
+
 def test_work_order_duration_rules_persist_and_are_workspace_scoped(api_environment):
     from starlette.testclient import TestClient
     from src.pm_work_order_analytics import matching_rule

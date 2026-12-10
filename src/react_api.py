@@ -1224,6 +1224,32 @@ def equipment_planned_progress(request):
             raise ApiError(400, str(error)) from None
 
 
+async def work_order_import(request):
+    require_origin(request)
+    actor, slug, schema = await run_in_threadpool(workspace_context, request)
+    filename, payload = await read_file(request, workflows.EQUIPMENT_UPLOAD_LIMIT)
+    return await run_in_threadpool(process_work_order_import, request, actor, slug, schema, filename, payload)
+
+
+def process_work_order_import(request, actor, slug, schema, filename, payload):
+    params = request.query_params
+    if len(request.scope["query_string"]) > 16384:
+        raise ApiError(400, "Too many workbook mapping inputs.")
+    lock = request.app.state.equipment_import_lock
+    if not lock.acquire(blocking=False):
+        raise ApiError(429, "Another workbook is being processed. Try again shortly.")
+    try:
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            result = workflows.work_order_import(session, slug, actor["email"] or actor["username"], filename, payload, params)
+            if params.get("confirm") == "true":
+                session.commit()
+        return JSONResponse(result)
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    finally:
+        lock.release()
+
+
 def work_order_duration_rules(request):
     from src.pm_work_order_analytics import duration_rules
 
@@ -1629,6 +1655,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders", work_order_register),
         Route("/api/workspaces/{workspace}/work-orders/history", work_order_history),
+        Route("/api/workspaces/{workspace}/work-orders/import", work_order_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", work_order_duration_rules),
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", write_work_order_duration_rule, methods=["POST"]),
         Route("/api/managed-attendance", managed_attendance),

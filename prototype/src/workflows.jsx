@@ -297,7 +297,9 @@ export function WorkOrderRegister({ workspace, onExpired }) {
   for (const [key, value] of Object.entries(filters)) {
     for (const item of Array.isArray(value) ? value : [value]) if (item) params.append(key, item)
   }
-  const path = 'workspaces/' + workspace + '/work-orders?' + params
+  const [revision, setRevision] = useState(0)
+  const base = 'workspaces/' + workspace + '/work-orders'
+  const path = base + '?' + params + '&rev=' + revision
   const { data, error } = useResource(path, onExpired, true)
   const update = (key, value) => setDraft(previous => ({ ...previous, [key]: value }))
   const resetPage = value => { setPage(value); setSelected(null) }
@@ -311,8 +313,10 @@ export function WorkOrderRegister({ workspace, onExpired }) {
     actual_work_duration_minutes: 'Recorded duration (minutes)', duration_status: 'Duration status', closed_by: 'Closed by',
     additional_comments: 'Additional comments', close_notes: 'Close notes', work_notes: 'Work notes' }
   return <><h1>Work Order Analytics</h1>
+    <WorkOrderImport path={base + '/import'} onExpired={onExpired}
+      onImported={() => { resetPage(1); setRevision(previous => previous + 1) }} />
     <details className="panel"><summary>Upload history</summary>
-      <WorkOrderHistory path={'workspaces/' + workspace + '/work-orders/history'} onExpired={onExpired} />
+      <WorkOrderHistory key={revision} path={base + '/history'} onExpired={onExpired} />
     </details>
     <details className="panel"><summary>Work order duration settings</summary>
       <WorkOrderDurationRules path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
@@ -347,6 +351,69 @@ export function WorkOrderRegister({ workspace, onExpired }) {
           id="field" columns={{ field: 'Field', value: 'Value' }} />
       </Panel>}</> : <Pending error={error} />}
   </>
+}
+
+function WorkOrderImport({ path, onExpired, onImported }) {
+  const [file, setFile] = useState(null)
+  const [sheet, setSheet] = useState('')
+  const [mapping, setMapping] = useState(null)
+  const [preview, setPreview] = useState(null)
+  const [digest, setDigest] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(null)
+  async function upload(confirm) {
+    if (!file || busy) return
+    setBusy(true)
+    setNotice(null)
+    const params = new URLSearchParams({ name: file.name, sheet })
+    if (mapping) params.set('mapping', JSON.stringify(mapping))
+    if (confirm) { params.set('confirm', 'true'); params.set('digest', digest) }
+    try {
+      const result = await api(path + '?' + params, { method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' }, body: file })
+      if (confirm) {
+        setDigest('')
+        setNotice({ text: `Imported ${result.work_order_count} work orders. ${result.baseline ? 'Baseline created.' : `${result.changed_count} changes recorded.`}` })
+        onImported()
+      } else {
+        setPreview(result)
+        setSheet(result.sheet)
+        setMapping(result.mapping)
+        setDigest(result.digest)
+      }
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setNotice({ error: true, text: error.message })
+    } finally { setBusy(false) }
+  }
+  const validation = preview?.validation
+  const tableColumns = { work_order_id: 'Work order', store_number: 'Store', category: 'Category', normalized_status: 'Status',
+    pm_technician: 'PM technician', duration_status: 'Duration status' }
+  return <details className="panel"><summary>Upload work-order workbook</summary>
+    <div className="filterbar">
+      <label className="select-control">Work-order Excel file<input type="file" accept=".xlsx" disabled={busy}
+        onChange={event => { setFile(event.target.files[0] ?? null); setSheet(''); setMapping(null); setPreview(null); setDigest(''); setNotice(null) }} /></label>
+      {preview && <Select label="Work-order worksheet" value={sheet} options={preview.sheets}
+        onChange={value => { if (!busy) { setSheet(value); setMapping(null); setDigest('') } }} />}
+      <Button disabled={!file || busy} onClick={() => upload(false)}>{busy ? 'Processing…' : 'Validate work-order workbook'}</Button>
+    </div>
+    {preview && sheet === preview.sheet && <details><summary>Column mapping</summary>
+      <div className="filterbar">{preview.fields.map(({ key, label }) => <Select key={key} label={label} value={mapping?.[key] ?? ''}
+        options={[{ value: '', label: 'No column' }, ...preview.columns]}
+        onChange={value => { if (!busy) { setMapping(previous => ({ ...previous, [key]: value })); setDigest('') } }} />)}</div>
+    </details>}
+    {digest && <Panel title="Work-order validation preview">
+      <p>{validation.rows} rows · {validation.unique_work_orders} unique work orders · {validation.duplicate_row_count} duplicate rows · {validation.missing_work_order_ids} missing IDs · {validation.missing_or_invalid_durations} missing or invalid durations</p>
+      {validation.missing_required.length > 0 && <p role="alert">Required mappings: {validation.missing_required.map(key => preview.fields.find(field => field.key === key)?.label ?? key).join(', ')}</p>}
+      {validation.mapping_errors.map(error => <p role="alert" key={error}>{error}</p>)}
+      {validation.unrecognized_statuses.length > 0 && <p>Grouped as Other: {validation.unrecognized_statuses.join(', ')}</p>}
+      <Grid rows={preview.rows} columns={tableColumns} />
+      {preview.duplicates.length > 0 && <details><summary>Duplicate work order preview</summary>
+        <Grid rows={preview.duplicates} id="source_row_number" columns={{ source_row_number: 'Workbook row', ...tableColumns }} /></details>}
+      <Button variant="primary" disabled={busy || !validation.can_import} onClick={() => upload(true)}>Import and compare work orders</Button>
+    </Panel>}
+    {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+  </details>
 }
 
 function WorkOrderDurationRules({ path, onExpired }) {

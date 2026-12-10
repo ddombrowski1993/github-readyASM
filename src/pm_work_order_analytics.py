@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pandas as pd
 import streamlit as st
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from src import database as db
 from src.auth import effective_account_slug, get_effective_account_context
@@ -478,8 +478,9 @@ def matching_rule(row, rules):
     return best
 
 
-def apply_duration_rules(df):
-    rules = load_duration_rules()
+def apply_duration_rules(df, rules=None):
+    if rules is None:
+        rules = load_duration_rules()
     statuses = []
     mins = []
     maxes = []
@@ -628,77 +629,84 @@ def event_from_row(row, event_type, field_name=None, previous_value=None, new_va
 def import_and_compare(df, filename, file_bytes, worksheet_name):
     ensure_analytics_ready()
     key = workspace_key()
-    now = datetime.utcnow()
-    current = apply_duration_rules(dedupe_work_orders(df[df["work_order_id"].ne("")].copy()))
-    file_hash = hashlib.sha256(file_bytes).hexdigest()
     with analytics_session("PM work order upload") as session:
-        previous_upload = latest_upload_run(session, key)
-        previous_df = snapshot_dataframe(session, key)
-        baseline = previous_upload is None or previous_df.empty
-        events = [] if baseline else compare_records(previous_df, current)
-        run = PMWorkOrderUploadRun(
-            workspace_key=key,
-            uploaded_at=now,
-            uploaded_by=current_user_label(),
-            original_filename=filename,
-            file_hash=file_hash,
-            worksheet_name=worksheet_name,
-            row_count=int(len(df)),
-            work_order_count=int(current["work_order_id"].nunique()),
-            new_count=sum(1 for event in events if event["event_type"] == "NEW_WORK_ORDER"),
-            changed_count=len(events),
-            newly_closed_count=sum(1 for event in events if event["event_type"] == "NEWLY_COMPLETED"),
-            newly_canceled_count=sum(1 for event in events if event["event_type"] == "NEWLY_CANCELED"),
-            validation_status="Baseline" if baseline else "Imported",
-            notes="Baseline created. Daily changes start with the next upload." if baseline else "",
-        )
-        session.add(run)
-        session.flush()
-        existing = {
-            row.work_order_id: row
-            for row in session.execute(select(PMWorkOrderSnapshot).where(PMWorkOrderSnapshot.workspace_key == key)).scalars().all()
-        }
-        current_ids = set(current["work_order_id"].tolist())
-        for snapshot in existing.values():
-            if snapshot.work_order_id not in current_ids:
-                snapshot.present_in_latest_upload = False
-                snapshot.last_upload_run_id = run.id
-        for _, row in current.iterrows():
-            work_order_id = row["work_order_id"]
-            snapshot = existing.get(work_order_id)
-            if not snapshot:
-                snapshot = PMWorkOrderSnapshot(
-                    workspace_key=key,
-                    work_order_id=work_order_id,
-                    first_seen_at=now,
-                )
-                session.add(snapshot)
-            assign_snapshot(snapshot, row, run.id, now)
-        for event in events:
-            session.add(
-                PMWorkOrderChangeEvent(
-                    workspace_key=key,
-                    upload_run_id=run.id,
-                    work_order_id=event["work_order_id"],
-                    store_number=event["store_number"],
-                    pm_technician=event["pm_technician"],
-                    event_type=event["event_type"],
-                    field_name=event["field_name"],
-                    previous_value=event["previous_value"],
-                    new_value=event["new_value"],
-                    detected_at=now,
-                )
+        return import_work_order_snapshot(session, key, current_user_label(), df, filename, file_bytes, worksheet_name)
+
+
+def import_work_order_snapshot(session, key, actor, df, filename, file_bytes, worksheet_name):
+    if session.bind.dialect.name == "postgresql":
+        session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext(:key))"),
+                        {"key": f"work-order-import:{key}"})
+    now = datetime.utcnow()
+    current = apply_duration_rules(dedupe_work_orders(df[df["work_order_id"].ne("")].copy()), duration_rules(session, key))
+    file_hash = hashlib.sha256(file_bytes).hexdigest()
+    previous_upload = latest_upload_run(session, key)
+    previous_df = snapshot_dataframe(session, key)
+    baseline = previous_upload is None or previous_df.empty
+    events = [] if baseline else compare_records(previous_df, current)
+    run = PMWorkOrderUploadRun(
+        workspace_key=key,
+        uploaded_at=now,
+        uploaded_by=actor,
+        original_filename=filename,
+        file_hash=file_hash,
+        worksheet_name=worksheet_name,
+        row_count=int(len(df)),
+        work_order_count=int(current["work_order_id"].nunique()),
+        new_count=sum(1 for event in events if event["event_type"] == "NEW_WORK_ORDER"),
+        changed_count=len(events),
+        newly_closed_count=sum(1 for event in events if event["event_type"] == "NEWLY_COMPLETED"),
+        newly_canceled_count=sum(1 for event in events if event["event_type"] == "NEWLY_CANCELED"),
+        validation_status="Baseline" if baseline else "Imported",
+        notes="Baseline created. Daily changes start with the next upload." if baseline else "",
+    )
+    session.add(run)
+    session.flush()
+    existing = {
+        row.work_order_id: row
+        for row in session.execute(select(PMWorkOrderSnapshot).where(PMWorkOrderSnapshot.workspace_key == key)).scalars().all()
+    }
+    current_ids = set(current["work_order_id"].tolist())
+    for snapshot in existing.values():
+        if snapshot.work_order_id not in current_ids:
+            snapshot.present_in_latest_upload = False
+            snapshot.last_upload_run_id = run.id
+    for _, row in current.iterrows():
+        work_order_id = row["work_order_id"]
+        snapshot = existing.get(work_order_id)
+        if not snapshot:
+            snapshot = PMWorkOrderSnapshot(
+                workspace_key=key,
+                work_order_id=work_order_id,
+                first_seen_at=now,
             )
-        return {
-            "upload_run_id": run.id,
-            "baseline": baseline,
-            "row_count": run.row_count,
-            "work_order_count": run.work_order_count,
-            "new_count": run.new_count,
-            "changed_count": run.changed_count,
-            "newly_closed_count": run.newly_closed_count,
-            "newly_canceled_count": run.newly_canceled_count,
-        }
+            session.add(snapshot)
+        assign_snapshot(snapshot, row, run.id, now)
+    for event in events:
+        session.add(
+            PMWorkOrderChangeEvent(
+                workspace_key=key,
+                upload_run_id=run.id,
+                work_order_id=event["work_order_id"],
+                store_number=event["store_number"],
+                pm_technician=event["pm_technician"],
+                event_type=event["event_type"],
+                field_name=event["field_name"],
+                previous_value=event["previous_value"],
+                new_value=event["new_value"],
+                detected_at=now,
+            )
+        )
+    return {
+        "upload_run_id": run.id,
+        "baseline": baseline,
+        "row_count": run.row_count,
+        "work_order_count": run.work_order_count,
+        "new_count": run.new_count,
+        "changed_count": run.changed_count,
+        "newly_closed_count": run.newly_closed_count,
+        "newly_canceled_count": run.newly_canceled_count,
+    }
 
 
 def assign_snapshot(snapshot, row, upload_run_id, now):

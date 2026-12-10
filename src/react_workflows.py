@@ -791,6 +791,49 @@ WORK_ORDER_FACETS = ("normalized_status", "pm_technician", "work_type_group", "p
 WORK_ORDER_SEARCH = ("store_number", "work_order_id", "category", "short_description")
 
 
+def work_order_import(session, slug, actor, filename, payload, params):
+    from src import pm_work_order_analytics as orders
+
+    if PurePath(filename).suffix.lower() != ".xlsx":
+        raise ValueError("Choose an XLSX work-order export.")
+    try:
+        book = metrics.workbook(payload)
+        try:
+            sheets = book.sheetnames
+        finally:
+            book.close()
+        sheet = params.get("sheet") or sheets[0]
+        if sheet not in sheets:
+            raise ValueError("Choose a worksheet in this workbook.")
+        incoming = orders.read_upload_dataframe(payload, sheet)
+    except (OSError, KeyError, IndexError, SyntaxError, EOFError, TypeError, BadZipFile, InvalidFileException, ParseError) as error:
+        raise ValueError("The work-order workbook could not be read.") from error
+    columns = incoming.columns.astype(str).tolist()
+    incoming.columns = columns
+    mapping, ambiguous = orders.detect_column_mapping(columns)
+    if params.get("mapping") is not None:
+        mapping = json.loads(params["mapping"])
+        if (not isinstance(mapping, dict) or not mapping.keys() <= set(orders.NORMALIZED_FIELDS)
+                or any(not isinstance(value, str) or (value and value not in columns) for value in mapping.values())):
+            raise ValueError("Choose valid worksheet columns for the import mapping.")
+    normalized = orders.apply_duration_rules(orders.normalize_records(incoming, mapping), orders.duration_rules(session, slug))
+    validation = orders.validate_normalized(normalized, mapping, ambiguous)
+    metadata = json.dumps([slug, filename, sheet, mapping], sort_keys=True).encode()
+    digest = sha256(metadata + b"\0" + payload).hexdigest()
+    if params.get("confirm") == "true":
+        if digest != params.get("digest") or not validation["can_import"]:
+            raise ValueError("Validate this workbook, worksheet, and mapping before importing.")
+        return orders.import_work_order_snapshot(session, slug, actor, normalized, filename, payload, sheet)
+    preview_fields = ["work_order_id", "record_number", "store_number", "created_at", "status", "normalized_status",
+                      "category", "subcategory", "work_type", "pm_technician", "duration_status"]
+    ids = normalized["work_order_id"]
+    duplicates = normalized[ids.ne("") & ids.duplicated(keep=False)]
+    return {"sheets": sheets, "sheet": sheet, "columns": columns, "mapping": mapping,
+            "fields": [{"key": key, "label": orders.FIELD_LABELS.get(key, key)} for key in orders.NORMALIZED_FIELDS],
+            "validation": validation, "digest": digest, "rows": json_records(normalized[preview_fields].head(50)),
+            "duplicates": json_records(duplicates[["source_row_number", *preview_fields]].head(100))}
+
+
 def work_order_register(session, workspace_slug, query, page, filters=None, export=False):
     filters = filters or {}
     size = int(filters.get("size", 25))
