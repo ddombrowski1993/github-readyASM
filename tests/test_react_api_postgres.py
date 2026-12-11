@@ -240,6 +240,40 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_workspace_backup_exports_only_selected_schema(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/settings/backup"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            update fp_member.stores set notes='=1+1' where id=1;
+            insert into fp_member.audit_log (action_type, table_name, description, created_at)
+            values ('Fixture audit', 'stores', 'Backup fixture', now());
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        assert client.get(path, params={"format": "xlsx"}).status_code == 403
+        assert client.post("/api/login", headers=headers, json={"identifier": "admin", "password": "test-password"}).is_success
+        assert client.get(path, params={"table": "app_users", "format": "csv"}).status_code == 400
+        assert "stores" in client.get(path).json()["tables"]
+        preview = client.get(path, params={"table": "audit_log"}).json()
+        assert preview["rows"][0]["action_type"] == "Fixture audit"
+        csv = client.get(path, params={"table": "stores", "format": "csv"})
+        assert "Member store" in csv.text and "Outside store" not in csv.text
+        exported = client.get(path, params={"format": "xlsx"})
+        assert exported.is_success, exported.text[:100]
+        workbook = load_workbook(BytesIO(exported.content))
+        assert workbook.sheetnames[0] == "_manifest" and "app_users" not in workbook.sheetnames
+        header, row = list(workbook["stores"].values)
+        assert dict(zip(header, row))["store_name"] == "Member store"
+        assert workbook["stores"].cell(2, header.index("notes") + 1).data_type == "s"
+        assert list(workbook["_manifest"].values)[1][1] == "member"
+
+
 def test_settings_city_anchor_override_lookup_and_deactivation(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

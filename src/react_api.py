@@ -289,6 +289,46 @@ def settings_anchors(request):
                          "custom": workflows.json_records(custom)})
 
 
+def settings_backup(request):
+    import pandas as pd
+    from src.exports import csv_bytes
+    from src.workspace_backup import CSV_TABLES, workspace_backup_bytes
+
+    admin_actor(request)
+    _, slug, schema = workspace_context(request)
+    table = request.query_params.get("table", "")
+    output = request.query_params.get("format", "")
+    if table and table not in CSV_TABLES:
+        raise ApiError(400, "Choose a workspace backup table.")
+    if output not in ("", "csv", "xlsx") or (output == "csv" and not table) or (output == "xlsx" and table):
+        raise ApiError(400, "Choose a valid backup download.")
+    engine = request.app.state.engine
+    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection, connection.begin():
+        connection.execute(text("set transaction read only"))
+        connection.execute(text(f'set local search_path to "{schema}"'))
+        tables = set(inspect(connection).get_table_names(schema=schema))
+        if output == "xlsx":
+            def read_table(name):
+                return pd.read_sql_query(text(f"select * from {name}"), connection) if name in tables else pd.DataFrame()
+            content = workspace_backup_bytes(read_table, slug)
+            return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            headers={"Content-Disposition": f'attachment; filename="Field_Planner_Full_Workspace_Backup_{slug}_{date.today()}.xlsx"'})
+        if not table:
+            return JSONResponse({"tables": [name for name in CSV_TABLES if name in tables]})
+        if table not in tables:
+            raise ApiError(404, "That backup table is unavailable in this workspace.")
+        order = " order by created_at desc, id desc" if table == "audit_log" else " order by id"
+        if output == "csv":
+            frame = pd.read_sql_query(text(f"select * from {table}{order}"), connection)
+            return Response(csv_bytes(frame), media_type="text/csv",
+                            headers={"Content-Disposition": f'attachment; filename="{table}_backup.csv"'})
+        _, page = search_params(request)
+        total = connection.scalar(text(f"select count(*) from {table}"))
+        rows = pd.read_sql_query(text(f"select * from {table}{order} limit 25 offset :offset"), connection,
+                                 params={"offset": (page - 1) * 25})
+        return JSONResponse({"columns": list(rows.columns), "rows": workflows.json_records(rows), "total": total})
+
+
 async def settings_anchor_write(request):
     require_origin(request)
     return await run_in_threadpool(commit_settings_anchor, request, await json_payload(request, limit=8192))
@@ -2848,6 +2888,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/profile", workspace_profile_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/anchors", settings_anchors),
         Route("/api/workspaces/{workspace}/settings/anchors/{action}", settings_anchor_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/settings/backup", settings_backup),
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/employee-register", employee_list),

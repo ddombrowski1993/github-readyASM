@@ -1,6 +1,5 @@
 from pathlib import Path
 from datetime import datetime
-import io
 
 import pandas as pd
 import streamlit as st
@@ -29,6 +28,7 @@ from src.database import apply_automatic_schedule_completion, get_database_statu
 from src.geocoding import geocode_address
 from src.imports import import_employees, import_stores, sample_employee_template, sample_store_template
 from src.models import Employee, Store
+from src.workspace_backup import CSV_TABLES, RESTORE_TABLES, workspace_backup_bytes
 from src.utils import apply_theme, ensure_database_or_stop, page_header, require_page_access, sidebar_nav
 
 
@@ -61,26 +61,6 @@ WIPE_WORKSPACE_TABLES = [
     "audit_log",
 ]
 
-RESTORE_TABLES = [
-    "teams",
-    "employees",
-    "stores",
-    "map_areas",
-    "store_assignments",
-    "schedules",
-    "pmt_schedule_runs",
-    "pmt_assignment_changes",
-    "deferred_work_orders",
-    "schedule_items",
-    "followups",
-    "followup_options",
-    "calloff_pto",
-    "pm_completion_report_rows",
-    "uploaded_files",
-    "reports",
-    "custom_city_anchors",
-    "audit_log",
-]
 
 
 def table_columns(table_name):
@@ -134,24 +114,7 @@ def restore_status_for_row(table_name, row):
 
 
 def full_workspace_backup_bytes():
-    buffer = io.BytesIO()
-    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        manifest = pd.DataFrame(
-            [
-                {
-                    "backup_type": "Field Planner Workspace Backup",
-                    "workspace": st.session_state.get("username", ""),
-                    "exported_at": datetime.now().isoformat(timespec="seconds"),
-                    "restore_note": "Import this workbook from Settings > Backup to restore/merge stores, assignments, schedules, and history.",
-                }
-            ]
-        )
-        manifest.to_excel(writer, index=False, sheet_name="_manifest")
-        for table in RESTORE_TABLES:
-            df = safe_query(f"select * from {table}")
-            if not df.empty:
-                df.to_excel(writer, index=False, sheet_name=table[:31])
-    return buffer.getvalue()
+    return workspace_backup_bytes(lambda table: safe_query(f"select * from {table}"), st.session_state.get("username", ""))
 
 
 def restore_workbook_preview(uploaded_file):
@@ -347,7 +310,7 @@ with tabs[2]:
 
     st.divider()
     st.subheader("Single Table CSV Backup")
-    table = st.selectbox("Export table", ["employees", "teams", "stores", "custom_city_anchors", "schedule_items", "pmt_schedule_runs", "pmt_assignment_changes", "followups", "followup_options", "calloff_pto", "deferred_work_orders", "pm_completion_report_rows", "uploaded_files", "reports", "audit_log"])
+    table = st.selectbox("Export table", CSV_TABLES)
     df = safe_query(f"select * from {table}")
     st.dataframe(df.head(100), use_container_width=True, hide_index=True)
     st.download_button("Download CSV Backup", data=df.to_csv(index=False).encode("utf-8"), file_name=f"{table}_backup.csv")

@@ -6,6 +6,55 @@ const fields = { city: 'City', state: 'State code', latitude: 'Latitude', longit
 const blank = { city: '', state: '', latitude: '', longitude: '', notes: '' }
 
 export default function WorkspaceSettings({ workspace, onExpired }) {
+  const [tab, setTab] = useState('City anchors')
+  return <>
+    <div className="page-title"><h1>Settings</h1></div>
+    <div className="filterbar" role="group" aria-label="Settings sections">
+      {['City anchors', 'Backup', 'Audit log'].map(label => <Button key={label} aria-pressed={tab === label}
+        variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
+    </div>
+    {tab === 'City anchors' ? <CityAnchors workspace={workspace} onExpired={onExpired} />
+      : <WorkspaceBackup key={tab} workspace={workspace} onExpired={onExpired} audit={tab === 'Audit log'} />}
+  </>
+}
+
+function WorkspaceBackup({ workspace, onExpired, audit }) {
+  const path = 'workspaces/' + workspace + '/settings/backup'
+  const [table, setTable] = useState(audit ? 'audit_log' : 'employees')
+  const [page, setPage] = useState(1)
+  const list = useResource(audit ? null : path, onExpired)
+  const data = useResource(path + '?' + new URLSearchParams({ table, page }), onExpired)
+  const format = value => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+  const label = field => field.replaceAll('_', ' ').replace(/^./, character => character.toUpperCase())
+  return <>
+    {!audit && <Panel title="Full workspace backup" subtitle="Download the Field Planner workbook for the selected workspace.">
+      <a className="button primary" href={'/api/' + path + '?format=xlsx'}>Export full workspace backup</a>
+    </Panel>}
+    <Panel title={audit ? 'Audit log' : 'Single table CSV backup'}>
+      <div className="filterbar">
+        {!audit && <Select label="Backup table" value={table} onChange={value => { setTable(value); setPage(1) }}
+          options={(list.data?.tables || [table]).map(value => ({ value, label: label(value) }))} />}
+        {data.data && <a className="button secondary" href={'/api/' + path + '?' + new URLSearchParams({ table, format: 'csv' })}>
+          Download CSV backup
+        </a>}
+      </div>
+      {list.error && <p role="alert">{list.error}</p>}
+      {data.error || !data.data ? <Pending error={data.error} /> : <>
+        <div className="table-wrap"><table><thead><tr>
+          {data.data.columns.map(field => <th key={field} scope="col">{label(field)}</th>)}
+        </tr></thead><tbody>{data.data.rows.map((row, index) => <tr key={row.id ?? index}>
+          {data.data.columns.map(field => <td key={field}>{format(row[field])}</td>)}
+        </tr>)}</tbody></table>{!data.data.rows.length && <p className="empty">This table has no records.</p>}</div>
+        <div className="pagination"><span>{data.data.total} records</span><div>
+          <Button disabled={page === 1} onClick={() => setPage(value => value - 1)}>Previous</Button>
+          <span>Page {page}</span><Button disabled={page * 25 >= data.data.total} onClick={() => setPage(value => value + 1)}>Next</Button>
+        </div></div>
+      </>}
+    </Panel>
+  </>
+}
+
+function CityAnchors({ workspace, onExpired }) {
   const path = 'workspaces/' + workspace + '/settings/anchors'
   const [search, setSearch] = useState({ city: '', state: '', source: '' })
   const [filters, setFilters] = useState(search)
