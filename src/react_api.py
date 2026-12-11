@@ -1506,14 +1506,22 @@ def operation_register(request):
         return safe_json(workflows.operations_register(session, register, query, page))
 
 
-def followup_form(request):
-    from src import react_followups
+def operation_form_service(register):
+    from src import react_deferred, react_followups
 
+    service = {"deferred": react_deferred, "followups": react_followups}.get(register)
+    if service is None:
+        raise ApiError(404, "Form not found.")
+    return service
+
+
+def operation_form(request):
+    service = operation_form_service(request.path_params["register"])
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        form = react_followups.form(session, request.path_params.get("record"))
+        form = service.form(session, request.path_params.get("record"))
     if form is None:
-        raise ApiError(404, "Follow-up not found.")
+        raise ApiError(404, "Record not found.")
     return safe_json(form)
 
 
@@ -1557,40 +1565,42 @@ def save_followup_option(request, data):
     return JSONResponse({"id": identifier})
 
 
-async def followup_write(request):
+async def operation_form_write(request):
     require_origin(request)
+    register = request.path_params["register"]
+    service = operation_form_service(register)
     target = await run_in_threadpool(workspace_context, request)
     if request.headers.get("content-type", "").partition(";")[0] == "multipart/form-data":
-        data, attachment = await followup_upload_payload(request)
+        data, attachment = await operation_upload_payload(request)
     else:
         data, attachment = await json_payload(request, limit=32 * 1024), None
-    return await run_in_threadpool(save_followup, request, target, data, attachment)
+    return await run_in_threadpool(save_operation_form, request, target, register, service, data, attachment)
 
 
-async def followup_upload_payload(request):
+async def operation_upload_payload(request):
     async def bounded_stream():
         size = 0
         async for chunk in request.stream():
             size += len(chunk)
             if size > workflows.ATTACHMENT_LIMIT + 48 * 1024:
-                raise ApiError(413, "The follow-up upload exceeds the size limit.")
+                raise ApiError(413, "The upload exceeds the size limit.")
             yield chunk
 
     try:
         form = await MultiPartParser(request.headers, bounded_stream(), max_files=1, max_fields=1,
                                      max_part_size=32 * 1024).parse()
     except MultiPartException:
-        raise ApiError(400, "Send one follow-up record and one attachment.") from None
+        raise ApiError(400, "Send one record and one attachment.") from None
     try:
         fields, attachment = form.get("record"), form.get("attachment")
         if not isinstance(fields, str) or not isinstance(attachment, UploadFile):
-            raise ApiError(400, "Send one follow-up record and one attachment.")
+            raise ApiError(400, "Send one record and one attachment.")
         try:
             data = json.loads(fields)
         except ValueError:
-            raise ApiError(400, "Send a valid follow-up record.") from None
+            raise ApiError(400, "Send a valid record.") from None
         if not isinstance(data, dict):
-            raise ApiError(400, "Send a valid follow-up record.")
+            raise ApiError(400, "Send a valid record.")
         if attachment.size is not None and attachment.size > workflows.ATTACHMENT_LIMIT:
             raise ApiError(413, "The attachment exceeds the upload size limit.")
         return data, (attachment.filename or "", await attachment.read(workflows.ATTACHMENT_LIMIT + 1))
@@ -1598,20 +1608,17 @@ async def followup_upload_payload(request):
         await form.close()
 
 
-def save_followup(request, target, data, attachment):
-    from src import react_followups
-
+def save_operation_form(request, target, register, service, data, attachment):
     actor, _, schema = target
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
-            identifier = react_followups.save(session, data, actor["email"] or actor["username"],
-                                              request.path_params.get("record"))
+            identifier = service.save(session, data, actor["email"] or actor["username"], request.path_params.get("record"))
             if identifier is None:
-                raise ApiError(404, "Follow-up not found.")
+                raise ApiError(404, "Record not found.")
             if attachment is not None:
                 filename, content = attachment
                 try:
-                    workflows.add_attachment(session, "followups", identifier, filename, content, actor["id"])
+                    workflows.add_attachment(session, register, identifier, filename, content, actor["id"])
                 except RuntimeError:
                     raise ApiError(503, "Attachment storage is unavailable.") from None
         except territories.TerritoryConflict as error:
@@ -1884,13 +1891,13 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance/{view}", attendance_read),
         Route("/api/workspaces/{workspace}/operations/{register}", operation_register),
-        Route("/api/workspaces/{workspace}/operations/followups/form", followup_form),
+        Route("/api/workspaces/{workspace}/operations/{register}/form", operation_form),
         Route("/api/workspaces/{workspace}/operations/followups/attachment-history", followup_attachment_history),
         Route("/api/workspaces/{workspace}/operations/followups/options/{kind}", followup_options),
         Route("/api/workspaces/{workspace}/operations/followups/options/{kind}", followup_option_write, methods=["POST"]),
-        Route("/api/workspaces/{workspace}/operations/followups/form", followup_write, methods=["POST"]),
-        Route("/api/workspaces/{workspace}/operations/followups/{record:int}/form", followup_form),
-        Route("/api/workspaces/{workspace}/operations/followups/{record:int}/form", followup_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/operations/{register}/form", operation_form_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/form", operation_form),
+        Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/form", operation_form_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/attachments", attachment_list),
         Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/attachments", attachment_upload, methods=["POST"]),
         Route("/api/workspaces/{workspace}/operations/{register}/{record:int}/attachments/{attachment:int}", attachment_download),

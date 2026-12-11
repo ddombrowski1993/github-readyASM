@@ -1645,6 +1645,42 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
             assert "pm_work_order_active_filter_detail.xlsx" in client.get(path, params={"format": "active"}).headers["content-disposition"]
 
 
+def test_deferred_create_and_edit_with_attachment(api_environment):
+    import json
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/operations/deferred"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        form = client.get(base + "/form").json()
+        fields = {**form["values"], "work_order_number": "DEFER-100", "title": "Repair sign",
+                  "work_order_type": "Repair", "priority": "High", "store_id": form["stores"][0]["id"]}
+        pdf = ("reference.pdf", b"%PDF-1.4\nFixture", "application/pdf")
+        assert client.post(base.replace("/3/", "/4/") + "/form", headers=headers, json=fields).status_code == 403
+        invalid = client.post(base + "/form", headers=headers, data={"record": json.dumps(fields)},
+                              files={"attachment": ("bad.csv", b"a,b", "text/csv")})
+        assert invalid.status_code == 400
+        assert client.get(base).json()["total"] == 0
+        response = client.post(base + "/form", headers=headers, data={"record": json.dumps(fields)},
+                               files={"attachment": pdf})
+        assert response.is_success, response.text
+        identifier = response.json()["id"]
+        assert client.get(base).json()["rows"][0]["status"] == "Available"
+        assert client.post(base + "/form", headers=headers, json=fields).status_code == 409
+        path = f"{base}/{identifier}/form"
+        record = client.get(path).json()["values"]
+        assert client.post(path, headers=headers, json={**record, "notes": "Vendor confirmed"}).is_success
+        assert client.post(path, headers=headers, json=record).status_code == 409
+        assert client.get(path).json()["values"]["notes"] == "Vendor confirmed"
+        files = f"{base}/{identifier}/attachments"
+        file = client.get(files).json()[0]
+        assert client.get(f"{files}/{file['id']}").content == pdf[1]
+
+
 def test_followup_create_complete_and_workspace_isolation(api_environment):
     import json
     from openpyxl import load_workbook

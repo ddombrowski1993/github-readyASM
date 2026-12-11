@@ -1714,12 +1714,14 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
       <Button aria-expanded={showHistory} onClick={() => setShowHistory(open => !open)}>Attachment history</Button>
       {scopeSwitch}
     </div>}
+    {register === 'deferred' && <Button variant="primary" onClick={() => { setEditing('new'); setNotice('') }}>Add work order</Button>}
     {manageLookups && <FollowupLookups base={base} onExpired={onExpired} />}
     {showHistory && <FollowupAttachmentHistory base={base} revision={revision} onExpired={onExpired} />}
     {notice && <p role="status">{notice}</p>}
-    {editing !== null && <FollowupForm key={editing} path={base + (editing === 'new' ? '/form' : '/' + editing + '/form')}
+    {editing !== null && <OperationForm key={editing} path={base + (editing === 'new' ? '/form' : '/' + editing + '/form')} register={register}
       creating={editing === 'new'} onExpired={onExpired} onClose={() => setEditing(null)} onSaved={() => {
-        setEditing(null); setNotice('Follow-up saved.'); setPage(1); setRevision(value => value + 1)
+        setEditing(null); setNotice(register === 'deferred' ? 'Work order saved.' : 'Follow-up saved.')
+        setPage(1); setRevision(value => value + 1)
       }} />}
     <Panel title="Workspace records" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Search records…" />}>
       {register === 'followups' && <div className="filterbar">
@@ -1735,7 +1737,7 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
       </div>}
       {error && data && <p role="alert">{error}</p>}
       {data ? <><Grid rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <>
-        {register === 'followups' && <Button onClick={() => { setEditing(row.id); setManageLookups(false); setNotice('') }}>Edit {row.issue_title}</Button>}
+        <Button onClick={() => { setEditing(row.id); setManageLookups(false); setNotice('') }}>Edit {row.issue_title ?? row.title}</Button>
         <Button onClick={() => setSelected(row)}>Attachments</Button>
       </> : null} />
         <Pager page={page} total={data.total} setPage={setPage} /></> : <Pending error={error} />}
@@ -1861,7 +1863,8 @@ function FollowupLookups({ base, onExpired }) {
   </Panel>
 }
 
-function FollowupForm({ path, creating, onExpired, onClose, onSaved }) {
+function OperationForm({ path, creating, register, onExpired, onClose, onSaved }) {
+  const deferred = register === 'deferred'
   const { data, error } = useResource(path, onExpired)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -1871,7 +1874,9 @@ function FollowupForm({ path, creating, onExpired, onClose, onSaved }) {
     const file = form.get('attachment')
     form.delete('attachment')
     const values = Object.fromEntries(form)
-    for (const field of ['store_id', 'assigned_employee_id']) values[field] = values[field] ? Number(values[field]) : null
+    for (const field of ['store_id', 'assigned_employee_id']) {
+      if (field in values) values[field] = values[field] ? Number(values[field]) : null
+    }
     if (file?.size > 10 * 1024 * 1024) {
       setFailure('Attachments must be 10 MB or smaller.')
       return
@@ -1896,17 +1901,22 @@ function FollowupForm({ path, creating, onExpired, onClose, onSaved }) {
       setBusy(false)
     }
   }
-  const fields = { issue_title: 'Follow-up title', organization: 'FM / Facilities Manager',
-    date_opened: 'Date submitted/opened', next_followup_date: 'Next follow-up', due_date: 'Due date' }
-  const selections = { ...data?.lookups, priority: data?.priorities, status: data?.statuses }
+  const fields = deferred ? { work_order_number: 'Work order number', title: 'Work order title', due_date: 'Due date' }
+    : { issue_title: 'Follow-up title', organization: 'FM / Facilities Manager',
+      date_opened: 'Date submitted/opened', next_followup_date: 'Next follow-up', due_date: 'Due date' }
+  const selections = deferred ? { work_order_type: data?.types, priority: data?.priorities }
+    : { ...data?.lookups, priority: data?.priorities, status: data?.statuses }
   const labels = { followup_type: 'Follow-up type', category: 'Category', vendor: 'Vendor / person / company',
-    priority: 'Priority', status: 'Status' }
-  return <Panel title={creating ? 'New follow-up' : 'Edit follow-up'} action={<Button onClick={onClose}>Close form</Button>}>
+    priority: 'Priority', status: 'Status', work_order_type: 'Work order type' }
+  const description = deferred ? 'description' : 'issue_description'
+  const notes = deferred ? 'notes' : 'internal_notes'
+  const subject = deferred ? 'work order' : 'follow-up'
+  return <Panel title={(creating ? 'New ' : 'Edit ') + subject} action={<Button onClick={onClose}>Close form</Button>}>
     {data ? <form onSubmit={save}>
       <div className="filterbar">
         {Object.entries(fields).map(([name, label]) => <label className="select-control" key={name}>{label}
           <input name={name} type={['date_opened', 'next_followup_date', 'due_date'].includes(name) ? 'date' : 'text'}
-            required={name === 'issue_title'} defaultValue={data.values[name] ?? ''} />
+            required={name === 'issue_title' || name === 'title'} defaultValue={data.values[name] ?? ''} />
         </label>)}
         {Object.entries(selections).map(([name, options]) => {
           const optional = ['vendor'].includes(name)
@@ -1919,21 +1929,22 @@ function FollowupForm({ path, creating, onExpired, onClose, onSaved }) {
             </select>
           </label>
         })}
-        {Object.entries({ store_id: data.stores, assigned_employee_id: data.employees }).map(([name, options]) =>
+        {Object.entries(deferred ? { store_id: data.stores } : { store_id: data.stores, assigned_employee_id: data.employees }).map(([name, options]) =>
           <label className="select-control" key={name}>{name === 'store_id' ? 'Store' : 'Responsible employee'}
-            <select name={name} defaultValue={data.values[name] ?? ''}>
-              <option value="">{name === 'store_id' ? 'No specific store' : 'Unassigned'}</option>
+            <select name={name} aria-label={name === 'store_id' ? 'Store' : 'Responsible employee'} required={deferred && creating}
+              defaultValue={data.values[name] ?? ''}>
+              <option value="">{name === 'store_id' ? (deferred ? 'Choose a store' : 'No specific store') : 'Unassigned'}</option>
               {options.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
             </select>
           </label>)}
       </div>
       <div className="filterbar">
-        <label className="select-control">Comments / details<textarea name="issue_description" defaultValue={data.values.issue_description ?? ''} /></label>
-        <label className="select-control">Internal notes<textarea name="internal_notes" defaultValue={data.values.internal_notes ?? ''} /></label>
+        <label className="select-control">{deferred ? 'Description' : 'Comments / details'}<textarea name={description} defaultValue={data.values[description] ?? ''} /></label>
+        <label className="select-control">{deferred ? 'Notes' : 'Internal notes'}<textarea name={notes} defaultValue={data.values[notes] ?? ''} /></label>
         {creating && <label className="select-control">Attachment
-          <input name="attachment" type="file" accept=".png,.jpg,.jpeg,.pdf,.xlsx,.csv" />
+          <input name="attachment" type="file" accept={deferred ? '.png,.jpg,.jpeg,.pdf' : '.png,.jpg,.jpeg,.pdf,.xlsx,.csv'} />
         </label>}
-        <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Save follow-up'}</Button>
+        <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Save ' + subject}</Button>
       </div>
       {failure && <p role="alert">{failure}</p>}
     </form> : <Pending error={error} />}
