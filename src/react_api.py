@@ -27,7 +27,8 @@ from starlette.staticfiles import StaticFiles
 
 from src.auth import (
     SECRET_QUESTIONS, _safe_identifier, accessible_accounts, change_manager_claim, create_user, hash_password, is_postgresql_url, match_login_user,
-    normalize_database_url, normalize_login_identifier, remove_startup_search_path_options, update_user_profile, verify_password,
+    normalize_database_url, normalize_login_identifier, remove_startup_search_path_options,
+    reset_password_with_secret, update_user_profile, verify_password,
 )
 from src.database import dashboard_counts, provision_react_workspace
 from src import react_workflows as workflows
@@ -193,6 +194,31 @@ PROFILE_FIELDS = {"first_name": 120, "last_name": 120, "position_title": 160, "s
 
 def registration_questions(request):
     return JSONResponse({"questions": SECRET_QUESTIONS})
+
+
+async def recover_account(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_account_recovery, request, await json_payload(request, limit=8192))
+
+
+def commit_account_recovery(request, payload):
+    limits = {"identifier": 250, "question": 200, "answer": 512, "password": 1024}
+    fields = {key: payload.get(key) for key in limits}
+    if any(not isinstance(value, str) or not 1 <= len(value) <= limits[key] for key, value in fields.items()):
+        raise ApiError(400, "Complete all recovery fields.")
+    if fields["password"] != payload.get("confirmation"):
+        raise ApiError(400, "New passwords do not match.")
+    state = request.app.state
+    key = normalize_login_identifier(fields["identifier"])
+    limit_auth_attempts(state, "recovery", key, 4, 40)
+    with state.engine.begin() as connection:
+        saved, message = reset_password_with_secret(
+            key, fields["answer"], fields["password"], connection=connection,
+            secret_question=fields["question"], dummy_hash=DUMMY_HASH,
+        )
+        if not saved:
+            raise ApiError(400, message)
+    return JSONResponse({"message": message})
 
 
 async def register_account(request):
@@ -2621,6 +2647,7 @@ def create_app(frontend=None):
         Route("/api/login", login, methods=["POST"]),
         Route("/api/register", registration_questions),
         Route("/api/register", register_account, methods=["POST"]),
+        Route("/api/recover", recover_account, methods=["POST"]),
         Route("/api/logout", logout, methods=["POST"]),
         Route("/api/session", session),
         Route("/api/workspaces/{workspace}/dashboard", dashboard),

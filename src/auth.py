@@ -1011,26 +1011,39 @@ def find_user_by_email(email):
     return find_user_by_login_identifier(email)
 
 
-def reset_password_with_secret(email, secret_answer, new_password):
-    init_auth_db()
+def reset_password_with_secret(email, secret_answer, new_password, *, connection=None, secret_question=None, dummy_hash=None):
     if len(new_password) < 6:
         return False, "Password needs at least 6 characters."
-    user = find_user_by_email(email)
-    if not user:
-        return False, "No account found for that email address."
-    if not user.get("secret_answer_hash"):
-        return False, "This account does not have a recovery question set."
-    if not verify_password(normalize_secret_answer(secret_answer), user["secret_answer_hash"]):
-        return False, "Secret answer did not match."
-    engine = _engine()
-    users_table = _public_table("app_users")
+    if connection is None:
+        init_auth_db()
+    engine = connection.engine if connection is not None else _engine()
+    users_table = "public.app_users" if engine.dialect.name == "postgresql" else "app_users"
     now = datetime.utcnow() if engine.dialect.name == "postgresql" else datetime.utcnow().isoformat()
-    with engine.begin() as conn:
-        conn.execute(
-            text(f"update {users_table} set password_hash = :password_hash, updated_at = :updated_at where id = :user_id"),
-            {"password_hash": hash_password(new_password), "updated_at": now, "user_id": int(user["id"])},
+    failure = (False, "The recovery details could not be verified.")
+    with (engine.begin() if connection is None else nullcontext(connection)) as conn:
+        rows = conn.execute(text(f"""
+            select id, username, email, coalesce(active, 1) as active, password_hash, secret_question, secret_answer_hash
+            from {users_table}
+        """)).mappings().all()
+        user = match_login_user(rows, normalize_login_identifier(email))
+        answer_hash = user["secret_answer_hash"] if user else None
+        verified = verify_password(normalize_secret_answer(secret_answer), answer_hash or dummy_hash)
+        if not user or user["active"] != 1 or not answer_hash or not verified:
+            return failure
+        if secret_question is not None and user["secret_question"] and secret_question.strip() != user["secret_question"].strip():
+            return failure
+        updated = conn.execute(
+            text(f"""
+                update {users_table} set password_hash = :password_hash, updated_at = :updated_at
+                where id = :user_id and coalesce(active, 1) = 1 and password_hash = :previous
+                  and secret_answer_hash = :answer_hash
+            """),
+            {"password_hash": hash_password(new_password), "updated_at": now, "user_id": int(user["id"]),
+             "previous": user["password_hash"], "answer_hash": answer_hash},
         )
-    return True, f"Password reset. Sign in with username {user['username']} or email {user['email']}."
+        if updated.rowcount != 1:
+            return failure
+    return True, "Password reset. Sign in with your new password."
 
 
 def sign_in(user):

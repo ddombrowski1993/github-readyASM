@@ -240,6 +240,42 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_recovery_validates_question_and_revokes_existing_session(api_environment):
+    from starlette.testclient import TestClient
+    from src.auth import hash_password
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    question = "What was my custom fixture question?"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            alter table public.app_users add column updated_at timestamp,
+                add column secret_question text, add column secret_answer_hash text;
+        """)
+        connection.execute(text("update public.app_users set secret_question=:q, secret_answer_hash=:hash where id in (3,5)"),
+                           {"q": question, "hash": hash_password("fixture answer")})
+    app = create_app()
+    with TestClient(app, base_url=origin) as client, TestClient(app, base_url=origin) as other:
+        credentials = {"identifier": "member", "password": "test-password"}
+        assert client.post("/api/login", headers=headers, json=credentials).is_success
+        assert other.post("/api/login", headers=headers, json=credentials).is_success
+        recovery = {"identifier": "member", "question": question, "answer": "  Fixture  Answer ",
+                    "password": "new-fixture-password", "confirmation": "new-fixture-password"}
+        assert client.post("/api/recover", json=recovery).status_code == 403
+        wrong = client.post("/api/recover", headers=headers, json={**recovery, "question": "Wrong question"})
+        unknown = client.post("/api/recover", headers=headers, json={**recovery, "identifier": "unknown"})
+        disabled = client.post("/api/recover", headers=headers, json={**recovery, "identifier": "disabled"})
+        assert wrong.status_code == unknown.status_code == disabled.status_code == 400
+        assert wrong.json() == unknown.json() == disabled.json()
+        assert client.get("/api/session").is_success
+        assert client.post("/api/recover", headers=headers, json=recovery).is_success
+        assert client.get("/api/session").status_code == other.get("/api/session").status_code == 401
+        assert client.post("/api/login", headers=headers, json=credentials).status_code == 401
+        assert client.post("/api/login", headers=headers,
+                           json={**credentials, "password": recovery["password"]}).is_success
+
+
 def test_registration_provisions_isolated_workspace_and_regular_role(api_environment):
     from starlette.testclient import TestClient
     from src.auth import OWNER_ADMIN_EMAIL

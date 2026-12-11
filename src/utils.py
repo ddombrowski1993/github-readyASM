@@ -1784,7 +1784,9 @@ def require_login():
             elif recovery_user and saved_question and reset_secret_question != saved_question:
                 ok, message = False, "Secret question did not match the account."
             else:
-                ok, message = reset_password_with_secret(reset_email, secret_answer_reset, new_reset_password)
+                ok, message = reset_password_with_secret(
+                    reset_email, secret_answer_reset, new_reset_password, secret_question=reset_secret_question,
+                )
             if ok:
                 st.success(message)
             else:
