@@ -9,6 +9,7 @@ from src.react_stores import coordinates
 from src.react_territories import TerritoryConflict
 
 ROLES = ("Brand Enhancement", "PMT", "Calibration")
+TEAM_TYPES = (*ROLES, "Deferred Work", "Other")
 FIELDS = ("first_name", "last_name", "employee_number", "phone", "email", "truck_number",
           "home_address", "home_city", "home_state", "home_zip", "notes", "inactive_reason")
 BET_TEAM = or_(Team.team_type == "Brand Enhancement",
@@ -105,3 +106,39 @@ def save_profile(session, identifier, payload, actor):
     session.add(AuditLog(action_type="employee updated" if identifier is not None else "employee added",
                          table_name="employees", record_id=employee.id, description=f"{full_name}; saved by {actor}."))
     return {"id": employee.id}
+
+
+def list_teams(session):
+    rows = session.scalars(select(Team).order_by(Team.team_name, Team.id))
+    fields = ("id", "team_name", "team_type", "city", "state", "notes", "active", "updated_at")
+    return {"rows": [{field: getattr(row, field) for field in fields} for row in rows], "types": TEAM_TYPES}
+
+
+def save_team(session, identifier, payload, actor):
+    team = session.scalar(select(Team).where(Team.id == identifier).with_for_update()) if identifier is not None else None
+    if identifier is not None and team is None:
+        return None
+    if team and (not team.updated_at or payload.get("version") != team.updated_at.isoformat()):
+        raise TerritoryConflict("This team changed. Reload it before saving.")
+    fields = {"team_name": 120, "city": 120, "state": 20, "notes": 8000}
+    values = {}
+    for field, limit in fields.items():
+        value = payload.get(field, "")
+        if not isinstance(value, str) or len(value) > limit:
+            raise ValueError(f"Enter valid {field.replace('_', ' ')} text.")
+        values[field] = value.strip()
+    team_type = payload.get("team_type")
+    if not values["team_name"] or (team_type not in TEAM_TYPES and not (team and team_type == team.team_type)):
+        raise ValueError("Enter a team name and choose a team type.")
+    values["team_type"] = team_type
+    write_undo_snapshot(session.connection(), ["teams"], "Team saved")
+    if team is None:
+        team = Team(**values, active=True)
+        session.add(team)
+    else:
+        for field, value in values.items():
+            setattr(team, field, value)
+    session.flush()
+    session.add(AuditLog(action_type="team updated" if identifier is not None else "team added",
+                         table_name="teams", record_id=team.id, description=f"{team.team_name}; saved by {actor}."))
+    return {"id": team.id}

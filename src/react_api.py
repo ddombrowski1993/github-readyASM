@@ -416,6 +416,38 @@ def employee_profile(request):
     return safe_json(data)
 
 
+def employee_teams(request):
+    from src.react_employees import list_teams
+
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(list_teams(session))
+
+
+async def employee_team_write(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_employee_team, request, await json_payload(request, limit=16 * 1024))
+
+
+def commit_employee_team(request, payload):
+    from src.react_employees import save_team
+
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = save_team(session, request.path_params.get("record"), payload, actor["username"])
+            if result is None:
+                raise ApiError(404, "Team not found.")
+            session.commit()
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except IntegrityError:
+            raise ApiError(409, "That team name is already in use.") from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    return JSONResponse(result)
+
+
 async def employee_profile_write(request):
     require_origin(request)
     return await run_in_threadpool(commit_employee_profile, request, await json_payload(request, limit=48 * 1024))
@@ -2368,6 +2400,9 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-profile/{record:int}", employee_profile),
         Route("/api/workspaces/{workspace}/employee-profile/{record:int}", employee_profile_write, methods=["PATCH"]),
+        Route("/api/workspaces/{workspace}/employee-teams", employee_teams),
+        Route("/api/workspaces/{workspace}/employee-teams", employee_team_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/employee-teams/{record:int}", employee_team_write, methods=["PATCH"]),
         Route("/api/workspaces/{workspace}/store-register", store_register),
         Route("/api/workspaces/{workspace}/store-import/patterns", store_import_patterns),
         Route("/api/workspaces/{workspace}/store-import/patterns", store_import_pattern_write, methods=["POST"]),

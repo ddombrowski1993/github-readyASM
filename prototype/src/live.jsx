@@ -5,6 +5,7 @@ import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 const DashboardCharts = lazy(() => import('./dashboardCharts'))
 const StoreImport = lazy(() => import('./StoreImport'))
 const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
+const EmployeeTeams = lazy(() => import('./EmployeeTeams'))
 
 export async function api(path, options) {
   const response = await fetch('/api/' + path, options)
@@ -116,6 +117,7 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   const [edit, setEdit] = useState(null)
   const [showImport, setShowImport] = useState(false)
   const [managed, setManaged] = useState(false)
+  const [showTeams, setShowTeams] = useState(false)
   const [request, setRequest] = useState({ query: '', page: 1 })
   const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active' })
   useEffect(() => {
@@ -125,7 +127,7 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   const employees = kind === 'employees'
   const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...(!employees && filters) })
   const path = 'workspaces/' + workspace + (employees ? '/directory/employees' : '/store-register')
-  const { data, error } = useResource(managed ? null : path + '?' + params, onExpired, !managed)
+  const { data, error } = useResource(managed || showTeams ? null : path + '?' + params, onExpired, !managed && !showTeams)
   const changeFilter = key => value => {
     setFilters(current => ({ ...current, [key]: value }))
     setRequest(current => ({ ...current, page: 1 }))
@@ -138,8 +140,15 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
     <Button variant={managed ? 'primary' : 'secondary'} aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
   </div>
   if (managed) return <><div className="page-title"><h1>Stores</h1></div>{switcher}<ManagedStores onExpired={onExpired} /></>
+  const employeeViews = employees && <div className="filterbar" role="group" aria-label="Employee views">
+    <Button variant={showTeams ? 'secondary' : 'primary'} aria-pressed={!showTeams} onClick={() => setShowTeams(false)}>Employee list</Button>
+    <Button variant={showTeams ? 'primary' : 'secondary'} aria-pressed={showTeams} onClick={() => setShowTeams(true)}>Teams</Button>
+  </div>
+  if (showTeams) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}
+    <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense></>
   return <><div className="page-title"><h1>{title}</h1></div>
     {switcher}
+    {employeeViews}
     <div className="filterbar">
       <Button variant="primary" onClick={() => setEdit({ id: null })}>{employees ? 'Add employee' : 'Add store'}</Button>
       {!employees && <Button onClick={() => setShowImport(value => !value)}>Review store workbook</Button>}
