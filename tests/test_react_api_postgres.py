@@ -1724,7 +1724,7 @@ def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment,
 
 
 def test_landscaping_map_filters_and_export_are_workspace_scoped(api_environment):
-    from openpyxl import load_workbook
+    from openpyxl import Workbook, load_workbook
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
@@ -1781,6 +1781,30 @@ def test_landscaping_map_filters_and_export_are_workspace_scoped(api_environment
         assert applied.is_success, applied.text
         assert applied.json()["unmatched_stores"] == 1
         assert client.get(route).json()["stores"][0]["landscaping_vendor"] == "Fixture Lawn"
+        workbook = Workbook()
+        workbook.active.title = "Other region"
+        sheet = workbook.create_sheet("Selected region")
+        for page, vendor in ((workbook.active, "Other sheet vendor"), (sheet, "Selected sheet vendor")):
+            page.append(["Regional landscaping roster"])
+            page.append(["Store Number", "Landscaping Vendor", "Service Schedule", "Address"])
+            page.append(["42101", vendor, "Wednesday", "Fixture street"])
+        sheet.append(["99999", "Unknown store vendor", "", "Unmatched fixture street"])
+        output = BytesIO()
+        workbook.save(output)
+        raw = output.getvalue()
+        scanned = client.post(upload, headers=headers, params={"name": "regions.xlsx"}, content=raw)
+        assert scanned.is_success, scanned.text
+        sheets = scanned.json()["sheets"]
+        assert set(sheets) == {"Other region", "Selected region"}
+        assert sheets["Selected region"]["header"] == 2
+        params = {"name": "regions.xlsx", "sheet": "Selected region", "mapping": json.dumps(sheets["Selected region"]["mapping"])}
+        review = client.post(upload, headers=headers, params={**params, "stage": "preview"}, content=raw).json()
+        assert review["unmatched"][0]["Address From Upload"] == "Unmatched fixture street"
+        assert review["unmatched"][0]["Normalized Uploaded Store Number"] == "99999"
+        confirmed = client.post(upload, headers=headers, params={**params, "stage": "apply", "token": review["token"]},
+                                content=raw)
+        assert confirmed.is_success, confirmed.text
+        assert client.get(route).json()["stores"][0]["landscaping_vendor"] == "Selected sheet vendor"
     with api_environment.connect() as connection:
         assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id = 1")) == 1
 

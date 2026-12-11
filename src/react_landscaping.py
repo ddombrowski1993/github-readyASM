@@ -78,7 +78,10 @@ def import_upload(session, scans, filename, content, params, actor):
     digest.update(preview.to_json(orient="records").encode())
     token = digest.hexdigest()
     if stage == "preview":
-        return {"token": token, "summary": summary, "rows": json_records(preview.drop(columns=["store_id"], errors="ignore").head(100))}
+        visible = preview.drop(columns=["store_id"], errors="ignore")
+        unmatched = visible.loc[visible["Match Status"] == "Unmatched"] if not visible.empty else visible
+        return {"token": token, "summary": summary, "rows": json_records(visible.head(100)),
+                "unmatched": json_records(unmatched)}
     if params.get("token") != token:
         raise TerritoryConflict("The workbook or store matches changed. Preview the import again.")
     result = landscaping.write_landscaping_import(session.connection(), preview, filename, actor)

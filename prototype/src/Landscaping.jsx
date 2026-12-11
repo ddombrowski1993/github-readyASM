@@ -80,6 +80,11 @@ export default function Landscaping({ workspace, onExpired }) {
 
 const mappingLabels = { store_number: 'Store number', landscaping_vendor: 'Landscaping vendor',
   landscaping_schedule: 'Landscaping schedule', address: 'Address', city: 'City', state: 'State', zip: 'ZIP' }
+const diagnosticColumns = {
+  'Raw Uploaded Store Number': 'Uploaded number', 'Normalized Uploaded Store Number': 'Normalized number',
+  'Landscaping Vendor': 'Vendor', 'Address From Upload': 'Uploaded address', 'City From Upload': 'Uploaded city',
+  'State From Upload': 'Uploaded state', Reason: 'Reason',
+}
 
 function LandscapingImport({ path, onExpired, onSaved }) {
   const [file, setFile] = useState(null)
@@ -132,16 +137,41 @@ function LandscapingImport({ path, onExpired, onSaved }) {
     </div>}
     {error && <p role="alert">{error}</p>}
     {preview && <>
-      <p>{preview.summary.matched_stores} matched · {preview.summary.unmatched_stores} unmatched · {preview.summary.duplicate_store_rows_skipped} duplicate rows skipped</p>
+      <ImportCounts counts={preview.summary} labels={{
+        uploaded_rows: 'Uploaded rows', rows_with_vendor: 'Rows with vendor', unique_stores: 'Unique stores',
+        matched_stores: 'Matched stores', unmatched_stores: 'Unmatched stores', landscaping_vendors: 'Vendors',
+        duplicate_store_rows_skipped: 'Duplicate stores', blank_store_rows: 'Blank store numbers',
+        invalid_store_rows: 'Invalid store numbers', blank_vendor_rows: 'Blank vendors',
+      }} />
       <p>Blank vendors preserve current assignments.</p>
-      <Grid rows={preview.rows} columns={{ Store: 'Store', 'Raw Uploaded Store Number': 'Uploaded store number',
-        'Landscaping Vendor': 'Vendor', 'Landscaping Schedule': 'Schedule', 'Match Status': 'Match', Location: 'Location', Reason: 'Reason' }} />
+      <Grid rows={preview.rows} columns={{ Store: 'Store', ...diagnosticColumns,
+        'Landscaping Schedule': 'Schedule', 'Match Status': 'Match', Location: 'Location' }} />
+      {!!preview.unmatched.length && <details open><summary>Unmatched store diagnostics</summary>
+        <ImportIssues key={preview.token} rows={preview.unmatched} columns={diagnosticColumns} />
+      </details>}
       <Button variant="primary" disabled={busy || !preview.rows.length} onClick={() => send('apply')}>Import landscaping workbook</Button>
     </>}
     {result && <Panel title="Last import">
-      <p>{result.updated_assignments} updated · {result.unchanged_assignments} unchanged · {result.new_vendors_created} vendors created · {result.unmatched_stores} unmatched</p>
-      {!!result.unmatched.length && <Grid rows={result.unmatched} columns={Object.fromEntries(Object.keys(result.unmatched[0]).map(key => [key, key]))} />}
+      <ImportCounts counts={result} labels={{ matched_stores: 'Matched stores', updated_assignments: 'Updated assignments',
+        unchanged_assignments: 'Unchanged', new_vendors_created: 'New vendors', unmatched_stores: 'Unmatched',
+        blank_vendor_rows: 'Blank vendors ignored' }} />
+      {!!result.unmatched.length && <details open><summary>Unmatched stores from last import</summary>
+        <ImportIssues rows={result.unmatched} columns={Object.fromEntries(Object.keys(result.unmatched[0]).map(key => [key, key]))} />
+      </details>}
     </Panel>}
+  </>
+}
+
+function ImportCounts({ counts, labels }) {
+  return <div className="stats">{Object.entries(labels).map(([key, label]) =>
+    <Stat key={key} icon={MapPin} label={label} value={counts[key]} tone="blue" />)}
+  </div>
+}
+
+function ImportIssues({ rows, columns }) {
+  const [page, setPage] = useState(1)
+  return <><Grid rows={rows.slice((page - 1) * 25, page * 25)} columns={columns} />
+    <Pager page={page} total={rows.length} setPage={setPage} />
   </>
 }
 
