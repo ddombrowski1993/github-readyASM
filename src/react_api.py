@@ -201,6 +201,33 @@ def directory(request):
     return safe_json({"rows": [dict(row) for row in rows], "total": count, "page_size": 25})
 
 
+def store_register(request):
+    from src.exports import csv_bytes, excel_bytes
+    from src.react_stores import store_filter_options, store_list
+    from src.store_service_rules import STORE_SERVICE_TYPES
+
+    schema = workspace_schema(request)
+    query, page = search_params(request)
+    params = request.query_params
+    filters = {key: params.get(key, "") for key in ("city", "status", "service")}
+    filters.update(query=query, activity=params.get("activity", "active"))
+    if filters["activity"] not in {"active", "inactive", "all"} or any(len(value) > 120 for value in filters.values()):
+        raise ApiError(400, "Choose valid store filters.")
+    output = params.get("format", "")
+    if output not in {"", "csv", "xlsx"}:
+        raise ApiError(400, "Choose Excel or CSV.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        data = store_list(session, filters, None if output else page)
+        if not output:
+            options = store_filter_options(session)
+            options["services"] = sorted(set(options["services"]).union(STORE_SERVICE_TYPES))
+            return safe_json({**data, "options": options})
+    encoder, media_type = ((csv_bytes, "text/csv") if output == "csv" else (
+        excel_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+    return Response(encoder(data), media_type=media_type,
+                    headers={"Content-Disposition": f'attachment; filename="store_list.{output}"'})
+
+
 def store_detail(request):
     from src.react_stores import details
 
@@ -2156,6 +2183,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard", dashboard),
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
+        Route("/api/workspaces/{workspace}/store-register", store_register),
         Route("/api/workspaces/{workspace}/stores", store_form_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/stores/{record:int}", store_detail),
         Route("/api/workspaces/{workspace}/stores/{record:int}", store_form_write, methods=["PATCH"]),

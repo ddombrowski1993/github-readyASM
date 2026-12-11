@@ -115,13 +115,20 @@ export function LiveDirectory({ workspace, kind, onExpired }) {
   const [editError, setEditError] = useState('')
   const [saving, setSaving] = useState(false)
   const [request, setRequest] = useState({ query: '', page: 1 })
+  const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active' })
   useEffect(() => {
     const timer = setTimeout(() => setRequest(current => current.query === query ? current : { query, page: 1 }), 250)
     return () => clearTimeout(timer)
   }, [query])
-  const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision })
-  const { data, error } = useResource('workspaces/' + workspace + '/directory/' + kind + '?' + params, onExpired, true)
   const employees = kind === 'employees'
+  const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...(!employees && filters) })
+  const path = 'workspaces/' + workspace + (employees ? '/directory/employees' : '/store-register')
+  const { data, error } = useResource(path + '?' + params, onExpired, true)
+  const changeFilter = key => value => {
+    setFilters(current => ({ ...current, [key]: value }))
+    setRequest(current => ({ ...current, page: 1 }))
+  }
+  const exportUrl = format => '/api/' + path + '?' + new URLSearchParams({ ...filters, q: query, format })
   const title = employees ? 'Employees' : 'Stores'
   const fields = employees ? { phone: 'Phone' } : { store_name: 'Store name' }
   async function save(event) {
@@ -152,6 +159,23 @@ export function LiveDirectory({ workspace, kind, onExpired }) {
         setEdit(null); setRevision(value => value + 1)
       }} />}
     <Panel title={employees ? 'Employee directory' : 'Store directory'} action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
+      {!employees && data?.options && <div className="filterbar">
+        <Select label="City" value={filters.city} onChange={changeFilter('city')} options={[
+          { label: 'All cities', value: '' }, { label: 'Missing city', value: '__missing__' }, ...data.options.cities,
+        ]} />
+        <Select label="Store status" value={filters.status} onChange={changeFilter('status')} options={[
+          { label: 'All statuses', value: '' }, ...data.options.statuses,
+        ]} />
+        <Select label="Service type" value={filters.service} onChange={changeFilter('service')} options={[
+          { label: 'All service types', value: '' }, ...data.options.services,
+        ]} />
+        <Select label="Active status" value={filters.activity} onChange={changeFilter('activity')} options={[
+          { label: 'Active stores', value: 'active' }, { label: 'Inactive stores', value: 'inactive' },
+          { label: 'All stores', value: 'all' },
+        ]} />
+        {data.total > 0 && <><a className="button secondary" href={exportUrl('xlsx')}>Download Excel</a>
+          <a className="button secondary" href={exportUrl('csv')}>Download CSV</a></>}
+      </div>}
       {error && data && <p role="alert">{error}</p>}
       {data ? <>
       <div className="table-wrap"><table><thead><tr>{(employees ? ['Employee', 'Employee number', 'Role', 'Base', 'Status', 'Actions'] : ['Store', 'Name', 'City', 'Area', 'Status', 'Actions']).map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>

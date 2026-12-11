@@ -16,6 +16,59 @@ from src.store_service_rules import NON_FIELD_SERVICE_TYPES, STORE_SERVICE_TYPES
 TEXT_FIELDS = {"store_name": 200, "address": 255, "city": 120, "state": 20, "zip": 20,
                "market": 120, "district": 120, "area": 120, "store_status": 80, "priority": 40, "notes": 8000}
 
+STORE_LIST = """
+    select s.id, s.store_number, s.store_name, s.address, s.city, s.state, s.zip, s.latitude, s.longitude,
+           p.full_name as assigned_pmt, b.full_name as assigned_brand, c.full_name as assigned_calibration,
+           pt.team_name as pmt_team, bt.team_name as brand_team, ct.team_name as calibration_team,
+           coalesce(s.service_type, 'Standard') as service_type, s.store_status, s.priority, s.notes,
+           s.area, s.active
+    from stores s
+    left join employees p on p.id = s.assigned_pmt_employee_id
+    left join employees b on b.id = s.assigned_brand_employee_id
+    left join employees c on c.id = s.assigned_calibration_employee_id
+    left join teams pt on pt.id = s.assigned_pmt_team_id
+    left join teams bt on bt.id = s.assigned_brand_team_id
+    left join teams ct on ct.id = s.assigned_calibration_team_id
+"""
+
+EXPORT_COLUMNS = """id, store_number, store_name, address, city, state, zip, latitude, longitude,
+    assigned_pmt, assigned_brand, assigned_calibration, pmt_team, brand_team, calibration_team,
+    service_type, store_status, priority, notes"""
+
+
+def store_list(session, filters, page):
+    criteria = """
+        where (:activity = 'all' or active = (:activity = 'active'))
+          and (:city = '' or trim(coalesce(city, '')) = :city
+               or (:city = '__missing__' and trim(coalesce(city, '')) = ''))
+          and (:status = '' or store_status = :status)
+          and (:service = '' or service_type = :service)
+          and (:query = '' or strpos(lower(concat_ws(' ', id, store_number, store_name, address,
+              city, state, zip, latitude, longitude, assigned_pmt, assigned_brand, assigned_calibration,
+              pmt_team, brand_team, calibration_team, service_type, store_status, priority, notes)),
+              lower(:query)) > 0)
+    """
+    source = f"from ({STORE_LIST}) as store_list {criteria}"
+    if page is None:
+        return pd.read_sql_query(text(f"select {EXPORT_COLUMNS} {source} order by store_number, id"),
+                                 session.connection(), params=filters)
+    total = session.scalar(text(f"select count(*) {source}"), filters)
+    rows = session.execute(text(f"""
+        select id, store_number, store_name, city, state, area, active, service_type, store_status
+        {source} order by store_number, id limit 25 offset :offset
+    """), {**filters, "offset": (page - 1) * 25}).mappings()
+    return {"rows": [dict(row) for row in rows], "total": total, "page_size": 25}
+
+
+def store_filter_options(session):
+    row = session.execute(text("""
+        select array_agg(distinct nullif(trim(city), '') order by nullif(trim(city), '')) as cities,
+               array_agg(distinct store_status order by store_status) as statuses,
+               array_agg(distinct service_type order by service_type) as services
+        from stores
+    """)).mappings().one()
+    return {key: [item for item in (values or []) if item] for key, values in row.items()}
+
 
 def text_fields(data, fields):
     values = {}

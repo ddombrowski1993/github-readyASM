@@ -142,6 +142,22 @@ def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(a
         assert client.post(base, headers=headers, json={**payload, "store_number": "45202", "latitude": 95}).status_code == 400
         details = client.get(base + "/" + str(saved.json()["id"])).json()
         assert details["city"] == "Dayton" and details["latitude"] == 39.76
+        from io import BytesIO
+        from openpyxl import load_workbook
+        register = "/api/workspaces/3/store-register"
+        filters = {"city": "Dayton", "service": "Standard", "q": "Fixture"}
+        listing = client.get(register, params=filters).json()
+        assert listing["total"] == 1 and listing["rows"][0]["store_number"] == "45201"
+        assert "Dayton" in listing["options"]["cities"]
+        assert client.get(register.replace("/3/", "/4/"), params={"format": "csv"}).status_code == 403
+        csv = client.get(register, params={**filters, "format": "csv"})
+        assert csv.status_code == 200 and "Fixture store" in csv.text and "Member store" not in csv.text
+        xlsx = client.get(register, params={**filters, "format": "xlsx"})
+        assert xlsx.status_code == 200
+        workbook = load_workbook(BytesIO(xlsx.content))
+        headings, row = list(workbook["Report"].values)
+        assert dict(zip(headings, row))["store_number"] == "45201"
+        assert "assigned_calibration" in headings
         version = client.get(base + "/1").json()["updated_at"]
         edit = client.patch(base + "/1", headers=headers, json={"version": version, "notes": "New fixture note", "district": "West"})
         assert edit.is_success, edit.text
