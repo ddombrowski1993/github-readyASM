@@ -346,6 +346,38 @@ def settings_status(request):
         })
 
 
+async def settings_maintenance(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_settings_maintenance, request, await json_payload(request, limit=2048))
+
+
+def commit_settings_maintenance(request, payload):
+    from src.database import ensure_react_workspace_tables
+    from src.models import AuditLog
+
+    actor = admin_actor(request)
+    schema = workspace_schema(request)
+    if payload.get("confirmed") is not True:
+        raise ApiError(400, "Confirm workspace table maintenance.")
+    try:
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            connection = session.connection()
+            connection.execute(text("set local lock_timeout = '5s'"))
+            connection.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key": "workspace-schema:" + schema})
+            inspector = inspect(connection)
+            if not inspector.has_schema(schema):
+                connection.execute(text(f'create schema "{schema}"'))
+            before = set(inspector.get_table_names(schema=schema))
+            ensure_react_workspace_tables(connection)
+            created = sorted(set(inspect(connection).get_table_names(schema=schema)) - before)
+            session.add(AuditLog(action_type="workspace tables checked", table_name="settings",
+                                 description=f"{actor['username']} checked workspace tables; {len(created)} tables created."))
+            session.commit()
+    except SQLAlchemyError:
+        raise ApiError(409, "Workspace table maintenance could not finish. Check database permissions or retry when the workspace is idle.") from None
+    return JSONResponse({"created": created, "message": "Workspace tables checked."})
+
+
 def settings_managed_summary(request):
     user = claims_actor(request)
     engine = request.app.state.engine
@@ -3157,6 +3189,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/settings/anchors/{action}", settings_anchor_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/backup", settings_backup),
         Route("/api/workspaces/{workspace}/settings/status", settings_status),
+        Route("/api/workspaces/{workspace}/settings/maintenance", settings_maintenance, methods=["POST"]),
         Route("/api/settings/managed-summary", settings_managed_summary),
         Route("/api/workspaces/{workspace}/settings/delete-record", settings_delete_records),
         Route("/api/workspaces/{workspace}/settings/delete-record", settings_delete_write, methods=["POST"]),

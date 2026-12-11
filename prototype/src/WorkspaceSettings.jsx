@@ -158,7 +158,29 @@ function ManagedAccountSummary({ onExpired, openWorkspace }) {
 }
 
 function WorkspaceStatus({ workspace, onExpired }) {
-  const { data, error } = useResource('workspaces/' + workspace + '/settings/status', onExpired)
+  const path = 'workspaces/' + workspace + '/settings/'
+  const [revision, setRevision] = useState(0)
+  const [confirmed, setConfirmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [failure, setFailure] = useState('')
+  const { data, error } = useResource(path + 'status?rev=' + revision, onExpired, true)
+  async function maintain() {
+    setBusy(true)
+    setNotice('')
+    setFailure('')
+    try {
+      const result = await post(path + 'maintenance', { confirmed })
+      setNotice(result.message + ' ' + (result.created.length ? 'Tables created: ' + result.created.join(', ') + '.' : 'All expected tables were present.'))
+      setRevision(value => value + 1)
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setFailure(failure.message)
+    } finally {
+      setConfirmed(false)
+      setBusy(false)
+    }
+  }
   return <Panel title="Database status">
     {!data ? <Pending error={error} /> : <dl className="import-counts">
       {Object.entries({ Connection: data.connected ? 'Connected' : 'Unavailable', 'Database type': data.type,
@@ -167,6 +189,18 @@ function WorkspaceStatus({ workspace, onExpired }) {
         'Attachment storage': data.attachments_ready ? 'Available' : 'Unavailable', 'App version': data.version,
       }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? 'Unavailable'}</dd></div>)}
     </dl>}
+    <details><summary>Workspace table maintenance</summary>
+      <p>Check tables, known compatibility columns, and indexes for the selected workspace.</p>
+      <div className="filterbar">
+        <label><input type="checkbox" checked={confirmed} disabled={busy}
+          onChange={event => setConfirmed(event.target.checked)} /> Confirm table maintenance for this workspace</label>
+        <Button type="button" variant="primary" onClick={maintain} disabled={!confirmed || busy}>
+          {busy ? 'Checking tables…' : 'Create or update tables'}
+        </Button>
+      </div>
+      {notice && <p role="status">{notice}</p>}
+      {failure && <p role="alert">{failure}</p>}
+    </details>
   </Panel>
 }
 

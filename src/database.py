@@ -286,9 +286,10 @@ def _ensure_pmt_assignment_changes_table_for_schema(url, schema):
     return True
 
 
-def _ensure_pmt_assignment_changes_table_for_engine(engine):
-    with engine.begin() as conn:
-        _apply_workspace_search_path(conn)
+def _ensure_pmt_assignment_changes_table_for_engine(engine, *, connection=None):
+    with (engine.begin() if connection is None else nullcontext(connection)) as conn:
+        if connection is None:
+            _apply_workspace_search_path(conn)
         if engine.dialect.name == "sqlite":
             conn.execute(
                 text(
@@ -357,8 +358,8 @@ def _ensure_pm_work_order_analytics_tables_for_schema(url, schema):
     return True
 
 
-def _ensure_pm_work_order_analytics_tables_for_engine(engine):
-    Base.metadata.create_all(engine, tables=[
+def _ensure_pm_work_order_analytics_tables_for_engine(engine, *, connection=None):
+    Base.metadata.create_all(engine if connection is None else connection, tables=[
         table for table in Base.metadata.sorted_tables
         if table.name not in {"bet_service_completions", "bet_service_expectations"}
     ])
@@ -374,13 +375,14 @@ def _ensure_pm_work_order_analytics_tables_for_engine(engine):
         "create index if not exists ix_pm_wo_events_workspace_wo on pm_work_order_change_events (workspace_key, work_order_id)",
         "create index if not exists ix_pm_wo_rules_workspace_active on pm_work_order_duration_rules (workspace_key, active)",
     ]
-    with engine.begin() as conn:
-        _apply_workspace_search_path(conn)
+    with (engine.begin() if connection is None else nullcontext(connection)) as conn:
+        if connection is None:
+            _apply_workspace_search_path(conn)
         for statement in index_statements:
             conn.execute(text(statement))
 
 
-def ensure_performance_indexes(engine):
+def ensure_performance_indexes(engine, *, connection=None):
     if engine.dialect.name != "postgresql":
         return
     index_statements = [
@@ -407,7 +409,7 @@ def ensure_performance_indexes(engine):
         "create index if not exists ix_store_landscaping_vendor on store_landscaping_assignments (landscaping_vendor_id)",
         "create index if not exists ix_landscaping_import_runs_uploaded on landscaping_import_runs (imported_at)",
     ]
-    with engine.begin() as conn:
+    with (engine.begin() if connection is None else nullcontext(connection)) as conn:
         for statement in index_statements:
             conn.execute(text(statement))
 
@@ -441,23 +443,32 @@ def ensure_undo_table(engine=None, *, connection=None):
 
 
 def provision_react_workspace(connection, account_slug):
-    from src.equipment_reporting_models import EquipmentReportingBase
-
     schema = _quote_identifier("fp_" + account_slug)
     connection.execute(text(f"create schema {schema}"))
     connection.execute(text(f"set local search_path to {schema}"))
-    Base.metadata.create_all(connection, checkfirst=False)
-    EquipmentReportingBase.metadata.create_all(connection, checkfirst=False)
+    ensure_react_workspace_tables(connection)
+
+
+def ensure_react_workspace_tables(connection):
+    from src.equipment_reporting_models import EquipmentReportingBase
+
+    engine = connection.engine
+    Base.metadata.create_all(connection)
+    EquipmentReportingBase.metadata.create_all(connection)
     ensure_undo_table(connection=connection)
+    ensure_schema_updates(engine, connection=connection)
+    _ensure_pmt_assignment_changes_table_for_engine(engine, connection=connection)
+    _ensure_pm_work_order_analytics_tables_for_engine(engine, connection=connection)
+    ensure_performance_indexes(engine, connection=connection)
     connection.execute(text("""
-        create table attachment_content (
+        create table if not exists attachment_content (
             attachment_id integer primary key references uploaded_files (id) on delete cascade,
             content bytea not null check (octet_length(content) between 1 and 10485760)
         )
     """))
 
 
-def ensure_schema_updates(engine):
+def ensure_schema_updates(engine, *, connection=None):
     store_columns = {
         "store_name": "VARCHAR(200)",
         "assigned_calibration_employee_id": "INTEGER",
@@ -503,8 +514,9 @@ def ensure_schema_updates(engine):
         "home_base": "VARCHAR(255)",
         "assigned_store_ids": "TEXT",
     }
-    with engine.begin() as conn:
-        _apply_workspace_search_path(conn)
+    with (engine.begin() if connection is None else nullcontext(connection)) as conn:
+        if connection is None:
+            _apply_workspace_search_path(conn)
         inspector = inspect(conn)
         existing = {column["name"] for column in inspector.get_columns("stores")}
         employee_existing = {column["name"] for column in inspector.get_columns("employees")}

@@ -240,6 +240,36 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_settings_maintenance_is_additive_idempotent_and_scoped(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/settings/maintenance"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            alter table fp_member.employees drop column truck_number;
+            alter table fp_outside.employees drop column truck_number;
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        assert client.post(path, headers=headers, json={"confirmed": True}).status_code == 403
+        assert client.post("/api/login", headers=headers, json={"identifier": "admin", "password": "test-password"}).is_success
+        assert client.post(path, headers=headers, json={}).status_code == 400
+        assert client.post(path, json={"confirmed": True}).status_code == 403
+        first = client.post(path, headers=headers, json={"confirmed": True})
+        assert first.is_success, first.text
+        assert client.post(path, headers=headers, json={"confirmed": True}).json()["created"] == []
+        assert client.get("/api/workspaces/3/employee-profile/1").json()["employee"]["first_name"] == "Field"
+    with api_environment.connect() as connection:
+        inspector = inspect(connection)
+        assert "truck_number" in {column["name"] for column in inspector.get_columns("employees", schema="fp_member")}
+        assert "truck_number" not in {column["name"] for column in inspector.get_columns("employees", schema="fp_outside")}
+        assert "ix_stores_active_store_number" in {row["name"] for row in inspector.get_indexes("stores", schema="fp_member")}
+        assert connection.scalar(text("select count(*) from fp_member.stores")) == 1
+
+
 def test_settings_wipe_preserves_accounts_and_other_workspaces(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
