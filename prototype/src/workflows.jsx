@@ -17,7 +17,7 @@ export function Grid({ columns, rows, id, action }) {
     {!rows.length && <p className="empty">No records match this view.</p>}</div>
 }
 
-function Pager({ page, total, setPage, size = 25, allowJump = false }) {
+export function Pager({ page, total, setPage, size = 25, allowJump = false }) {
   const lastPage = Math.max(1, Math.ceil(total / size))
   return <div className="pagination"><span>{total.toLocaleString()} results</span><div>
     <Button icon={ChevronLeft} disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>

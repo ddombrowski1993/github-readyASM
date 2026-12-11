@@ -1530,6 +1530,19 @@ def site_visit_options(request):
 
     schema = workspace_schema(request)
     action = request.path_params["action"]
+    if action in {"year", "list"}:
+        query, page = search_params(request)
+        kind = request.query_params.get("format")
+        if kind not in {None, "csv", "xlsx", "pdf"} or (action == "year" and kind == "pdf"):
+            raise ApiError(400, "Choose a supported site visit export format.")
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            data = react_site_visits.read_report(session, date.today(), action == "year", query, page, kind)
+        if kind:
+            filename = "site_visit_coverage" if action == "year" else "site_visits"
+            mime = {"csv": "text/csv", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "pdf": "application/pdf"}[kind]
+            return Response(data, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{filename}.{kind}"'})
+        return safe_json(data)
     if action not in {"plan", "complete"}:
         raise ApiError(404, "Site visit action not found.")
     reader = react_site_visits.planning_options if action == "plan" else react_site_visits.completion_options

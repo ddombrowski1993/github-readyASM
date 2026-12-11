@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
-import { MapPin } from 'lucide-react'
+import { Download, MapPin } from 'lucide-react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, Stat } from './ui'
-import { Grid, OperationsRegister } from './workflows'
+import { Grid, Pager } from './workflows'
 
 const fields = {
   visit_type: 'Visit type', status: 'Status', lot_striping: 'Lot striping', landscaping: 'Landscaping',
@@ -10,19 +10,55 @@ const fields = {
 }
 
 export default function SiteVisits({ workspace, onExpired }) {
-  const [tab, setTab] = useState('plan')
+  const [tab, setTab] = useState('year')
   const [revision, setRevision] = useState(0)
-  const tabs = { plan: 'Plan visits', complete: 'Complete visit', list: 'Visit list' }
+  const tabs = { year: 'Year plan', plan: 'Plan visits', complete: 'Complete visit', list: 'Visit list' }
+  const base = 'workspaces/' + workspace + '/site-visits/' + tab
   return <>
-    {tab !== 'list' && <h1>Site Visits</h1>}
+    <h1>Site Visits</h1>
     <nav className="filterbar" aria-label="Site Visit sections">
       {Object.entries(tabs).map(([key, label]) => <Button key={key} aria-pressed={tab === key}
         variant={tab === key ? 'primary' : 'secondary'} onClick={() => setTab(key)}>{label}</Button>)}
     </nav>
-    {tab === 'list' ? <OperationsRegister workspace={workspace} register="visits" onExpired={onExpired} />
-      : <VisitForm key={tab} base={'workspaces/' + workspace + '/site-visits/' + tab} planning={tab === 'plan'}
+    {['year', 'list'].includes(tab) ? <VisitReport key={tab} base={base} coverage={tab === 'year'} revision={revision} onExpired={onExpired} />
+      : <VisitForm key={tab} base={base} planning={tab === 'plan'}
         revision={revision} onSaved={() => setRevision(value => value + 1)} onExpired={onExpired} />}
   </>
+}
+
+function VisitReport({ base, coverage, revision, onExpired }) {
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const params = new URLSearchParams({ q: query, page, revision })
+  const path = base + '?' + params
+  const { data, error } = useResource(path, onExpired, true)
+  const stores = { store_number: 'Store', address: 'Address', city: 'City', state: 'State' }
+  const columns = coverage
+    ? { ...stores, last_completed_visit: 'Last completed visit', next_planned_visit: 'Next planned visit' }
+    : { scheduled_date: 'Scheduled', visit_date: 'Visited', ...stores, ...fields, comments: 'Comments', next_action: 'Next action' }
+  const metrics = { active_stores: 'Active stores', visited: 'Visited this year', remaining: 'Remaining',
+    planned_future: 'Planned future', needed_per_week: 'Needed per week' }
+  return <Panel title={coverage ? 'Annual store visit coverage' : 'Visit history'}>
+    {coverage && data?.metrics && <div className="stats">{Object.entries(metrics).map(([key, label], index) =>
+      <Stat key={key} label={label} value={data.metrics[key]} icon={MapPin} tone={['blue', 'teal', 'orange', 'green', 'violet'][index]} />)}
+    </div>}
+    <form className="filterbar" onSubmit={event => {
+      event.preventDefault()
+      setQuery(String(new FormData(event.currentTarget).get('search')).trim())
+      setPage(1)
+    }}>
+      <label className="select-control">{coverage ? 'Find a store' : 'Find a visit'}<input name="search" maxLength={120} /></label>
+      <Button type="submit">Search</Button>
+      <Button type="reset" onClick={() => { setQuery(''); setPage(1) }}>Clear search</Button>
+      {(coverage ? ['csv', 'xlsx'] : ['csv', 'xlsx', 'pdf']).map(format =>
+        <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
+          <Download size={16} />{format === 'xlsx' ? 'Excel' : format.toUpperCase()}</a>)}
+    </form>
+    {error && data && <p role="alert">{error}</p>}
+    {data ? <><Grid id="id" rows={data.rows} columns={columns} />
+      <Pager page={page} total={data.total} setPage={setPage} allowJump />
+    </> : <Pending error={error} />}
+  </Panel>
 }
 
 function VisitForm({ base, planning, revision, onSaved, onExpired }) {

@@ -1646,6 +1646,7 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
 
 
 def test_site_visits_plan_and_complete_in_workspace(api_environment):
+    from openpyxl import load_workbook
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
@@ -1676,8 +1677,25 @@ def test_site_visits_plan_and_complete_in_workspace(api_environment):
         assert client.post(base + "/complete", headers=headers, json=complete).json() == {"id": visit["id"]}
         assert client.post(base + "/complete", headers=headers, json=complete).status_code == 409
         assert client.get(base + "/plan").json()["total"] == 1
+        year = client.get(base + "/year").json()
+        assert year["metrics"]["active_stores"] == 2
+        assert year["metrics"]["visited"] == year["metrics"]["remaining"] == 1
+        assert year["rows"][0]["store_number"] == "102"
+        assert year["rows"][1]["last_completed_visit"] == date.today().isoformat()
+        coverage = client.get(base + "/year", params={"format": "xlsx", "q": "101"})
+        rows = list(load_workbook(BytesIO(coverage.content), read_only=True)["Report"].values)
+        assert len(rows) == 2 and rows[1][rows[0].index("store_number")] == "101"
+        assert client.get(base + "/year", params={"format": "csv"}).content.startswith(b"id,store_number,")
         direct = {**complete, "visit_id": None, "store_id": options["stores"][1]["id"], "status": "Needs Follow-Up"}
         assert client.post(base + "/complete", headers=headers, json=direct).is_success
+        history = client.get(base + "/list", params={"q": "Call the vendor"}).json()
+        assert history["total"] == 2 and {row["landscaping"] for row in history["rows"]} == {"Needs Attention"}
+        report = client.get(base + "/list", params={"format": "xlsx"})
+        rows = list(load_workbook(BytesIO(report.content), read_only=True)["Report"].values)
+        assert rows[0][-2:] == ("comments", "next_action") and len(rows) == 4
+        assert b"Call the vendor" in client.get(base + "/list", params={"format": "csv"}).content
+        assert client.get(base + "/list", params={"format": "pdf"}).content.startswith(b"%PDF-")
+        assert client.get(base.replace("/3/", "/4/") + "/list", params={"format": "xlsx"}).status_code == 403
     with api_environment.connect() as connection:
         row = connection.execute(text("""
             select scheduled_date, status, landscaping, next_action from fp_member.site_visits where id = :id

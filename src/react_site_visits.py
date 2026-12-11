@@ -1,11 +1,15 @@
 """Workspace-scoped Site Visit planning and completion."""
 from datetime import date
+from io import BytesIO
 
+import pandas as pd
 from sqlalchemy import select, text
 
+from src.exports import csv_bytes, excel_bytes
 from src.models import AuditLog, SiteVisit, Store
+from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
-from src.site_visit_planning import plan_visit_dates
+from src.site_visit_planning import plan_visit_dates, visits_needed_per_week
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 VISIT_TYPES = ("Site Visit", "Lot Striping", "Landscaping Audit", "Equipment Audit", "Full Store Audit", "Other")
@@ -14,10 +18,68 @@ CONDITIONS = ("Not Checked", "Good", "Needs Attention", "Critical")
 CHECKLIST = {"lot_striping": CONDITIONS, "landscaping": CONDITIONS, "equipment_audit": CONDITIONS,
              "pest_issues": ("Not Checked", "No Issue", "Issue Found", "Critical"),
              "fire_extinguishers": ("Not Checked", "Current", "Out of Date", "Missing", "Issue Found")}
+STORE_COVERAGE = """
+    select s.id, s.store_number, s.address, s.city, s.state,
+           max(case when sv.status = 'Completed' then sv.visit_date end) as last_completed_visit,
+           min(case when sv.status = 'Planned' and sv.scheduled_date >= :today then sv.scheduled_date end) as next_planned_visit
+    from stores s
+    left join site_visits sv on sv.store_id = s.id
+    where s.active is true
+    group by s.id, s.store_number, s.address, s.city, s.state
+"""
+VISIT_LIST = """
+    select sv.id, sv.scheduled_date, sv.visit_date, sv.status, sv.visit_type,
+           s.store_number, s.address, s.city, s.state,
+           sv.lot_striping, sv.landscaping, sv.equipment_audit, sv.pest_issues,
+           sv.fire_extinguishers, sv.comments, sv.next_action
+    from site_visits sv
+    join stores s on s.id = sv.store_id
+"""
 
 
 def year_dates(today):
     return {"year_start": date(today.year, 1, 1), "year_end": date(today.year, 12, 31), "today": today}
+
+
+def annual_metrics(session, today):
+    bounds = year_dates(today)
+    metrics = dict(session.execute(text("""
+        select
+            (select count(*) from stores where active is true) as active_stores,
+            (select count(distinct store_id) from site_visits where status = 'Completed'
+                and visit_date between :year_start and :year_end) as visited,
+            (select count(*) from site_visits where status = 'Planned' and scheduled_date >= :today) as planned_future
+    """), bounds).mappings().one())
+    metrics["remaining"] = max(metrics["active_stores"] - metrics["visited"], 0)
+    metrics["needed_per_week"] = f"{visits_needed_per_week(metrics['remaining'], today, bounds['year_end']):.1f}"
+    return metrics
+
+
+def read_report(session, today, coverage, query, page, kind):
+    if coverage:
+        source, ordering = STORE_COVERAGE, "last_completed_visit nulls first, store_number, id"
+        columns = "store_number, address, city, state"
+    else:
+        source, ordering = VISIT_LIST, "coalesce(visit_date, scheduled_date) desc nulls last, store_number, id"
+        columns = "store_number, address, city, state, status, visit_type, comments, next_action"
+    scope = f"from ({source}) report where strpos(lower(concat_ws(' ', {columns})), lower(:query)) > 0"
+    params = {"today": today, "query": query, "offset": (page - 1) * 25}
+    sql = f"select * {scope} order by {ordering}"
+    if kind:
+        result = session.execute(text(sql), params)
+        frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
+        if kind == "pdf":
+            destination = BytesIO()
+            build_pdf_document(destination, "Site Visits", frame)
+            return destination.getvalue()
+        safe = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
+        return excel_bytes(safe) if kind == "xlsx" else csv_bytes(safe)
+    result = session.execute(text(sql + " limit 25 offset :offset"), params)
+    data = {"rows": [dict(row) for row in result.mappings()],
+            "total": session.scalar(text(f"select count(*) {scope}"), params)}
+    if coverage:
+        data["metrics"] = annual_metrics(session, today)
+    return data
 
 
 def candidates(session, today):

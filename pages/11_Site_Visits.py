@@ -11,7 +11,7 @@ from src.manager_rollup import manager_rollup_query
 from src.maps import render_plain_table
 from src.models import SiteVisit
 from src.pdf_reports import build_pdf_report, pdf_bytes
-from src.site_visit_planning import plan_visit_dates
+from src.site_visit_planning import plan_visit_dates, visits_needed_per_week
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, sidebar_nav
 
 
@@ -77,9 +77,7 @@ with tabs[0]:
         active = int(row["active_stores"] or 0)
         visited = int(row["visited_this_year"] or 0)
         remaining = max(active - visited, 0)
-        days_left = max((year_end - today).days + 1, 1)
-        weeks_left = max(days_left / 7, 1)
-        visits_per_week = remaining / weeks_left
+        visits_per_week = visits_needed_per_week(remaining, today, year_end)
         c1, c2, c3, c4, c5 = st.columns(5)
         c1.metric("Active Stores", active)
         c2.metric("Visited This Year", visited)
