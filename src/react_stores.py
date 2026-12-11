@@ -36,6 +36,41 @@ EXPORT_COLUMNS = """id, store_number, store_name, address, city, state, zip, lat
     service_type, store_status, priority, notes"""
 
 
+def managed_store_queue(engine, accounts, user_id, query, params):
+    from src.react_workflows import managed_workspace_frame
+
+    columns = EXPORT_COLUMNS.removeprefix("id, ")
+    frame, unavailable = managed_workspace_frame(
+        engine, accounts, user_id, f"select {columns} from ({STORE_LIST}) as stores where active order by store_number",
+        {"stores", "employees", "teams"},
+    )
+    filters = {"owner": "Managed Area", "city": "city", "state": "state"}
+    totals = {"areas": 0, "stores": len(frame), "missing_coordinates": 0, "unavailable": unavailable}
+    choices = {key: [] for key in filters}
+    if frame.empty:
+        return frame, totals, choices
+    missing = frame[["latitude", "longitude"]].isna().any(axis=1)
+    assignments = frame[["assigned_pmt", "assigned_brand", "assigned_calibration",
+                         "pmt_team", "brand_team", "calibration_team"]]
+    assigned = assignments.fillna("").apply(lambda column: column.str.strip().ne("")).any(axis=1)
+    totals.update(areas=frame["Managed Area"].nunique(), missing_coordinates=int(missing.sum()))
+    matches = pd.Series(True, index=frame.index)
+    for key, column in filters.items():
+        values = frame[column].fillna("").astype(str)
+        choices[key] = sorted({value for value in values if value.strip()})
+        if params.get(key):
+            matches &= values.eq(params[key])
+    if params.get("setup") in {"missing", "unassigned", "assigned"}:
+        matches &= {"missing": missing, "unassigned": ~assigned, "assigned": assigned}[params["setup"]]
+    if params.get("number"):
+        matches &= frame["store_number"].str.contains(params["number"], case=False, regex=False, na=False)
+    if query:
+        matches &= frame.fillna("").astype(str).apply(
+            lambda column: column.str.contains(query, case=False, regex=False)
+        ).any(axis=1)
+    return frame[matches], totals, choices
+
+
 def store_list(session, filters, page):
     criteria = """
         where (:activity = 'all' or active = (:activity = 'active'))

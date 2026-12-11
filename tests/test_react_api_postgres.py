@@ -216,6 +216,45 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_managed_store_rollup_filters_exports_and_scope(api_environment):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    route = "/api/managed-stores"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            update fp_member.stores set city='Dayton', state='OH' where id=1;
+            insert into fp_member.stores (store_number, store_name, city, state, active, created_at, updated_at)
+            values ('4077', 'Managed unassigned store', 'Toledo', 'OH', true, now(), now());
+        """)
+    for user in ("member", "manager", "admin"):
+        with TestClient(create_app(), base_url=origin) as client:
+            assert client.post("/api/login", headers={"Origin": origin},
+                               json={"identifier": user, "password": "test-password"}).is_success
+            response = client.get(route)
+            if user == "member":
+                assert response.status_code == client.get(route, params={"format": "xlsx"}).status_code == 403
+                continue
+            assert response.is_success, response.text
+            data = response.json()
+            assert data["totals"]["stores"] == (2 if user == "manager" else 3)
+            if user == "manager":
+                assert data["totals"]["missing_coordinates"] == 1
+                assert set(data["choices"]["city"]) == {"Dayton", "Toledo"}
+                assert "Outside store" not in response.text
+            filters = {"setup": "unassigned", "number": "4077", "city": "Toledo", "state": "OH"}
+            filtered = client.get(route, params=filters).json()
+            assert [row["store_name"] for row in filtered["rows"]] == ["Managed unassigned store"]
+            csv = client.get(route, params={**filters, "format": "csv"})
+            assert "Managed unassigned store" in csv.text and "Member store" not in csv.text
+            workbook = load_workbook(BytesIO(client.get(route, params={**filters, "format": "xlsx"}).content))
+            header, row = list(workbook.active.values)
+            assert dict(zip(header, row))["store_number"] == "4077"
+
+
 def test_store_related_records_and_attachments_are_scoped(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

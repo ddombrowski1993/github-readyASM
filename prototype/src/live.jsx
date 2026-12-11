@@ -109,13 +109,14 @@ function PmtProgress({ workspace, onExpired, navigate }) {
   </Panel>
 }
 
-export function LiveDirectory({ workspace, kind, onExpired }) {
+export function LiveDirectory({ workspace, kind, role, onExpired }) {
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
   const [edit, setEdit] = useState(null)
   const [editError, setEditError] = useState('')
   const [saving, setSaving] = useState(false)
   const [showImport, setShowImport] = useState(false)
+  const [managed, setManaged] = useState(false)
   const [request, setRequest] = useState({ query: '', page: 1 })
   const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active' })
   useEffect(() => {
@@ -125,7 +126,7 @@ export function LiveDirectory({ workspace, kind, onExpired }) {
   const employees = kind === 'employees'
   const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...(!employees && filters) })
   const path = 'workspaces/' + workspace + (employees ? '/directory/employees' : '/store-register')
-  const { data, error } = useResource(path + '?' + params, onExpired, true)
+  const { data, error } = useResource(managed ? null : path + '?' + params, onExpired, !managed)
   const changeFilter = key => value => {
     setFilters(current => ({ ...current, [key]: value }))
     setRequest(current => ({ ...current, page: 1 }))
@@ -154,7 +155,13 @@ export function LiveDirectory({ workspace, kind, onExpired }) {
     }
   }
   const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
+  const switcher = !employees && ['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Store scope">
+    <Button variant={!managed ? 'primary' : 'secondary'} aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace stores</Button>
+    <Button variant={managed ? 'primary' : 'secondary'} aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
+  </div>
+  if (managed) return <><div className="page-title"><h1>Stores</h1></div>{switcher}<ManagedStores onExpired={onExpired} /></>
   return <><div className="page-title"><h1>{title}</h1></div>
+    {switcher}
     {!employees && <div className="filterbar">
       <Button variant="primary" onClick={() => { setEdit({ id: null }); setEditError('') }}>Add store</Button>
       <Button onClick={() => setShowImport(value => !value)}>Review store workbook</Button>
@@ -203,6 +210,58 @@ export function LiveDirectory({ workspace, kind, onExpired }) {
       <Button type="button" disabled={saving} onClick={() => { setEdit(null); setRevision(revision + 1) }}>Close and reload</Button>
     </form></Panel>}
   </>
+}
+
+const managedStoreFields = { 'Managed Area': 'Managed area', store_number: 'Store', store_name: 'Store name',
+  address: 'Street address', city: 'City', state: 'State', assigned_pmt: 'PMT technician',
+  assigned_brand: 'BET technician', assigned_calibration: 'Calibration technician',
+  pmt_team: 'PMT team', brand_team: 'BET team', calibration_team: 'Calibration team',
+  service_type: 'Service type', store_status: 'Status' }
+
+function ManagedStores({ onExpired }) {
+  const [filters, setFilters] = useState({ q: '', number: '', owner: '', city: '', state: '', setup: '' })
+  const [page, setPage] = useState(1)
+  const [query, setQuery] = useState(filters)
+  useEffect(() => {
+    const timer = setTimeout(() => { setQuery(filters); setPage(1) }, 200)
+    return () => clearTimeout(timer)
+  }, [filters])
+  const params = new URLSearchParams({ ...query, page })
+  const { data, error } = useResource('managed-stores?' + params, onExpired, true)
+  const setFilter = key => value => setFilters(current => ({ ...current, [key]: value }))
+  return <Panel title="Stores across managed areas" subtitle="Choose an individual workspace to edit its stores.">
+    {data && <div className="stats">
+      <Stat icon={Users} tone="violet" label="Managed areas with stores" value={data.totals.areas} />
+      <Stat icon={Store} tone="mint" label="Active store records" value={data.totals.stores} />
+      <Stat icon={Store} tone="orange" label="Missing coordinates" value={data.totals.missing_coordinates} />
+    </div>}
+    {data?.totals.unavailable.length > 0 && <p role="status">Store data unavailable for {data.totals.unavailable.join(', ')}.</p>}
+    <div className="filterbar">
+      <SearchBox value={filters.number} onChange={setFilter('number')} placeholder="Search store number" />
+      <SearchBox value={filters.q} onChange={setFilter('q')} placeholder="Search all store fields" />
+      {Object.entries({ owner: 'Managed area', city: 'City', state: 'State' }).map(([key, label]) => <Select key={key}
+        label={label} value={filters[key]} onChange={setFilter(key)}
+        options={[{ label: 'All', value: '' }, ...(data?.choices[key] || [])]} />)}
+      <Select label="Setup" value={filters.setup} onChange={setFilter('setup')} options={[
+        { label: 'All', value: '' }, { label: 'Missing coordinates', value: 'missing' },
+        { label: 'No assignment', value: 'unassigned' }, { label: 'Assigned', value: 'assigned' },
+      ]} />
+      {data?.total > 0 && ['xlsx', 'csv'].map(format => <a key={format} className="button secondary"
+        href={'/api/managed-stores?' + new URLSearchParams({ ...filters, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
+    </div>
+    {error || !data ? <Pending error={error} /> : <>
+      {data.rows.length ? <div className="table-wrap"><table><thead><tr>
+        {Object.values(managedStoreFields).map(label => <th key={label} scope="col">{label}</th>)}
+      </tr></thead><tbody>{data.rows.map((row, index) => <tr key={index}>
+        {Object.keys(managedStoreFields).map(field => <td key={field}>{row[field] || '—'}</td>)}
+      </tr>)}</tbody></table></div> : <p className="empty">No managed stores match these filters.</p>}
+      <div className="pagination"><span>{data.total} records</span><div>
+        <Button disabled={page === 1} onClick={() => setPage(value => value - 1)}>Previous</Button>
+        <span>Page {page}</span>
+        <Button disabled={page * 25 >= data.total} onClick={() => setPage(value => value + 1)}>Next</Button>
+      </div></div>
+    </>}
+  </Panel>
 }
 
 function StoreForm({ workspace, identifier, onExpired, onClose, onSaved }) {

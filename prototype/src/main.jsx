@@ -151,7 +151,8 @@ function App() {
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />}
-        {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace} kind={page.toLowerCase()} onExpired={expire} />}
+        {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace}
+          kind={page.toLowerCase()} role={session.user.role} onExpired={expire} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
           <PmtPlanning key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />
         </Suspense>}

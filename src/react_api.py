@@ -1613,6 +1613,12 @@ def managed_site_visits(request):
     return managed_operation_response(request, react_site_visits.managed_queue, "manager_rollup_site_visits")
 
 
+def managed_stores(request):
+    from src.react_stores import managed_store_queue
+
+    return managed_operation_response(request, managed_store_queue, "manager_rollup_stores")
+
+
 def managed_operation_response(request, queue, filename):
     user = auth_required(request)
     if user["account_role"] not in {"Admin", "Manager"}:
@@ -2366,6 +2372,7 @@ def create_app(frontend=None):
         Route("/api/managed-followups", managed_followups),
         Route("/api/managed-deferred", managed_deferred),
         Route("/api/managed-site-visits", managed_site_visits),
+        Route("/api/managed-stores", managed_stores),
         Route("/api/workspaces/{workspace}/attendance", attendance_read),
         Route("/api/workspaces/{workspace}/attendance", attendance_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),
