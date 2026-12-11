@@ -1,5 +1,6 @@
 """Workspace employee profiles and form options."""
 from datetime import date
+from hashlib import sha256
 
 import pandas as pd
 from sqlalchemy import and_, func, inspect, or_, select, text
@@ -8,6 +9,7 @@ from src.database import write_undo_snapshot
 from src.employee_deactivation import assigned_store_count_for_role, deactivate_employee, technician_assignment_config
 from src.models import AuditLog, Employee, Store, Team
 from src.bet_models import BetServiceCompletion
+from src.pmt_redistribution import PMT_TRANSFER_MODES, apply_pmt_removal_plan, build_pmt_removal_preview
 from src.react_stores import coordinates, workspace_geocoder
 from src.react_territories import TerritoryConflict
 
@@ -226,6 +228,39 @@ def change_employee_status(session, identifier, payload, actor):
                          table_name="employees", record_id=identifier,
                          description=f"{employee.full_name}; {cleared} assignments cleared; changed by {actor}."))
     return {"id": identifier, "cleared": cleared, "active": activate}
+
+
+def pmt_transfer(session, identifier, payload, actor=None):
+    mode = payload.get("mode", "unassigned")
+    split = payload.get("split", "3")
+    if not isinstance(mode, str) or mode not in PMT_TRANSFER_MODES or split not in ("2", "3", "4", "5"):
+        raise ValueError("Choose a valid PMT redistribution option.")
+    if actor is not None:
+        session.execute(select(Employee.id).where(Employee.role == "PMT").order_by(Employee.id).with_for_update()).all()
+    query = select(Employee).where(Employee.id == identifier)
+    employee = session.scalar(query)
+    if not employee or employee.role != "PMT":
+        raise LookupError("PMT technician not found.")
+    if actor is not None:
+        session.execute(select(Store.id).where(Store.assigned_pmt_employee_id == identifier).order_by(Store.id).with_for_update()).all()
+    preview, summary, error = build_pmt_removal_preview(session, identifier, PMT_TRANSFER_MODES[mode], int(split))
+    if error:
+        raise ValueError(error)
+    key = sha256(f"{identifier}:{employee.updated_at}:{mode}:{split}:{preview.to_json()}:{summary.to_json()}".encode()).hexdigest()
+    if actor is None:
+        return preview, summary, key
+    if payload.get("confirm") is not True or payload.get("preview") != key:
+        raise TerritoryConflict("Review the current PMT transfer preview and confirm before applying.")
+    reason = payload.get("reason", "")
+    if not isinstance(reason, str) or len(reason) > 8000:
+        raise ValueError("Enter a reason of up to 8,000 characters.")
+    write_undo_snapshot(session.connection(), ["employees", "stores", "teams", "map_areas",
+                        "schedule_items", "pmt_schedule_backlog"], "PMT territory redistributed")
+    result = apply_pmt_removal_plan(session, identifier, preview, reason.strip())
+    session.add(AuditLog(action_type="pmt technician removed and territory redistributed",
+                         table_name="employees", record_id=identifier,
+                         description=f"{employee.full_name}; {mode}; {result}; changed by {actor}."))
+    return result
 
 
 def related_employee_count(session, identifier):

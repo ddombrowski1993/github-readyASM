@@ -1,5 +1,6 @@
 import math
 from datetime import date
+from io import BytesIO
 
 import pandas as pd
 from sqlalchemy import func
@@ -15,6 +16,20 @@ ACTIVE_PMT_STATUSES_TO_TRANSFER = {
     "Rain Delay",
     "Not Completed",
 }
+
+PMT_TRANSFER_MODES = {
+    "unassigned": "Leave Stores Unassigned",
+    "single": "Assign All Stores To Closest Single Technician",
+    "split": "Split Stores Across Multiple Nearby Technicians",
+}
+
+
+def pmt_removal_workbook(preview, summary):
+    buffer = BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        summary.to_excel(writer, sheet_name="Transfer Summary", index=False)
+        preview.to_excel(writer, sheet_name="Store Changes", index=False)
+    return buffer.getvalue()
 
 
 def haversine_miles(lat1, lon1, lat2, lon2):

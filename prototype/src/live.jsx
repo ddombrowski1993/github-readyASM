@@ -114,6 +114,7 @@ function PmtProgress({ workspace, onExpired, navigate }) {
 export function LiveDirectory({ workspace, kind, role, onExpired }) {
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
+  const [notice, setNotice] = useState('')
   const [edit, setEdit] = useState(null)
   const [showImport, setShowImport] = useState(false)
   const [managed, setManaged] = useState(false)
@@ -158,13 +159,14 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   return <><div className="page-title"><h1>{title}</h1></div>
     {switcher}
     {employeeViews}
+    {notice && <p role="status">{notice}</p>}
     <div className="filterbar">
       <Button variant="primary" onClick={() => setEdit({ id: null })}>{employees ? 'Add employee' : 'Add store'}</Button>
       <Button onClick={() => setShowImport(value => !value)}>Review {employees ? 'employee' : 'store'} workbook</Button>
     </div>
     {employees && edit && <Suspense fallback={<Pending />}><EmployeeProfile key={edit.id ?? 'new'} workspace={workspace}
       identifier={edit.id} onExpired={onExpired} onClose={() => setEdit(null)}
-      onSaved={() => { setEdit(null); setRevision(value => value + 1) }} /></Suspense>}
+      onSaved={message => { setEdit(null); setNotice(message || ''); setRevision(value => value + 1) }} /></Suspense>}
     {showImport && <Suspense fallback={<Pending />}><StoreImport key={workspace} workspace={workspace} employees={employees}
       onExpired={onExpired} onClose={() => setShowImport(false)} onImported={() => setRevision(value => value + 1)} /></Suspense>}
     {!employees && edit && <StoreForm key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}

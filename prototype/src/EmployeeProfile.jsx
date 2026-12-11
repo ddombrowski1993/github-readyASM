@@ -18,9 +18,75 @@ export default function EmployeeProfile({ workspace, identifier, onExpired, onCl
   const { data, error } = useResource(path, onExpired)
   return <Panel title={identifier ? 'Edit employee profile' : 'New employee'} action={<Button onClick={onClose}>Close employee form</Button>}>
     {data ? <><ProfileFields data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} />
-      {data.employee && <EmployeeStatus row={data.employee} path={path} onExpired={onExpired} onSaved={onSaved} />}</>
+      {data.employee && <EmployeeStatus row={data.employee} path={path} onExpired={onExpired} onSaved={onSaved} />}
+      {data.employee?.role === 'PMT' && data.employee.assignment_count > 0 &&
+        <PmtTransfer path={path + '/pmt-transfer'} onExpired={onExpired} onSaved={onSaved} />}</>
       : <Pending error={error} />}
   </Panel>
+}
+
+function PmtTransfer({ path, onExpired, onSaved }) {
+  const [open, setOpen] = useState(false)
+  const [mode, setMode] = useState('unassigned')
+  const [split, setSplit] = useState('3')
+  const [reason, setReason] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [revision, setRevision] = useState(0)
+  const params = new URLSearchParams({ mode, split, revision })
+  const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
+  async function apply(event) {
+    event.preventDefault()
+    setBusy(true)
+    setFailure('')
+    try {
+      const result = await post(path, { mode, split, reason, preview: data.preview, confirm: confirmed })
+      onSaved('PMT transfer saved. ' + result.stores_reassigned + ' reassigned, ' + result.stores_unassigned +
+        ' unassigned, ' + result.future_items_transferred + ' future stops updated, and ' + result.backlog_transferred + ' backlog records transferred.')
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setFailure(error.message)
+      setConfirmed(false)
+      setRevision(value => value + 1)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>PMT territory redistribution</summary>
+    <div className="filterbar">
+      <Select label="Reassignment option" value={mode} disabled={busy}
+        onChange={value => { setMode(value); setConfirmed(false); setFailure('') }} options={[
+          { value: 'unassigned', label: 'Leave stores unassigned' },
+          { value: 'single', label: 'Assign all stores to closest single technician' },
+          { value: 'split', label: 'Split stores across nearby technicians' },
+        ]} />
+      {mode === 'split' && <Select label="Receiving technicians" value={split} disabled={busy}
+        onChange={value => { setSplit(value); setConfirmed(false); setFailure('') }} options={['2', '3', '4', '5']} />}
+      {data && <a className="button secondary" href={'/api/' + path + '?' + new URLSearchParams({ mode, split, format: 'xlsx' })}>Download reassignment Excel</a>}
+    </div>
+    {open && (!data ? <Pending error={error} /> : <>
+      <TransferTable title="Transfer summary" rows={data.summary}
+        fields={['Receiving Technician', 'Current Stores', 'Stores Added', 'After Stores', 'Average Miles']} />
+      <TransferTable title="Store changes" rows={data.rows}
+        fields={['Store Number', 'City', 'State', 'Original Technician', 'New Technician', 'Estimated Miles From New Tech']} />
+      <form className="filterbar" onSubmit={apply}>
+        <label className="select-control">PMT status reason<input value={reason} maxLength={8000} onChange={event => setReason(event.target.value)} /></label>
+        <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+          Confirm these store changes and mark the technician inactive</label>
+        <Button type="submit" variant="primary" disabled={!confirmed || busy}>Apply PMT reassignment</Button>
+      </form>
+    </>)}
+    {failure && <p role="alert">{failure}</p>}
+  </details>
+}
+
+function TransferTable({ title, rows, fields }) {
+  return <section><h3>{title}</h3><div className="table-wrap"><table><thead><tr>
+    {fields.map(field => <th key={field} scope="col">{field}</th>)}
+  </tr></thead><tbody>{rows.map((row, index) => <tr key={index}>
+    {fields.map(field => <td key={field}>{row[field] ?? '—'}</td>)}
+  </tr>)}</tbody></table></div></section>
 }
 
 function EmployeeStatus({ row, path, onExpired, onSaved }) {

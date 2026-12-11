@@ -240,6 +240,47 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_employee_pmt_transfer_preview_export_and_apply(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/employee-profile/1/pmt-transfer"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            update fp_member.employees set home_latitude=40.1, home_longitude=-82.4 where id=2;
+            update fp_member.schedule_items set schedule_date=current_date + 30 where id=1;
+            insert into fp_member.pmt_schedule_backlog (employee_id, store_id, cycle_start, status, created_at, updated_at)
+            values (1, 1, current_date, 'Overdue', now(), now());
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403
+        assert client.get(path, params={"mode": "unassigned"}).json()["rows"][0]["New Technician"] == "Unassigned"
+        params = {"mode": "single", "split": "3"}
+        preview = client.get(path, params=params).json()
+        assert preview["rows"][0]["New Technician"] == "Second PMT"
+        assert client.get(path, params={**params, "mode": "split"}).json()["rows"][0]["New Technician"] == "Second PMT"
+        exported = client.get(path, params={**params, "format": "xlsx"})
+        workbook = load_workbook(BytesIO(exported.content))
+        assert workbook.sheetnames == ["Transfer Summary", "Store Changes"]
+        assert list(workbook["Store Changes"].values)[1][6] == "Second PMT"
+        payload = {**params, "preview": preview["preview"], "reason": "Fixture territory transition"}
+        assert client.post(path, headers=headers, json=payload).status_code == 409
+        assert client.post(path, headers=headers, json={**payload, "mode": "unassigned", "confirm": True}).status_code == 409
+        applied = client.post(path, headers=headers, json={**payload, "confirm": True})
+        assert applied.is_success, applied.text
+        assert applied.json() == {"stores_reassigned": 1, "stores_unassigned": 0,
+                                  "future_items_transferred": 1, "backlog_transferred": 1}
+    with api_environment.connect() as connection:
+        assert tuple(connection.execute(text("select assigned_pmt_employee_id, assigned_brand_team_id from fp_member.stores where id=1")).one()) == (2, 1)
+        assert connection.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 2
+        assert connection.scalar(text("select employee_id from fp_member.pmt_schedule_backlog where store_id=1")) == 2
+        assert connection.scalar(text("select active from fp_member.employees where id=1")) is False
+
+
 def test_employee_workbook_review_apply_and_patterns(api_environment, monkeypatch, tmp_path):
     import json
     from starlette.testclient import TestClient

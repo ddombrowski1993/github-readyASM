@@ -1,5 +1,4 @@
 from datetime import date
-import io
 
 import pandas as pd
 import streamlit as st
@@ -14,7 +13,7 @@ from src.geocoding import geocode_address
 from src.imports import import_employees, sample_employee_template
 from src.manager_rollup import manager_rollup_query
 from src.models import Employee, Team
-from src.pmt_redistribution import apply_pmt_removal_plan, assigned_pmt_store_count, build_pmt_removal_preview
+from src.pmt_redistribution import apply_pmt_removal_plan, assigned_pmt_store_count, build_pmt_removal_preview, pmt_removal_workbook
 from src.smart_import import (
     REQUIRED_FIELDS,
     display_field,
@@ -54,14 +53,6 @@ def render_employee_import_summary(summary):
         st.dataframe(pd.DataFrame({"Review Item": review}), use_container_width=True, hide_index=True)
     with st.expander("Import details", expanded=False):
         st.json(summary)
-
-
-def pmt_removal_workbook(preview, summary):
-    buffer = io.BytesIO()
-    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        summary.to_excel(writer, index=False, sheet_name="Transfer Summary")
-        preview.to_excel(writer, index=False, sheet_name="Store Changes")
-    return buffer.getvalue()
 
 
 def optional_float(value):

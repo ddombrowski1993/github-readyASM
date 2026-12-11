@@ -445,6 +445,50 @@ async def employee_status_write(request):
     return await run_in_threadpool(commit_employee_status, request, await json_payload(request, limit=12 * 1024))
 
 
+def employee_pmt_preview(request):
+    from src.pmt_redistribution import pmt_removal_workbook
+    from src.react_employees import pmt_transfer
+
+    schema = workspace_schema(request)
+    identifier = request.path_params["record"]
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            preview, summary, key = pmt_transfer(session, identifier, request.query_params)
+        except LookupError as error:
+            raise ApiError(404, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    if request.query_params.get("format") == "xlsx":
+        return Response(pmt_removal_workbook(preview, summary),
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="pmt_reassignment_{identifier}.xlsx"'})
+    return JSONResponse({"rows": workflows.json_records(preview), "summary": workflows.json_records(summary), "preview": key})
+
+
+async def employee_pmt_apply(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_employee_pmt_transfer, request, await json_payload(request, limit=12 * 1024))
+
+
+def commit_employee_pmt_transfer(request, payload):
+    from src.react_employees import pmt_transfer
+
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = pmt_transfer(session, request.path_params["record"], payload, actor["username"])
+            session.commit()
+        except LookupError as error:
+            raise ApiError(404, str(error)) from None
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        except IntegrityError:
+            raise ApiError(409, "Related assignments changed. Refresh the PMT preview and try again.") from None
+    return JSONResponse(result)
+
+
 async def employee_delete(request):
     require_origin(request)
     return await run_in_threadpool(commit_employee_status, request, await json_payload(request, limit=2048), True)
@@ -2463,6 +2507,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/employee-profile/{record:int}", employee_profile_write, methods=["PATCH"]),
         Route("/api/workspaces/{workspace}/employee-profile/{record:int}", employee_delete, methods=["DELETE"]),
         Route("/api/workspaces/{workspace}/employee-profile/{record:int}/status", employee_status_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/employee-profile/{record:int}/pmt-transfer", employee_pmt_preview),
+        Route("/api/workspaces/{workspace}/employee-profile/{record:int}/pmt-transfer", employee_pmt_apply, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-teams", employee_teams),
         Route("/api/workspaces/{workspace}/employee-teams", employee_team_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-teams/{record:int}", employee_team_write, methods=["PATCH"]),
