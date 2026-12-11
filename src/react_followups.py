@@ -3,12 +3,15 @@ import re
 from datetime import date, timedelta
 from io import BytesIO
 
+import pandas as pd
 from sqlalchemy import inspect, select, text
 
 from src.exports import csv_bytes, excel_bytes
+from src.manager_rollup import _account_label, _rollup_manager_label
 from src.models import AuditLog, Employee, Followup, FollowupOption, Store
 from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
+from src.react_workflows import workspace_session
 
 STATUSES = ("Open", "Waiting on Vendor", "Waiting on Store", "Waiting on Internal Team",
             "Scheduled", "Completed", "Cancelled")
@@ -85,8 +88,6 @@ def queue(session, query, page, params):
     scoped = base + "".join(f" and ({condition})" for condition in conditions)
     ordered = f"select * {scoped} order by {QUEUE_ORDER[name]}, id desc"
     if output:
-        import pandas as pd
-
         result = session.execute(text(ordered), args)
         frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
         if output == "pdf":
@@ -103,6 +104,56 @@ def queue(session, query, page, params):
     rows = [dict(row) for row in result.mappings()]
     total = session.scalar(text(f"select count(*) {scoped}"), args)
     return {"rows": rows, "total": total, "choices": choices}
+
+
+def managed_queue(engine, accounts, user_id, query, params):
+    areas = {int(account["id"]): account for account in accounts}
+    frames, unavailable = [], []
+    metadata = (
+        ("Managed Email", "email"), ("Managed Position", "position_title"), ("Managed S Number", "s_number"),
+        ("Managed City", "city"), ("Managed State", "state"),
+    )
+    for identifier, account in areas.items():
+        if identifier == user_id:
+            continue
+        label = _account_label(account)
+        schema = "fp_" + (account["account_slug"] or "")
+        with workspace_session(engine, schema) as session:
+            tables = inspect(session.connection()).get_table_names(schema=schema)
+            if not {"followups", "stores", "employees"}.issubset(tables):
+                unavailable.append(label)
+                continue
+            result = session.execute(text(followup_base_query() + " order by f.due_date, f.priority desc, f.id desc"))
+            frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
+        if frame.empty:
+            continue
+        frame.insert(0, "Roll-Up Manager", _rollup_manager_label(account, user_id, areas))
+        frame.insert(1, "Managed Area", label)
+        for index, (heading, key) in enumerate(metadata, start=2):
+            frame.insert(index, heading, account.get(key) or "")
+        frames.append(frame)
+    fields = {"area": "Managed Area", **{field: field for field in FILTER_FIELDS}}
+    totals = {"areas": 0, "open": 0, "overdue": 0, "completed": 0, "unavailable": unavailable}
+    if not frames:
+        return pd.DataFrame(), totals, {field: [] for field in fields}
+    frame = pd.concat(frames, ignore_index=True)
+    opened = ~frame["status"].isin(("Completed", "Cancelled"))
+    overdue = opened & (pd.to_datetime(frame["due_date"], errors="coerce") < pd.Timestamp(date.today()))
+    totals.update(areas=int(frame["Managed Area"].nunique()), open=int(opened.sum()), overdue=int(overdue.sum()),
+                  completed=int(frame["status"].eq("Completed").sum()))
+    choices = {field: sorted(set(frame[column].dropna().astype(str)) - {""}) for field, column in fields.items()}
+    for field, column in fields.items():
+        value = params.get(field)
+        if value or (field == "category" and value == ""):
+            frame = frame.loc[frame[column].fillna("").eq(value)]
+    if store := params.get("store", "").strip():
+        frame = frame.loc[frame["store_number"].fillna("").str.contains(store, case=False, regex=False)]
+    if query:
+        searchable = frame[["issue_title", "owner", "vendor", "store_number"]].fillna("")
+        frame = frame.loc[searchable.apply(lambda column: column.str.contains(query, case=False, regex=False)).any(axis=1)]
+    if params.get("overdue") == "true":
+        frame = frame.loc[overdue.reindex(frame.index)]
+    return frame, totals, choices
 
 
 def attachment_history(session, query, page):
@@ -212,9 +263,12 @@ def form(session, identifier=None):
     return {
         "values": values, "statuses": STATUSES, "priorities": PRIORITIES, "lookups": lookup_options(session),
         "stores": [{"id": id_, "label": " · ".join(filter(None, (number, city)))} for id_, number, city in
-                   session.execute(select(Store.id, Store.store_number, Store.city).order_by(Store.store_number))],
+                   session.execute(select(Store.id, Store.store_number, Store.city)
+                                   .where(Store.active.is_(True) | (Store.id == values.get("store_id"))).order_by(Store.store_number))],
         "employees": [{"id": id_, "label": name} for id_, name in
-                      session.execute(select(Employee.id, Employee.full_name).order_by(Employee.full_name))],
+                      session.execute(select(Employee.id, Employee.full_name)
+                                      .where(Employee.active.is_(True) | (Employee.id == values.get("assigned_employee_id")))
+                                      .order_by(Employee.full_name))],
     }
 
 
@@ -244,8 +298,10 @@ def save(session, data, actor, identifier=None):
         values[field] = date.fromisoformat(value) if value else None
     for field, model in REFERENCES.items():
         value = data.get(field)
-        if value is not None and (type(value) is not int or session.get(model, value) is None):
-            raise ValueError("Select a store and employee from this workspace.")
+        if value is not None:
+            related = session.get(model, value) if type(value) is int else None
+            if related is None or (not related.active and (not record or getattr(record, field) != value)):
+                raise ValueError("Select an active store and employee from this workspace.")
         values[field] = value
     created = record is None
     if created:

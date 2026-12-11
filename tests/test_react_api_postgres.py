@@ -461,6 +461,49 @@ def test_managed_attendance_rollup_preserves_manager_scope(api_environment):
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_managed_followups_uses_original_counts_and_manager_scope(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            update fp_member.followups set due_date = current_date - 1, priority = 'High'
+                where issue_title = 'Inspect cooler';
+            update fp_member.followups set status = 'Completed' where issue_title = 'Other task';
+            insert into fp_outside.followups (issue_title, status, created_at, updated_at)
+                values ('Unmanaged fixture', 'Open', now(), now());
+        """)
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    route = "/api/managed-followups"
+    for username in ("member", "manager", "admin"):
+        with TestClient(create_app(), base_url=origin) as client:
+            assert client.post("/api/login", headers=headers,
+                               json={"identifier": username, "password": "test-password"}).is_success
+            response = client.get(route, params={"workspace": 4})
+            if username == "member":
+                assert response.status_code == 403
+                assert client.get(route, params={"format": "xlsx"}).status_code == 403
+                continue
+            assert response.is_success
+            payload = response.json()
+            expected = {"Inspect cooler", "Other task"}
+            if username == "admin":
+                expected.add("Unmanaged fixture")
+            assert {row["issue_title"] for row in payload["rows"]} == expected
+            assert payload["totals"]["areas"] == (2 if username == "admin" else 1)
+            assert payload["totals"]["open"] == (2 if username == "admin" else 1)
+            assert payload["totals"]["overdue"] == payload["totals"]["completed"] == 1
+            overdue = client.get(route, params={"overdue": "true", "priority": "High", "category": ""}).json()
+            assert overdue["total"] == 1 and overdue["rows"][0]["issue_title"] == "Inspect cooler"
+            workbook = client.get(route, params={"overdue": "true", "format": "xlsx"})
+            rows = list(load_workbook(BytesIO(workbook.content), read_only=True)["Report"].values)
+            assert len(rows) == 2 and rows[1][rows[0].index("issue_title")] == "Inspect cooler"
+            assert (b"Unmanaged fixture" in client.get(route, params={"format": "csv"}).content) == (username == "admin")
+            assert client.post(route, headers=headers, json={}).status_code == 405
+
+
 def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_environment, monkeypatch):
     from openpyxl import load_workbook
     from src import pmt_schedule_exports

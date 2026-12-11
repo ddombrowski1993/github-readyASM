@@ -181,7 +181,8 @@ function App() {
         {page === 'Call-Off & PTO' && <Suspense fallback={<p role="status">Loading attendance…</p>}>
           <Attendance key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} />
         </Suspense>}
-        {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]} onExpired={expire} />}
+        {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]}
+          role={session.user.role} onExpired={expire} />}
 
       </main>
     </div>

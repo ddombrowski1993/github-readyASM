@@ -1387,19 +1387,23 @@ def work_order_register(request):
     return safe_json(result)
 
 
-def managed_attendance(request):
-    user = auth_required(request)
-    if user["account_role"] not in {"Admin", "Manager"}:
-        raise ApiError(403, "Only managers and administrators can view managed attendance.")
-    engine = request.app.state.engine
+def managed_account_details(engine, user):
     permitted = {row["id"] for row in allowed_accounts(engine, user)}
     with engine.connect() as connection:
-        accounts = [dict(row) for row in connection.execute(text("""
+        return [dict(row) for row in connection.execute(text("""
             select id, first_name, last_name, email, account_slug, manager_user_id,
                    to_jsonb(u)->>'position_title' as position_title, to_jsonb(u)->>'s_number' as s_number,
                    to_jsonb(u)->>'city' as city, to_jsonb(u)->>'state' as state
             from public.app_users u where id = any(:permitted) order by id
         """), {"permitted": sorted(permitted)}).mappings()]
+
+
+def managed_attendance(request):
+    user = auth_required(request)
+    if user["account_role"] not in {"Admin", "Manager"}:
+        raise ApiError(403, "Only managers and administrators can view managed attendance.")
+    engine = request.app.state.engine
+    accounts = managed_account_details(engine, user)
     try:
         frame, totals = react_attendance.managed_rollup(engine, accounts, request.query_params, user["id"])
     except ValueError as error:
@@ -1413,6 +1417,29 @@ def managed_attendance(request):
     return Response(react_attendance.managed_download(frame, kind), media_type=mime, headers={
         "Content-Disposition": f"attachment; filename=manager_rollup_calloff_pto.{kind}",
     })
+
+
+def managed_followups(request):
+    from src import react_followups
+
+    user = auth_required(request)
+    if user["account_role"] not in {"Admin", "Manager"}:
+        raise ApiError(403, "Only managers and administrators can view managed follow-ups.")
+    engine = request.app.state.engine
+    query, page = search_params(request)
+    kind = request.query_params.get("format")
+    if kind not in {None, "csv", "xlsx"}:
+        raise ApiError(400, "Choose CSV or Excel.")
+    frame, totals, choices = react_followups.managed_queue(
+        engine, managed_account_details(engine, user), user["id"], query, request.query_params,
+    )
+    if kind:
+        mime = "text/csv" if kind == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        return Response(react_attendance.managed_download(frame, kind), media_type=mime, headers={
+            "Content-Disposition": f"attachment; filename=manager_rollup_followups.{kind}",
+        })
+    return JSONResponse({"rows": workflows.json_records(frame.iloc[(page - 1) * 25:page * 25]),
+                         "total": len(frame), "totals": totals, "choices": choices})
 
 
 def attendance_read(request):
@@ -1851,6 +1878,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", work_order_duration_rules),
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", write_work_order_duration_rule, methods=["POST"]),
         Route("/api/managed-attendance", managed_attendance),
+        Route("/api/managed-followups", managed_followups),
         Route("/api/workspaces/{workspace}/attendance", attendance_read),
         Route("/api/workspaces/{workspace}/attendance", attendance_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),

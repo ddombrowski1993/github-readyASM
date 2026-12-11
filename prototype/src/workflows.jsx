@@ -1681,7 +1681,7 @@ const operationPages = {
   attendance: { title: 'Call-Off & PTO', columns: { employee_id: 'Employee ID', event_type: 'Event', event_date: 'Start', end_date: 'End', status: 'Status' } },
 }
 
-export function OperationsRegister({ workspace, register, onExpired }) {
+export function OperationsRegister({ workspace, register, role, onExpired }) {
   const config = operationPages[register]
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
@@ -1692,18 +1692,19 @@ export function OperationsRegister({ workspace, register, onExpired }) {
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
   const [queue, setQueue] = useState('all')
+  const [managed, setManaged] = useState(false)
   const [filters, setFilters] = useState({})
   const base = 'workspaces/' + workspace + '/operations/' + register
   const params = new URLSearchParams({ q: query, page, revision })
   if (register === 'followups') {
     params.set('queue', queue)
-    for (const [key, value] of Object.entries(filters)) {
-      if (key === 'category' && value) params.set(key, value === 'blank' ? '' : value.slice('category:'.length))
-      else if (value) params.set(key, value)
-    }
+    appendFollowupFilters(params, filters)
   }
-  const { data, error } = useResource(base + '?' + params, onExpired, true)
+  const { data, error } = useResource(managed ? null : base + '?' + params, onExpired, true)
   const filter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setPage(1) }
+  const scopeSwitch = register === 'followups' && ['Admin', 'Manager'].includes(role) &&
+    <Button onClick={() => setManaged(value => !value)}>{managed ? 'Return to workspace' : 'Managed areas'}</Button>
+  if (managed) return <><h1>Follow-Ups</h1>{scopeSwitch}<ManagedFollowups onExpired={onExpired} /></>
   return <><h1>{config.title}</h1>
     {register === 'followups' && <div className="filterbar">
       <Button variant="primary" onClick={() => { setEditing('new'); setManageLookups(false); setNotice('') }}>Add follow-up</Button>
@@ -1711,6 +1712,7 @@ export function OperationsRegister({ workspace, register, onExpired }) {
         Manage follow-up dropdowns
       </Button>
       <Button aria-expanded={showHistory} onClick={() => setShowHistory(open => !open)}>Attachment history</Button>
+      {scopeSwitch}
     </div>}
     {manageLookups && <FollowupLookups base={base} onExpired={onExpired} />}
     {showHistory && <FollowupAttachmentHistory base={base} revision={revision} onExpired={onExpired} />}
@@ -1725,15 +1727,7 @@ export function OperationsRegister({ workspace, register, onExpired }) {
           { value: 'all', label: 'All follow-ups' }, { value: 'open', label: 'Open' },
           { value: 'attention', label: 'Needs attention' }, { value: 'completed', label: 'Completed' },
         ]} onChange={value => { setQueue(value); setFilters({}); setPage(1) }} />
-        {Object.entries({ status: 'Status filter', priority: 'Priority filter',
-          vendor: 'Vendor filter', owner: 'Assigned to' }).map(([key, label]) =>
-          <Select key={key} label={label} value={filters[key] ?? ''} onChange={value => filter(key, value)}
-            options={[{ value: '', label: 'All' }, ...(data?.choices?.[key] ?? [])]} />)}
-        <Select label="Category filter" value={filters.category ?? ''} onChange={value => filter('category', value)}
-          options={[{ value: '', label: 'All' }, { value: 'blank', label: 'Uncategorized' },
-            ...(data?.choices?.category ?? []).map(label => ({ value: 'category:' + label, label }))]} />
-        <label className="select-control">Store number<input value={filters.store ?? ''} onChange={event => filter('store', event.target.value)} /></label>
-        <label><input type="checkbox" checked={filters.overdue === 'true'} onChange={event => filter('overdue', event.target.checked ? 'true' : '')} /> Overdue only</label>
+        <FollowupFilters choices={data?.choices} filters={filters} onChange={filter} />
         <Button onClick={() => { setFilters({}); setText(''); setPage(1) }}>Clear filters</Button>
         {(queue === 'all' ? ['csv', 'xlsx', 'pdf'] : ['csv', 'xlsx']).map(format =>
           <a key={format} className="button secondary" href={'/api/' + base + '?' + params + '&format=' + format}>
@@ -1750,6 +1744,59 @@ export function OperationsRegister({ workspace, register, onExpired }) {
       title={selected.issue_title ?? selected.title} spreadsheets={register === "followups"}
       onUploaded={() => setRevision(value => value + 1)} onClose={() => setSelected(null)} onExpired={onExpired} />}
   </>
+}
+
+function appendFollowupFilters(params, filters) {
+  for (const [key, value] of Object.entries(filters)) {
+    if (key === 'category' && value) params.set(key, value === 'blank' ? '' : value.slice('category:'.length))
+    else if (value) params.set(key, value)
+  }
+}
+
+function FollowupFilters({ choices, filters, onChange, managed = false }) {
+  const fields = { ...(managed ? { area: 'Managed area' } : {}), status: 'Status filter', priority: 'Priority filter',
+    vendor: 'Vendor filter', owner: 'Assigned to' }
+  return <>
+    {Object.entries(fields).map(([key, label]) => <Select key={key} label={label} value={filters[key] ?? ''}
+      onChange={value => onChange(key, value)} options={[{ value: '', label: 'All' }, ...(choices?.[key] ?? [])]} />)}
+    <Select label="Category filter" value={filters.category ?? ''} onChange={value => onChange('category', value)}
+      options={[{ value: '', label: 'All' }, { value: 'blank', label: 'Uncategorized' },
+        ...(choices?.category ?? []).map(label => ({ value: 'category:' + label, label }))]} />
+    <label className="select-control">Store number<input value={filters.store ?? ''} onChange={event => onChange('store', event.target.value)} /></label>
+    <label><input type="checkbox" checked={filters.overdue === 'true'} onChange={event => onChange('overdue', event.target.checked ? 'true' : '')} /> Overdue only</label>
+  </>
+}
+
+function ManagedFollowups({ onExpired }) {
+  const [input, setInput, query] = useSearch()
+  const [page, setPage] = useState(1)
+  const [filters, setFilters] = useState({})
+  const params = new URLSearchParams({ q: query, page })
+  appendFollowupFilters(params, filters)
+  const path = 'managed-followups?' + params
+  const { data, error } = useResource(path, onExpired, true)
+  return <Panel title="Managed follow-ups" subtitle="Select an individual workspace to make changes."
+    action={<SearchBox value={input} placeholder="Search managed follow-ups…" onChange={value => { setInput(value); setPage(1) }} />}>
+    <div className="filterbar">
+      <FollowupFilters managed choices={data?.choices} filters={filters} onChange={(key, value) => {
+        setFilters(previous => ({ ...previous, [key]: value })); setPage(1)
+      }} />
+      <Button onClick={() => { setFilters({}); setInput(''); setPage(1) }}>Clear filters</Button>
+      {['csv', 'xlsx'].map(format => <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
+        <Download size={16} />{format === 'csv' ? 'CSV' : 'Excel'}</a>)}
+    </div>
+    {data ? <>
+      {error && <p role="alert">{error}</p>}
+      {!!data.totals.unavailable.length && <p role="status">Follow-ups unavailable for {data.totals.unavailable.join(', ')}.</p>}
+      <div className="stats">{[['areas', 'Managed areas'], ['open', 'Open follow-ups'], ['overdue', 'Overdue follow-ups'], ['completed', 'Completed']]
+        .map(([key, label]) => <Stat key={key} label={label} value={data.totals[key]} icon={ClipboardList} tone={key === 'overdue' ? 'orange' : 'blue'} />)}</div>
+      <Grid rows={data.rows.map(row => ({ ...row, date_opened: row.date_opened?.slice(0, 10),
+        next_followup_date: row.next_followup_date?.slice(0, 10), due_date: row.due_date?.slice(0, 10),
+        completed_date: row.completed_date?.slice(0, 10) }))} columns={{ 'Roll-Up Manager': 'Roll-up manager', 'Managed Area': 'Managed area',
+        ...operationPages.followups.columns }} />
+      <Pager page={page} total={data.total} setPage={setPage} />
+    </> : <Pending error={error} />}
+  </Panel>
 }
 
 function FollowupAttachmentHistory({ base, revision, onExpired }) {
