@@ -1531,6 +1531,22 @@ def operation_form_service(register):
     return service
 
 
+def landscaping_map(request):
+    from src.react_landscaping import map_view
+
+    schema = workspace_schema(request)
+    query, _ = search_params(request)
+    kind = request.query_params.get("format")
+    if kind not in {None, "csv", "xlsx"}:
+        raise ApiError(400, "Choose CSV or Excel.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        data = map_view(session, query, request.query_params, kind)
+    if kind:
+        mime = "text/csv" if kind == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        return Response(data, media_type=mime, headers={"Content-Disposition": f'attachment; filename="landscaping_assignments.{kind}"'})
+    return JSONResponse(data)
+
+
 def site_visit_options(request):
     from src import react_site_visits
 
@@ -1997,6 +2013,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
         Route("/api/workspaces/{workspace}/map", workspace_map),
+        Route("/api/workspaces/{workspace}/landscaping", landscaping_map),
         Route("/api/workspaces/{workspace}/map/rebalance", map_rebalance, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/export", map_assignment_export),
         Route("/api/workspaces/{workspace}/map/options", map_assignment_options),

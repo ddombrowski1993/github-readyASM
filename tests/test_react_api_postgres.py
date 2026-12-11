@@ -1723,6 +1723,35 @@ def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment,
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_landscaping_map_filters_and_export_are_workspace_scoped(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.landscaping_vendors (vendor_name, normalized_name, display_color, active, created_at, updated_at)
+                values ('Test vendor', 'test vendor', '#2563eb', true, now(), now());
+            insert into fp_member.store_landscaping_assignments
+                (store_id, landscaping_vendor_id, landscaping_schedule, active, created_at, updated_at)
+                values (1, 1, 'Thursday', true, now(), now());
+        """)
+    origin = "https://field-planner.example.test"
+    route = "/api/workspaces/3/landscaping"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        data = client.get(route).json()
+        assert data["assigned"] == 1 and data["stores"][0]["landscaping_schedule"] == "Thursday"
+        assert data["areas"][0]["center"] == [40.1, -82.4]
+        assert client.get(route, params={"vendor": "Unknown"}).json()["stores"] == []
+        assert client.get(route, params={"vendor": "Unknown", "q": "101"}).json()["stores"][0]["store_number"] == "101"
+        workbook = client.get(route, params={"format": "xlsx"})
+        rows = list(load_workbook(BytesIO(workbook.content), read_only=True)["Report"].values)
+        assert rows[1][rows[0].index("Landscaping Vendor")] == "Test vendor"
+        assert client.get(route.replace("/3/", "/4/")).status_code == 403
+
+
 def test_site_visit_workspace_workflows_match_streamlit(api_environment, monkeypatch):
     from contextlib import contextmanager
 

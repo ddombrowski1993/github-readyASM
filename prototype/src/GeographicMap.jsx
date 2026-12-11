@@ -49,7 +49,7 @@ function validColor(value) {
 
 export default function GeographicMap({
   stores, areas = [], routes = [], describe, colorFor = () => '#2563eb', title,
-  onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false,
+  onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, showMarkers = true,
 }) {
   const container = useRef(null)
   const mapRef = useRef(null)
@@ -101,14 +101,20 @@ export default function GeographicMap({
     layers.routes.clearLayers()
     layers.markers.clearLayers()
     for (const area of areas) {
-      if (!['Polygon', 'MultiPolygon'].includes(area.geometry?.type)) continue
       try {
-        const boundary = L.geoJSON(area.geometry, {
-          style: { color: validColor(area.color), weight: 2, fillOpacity: .13 },
-        })
+        const style = { color: validColor(area.color), weight: 2, fillOpacity: .13 }
+        const boundary = ['Polygon', 'MultiPolygon'].includes(area.geometry?.type)
+          ? L.geoJSON(area.geometry, { style })
+          : area.center && area.radius ? L.circle(area.center, { ...style, radius: area.radius }) : null
+        if (!boundary) continue
         const label = document.createElement('span')
         label.textContent = area.area_name
         boundary.bindTooltip(label).addTo(layers.areas)
+        if (area.show_label && area.center) {
+          const caption = document.createElement('span')
+          caption.textContent = area.area_name
+          L.tooltip({ permanent: true, direction: 'center' }).setLatLng(area.center).setContent(caption).addTo(layers.areas)
+        }
       } catch {
         // Keep the remaining map usable when an old territory contains invalid geometry.
       }
@@ -119,7 +125,7 @@ export default function GeographicMap({
       }).addTo(layers.routes)
     })
     const selectedIds = new Set(selected)
-    for (const row of stores.filter(located)) {
+    for (const row of showMarkers ? stores.filter(located) : []) {
       const highlighted = selectedIds.has(row.id)
       const button = document.createElement('span')
       button.className = 'field-map-dot' + (highlighted ? ' is-selected' : '')
@@ -144,7 +150,7 @@ export default function GeographicMap({
       }
       activeFit.current = fitKey
     }
-  }, [stores, areas, routes, describe, colorFor, selected, fitKey, onStore, selectOnMarker])
+  }, [stores, areas, routes, describe, colorFor, selected, fitKey, onStore, selectOnMarker, showMarkers])
 
   useEffect(() => {
     const map = mapRef.current
