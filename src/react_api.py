@@ -201,6 +201,47 @@ def directory(request):
     return safe_json({"rows": [dict(row) for row in rows], "total": count, "page_size": 25})
 
 
+def store_detail(request):
+    from src.react_stores import details
+
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        value = details(session, request.path_params["record"])
+    if value is None:
+        raise ApiError(404, "Store not found.")
+    return safe_json(value)
+
+
+async def store_form_write(request):
+    require_origin(request)
+    return await run_in_threadpool(process_store_form, request, await json_payload(request, limit=48 * 1024))
+
+
+async def store_coordinate_lookup(request):
+    require_origin(request)
+    return await run_in_threadpool(process_store_form, request, await json_payload(request), True)
+
+
+def process_store_form(request, payload, locate=False):
+    from src import react_stores
+
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            if locate:
+                return JSONResponse(react_stores.lookup_coordinates(session, payload))
+            result = react_stores.save(session, payload, actor["email"] or actor["username"], request.path_params.get("record"))
+            if result is None:
+                raise ApiError(404, "Store not found.")
+            session.commit()
+        except (territories.TerritoryConflict, IntegrityError) as error:
+            message = str(error) if isinstance(error, territories.TerritoryConflict) else "This store could not be saved because it conflicts with an existing record."
+            raise ApiError(409, message) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    return JSONResponse(result)
+
+
 def search_params(request):
     query = request.query_params.get("q", "").strip()
     try:
@@ -2115,6 +2156,10 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard", dashboard),
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
+        Route("/api/workspaces/{workspace}/stores", store_form_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/stores/{record:int}", store_detail),
+        Route("/api/workspaces/{workspace}/stores/{record:int}", store_form_write, methods=["PATCH"]),
+        Route("/api/workspaces/{workspace}/stores/coordinates", store_coordinate_lookup, methods=["POST"]),
         Route("/api/workspaces/{workspace}/directory/{directory}/{record:int}", directory_edit, methods=["PATCH"]),
         Route("/api/workspaces/{workspace}/reports/weekly-pm", weekly_pm_report_upload, methods=["POST"]),
         Route("/api/workspaces/{workspace}/reports", reports_options),

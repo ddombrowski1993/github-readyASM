@@ -116,6 +116,51 @@ def api_environment(monkeypatch):
         engine.dispose()
 
 
+def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/stores"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.custom_city_anchors (city, state, latitude, longitude, active, created_at, updated_at)
+            values ('fixture town', 'OH', 39.76, -84.19, true, now(), now())
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(base.replace("/3/", "/4/") + "/1").status_code == 403
+        located = client.post(base + "/coordinates", headers=headers, json={"city": "Fixture Town", "state": "OH"})
+        assert located.json() == {"latitude": 39.76, "longitude": -84.19}
+        payload = {"store_number": "45201", "store_name": "Fixture store", "city": "Dayton", "state": "OH",
+                   "latitude": 39.76, "longitude": -84.19, "service_type": "Standard", "active": True}
+        saved = client.post(base, headers=headers, json=payload)
+        assert saved.is_success, saved.text
+        assert client.post(base, headers=headers, json=payload).status_code == 409
+        assert client.post(base, headers=headers, json={**payload, "store_number": "45202", "latitude": 95}).status_code == 400
+        details = client.get(base + "/" + str(saved.json()["id"])).json()
+        assert details["city"] == "Dayton" and details["latitude"] == 39.76
+        version = client.get(base + "/1").json()["updated_at"]
+        edit = client.patch(base + "/1", headers=headers, json={"version": version, "notes": "New fixture note", "district": "West"})
+        assert edit.is_success, edit.text
+        assert client.patch(base + "/1", headers=headers, json={"version": version, "notes": "Stale"}).status_code == 409
+        version = client.get(base + "/1").json()["updated_at"]
+        reclassify = {"version": version, "service_type": "COCM"}
+        assert client.patch(base + "/1", headers=headers, json=reclassify).status_code == 400
+        with api_environment.connect() as connection:
+            assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
+            assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+        changed = client.patch(base + "/1", headers=headers, json={**reclassify, "confirm_service_change": True})
+        assert changed.is_success, changed.text
+        assert changed.json()["removed_stops"] == 1
+        assert client.get(base + "/1").json()["notes"] == "New fixture note"
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) is None
+        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 2
+
+
 def test_real_login_dashboard_and_workspace_isolation(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

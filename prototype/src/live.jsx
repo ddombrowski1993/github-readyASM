@@ -146,6 +146,11 @@ export function LiveDirectory({ workspace, kind, onExpired }) {
   }
   const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
   return <><div className="page-title"><h1>{title}</h1></div>
+    {!employees && <Button variant="primary" onClick={() => { setEdit({ id: null }); setEditError('') }}>Add store</Button>}
+    {!employees && edit && <StoreForm key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
+      onExpired={onExpired} onClose={() => setEdit(null)} onSaved={() => {
+        setEdit(null); setRevision(value => value + 1)
+      }} />}
     <Panel title={employees ? 'Employee directory' : 'Store directory'} action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
       {error && data && <p role="alert">{error}</p>}
       {data ? <>
@@ -160,11 +165,77 @@ export function LiveDirectory({ workspace, kind, onExpired }) {
       <div className="pagination"><span>{data.total} results</span><div><Button icon={ChevronLeft} disabled={request.page === 1} onClick={() => setRequest({ ...request, page: request.page - 1 })}>Previous</Button><span>{request.page} / {pageCount}</span><Button icon={ChevronRight} disabled={request.page >= pageCount} onClick={() => setRequest({ ...request, page: request.page + 1 })}>Next</Button></div></div>
       </> : <Pending error={error} />}
     </Panel>
-    {edit && <Panel title={employees ? 'Edit employee contact' : 'Edit store details'}><form className="inline-edit" onSubmit={save}>
+    {employees && edit && <Panel title="Edit employee contact"><form className="inline-edit" onSubmit={save}>
       {Object.entries(fields).map(([key, label]) => <label key={key}>{label}<input name={key} defaultValue={edit[key] ?? ''} /></label>)}
       {editError && <p role="alert">{editError}</p>}
       <Button type="submit" variant="primary" disabled={saving}>Save changes</Button>
       <Button type="button" disabled={saving} onClick={() => { setEdit(null); setRevision(revision + 1) }}>Close and reload</Button>
     </form></Panel>}
   </>
+}
+
+function StoreForm({ workspace, identifier, onExpired, onClose, onSaved }) {
+  const base = 'workspaces/' + workspace + '/stores'
+  const path = identifier ? base + '/' + identifier : base
+  const { data, error } = useResource(identifier ? path : null, onExpired)
+  return <Panel title={identifier ? 'Edit store details' : 'Add store'} action={<Button onClick={onClose}>Close form</Button>}>
+    {identifier && !data ? <Pending error={error} />
+      : <StoreFields key={identifier ?? 'new'} row={data} path={path} lookupPath={base + '/coordinates'} onExpired={onExpired} onSaved={onSaved} />}
+  </Panel>
+}
+
+function StoreFields({ row, path, lookupPath, onExpired, onSaved }) {
+  const [service, setService] = useState(row?.service_type || 'Standard')
+  const [lat, setLat] = useState(row?.latitude ?? '')
+  const [lon, setLon] = useState(row?.longitude ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const reclassifying = service !== 'Standard' && service !== (row?.service_type || 'Standard')
+  const fields = { store_name: 'Store name', address: 'Street address', city: 'City', state: 'State', zip: 'ZIP',
+    market: 'Market', district: 'District', area: 'Area', store_status: 'Store status', priority: 'Priority' }
+  const save = async event => {
+    event.preventDefault()
+    const values = Object.fromEntries(new FormData(event.currentTarget))
+    const locate = event.nativeEvent.submitter?.value === 'locate'
+    setBusy(true)
+    setError('')
+    try {
+      if (locate || (!row && lat === '' && lon === '')) {
+        const found = await post(lookupPath, Object.fromEntries(['address', 'city', 'state', 'zip'].map(key => [key, values[key]])))
+        setLat(found.latitude); setLon(found.longitude)
+        values.latitude = found.latitude
+        values.longitude = found.longitude
+      }
+      if (locate) return
+      const payload = { ...values, service_type: service, active: row ? values.active === 'on' : true,
+        confirm_service_change: values.confirm_service_change === 'on', version: row?.updated_at }
+      await api(path, { method: row ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      onSaved()
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally { setBusy(false) }
+  }
+  return <form onSubmit={save}>
+    <div className="filterbar">
+      <label className="select-control">Store number<input name="store_number" defaultValue={row?.store_number ?? ''}
+        readOnly={!!row} required maxLength={80} /></label>
+      {Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
+        <input name={key} defaultValue={row?.[key] ?? (key === 'priority' ? 'Medium' : key === 'store_status' ? 'Not Started' : '')} />
+      </label>)}
+      <label className="select-control">Latitude<input name="latitude" type="number" step="any" min="-90" max="90" value={lat} onChange={event => setLat(event.target.value)} /></label>
+      <label className="select-control">Longitude<input name="longitude" type="number" step="any" min="-180" max="180" value={lon} onChange={event => setLon(event.target.value)} /></label>
+      <Button type="submit" value="locate" formNoValidate disabled={busy}>Find coordinates</Button>
+      <Select label="Service type" value={service} options={['Standard', 'COCM', 'CODO']} onChange={setService} />
+      {row && <label><input name="active" type="checkbox" defaultChecked={row.active} /> Active store</label>}
+    </div>
+    <div className="filterbar">
+      <label className="select-control">Store notes<textarea name="notes" maxLength={8000} defaultValue={row?.notes ?? ''} /></label>
+      {reclassifying && <label><input type="checkbox" name="confirm_service_change" required />
+        Confirm removal of field-service assignments, open schedule stops and backlog
+      </label>}
+      <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Working…' : 'Save store'}</Button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+  </form>
 }

@@ -1,0 +1,123 @@
+"""Workspace store details, address lookup, and guarded edits."""
+from functools import partial
+from math import isfinite
+
+import pandas as pd
+from sqlalchemy import inspect, select, text
+
+from src.city_anchors import city_center_for, normalize_city, normalize_state
+from src.database import write_undo_snapshot
+from src.geocoding import geocode_address, local_coordinate_estimate
+from src.imports import clean_store_number
+from src.models import AuditLog, Store
+from src.react_territories import TerritoryConflict
+from src.store_service_rules import NON_FIELD_SERVICE_TYPES, STORE_SERVICE_TYPES, clear_field_service_for_store
+
+TEXT_FIELDS = {"store_name": 200, "address": 255, "city": 120, "state": 20, "zip": 20,
+               "market": 120, "district": 120, "area": 120, "store_status": 80, "priority": 40, "notes": 8000}
+
+
+def text_fields(data, fields):
+    values = {}
+    for key in fields:
+        value = data.get(key, "")
+        if not isinstance(value, str) or len(value) > TEXT_FIELDS[key]:
+            raise ValueError(f"Enter valid {key.replace('_', ' ')} text.")
+        values[key] = value.strip()
+    return values
+
+
+def lookup_coordinates(session, data):
+    address = text_fields(data, ("address", "city", "state", "zip"))
+    if not any(address.values()):
+        raise ValueError("Enter an address, city and state, or ZIP to find coordinates.")
+    connection = session.connection()
+    schema = session.scalar(text("select current_schema()"))
+    has_anchors = inspect(connection).has_table("custom_city_anchors", schema=schema)
+
+    def city_center(city, state):
+        if has_anchors:
+            row = connection.execute(text("""
+                select latitude, longitude from custom_city_anchors where active is true
+                and lower(city) = :city and upper(state) = :state limit 1
+            """), {"city": normalize_city(city), "state": normalize_state(state)}).first()
+            if row:
+                return tuple(row)
+        return city_center_for(city, state)
+
+    def query(sql, params):
+        return pd.read_sql_query(text(sql), connection, params=params)
+
+    found = geocode_address(address["address"], address["city"], address["state"], address["zip"],
+                            city_center=city_center, local_estimate=partial(local_coordinate_estimate, query=query))
+    if not found:
+        raise ValueError("Coordinates could not be found. Check the address or enter latitude and longitude.")
+    return {field: found[field] for field in ("latitude", "longitude")}
+
+
+def details(session, identifier):
+    store = session.get(Store, identifier)
+    if store is None:
+        return None
+    fields = (*TEXT_FIELDS, "id", "store_number", "service_type", "latitude", "longitude", "active", "updated_at")
+    return {key: getattr(store, key) for key in fields}
+
+
+def coordinates(data, *, required):
+    values = [data.get(key) for key in ("latitude", "longitude")]
+    if all(value in ("", None) for value in values) and not required:
+        return None, None
+    try:
+        lat, lon = (float(value) if not isinstance(value, bool) else float("nan") for value in values)
+    except (ValueError, TypeError, OverflowError):
+        raise ValueError("Enter both latitude and longitude, or use address lookup.") from None
+    if not isfinite(lat) or not isfinite(lon) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
+        raise ValueError("Coordinates are outside the valid latitude or longitude range.")
+    return lat, lon
+
+
+def save(session, data, actor, identifier=None):
+    values = text_fields(data, TEXT_FIELDS if identifier is None else TEXT_FIELDS.keys() & data.keys())
+    if identifier is None:
+        number = data.get("store_number")
+        normalized = clean_store_number(number) if isinstance(number, str) and len(number) <= 80 else ""
+        if not normalized:
+            raise ValueError("Enter a valid 4–6 digit store number.")
+        store = session.scalar(select(Store).where(Store.store_number == normalized).with_for_update())
+        if store and store.active:
+            raise TerritoryConflict("This store number is already active.")
+    else:
+        store = session.scalar(select(Store).where(Store.id == identifier).with_for_update())
+        if store is None:
+            return None
+        if not store.updated_at or store.updated_at.isoformat() != data.get("version"):
+            raise TerritoryConflict("This store changed. Reload it before saving.")
+    service_type = data.get("service_type", (store.service_type or "Standard") if store else "Standard")
+    active = data.get("active", store.active if store else True)
+    if service_type not in STORE_SERVICE_TYPES or type(active) is not bool:
+        raise ValueError("Choose a valid service type and active status.")
+    lat, lon = coordinates(data, required=identifier is None) if identifier is None or {"latitude", "longitude"} & data.keys() else (
+        store.latitude, store.longitude,
+    )
+    created = store is None
+    leaving_field_service = not created and service_type in NON_FIELD_SERVICE_TYPES and store.service_type != service_type
+    if leaving_field_service and data.get("confirm_service_change") is not True:
+        raise ValueError("Confirm removal of field-service assignments, open stops, and backlog before saving.")
+    if created:
+        store = Store(store_number=normalized)
+        session.add(store)
+    else:
+        write_undo_snapshot(session.connection(), ["stores", "schedule_items", "pmt_schedule_backlog"]
+                            if leaving_field_service else ["stores"], "Store details updated")
+    for key, value in values.items():
+        if identifier is not None or created or value:
+            setattr(store, key, value or None)
+    store.latitude, store.longitude = lat, lon
+    store.active = active if identifier is not None else True
+    store.service_type = service_type
+    removed, backlog = clear_field_service_for_store(session, store) if leaving_field_service else (0, 0)
+    session.flush()
+    session.add(AuditLog(action_type="store added" if created else "store details updated",
+                         table_name="stores", record_id=store.id,
+                         description=f"Store {store.store_number}; {removed} open stops and {backlog} backlog rows removed. Saved by {actor}."))
+    return {"id": store.id, "removed_stops": removed, "removed_backlog": backlog}
