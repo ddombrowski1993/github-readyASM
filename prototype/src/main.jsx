@@ -38,7 +38,7 @@ const legacyPaths = {
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
-const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups'])
+const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
 })

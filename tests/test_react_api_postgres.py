@@ -1721,6 +1721,124 @@ def test_managed_deferred_matches_streamlit_and_authorized_scope(api_environment
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_deferred_workspace_assignment_completion_and_reports_match_streamlit(api_environment, monkeypatch):
+    from contextlib import contextmanager
+
+    import pandas as pd
+    import streamlit as st
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from streamlit.testing.v1 import AppTest
+    from src import database, exports, utils
+    from src.react_api import create_app
+    from src.react_workflows import workspace_session
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_outside.employees (full_name, role, active, created_at, updated_at)
+                values ('Field Technician', 'PMT', true, now(), now());
+            insert into fp_outside.teams (team_name, team_type, active, created_at, updated_at)
+                values ('Existing BET team', 'Brand Enhancement', true, now(), now());
+        """)
+        for schema in ("fp_member", "fp_outside"):
+            connection.exec_driver_sql(f"""
+                insert into {schema}.deferred_work_orders
+                    (work_order_number, store_id, title, work_order_type, priority, status, created_at, updated_at)
+                values ('P-1', 1, 'Cooler repair', 'Repair', 'High', 'Available', now(), now()),
+                       ('P-2', 1, 'Filter inspection', 'Inspection', 'Medium', 'Available', now(), now()),
+                       ('P-3', 1, 'Leave available', 'Maintenance', 'Low', 'Available', now(), now());
+            """)
+
+    def legacy_query(sql, params=None, **_):
+        with workspace_session(api_environment, "fp_outside") as session:
+            return pd.read_sql_query(text(sql), session.connection(), params=params)
+
+    @contextmanager
+    def legacy_session():
+        with workspace_session(api_environment, "fp_outside") as session:
+            yield session
+            session.commit()
+
+    monkeypatch.setattr(database, "safe_query", legacy_query)
+    monkeypatch.setattr(database, "session_scope", legacy_session)
+    monkeypatch.setattr(database, "log_action", lambda *args, **kwargs: None)
+    monkeypatch.setattr(utils, "is_all_managed_view", lambda: False)
+    for name in ("apply_theme", "sidebar_nav", "page_header", "ensure_database_or_stop"):
+        monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)
+    captured = {}
+    monkeypatch.setattr(exports, "download_table", lambda frame, label: captured.update({label: exports.excel_bytes(frame)}))
+    selected = set()
+    data_editor = st.data_editor
+
+    def choose_completion_rows(frame, **kwargs):
+        if selected:
+            return frame.assign(completed=frame["completed"] | frame["work_order_number"].isin(selected))
+        return data_editor(frame, **kwargs)
+
+    monkeypatch.setattr(st, "data_editor", choose_completion_rows)
+    page = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "pages/8_Deferred_Work_Orders.py"), default_timeout=30).run()
+    assert not page.exception
+    next(widget for widget in page.multiselect if widget.label == "Work orders").set_value([2, 1])
+    next(widget for widget in page.selectbox if widget.label == "Technician").select(1)
+    next(widget for widget in page.selectbox if widget.label == "Team").select(1)
+    next(widget for widget in page.text_area if widget.label == "Assignment notes").set_value("Shared dispatch note")
+    page.run()
+    assert not page.exception
+    next(widget for widget in page.button if widget.label == "Assign Work").click().run()
+    assert not page.exception
+    assigned = legacy_query("select deferred_work_order_id, sequence_number, status from schedule_items order by sequence_number")
+    assert assigned["deferred_work_order_id"].tolist() == [2, 1]
+    selected.add("P-1")
+    page.run()
+    assert not page.exception
+    next(widget for widget in page.text_input if widget.label == "Completion note").set_value("Verified repair")
+    next(widget for widget in page.button if widget.label == "Save Completed Scheduled WOs").click().run()
+    assert not page.exception
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/operations/deferred/schedule"
+    today = date.today().isoformat()
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        options = client.get(base + "/assign").json()
+        versions = {str(row["id"]): row["version"] for row in options["work_orders"]}
+        assignment = {"ids": [2, 1], "versions": versions, "employee_id": 1, "team_id": 1,
+                      "date": today, "notes": "Shared dispatch note"}
+        assert client.post(base + "/assign", headers=headers, json=assignment).is_success
+        assert client.post(base + "/complete", headers=headers, json={
+            "ids": [1], "date": today, "notes": "Verified repair",
+        }).json() == {"count": 1}
+        reports = client.get(base + "/reports").json()
+        assert reports["metrics"] == {"total": 3, "completed": 1, "active": 2, "types": 3}
+        exports_to_compare = (
+            ("reports", {}, captured["deferred_work_orders"]),
+            ("scheduled", {}, next(value for key, value in captured.items() if key.startswith("scheduled_deferred_wos_"))),
+        )
+        for view, params, original in exports_to_compare:
+            generated = client.get(f"{base}/{view}", params={**params, "format": "xlsx"})
+            assert generated.is_success
+            rows = lambda content: list(load_workbook(BytesIO(content), read_only=True)["Report"].values)
+            legacy_rows, react_rows = rows(original), rows(generated.content)
+            assert legacy_rows[0] == react_rows[0]
+            # The existing member fixture has a published PMT run and stop, so local row ids differ.
+            ignore = {"schedule_item_id"} if view == "scheduled" else set()
+            indices = [index for index, name in enumerate(legacy_rows[0]) if name not in ignore]
+            assert [tuple(row[i] for i in indices) for row in legacy_rows[1:]] == [
+                tuple(row[i] for i in indices) for row in react_rows[1:]
+            ]
+    with api_environment.connect() as connection:
+        fields = "work_order_number, status, assigned_employee_id, assigned_team_id, completed_team_id, assigned_date, completed_date, notes"
+        rows = [connection.execute(text(f"select {fields} from fp_{slug}.deferred_work_orders order by work_order_number")).all()
+                for slug in ("member", "outside")]
+        assert rows[0] == rows[1] and rows[0][0][1] == "Completed"
+        schedules = [connection.execute(text(f"""
+            select schedule_name, employee_id, team_id, start_date, end_date, status, notes
+            from fp_{slug}.schedules where schedule_type = 'Deferred Work'
+        """)).all() for slug in ("member", "outside")]
+        assert len(schedules[0]) == 1 and schedules[0] == schedules[1]
+
+
 def test_deferred_import_preview_create_update_and_template(api_environment):
     from openpyxl import Workbook, load_workbook
     from starlette.testclient import TestClient
