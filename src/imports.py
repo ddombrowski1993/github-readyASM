@@ -1,4 +1,5 @@
 import re
+from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
 
@@ -376,7 +377,9 @@ def chunks(values, size=800):
         yield values[start:start + size]
 
 
-def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_missing=False, create_missing_assignment_employees=False):
+def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_missing=False,
+                  create_missing_assignment_employees=False, *, workspace_session=None, locate=None):
+    locate = locate or geocode_address
     df = normalize_columns(df)
     if "store_number" not in df.columns and len(df.columns) > 0:
         df = df.rename(columns={df.columns[0]: "store_number"})
@@ -424,7 +427,7 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
     }
     geocode_cache = {}
     reverse_geocode_cache = {}
-    with session_scope() as session:
+    with (session_scope() if workspace_session is None else nullcontext(workspace_session)) as session:
         existing_stores = {}
         for number_chunk in chunks(uploaded_numbers):
             existing_stores.update(
@@ -535,7 +538,7 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
                     has_location_text = any(first_value(row, column) or getattr(store, column, None) for column in ["address", "city", "state", "zip"])
                     geocode_key = tuple(str(getattr(store, field, "") or "").strip().lower() for field in ["address", "city", "state", "zip"])
                     if has_location_text and geocode_key not in geocode_cache:
-                        geocode_cache[geocode_key] = geocode_address(store.address, store.city, store.state, store.zip)
+                        geocode_cache[geocode_key] = locate(store.address, store.city, store.state, store.zip)
                     result = geocode_cache.get(geocode_key) if has_location_text else None
                     if result:
                         store.latitude = float(result["latitude"])
@@ -607,6 +610,8 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
                 store.active = parse_active(first_value(row, "active"), default=True)
                 summary["created" if created else "updated"] += 1
             except Exception as exc:
+                if workspace_session is not None:
+                    raise
                 summary["skipped"] += 1
                 summary["errors"].append(f"Row {idx + 2}: skipped because {exc}")
         if replace_active and incoming_numbers:
@@ -622,7 +627,8 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
                 store.assigned_brand_employee_id = None
                 store.assigned_calibration_employee_id = None
             summary["deactivated"] = len(stores_to_deactivate)
-    log_action("store import completed", "stores", description=str(summary))
+    if workspace_session is None:
+        log_action("store import completed", "stores", description=str(summary))
     return summary
 
 

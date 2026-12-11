@@ -205,12 +205,14 @@ async def store_import_preview(request):
     from src.store_import_mapping import STORE_UPLOAD_LIMIT
 
     require_origin(request)
-    await run_in_threadpool(workspace_schema, request)
+    if request.path_params["action"] not in {"preview", "apply"}:
+        raise ApiError(404, "Store import action not found.")
+    actor, _, schema = await run_in_threadpool(workspace_context, request)
     filename, content = await read_file(request, STORE_UPLOAD_LIMIT)
-    return await run_in_threadpool(preview_store_upload, request, filename, content)
+    return await run_in_threadpool(preview_store_upload, request, actor, schema, filename, content)
 
 
-def preview_store_upload(request, filename, content):
+def preview_store_upload(request, actor, schema, filename, content):
     from src.exports import csv_bytes, excel_bytes
     from src.store_import_mapping import inspect_store_workbook
 
@@ -219,9 +221,15 @@ def preview_store_upload(request, filename, content):
         mapping = json.loads(params.get("mapping", "{}"))
         if not isinstance(mapping, dict) or not all(isinstance(value, str) for value in mapping.values()):
             raise ValueError("Choose valid workbook column mappings.")
-        preview, review = inspect_store_workbook(filename, content, params.get("sheet", ""), mapping)
+        preview, review, mapped = inspect_store_workbook(filename, content, params.get("sheet", ""), mapping)
     except ValueError as error:
         raise ApiError(400, str(error)) from None
+    fingerprint = sha256(content + json.dumps([filename, preview["sheet"], preview["mapping"]], sort_keys=True).encode()).hexdigest()
+    if request.path_params.get("action") == "apply":
+        if params.get("fingerprint") != fingerprint:
+            raise ApiError(409, "Review the current workbook and mapping before importing.")
+        return commit_store_import(request, actor, schema, mapped)
+    preview["fingerprint"] = fingerprint
     output = params.get("format")
     if output == "csv":
         return Response(csv_bytes(review), media_type="text/csv",
@@ -230,6 +238,29 @@ def preview_store_upload(request, filename, content):
         return Response(excel_bytes(review), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": 'attachment; filename="store_import_review.xlsx"'})
     return safe_json(preview)
+
+
+def commit_store_import(request, actor, schema, mapped):
+    from src.react_stores import import_workbook
+
+    params = request.query_params
+    mode = params.get("mode", "fill_missing")
+    if mode not in {"fill_missing", "overwrite"}:
+        raise ApiError(400, "Choose a valid update mode.")
+    replace = params.get("replace") == "true"
+    if replace and params.get("confirm_replace") != "true":
+        raise ApiError(400, "Confirm deactivating active stores absent from the workbook.")
+    try:
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            result = import_workbook(session, schema, actor["username"], mapped, mode, replace, params.get("geocode") == "true")
+            session.commit()
+    except territories.TerritoryConflict as error:
+        raise ApiError(409, str(error)) from None
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    except (DataError, IntegrityError):
+        raise ApiError(409, "The workbook could not be saved. Check its values or retry after refreshing the store list.") from None
+    return safe_json(result)
 
 
 def store_import_template(request):
@@ -2225,7 +2256,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/store-register", store_register),
-        Route("/api/workspaces/{workspace}/store-import/preview", store_import_preview, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/store-import/{action}", store_import_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/store-import/template", store_import_template),
         Route("/api/workspaces/{workspace}/stores", store_form_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/stores/{record:int}", store_detail),

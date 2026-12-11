@@ -160,7 +160,7 @@ export function LiveDirectory({ workspace, kind, onExpired }) {
       <Button onClick={() => setShowImport(value => !value)}>Review store workbook</Button>
     </div>}
     {!employees && showImport && <Suspense fallback={<Pending />}><StoreImport key={workspace} workspace={workspace}
-      onExpired={onExpired} onClose={() => setShowImport(false)} /></Suspense>}
+      onExpired={onExpired} onClose={() => setShowImport(false)} onImported={() => setRevision(value => value + 1)} /></Suspense>}
     {!employees && edit && <StoreForm key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
       onExpired={onExpired} onClose={() => setEdit(null)} onSaved={() => {
         setEdit(null); setRevision(value => value + 1)

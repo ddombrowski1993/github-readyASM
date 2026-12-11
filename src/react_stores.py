@@ -8,7 +8,7 @@ from sqlalchemy import inspect, select, text
 from src.city_anchors import city_center_for, normalize_city, normalize_state
 from src.database import write_undo_snapshot
 from src.geocoding import geocode_address, local_coordinate_estimate
-from src.imports import clean_store_number
+from src.imports import clean_store_number, import_stores
 from src.models import AuditLog, Store
 from src.react_territories import TerritoryConflict
 from src.store_service_rules import NON_FIELD_SERVICE_TYPES, STORE_SERVICE_TYPES, clear_field_service_for_store
@@ -80,10 +80,7 @@ def text_fields(data, fields):
     return values
 
 
-def lookup_coordinates(session, data):
-    address = text_fields(data, ("address", "city", "state", "zip"))
-    if not any(address.values()):
-        raise ValueError("Enter an address, city and state, or ZIP to find coordinates.")
+def workspace_geocoder(session):
     connection = session.connection()
     schema = session.scalar(text("select current_schema()"))
     has_anchors = inspect(connection).has_table("custom_city_anchors", schema=schema)
@@ -101,11 +98,39 @@ def lookup_coordinates(session, data):
     def query(sql, params):
         return pd.read_sql_query(text(sql), connection, params=params)
 
-    found = geocode_address(address["address"], address["city"], address["state"], address["zip"],
-                            city_center=city_center, local_estimate=partial(local_coordinate_estimate, query=query))
+    return partial(geocode_address, city_center=city_center, local_estimate=partial(local_coordinate_estimate, query=query))
+
+
+def lookup_coordinates(session, data):
+    address = text_fields(data, ("address", "city", "state", "zip"))
+    if not any(address.values()):
+        raise ValueError("Enter an address, city and state, or ZIP to find coordinates.")
+    found = workspace_geocoder(session)(address["address"], address["city"], address["state"], address["zip"])
     if not found:
         raise ValueError("Coordinates could not be found. Check the address or enter latitude and longitude.")
     return {field: found[field] for field in ("latitude", "longitude")}
+
+
+def import_workbook(session, schema, actor, mapped, mode, replace, geocode):
+    if "store_number" not in mapped or not any(mapped["store_number"].map(clean_store_number)):
+        raise ValueError("Map a store number column containing at least one valid store number.")
+    if replace and not all(mapped["store_number"].map(clean_store_number)):
+        raise ValueError("Correct invalid store numbers before replacing the active list.")
+    acquired = session.scalar(text("select pg_try_advisory_xact_lock(hashtext(:key))"),
+                              {"key": "store-import:" + schema})
+    if not acquired:
+        raise TerritoryConflict("Another store workbook is being imported here. Try again when it finishes.")
+    write_undo_snapshot(session.connection(),
+                        ["stores", "employees", "teams", "schedule_items", "pmt_schedule_backlog"], "Store workbook import")
+    has_assignments = any(column in mapped and mapped[column].str.strip().ne("").any()
+                          for column in ("assigned_pmt", "assigned_brand", "assigned_calibration"))
+    result = import_stores(mapped, replace_active=replace, update_mode=mode, geocode_missing=geocode,
+                           create_missing_assignment_employees=has_assignments, workspace_session=session,
+                           locate=workspace_geocoder(session) if geocode else None)
+    session.add(AuditLog(action_type="store import completed", table_name="stores",
+                         description=f'{actor}: {result["created"]} created, {result["updated"]} updated, '
+                                     f'{result["deactivated"]} deactivated, {result["skipped"]} skipped.'))
+    return result
 
 
 def details(session, identifier):

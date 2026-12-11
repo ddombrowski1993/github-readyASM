@@ -16,20 +16,33 @@ function PreviewTable({ rows }) {
   </tr>)}</tbody></table></div>
 }
 
-export default function StoreImport({ workspace, onExpired, onClose }) {
+export default function StoreImport({ workspace, onExpired, onClose, onImported }) {
   const base = 'workspaces/' + workspace + '/store-import'
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState(null)
   const [mapping, setMapping] = useState({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [result, setResult] = useState(null)
+  const [mode, setMode] = useState('fill_missing')
+  const [replace, setReplace] = useState(false)
+  const [confirmReplace, setConfirmReplace] = useState(false)
+  const [geocode, setGeocode] = useState(false)
   const mappingChanged = preview && preview.fields.some(field => (mapping[field] || '') !== (preview.mapping[field] || ''))
 
-  async function scan(sheet = '', columns = {}, format) {
+  async function scan(sheet = '', columns = {}, format, apply = false) {
     if (!file || busy) return
     setBusy(true)
     setError('')
-    const path = base + '/preview?' + new URLSearchParams({ name: file.name, sheet, mapping: JSON.stringify(columns), ...(format && { format }) })
+    const params = new URLSearchParams({ name: file.name, sheet, mapping: JSON.stringify(columns), ...(format && { format }) })
+    if (apply) {
+      params.set('fingerprint', preview.fingerprint)
+      params.set('mode', mode)
+      params.set('replace', replace)
+      params.set('confirm_replace', confirmReplace)
+      params.set('geocode', geocode)
+    }
+    const path = base + (apply ? '/apply?' : '/preview?') + params
     const options = { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }
     try {
       if (format) {
@@ -45,6 +58,9 @@ export default function StoreImport({ workspace, onExpired, onClose }) {
         link.download = 'store_import_review.' + format
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
+      } else if (apply) {
+        setResult(await api(path, options))
+        onImported()
       } else {
         const result = await api(path, options)
         setPreview(result)
@@ -58,11 +74,11 @@ export default function StoreImport({ workspace, onExpired, onClose }) {
     }
   }
 
-  return <Panel title="Store workbook review" action={<Button onClick={onClose}>Close workbook review</Button>}>
-    <p>Check the sheet, columns, and rows before importing. Saving this workbook still uses the legacy interface.</p>
+  return <Panel title="Store workbook review" action={<Button onClick={onClose} disabled={busy}>Close workbook review</Button>}>
+    <p>Check the sheet, columns, and rows before importing.</p>
     <div className="filterbar">
       <label className="select-control">Store workbook<input type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy}
-        onChange={event => { setFile(event.target.files[0] || null); setPreview(null); setMapping({}); setError('') }} /></label>
+        onChange={event => { setFile(event.target.files[0] || null); setPreview(null); setMapping({}); setError(''); setResult(null); setConfirmReplace(false) }} /></label>
       <Button variant="primary" disabled={!file || busy} onClick={() => scan()}>{busy ? 'Reading workbook…' : 'Scan workbook'}</Button>
       <a className="button secondary" href={'/api/' + base + '/template'}>Download store template</a>
     </div>
@@ -92,6 +108,24 @@ export default function StoreImport({ workspace, onExpired, onClose }) {
           onClick={() => scan(preview.sheet, mapping, format)}>Download review {format === 'xlsx' ? 'Excel' : 'CSV'}</Button>)}</div>
         <PreviewTable rows={preview.review} />
       </>}
+      <h3>Import settings</h3>
+      <div className="filterbar">
+        <Select label="Update mode" value={mode} onChange={setMode} disabled={busy} options={[
+          { label: 'Fill missing fields only', value: 'fill_missing' }, { label: 'Update existing fields with uploaded values', value: 'overwrite' },
+        ]} />
+        <label><input type="checkbox" checked={geocode} disabled={busy} onChange={event => setGeocode(event.target.checked)} /> Fill missing coordinates and addresses</label>
+        <label><input type="checkbox" checked={replace} disabled={busy} onChange={event => { setReplace(event.target.checked); setConfirmReplace(false) }} /> Replace active store list</label>
+        {replace && <label><input type="checkbox" checked={confirmReplace} disabled={busy} onChange={event => setConfirmReplace(event.target.checked)} />
+          Confirm deactivating active stores absent from this workbook and clearing their assignments</label>}
+        <Button variant="primary" disabled={busy || !preview.mapping.store_number || mappingChanged || (replace && !confirmReplace)}
+          onClick={() => scan(preview.sheet, mapping, undefined, true)}>Import stores</Button>
+      </div>
+      {result && <div role="status">
+        {result.created} created, {result.updated} updated, {result.deactivated} deactivated, {result.skipped} skipped.
+        {[...result.errors, ...result.review].length > 0 && <details><summary>Import details</summary>
+          <ul>{[...result.errors, ...result.review].map((message, index) => <li key={index}>{message}</li>)}</ul>
+        </details>}
+      </div>}
     </>}
   </Panel>
 }

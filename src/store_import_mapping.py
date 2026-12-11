@@ -78,4 +78,4 @@ def inspect_store_workbook(filename, content, selected_sheet, selected_mapping):
         "locked": list(forced), "summary": preview_summary(mapped, review),
         "rows": mapped.head(50).to_dict("records"), "review": review.head(100).to_dict("records"),
     }
-    return preview, review
+    return preview, review, mapped

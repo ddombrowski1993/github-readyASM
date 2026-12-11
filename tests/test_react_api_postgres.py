@@ -144,6 +144,26 @@ def test_store_workbook_preview_preserves_detection_and_remapping(api_environmen
         assert review.is_success and "Duplicate store number" in review.text
         assert client.get("/api/workspaces/3/store-import/template").content.startswith(b"PK")
         assert client.get("/api/workspaces/3/store-register").json()["total"] == 1
+        apply = route.replace("/preview", "/apply")
+        revised = remapped.json()
+        commit = {**params, "sheet": revised["sheet"], "mapping": json.dumps(revised["mapping"]),
+                  "fingerprint": revised["fingerprint"]}
+        assert client.post(apply, params=commit, headers=headers, content=upload.replace(b"Dayton", b"Toledo")).status_code == 409
+        assert client.post(apply, params={**commit, "replace": "true"}, headers=headers, content=upload).status_code == 400
+        assert client.post(apply.replace("/3/", "/4/"), params=commit, headers=headers, content=upload).status_code == 403
+        imported = client.post(apply, params=commit, headers=headers, content=upload)
+        assert imported.is_success, imported.text
+        assert imported.json()["created"] == 1
+        assert imported.json()["duplicates"] == 1
+        listing = client.get("/api/workspaces/3/store-register", params={"city": "Columbus"}).json()
+        assert [row["store_number"] for row in listing["rows"]] == ["45201"]
+        assert client.get("/api/workspaces/3/store-register").json()["total"] == 2
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("""
+            select e.full_name from fp_member.stores s join fp_member.employees e
+            on e.id = s.assigned_pmt_employee_id where s.store_number = '45201'
+        """)) == "Fixture Technician"
+        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
 
 
 def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(api_environment):
