@@ -1723,6 +1723,102 @@ def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment,
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_site_visit_workspace_workflows_match_streamlit(api_environment, monkeypatch):
+    from contextlib import contextmanager
+
+    import pandas as pd
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from streamlit.testing.v1 import AppTest
+    from src import database, exports, utils
+    from src.react_api import create_app
+    from src.react_workflows import workspace_session
+
+    with api_environment.begin() as connection:
+        for schema in ("fp_member", "fp_outside"):
+            connection.exec_driver_sql(f"""
+                insert into {schema}.stores (store_number, city, active, created_at, updated_at)
+                values ('102', 'Dayton', true, now(), now()), ('103', 'Columbus', false, now(), now());
+            """)
+
+    def legacy_query(sql, params=None, **_):
+        with workspace_session(api_environment, "fp_outside") as session:
+            return pd.read_sql_query(text(sql), session.connection(), params=params)
+
+    @contextmanager
+    def legacy_session():
+        with workspace_session(api_environment, "fp_outside") as session:
+            yield session
+            session.commit()
+
+    monkeypatch.setattr(database, "safe_query", legacy_query)
+    monkeypatch.setattr(database, "session_scope", legacy_session)
+    monkeypatch.setattr(database, "log_action", lambda *args, **kwargs: None)
+    monkeypatch.setattr(utils, "is_all_managed_view", lambda: False)
+    for name in ("apply_theme", "sidebar_nav", "page_header", "ensure_database_or_stop"):
+        monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)
+    captured = {}
+    monkeypatch.setattr(exports, "download_table", lambda frame, label, **kwargs: captured.update({
+        label: exports.excel_bytes(frame),
+    }))
+    legacy_path = Path(__file__).resolve().parents[1] / "pages/11_Site_Visits.py"
+    legacy = AppTest.from_file(str(legacy_path), default_timeout=30).run()
+    assert not legacy.exception
+    start = date(2027, 1, 2)
+    legacy.date_input(key="site_visit_plan_start_date").set_value(start)
+    legacy.number_input(key="site_visit_plan_visits_per_day").set_value(1)
+    legacy.number_input(key="site_visit_plan_work_days").set_value(2)
+    legacy.multiselect(key="site_visit_plan_workdays").set_value(["Monday", "Wednesday"])
+    legacy.run()
+    legacy.button(key="site_visit_create_plan").click().run()
+    assert not legacy.exception
+    assert legacy_query("select scheduled_date from site_visits order by id")["scheduled_date"].tolist() == [
+        date(2027, 1, 4), date(2027, 1, 6),
+    ]
+    legacy.selectbox(key="site_visit_planned_visit").select(1)
+    legacy.selectbox(key="site_visit_type").select("Full Store Audit")
+    legacy.selectbox(key="site_visit_landscaping").select("Needs Attention")
+    legacy.text_area(key="site_visit_comments").set_value("Check shrubs")
+    legacy.text_area(key="site_visit_next_action").set_value("Call landscaping")
+    legacy.run()
+    legacy.button(key="site_visit_save").click().run()
+    assert not legacy.exception
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/site-visits"
+    today = date.today()
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.post(base + "/plan", headers=headers, json={
+            "start": start.isoformat(), "visits_per_day": 1, "days": 2, "workdays": ["Monday", "Wednesday"],
+        }).json() == {"count": 2}
+        visit = client.get(base + "/complete").json()["visits"][0]
+        assert client.post(base + "/complete", headers=headers, json={
+            "visit_id": visit["id"], "version": visit["updated_at"], "visit_date": today.isoformat(),
+            "visit_type": "Full Store Audit", "status": "Completed", "lot_striping": "Not Checked",
+            "landscaping": "Needs Attention", "equipment_audit": "Not Checked", "pest_issues": "Not Checked",
+            "fire_extinguishers": "Not Checked", "comments": "Check shrubs", "next_action": "Call landscaping",
+        }).json() == {"id": 1}
+        data = client.get(base + "/year").json()["metrics"]
+        expected = {"Active Stores": "active_stores", "Visited This Year": "visited", "Remaining": "remaining",
+                    "Planned Future": "planned_future", "Needed / Week": "needed_per_week"}
+        legacy_metrics = {metric.label: metric.value for metric in legacy.metric}
+        assert {label: str(data[key]) for label, key in expected.items()} == {
+            label: legacy_metrics[label] for label in expected
+        }
+        for view, export_name in (("year", "site_visit_coverage"), ("list", "site_visits")):
+            react_file = client.get(f"{base}/{view}", params={"format": "xlsx"})
+            assert react_file.is_success
+            workbook_rows = lambda content: list(load_workbook(BytesIO(content), read_only=True)["Report"].values)
+            assert workbook_rows(react_file.content) == workbook_rows(captured[export_name])
+    with api_environment.connect() as connection:
+        fields = "store_id, scheduled_date, visit_date, status, visit_type, landscaping, comments, next_action"
+        visits = [connection.execute(text(f"select {fields} from fp_{slug}.site_visits order by id")).all()
+                  for slug in ("member", "outside")]
+        assert visits[0] == visits[1] and len(visits[0]) == 2
+
+
 def test_site_visits_plan_and_complete_in_workspace(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
