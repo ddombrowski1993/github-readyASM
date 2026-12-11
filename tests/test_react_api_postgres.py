@@ -240,6 +240,37 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_workspace_settings_status_and_sample_actions(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/settings/"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("update fp_member.employees set active=false where id=2")
+        connection.exec_driver_sql("update fp_outside.stores set active=false where id=1")
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        assert client.get(base + "status").status_code == 403
+        assert client.post(base + "sample", headers=headers, json={"action": "stores", "confirmation": "IMPORT"}).status_code == 403
+        assert client.post("/api/login", headers=headers, json={"identifier": "admin", "password": "test-password"}).is_success
+        status = client.get(base + "status").json()
+        assert status["schema"] == status["active_schema"] == "fp_member"
+        assert status["stores"] == status["schedules"] == 1
+        assert status["attachments_ready"]
+        for action in ("employees", "stores"):
+            result = client.post(base + "sample", headers=headers, json={"action": action, "confirmation": "IMPORT"})
+            assert result.is_success, result.text
+            assert result.json()["created"] == 1
+        assert client.post(base + "sample", headers=headers, json={"action": "activate", "confirmation": "IMPORT"}).status_code == 400
+        activated = client.post(base + "sample", headers=headers, json={"action": "activate", "confirmation": "ACTIVATE"})
+        assert activated.json() == {"employees": 1, "stores": 0}
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select active from fp_outside.stores where id=1")) is False
+        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 3
+
+
 def test_workspace_backup_exports_only_selected_schema(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

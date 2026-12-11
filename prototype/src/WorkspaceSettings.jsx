@@ -10,12 +10,67 @@ export default function WorkspaceSettings({ workspace, onExpired }) {
   return <>
     <div className="page-title"><h1>Settings</h1></div>
     <div className="filterbar" role="group" aria-label="Settings sections">
-      {['City anchors', 'Backup', 'Audit log'].map(label => <Button key={label} aria-pressed={tab === label}
+      {['Status', 'Sample data', 'City anchors', 'Backup', 'Audit log'].map(label => <Button key={label} aria-pressed={tab === label}
         variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
     </div>
-    {tab === 'City anchors' ? <CityAnchors workspace={workspace} onExpired={onExpired} />
+    {tab === 'Status' ? <WorkspaceStatus workspace={workspace} onExpired={onExpired} />
+      : tab === 'Sample data' ? <WorkspaceSamples workspace={workspace} onExpired={onExpired} />
+      : tab === 'City anchors' ? <CityAnchors workspace={workspace} onExpired={onExpired} />
       : <WorkspaceBackup key={tab} workspace={workspace} onExpired={onExpired} audit={tab === 'Audit log'} />}
   </>
+}
+
+function WorkspaceStatus({ workspace, onExpired }) {
+  const { data, error } = useResource('workspaces/' + workspace + '/settings/status', onExpired)
+  return <Panel title="Database status">
+    {!data ? <Pending error={error} /> : <dl className="import-counts">
+      {Object.entries({ Connection: data.connected ? 'Connected' : 'Unavailable', 'Database type': data.type,
+        Database: data.database, 'Workspace schema': data.schema, 'Active schema': data.active_schema,
+        Stores: data.stores, Schedules: data.schedules, 'Login accounts': data.users,
+        'Attachment storage': data.attachments_ready ? 'Available' : 'Unavailable', 'App version': data.version,
+      }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? 'Unavailable'}</dd></div>)}
+    </dl>}
+  </Panel>
+}
+
+function WorkspaceSamples({ workspace, onExpired }) {
+  const [action, setAction] = useState('employees')
+  const [confirmation, setConfirmation] = useState('')
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const word = action === 'activate' ? 'ACTIVATE' : 'IMPORT'
+  async function apply(event) {
+    event.preventDefault()
+    setError('')
+    setResult(null)
+    setBusy(true)
+    try {
+      const data = await post('workspaces/' + workspace + '/settings/sample', { action, confirmation })
+      setResult({ action, data })
+      setConfirmation('')
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Panel title="Sample data" subtitle="Sample imports add demonstration records to the selected workspace.">
+    <form className="filterbar" onSubmit={apply}>
+      <Select label="Sample data action" value={action} disabled={busy} onChange={value => { setAction(value); setConfirmation('') }}
+        options={[{ value: 'employees', label: 'Import sample employees' }, { value: 'stores', label: 'Import sample stores' },
+          { value: 'activate', label: 'Reactivate stores and employees' }]} />
+      <label className="select-control">Type {word} to confirm<input value={confirmation} disabled={busy}
+        onChange={event => setConfirmation(event.target.value)} /></label>
+      <Button variant="primary" type="submit" disabled={busy || confirmation !== word}>Apply sample data action</Button>
+    </form>
+    {action === 'activate' && <p>This action reactivates every inactive store and employee in the selected workspace.</p>}
+    {error && <p role="alert">{error}</p>}
+    {result && <p role="status">{result.action === 'activate'
+      ? `${result.data.stores} stores and ${result.data.employees} employees reactivated.`
+      : `${result.data.created} created, ${result.data.updated} updated, ${result.data.skipped} skipped.`}</p>}
+  </Panel>
 }
 
 function WorkspaceBackup({ workspace, onExpired, audit }) {

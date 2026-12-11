@@ -329,6 +329,58 @@ def settings_backup(request):
         return JSONResponse({"columns": list(rows.columns), "rows": workflows.json_records(rows), "total": total})
 
 
+def settings_status(request):
+    admin_actor(request)
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        tables = set(inspect(session.connection()).get_table_names(schema=schema))
+        counts = {name: session.scalar(text(f"select count(*) from {name}")) if name in tables else None
+                  for name in ("stores", "schedules")}
+        return JSONResponse({
+            **counts, "configured": True, "connected": True, "type": "PostgreSQL",
+            "database": session.scalar(text("select current_database()")),
+            "schema": schema, "active_schema": session.scalar(text("select current_schema()")),
+            "users": session.scalar(text("select count(*) from public.app_users")),
+            "attachments_ready": "attachment_content" in tables,
+            "version": "0.1.0",
+        })
+
+
+async def settings_sample_write(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_settings_sample, request, await json_payload(request, limit=2048))
+
+
+def commit_settings_sample(request, payload):
+    from src.database import write_undo_snapshot
+    from src.imports import import_employees, import_stores, sample_employee_template, sample_store_template
+    from src.models import AuditLog
+
+    actor = admin_actor(request)
+    schema = workspace_schema(request)
+    action = payload.get("action")
+    if action not in ("employees", "stores", "activate"):
+        raise ApiError(400, "Choose a sample data action.")
+    if payload.get("confirmation") != ("ACTIVATE" if action == "activate" else "IMPORT"):
+        raise ApiError(400, "Confirm the selected sample data action.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        tables = (["employees", "teams"] if action == "employees" else
+                  ["pmt_schedule_backlog", "schedule_items", "stores", "teams"] if action == "stores" else ["employees", "stores"])
+        session.execute(text(f"lock table {', '.join(tables)} in share row exclusive mode"))
+        write_undo_snapshot(session.connection(), tables, "Settings sample data")
+        if action == "employees":
+            result = import_employees(sample_employee_template(), workspace_session=session)
+        elif action == "stores":
+            result = import_stores(sample_store_template(), workspace_session=session)
+        else:
+            result = {name: session.execute(text(f"update {name} set active = true, updated_at = timezone('UTC', now()) "
+                                                 "where active is false")).rowcount for name in tables}
+        session.add(AuditLog(action_type="sample data action", table_name="settings",
+                             description=f"{actor['username']} ran {action}."))
+        session.commit()
+    return safe_json(result)
+
+
 async def settings_restore_preview(request):
     require_origin(request)
     actor = admin_actor(request)
@@ -2953,6 +3005,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/settings/anchors", settings_anchors),
         Route("/api/workspaces/{workspace}/settings/anchors/{action}", settings_anchor_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/backup", settings_backup),
+        Route("/api/workspaces/{workspace}/settings/status", settings_status),
+        Route("/api/workspaces/{workspace}/settings/sample", settings_sample_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/restore-preview", settings_restore_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/restore-apply", settings_restore_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
