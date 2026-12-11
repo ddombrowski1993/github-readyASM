@@ -166,6 +166,56 @@ def test_store_workbook_preview_preserves_detection_and_remapping(api_environmen
         assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
 
 
+def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, monkeypatch):
+    from pathlib import Path
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin, "Content-Type": "application/octet-stream"}
+    base = "/api/workspaces/3/store-import"
+    monkeypatch.setattr("src.imports.reverse_geocode_coordinates", lambda *_: None)
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.custom_city_anchors (city, state, latitude, longitude, active, created_at, updated_at)
+            values ('fixture town', 'OH', 39.76, -84.19, true, now(), now())
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        bundled = client.get(base + "/bundled")
+        assert bundled.status_code == 200
+        assert bundled.content == (Path(__file__).resolve().parents[1] / "data" / "stores.csv").read_bytes()
+        assert client.get(base.replace("/3/", "/4/") + "/bundled").status_code == 403
+
+        def upload(city, *, mode="fill_missing", replace=False, geocode=False):
+            payload = f"Site Number,City,State\n45205,{city},OH\n".encode()
+            params = {"name": "fixture.csv"}
+            preview = client.post(base + "/preview", params=params, headers=headers, content=payload)
+            assert preview.is_success, preview.text
+            params.update(fingerprint=preview.json()["fingerprint"], mode=mode,
+                          replace=str(replace).lower(), confirm_replace=str(replace).lower(),
+                          geocode=str(geocode).lower())
+            response = client.post(base + "/apply", params=params, headers=headers, content=payload)
+            assert response.is_success, response.text
+            return response.json()
+
+        first = upload("Fixture Town", geocode=True)
+        assert first["created"] == first["coordinates_geocoded"] == 1
+        assert upload("Columbus")["updated"] == 1
+        index = "/api/workspaces/3/store-register"
+        store = client.get(index, params={"q": "45205"}).json()["rows"][0]
+        assert store["city"] == "Fixture Town"
+        assert upload("Columbus", mode="overwrite", replace=True)["deactivated"] == 1
+        details = client.get(f'/api/workspaces/3/stores/{store["id"]}').json()
+        assert details["city"] == "Columbus" and details["latitude"] == 39.76
+        assert client.get(index).json()["total"] == 1
+        assert client.get(index, params={"activity": "inactive"}).json()["rows"][0]["store_name"] == "Member store"
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) is None
+        assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+
+
 def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

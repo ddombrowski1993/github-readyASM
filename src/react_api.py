@@ -273,6 +273,15 @@ def store_import_template(request):
                     headers={"Content-Disposition": 'attachment; filename="store_template.xlsx"'})
 
 
+def store_import_bundled(request):
+    workspace_schema(request)
+    source = Path(__file__).resolve().parent.parent / "data" / "stores.csv"
+    if not source.is_file():
+        raise ApiError(404, "The bundled store workbook is unavailable.")
+    return Response(source.read_bytes(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="stores.csv"'})
+
+
 def store_register(request):
     from src.exports import csv_bytes, excel_bytes
     from src.react_stores import store_filter_options, store_list
@@ -2258,6 +2267,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/store-register", store_register),
         Route("/api/workspaces/{workspace}/store-import/{action}", store_import_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/store-import/template", store_import_template),
+        Route("/api/workspaces/{workspace}/store-import/bundled", store_import_bundled),
         Route("/api/workspaces/{workspace}/stores", store_form_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/stores/{record:int}", store_detail),
         Route("/api/workspaces/{workspace}/stores/{record:int}", store_form_write, methods=["PATCH"]),

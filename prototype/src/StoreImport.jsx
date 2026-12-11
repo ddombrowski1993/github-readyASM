@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { api } from './live'
 import { Button, Panel, Select } from './ui'
 
@@ -18,6 +18,7 @@ function PreviewTable({ rows }) {
 
 export default function StoreImport({ workspace, onExpired, onClose, onImported }) {
   const base = 'workspaces/' + workspace + '/store-import'
+  const fileInput = useRef(null)
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState(null)
   const [mapping, setMapping] = useState({})
@@ -29,6 +30,31 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported 
   const [confirmReplace, setConfirmReplace] = useState(false)
   const [geocode, setGeocode] = useState(false)
   const mappingChanged = preview && preview.fields.some(field => (mapping[field] || '') !== (preview.mapping[field] || ''))
+
+  function selectFile(next) {
+    setFile(next); setPreview(null); setMapping({}); setError(''); setResult(null); setConfirmReplace(false)
+  }
+
+  async function loadBundled() {
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/' + base + '/bundled')
+      if (response.status === 401) {
+        onExpired()
+      } else if (!response.ok) {
+        setError('The bundled store workbook is unavailable.')
+      } else {
+        selectFile(new File([await response.blob()], 'stores.csv', { type: 'text/csv' }))
+        fileInput.current.value = ''
+        setReplace(false)
+      }
+    } catch {
+      setError('Could not load the bundled store workbook.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function scan(sheet = '', columns = {}, format, apply = false) {
     if (!file || busy) return
@@ -77,11 +103,13 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported 
   return <Panel title="Store workbook review" action={<Button onClick={onClose} disabled={busy}>Close workbook review</Button>}>
     <p>Check the sheet, columns, and rows before importing.</p>
     <div className="filterbar">
-      <label className="select-control">Store workbook<input type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy}
-        onChange={event => { setFile(event.target.files[0] || null); setPreview(null); setMapping({}); setError(''); setResult(null); setConfirmReplace(false) }} /></label>
+      <label className="select-control">Store workbook<input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy}
+        onChange={event => selectFile(event.target.files[0] || null)} /></label>
+      <Button disabled={busy} onClick={loadBundled}>Load bundled store list</Button>
       <Button variant="primary" disabled={!file || busy} onClick={() => scan()}>{busy ? 'Reading workbook…' : 'Scan workbook'}</Button>
       <a className="button secondary" href={'/api/' + base + '/template'}>Download store template</a>
     </div>
+    {file && <p>Selected file <strong>{file.name}</strong></p>}
     {error && <p role="alert">{error}</p>}
     {preview && <>
       <div className="filterbar"><Select label="Detected store sheet" value={preview.sheet} disabled={busy}
