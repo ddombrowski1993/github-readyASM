@@ -57,21 +57,29 @@ function WorkspaceBackup({ workspace, onExpired, audit }) {
 
 function RestorePreview({ workspace, onExpired }) {
   const [file, setFile] = useState(null)
-  const [rows, setRows] = useState(null)
+  const [preview, setPreview] = useState(null)
+  const [confirmation, setConfirmation] = useState(false)
+  const [summary, setSummary] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function review(event) {
     event.preventDefault()
     if (!file) return
-    setRows(null)
+    const apply = event.nativeEvent.submitter?.value === 'apply'
+    if (!apply) setPreview(null)
+    setSummary(null)
+    setConfirmation(false)
     setError('')
     setBusy(true)
     try {
-      const params = new URLSearchParams({ name: file.name })
-      const result = await api('workspaces/' + workspace + '/settings/restore-preview?' + params, {
+      const params = new URLSearchParams({ name: file.name, ...(apply && { preview: preview.preview, confirm: 'true' }) })
+      const result = await api('workspaces/' + workspace + '/settings/restore-' + (apply ? 'apply?' : 'preview?') + params, {
         method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
       })
-      setRows(result.rows)
+      if (apply) {
+        setPreview(null)
+        setSummary(result)
+      } else setPreview(result)
     } catch (failure) {
       if (failure.status === 401) onExpired()
       else setError(failure.message)
@@ -79,19 +87,31 @@ function RestorePreview({ workspace, onExpired }) {
       setBusy(false)
     }
   }
-  return <Panel title="Review a workspace backup" subtitle="Check which workbook sheets match the selected workspace. Applying a restore is available in the legacy interface.">
+  return <Panel title="Review a workspace backup" subtitle="A confirmed restore merges workbook records into the workspace selected above.">
     <form className="filterbar" onSubmit={review}>
       <label className="select-control">Backup workbook<input type="file" accept=".xlsx,.xlsm" disabled={busy}
-        onChange={event => { setFile(event.target.files[0] || null); setRows(null); setError('') }} /></label>
+        onChange={event => { setFile(event.target.files[0] || null); setPreview(null); setConfirmation(false); setSummary(null); setError('') }} /></label>
       <Button type="submit" variant="primary" disabled={busy || !file}>{busy ? 'Reviewing…' : 'Preview restore'}</Button>
+      {preview && <>
+        <label><input type="checkbox" checked={confirmation} onChange={event => setConfirmation(event.target.checked)} />
+          Confirm merging this workbook into the selected workspace</label>
+        <Button type="submit" value="apply" variant="primary"
+          disabled={busy || !confirmation || preview.rows.some(row => !row.Ready)}>Apply workspace restore</Button>
+      </>}
     </form>
     {error && <p role="alert">{error}</p>}
-    {rows && <div className="table-wrap"><table>
-      <thead><tr>{Object.keys(rows[0]).map(field => <th key={field} scope="col">{field}</th>)}</tr></thead>
-      <tbody>{rows.map(row => <tr key={row.Table}>{Object.entries(row).map(([key, value]) =>
-        <td key={key}>{typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value || (value === 0 ? '0' : '—')}</td>)}</tr>)}</tbody>
-    </table></div>}
+    {preview && <RestoreTable rows={preview.rows} />}
+    {summary && <><p role="status">Restore saved. {summary.completed} eligible past stops marked completed.</p>
+      <RestoreTable rows={summary.summary} /></>}
   </Panel>
+}
+
+function RestoreTable({ rows }) {
+  return <div className="table-wrap"><table>
+    <thead><tr>{Object.keys(rows[0]).map(field => <th key={field} scope="col">{field}</th>)}</tr></thead>
+    <tbody>{rows.map(row => <tr key={row.Table}>{Object.entries(row).map(([key, value]) =>
+      <td key={key}>{typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value === '' ? '—' : value}</td>)}</tr>)}</tbody>
+  </table></div>
 }
 
 function CityAnchors({ workspace, onExpired }) {

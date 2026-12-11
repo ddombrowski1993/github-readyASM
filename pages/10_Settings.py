@@ -28,7 +28,10 @@ from src.database import apply_automatic_schedule_completion, get_database_statu
 from src.geocoding import geocode_address
 from src.imports import import_employees, import_stores, sample_employee_template, sample_store_template
 from src.models import Employee, Store
-from src.workspace_backup import CSV_TABLES, RESTORE_TABLES, workspace_backup_bytes, workspace_restore_preview
+from src.workspace_backup import (
+    CSV_TABLES, RESTORE_TABLES, normalize_restore_value, restore_key_columns, restore_status_for_row,
+    workspace_backup_bytes, workspace_restore_preview,
+)
 from src.utils import apply_theme, ensure_database_or_stop, page_header, require_page_access, sidebar_nav
 
 
@@ -70,47 +73,6 @@ def table_columns(table_name):
         return []
 
 
-def normalize_restore_value(value):
-    if pd.isna(value):
-        return None
-    if isinstance(value, pd.Timestamp):
-        return value.to_pydatetime()
-    text_value = str(value).strip() if not isinstance(value, (int, float, bool, datetime)) else value
-    if text_value == "":
-        return None
-    return text_value
-
-
-def restore_key_columns(table_name, row, columns):
-    if "id" in columns and normalize_restore_value(row.get("id")) is not None:
-        return ["id"]
-    candidates = {
-        "stores": ["store_number"],
-        "employees": ["employee_number"],
-        "teams": ["team_name", "team_type"],
-        "schedules": ["schedule_name", "schedule_type", "start_date", "team_id", "employee_id"],
-        "pmt_schedule_runs": ["run_name", "cycle_start"],
-        "schedule_items": ["schedule_id", "store_id", "work_type", "schedule_date", "employee_id", "team_id"],
-        "map_areas": ["area_name", "area_type", "assignment_type", "team_id", "employee_id"],
-        "store_assignments": ["store_id", "assignment_type", "employee_id", "team_id"],
-        "deferred_work_orders": ["work_order_number"],
-        "followup_options": ["option_type", "option_value"],
-        "custom_city_anchors": ["city", "state"],
-    }
-    key_cols = [column for column in candidates.get(table_name, []) if column in columns and normalize_restore_value(row.get(column)) is not None]
-    if table_name == "employees" and not key_cols and "full_name" in columns and normalize_restore_value(row.get("full_name")) is not None:
-        key_cols = ["full_name"]
-    return key_cols
-
-
-def restore_status_for_row(table_name, row):
-    if table_name != "schedule_items":
-        return row
-    status = str(row.get("status") or "").strip()
-    if status:
-        return row
-    row["status"] = "Scheduled"
-    return row
 
 
 def full_workspace_backup_bytes():

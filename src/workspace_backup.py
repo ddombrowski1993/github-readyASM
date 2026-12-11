@@ -1,8 +1,11 @@
 """Field Planner’s workspace workbook format and table allowlists."""
 from datetime import datetime
 from io import BytesIO
+import ast
+import json
 
 import pandas as pd
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, MetaData, String, Table, select, text
 
 RESTORE_TABLES = (
     "teams", "employees", "stores", "map_areas", "store_assignments", "schedules", "pmt_schedule_runs",
@@ -14,6 +17,124 @@ CSV_TABLES = (
     "pmt_assignment_changes", "followups", "followup_options", "calloff_pto", "deferred_work_orders",
     "pm_completion_report_rows", "uploaded_files", "reports", "audit_log",
 )
+
+
+def normalize_restore_value(value):
+    if pd.isna(value):
+        return None
+    if isinstance(value, pd.Timestamp):
+        return value.to_pydatetime()
+    text_value = str(value).strip() if not isinstance(value, (int, float, bool, datetime)) else value
+    if text_value == "":
+        return None
+    return text_value
+
+
+def restore_key_columns(table_name, row, columns):
+    if "id" in columns and normalize_restore_value(row.get("id")) is not None:
+        return ["id"]
+    candidates = {
+        "stores": ["store_number"],
+        "employees": ["employee_number"],
+        "teams": ["team_name", "team_type"],
+        "schedules": ["schedule_name", "schedule_type", "start_date", "team_id", "employee_id"],
+        "pmt_schedule_runs": ["run_name", "cycle_start"],
+        "schedule_items": ["schedule_id", "store_id", "work_type", "schedule_date", "employee_id", "team_id"],
+        "map_areas": ["area_name", "area_type", "assignment_type", "team_id", "employee_id"],
+        "store_assignments": ["store_id", "assignment_type", "employee_id", "team_id"],
+        "deferred_work_orders": ["work_order_number"],
+        "followup_options": ["option_type", "option_value"],
+        "custom_city_anchors": ["city", "state"],
+    }
+    key_cols = [column for column in candidates.get(table_name, []) if column in columns and normalize_restore_value(row.get(column)) is not None]
+    if table_name == "employees" and not key_cols and "full_name" in columns and normalize_restore_value(row.get("full_name")) is not None:
+        key_cols = ["full_name"]
+    return key_cols
+
+
+def restore_status_for_row(table_name, row):
+    if table_name != "schedule_items":
+        return row
+    status = str(row.get("status") or "").strip()
+    if status:
+        return row
+    row["status"] = "Scheduled"
+    return row
+
+
+def typed_restore_value(column, value):
+    value = normalize_restore_value(value)
+    if value is None:
+        return None
+    kind = column.type
+    if isinstance(kind, JSON) and isinstance(value, str):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return ast.literal_eval(value)
+    if isinstance(kind, Boolean):
+        normalized = str(value).lower()
+        if normalized not in {"true", "false", "1", "0"}:
+            raise ValueError("A backup boolean value is invalid.")
+        return normalized in {"true", "1"}
+    if isinstance(kind, Integer):
+        identifier = int(value)
+        if not isinstance(value, str) and value != identifier:
+            raise ValueError("A backup integer value is invalid.")
+        return identifier
+    if isinstance(kind, Float):
+        return float(value)
+    if isinstance(kind, DateTime) and isinstance(value, str):
+        return datetime.fromisoformat(value)
+    if isinstance(kind, Date) and isinstance(value, (str, datetime)):
+        return value.date() if isinstance(value, datetime) else datetime.fromisoformat(value).date()
+    if isinstance(kind, String):
+        return str(value)
+    return value
+
+
+def merge_workspace_backup(connection, upload, schema, names):
+    """Merge legacy workbook rows in one workspace transaction."""
+    metadata = MetaData()
+    for name in names:
+        Table(name, metadata, schema=schema, autoload_with=connection, resolve_fks=False)
+    summary = []
+    quote = connection.dialect.identifier_preparer.quote
+    with pd.ExcelFile(upload, engine="openpyxl") as workbook:
+        for name in RESTORE_TABLES:
+            if name not in names:
+                continue
+            table = metadata.tables[f"{schema}.{name}"]
+            frame = workbook.parse(name, dtype=object).fillna("")
+            columns = [field for field in frame.columns if field in table.c]
+            created = updated = skipped = 0
+            explicit_ids = False
+            for raw in frame.to_dict("records"):
+                row = restore_status_for_row(name, {key: typed_restore_value(table.c[key], raw[key]) for key in columns})
+                keys = restore_key_columns(name, row, columns)
+                if not keys:
+                    skipped += 1
+                    continue
+                criteria = [table.c[key] == row[key] for key in keys]
+                existing = connection.scalar(select(table.c.id).where(*criteria).limit(1))
+                if existing is not None:
+                    changes = {key: value for key, value in row.items() if key not in keys and key != "id" and value is not None}
+                    if changes:
+                        connection.execute(table.update().where(table.c.id == existing).values(**changes))
+                    updated += 1
+                else:
+                    connection.execute(table.insert().values(**{key: value for key, value in row.items() if value is not None}))
+                    explicit_ids |= row.get("id") is not None
+                    created += 1
+            if explicit_ids:
+                qualified = f"{quote(schema)}.{quote(name)}"
+                connection.execute(text(f"""
+                    select setval(seq, greatest((select max(id) from {qualified}), coalesce(pg_sequence_last_value(seq), 0)))
+                    from (select cast(pg_get_serial_sequence(:table, 'id') as regclass) as seq) sequence
+                    where seq is not null
+                """), {"table": qualified})
+            summary.append({"Table": name, "Created": created, "Updated": updated, "Skipped": skipped})
+    return summary
 
 
 def workspace_restore_preview(upload, columns_for, ids_for):

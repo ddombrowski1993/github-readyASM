@@ -282,6 +282,37 @@ def test_workspace_backup_exports_only_selected_schema(api_environment):
         assert client.post(restore, params=params, headers=upload_headers, content=b"invalid").status_code == 400
         assert client.post(restore, params=params, headers={"Content-Type": "application/octet-stream"},
                            content=exported.content).status_code == 403
+        import openpyxl
+        update = openpyxl.Workbook()
+        update.active.title = "stores"
+        update.active.append(["id", "store_number", "store_name", "active", "created_at", "updated_at"])
+        update.active.append([1, "101", "Restored fixture", True, "2026-12-01T00:00:00", "2026-12-01T00:00:00"])
+        update.active.append([50, "45210", "Added fixture", True, "2026-12-01T00:00:00", "2026-12-01T00:00:00"])
+        buffer = BytesIO()
+        update.save(buffer)
+        content = buffer.getvalue()
+        preview = client.post(restore, params=params, headers=upload_headers, content=content).json()
+        apply = restore.replace("-preview", "-apply")
+        assert client.post(apply, params=params, headers=upload_headers, content=content).status_code == 400
+        assert client.post(apply, params={**params, "preview": "stale", "confirm": "true"}, headers=upload_headers,
+                           content=content).status_code == 409
+        restored = client.post(apply, params={**params, "preview": preview["preview"], "confirm": "true"},
+                               headers=upload_headers, content=content)
+        assert restored.is_success, restored.text
+        assert restored.json()["summary"] == [{"Table": "stores", "Created": 1, "Updated": 1, "Skipped": 0}]
+        assert client.get("/api/workspaces/3/stores/1").json()["store_name"] == "Restored fixture"
+        assert client.get("/api/workspaces/4/stores/1").json()["store_name"] == "Outside store"
+        update.active["C2"] = "Must roll back"
+        update.active.append([60, "45210", "Duplicate fixture", True, "2026-12-01T00:00:00", "2026-12-01T00:00:00"])
+        buffer = BytesIO()
+        update.save(buffer)
+        conflict = buffer.getvalue()
+        reviewed = client.post(restore, params=params, headers=upload_headers, content=conflict).json()
+        assert client.post(apply, params={**params, "preview": reviewed["preview"], "confirm": "true"},
+                           headers=upload_headers, content=conflict).status_code == 409
+        assert client.get("/api/workspaces/3/stores/1").json()["store_name"] == "Restored fixture"
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select last_value from fp_member.stores_id_seq")) == 50
 
 
 def test_settings_city_anchor_override_lookup_and_deactivation(api_environment):

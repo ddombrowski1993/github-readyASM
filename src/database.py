@@ -714,31 +714,27 @@ def log_action(action_type, table_name=None, record_id=None, description=""):
         pass
 
 
+def auto_complete_schedule_items(session, today):
+    items = session.scalars(select(ScheduleItem).where(
+        ScheduleItem.work_type.in_(("Brand Enhancement", "Calibration")),
+        ScheduleItem.status.in_(("Scheduled", "In Progress")),
+        ScheduleItem.rain_delay.is_(False), ScheduleItem.schedule_date < today,
+    )).all()
+    for item in items:
+        item.status = "Completed"
+    return len(items)
+
+
 def apply_automatic_schedule_completion():
     """Mark normal past scheduled work completed without showing a separate user-facing status."""
     today = date.today()
     run_key = f"_auto_schedule_completion_{current_account_schema() or 'local'}_{today.isoformat()}"
     if st.session_state.get(run_key):
         return 0
-    auto_complete_statuses = {"Scheduled", "In Progress"}
-    auto_complete_work_types = {"Brand Enhancement", "Calibration"}
     updated = 0
     try:
         with session_scope() as session:
-            items = session.scalars(
-                select(ScheduleItem).where(
-                    ScheduleItem.work_type.in_(auto_complete_work_types),
-                    ScheduleItem.status.in_(auto_complete_statuses),
-                )
-            ).all()
-            for item in items:
-                if item.rain_delay:
-                    continue
-                should_complete = item.schedule_date < today
-                if not should_complete:
-                    continue
-                item.status = "Completed"
-                updated += 1
+            updated = auto_complete_schedule_items(session, today)
         if updated:
             log_action(
                 "schedule items auto completed",
