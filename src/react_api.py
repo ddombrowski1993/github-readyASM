@@ -1515,6 +1515,45 @@ def operation_form_service(register):
     return service
 
 
+def deferred_schedule_read(request):
+    from src import react_deferred
+
+    schema = workspace_schema(request)
+    action = request.path_params["action"]
+    if action not in {"assign", "scheduled"}:
+        raise ApiError(404, "Schedule view not found.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            data = (react_deferred.assignment_options(session) if action == "assign"
+                    else react_deferred.scheduled(session, request.query_params))
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    return safe_json(data)
+
+
+async def deferred_schedule_write(request):
+    require_origin(request)
+    return await run_in_threadpool(save_deferred_schedule, request, await json_payload(request, limit=48 * 1024))
+
+
+def save_deferred_schedule(request, data):
+    from src import react_deferred
+
+    actor, _, schema = workspace_context(request)
+    action = request.path_params["action"]
+    if action not in {"assign", "complete"}:
+        raise ApiError(404, "Schedule action not found.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = react_deferred.change_schedule(session, action, data, actor["email"] or actor["username"])
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        session.commit()
+    return JSONResponse(result)
+
+
 def operation_form(request):
     service = operation_form_service(request.path_params["register"])
     schema = workspace_schema(request)
@@ -1891,6 +1930,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance/{view}", attendance_read),
         Route("/api/workspaces/{workspace}/operations/{register}", operation_register),
+        Route("/api/workspaces/{workspace}/operations/deferred/schedule/{action}", deferred_schedule_read),
+        Route("/api/workspaces/{workspace}/operations/deferred/schedule/{action}", deferred_schedule_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/operations/{register}/form", operation_form),
         Route("/api/workspaces/{workspace}/operations/followups/attachment-history", followup_attachment_history),
         Route("/api/workspaces/{workspace}/operations/followups/options/{kind}", followup_options),

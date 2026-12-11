@@ -1693,6 +1693,7 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
   const [notice, setNotice] = useState('')
   const [queue, setQueue] = useState('all')
   const [managed, setManaged] = useState(false)
+  const [deferredView, setDeferredView] = useState('')
   const [filters, setFilters] = useState({})
   const base = 'workspaces/' + workspace + '/operations/' + register
   const params = new URLSearchParams({ q: query, page, revision })
@@ -1714,7 +1715,15 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
       <Button aria-expanded={showHistory} onClick={() => setShowHistory(open => !open)}>Attachment history</Button>
       {scopeSwitch}
     </div>}
-    {register === 'deferred' && <Button variant="primary" onClick={() => { setEditing('new'); setNotice('') }}>Add work order</Button>}
+    {register === 'deferred' && <div className="filterbar">
+      <Button variant="primary" onClick={() => { setEditing('new'); setDeferredView(''); setNotice('') }}>Add work order</Button>
+      {[['scheduled', 'Scheduled work'], ['assign', 'Assign work']].map(([value, label]) =>
+        <Button key={value} aria-pressed={deferredView === value} onClick={() => {
+          setEditing(null); setDeferredView(current => current === value ? '' : value)
+        }}>{label}</Button>)}
+    </div>}
+    {deferredView && <DeferredSchedule key={deferredView} base={base + '/schedule'} view={deferredView}
+      revision={revision} onExpired={onExpired} onSaved={() => setRevision(value => value + 1)} />}
     {manageLookups && <FollowupLookups base={base} onExpired={onExpired} />}
     {showHistory && <FollowupAttachmentHistory base={base} revision={revision} onExpired={onExpired} />}
     {notice && <p role="status">{notice}</p>}
@@ -1737,7 +1746,7 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
       </div>}
       {error && data && <p role="alert">{error}</p>}
       {data ? <><Grid rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <>
-        <Button onClick={() => { setEditing(row.id); setManageLookups(false); setNotice('') }}>Edit {row.issue_title ?? row.title}</Button>
+        <Button onClick={() => { setEditing(row.id); setManageLookups(false); setDeferredView(''); setNotice('') }}>Edit {row.issue_title ?? row.title}</Button>
         <Button onClick={() => setSelected(row)}>Attachments</Button>
       </> : null} />
         <Pager page={page} total={data.total} setPage={setPage} /></> : <Pending error={error} />}
@@ -1746,6 +1755,99 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
       title={selected.issue_title ?? selected.title} spreadsheets={register === "followups"}
       onUploaded={() => setRevision(value => value + 1)} onClose={() => setSelected(null)} onExpired={onExpired} />}
   </>
+}
+
+function deferredPeriod(today, period) {
+  const day = new Date(today + 'T00:00:00Z')
+  const end = new Date(day)
+  if (period === 'This week') {
+    day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7))
+    end.setTime(day.getTime())
+    end.setUTCDate(end.getUTCDate() + 6)
+  } else if (period === 'This month') {
+    day.setUTCDate(1)
+    end.setUTCMonth(end.getUTCMonth() + 1, 0)
+  }
+  return { start: day.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) }
+}
+
+function DeferredSchedule({ base, view, revision, onExpired, onSaved }) {
+  const assigning = view === 'assign'
+  const [period, setPeriod] = useState('This week')
+  const [range, setRange] = useState(null)
+  const [selected, setSelected] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(null)
+  const query = new URLSearchParams({ revision, ...(range ?? {}) })
+  const { data, error } = useResource(base + '/' + view + '?' + query, onExpired, true)
+  const toggle = id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
+  const save = async event => {
+    event.preventDefault()
+    const fields = Object.fromEntries(new FormData(event.currentTarget))
+    const ids = selected
+    const payload = { ids, date: fields.date, notes: fields.notes }
+    if (assigning) {
+      payload.employee_id = fields.employee_id ? Number(fields.employee_id) : null
+      payload.team_id = fields.team_id ? Number(fields.team_id) : null
+      payload.versions = Object.fromEntries(data.work_orders.filter(row => ids.includes(row.id)).map(row => [row.id, row.version]))
+    }
+    setBusy(true)
+    setNotice(null)
+    try {
+      const result = await post(base + (assigning ? '/assign' : '/complete'), payload)
+      setNotice({ text: assigning ? `Assigned ${result.count} work orders.` : `Completed ${result.count} work orders.` })
+      setSelected([])
+      onSaved()
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setNotice({ error: true, text: error.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Panel title={assigning ? 'Assign deferred work' : 'Scheduled deferred work'}>
+    {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+    {error && data && <p role="alert">{error}</p>}
+    {data ? <>
+      {!assigning && <div className="filterbar">
+        <Select label="Time period" value={period} options={['Today', 'This week', 'This month', 'Custom']} disabled={busy}
+          onChange={value => {
+            setPeriod(value); setSelected([])
+            if (value !== 'Custom') setRange(deferredPeriod(data.today, value))
+          }} />
+        {period === 'Custom' && <form className="filterbar" onSubmit={event => {
+          event.preventDefault(); setSelected([]); setRange(Object.fromEntries(new FormData(event.currentTarget)))
+        }}>
+          <label className="select-control">Start date<input name="start" type="date" defaultValue={data.start} required /></label>
+          <label className="select-control">End date<input name="end" type="date" defaultValue={data.end} required /></label>
+          <Button type="submit" disabled={busy}>Apply date range</Button>
+        </form>}
+      </div>}
+      <form onSubmit={save}>
+        {assigning ? <Grid id="id" rows={data.work_orders} columns={{ number: 'Work order', title: 'Title', status: 'Status' }}
+          action={row => <label><input type="checkbox" checked={selected.includes(row.id)} onChange={() => toggle(row.id)} disabled={busy} />
+            Select {row.title}</label>} />
+          : <Grid id="id" rows={data.rows} columns={{ schedule_date: 'Date', stop: 'Stop', work_order_number: 'Work order',
+            title: 'Title', store_number: 'Store', priority: 'Priority', assigned_to: 'Technician', assigned_team: 'Team',
+            wo_status: 'Work order status', schedule_status: 'Schedule status', notes: 'Notes' }}
+            action={row => row.work_order_id && row.wo_status !== 'Completed' && <label>
+              <input type="checkbox" checked={selected.includes(row.work_order_id)} onChange={() => toggle(row.work_order_id)} disabled={busy} />
+              Complete {row.title}
+            </label>} />}
+        <div className="filterbar">
+          {assigning && [['employee_id', 'Technician', data.employees], ['team_id', 'Team', data.teams]].map(([name, label, rows]) =>
+            <label className="select-control" key={name}>{label}<select name={name} aria-label={label}>
+              <option value="">Unassigned</option>{rows.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
+            </select></label>)}
+          <label className="select-control">{assigning ? 'Schedule date' : 'Completed date'}
+            <input name="date" type="date" defaultValue={assigning ? data.date : data.today} required />
+          </label>
+          <label className="select-control">{assigning ? 'Assignment notes' : 'Completion note'}<textarea name="notes" maxLength={8000} /></label>
+          <Button type="submit" variant="primary" disabled={!selected.length || busy}>{assigning ? 'Assign selected work' : 'Complete selected work'}</Button>
+        </div>
+      </form>
+    </> : <Pending error={error} />}
+  </Panel>
 }
 
 function appendFollowupFilters(params, filters) {

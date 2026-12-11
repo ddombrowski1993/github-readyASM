@@ -1679,6 +1679,34 @@ def test_deferred_create_and_edit_with_attachment(api_environment):
         files = f"{base}/{identifier}/attachments"
         file = client.get(files).json()[0]
         assert client.get(f"{files}/{file['id']}").content == pdf[1]
+        assign = base + "/schedule/assign"
+        complete = base + "/schedule/complete"
+        choices = client.get(assign).json()
+        choice = choices["work_orders"][0]
+        payload = {"ids": [identifier], "versions": {str(identifier): choice["version"]},
+                   "employee_id": choices["employees"][0]["id"], "team_id": choices["teams"][0]["id"],
+                   "date": date.today().isoformat(), "notes": "Dispatch notes"}
+        assert client.post(complete, headers=headers, json=payload).status_code == 409
+        assert client.post(assign.replace("/3/", "/4/"), headers=headers, json=payload).status_code == 403
+        assert client.post(assign, headers=headers, json={**payload, "employee_id": 99999}).status_code == 400
+        assigned = client.post(assign, headers=headers, json=payload)
+        assert assigned.is_success, assigned.text
+        assert client.post(assign, headers=headers, json=payload).status_code == 409
+        scheduled = base + "/schedule/scheduled"
+        rows = client.get(scheduled).json()["rows"]
+        assert len(rows) == 1 and rows[0]["work_order_id"] == identifier and rows[0]["wo_status"] == "Assigned"
+        assert rows[0]["assigned_to"] == choices["employees"][0]["label"]
+        latest = client.get(assign).json()["work_orders"][0]["version"]
+        repeated_assignment = {**payload, "versions": {str(identifier): latest}}
+        assert client.post(assign, headers=headers, json=repeated_assignment).is_success
+        assert client.post(assign, headers=headers, json=repeated_assignment).status_code == 409
+        done = {"ids": [identifier], "date": payload["date"], "notes": "Sign repaired"}
+        assert client.post(complete, headers=headers, json=done).json() == {"count": 1}
+        assert client.post(complete, headers=headers, json=done).json() == {"count": 0}
+        after = client.get(scheduled).json()["rows"]
+        assert len(after) == 2
+        assert all(row["wo_status"] == row["schedule_status"] == "Completed" for row in after)
+        assert all(row["notes"] == "Sign repaired" for row in after)
 
 
 def test_followup_create_complete_and_workspace_isolation(api_environment):

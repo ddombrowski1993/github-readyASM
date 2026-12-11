@@ -1,15 +1,125 @@
 """Workspace-scoped Deferred Work Order forms and transactional writes."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
-from src.models import AuditLog, DeferredWorkOrder, ScheduleItem, Store
+from src.models import AuditLog, DeferredWorkOrder, Employee, Schedule, ScheduleItem, Store, Team
 from src.react_territories import TerritoryConflict
 
 TYPES = ("Maintenance", "Landscaping", "Pest", "Cleaning", "Repair", "Inspection", "Vendor", "Other")
 PRIORITIES = ("Low", "Medium", "High", "Critical")
 TEXT_FIELDS = {"work_order_number": 120, "title": 255, "description": 8000, "notes": 8000}
+
+
+def assignment_options(session):
+    rows = session.scalars(select(DeferredWorkOrder).where(DeferredWorkOrder.status.in_(("Available", "Assigned")))
+                           .order_by(DeferredWorkOrder.work_order_number, DeferredWorkOrder.id))
+    return {
+        "date": date.today(), "work_orders": [{"id": row.id, "number": row.work_order_number, "title": row.title,
+                                               "status": row.status, "version": row.updated_at} for row in rows],
+        "employees": [dict(row) for row in session.execute(select(Employee.id, Employee.full_name.label("label"))
+                     .where(Employee.active.is_(True)).order_by(Employee.full_name)).mappings()],
+        "teams": [dict(row) for row in session.execute(select(Team.id, Team.team_name.label("label"))
+                  .where(Team.active.is_(True)).order_by(Team.team_name)).mappings()],
+    }
+
+
+def scheduled(session, params):
+    today = date.today()
+    start = parse_date(params.get("start", (today - timedelta(days=today.weekday())).isoformat()))
+    end = parse_date(params.get("end", (start + timedelta(days=6)).isoformat()))
+    if end < start:
+        raise ValueError("End date cannot be before the start date.")
+    rows = session.execute(text("""
+        select si.id, d.id as work_order_id, si.schedule_date, si.sequence_number as stop,
+               d.work_order_number, s.store_number, s.city, s.state,
+               d.title, d.priority, d.status as wo_status, si.status as schedule_status,
+               team.team_name as assigned_team, e.full_name as assigned_to,
+               coalesce(si.completion_notes, d.notes, '') as notes
+        from schedule_items si
+        left join deferred_work_orders d on d.id = si.deferred_work_order_id
+        left join stores s on s.id = coalesce(si.store_id, d.store_id)
+        left join teams team on team.id = coalesce(si.team_id, d.assigned_team_id)
+        left join employees e on e.id = coalesce(si.employee_id, d.assigned_employee_id)
+        where si.work_type = 'Deferred Work Order' and si.schedule_date between :start and :end
+        order by si.schedule_date, si.sequence_number, d.work_order_number, si.id
+    """), {"start": start, "end": end})
+    return {"start": start, "end": end, "today": today, "rows": [dict(row) for row in rows.mappings()]}
+
+
+def parse_date(value):
+    if not isinstance(value, str):
+        raise ValueError("Choose a valid date.")
+    return date.fromisoformat(value)
+
+
+def selected_orders(session, identifiers):
+    if (not isinstance(identifiers, list) or not 0 < len(identifiers) <= 250
+            or any(type(identifier) is not int for identifier in identifiers)
+            or len(set(identifiers)) != len(identifiers)):
+        raise ValueError("Select between 1 and 250 distinct work orders.")
+    orders = {row.id: row for row in session.scalars(select(DeferredWorkOrder)
+              .where(DeferredWorkOrder.id.in_(identifiers)).order_by(DeferredWorkOrder.id).with_for_update())}
+    if len(orders) != len(identifiers):
+        raise TerritoryConflict("A selected work order is no longer available in this workspace.")
+    return [orders[identifier] for identifier in identifiers]
+
+
+def change_schedule(session, action, data, actor):
+    orders = selected_orders(session, data.get("ids"))
+    when = parse_date(data.get("date"))
+    note = data.get("notes", "")
+    if not isinstance(note, str) or len(note) > 8000:
+        raise ValueError("Enter valid notes.")
+    note = note.strip()
+    if action == "assign":
+        versions = data.get("versions")
+        if not isinstance(versions, dict) or any(
+            row.status not in ("Available", "Assigned") or str(row.id) not in versions
+            or versions[str(row.id)] != (row.updated_at.isoformat() if row.updated_at else None) for row in orders
+        ):
+            raise TerritoryConflict("A work order changed. Reload the selection before assigning.")
+        employee_id = data.get("employee_id")
+        team_id = data.get("team_id")
+        for identifier, model in ((employee_id, Employee), (team_id, Team)):
+            if identifier is not None:
+                member = session.get(model, identifier) if type(identifier) is int else None
+                if member is None or not member.active:
+                    raise ValueError("Select an active technician and team from this workspace.")
+        schedule = Schedule(schedule_name=f"Deferred Work {when}", team_id=team_id, employee_id=employee_id,
+                            schedule_type="Deferred Work", start_date=when, end_date=when, status="Published", notes=note)
+        session.add(schedule)
+        session.flush()
+        for stop, row in enumerate(orders, start=1):
+            row.status, row.assigned_employee_id, row.assigned_team_id, row.assigned_date = "Assigned", employee_id, team_id, when
+            row.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            session.add(ScheduleItem(schedule_id=schedule.id, schedule_date=when, sequence_number=stop,
+                                     store_id=row.store_id, employee_id=employee_id, team_id=team_id,
+                                     work_type="Deferred Work Order", deferred_work_order_id=row.id, status="Scheduled"))
+        result = {"count": len(orders), "schedule_id": schedule.id}
+    else:
+        count = 0
+        for row in orders:
+            if row.status == "Completed":
+                continue
+            items = session.scalars(select(ScheduleItem).where(ScheduleItem.deferred_work_order_id == row.id)
+                                    .order_by(ScheduleItem.id).with_for_update()).all()
+            if not any(item.work_type == "Deferred Work Order" for item in items):
+                raise TerritoryConflict("A selected work order has no linked deferred schedule.")
+            row.status, row.completed_date, row.completed_team_id = "Completed", when, row.assigned_team_id
+            if note:
+                row.notes = f"{row.notes or ''}\nCompleted note: {note}".strip()
+            for item in items:
+                item.status = "Completed"
+                if note:
+                    item.completion_notes = f"{item.completion_notes or ''}\n{note}".strip()
+            count += 1
+        result = {"count": count}
+    if result["count"]:
+        session.add(AuditLog(action_type="deferred WO assigned" if action == "assign" else "deferred WOs completed",
+                             table_name="deferred_work_orders", description=f"{result['count']} work orders. Saved by {actor}."))
+    return result
 
 
 def form(session, identifier=None):
