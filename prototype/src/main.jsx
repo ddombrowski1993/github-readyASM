@@ -41,7 +41,7 @@ const legacyPaths = {
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
-const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping'])
+const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
 })
@@ -193,7 +193,7 @@ function App() {
           <Landscaping key={workspace} workspace={workspace} onExpired={expire} />
         </Suspense>}
         {page === 'Brand Enhancement' && <Suspense fallback={<div className="panel">Loading BET service tracker…</div>}>
-          <BetServices key={workspace} workspace={workspace} onExpired={expire} />
+          <BetServices key={workspace} workspace={workspace} onExpired={expire} navigate={navigate} />
         </Suspense>}
 
       </main>

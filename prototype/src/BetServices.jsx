@@ -9,7 +9,7 @@ const progressColumns = { owner_label: 'BET technician or team', assigned_stores
   power_washing: 'Power washed', lot_striping: 'Lot striped', both_complete: 'Both complete',
   total_services_completed: 'Services completed', remaining_services: 'Services remaining' }
 
-export default function BetServices({ workspace, onExpired }) {
+export default function BetServices({ workspace, onExpired, navigate }) {
   const [year, setYear] = useState('')
   const [tab, setTab] = useState('Overview')
   const [revision, setRevision] = useState(0)
@@ -18,6 +18,10 @@ export default function BetServices({ workspace, onExpired }) {
   const base = 'workspaces/' + workspace + '/bet-services'
   const { data, error } = useResource(base + '?' + new URLSearchParams({ ...(year && { year }), revision }), onExpired, true)
   return <><h1>BET Service Tracker</h1>
+    <nav className="filterbar" aria-label="Related BET workflows">
+      <Button onClick={() => navigate('Areas & Maps')}>BET territories</Button>
+      <Button onClick={() => navigate('BET Scheduler')}>BET scheduling and routes</Button>
+    </nav>
     <div className="filterbar">
       <form className="filterbar" onSubmit={event => {
         event.preventDefault(); setYear(String(new FormData(event.currentTarget).get('year'))); setOwner('')

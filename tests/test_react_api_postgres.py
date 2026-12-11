@@ -1723,10 +1723,17 @@ def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment,
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
-def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(api_environment):
+def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(api_environment, monkeypatch):
+    from contextlib import contextmanager
+
+    import streamlit as st
     from starlette.testclient import TestClient
-    from src.bet_services import working_today
+    from streamlit.delta_generator import DeltaGenerator
+    from streamlit.testing.v1 import AppTest
+    from src import bet_service_map, bet_service_store, utils
+    from src.bet_services import ServiceActor, working_today
     from src.react_api import create_app
+    from src.react_workflows import workspace_session
 
     origin = "https://field-planner.example.test"
     headers = {"Origin": origin}
@@ -1813,6 +1820,47 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
             rows = client.get(base, params={"view": "history", "historical_service": "lot_striping",
                                             "credit": "Existing BET team"}).json()["audit"]
             assert rows[0]["Entered By"] == "manager Sample"
+
+    @contextmanager
+    def legacy_session():
+        with workspace_session(api_environment, "fp_member") as transaction:
+            yield transaction
+            transaction.commit()
+
+    monkeypatch.setattr(bet_service_store, "bet_service_session", legacy_session)
+    monkeypatch.setattr(bet_service_store, "current_service_actor", lambda: ServiceActor(3, "member Sample", "User"))
+    monkeypatch.setattr(utils, "require_login", lambda: True)
+    monkeypatch.setattr(utils, "is_all_managed_view", lambda: False)
+    for name in ("apply_theme", "sidebar_nav", "ensure_database_or_stop"):
+        monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)
+    monkeypatch.setattr(DeltaGenerator, "page_link", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bet_service_map, "st_folium", lambda *args, **kwargs: {})
+    downloads = {}
+    monkeypatch.setattr(st, "download_button", lambda label, data, **kwargs: downloads.update({kwargs["file_name"]: data}))
+    legacy_path = Path(__file__).resolve().parents[1] / "pages/21_BET_Service_Tracker.py"
+    legacy = AppTest.from_file(str(legacy_path), default_timeout=30).run()
+    assert not legacy.exception
+    legacy.text_input(key="bet_store_search").set_value("101").run()
+    assert not legacy.exception
+    checkbox = next(control for control in legacy.checkbox if control.label == "Power Washing Completed" and "_search_" in control.key)
+    checkbox.check()
+    next(button for button in legacy.button if button.label == "Save Service Completion").click().run()
+    assert not legacy.exception
+    metrics = {metric.label: metric.value for metric in legacy.metric}
+    assert metrics["Power Washing"] == metrics["Lot Striping"] == "1 / 1"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        totals = client.get(base).json()["totals"]
+        assert f"{totals['power_washing_applicable_completed']} / {totals['power_washing_expected']}" == metrics["Power Washing"]
+        assert int(metrics["Total Services Completed"]) == totals["total_services_completed"] == 2
+        for kind in ("status", "history"):
+            response = client.get(base, params={"view": "history", "format": kind})
+            assert response.content == downloads[f"bet_service_{kind}_{today.year}.csv"].encode()
+        legacy_map = downloads[f"bet_service_map_{today.year}.html"]
+        react_map = client.get(base, params={"view": "map", "format": "html"}).content
+        for marker in (b"BET fixture boundary", b"Store 101", b"Green ring = Both services completed"):
+            assert marker in legacy_map and marker in react_map
 
 
 def test_landscaping_filtered_map_and_exports_match_streamlit(api_environment, monkeypatch):
