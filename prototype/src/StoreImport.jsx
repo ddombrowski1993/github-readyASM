@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { api } from './live'
+import { api, post, useResource } from './live'
 import { Button, Panel, Select } from './ui'
 
 const labels = { zip: 'ZIP', assigned_pmt: 'Assigned PMT', assigned_brand: 'Assigned Brand Enhancement',
@@ -29,10 +29,40 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported 
   const [replace, setReplace] = useState(false)
   const [confirmReplace, setConfirmReplace] = useState(false)
   const [geocode, setGeocode] = useState(false)
+  const [pattern, setPattern] = useState('')
+  const [patternName, setPatternName] = useState('')
+  const [patternRevision, setPatternRevision] = useState(0)
+  const [patternNotice, setPatternNotice] = useState('')
+  const { data: patterns, error: patternError } = useResource(base + '/patterns?rev=' + patternRevision, onExpired, true)
   const mappingChanged = preview && preview.fields.some(field => (mapping[field] || '') !== (preview.mapping[field] || ''))
 
   function selectFile(next) {
     setFile(next); setPreview(null); setMapping({}); setError(''); setResult(null); setConfirmReplace(false)
+    setPattern(''); setPatternNotice('')
+  }
+
+  async function savePattern() {
+    setBusy(true)
+    setError('')
+    setPatternNotice('')
+    try {
+      await post(base + '/patterns', { name: patternName.trim(), mapping: preview.mapping })
+      setPatternRevision(value => value + 1)
+      setPatternNotice('Workbook mapping saved for this workspace.')
+      setPatternName('')
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function applyPattern() {
+    const compatible = Object.fromEntries(Object.entries(patterns[pattern]).filter(
+      ([, column]) => !column || preview.columns.includes(column),
+    ))
+    scan(preview.sheet, compatible)
   }
 
   async function loadBundled() {
@@ -117,6 +147,17 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported 
         <span>Header row {preview.header_row}</span></div>
       {preview.sheets.filter(sheet => sheet.warning).map(sheet => <p key={sheet.name}>{sheet.name} · {sheet.warning}</p>)}
       <details><summary>Advanced column mapping</summary>
+        {patternError && <p role="alert">{patternError}</p>}
+        <div className="filterbar">
+          <Select label="Saved mapping" value={pattern} onChange={setPattern} disabled={busy}
+            options={[{ label: 'Choose a saved mapping', value: '' }, ...Object.keys(patterns || {}).sort()]} />
+          <Button disabled={busy || !pattern || !Object.hasOwn(patterns || {}, pattern)} onClick={applyPattern}>Apply saved mapping</Button>
+          <label className="select-control">Mapping name<input value={patternName} maxLength={80} disabled={busy}
+            onChange={event => setPatternName(event.target.value)} /></label>
+          <Button disabled={busy || mappingChanged || !patternName.trim() || !preview.mapping.store_number}
+            onClick={savePattern}>Save workbook mapping</Button>
+        </div>
+        {patternNotice && <p role="status">{patternNotice}</p>}
         <div className="filterbar">{preview.fields.map(field => <Select key={field} label={label(field)}
           value={mapping[field] || ''} disabled={busy || preview.locked.includes(field)}
           options={[{ label: 'Skip this field', value: '' }, ...preview.columns]}

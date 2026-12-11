@@ -116,12 +116,13 @@ def api_environment(monkeypatch):
         engine.dispose()
 
 
-def test_store_workbook_preview_preserves_detection_and_remapping(api_environment):
+def test_store_workbook_preview_preserves_detection_and_remapping(api_environment, monkeypatch, tmp_path):
     from starlette.testclient import TestClient
     from src.react_api import create_app
     import json
 
     origin = "https://field-planner.example.test"
+    monkeypatch.setattr("src.store_import_mapping.PATTERN_DIRECTORY", tmp_path)
     headers = {"Origin": origin, "Content-Type": "application/octet-stream"}
     route = "/api/workspaces/3/store-import/preview"
     upload = b"Site Number,City,State,Assigned PMT,Alternate City\n45201,Dayton,OH,Fixture Technician,Columbus\n45201,Dayton,OH,Fixture Technician,Columbus\n"
@@ -140,6 +141,18 @@ def test_store_workbook_preview_preserves_detection_and_remapping(api_environmen
         params["mapping"] = json.dumps({"city": "Alternate City"})
         remapped = client.post(route, params=params, headers=headers, content=upload)
         assert remapped.json()["rows"][0]["city"] == "Columbus"
+        patterns = route.replace("/preview", "/patterns")
+        saved = {"name": "Vendor workbook", "mapping": remapped.json()["mapping"]}
+        assert client.post(patterns, json=saved).status_code == 403
+        assert client.post(patterns.replace("/3/", "/4/"), headers={"Origin": origin}, json=saved).status_code == 403
+        assert client.post(patterns, headers={"Origin": origin}, json=saved).is_success
+        assert client.get(patterns).json() == {saved["name"]: saved["mapping"]}
+        assert client.post(patterns, headers={"Origin": origin}, json={"name": "Invalid", "mapping": {"city": "City"}}).status_code == 400
+        with TestClient(create_app(), base_url=origin) as independent:
+            assert independent.post("/api/login", headers={"Origin": origin},
+                                    json={"identifier": "outside", "password": "test-password"}).is_success
+            assert independent.get(patterns.replace("/3/", "/4/")).json() == {}
+            assert independent.get(patterns).status_code == 403
         review = client.post(route, params={**params, "format": "csv"}, headers=headers, content=upload)
         assert review.is_success and "Duplicate store number" in review.text
         assert client.get("/api/workspaces/3/store-import/template").content.startswith(b"PK")

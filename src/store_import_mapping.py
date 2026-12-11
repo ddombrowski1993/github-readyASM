@@ -1,10 +1,50 @@
 """Shared workbook assignment-header rules for store imports."""
+import json
+import os
 import re
+from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from src.smart_import import TARGET_FIELDS, mapped_dataframe, preview_summary, review_table, scan_workbook
 
 STORE_UPLOAD_LIMIT = 10 * 1024 * 1024
+PATTERN_DIRECTORY = Path(__file__).resolve().parents[1] / "data" / "workspace_import_mappings"
+
+
+def store_patterns(schema):
+    patterns = {}
+    for entry in (PATTERN_DIRECTORY / schema).glob("*.json"):
+        try:
+            value = json.loads(entry.read_text(encoding="utf-8"))
+            patterns[value["name"]] = value["mapping"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return patterns
+
+
+def save_store_pattern(schema, name, mapping):
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or not name.isprintable():
+        raise ValueError("Enter a mapping name of up to 80 characters.")
+    if not isinstance(mapping, dict) or not mapping.get("store_number") or any(
+        key not in TARGET_FIELDS["stores"] or not isinstance(value, str) or len(value) > 128
+        for key, value in mapping.items()
+    ):
+        raise ValueError("Choose a Store number column and valid column mappings.")
+    name = name.strip()
+    directory = PATTERN_DIRECTORY / schema
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    destination = directory / (sha256(name.encode()).hexdigest() + ".json")
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as handle:
+            temporary = Path(handle.name)
+            json.dump({"name": name, "mapping": mapping}, handle)
+        os.replace(temporary, destination)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 EXACT_ASSIGNMENT_HEADERS = {

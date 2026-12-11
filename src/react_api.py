@@ -263,6 +263,28 @@ def commit_store_import(request, actor, schema, mapped):
     return safe_json(result)
 
 
+def store_import_patterns(request):
+    from src.store_import_mapping import store_patterns
+
+    schema = workspace_schema(request)
+    return safe_json(store_patterns(schema))
+
+
+async def store_import_pattern_write(request):
+    from src.store_import_mapping import save_store_pattern
+
+    require_origin(request)
+    schema = await run_in_threadpool(workspace_schema, request)
+    data = await json_payload(request, limit=8192)
+    try:
+        await run_in_threadpool(save_store_pattern, schema, data.get("name"), data.get("mapping"))
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    except OSError:
+        raise ApiError(503, "Saved workbook mappings are unavailable.") from None
+    return JSONResponse({"saved": True})
+
+
 def store_import_template(request):
     from src.exports import excel_bytes
     from src.imports import sample_store_template
@@ -2302,6 +2324,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/store-register", store_register),
+        Route("/api/workspaces/{workspace}/store-import/patterns", store_import_patterns),
+        Route("/api/workspaces/{workspace}/store-import/patterns", store_import_pattern_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/store-import/{action}", store_import_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/store-import/template", store_import_template),
         Route("/api/workspaces/{workspace}/store-import/bundled", store_import_bundled),

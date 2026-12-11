@@ -29,6 +29,7 @@ _cleanup_backup*/
 ASMready/
 account_databases/.streamlit/
 database_backups/
+data/workspace_import_mappings/
 
 # Private Streamlit deployment credentials
 .streamlit/secrets.toml
