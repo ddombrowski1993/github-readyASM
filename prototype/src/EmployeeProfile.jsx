@@ -17,9 +17,51 @@ export default function EmployeeProfile({ workspace, identifier, onExpired, onCl
   const path = base + '/employee-profile' + (identifier ? '/' + identifier : '')
   const { data, error } = useResource(path, onExpired)
   return <Panel title={identifier ? 'Edit employee profile' : 'New employee'} action={<Button onClick={onClose}>Close employee form</Button>}>
-    {data ? <ProfileFields data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} />
+    {data ? <><ProfileFields data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} />
+      {data.employee && <EmployeeStatus row={data.employee} path={path} onExpired={onExpired} onSaved={onSaved} />}</>
       : <Pending error={error} />}
   </Panel>
+}
+
+function EmployeeStatus({ row, path, onExpired, onSaved }) {
+  const [reason, setReason] = useState('')
+  const [unassign, setUnassign] = useState(false)
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const eligible = ['PMT', 'Calibration'].includes(row.role)
+  const label = row.active ? 'Mark employee inactive' : 'Reactivate employee'
+  async function change(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await post(path + '/status', { active: !row.active, reason, unassign, confirm_unassign: confirm,
+        assignment_count: row.assignment_count, version: row.updated_at })
+      onSaved()
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <details><summary>Employee status</summary>
+    <form onSubmit={change}>
+      {row.active ? <div className="filterbar">
+        <label className="select-control">Reason for deactivation<input value={reason} maxLength={8000}
+          onChange={event => setReason(event.target.value)} /></label>
+        {eligible && <><span>{row.assignment_count} assigned active stores</span>
+          <label><input type="checkbox" checked={unassign} onChange={event => { setUnassign(event.target.checked); setConfirm(false) }} />
+            Unassign this employee’s {row.role} stores</label>
+          {unassign && <label><input type="checkbox" required checked={confirm} onChange={event => setConfirm(event.target.checked)} />
+            Confirm clearing {row.role} assignments and retiring the employee’s {row.role} map areas</label>}
+        </>}
+      </div> : <p>Inactive reason {row.inactive_reason || 'Unavailable'}</p>}
+      {error && <p role="alert">{error}</p>}
+      <Button type="submit" variant="primary" disabled={busy || (unassign && !confirm)}>{label}</Button>
+    </form>
+  </details>
 }
 
 function ProfileFields({ data, path, lookupPath, onExpired, onSaved }) {

@@ -192,6 +192,8 @@ def directory(request):
     query, page = search_params(request)
     params = {"query": query, "offset": (page - 1) * 25}
     criteria = f"strpos(lower({searchable}), lower(:query)) > 0" if query else "true"
+    if table == "employees" and request.query_params.get("activity") == "inactive":
+        criteria += " and active is false"
     with request.app.state.engine.connect() as connection:
         count = connection.scalar(text(f'SELECT count(*) FROM "{schema}".{table} WHERE {criteria}'), params)
         rows = connection.execute(text(f"""
@@ -414,6 +416,28 @@ def employee_profile(request):
     if data is None:
         raise ApiError(404, "Employee not found.")
     return safe_json(data)
+
+
+async def employee_status_write(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_employee_status, request, await json_payload(request, limit=12 * 1024))
+
+
+def commit_employee_status(request, payload):
+    from src.react_employees import change_employee_status
+
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = change_employee_status(session, request.path_params["record"], payload, actor["username"])
+            if result is None:
+                raise ApiError(404, "Employee not found.")
+            session.commit()
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    return JSONResponse(result)
 
 
 def employee_teams(request):
@@ -2400,6 +2424,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-profile/{record:int}", employee_profile),
         Route("/api/workspaces/{workspace}/employee-profile/{record:int}", employee_profile_write, methods=["PATCH"]),
+        Route("/api/workspaces/{workspace}/employee-profile/{record:int}/status", employee_status_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-teams", employee_teams),
         Route("/api/workspaces/{workspace}/employee-teams", employee_team_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-teams/{record:int}", employee_team_write, methods=["PATCH"]),

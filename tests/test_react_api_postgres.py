@@ -240,6 +240,37 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_employee_status_preserves_history_and_independent_assignments(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/employee-profile/1"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        employee = client.get(path).json()["employee"]
+        assert employee["assignment_count"] == 1
+        request = {"active": False, "version": employee["updated_at"], "reason": "Fixture turnover",
+                   "unassign": True, "assignment_count": 1}
+        assert client.post(path.replace("/3/", "/4/") + "/status", headers=headers, json=request).status_code == 403
+        assert client.post(path + "/status", headers=headers, json=request).status_code == 400
+        assert client.post(path + "/status", headers=headers, json={**request, "confirm_unassign": True, "assignment_count": 0}).status_code == 409
+        changed = client.post(path + "/status", headers=headers, json={**request, "confirm_unassign": True})
+        assert changed.is_success and changed.json()["cleared"] == 1
+        inactive = client.get("/api/workspaces/3/directory/employees", params={"activity": "inactive"}).json()
+        assert [row["full_name"] for row in inactive["rows"]] == ["Field Technician"]
+        employee = client.get(path).json()["employee"]
+        assert employee["inactive_reason"] == "Fixture turnover"
+        assert client.post(path + "/status", headers=headers,
+                           json={"active": True, "version": employee["updated_at"]}).is_success
+        assert client.get(path).json()["employee"]["inactive_reason"] == ""
+    with api_environment.connect() as connection:
+        record = connection.execute(text("select assigned_pmt_employee_id, assigned_brand_team_id from fp_member.stores where id=1")).one()
+        assert tuple(record) == (None, 1)
+        assert connection.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 1
+
+
 def test_employee_teams_create_edit_and_scope(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

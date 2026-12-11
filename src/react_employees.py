@@ -4,6 +4,7 @@ from datetime import date
 from sqlalchemy import and_, or_, select
 
 from src.database import write_undo_snapshot
+from src.employee_deactivation import assigned_store_count_for_role, deactivate_employee, technician_assignment_config
 from src.models import AuditLog, Employee, Store, Team
 from src.react_stores import coordinates
 from src.react_territories import TerritoryConflict
@@ -33,6 +34,7 @@ def employee_form(session, identifier):
         names = employee.full_name.split(maxsplit=1)
         for index, field in enumerate(("first_name", "last_name")):
             profile[field] = profile[field] or (names[index] if len(names) > index else "")
+        profile["assignment_count"] = assigned_store_count_for_role(session, employee.id, employee.role)
     return {
         "employee": profile,
         "roles": list(dict.fromkeys([*ROLES, *([employee.role] if employee and employee.role else [])])),
@@ -106,6 +108,38 @@ def save_profile(session, identifier, payload, actor):
     session.add(AuditLog(action_type="employee updated" if identifier is not None else "employee added",
                          table_name="employees", record_id=employee.id, description=f"{full_name}; saved by {actor}."))
     return {"id": employee.id}
+
+
+def change_employee_status(session, identifier, payload, actor):
+    employee = session.scalar(select(Employee).where(Employee.id == identifier).with_for_update())
+    if employee is None:
+        return None
+    if not employee.updated_at or payload.get("version") != employee.updated_at.isoformat():
+        raise TerritoryConflict("This employee changed. Reload the form before changing status.")
+    activate = payload.get("active")
+    unassign = payload.get("unassign", False)
+    reason = payload.get("reason", "")
+    if type(activate) is not bool or type(unassign) is not bool or not isinstance(reason, str) or len(reason) > 8000:
+        raise ValueError("Choose a valid status and enter a reason of up to 8,000 characters.")
+    if employee.active == activate:
+        raise TerritoryConflict("The employee already has this status.")
+    if unassign:
+        if activate or not technician_assignment_config(employee.role) or payload.get("confirm_unassign") is not True:
+            raise ValueError("Confirm clearing the employee’s eligible store assignments.")
+        if assigned_store_count_for_role(session, identifier, employee.role) != payload.get("assignment_count"):
+            raise TerritoryConflict("The number of assigned stores changed. Reload before continuing.")
+    tables = ["employees", "stores", "map_areas", "teams"] if unassign else ["employees"]
+    write_undo_snapshot(session.connection(), tables, "Employee status changed")
+    cleared = 0
+    if activate:
+        employee.active = True
+        employee.inactive_reason = ""
+    else:
+        _, cleared = deactivate_employee(session, identifier, reason.strip(), unassign_stores=unassign)
+    session.add(AuditLog(action_type="employee reactivated" if activate else "employee marked inactive",
+                         table_name="employees", record_id=identifier,
+                         description=f"{employee.full_name}; {cleared} assignments cleared; changed by {actor}."))
+    return {"id": identifier, "cleared": cleared, "active": activate}
 
 
 def list_teams(session):

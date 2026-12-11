@@ -118,6 +118,7 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   const [showImport, setShowImport] = useState(false)
   const [managed, setManaged] = useState(false)
   const [showTeams, setShowTeams] = useState(false)
+  const [inactiveEmployees, setInactiveEmployees] = useState(false)
   const [request, setRequest] = useState({ query: '', page: 1 })
   const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active' })
   useEffect(() => {
@@ -125,7 +126,8 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
     return () => clearTimeout(timer)
   }, [query])
   const employees = kind === 'employees'
-  const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...(!employees && filters) })
+  const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision,
+    ...(employees ? { activity: inactiveEmployees ? 'inactive' : 'all' } : filters) })
   const path = 'workspaces/' + workspace + (employees ? '/directory/employees' : '/store-register')
   const { data, error } = useResource(managed || showTeams ? null : path + '?' + params, onExpired, !managed && !showTeams)
   const changeFilter = key => value => {
@@ -141,8 +143,11 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   </div>
   if (managed) return <><div className="page-title"><h1>Stores</h1></div>{switcher}<ManagedStores onExpired={onExpired} /></>
   const employeeViews = employees && <div className="filterbar" role="group" aria-label="Employee views">
-    <Button variant={showTeams ? 'secondary' : 'primary'} aria-pressed={!showTeams} onClick={() => setShowTeams(false)}>Employee list</Button>
+    <Button variant={!showTeams && !inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={!showTeams && !inactiveEmployees}
+      onClick={() => { setShowTeams(false); setInactiveEmployees(false); setRequest(current => ({ ...current, page: 1 })) }}>Employee list</Button>
     <Button variant={showTeams ? 'primary' : 'secondary'} aria-pressed={showTeams} onClick={() => setShowTeams(true)}>Teams</Button>
+    <Button variant={!showTeams && inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={!showTeams && inactiveEmployees}
+      onClick={() => { setShowTeams(false); setInactiveEmployees(true); setRequest(current => ({ ...current, page: 1 })) }}>Inactive employees</Button>
   </div>
   if (showTeams) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}
     <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense></>
@@ -162,7 +167,8 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
       onExpired={onExpired} onClose={() => setEdit(null)} onSaved={() => {
         setEdit(null); setRevision(value => value + 1)
       }} />}
-    <Panel title={employees ? 'Employee directory' : 'Store directory'} action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
+    <Panel title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}
+      action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
       {!employees && data?.options && <div className="filterbar">
         <Select label="City" value={filters.city} onChange={changeFilter('city')} options={[
           { label: 'All cities', value: '' }, { label: 'Missing city', value: '__missing__' }, ...data.options.cities,
