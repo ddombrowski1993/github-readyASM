@@ -32,7 +32,7 @@ def workspace_session(engine, schema):
         yield session
 
 
-def managed_workspace_frame(engine, accounts, user_id, sql, required_tables):
+def managed_workspace_frame(engine, accounts, user_id, sql, required_tables, params=None):
     areas = {int(account["id"]): account for account in accounts}
     frames, unavailable = [], []
     metadata = (
@@ -49,7 +49,7 @@ def managed_workspace_frame(engine, accounts, user_id, sql, required_tables):
             if not required_tables.issubset(tables):
                 unavailable.append(label)
                 continue
-            result = session.execute(text(sql))
+            result = session.execute(text(sql), params or {})
             frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
         if frame.empty:
             continue

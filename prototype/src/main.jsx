@@ -185,7 +185,7 @@ function App() {
         {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]}
           role={session.user.role} onExpired={expire} />}
         {page === 'Site Visits' && <Suspense fallback={<div className="panel">Loading site visits…</div>}>
-          <SiteVisits key={workspace} workspace={workspace} onExpired={expire} />
+          <SiteVisits key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} />
         </Suspense>}
 
       </main>

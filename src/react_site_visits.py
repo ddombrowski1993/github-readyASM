@@ -9,6 +9,7 @@ from src.exports import csv_bytes, excel_bytes
 from src.models import AuditLog, SiteVisit, Store
 from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
+from src.react_workflows import managed_workspace_frame
 from src.site_visit_planning import plan_visit_dates, visits_needed_per_week
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -39,6 +40,31 @@ VISIT_LIST = """
 
 def year_dates(today):
     return {"year_start": date(today.year, 1, 1), "year_end": date(today.year, 12, 31), "today": today}
+
+
+def managed_queue(engine, accounts, user_id, query, params):
+    bounds = year_dates(date.today())
+    visits, unavailable = managed_workspace_frame(engine, accounts, user_id, """
+        select s.store_number, s.address, s.city, s.state, sv.visit_date, sv.scheduled_date, sv.status,
+               sv.visit_type, sv.comments, coalesce(to_jsonb(sv)->>'followup_needed', sv.next_action) as followup_needed
+        from site_visits sv left join stores s on s.id = sv.store_id
+        where coalesce(sv.visit_date, sv.scheduled_date) between :year_start and :year_end
+        order by coalesce(sv.visit_date, sv.scheduled_date) desc, sv.id
+    """, {"site_visits", "stores"}, bounds)
+    stores, _ = managed_workspace_frame(engine, accounts, user_id,
+                                        "select store_number from stores where active is true", {"stores"})
+    totals = {
+        "areas": int(stores["Managed Area"].nunique()) if not stores.empty else 0,
+        "active_stores": len(stores),
+        "completed": int(visits["status"].eq("Completed").sum()) if not visits.empty else 0,
+        "planned": int(visits["status"].eq("Planned").sum()) if not visits.empty else 0,
+        "unavailable": unavailable,
+    }
+    if query and not visits.empty:
+        fields = ["Managed Area", "store_number", "address", "city", "state", "status", "visit_type", "comments", "followup_needed"]
+        matches = visits[fields].fillna("").apply(lambda column: column.astype(str).str.contains(query, case=False, regex=False))
+        visits = visits.loc[matches.any(axis=1)]
+    return visits, totals, {}
 
 
 def annual_metrics(session, today):

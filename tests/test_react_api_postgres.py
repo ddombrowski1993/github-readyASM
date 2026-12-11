@@ -1645,6 +1645,84 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
             assert "pm_work_order_active_filter_detail.xlsx" in client.get(path, params={"format": "active"}).headers["content-disposition"]
 
 
+def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment, monkeypatch, tmp_path):
+    import sqlite3
+    import pandas as pd
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from streamlit.testing.v1 import AppTest
+    from src import exports, manager_rollup, utils
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.site_visits (store_id, visit_date, scheduled_date, status, next_action, created_at, updated_at)
+            values (1, current_date, current_date, 'Completed', 'Check awning', now(), now()),
+                   (1, null, current_date, 'Planned', null, now(), now()),
+                   (1, current_date - interval '1 year', null, 'Completed', 'Previous year', now(), now());
+            insert into fp_outside.site_visits (store_id, scheduled_date, status, next_action, created_at, updated_at)
+            values (1, current_date, 'Planned', 'Outside workspace', now(), now());
+        """)
+        accounts = pd.read_sql_query("select * from public.app_users", connection).to_dict("records")
+        for slug in ("member", "outside"):
+            with sqlite3.connect(tmp_path / f"{slug}.db") as legacy_db:
+                pd.read_sql_query(f"select * from fp_{slug}.stores", connection).to_sql("stores", legacy_db, index=False)
+                pd.read_sql_query(f"select *, next_action as followup_needed from fp_{slug}.site_visits", connection).to_sql(
+                    "site_visits", legacy_db, index=False,
+                )
+    for account in accounts:
+        if pd.isna(account["manager_user_id"]):
+            account["manager_user_id"] = None
+    by_name = {account["username"]: account for account in accounts}
+    monkeypatch.setattr(manager_rollup, "list_app_users", lambda: accounts)
+    monkeypatch.setattr(manager_rollup, "account_db_path", lambda slug: tmp_path / f"{slug}.db")
+    monkeypatch.setattr(utils, "is_all_managed_view", lambda: True)
+    for name in ("apply_theme", "sidebar_nav", "page_header"):
+        monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)
+    captured = {}
+    monkeypatch.setattr(exports, "download_table", lambda frame, label: captured.update({label: frame.copy()}))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    route = "/api/managed-site-visits"
+    for username in ("member", "manager", "admin"):
+        with TestClient(create_app(), base_url=origin) as client:
+            assert client.post("/api/login", headers=headers,
+                               json={"identifier": username, "password": "test-password"}).is_success
+            response = client.get(route, params={"workspace": 4})
+            if username == "member":
+                assert response.status_code == 403
+                assert client.get(route, params={"format": "xlsx"}).status_code == 403
+                continue
+            assert response.is_success
+            data = response.json()
+            visible = ["manager", "member"] if username == "manager" else ["admin", "manager", "member", "outside"]
+            monkeypatch.setattr(manager_rollup, "accessible_accounts_for_current_user",
+                                lambda: [by_name[name].copy() for name in visible])
+            monkeypatch.setattr(utils, "effective_rollup_user_id", lambda: by_name[username]["id"])
+            legacy = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "pages/11_Site_Visits.py")).run()
+            assert not legacy.exception
+            totals = data["totals"]
+            assert {metric.label: int(metric.value) for metric in legacy.metric} == {
+                "Managed Areas": totals["areas"], "Active Stores": totals["active_stores"],
+                "Completed Visits YTD": totals["completed"], "Planned Visits": totals["planned"],
+            }
+            assert totals["completed"] == 1 and totals["planned"] == (2 if username == "admin" else 1)
+            assert client.get(route, params={"q": "Check awning"}).json()["total"] == 1
+            report = client.get(route, params={"format": "xlsx"})
+            table = list(load_workbook(BytesIO(report.content), read_only=True)["Report"].values)
+            original = captured["manager_rollup_site_visits"]
+            assert table[0] == tuple(original.columns)
+            details = ["Managed Area", "store_number", "status", "followup_needed"]
+            indices = [table[0].index(field) for field in details]
+            legacy_table = list(load_workbook(BytesIO(exports.excel_bytes(original)), read_only=True)["Report"].values)
+            assert {tuple(row[i] for i in indices) for row in table[1:]} == {
+                tuple(row[i] for i in indices) for row in legacy_table[1:]
+            }
+            csv = client.get(route, params={"format": "csv"}).content
+            assert b"Previous year" not in csv and (b"Outside workspace" in csv) == (username == "admin")
+            assert client.post(route, headers=headers, json={}).status_code == 405
+
+
 def test_site_visits_plan_and_complete_in_workspace(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
