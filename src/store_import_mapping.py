@@ -7,13 +7,15 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from sqlalchemy import inspect, text
+
 from src.smart_import import TARGET_FIELDS, mapped_dataframe, preview_summary, review_table, scan_workbook
 
 STORE_UPLOAD_LIMIT = 10 * 1024 * 1024
 PATTERN_DIRECTORY = Path(__file__).resolve().parents[1] / "data" / "workspace_import_mappings"
 
 
-def store_patterns(schema):
+def local_store_patterns(schema):
     patterns = {}
     for entry in (PATTERN_DIRECTORY / schema).glob("*.json"):
         try:
@@ -24,7 +26,7 @@ def store_patterns(schema):
     return patterns
 
 
-def save_store_pattern(schema, name, mapping):
+def valid_store_pattern(name, mapping):
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or not name.isprintable():
         raise ValueError("Enter a mapping name of up to 80 characters.")
     if not isinstance(mapping, dict) or not mapping.get("store_number") or any(
@@ -32,7 +34,43 @@ def save_store_pattern(schema, name, mapping):
         for key, value in mapping.items()
     ):
         raise ValueError("Choose a Store number column and valid column mappings.")
-    name = name.strip()
+    return name.strip(), mapping
+
+
+def store_patterns(connection, workspace_id, schema):
+    patterns = local_store_patterns(schema)
+    if inspect(connection).has_table("react_store_import_patterns", schema="public"):
+        result = connection.execute(text("""
+            select name, mapping from public.react_store_import_patterns where workspace_user_id = :workspace
+        """), {"workspace": workspace_id})
+        patterns.update(dict(result.tuples().all()))
+    return patterns
+
+
+def save_store_pattern(connection, workspace_id, schema, name, mapping):
+    name, mapping = valid_store_pattern(name, mapping)
+    if inspect(connection).has_table("react_store_import_patterns", schema="public"):
+        statement = """
+            insert into public.react_store_import_patterns (workspace_user_id, name, mapping)
+            values (:workspace, :name, cast(:mapping as jsonb))
+            on conflict (workspace_user_id, name)
+        """
+        for local_name, local_mapping in local_store_patterns(schema).items():
+            try:
+                local_name, local_mapping = valid_store_pattern(local_name, local_mapping)
+            except ValueError:
+                continue
+            connection.execute(text(statement + " do nothing"), {
+                "workspace": workspace_id, "name": local_name, "mapping": json.dumps(local_mapping),
+            })
+        connection.execute(text(statement + " do update set mapping = excluded.mapping"), {
+            "workspace": workspace_id, "name": name, "mapping": json.dumps(mapping),
+        })
+        return
+    save_local_store_pattern(schema, name, mapping)
+
+
+def save_local_store_pattern(schema, name, mapping):
     directory = PATTERN_DIRECTORY / schema
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     destination = directory / (sha256(name.encode()).hexdigest() + ".json")

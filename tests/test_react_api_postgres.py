@@ -148,6 +148,17 @@ def test_store_workbook_preview_preserves_detection_and_remapping(api_environmen
         assert client.post(patterns, headers={"Origin": origin}, json=saved).is_success
         assert client.get(patterns).json() == {saved["name"]: saved["mapping"]}
         assert client.post(patterns, headers={"Origin": origin}, json={"name": "Invalid", "mapping": {"city": "City"}}).status_code == 400
+        migration = Path("database_migrations/react_store_import_patterns.sql").read_text()
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql(migration)
+            connection.exec_driver_sql(migration)
+        second = {"name": "Second workbook", "mapping": {"store_number": "Site Number"}}
+        assert client.post(patterns, headers={"Origin": origin}, json=second).is_success
+        (tmp_path / "fp_member").rename(tmp_path / "old-server-files")
+        assert client.get(patterns).json() == {saved["name"]: saved["mapping"], second["name"]: second["mapping"]}
+        updated = {**second, "mapping": {**second["mapping"], "city": "City"}}
+        assert client.post(patterns, headers={"Origin": origin}, json=updated).is_success
+        assert client.get(patterns).json()[second["name"]] == updated["mapping"]
         with TestClient(create_app(), base_url=origin) as independent:
             assert independent.post("/api/login", headers={"Origin": origin},
                                     json={"identifier": "outside", "password": "test-password"}).is_success

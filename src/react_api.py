@@ -267,17 +267,23 @@ def store_import_patterns(request):
     from src.store_import_mapping import store_patterns
 
     schema = workspace_schema(request)
-    return safe_json(store_patterns(schema))
+    with request.app.state.engine.connect() as connection:
+        return safe_json(store_patterns(connection, int(request.path_params["workspace"]), schema))
 
 
 async def store_import_pattern_write(request):
+    require_origin(request)
+    data = await json_payload(request, limit=8192)
+    return await run_in_threadpool(commit_store_import_pattern, request, data)
+
+
+def commit_store_import_pattern(request, data):
     from src.store_import_mapping import save_store_pattern
 
-    require_origin(request)
-    schema = await run_in_threadpool(workspace_schema, request)
-    data = await json_payload(request, limit=8192)
+    schema = workspace_schema(request)
     try:
-        await run_in_threadpool(save_store_pattern, schema, data.get("name"), data.get("mapping"))
+        with request.app.state.engine.begin() as connection:
+            save_store_pattern(connection, int(request.path_params["workspace"]), schema, data.get("name"), data.get("mapping"))
     except ValueError as error:
         raise ApiError(400, str(error)) from None
     except OSError:
