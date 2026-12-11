@@ -1717,13 +1717,16 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
     </div>}
     {register === 'deferred' && <div className="filterbar">
       <Button variant="primary" onClick={() => { setEditing('new'); setDeferredView(''); setNotice('') }}>Add work order</Button>
-      {[['scheduled', 'Scheduled work'], ['assign', 'Assign work']].map(([value, label]) =>
+      {[['scheduled', 'Scheduled work'], ['available', 'Available work'], ['assign', 'Assign work'],
+        ['completed', 'Completed work'], ['reports', 'Reports']].map(([value, label]) =>
         <Button key={value} aria-pressed={deferredView === value} onClick={() => {
           setEditing(null); setDeferredView(current => current === value ? '' : value)
         }}>{label}</Button>)}
     </div>}
-    {deferredView && <DeferredSchedule key={deferredView} base={base + '/schedule'} view={deferredView}
+    {['scheduled', 'assign'].includes(deferredView) && <DeferredSchedule key={deferredView} base={base + '/schedule'} view={deferredView}
       revision={revision} onExpired={onExpired} onSaved={() => setRevision(value => value + 1)} />}
+    {['available', 'completed', 'reports'].includes(deferredView) &&
+      <DeferredWorkView key={deferredView} base={base + '/schedule'} view={deferredView} revision={revision} onExpired={onExpired} />}
     {manageLookups && <FollowupLookups base={base} onExpired={onExpired} />}
     {showHistory && <FollowupAttachmentHistory base={base} revision={revision} onExpired={onExpired} />}
     {notice && <p role="status">{notice}</p>}
@@ -1769,6 +1772,53 @@ function deferredPeriod(today, period) {
     end.setUTCMonth(end.getUTCMonth() + 1, 0)
   }
   return { start: day.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) }
+}
+
+function DeferredExports({ path, formats }) {
+  return <div className="filterbar">{formats.map(format =>
+    <a className="button secondary" key={format} href={'/api/' + path + '&format=' + format}>
+      <Download size={16} />{format === 'xlsx' ? 'Excel' : format.toUpperCase()}
+    </a>)}</div>
+}
+
+function DeferredMetrics({ metrics, labels }) {
+  return <div className="stats">{Object.entries(labels).map(([key, label]) =>
+    <Stat key={key} label={label} value={metrics[key]} icon={ClipboardList} tone={key === 'completed' ? 'green' : 'blue'} />)}
+  </div>
+}
+
+function DeferredWorkView({ base, view, revision, onExpired }) {
+  const [page, setPage] = useState(1)
+  const path = base + '/' + view + '?' + new URLSearchParams({ page, revision })
+  const { data, error } = useResource(path, onExpired)
+  const titles = { available: 'Available deferred work', completed: 'Completed deferred work', reports: 'Deferred work order report' }
+  const shared = { work_order_number: 'Work order', store_number: 'Store', title: 'Title', work_order_type: 'Type' }
+  const details = {
+    available: { ...shared, city: 'City', description: 'Description', priority: 'Priority', status: 'Status',
+      assigned_team: 'Assigned team', due_date: 'Due date' },
+    completed: { ...shared, completed_date: 'Completed on', assigned_team: 'Assigned team', completed_team: 'Completed team',
+      assigned_to: 'Technician', notes: 'Notes' },
+    reports: { ...shared, city: 'City', priority: 'Priority', assigned_to: 'Technician', assigned_team: 'Assigned team',
+      completed_team: 'Completed team', status: 'Status', due_date: 'Due date', completed_date: 'Completed on' },
+  }
+  return <Panel title={titles[view]}>
+    {data ? <>
+      {data.metrics && <DeferredMetrics metrics={data.metrics} labels={{ total: 'Total work orders', completed: 'Completed',
+        active: 'Open or active', types: 'Work order types' }} />}
+      {view === 'reports' && <DeferredExports path={path} formats={['csv', 'xlsx', 'pdf']} />}
+      {data.by_type && <Panel title={view === 'completed' ? 'Completed by work order type' : 'Count by work order type'}>
+        <Grid rows={data.by_type} columns={{ work_order_type: 'Work order type',
+          ...(view === 'reports' ? { status: 'Status' } : {}), count: 'Count' }} />
+      </Panel>}
+      {data.by_team && <Panel title="Count by assigned and completed team">
+        <Grid rows={data.by_team} columns={{ assigned_team: 'Assigned team', completed_team: 'Completed team',
+          work_order_type: 'Work order type', status: 'Status', count: 'Count' }} />
+      </Panel>}
+      <Grid rows={data.rows.map(row => ({ ...row, due_date: row.due_date?.slice(0, 10),
+        completed_date: row.completed_date?.slice(0, 10) }))} columns={details[view]} />
+      <Pager page={page} total={data.total} setPage={setPage} />
+    </> : <Pending error={error} />}
+  </Panel>
 }
 
 function DeferredSchedule({ base, view, revision, onExpired, onSaved }) {
@@ -1823,6 +1873,11 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved }) {
           <Button type="submit" disabled={busy}>Apply date range</Button>
         </form>}
       </div>}
+      {!assigning && <>
+        <DeferredMetrics metrics={data.metrics} labels={{ scheduled: 'Scheduled work orders', completed: 'Completed',
+          active: 'Assigned or active', stores: 'Stores' }} />
+        {!error && <DeferredExports path={base + '/scheduled?' + query} formats={['csv', 'xlsx']} />}
+      </>}
       <form onSubmit={save}>
         {assigning ? <Grid id="id" rows={data.work_orders} columns={{ number: 'Work order', title: 'Title', status: 'Status' }}
           action={row => <label><input type="checkbox" checked={selected.includes(row.id)} onChange={() => toggle(row.id)} disabled={busy} />

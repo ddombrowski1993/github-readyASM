@@ -1,15 +1,87 @@
 """Workspace-scoped Deferred Work Order forms and transactional writes."""
 from datetime import date, datetime, timedelta, timezone
+from io import BytesIO
 
+import pandas as pd
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from src.models import AuditLog, DeferredWorkOrder, Employee, Schedule, ScheduleItem, Store, Team
+from src.exports import csv_bytes, excel_bytes
+from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
+from src.react_workflows import json_records
 
 TYPES = ("Maintenance", "Landscaping", "Pest", "Cleaning", "Repair", "Inspection", "Vendor", "Other")
 PRIORITIES = ("Low", "Medium", "High", "Critical")
 TEXT_FIELDS = {"work_order_number": 120, "title": 255, "description": 8000, "notes": 8000}
+
+DEFERRED_REPORT = """
+    select d.work_order_number, s.store_number, s.city, d.title,
+           coalesce(d.work_order_type, 'Other') as work_order_type,
+           d.priority, e.full_name as assigned_to, at.team_name as assigned_team,
+           ct.team_name as completed_team, d.status, d.due_date, d.completed_date
+    from deferred_work_orders d
+    left join stores s on s.id = d.store_id
+    left join employees e on e.id = d.assigned_employee_id
+    left join teams at on at.id = d.assigned_team_id
+    left join teams ct on ct.id = d.completed_team_id
+    order by d.status, d.due_date nulls last, d.id
+"""
+DEFERRED_COMPLETED = """
+    select d.work_order_number, s.store_number, d.title, d.completed_date, d.notes,
+           coalesce(d.work_order_type, 'Other') as work_order_type,
+           at.team_name as assigned_team, ct.team_name as completed_team, e.full_name as assigned_to
+    from deferred_work_orders d left join stores s on s.id = d.store_id
+    left join employees e on e.id = d.assigned_employee_id
+    left join teams at on at.id = d.assigned_team_id
+    left join teams ct on ct.id = d.completed_team_id
+    where d.status = 'Completed'
+    order by d.completed_date desc nulls last, d.id
+"""
+DEFERRED_AVAILABLE = """
+    select d.id, d.work_order_number, s.store_number, s.city, d.title,
+           coalesce(d.work_order_type, 'Other') as work_order_type, d.description,
+           d.priority, d.status, at.team_name as assigned_team, d.due_date
+    from deferred_work_orders d left join stores s on s.id = d.store_id
+    left join teams at on at.id = d.assigned_team_id
+    where d.status in ('Available', 'Assigned', 'In Progress')
+      and not exists (
+          select 1 from schedule_items si where si.deferred_work_order_id = d.id
+            and si.work_type = 'Deferred Work Order' and si.status not in ('Cancelled', 'Skipped')
+      )
+    order by d.priority desc nulls last, d.due_date nulls last, d.id
+"""
+DEFERRED_VIEWS = {"available": DEFERRED_AVAILABLE, "completed": DEFERRED_COMPLETED, "reports": DEFERRED_REPORT}
+
+
+def report_file(frame, kind):
+    if kind == "pdf":
+        buffer = BytesIO()
+        build_pdf_document(buffer, "Deferred Work Order Report", frame)
+        return buffer.getvalue()
+    safe = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
+    return excel_bytes(safe) if kind == "xlsx" else csv_bytes(safe)
+
+
+def work_view(session, view, page, kind):
+    result = session.execute(text(DEFERRED_VIEWS[view]))
+    frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
+    if kind:
+        return report_file(frame, kind), "deferred_work_orders"
+    output = {"rows": json_records(frame.iloc[(page - 1) * 25:page * 25]), "total": len(frame)}
+    if view == "completed":
+        output["by_type"] = json_records(frame.groupby("work_order_type", dropna=False).size().reset_index(name="count"))
+    if view == "reports":
+        output["metrics"] = {"total": len(frame), "completed": int(frame["status"].eq("Completed").sum()),
+                             "active": int((~frame["status"].isin(("Completed", "Cancelled"))).sum()),
+                             "types": int(frame["work_order_type"].nunique())}
+        output["by_type"] = json_records(frame.groupby(["work_order_type", "status"], dropna=False).size().reset_index(name="count"))
+        teams = frame.assign(assigned_team=frame["assigned_team"].fillna("Unassigned"),
+                             completed_team=frame["completed_team"].fillna("Not completed"))
+        keys = ["assigned_team", "completed_team", "work_order_type", "status"]
+        output["by_team"] = json_records(teams.groupby(keys, dropna=False).size().reset_index(name="count"))
+    return output
 
 
 def assignment_options(session):
@@ -25,7 +97,7 @@ def assignment_options(session):
     }
 
 
-def scheduled(session, params):
+def scheduled(session, params, kind=None):
     today = date.today()
     start = parse_date(params.get("start", (today - timedelta(days=today.weekday())).isoformat()))
     end = parse_date(params.get("end", (start + timedelta(days=6)).isoformat()))
@@ -45,7 +117,15 @@ def scheduled(session, params):
         where si.work_type = 'Deferred Work Order' and si.schedule_date between :start and :end
         order by si.schedule_date, si.sequence_number, d.work_order_number, si.id
     """), {"start": start, "end": end})
-    return {"start": start, "end": end, "today": today, "rows": [dict(row) for row in rows.mappings()]}
+    results = [dict(row) for row in rows.mappings()]
+    if kind:
+        frame = pd.DataFrame(results, columns=list(rows.keys())).rename(
+            columns={"id": "schedule_item_id", "work_order_id": "dwo_id"})
+        return report_file(frame, kind), f"scheduled_deferred_wos_{start}_to_{end}"
+    return {"start": start, "end": end, "today": today, "rows": results,
+            "metrics": {"scheduled": len(results), "completed": sum(row["wo_status"] == "Completed" for row in results),
+                        "active": sum(row["wo_status"] not in ("Completed", "Cancelled") for row in results),
+                        "stores": len({row["store_number"] for row in results if row["store_number"] is not None})}}
 
 
 def parse_date(value):

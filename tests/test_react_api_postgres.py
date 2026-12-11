@@ -1647,6 +1647,7 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
 
 def test_deferred_create_and_edit_with_attachment(api_environment):
     import json
+    from openpyxl import load_workbook
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
@@ -1670,6 +1671,8 @@ def test_deferred_create_and_edit_with_attachment(api_environment):
         assert response.is_success, response.text
         identifier = response.json()["id"]
         assert client.get(base).json()["rows"][0]["status"] == "Available"
+        available = base + "/schedule/available"
+        assert client.get(available).json()["rows"][0]["id"] == identifier
         assert client.post(base + "/form", headers=headers, json=fields).status_code == 409
         path = f"{base}/{identifier}/form"
         record = client.get(path).json()["values"]
@@ -1692,6 +1695,7 @@ def test_deferred_create_and_edit_with_attachment(api_environment):
         assigned = client.post(assign, headers=headers, json=payload)
         assert assigned.is_success, assigned.text
         assert client.post(assign, headers=headers, json=payload).status_code == 409
+        assert client.get(available).json()["total"] == 0
         scheduled = base + "/schedule/scheduled"
         rows = client.get(scheduled).json()["rows"]
         assert len(rows) == 1 and rows[0]["work_order_id"] == identifier and rows[0]["wo_status"] == "Assigned"
@@ -1703,10 +1707,27 @@ def test_deferred_create_and_edit_with_attachment(api_environment):
         done = {"ids": [identifier], "date": payload["date"], "notes": "Sign repaired"}
         assert client.post(complete, headers=headers, json=done).json() == {"count": 1}
         assert client.post(complete, headers=headers, json=done).json() == {"count": 0}
-        after = client.get(scheduled).json()["rows"]
+        schedule_report = client.get(scheduled).json()
+        after = schedule_report["rows"]
         assert len(after) == 2
         assert all(row["wo_status"] == row["schedule_status"] == "Completed" for row in after)
         assert all(row["notes"] == "Sign repaired" for row in after)
+        assert schedule_report["metrics"] == {"scheduled": 2, "completed": 2, "active": 0, "stores": 1}
+        view = client.get(base + "/schedule/completed").json()
+        assert view["total"] == 1 and view["by_type"] == [{"work_order_type": "Repair", "count": 1}]
+        reports = base + "/schedule/reports"
+        report = client.get(reports).json()
+        assert report["metrics"] == {"total": 1, "completed": 1, "active": 0, "types": 1}
+        assert report["by_team"][0]["completed_team"] == choices["teams"][0]["label"]
+        assert client.get(reports, params={"format": "pdf"}).content.startswith(b"%PDF-")
+        assert b"Repair sign" in client.get(reports, params={"format": "csv"}).content
+        rows = list(load_workbook(BytesIO(client.get(reports, params={"format": "xlsx"}).content),
+                                  read_only=True)["Report"].values)
+        assert rows[1][rows[0].index("status")] == "Completed"
+        schedule_sheet = client.get(scheduled, params={"format": "xlsx", "start": payload["date"], "end": payload["date"]})
+        rows = list(load_workbook(BytesIO(schedule_sheet.content), read_only=True)["Report"].values)
+        assert len(rows) == 3 and rows[0][:2] == ("schedule_item_id", "dwo_id")
+        assert client.get(reports.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
 
 
 def test_followup_create_complete_and_workspace_isolation(api_environment):

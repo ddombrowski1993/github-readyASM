@@ -1520,14 +1520,28 @@ def deferred_schedule_read(request):
 
     schema = workspace_schema(request)
     action = request.path_params["action"]
-    if action not in {"assign", "scheduled"}:
+    if action not in {"assign", "scheduled", *react_deferred.DEFERRED_VIEWS}:
         raise ApiError(404, "Schedule view not found.")
+    kind = request.query_params.get("format")
+    allowed_formats = {"csv", "xlsx", "pdf"} if action == "reports" else ({"csv", "xlsx"} if action == "scheduled" else set())
+    if kind is not None and kind not in allowed_formats:
+        raise ApiError(400, "Choose a supported report format.")
+    _, page = search_params(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
-            data = (react_deferred.assignment_options(session) if action == "assign"
-                    else react_deferred.scheduled(session, request.query_params))
+            if action == "assign":
+                data = react_deferred.assignment_options(session)
+            elif action == "scheduled":
+                data = react_deferred.scheduled(session, request.query_params, kind)
+            else:
+                data = react_deferred.work_view(session, action, page, kind)
         except ValueError as error:
             raise ApiError(400, str(error)) from None
+    if kind:
+        content, filename = data
+        mime = {"csv": "text/csv", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "pdf": "application/pdf"}[kind]
+        return Response(content, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{filename}.{kind}"'})
     return safe_json(data)
 
 
