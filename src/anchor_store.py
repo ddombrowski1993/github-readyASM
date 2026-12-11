@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+
 import pandas as pd
 
 from src.city_anchors import city_anchor_rows, city_center_for, normalize_city, normalize_state
@@ -46,6 +48,10 @@ def app_city_center_for(city, state=""):
 
 
 def all_anchor_rows(include_inactive_custom=False):
+    return combined_anchor_rows(custom_anchor_rows(active_only=not include_inactive_custom))
+
+
+def combined_anchor_rows(custom):
     built_in = pd.DataFrame(city_anchor_rows())
     if built_in.empty:
         built_in = pd.DataFrame(columns=["city", "state", "latitude", "longitude"])
@@ -53,7 +59,6 @@ def all_anchor_rows(include_inactive_custom=False):
     built_in["source"] = "Built-in"
     built_in["active"] = True
     built_in["notes"] = ""
-    custom = custom_anchor_rows(active_only=not include_inactive_custom)
     if custom.empty:
         return built_in[["source", "city", "state", "latitude", "longitude", "active", "notes"]]
     custom = custom.copy()
@@ -70,7 +75,7 @@ def all_anchor_rows(include_inactive_custom=False):
     return combined.drop_duplicates(subset=["city", "state"], keep="first").sort_values(["state", "city", "source"])
 
 
-def save_custom_anchor(city, state, latitude, longitude, notes=""):
+def save_custom_anchor(city, state, latitude, longitude, notes="", *, workspace_session=None):
     city_key = normalize_city(city)
     state_key = normalize_state(state)
     if not city_key:
@@ -84,10 +89,11 @@ def save_custom_anchor(city, state, latitude, longitude, notes=""):
         return False, "Latitude and longitude must be numbers."
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         return False, "Latitude or longitude is outside the valid range."
-    with session_scope() as session:
+    with (session_scope() if workspace_session is None else nullcontext(workspace_session)) as session:
         existing = (
             session.query(CustomCityAnchor)
             .filter(CustomCityAnchor.city == city_key, CustomCityAnchor.state == state_key)
+            .with_for_update()
             .first()
         )
         if existing:
@@ -109,9 +115,9 @@ def save_custom_anchor(city, state, latitude, longitude, notes=""):
     return True, f"Saved anchor for {city_key.title()}, {state_key}."
 
 
-def deactivate_custom_anchor(anchor_id):
-    with session_scope() as session:
-        anchor = session.get(CustomCityAnchor, int(anchor_id))
+def deactivate_custom_anchor(anchor_id, *, workspace_session=None):
+    with (session_scope() if workspace_session is None else nullcontext(workspace_session)) as session:
+        anchor = session.get(CustomCityAnchor, int(anchor_id), with_for_update=True)
         if not anchor:
             return False, "Custom anchor was not found."
         anchor.active = False

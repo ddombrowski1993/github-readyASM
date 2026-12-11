@@ -240,6 +240,35 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_settings_city_anchor_override_lookup_and_deactivation(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/settings/anchors"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        assert client.get(path).status_code == 403
+        assert client.post(path + "/save", headers=headers, json={}).status_code == 403
+        assert client.post("/api/login", headers=headers, json={"identifier": "admin", "password": "test-password"}).is_success
+        values = {"city": "Columbus", "state": "oh", "latitude": 40.123, "longitude": -83.456, "notes": "Fixture override"}
+        assert client.post(path + "/save", json=values).status_code == 403
+        assert client.post(path + "/save", headers=headers, json={**values, "latitude": 100}).status_code == 400
+        assert client.post(path + "/save", headers=headers, json=values).is_success
+        listing = client.get(path, params={"q": "Columbus", "state": "OH"}).json()
+        row = next(row for row in listing["rows"] if row["city"] == "columbus")
+        assert row["source"] == "Custom" and row["latitude"] == 40.123
+        custom = listing["custom"][0]
+        other = client.get(path.replace("/3/", "/4/"), params={"source": "Custom"}).json()
+        assert not other["rows"]
+        assert client.post(path + "/lookup", headers=headers, json={"city": "Columbus", "state": "OH"}).json()["latitude"] == 40.123
+        assert client.post(path + "/deactivate", headers=headers, json={"id": custom["id"]}).is_success
+        restored = client.get(path, params={"q": "Columbus", "state": "OH"}).json()
+        assert next(row for row in restored["rows"] if row["city"] == "columbus")["source"] == "Built-in"
+        assert restored["custom"][0]["active"] is False
+
+
 def test_admin_account_access_status_and_password_are_protected(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

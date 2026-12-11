@@ -22,6 +22,7 @@ const AccountProfile = lazy(() => import('./AccountProfile'))
 const RegisterAccount = lazy(() => import('./RegisterAccount'))
 const RecoverAccount = lazy(() => import('./RecoverAccount'))
 const AdminAccounts = lazy(() => import('./AdminAccounts'))
+const WorkspaceSettings = lazy(() => import('./WorkspaceSettings'))
 
 const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred' }
 const groups = [
@@ -43,7 +44,7 @@ const legacyPaths = {
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', ...Object.keys(operations)])
+  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
@@ -164,6 +165,9 @@ function App() {
           <a className="button" href={legacyUrl(page, workspace)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
+        {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
+          <WorkspaceSettings key={workspace} workspace={workspace} onExpired={expire} />
+        </Suspense>}
         {page === 'Admin controls' && <Suspense fallback={<p role="status">Loading account access…</p>}>
           <AdminAccounts onExpired={expire} onSaved={loadSession}
             openProfile={identifier => { setWorkspace(identifier); navigate('My profile') }} />

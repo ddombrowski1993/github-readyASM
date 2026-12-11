@@ -260,6 +260,81 @@ def workspace_profile(request):
         return safe_json(dict(row))
 
 
+def settings_anchors(request):
+    import pandas as pd
+    from src.anchor_store import combined_anchor_rows
+
+    admin_actor(request)
+    schema = workspace_schema(request)
+    query, page = search_params(request)
+    state = request.query_params.get("state", "").strip().upper()
+    source = request.query_params.get("source", "")
+    if len(state) > 2 or source not in ("", "Custom", "Built-in"):
+        raise ApiError(400, "Choose a valid state and anchor source.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        custom = pd.read_sql_query(text("""
+            select id, city, state, latitude, longitude, notes, active from custom_city_anchors order by state, city
+        """), session.connection())
+    frame = combined_anchor_rows(custom[custom["active"].eq(True)])
+    counts = [{"state": code, "count": int(count)} for code, count in frame.groupby("state").size().items()]
+    active_count = len(frame)
+    if query:
+        frame = frame[frame["city"].str.contains(query, regex=False, case=False, na=False)]
+    if state:
+        frame = frame[frame["state"].eq(state)]
+    if source:
+        frame = frame[frame["source"].eq(source)]
+    return JSONResponse({"rows": workflows.json_records(frame.iloc[(page - 1) * 25:page * 25]),
+                         "total": len(frame), "active_count": active_count, "state_counts": counts,
+                         "custom": workflows.json_records(custom)})
+
+
+async def settings_anchor_write(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_settings_anchor, request, await json_payload(request, limit=8192))
+
+
+def commit_settings_anchor(request, payload):
+    from src.anchor_store import deactivate_custom_anchor, save_custom_anchor
+    from src.models import AuditLog
+    from src.react_stores import workspace_geocoder
+
+    actor = admin_actor(request)
+    schema = workspace_schema(request)
+    action = request.path_params["action"]
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        identifier = None
+        if action in ("lookup", "save"):
+            city, state, notes = (payload.get(key, "") for key in ("city", "state", "notes"))
+            if any(not isinstance(value, str) or len(value) > limit for value, limit in ((city, 120), (state, 2), (notes, 8000))):
+                raise ApiError(400, "Enter valid city, state, and notes.")
+            if not city.strip() or len(state.strip()) != 2:
+                raise ApiError(400, "Enter a city and two-letter state.")
+            if action == "lookup":
+                result = workspace_geocoder(session)("", city, state, "")
+                if not result:
+                    raise ApiError(404, "No anchor was found for this city and state.")
+                return safe_json({key: result.get(key) for key in ("latitude", "longitude", "match_quality")})
+            session.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key": "city-anchors:" + schema})
+            latitude, longitude = payload.get("latitude"), payload.get("longitude")
+            if isinstance(latitude, bool) or isinstance(longitude, bool):
+                raise ApiError(400, "Latitude and longitude must be numbers.")
+            saved, message = save_custom_anchor(city, state, latitude, longitude, notes, workspace_session=session)
+        elif action == "deactivate":
+            identifier = payload.get("id")
+            if type(identifier) is not int or identifier < 1:
+                raise ApiError(400, "Choose a custom anchor.")
+            saved, message = deactivate_custom_anchor(identifier, workspace_session=session)
+        else:
+            raise ApiError(404, "City anchor action not found.")
+        if not saved:
+            raise ApiError(400, message)
+        session.add(AuditLog(action_type="custom city anchor saved" if action == "save" else "custom city anchor deactivated",
+                             table_name="custom_city_anchors", record_id=identifier, description=f"{message} By {actor['username']}."))
+        session.commit()
+    return JSONResponse({"message": message})
+
+
 async def workspace_profile_write(request):
     require_origin(request)
     return await run_in_threadpool(commit_workspace_profile, request, await json_payload(request, limit=8192))
@@ -2771,6 +2846,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard", dashboard),
         Route("/api/workspaces/{workspace}/profile", workspace_profile),
         Route("/api/workspaces/{workspace}/profile", workspace_profile_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/settings/anchors", settings_anchors),
+        Route("/api/workspaces/{workspace}/settings/anchors/{action}", settings_anchor_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/employee-register", employee_list),
