@@ -1,0 +1,107 @@
+"""Workspace employee profiles and form options."""
+from datetime import date
+
+from sqlalchemy import and_, or_, select
+
+from src.database import write_undo_snapshot
+from src.models import AuditLog, Employee, Store, Team
+from src.react_stores import coordinates
+from src.react_territories import TerritoryConflict
+
+ROLES = ("Brand Enhancement", "PMT", "Calibration")
+FIELDS = ("first_name", "last_name", "employee_number", "phone", "email", "truck_number",
+          "home_address", "home_city", "home_state", "home_zip", "notes", "inactive_reason")
+BET_TEAM = or_(Team.team_type == "Brand Enhancement",
+               and_(or_(Team.team_type.in_(("", "Other")), Team.team_type.is_(None)),
+                    select(Store.id).where(Store.active.is_(True), Store.assigned_brand_team_id == Team.id).exists()))
+
+
+def employee_form(session, identifier):
+    employee = session.get(Employee, identifier) if identifier is not None else None
+    if identifier is not None and employee is None:
+        return None
+    team = employee.team_id if employee else None
+    store = employee.drop_ship_store_id if employee else None
+    teams = session.scalars(select(Team).where(or_(BET_TEAM, Team.id == team),
+                                              True if employee else Team.active.is_(True)).order_by(Team.team_name))
+    stores = session.scalars(select(Store).where(or_(Store.active.is_(True), Store.id == store)).order_by(Store.store_number))
+    profile = None
+    if employee:
+        profile = {key: getattr(employee, key) for key in (*FIELDS, "role", "team_id", "drop_ship_store_id",
+                   "hire_date", "home_latitude", "home_longitude", "monthly_pmt_store_target", "active", "updated_at")}
+        names = employee.full_name.split(maxsplit=1)
+        for index, field in enumerate(("first_name", "last_name")):
+            profile[field] = profile[field] or (names[index] if len(names) > index else "")
+    return {
+        "employee": profile,
+        "roles": list(dict.fromkeys([*ROLES, *([employee.role] if employee and employee.role else [])])),
+        "teams": [{"value": str(row.id), "label": row.team_name} for row in teams],
+        "stores": [{"value": str(row.id), "label": " · ".join(filter(None, (
+            row.store_number, row.store_name, ", ".join(filter(None, (row.city, row.state))),
+        )))} for row in stores],
+    }
+
+
+def related_identifier(value):
+    if value in ("", None):
+        return None
+    if not isinstance(value, str) or not value.isascii() or not value.isdecimal() or len(value) > 9:
+        raise ValueError("Choose a valid team or drop ship store.")
+    return int(value)
+
+
+def save_profile(session, identifier, payload, actor):
+    employee = session.scalar(select(Employee).where(Employee.id == identifier).with_for_update()) if identifier is not None else None
+    if identifier is not None and employee is None:
+        return None
+    if employee and (not employee.updated_at or employee.updated_at.isoformat() != payload.get("version")):
+        raise TerritoryConflict("This employee changed. Reload the form before saving.")
+    values = {}
+    for key in FIELDS:
+        value = payload.get(key, "")
+        limit = getattr(Employee.__table__.c[key].type, "length", None) or 8000
+        if not isinstance(value, str) or len(value) > limit:
+            raise ValueError(f"Enter valid {key.replace('_', ' ')} text.")
+        values[key] = value.strip() or None
+    full_name = " ".join(value for value in (values["first_name"], values["last_name"]) if value)
+    if not full_name:
+        raise ValueError("Enter a first or last name.")
+    role = payload.get("role")
+    if role not in ROLES and not (employee and employee.role and role == employee.role):
+        raise ValueError("Choose an employee role.")
+    team = related_identifier(payload.get("team_id"))
+    allowed_team = team is not None and session.scalar(select(Team.id).where(
+        Team.id == team, or_(BET_TEAM, Team.id == (employee.team_id if employee else None)),
+        True if employee else Team.active.is_(True),
+    ))
+    if team is not None and (role != "Brand Enhancement" or not allowed_team):
+        raise ValueError("Choose a Brand Enhancement team from this workspace.")
+    store = related_identifier(payload.get("drop_ship_store_id"))
+    existing_store = session.get(Store, store) if store is not None else None
+    if store is not None and (not existing_store or (not existing_store.active and not (employee and employee.drop_ship_store_id == store))):
+        raise ValueError("Choose an active drop ship store from this workspace.")
+    try:
+        hire_date = date.fromisoformat(payload["hire_date"]) if payload.get("hire_date") else None
+        target = payload.get("monthly_pmt_store_target", "10")
+        if not isinstance(target, str) or not target.isdecimal() or len(target) > 3 or not 1 <= int(target) <= 100:
+            raise ValueError()
+    except (ValueError, TypeError):
+        raise ValueError("Enter a valid hire date and a monthly target from 1 to 100.") from None
+    latitude, longitude = coordinates({"latitude": payload.get("home_latitude"), "longitude": payload.get("home_longitude")}, required=False)
+    active = employee.active if employee else payload.get("active", True)
+    if type(active) is not bool:
+        raise ValueError("Choose a valid employee status.")
+    values.update(full_name=full_name, role=role, team_id=team, drop_ship_store_id=store, hire_date=hire_date,
+                  monthly_pmt_store_target=int(target), home_latitude=latitude, home_longitude=longitude,
+                  active=active, inactive_reason=None if active else values["inactive_reason"])
+    write_undo_snapshot(session.connection(), ["employees"], "Employee profile saved")
+    if employee is None:
+        employee = Employee(**values)
+        session.add(employee)
+    else:
+        for key, value in values.items():
+            setattr(employee, key, value)
+    session.flush()
+    session.add(AuditLog(action_type="employee updated" if identifier is not None else "employee added",
+                         table_name="employees", record_id=employee.id, description=f"{full_name}; saved by {actor}."))
+    return {"id": employee.id}

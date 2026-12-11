@@ -240,6 +240,39 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_employee_profile_create_edit_and_validate_workspace_references(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/employee-profile"
+    payload = {"first_name": "Fixture", "last_name": "Employee", "employee_number": "E200",
+               "role": "Brand Enhancement", "team_id": "1", "drop_ship_store_id": "1",
+               "phone": "555-0100", "hire_date": "2024-01-02", "home_city": "Dayton",
+               "home_latitude": "39.76", "home_longitude": "-84.19", "monthly_pmt_store_target": "8"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403
+        assert client.post(path.replace("/3/", "/4/"), headers=headers, json=payload).status_code == 403
+        options = client.get(path).json()
+        assert options["teams"] == [{"value": "1", "label": "Existing BET team"}]
+        assert client.post(path, headers=headers, json={**payload, "team_id": "99999"}).status_code == 400
+        assert client.post(path, headers=headers, json={**payload, "monthly_pmt_store_target": "101"}).status_code == 400
+        saved = client.post(path, headers=headers, json=payload)
+        assert saved.is_success, saved.text
+        assert client.post(path, headers=headers, json=payload).status_code == 409
+        profile = path + "/" + str(saved.json()["id"])
+        data = client.get(profile).json()["employee"]
+        assert (data["drop_ship_store_id"], data["team_id"], data["monthly_pmt_store_target"]) == (1, 1, 8)
+        assert (data["home_latitude"], data["hire_date"]) == (39.76, "2024-01-02")
+        update = {**payload, "version": data["updated_at"], "phone": "555-0101", "active": False}
+        assert client.patch(profile, headers=headers, json=update).is_success
+        assert client.patch(profile, headers=headers, json=update).status_code == 409
+        current = client.get(profile).json()["employee"]
+        assert current["phone"] == "555-0101" and current["active"] is True
+
+
 def test_managed_store_rollup_filters_exports_and_scope(api_environment):
     from io import BytesIO
     from openpyxl import load_workbook

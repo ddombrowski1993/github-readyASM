@@ -1,0 +1,101 @@
+import React, { useState } from 'react'
+import { api, Pending, post, useResource } from './live'
+import { Button, Panel, Select } from './ui'
+
+const identity = { first_name: 'First name', last_name: 'Last name', employee_number: 'Employee number' }
+const contact = { phone: 'Phone', email: 'Email', truck_number: 'Truck number' }
+const location = { home_address: 'Home address', home_city: 'Home city', home_state: 'Home state', home_zip: 'Home ZIP' }
+
+function Inputs({ fields, row }) {
+  return Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
+    <input name={key} defaultValue={row?.[key] ?? ''} />
+  </label>)
+}
+
+export default function EmployeeProfile({ workspace, identifier, onExpired, onClose, onSaved }) {
+  const base = 'workspaces/' + workspace
+  const path = base + '/employee-profile' + (identifier ? '/' + identifier : '')
+  const { data, error } = useResource(path, onExpired)
+  return <Panel title={identifier ? 'Edit employee profile' : 'New employee'} action={<Button onClick={onClose}>Close employee form</Button>}>
+    {data ? <ProfileFields data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} />
+      : <Pending error={error} />}
+  </Panel>
+}
+
+function ProfileFields({ data, path, lookupPath, onExpired, onSaved }) {
+  const row = data.employee
+  const [role, setRole] = useState(row?.role || 'Brand Enhancement')
+  const [team, setTeam] = useState(String(row?.team_id ?? ''))
+  const [store, setStore] = useState(String(row?.drop_ship_store_id ?? ''))
+  const [lat, setLat] = useState(row?.home_latitude ?? '')
+  const [lon, setLon] = useState(row?.home_longitude ?? '')
+  const [active, setActive] = useState(row?.active ?? true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function save(event) {
+    event.preventDefault()
+    const values = Object.fromEntries(new FormData(event.currentTarget))
+    const lookup = event.nativeEvent.submitter?.value === 'locate'
+    setBusy(true)
+    setError('')
+    try {
+      const address = Object.fromEntries(Object.keys(location).map(key => [key.slice(5), values[key]]))
+      const auto = values.geocode === 'on' && lat === '' && lon === '' && Object.values(address).some(value => value.trim())
+      if (lookup || auto) {
+        try {
+          const found = await post(lookupPath, address)
+          setLat(found.latitude); setLon(found.longitude)
+          values.home_latitude = found.latitude
+          values.home_longitude = found.longitude
+        } catch (failure) {
+          if (lookup || failure.status !== 400) throw failure
+        }
+      }
+      if (lookup) return
+      await api(path, { method: row ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        ...values, role, team_id: role === 'Brand Enhancement' ? team : '', drop_ship_store_id: store, active, version: row?.updated_at,
+      }) })
+      onSaved()
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <form onSubmit={save}>
+    <h3>Employee information</h3>
+    <div className="filterbar">
+      <Inputs fields={identity} row={row} />
+      <Select label="Role" value={role} options={data.roles} onChange={setRole} />
+      {role === 'Brand Enhancement' && <Select label="Team" value={team} onChange={setTeam}
+        options={[{ label: 'No team', value: '' }, ...data.teams]} />}
+      <label className="select-control">Monthly PMT store target<input name="monthly_pmt_store_target" type="number" min="1" max="100"
+        defaultValue={row?.monthly_pmt_store_target ?? 10} required /></label>
+    </div>
+    <h3>Contact and equipment</h3>
+    <div className="filterbar">
+      <Inputs fields={contact} row={row} />
+      <label className="select-control">Hire date<input name="hire_date" type="date" defaultValue={row?.hire_date || ''} /></label>
+      <Select label="Drop ship store" value={store} onChange={setStore}
+        options={[{ label: 'No drop ship store', value: '' }, ...data.stores]} />
+    </div>
+    <h3>Home location</h3>
+    <div className="filterbar">
+      <Inputs fields={location} row={row} />
+      <label className="select-control">Home latitude<input name="home_latitude" type="number" step="any" min="-90" max="90"
+        value={lat} onChange={event => setLat(event.target.value)} /></label>
+      <label className="select-control">Home longitude<input name="home_longitude" type="number" step="any" min="-180" max="180"
+        value={lon} onChange={event => setLon(event.target.value)} /></label>
+      <Button type="submit" value="locate" formNoValidate disabled={busy}>Find home coordinates</Button>
+      <label><input type="checkbox" name="geocode" defaultChecked={!row} /> Look up missing coordinates on save</label>
+    </div>
+    <div className="filterbar">
+      {!row && <label><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active employee</label>}
+      {!active && <label className="select-control">Inactive reason<input name="inactive_reason" defaultValue={row?.inactive_reason ?? ''} /></label>}
+      <label className="select-control">Employee notes<textarea name="notes" defaultValue={row?.notes ?? ''} /></label>
+      <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Working…' : 'Save employee'}</Button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+  </form>
+}

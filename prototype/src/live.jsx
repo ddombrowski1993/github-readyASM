@@ -4,6 +4,7 @@ import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
 const DashboardCharts = lazy(() => import('./dashboardCharts'))
 const StoreImport = lazy(() => import('./StoreImport'))
+const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
 
 export async function api(path, options) {
   const response = await fetch('/api/' + path, options)
@@ -113,8 +114,6 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
   const [edit, setEdit] = useState(null)
-  const [editError, setEditError] = useState('')
-  const [saving, setSaving] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const [managed, setManaged] = useState(false)
   const [request, setRequest] = useState({ query: '', page: 1 })
@@ -133,27 +132,6 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   }
   const exportUrl = format => '/api/' + path + '?' + new URLSearchParams({ ...filters, q: query, format })
   const title = employees ? 'Employees' : 'Stores'
-  const fields = employees ? { phone: 'Phone' } : { store_name: 'Store name' }
-  async function save(event) {
-    event.preventDefault()
-    const input = new FormData(event.currentTarget)
-    const changes = Object.fromEntries(Object.keys(fields).map(key => [key, input.get(key)]))
-    setSaving(true)
-    setEditError('')
-    try {
-      await api('workspaces/' + workspace + '/directory/' + kind + '/' + edit.id, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: edit.updated_at, changes }),
-      })
-      setEdit(null)
-      setRevision(revision + 1)
-    } catch (error) {
-      if (error.status === 401) onExpired()
-      else setEditError(error.message)
-    } finally {
-      setSaving(false)
-    }
-  }
   const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
   const switcher = !employees && ['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Store scope">
     <Button variant={!managed ? 'primary' : 'secondary'} aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace stores</Button>
@@ -162,10 +140,13 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   if (managed) return <><div className="page-title"><h1>Stores</h1></div>{switcher}<ManagedStores onExpired={onExpired} /></>
   return <><div className="page-title"><h1>{title}</h1></div>
     {switcher}
-    {!employees && <div className="filterbar">
-      <Button variant="primary" onClick={() => { setEdit({ id: null }); setEditError('') }}>Add store</Button>
-      <Button onClick={() => setShowImport(value => !value)}>Review store workbook</Button>
-    </div>}
+    <div className="filterbar">
+      <Button variant="primary" onClick={() => setEdit({ id: null })}>{employees ? 'Add employee' : 'Add store'}</Button>
+      {!employees && <Button onClick={() => setShowImport(value => !value)}>Review store workbook</Button>}
+    </div>
+    {employees && edit && <Suspense fallback={<Pending />}><EmployeeProfile key={edit.id ?? 'new'} workspace={workspace}
+      identifier={edit.id} onExpired={onExpired} onClose={() => setEdit(null)}
+      onSaved={() => { setEdit(null); setRevision(value => value + 1) }} /></Suspense>}
     {!employees && showImport && <Suspense fallback={<Pending />}><StoreImport key={workspace} workspace={workspace}
       onExpired={onExpired} onClose={() => setShowImport(false)} onImported={() => setRevision(value => value + 1)} /></Suspense>}
     {!employees && edit && <StoreForm key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
@@ -198,17 +179,11 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
         <td>{(employees ? row.role : [row.city, row.state].filter(Boolean).join(', ')) || '—'}</td>
         <td>{(employees ? [row.base_city, row.base_state].filter(Boolean).join(', ') : row.area) || '—'}</td>
         <td><span className={'badge ' + (row.active ? 'mint' : 'gray')}>{row.active ? 'Active' : 'Inactive'}</span></td>
-        <td><Button onClick={() => { setEdit(row); setEditError('') }}>Edit</Button></td>
+        <td><Button onClick={() => setEdit(row)}>Edit</Button></td>
       </tr>)}</tbody></table>{!data.rows.length && <p className="empty">No matching records.</p>}</div>
       <div className="pagination"><span>{data.total} results</span><div><Button icon={ChevronLeft} disabled={request.page === 1} onClick={() => setRequest({ ...request, page: request.page - 1 })}>Previous</Button><span>{request.page} / {pageCount}</span><Button icon={ChevronRight} disabled={request.page >= pageCount} onClick={() => setRequest({ ...request, page: request.page + 1 })}>Next</Button></div></div>
       </> : <Pending error={error} />}
     </Panel>
-    {employees && edit && <Panel title="Edit employee contact"><form className="inline-edit" onSubmit={save}>
-      {Object.entries(fields).map(([key, label]) => <label key={key}>{label}<input name={key} defaultValue={edit[key] ?? ''} /></label>)}
-      {editError && <p role="alert">{editError}</p>}
-      <Button type="submit" variant="primary" disabled={saving}>Save changes</Button>
-      <Button type="button" disabled={saving} onClick={() => { setEdit(null); setRevision(revision + 1) }}>Close and reload</Button>
-    </form></Panel>}
   </>
 }
 
