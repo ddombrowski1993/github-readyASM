@@ -346,6 +346,34 @@ def settings_status(request):
         })
 
 
+def settings_managed_summary(request):
+    user = claims_actor(request)
+    engine = request.app.state.engine
+    accounts = managed_account_details(engine, user)
+    definitions = {
+        "stores": ("stores", "active is true"),
+        "employees": ("employees", "active is true"),
+        "open_stops": ("schedule_items", "status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay')"),
+        "open_followups": ("followups", "status not in ('Completed','Cancelled')"),
+        "deferred_orders": ("deferred_work_orders", "status in ('Available','Assigned','In Progress')"),
+    }
+    rows = []
+    with engine.connect() as connection:
+        inspector = inspect(connection)
+        for account in accounts:
+            slug = account["account_slug"] or ""
+            schema = _safe_identifier("fp_" + slug)
+            tables = set(inspector.get_table_names(schema=schema)) if slug else set()
+            columns = [
+                f'(select count(*) from "{schema}"."{table}" where {condition}) as {field}'
+                if table in tables else f"null as {field}"
+                for field, (table, condition) in definitions.items()
+            ]
+            counts = connection.execute(text("select " + ", ".join(columns))).mappings().one()
+            rows.append({**account, **dict(counts)})
+    return safe_json({"rows": rows})
+
+
 async def settings_sample_write(request):
     require_origin(request)
     return await run_in_threadpool(commit_settings_sample, request, await json_payload(request, limit=2048))
@@ -2093,7 +2121,8 @@ def managed_account_details(engine, user):
         return [dict(row) for row in connection.execute(text("""
             select id, first_name, last_name, email, account_slug, manager_user_id,
                    to_jsonb(u)->>'position_title' as position_title, to_jsonb(u)->>'s_number' as s_number,
-                   to_jsonb(u)->>'city' as city, to_jsonb(u)->>'state' as state
+                   to_jsonb(u)->>'city' as city, to_jsonb(u)->>'state' as state,
+                   to_jsonb(u)->>'zip_code' as zip, coalesce(account_role, 'User') as role
             from public.app_users u where id = any(:permitted) order by id
         """), {"permitted": sorted(permitted)}).mappings()]
 
@@ -3006,6 +3035,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/settings/anchors/{action}", settings_anchor_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/backup", settings_backup),
         Route("/api/workspaces/{workspace}/settings/status", settings_status),
+        Route("/api/settings/managed-summary", settings_managed_summary),
         Route("/api/workspaces/{workspace}/settings/sample", settings_sample_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/restore-preview", settings_restore_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/restore-apply", settings_restore_preview, methods=["POST"]),

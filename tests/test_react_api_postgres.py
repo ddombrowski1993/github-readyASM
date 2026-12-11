@@ -240,6 +240,37 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_managed_account_summary_counts_and_workspace_scope(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/settings/managed-summary"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.followups (store_id, issue_title, status, created_at, updated_at)
+            values (1, 'Summary issue', 'Open', now(), now()), (1, 'Closed issue', 'Completed', now(), now());
+            insert into fp_member.deferred_work_orders (store_id, title, status, created_at, updated_at)
+            values (1, 'Summary deferred', 'Available', now(), now());
+        """)
+    for user in ("member", "manager", "admin"):
+        with TestClient(create_app(), base_url=origin) as client:
+            assert client.post("/api/login", headers=headers,
+                               json={"identifier": user, "password": "test-password"}).is_success
+            response = client.get(path)
+            if user == "member":
+                assert response.status_code == 403
+                continue
+            assert response.is_success, response.text
+            accounts = {row["id"]: row for row in response.json()["rows"]}
+            assert (4 in accounts) == (user == "admin")
+            assert accounts[2]["stores"] is None
+            member = accounts[3]
+            assert (member["stores"], member["employees"], member["open_stops"],
+                    member["open_followups"], member["deferred_orders"]) == (1, 2, 1, 3, 1)
+
+
 def test_workspace_settings_status_and_sample_actions(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

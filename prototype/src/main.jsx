@@ -166,7 +166,8 @@ function App() {
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
-          <WorkspaceSettings key={workspace} workspace={workspace} onExpired={expire} />
+          <WorkspaceSettings key={workspace} workspace={workspace} onExpired={expire} navigate={navigate}
+            openWorkspace={identifier => { setWorkspace(identifier); navigate('dashboard') }} />
         </Suspense>}
         {page === 'Admin controls' && <Suspense fallback={<p role="status">Loading account access…</p>}>
           <AdminAccounts onExpired={expire} onSaved={loadSession}

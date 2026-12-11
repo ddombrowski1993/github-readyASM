@@ -5,19 +5,42 @@ import { Button, Panel, Select } from './ui'
 const fields = { city: 'City', state: 'State code', latitude: 'Latitude', longitude: 'Longitude', notes: 'Notes' }
 const blank = { city: '', state: '', latitude: '', longitude: '', notes: '' }
 
-export default function WorkspaceSettings({ workspace, onExpired }) {
+export default function WorkspaceSettings({ workspace, onExpired, navigate, openWorkspace }) {
   const [tab, setTab] = useState('City anchors')
   return <>
     <div className="page-title"><h1>Settings</h1></div>
     <div className="filterbar" role="group" aria-label="Settings sections">
-      {['Status', 'Sample data', 'City anchors', 'Backup', 'Audit log'].map(label => <Button key={label} aria-pressed={tab === label}
+      {['Status', 'Sample data', 'City anchors', 'Backup', 'Audit log', 'Managed accounts'].map(label => <Button key={label} aria-pressed={tab === label}
         variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
+      <Button onClick={() => navigate('Admin controls')}>Account access</Button>
+      <Button onClick={() => navigate('My profile')}>My profile</Button>
     </div>
     {tab === 'Status' ? <WorkspaceStatus workspace={workspace} onExpired={onExpired} />
       : tab === 'Sample data' ? <WorkspaceSamples workspace={workspace} onExpired={onExpired} />
+      : tab === 'Managed accounts' ? <ManagedAccountSummary onExpired={onExpired} openWorkspace={openWorkspace} />
       : tab === 'City anchors' ? <CityAnchors workspace={workspace} onExpired={onExpired} />
       : <WorkspaceBackup key={tab} workspace={workspace} onExpired={onExpired} audit={tab === 'Audit log'} />}
   </>
+}
+
+const summaryFields = { email: 'Email', role: 'Role', position_title: 'Position', s_number: 'S Number',
+  city: 'City', state: 'State', zip: 'ZIP', account_slug: 'Workspace', stores: 'Active stores',
+  employees: 'Active employees', open_stops: 'Open schedule items', open_followups: 'Open follow-ups',
+  deferred_orders: 'Deferred work orders' }
+
+function ManagedAccountSummary({ onExpired, openWorkspace }) {
+  const { data, error } = useResource('settings/managed-summary', onExpired)
+  return <Panel title="Managed account summary" subtitle="Review operational counts and open an individual workspace.">
+    {!data ? <Pending error={error} /> : <div className="table-wrap"><table><thead><tr>
+      <th scope="col">Name</th>{Object.values(summaryFields).map(label => <th key={label} scope="col">{label}</th>)}
+      <th scope="col">Actions</th></tr></thead>
+      <tbody>{data.rows.map(row => <tr key={row.id}>
+        <th scope="row">{[row.first_name, row.last_name].filter(Boolean).join(' ') || row.email}</th>
+        {Object.keys(summaryFields).map(field => <td key={field}>{row[field] == null ? 'Unavailable' : row[field] === '' ? '—' : row[field]}</td>)}
+        <td><Button disabled={!row.account_slug || row.stores == null} onClick={() => openWorkspace(String(row.id))}>Open workspace dashboard</Button></td>
+      </tr>)}</tbody>
+    </table></div>}
+  </Panel>
 }
 
 function WorkspaceStatus({ workspace, onExpired }) {
