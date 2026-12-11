@@ -28,7 +28,7 @@ from src.database import apply_automatic_schedule_completion, get_database_statu
 from src.geocoding import geocode_address
 from src.imports import import_employees, import_stores, sample_employee_template, sample_store_template
 from src.models import Employee, Store
-from src.workspace_backup import CSV_TABLES, RESTORE_TABLES, workspace_backup_bytes
+from src.workspace_backup import CSV_TABLES, RESTORE_TABLES, workspace_backup_bytes, workspace_restore_preview
 from src.utils import apply_theme, ensure_database_or_stop, page_header, require_page_access, sidebar_nav
 
 
@@ -119,34 +119,12 @@ def full_workspace_backup_bytes():
 
 def restore_workbook_preview(uploaded_file):
     uploaded_file.seek(0)
-    workbook = pd.ExcelFile(uploaded_file)
-    rows = []
-    for sheet in workbook.sheet_names:
-        if sheet.startswith("_") or sheet not in RESTORE_TABLES:
-            continue
-        df = workbook.parse(sheet, dtype=object).fillna("")
-        columns = table_columns(sheet)
-        import_cols = [column for column in df.columns if column in columns]
-        missing_required = []
-        if sheet in {"stores"} and "store_number" not in import_cols:
-            missing_required.append("store_number")
-        if sheet == "schedule_items" and "schedule_date" not in import_cols:
-            missing_required.append("schedule_date")
-        existing = safe_query(f"select * from {sheet}")
-        existing_ids = set(existing["id"].dropna().astype(str)) if not existing.empty and "id" in existing.columns else set()
-        id_matches = int(df["id"].astype(str).isin(existing_ids).sum()) if "id" in df.columns and existing_ids else 0
-        rows.append(
-            {
-                "Table": sheet,
-                "Rows Found": len(df),
-                "Importable Columns": len(import_cols),
-                "Existing ID Matches": id_matches,
-                "New / Natural-Key Review": max(len(df) - id_matches, 0),
-                "Missing Required Columns": ", ".join(missing_required),
-                "Ready": not missing_required and bool(import_cols),
-            }
-        )
-    return pd.DataFrame(rows)
+
+    def ids_for(table):
+        values = safe_query(f"select id from {table}")
+        return set(values["id"].dropna().astype(str)) if "id" in values else set()
+
+    return workspace_restore_preview(uploaded_file, table_columns, ids_for)
 
 
 def apply_restore_workbook(uploaded_file):

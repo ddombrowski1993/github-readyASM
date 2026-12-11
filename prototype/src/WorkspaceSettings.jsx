@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Pending, post, useResource } from './live'
+import { api, Pending, post, useResource } from './live'
 import { Button, Panel, Select } from './ui'
 
 const fields = { city: 'City', state: 'State code', latitude: 'Latitude', longitude: 'Longitude', notes: 'Notes' }
@@ -30,6 +30,7 @@ function WorkspaceBackup({ workspace, onExpired, audit }) {
     {!audit && <Panel title="Full workspace backup" subtitle="Download the Field Planner workbook for the selected workspace.">
       <a className="button primary" href={'/api/' + path + '?format=xlsx'}>Export full workspace backup</a>
     </Panel>}
+    {!audit && <RestorePreview workspace={workspace} onExpired={onExpired} />}
     <Panel title={audit ? 'Audit log' : 'Single table CSV backup'}>
       <div className="filterbar">
         {!audit && <Select label="Backup table" value={table} onChange={value => { setTable(value); setPage(1) }}
@@ -52,6 +53,45 @@ function WorkspaceBackup({ workspace, onExpired, audit }) {
       </>}
     </Panel>
   </>
+}
+
+function RestorePreview({ workspace, onExpired }) {
+  const [file, setFile] = useState(null)
+  const [rows, setRows] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function review(event) {
+    event.preventDefault()
+    if (!file) return
+    setRows(null)
+    setError('')
+    setBusy(true)
+    try {
+      const params = new URLSearchParams({ name: file.name })
+      const result = await api('workspaces/' + workspace + '/settings/restore-preview?' + params, {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+      })
+      setRows(result.rows)
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Panel title="Review a workspace backup" subtitle="Check which workbook sheets match the selected workspace. Applying a restore is available in the legacy interface.">
+    <form className="filterbar" onSubmit={review}>
+      <label className="select-control">Backup workbook<input type="file" accept=".xlsx,.xlsm" disabled={busy}
+        onChange={event => { setFile(event.target.files[0] || null); setRows(null); setError('') }} /></label>
+      <Button type="submit" variant="primary" disabled={busy || !file}>{busy ? 'Reviewing…' : 'Preview restore'}</Button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    {rows && <div className="table-wrap"><table>
+      <thead><tr>{Object.keys(rows[0]).map(field => <th key={field} scope="col">{field}</th>)}</tr></thead>
+      <tbody>{rows.map(row => <tr key={row.Table}>{Object.entries(row).map(([key, value]) =>
+        <td key={key}>{typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value || (value === 0 ? '0' : '—')}</td>)}</tr>)}</tbody>
+    </table></div>}
+  </Panel>
 }
 
 function CityAnchors({ workspace, onExpired }) {

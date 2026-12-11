@@ -272,6 +272,16 @@ def test_workspace_backup_exports_only_selected_schema(api_environment):
         assert dict(zip(header, row))["store_name"] == "Member store"
         assert workbook["stores"].cell(2, header.index("notes") + 1).data_type == "s"
         assert list(workbook["_manifest"].values)[1][1] == "member"
+        restore = path.replace("/backup", "/restore-preview")
+        upload_headers = {**headers, "Content-Type": "application/octet-stream"}
+        params = {"name": "fixture.xlsx"}
+        response = client.post(restore, params=params, headers=upload_headers, content=exported.content)
+        assert response.is_success, response.text
+        stores = next(row for row in response.json()["rows"] if row["Table"] == "stores")
+        assert stores["Ready"] and stores["Existing ID Matches"] == 1
+        assert client.post(restore, params=params, headers=upload_headers, content=b"invalid").status_code == 400
+        assert client.post(restore, params=params, headers={"Content-Type": "application/octet-stream"},
+                           content=exported.content).status_code == 403
 
 
 def test_settings_city_anchor_override_lookup_and_deactivation(api_environment):

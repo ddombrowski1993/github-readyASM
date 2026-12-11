@@ -16,6 +16,26 @@ CSV_TABLES = (
 )
 
 
+def workspace_restore_preview(upload, columns_for, ids_for):
+    """Describe recognized sheets without changing the destination."""
+    rows = []
+    with pd.ExcelFile(upload, engine="openpyxl") as workbook:
+        for sheet in workbook.sheet_names:
+            if sheet not in RESTORE_TABLES:
+                continue
+            frame = workbook.parse(sheet, dtype=object).fillna("")
+            usable = set(frame.columns).intersection(columns_for(sheet))
+            required = {"stores": {"store_number"}, "schedule_items": {"schedule_date"}}.get(sheet, set())
+            missing = sorted(required - usable)
+            matches = int(frame["id"].astype(str).isin(ids_for(sheet)).sum()) if "id" in usable else 0
+            rows.append({
+                "Table": sheet, "Rows Found": len(frame), "Importable Columns": len(usable),
+                "Existing ID Matches": matches, "New / Natural-Key Review": len(frame) - matches,
+                "Missing Required Columns": ", ".join(missing), "Ready": bool(usable) and not missing,
+            })
+    return pd.DataFrame(rows)
+
+
 def workspace_backup_bytes(read_table, workspace):
     buffer = BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:

@@ -329,6 +329,44 @@ def settings_backup(request):
         return JSONResponse({"columns": list(rows.columns), "rows": workflows.json_records(rows), "total": total})
 
 
+async def settings_restore_preview(request):
+    require_origin(request)
+    admin_actor(request)
+    schema = workspace_schema(request)
+    filename, payload = await read_file(request, 10 * 1024 * 1024)
+    if Path(filename).suffix.lower() not in {".xlsx", ".xlsm"}:
+        raise ApiError(400, "Choose a Field Planner Excel backup.")
+    return await run_in_threadpool(inspect_settings_restore, request.app.state.engine, schema, payload)
+
+
+def inspect_settings_restore(engine, schema, payload):
+    from io import BytesIO
+    from zipfile import BadZipFile, ZipFile
+    from openpyxl.utils.exceptions import InvalidFileException
+    from src.workspace_backup import workspace_restore_preview
+
+    try:
+        with ZipFile(BytesIO(payload)) as archive:
+            if sum(item.file_size for item in archive.infolist()) > 64 * 1024 * 1024:
+                raise ApiError(413, "The expanded workbook exceeds the preview limit.")
+        with workflows.workspace_session(engine, schema) as session:
+            inspector = inspect(session.connection())
+            tables = set(inspector.get_table_names(schema=schema))
+
+            def columns_for(table):
+                return [column["name"] for column in inspector.get_columns(table, schema=schema)] if table in tables else []
+
+            def ids_for(table):
+                return {str(identifier) for identifier in session.scalars(text(f"select id from {table}"))}
+
+            preview = workspace_restore_preview(BytesIO(payload), columns_for, ids_for)
+    except (ValueError, BadZipFile, InvalidFileException, KeyError):
+        raise ApiError(400, "The workbook could not be read as a Field Planner backup.") from None
+    if preview.empty:
+        raise ApiError(400, "The workbook has no recognized backup sheets.")
+    return JSONResponse({"rows": workflows.json_records(preview)})
+
+
 async def settings_anchor_write(request):
     require_origin(request)
     return await run_in_threadpool(commit_settings_anchor, request, await json_payload(request, limit=8192))
@@ -2889,6 +2927,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/settings/anchors", settings_anchors),
         Route("/api/workspaces/{workspace}/settings/anchors/{action}", settings_anchor_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/backup", settings_backup),
+        Route("/api/workspaces/{workspace}/settings/restore-preview", settings_restore_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/employee-register", employee_list),
