@@ -461,9 +461,13 @@ def test_managed_attendance_rollup_preserves_manager_scope(api_environment):
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
-def test_managed_followups_uses_original_counts_and_manager_scope(api_environment):
+def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, monkeypatch, tmp_path):
+    import sqlite3
+    import pandas as pd
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
+    from streamlit.testing.v1 import AppTest
+    from src import exports, manager_rollup, utils
     from src.react_api import create_app
 
     with api_environment.begin() as connection:
@@ -474,6 +478,25 @@ def test_managed_followups_uses_original_counts_and_manager_scope(api_environmen
             insert into fp_outside.followups (issue_title, status, created_at, updated_at)
                 values ('Unmanaged fixture', 'Open', now(), now());
         """)
+        accounts = pd.read_sql_query("select * from public.app_users", connection).to_dict("records")
+        for slug in ("member", "outside"):
+            with sqlite3.connect(tmp_path / f"{slug}.db") as legacy_db:
+                for table in ("followups", "employees", "stores"):
+                    pd.read_sql_query(f"select * from fp_{slug}.{table}", connection).to_sql(table, legacy_db, index=False)
+    for account in accounts:
+        if pd.isna(account["manager_user_id"]):
+            account["manager_user_id"] = None
+    by_name = {account["username"]: account for account in accounts}
+    monkeypatch.setattr(manager_rollup, "list_app_users", lambda: accounts)
+    monkeypatch.setattr(manager_rollup, "account_db_path", lambda slug: tmp_path / f"{slug}.db")
+    monkeypatch.setattr(utils, "is_all_managed_view", lambda: True)
+    for name in ("apply_theme", "sidebar_nav", "page_header"):
+        monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)
+    captured = {}
+    monkeypatch.setattr(exports, "download_table", lambda frame, label: captured.update({
+        label: (exports.csv_bytes(frame), exports.excel_bytes(frame)),
+    }))
+    legacy_page = Path(__file__).resolve().parents[1] / "pages/7_Follow_Ups.py"
     origin = "https://field-planner.example.test"
     headers = {"Origin": origin}
     route = "/api/managed-followups"
@@ -495,11 +518,32 @@ def test_managed_followups_uses_original_counts_and_manager_scope(api_environmen
             assert payload["totals"]["areas"] == (2 if username == "admin" else 1)
             assert payload["totals"]["open"] == (2 if username == "admin" else 1)
             assert payload["totals"]["overdue"] == payload["totals"]["completed"] == 1
+            visible = ["manager", "member"] if username == "manager" else ["admin", "manager", "member", "outside"]
+            monkeypatch.setattr(manager_rollup, "accessible_accounts_for_current_user",
+                                lambda: [by_name[name].copy() for name in visible])
+            monkeypatch.setattr(utils, "effective_rollup_user_id", lambda: by_name[username]["id"])
+            legacy = AppTest.from_file(legacy_page, default_timeout=30).run()
+            assert not legacy.exception
+            assert {metric.label: int(metric.value) for metric in legacy.metric} == {
+                "Managed Areas": payload["totals"]["areas"], "Open Follow-Ups": payload["totals"]["open"],
+                "Overdue Follow-Ups": payload["totals"]["overdue"], "Completed": payload["totals"]["completed"],
+            }
+            next(control for control in legacy.checkbox if control.label == "Overdue only").check().run()
+            assert not legacy.exception
             overdue = client.get(route, params={"overdue": "true", "priority": "High", "category": ""}).json()
             assert overdue["total"] == 1 and overdue["rows"][0]["issue_title"] == "Inspect cooler"
             workbook = client.get(route, params={"overdue": "true", "format": "xlsx"})
             rows = list(load_workbook(BytesIO(workbook.content), read_only=True)["Report"].values)
             assert len(rows) == 2 and rows[1][rows[0].index("issue_title")] == "Inspect cooler"
+            original_csv, original_excel = captured["manager_rollup_followups"]
+            root_csv = client.get(route, params={"overdue": "true", "format": "csv"}).content
+            original_rows = list(load_workbook(BytesIO(original_excel), read_only=True)["Report"].values)
+            assert rows[0] == original_rows[0]
+            for field in ("Managed Area", "Roll-Up Manager", "issue_title", "status", "priority"):
+                index = rows[0].index(field)
+                assert rows[1][index] == original_rows[1][index]
+            assert b"Inspect cooler" in original_csv and b"Inspect cooler" in root_csv
+            assert b"Other task" not in original_csv and b"Other task" not in root_csv
             assert (b"Unmanaged fixture" in client.get(route, params={"format": "csv"}).content) == (username == "admin")
             assert client.post(route, headers=headers, json={}).status_code == 405
 
