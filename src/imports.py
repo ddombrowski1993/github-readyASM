@@ -632,7 +632,9 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
     return summary
 
 
-def import_employees(df, update_mode="fill_missing", geocode_missing=False, default_role=""):
+def import_employees(df, update_mode="fill_missing", geocode_missing=False, default_role="",
+                     *, workspace_session=None, locate=None):
+    locate = locate or geocode_address
     df = normalize_columns(df)
     employee_aliases = [
         ("store_name", "full_name"),
@@ -682,7 +684,7 @@ def import_employees(df, update_mode="fill_missing", geocode_missing=False, defa
     }
     seen_keys = set()
     imported_employees = {}
-    with session_scope() as session:
+    with (session_scope() if workspace_session is None else nullcontext(workspace_session)) as session:
         for idx, row in df.iterrows():
             first = str(row.get("first_name", "")).strip()
             last = str(row.get("last_name", "")).strip()
@@ -763,7 +765,7 @@ def import_employees(df, update_mode="fill_missing", geocode_missing=False, defa
                     summary["home_coordinates_from_upload"] += 1
             if geocode_missing and (employee.home_latitude is None or employee.home_longitude is None):
                 has_home_location_text = any(first_value(row, column) or getattr(employee, column, None) for column in ["home_address", "home_city", "home_state", "home_zip"])
-                result = geocode_address(employee.home_address, employee.home_city, employee.home_state, employee.home_zip) if has_home_location_text else None
+                result = locate(employee.home_address, employee.home_city, employee.home_state, employee.home_zip) if has_home_location_text else None
                 if result:
                     employee.home_latitude = float(result["latitude"])
                     employee.home_longitude = float(result["longitude"])
@@ -806,7 +808,8 @@ def import_employees(df, update_mode="fill_missing", geocode_missing=False, defa
             summary["active" if employee.active else "inactive"] += 1
             assign_if_allowed(employee, "notes", first_value(row, "notes"), update_mode)
             summary["created" if created else "updated"] += 1
-    log_action("employee import completed", "employees", description=str(summary))
+    if workspace_session is None:
+        log_action("employee import completed", "employees", description=str(summary))
     return summary
 
 

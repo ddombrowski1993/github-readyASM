@@ -160,12 +160,12 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
     {employeeViews}
     <div className="filterbar">
       <Button variant="primary" onClick={() => setEdit({ id: null })}>{employees ? 'Add employee' : 'Add store'}</Button>
-      {!employees && <Button onClick={() => setShowImport(value => !value)}>Review store workbook</Button>}
+      <Button onClick={() => setShowImport(value => !value)}>Review {employees ? 'employee' : 'store'} workbook</Button>
     </div>
     {employees && edit && <Suspense fallback={<Pending />}><EmployeeProfile key={edit.id ?? 'new'} workspace={workspace}
       identifier={edit.id} onExpired={onExpired} onClose={() => setEdit(null)}
       onSaved={() => { setEdit(null); setRevision(value => value + 1) }} /></Suspense>}
-    {!employees && showImport && <Suspense fallback={<Pending />}><StoreImport key={workspace} workspace={workspace}
+    {showImport && <Suspense fallback={<Pending />}><StoreImport key={workspace} workspace={workspace} employees={employees}
       onExpired={onExpired} onClose={() => setShowImport(false)} onImported={() => setRevision(value => value + 1)} /></Suspense>}
     {!employees && edit && <StoreForm key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
       onExpired={onExpired} onClose={() => setEdit(null)} onSaved={() => {

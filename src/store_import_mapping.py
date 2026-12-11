@@ -15,9 +15,12 @@ STORE_UPLOAD_LIMIT = 10 * 1024 * 1024
 PATTERN_DIRECTORY = Path(__file__).resolve().parents[1] / "data" / "workspace_import_mappings"
 
 
-def local_store_patterns(schema):
+def local_store_patterns(schema, kind="stores"):
     patterns = {}
-    for entry in (PATTERN_DIRECTORY / schema).glob("*.json"):
+    directory = PATTERN_DIRECTORY / schema
+    if kind == "employees":
+        directory /= kind
+    for entry in directory.glob("*.json"):
         try:
             value = json.loads(entry.read_text(encoding="utf-8"))
             patterns[value["name"]] = value["mapping"]
@@ -26,20 +29,20 @@ def local_store_patterns(schema):
     return patterns
 
 
-def valid_store_pattern(name, mapping):
+def valid_store_pattern(name, mapping, kind="stores"):
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80 or not name.isprintable():
         raise ValueError("Enter a mapping name of up to 80 characters.")
-    if not isinstance(mapping, dict) or not mapping.get("store_number") or any(
-        key not in TARGET_FIELDS["stores"] or not isinstance(value, str) or len(value) > 128
+    if not isinstance(mapping, dict) or not workbook_identity_mapped(mapping, kind) or any(
+        key not in TARGET_FIELDS[kind] or not isinstance(value, str) or len(value) > 128
         for key, value in mapping.items()
     ):
-        raise ValueError("Choose a Store number column and valid column mappings.")
+        raise ValueError("Map the required identity column and choose valid column mappings.")
     return name.strip(), mapping
 
 
-def store_patterns(connection, workspace_id, schema):
-    patterns = local_store_patterns(schema)
-    if inspect(connection).has_table("react_store_import_patterns", schema="public"):
+def store_patterns(connection, workspace_id, schema, kind="stores"):
+    patterns = local_store_patterns(schema, kind)
+    if kind == "stores" and inspect(connection).has_table("react_store_import_patterns", schema="public"):
         result = connection.execute(text("""
             select name, mapping from public.react_store_import_patterns where workspace_user_id = :workspace
         """), {"workspace": workspace_id})
@@ -47,9 +50,9 @@ def store_patterns(connection, workspace_id, schema):
     return patterns
 
 
-def save_store_pattern(connection, workspace_id, schema, name, mapping):
-    name, mapping = valid_store_pattern(name, mapping)
-    if inspect(connection).has_table("react_store_import_patterns", schema="public"):
+def save_store_pattern(connection, workspace_id, schema, name, mapping, kind="stores"):
+    name, mapping = valid_store_pattern(name, mapping, kind)
+    if kind == "stores" and inspect(connection).has_table("react_store_import_patterns", schema="public"):
         statement = """
             insert into public.react_store_import_patterns (workspace_user_id, name, mapping)
             values (:workspace, :name, cast(:mapping as jsonb))
@@ -67,11 +70,13 @@ def save_store_pattern(connection, workspace_id, schema, name, mapping):
             "workspace": workspace_id, "name": name, "mapping": json.dumps(mapping),
         })
         return
-    save_local_store_pattern(schema, name, mapping)
+    save_local_store_pattern(schema, name, mapping, kind)
 
 
-def save_local_store_pattern(schema, name, mapping):
+def save_local_store_pattern(schema, name, mapping, kind):
     directory = PATTERN_DIRECTORY / schema
+    if kind == "employees":
+        directory /= kind
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     destination = directory / (sha256(name.encode()).hexdigest() + ".json")
     temporary = None
@@ -124,35 +129,45 @@ def force_exact_assignment_columns(mapped, incoming):
     return corrected, forced
 
 
-def inspect_store_workbook(filename, content, selected_sheet, selected_mapping):
+def workbook_identity_mapped(mapping, kind):
+    if kind == "stores":
+        return bool(mapping.get("store_number"))
+    return bool(mapping.get("full_name") or (mapping.get("first_name") and mapping.get("last_name")))
+
+
+def inspect_workbook(filename, content, selected_sheet, selected_mapping, kind):
     upload = BytesIO(content)
     upload.name = filename
-    scans = scan_workbook(upload, "stores")
+    scans = scan_workbook(upload, kind)
     usable = [scan for scan in scans if not scan["df"].empty]
     if not usable:
-        raise ValueError("No usable store sheet was found. Check the file type and include a header row with store data.")
+        raise ValueError("No usable sheet was found. Check the file type and include a header row.")
     selected = next((scan for scan in usable if scan["sheet"] == selected_sheet), None) if selected_sheet else usable[0]
     if selected is None:
-        raise ValueError("Choose a usable store sheet.")
+        raise ValueError("Choose a usable sheet.")
     incoming = selected["df"]
     columns = incoming.columns.tolist()
-    if set(selected_mapping) - set(TARGET_FIELDS["stores"]) or any(
+    if set(selected_mapping) - set(TARGET_FIELDS[kind]) or any(
         column and column not in columns for column in selected_mapping.values()
     ):
         raise ValueError("Choose a valid workbook column for each field.")
     mapping = {
         field: match.column for field, match in selected["mapping"].items()
-        if field not in EXACT_ASSIGNMENT_HEADERS or match.reason != "data pattern"
+        if kind != "stores" or field not in EXACT_ASSIGNMENT_HEADERS or match.reason != "data pattern"
     }
     mapping.update(selected_mapping)
-    mapped, forced = force_exact_assignment_columns(mapped_dataframe(incoming, mapping), incoming)
+    mapped = mapped_dataframe(incoming, mapping)
+    forced = {}
+    if kind == "stores":
+        mapped, forced = force_exact_assignment_columns(mapped, incoming)
     mapping.update({field: details["column"] for field, details in forced.items()})
-    review = review_table(mapped, "stores")
+    review = review_table(mapped, kind)
     preview = {
         "sheets": [{"name": scan["sheet"], "usable": not scan["df"].empty,
                     "warning": scan["warning"] or scan["error"]} for scan in scans],
         "sheet": selected["sheet"], "header_row": selected["header_row"] + 1,
-        "columns": columns, "fields": TARGET_FIELDS["stores"], "mapping": mapping,
+        "columns": columns, "fields": TARGET_FIELDS[kind], "mapping": mapping,
+        "identity_mapped": workbook_identity_mapped(mapping, kind),
         "locked": list(forced), "summary": preview_summary(mapped, review),
         "rows": mapped.head(50).to_dict("records"), "review": review.head(100).to_dict("records"),
     }

@@ -240,6 +240,40 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_employee_workbook_review_apply_and_patterns(api_environment, monkeypatch, tmp_path):
+    import json
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    monkeypatch.setattr("src.store_import_mapping.PATTERN_DIRECTORY", tmp_path)
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin, "Content-Type": "application/octet-stream"}
+    path = "/api/workspaces/3/employee-import"
+    payload = b"Employee Name,Employee Number,Phone\nFixture Imported,E410,555-0141\nFixture Imported,E410,555-0141\n"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin}, json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(path + "/template").content.startswith(b"PK")
+        params = {"name": "fixture.csv"}
+        preview = client.post(path + "/preview", params=params, headers=headers, content=payload)
+        assert preview.is_success, preview.text
+        data = preview.json()
+        assert data["identity_mapped"] and data["mapping"]["full_name"] == "Employee Name"
+        assert "Duplicate employee" in client.post(path + "/preview", headers=headers,
+            params={**params, "format": "csv"}, content=payload).text
+        pattern = {"name": "Fixture format", "mapping": data["mapping"]}
+        assert client.post(path + "/patterns", headers={"Origin": origin}, json=pattern).is_success
+        assert client.get(path + "/patterns").json() == {pattern["name"]: pattern["mapping"]}
+        assert client.get(path.replace("employee-import", "store-import") + "/patterns").json() == {}
+        params.update(sheet=data["sheet"], mapping=json.dumps(data["mapping"]), fingerprint=data["fingerprint"], default_role="PMT")
+        assert client.post(path.replace("/3/", "/4/") + "/apply", params=params, headers=headers, content=payload).status_code == 403
+        assert client.post(path + "/apply", params=params, headers=headers, content=payload.replace(b"E410", b"E411")).status_code == 409
+        saved = client.post(path + "/apply", params=params, headers=headers, content=payload)
+        assert saved.is_success, saved.text
+        assert saved.json()["created"] == saved.json()["duplicates"] == 1
+        registered = client.get("/api/workspaces/3/employee-register", params={"q": "555-0141"}).json()
+        assert registered["total"] == 1 and registered["rows"][0]["role"] == "PMT"
+
+
 def test_employee_register_and_managed_exports_match_filters(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

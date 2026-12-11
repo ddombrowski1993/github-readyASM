@@ -8,7 +8,7 @@ from src.database import write_undo_snapshot
 from src.employee_deactivation import assigned_store_count_for_role, deactivate_employee, technician_assignment_config
 from src.models import AuditLog, Employee, Store, Team
 from src.bet_models import BetServiceCompletion
-from src.react_stores import coordinates
+from src.react_stores import coordinates, workspace_geocoder
 from src.react_territories import TerritoryConflict
 
 ROLES = ("Brand Enhancement", "PMT", "Calibration")
@@ -56,6 +56,25 @@ def employee_register(session, filters, page):
     """), filters).mappings().one()
     return {"rows": [dict(row) for row in rows], "total": total, "page_size": 25,
             "options": {key: [item for item in (values or []) if item] for key, values in choices.items()}}
+
+
+def import_employee_workbook(session, schema, actor, mapped, mode, geocode, default_role):
+    from src.imports import import_employees
+
+    if "full_name" not in mapped or not mapped["full_name"].str.strip().ne("").any():
+        raise ValueError("Map an employee name column or both first and last name columns.")
+    if default_role not in ("", *ROLES):
+        raise ValueError("Choose a valid default employee role.")
+    if not session.scalar(text("select pg_try_advisory_xact_lock(hashtext(:key))"),
+                          {"key": "employee-import:" + schema}):
+        raise TerritoryConflict("Another employee workbook is being imported here.")
+    write_undo_snapshot(session.connection(), ["employees", "teams"], "Employee workbook import")
+    result = import_employees(mapped, update_mode=mode, geocode_missing=geocode, default_role=default_role,
+                              workspace_session=session, locate=workspace_geocoder(session) if geocode else None)
+    session.add(AuditLog(action_type="employee import completed", table_name="employees",
+                         description=f'{actor}: {result["created"]} created, {result["updated"]} updated, '
+                                     f'{result["skipped"]} skipped.'))
+    return result
 
 
 def managed_employee_queue(engine, accounts, user_id, query, params):

@@ -16,8 +16,10 @@ function PreviewTable({ rows }) {
   </tr>)}</tbody></table></div>
 }
 
-export default function StoreImport({ workspace, onExpired, onClose, onImported }) {
-  const base = 'workspaces/' + workspace + '/store-import'
+export default function StoreImport({ workspace, onExpired, onClose, onImported, employees = false }) {
+  const record = employees ? 'employee' : 'store'
+  const title = employees ? 'Employee' : 'Store'
+  const base = 'workspaces/' + workspace + '/' + record + '-import'
   const fileInput = useRef(null)
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState(null)
@@ -29,6 +31,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported 
   const [replace, setReplace] = useState(false)
   const [confirmReplace, setConfirmReplace] = useState(false)
   const [geocode, setGeocode] = useState(false)
+  const [defaultRole, setDefaultRole] = useState('')
   const [pattern, setPattern] = useState('')
   const [patternName, setPatternName] = useState('')
   const [patternRevision, setPatternRevision] = useState(0)
@@ -97,6 +100,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported 
       params.set('replace', replace)
       params.set('confirm_replace', confirmReplace)
       params.set('geocode', geocode)
+      if (employees) params.set('default_role', defaultRole)
     }
     const path = base + (apply ? '/apply?' : '/preview?') + params
     const options = { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }
@@ -111,7 +115,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported 
         const url = URL.createObjectURL(await response.blob())
         const link = document.createElement('a')
         link.href = url
-        link.download = 'store_import_review.' + format
+        link.download = record + '_import_review.' + format
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
       } else if (apply) {
@@ -130,19 +134,19 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported 
     }
   }
 
-  return <Panel title="Store workbook review" action={<Button onClick={onClose} disabled={busy}>Close workbook review</Button>}>
+  return <Panel title={title + ' workbook review'} action={<Button onClick={onClose} disabled={busy}>Close workbook review</Button>}>
     <p>Check the sheet, columns, and rows before importing.</p>
     <div className="filterbar">
-      <label className="select-control">Store workbook<input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy}
+      <label className="select-control">{title} workbook<input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy}
         onChange={event => selectFile(event.target.files[0] || null)} /></label>
-      <Button disabled={busy} onClick={loadBundled}>Load bundled store list</Button>
+      {!employees && <Button disabled={busy} onClick={loadBundled}>Load bundled store list</Button>}
       <Button variant="primary" disabled={!file || busy} onClick={() => scan()}>{busy ? 'Reading workbook…' : 'Scan workbook'}</Button>
-      <a className="button secondary" href={'/api/' + base + '/template'}>Download store template</a>
+      <a className="button secondary" href={'/api/' + base + '/template'}>Download {record} template</a>
     </div>
     {file && <p>Selected file <strong>{file.name}</strong></p>}
     {error && <p role="alert">{error}</p>}
     {preview && <>
-      <div className="filterbar"><Select label="Detected store sheet" value={preview.sheet} disabled={busy}
+      <div className="filterbar"><Select label={'Detected ' + record + ' sheet'} value={preview.sheet} disabled={busy}
         options={preview.sheets.filter(sheet => sheet.usable).map(sheet => sheet.name)} onChange={sheet => scan(sheet)} />
         <span>Header row {preview.header_row}</span></div>
       {preview.sheets.filter(sheet => sheet.warning).map(sheet => <p key={sheet.name}>{sheet.name} · {sheet.warning}</p>)}
@@ -154,7 +158,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported 
           <Button disabled={busy || !pattern || !Object.hasOwn(patterns || {}, pattern)} onClick={applyPattern}>Apply saved mapping</Button>
           <label className="select-control">Mapping name<input value={patternName} maxLength={80} disabled={busy}
             onChange={event => setPatternName(event.target.value)} /></label>
-          <Button disabled={busy || mappingChanged || !patternName.trim() || !preview.mapping.store_number}
+          <Button disabled={busy || mappingChanged || !patternName.trim() || !preview.identity_mapped}
             onClick={savePattern}>Save workbook mapping</Button>
         </div>
         {patternNotice && <p role="status">{patternNotice}</p>}
@@ -164,7 +168,9 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported 
           onChange={value => setMapping(current => ({ ...current, [field]: value }))} />)}</div>
         <Button disabled={busy || !mappingChanged} onClick={() => scan(preview.sheet, mapping)}>Update preview</Button>
       </details>
-      {!preview.mapping.store_number && <p role="alert">Select the Store number column in Advanced column mapping.</p>}
+      {!preview.identity_mapped && <p role="alert">{employees
+        ? 'Map the employee name or both first and last name columns in Advanced column mapping.'
+        : 'Select the Store number column in Advanced column mapping.'}</p>}
       <div className="import-counts">
         <span><b>{preview.summary.rows}</b>Workbook rows</span>
         <span><b>{preview.summary.ready}</b>Ready for import</span>
@@ -182,15 +188,17 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported 
         <Select label="Update mode" value={mode} onChange={setMode} disabled={busy} options={[
           { label: 'Fill missing fields only', value: 'fill_missing' }, { label: 'Update existing fields with uploaded values', value: 'overwrite' },
         ]} />
+        {employees && <Select label="Default role when blank" value={defaultRole} onChange={setDefaultRole} disabled={busy}
+          options={[{ label: 'Leave blank', value: '' }, 'Brand Enhancement', 'PMT', 'Calibration']} />}
         <label><input type="checkbox" checked={geocode} disabled={busy} onChange={event => setGeocode(event.target.checked)} /> Fill missing coordinates and addresses</label>
-        <label><input type="checkbox" checked={replace} disabled={busy} onChange={event => { setReplace(event.target.checked); setConfirmReplace(false) }} /> Replace active store list</label>
-        {replace && <label><input type="checkbox" checked={confirmReplace} disabled={busy} onChange={event => setConfirmReplace(event.target.checked)} />
+        {!employees && <label><input type="checkbox" checked={replace} disabled={busy} onChange={event => { setReplace(event.target.checked); setConfirmReplace(false) }} /> Replace active store list</label>}
+        {!employees && replace && <label><input type="checkbox" checked={confirmReplace} disabled={busy} onChange={event => setConfirmReplace(event.target.checked)} />
           Confirm deactivating active stores absent from this workbook and clearing their assignments</label>}
-        <Button variant="primary" disabled={busy || !preview.mapping.store_number || mappingChanged || (replace && !confirmReplace)}
-          onClick={() => scan(preview.sheet, mapping, undefined, true)}>Import stores</Button>
+        <Button variant="primary" disabled={busy || !preview.identity_mapped || mappingChanged || (replace && !confirmReplace)}
+          onClick={() => scan(preview.sheet, mapping, undefined, true)}>Import {record}s</Button>
       </div>
       {result && <div role="status">
-        {result.created} created, {result.updated} updated, {result.deactivated} deactivated, {result.skipped} skipped.
+        {result.created} created, {result.updated} updated, {employees ? result.inactive + ' inactive, ' : result.deactivated + ' deactivated, '}{result.skipped} skipped.
         {[...result.errors, ...result.review].length > 0 && <details><summary>Import details</summary>
           <ul>{[...result.errors, ...result.review].map((message, index) => <li key={index}>{message}</li>)}</ul>
         </details>}
