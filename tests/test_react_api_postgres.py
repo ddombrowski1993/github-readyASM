@@ -1759,6 +1759,28 @@ def test_landscaping_map_filters_and_export_are_workspace_scoped(api_environment
         assert client.post(route + "/1", headers=headers, json={"vendor": "", "schedule": ""}).is_success
         changed = client.get(route).json()["stores"][0]
         assert (changed["vendor_label"], changed["landscaping_schedule"]) == ("Unassigned", "Friday")
+        assert client.post(route + "/1", headers=headers, json=change).is_success
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update fp_member.stores set store_number = '42101' where id = 1")
+        upload = route + "/import"
+        raw = b"Store Number,Landscaping Vendor,Landscaping Schedule\n42101,,Saturday\n42888,Other Vendor,Monday\n"
+        headers["Content-Type"] = "application/octet-stream"
+        scanned = client.post(upload, headers=headers, params={"name": "vendors.csv"}, content=raw)
+        assert scanned.is_success, scanned.text
+        sheets = scanned.json()["sheets"]
+        assert sheets["CSV file"]["mapping"]["store_number"] == "Store Number"
+        import json
+
+        params = {"name": "vendors.csv", "sheet": "CSV file", "mapping": json.dumps(sheets["CSV file"]["mapping"])}
+        preview = client.post(upload, headers=headers, params={**params, "stage": "preview"}, content=raw)
+        assert preview.is_success, preview.text
+        assert preview.json()["summary"]["matched_stores"] == 1
+        assert client.post(upload, headers=headers, params={**params, "stage": "apply", "token": "stale"},
+                           content=raw).status_code == 409
+        applied = client.post(upload, headers=headers, params={**params, "stage": "apply", "token": preview.json()["token"]}, content=raw)
+        assert applied.is_success, applied.text
+        assert applied.json()["unmatched_stores"] == 1
+        assert client.get(route).json()["stores"][0]["landscaping_vendor"] == "Fixture Lawn"
     with api_environment.connect() as connection:
         assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id = 1")) == 1
 

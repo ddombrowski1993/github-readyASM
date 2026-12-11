@@ -1,4 +1,10 @@
 """Workspace-scoped landscaping assignment map and filtered downloads."""
+import json
+from hashlib import sha256
+from io import BytesIO
+from pathlib import PurePath
+from zipfile import BadZipFile, ZipFile
+
 from sqlalchemy import inspect, text
 import pandas as pd
 
@@ -6,6 +12,7 @@ from src import landscaping
 from src.exports import csv_bytes, excel_bytes
 from src.models import AuditLog
 from src.react_workflows import json_records
+from src.react_territories import TerritoryConflict
 
 EXPORT_FIELDS = {
     "store_number": "Store Number", "address": "Address", "city": "City", "state": "State", "zip": "ZIP",
@@ -14,12 +21,77 @@ EXPORT_FIELDS = {
 }
 
 
+def lock_assignments(session):
+    session.execute(text("select pg_advisory_xact_lock(hashtextextended(current_schema() || :suffix, 0))"),
+                    {"suffix": ":landscaping"})
+
+
+def scan_upload(filename, content):
+    extension = PurePath(filename).suffix.lower()
+    if extension not in {".xlsx", ".xls", ".xlsm", ".csv"}:
+        raise ValueError("Choose an Excel workbook or CSV file.")
+    source = BytesIO(content)
+    source.name = filename
+    try:
+        if extension in {".xlsx", ".xlsm"}:
+            with ZipFile(source) as archive:
+                if sum(entry.file_size for entry in archive.infolist()) > 100 * 1024**2:
+                    raise ValueError("The workbook exceeds the uncompressed size limit.")
+        scans = landscaping.scan_landscaping_workbook(source)
+    except (BadZipFile, ValueError, ImportError, OSError) as error:
+        raise ValueError("The landscaping workbook could not be read.") from error
+    return {item["sheet"]: item for item in scans if not item["df"].empty}
+
+
+def sheet_details(item):
+    columns = item["df"].columns.tolist()
+    mapping = {"store_number": item["store_column"], "landscaping_vendor": item["landscaping_column"],
+               "landscaping_schedule": item["schedule_column"]}
+    mapping.update({field: landscaping.find_column(columns, aliases) for field, aliases in landscaping.LOCATION_ALIASES.items()})
+    return {"columns": columns, "mapping": mapping, "header": item["header_row"] + 1, "rows": item["rows"]}
+
+
+def import_upload(session, scans, filename, content, params, actor):
+    if not scans:
+        raise ValueError("No usable rows were found in this file.")
+    stage = params.get("stage", "scan")
+    if stage == "scan":
+        return {"sheets": {name: sheet_details(item) for name, item in scans.items()}}
+    sheet = params.get("sheet")
+    if stage not in {"preview", "apply"} or sheet not in scans:
+        raise ValueError("Choose a detected workbook sheet.")
+    item = scans[sheet]
+    details = sheet_details(item)
+    try:
+        mapping = json.loads(params.get("mapping", "{}"))
+    except ValueError:
+        raise ValueError("Choose a valid column mapping.") from None
+    if (not isinstance(mapping, dict) or not mapping.get("store_number") or not mapping.get("landscaping_vendor")
+            or any(key not in details["mapping"] or value not in ["", *details["columns"]] for key, value in mapping.items())):
+        raise ValueError("Choose valid Store Number and Landscaping Vendor columns.")
+    if stage == "apply":
+        lock_assignments(session)
+    stores = pd.read_sql_query("select id, store_number, latitude, longitude from stores where active is true", session.connection())
+    preview, summary = landscaping.build_landscaping_preview(item["df"], mapping, stores=stores)
+    digest = sha256(content)
+    digest.update(json.dumps([filename, sheet, mapping], sort_keys=True).encode())
+    digest.update(preview.to_json(orient="records").encode())
+    token = digest.hexdigest()
+    if stage == "preview":
+        return {"token": token, "summary": summary, "rows": json_records(preview.drop(columns=["store_id"], errors="ignore").head(100))}
+    if params.get("token") != token:
+        raise TerritoryConflict("The workbook or store matches changed. Preview the import again.")
+    result = landscaping.write_landscaping_import(session.connection(), preview, filename, actor)
+    session.add(AuditLog(action_type="landscaping import", table_name="store_landscaping_assignments",
+                         description=f"{filename}: {result['updated_assignments']} updated, {result['unmatched_stores']} unmatched."))
+    return result
+
+
 def save_assignment(session, store, data):
     values = [data.get(key, "") for key in ("vendor", "schedule")]
     if any(not isinstance(value, str) or len(value) > 180 for value in values):
         raise ValueError("Vendor and schedule must be text up to 180 characters.")
-    session.execute(text("select pg_advisory_xact_lock(hashtextextended(current_schema() || :suffix, 0))"),
-                    {"suffix": ":landscaping"})
+    lock_assignments(session)
     number = session.scalar(text("""
         select store_number from stores where id = :store and active is true for update
     """), {"store": store})

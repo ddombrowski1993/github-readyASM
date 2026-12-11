@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Download, MapPin } from 'lucide-react'
 import GeographicMap, { located } from './GeographicMap'
-import { Pending, post, useResource } from './live'
+import { api, Pending, post, useResource } from './live'
 import { Button, Panel, Select, Stat } from './ui'
 import { Grid, Pager } from './workflows'
 
@@ -24,6 +24,11 @@ export default function Landscaping({ workspace, onExpired }) {
   const columns = { 'Landscaping Vendor': 'Vendor', Stores: 'Stores', '% of Landscaping Stores': 'Share of stores' }
   const largest = data?.summary.find(row => row['Landscaping Vendor'] !== 'Unassigned')
   return <><h1>Landscaping</h1>
+    <details className="panel"><summary>Import landscaping assignments</summary>
+      <LandscapingImport path={base + '/import'} onExpired={onExpired} onSaved={() => {
+        setPage(1); setRevision(value => value + 1)
+      }} />
+    </details>
     {data && <div className="stats">{[
       ['Total stores', data.total, 'blue'], ['Vendors', data.vendors, 'teal'], ['Assigned', data.assigned, 'green'],
       ['Unassigned', data.total - data.assigned, 'orange'], ['Largest vendor', largest?.Stores ?? 0, 'violet', largest?.['Landscaping Vendor']],
@@ -70,6 +75,73 @@ export default function Landscaping({ workspace, onExpired }) {
       </> : <Pending error={error} />}
     </Panel>
     {data && <Panel title="Vendor overview"><Grid rows={data.summary} columns={columns} id="Landscaping Vendor" /></Panel>}
+  </>
+}
+
+const mappingLabels = { store_number: 'Store number', landscaping_vendor: 'Landscaping vendor',
+  landscaping_schedule: 'Landscaping schedule', address: 'Address', city: 'City', state: 'State', zip: 'ZIP' }
+
+function LandscapingImport({ path, onExpired, onSaved }) {
+  const [file, setFile] = useState(null)
+  const [sheets, setSheets] = useState(null)
+  const [sheet, setSheet] = useState('')
+  const [mapping, setMapping] = useState({})
+  const [preview, setPreview] = useState(null)
+  const [result, setResult] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function send(stage) {
+    setBusy(true)
+    setError('')
+    const params = new URLSearchParams({ stage, name: file.name, sheet, mapping: JSON.stringify(mapping) })
+    if (stage === 'apply') params.set('token', preview.token)
+    try {
+      const data = await api(path + '?' + params, {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+      })
+      if (stage === 'scan') {
+        const first = Object.keys(data.sheets)[0]
+        setSheets(data.sheets); setSheet(first); setMapping(data.sheets[first].mapping); setPreview(null)
+      } else if (stage === 'preview') setPreview(data)
+      else { setResult(data); setPreview(null); onSaved() }
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <>
+    <div className="filterbar">
+      <label className="select-control">Landscaping workbook<input type="file" accept=".xlsx,.xls,.xlsm,.csv" disabled={busy}
+        onChange={event => {
+          setFile(event.target.files[0] ?? null); setSheets(null); setPreview(null); setResult(null); setError('')
+        }} /></label>
+      <Button disabled={!file?.size || busy} onClick={() => send('scan')}>Detect worksheets</Button>
+    </div>
+    {sheets && <div className="filterbar">
+      <Select label="Workbook sheet" value={sheet} options={Object.keys(sheets)} disabled={busy}
+        onChange={value => { setSheet(value); setMapping(sheets[value].mapping); setPreview(null) }} />
+      <p>Header row {sheets[sheet].header} · {sheets[sheet].rows} rows</p>
+      {Object.entries(mappingLabels).map(([key, label]) =>
+        <Select key={key} label={'Column for ' + label} value={mapping[key] ?? ''} disabled={busy}
+          options={[{ value: '', label: 'Unmapped' }, ...sheets[sheet].columns]}
+          onChange={value => { setMapping(previous => ({ ...previous, [key]: value })); setPreview(null) }} />)}
+      <Button disabled={busy || !mapping.store_number || !mapping.landscaping_vendor}
+        onClick={() => send('preview')}>Preview assignments</Button>
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    {preview && <>
+      <p>{preview.summary.matched_stores} matched · {preview.summary.unmatched_stores} unmatched · {preview.summary.duplicate_store_rows_skipped} duplicate rows skipped</p>
+      <p>Blank vendors preserve current assignments.</p>
+      <Grid rows={preview.rows} columns={{ Store: 'Store', 'Raw Uploaded Store Number': 'Uploaded store number',
+        'Landscaping Vendor': 'Vendor', 'Landscaping Schedule': 'Schedule', 'Match Status': 'Match', Location: 'Location', Reason: 'Reason' }} />
+      <Button variant="primary" disabled={busy || !preview.rows.length} onClick={() => send('apply')}>Import landscaping workbook</Button>
+    </>}
+    {result && <Panel title="Last import">
+      <p>{result.updated_assignments} updated · {result.unchanged_assignments} unchanged · {result.new_vendors_created} vendors created · {result.unmatched_stores} unmatched</p>
+      {!!result.unmatched.length && <Grid rows={result.unmatched} columns={Object.fromEntries(Object.keys(result.unmatched[0]).map(key => [key, key]))} />}
+    </Panel>}
   </>
 }
 

@@ -323,19 +323,20 @@ def scan_landscaping_workbook(uploaded_file):
     return usable
 
 
-def _existing_store_lookup():
+def _existing_store_lookup(stores=None):
     from src.database import safe_query
 
-    ensure_landscaping_tables()
-    stores = safe_query(
-        """
-        select id, store_number, store_name, address, city, state, zip, latitude, longitude,
-               market, area, service_type, active
-        from stores
-        where active = true
-        """,
-        use_cache=False,
-    )
+    if stores is None:
+        ensure_landscaping_tables()
+        stores = safe_query(
+            """
+            select id, store_number, store_name, address, city, state, zip, latitude, longitude,
+                   market, area, service_type, active
+            from stores
+            where active = true
+            """,
+            use_cache=False,
+        )
     if stores.empty:
         return stores, {}
     stores = stores.copy()
@@ -356,7 +357,7 @@ def _existing_store_lookup():
     return stores, lookup
 
 
-def build_landscaping_preview(incoming, mapping):
+def build_landscaping_preview(incoming, mapping, *, stores=None):
     source = mapped_dataframe(incoming, {key: value for key, value in mapping.items() if value})
     for field in ["store_number", "landscaping_vendor", "landscaping_schedule", "address", "city", "state", "zip"]:
         if field not in source.columns:
@@ -373,7 +374,7 @@ def build_landscaping_preview(incoming, mapping):
     )
     source = source[source["store_number"].astype(str).str.strip().ne("")].copy()
 
-    _, store_lookup = _existing_store_lookup()
+    _, store_lookup = _existing_store_lookup(stores)
     rows = []
     seen = set()
     duplicate_rows = 0
@@ -428,6 +429,17 @@ def build_landscaping_preview(incoming, mapping):
 
 
 def apply_landscaping_import(preview, file_name, imported_by="", safe_update=True):
+    from src.database import ensure_workspace_schema, get_database_url, get_engine
+
+    ensure_landscaping_tables()
+    engine = get_engine(get_database_url(), schema=ensure_workspace_schema())
+    with engine.begin() as conn:
+        return write_landscaping_import(conn, preview, file_name, imported_by, safe_update)
+
+
+def write_landscaping_import(conn, preview, file_name, imported_by, safe_update=True):
+    from sqlalchemy import text
+
     if preview is None or preview.empty:
         raise ValueError("There are no preview rows to import.")
     used_colors = set()
@@ -443,199 +455,193 @@ def apply_landscaping_import(preview, file_name, imported_by="", safe_update=Tru
         "changes": [],
         "unmatched": [],
     }
-    from src.database import ensure_workspace_schema, get_database_url, get_engine
-    from sqlalchemy import text
-
-    ensure_landscaping_tables()
-    engine = get_engine(get_database_url(), schema=ensure_workspace_schema())
-    with engine.begin() as conn:
-        now = datetime.utcnow()
-        existing_vendors = {
-            row["normalized_name"]: dict(row)
-            for row in conn.execute(text("select id, vendor_name, normalized_name, display_color from landscaping_vendors")).mappings().all()
-        }
-        used_colors.update(row.get("display_color") for row in existing_vendors.values() if row.get("display_color"))
-        run_id = conn.execute(
-            text(
-                """
-                insert into landscaping_import_runs (
-                    file_name, imported_at, imported_by, source, rows_found, unique_stores,
-                    matched_stores, unmatched_stores, blank_vendor_rows, created_at, updated_at
-                )
-                values (
-                    :file_name, :imported_at, :imported_by, :source, :rows_found, :unique_stores,
-                    :matched_stores, :unmatched_stores, :blank_vendor_rows, :created_at, :updated_at
-                )
-                returning id
-                """
-            ),
-            {
-                "file_name": file_name,
-                "imported_at": now,
-                "imported_by": imported_by,
-                "source": "Landscaping upload",
-                "rows_found": summary["rows_found"],
-                "unique_stores": summary["unique_stores"],
-                "matched_stores": summary["matched_stores"],
-                "unmatched_stores": summary["unmatched_stores"],
-                "blank_vendor_rows": summary["blank_vendor_rows"],
-                "created_at": now,
-                "updated_at": now,
-            },
-        ).scalar()
-        for _, row in preview.iterrows():
-            if row["Match Status"] != "Matched" or not row.get("store_id"):
-                summary["unmatched"].append(
-                    {
-                        "Store Number": row.get("Store", ""),
-                        "Address": row.get("Address From Upload", ""),
-                        "Landscaping Vendor": row.get("Landscaping Vendor", ""),
-                        "Reason": "Store number not found in master Stores database.",
-                    }
-                )
-                continue
-            vendor_name = normalize_vendor_name(row.get("Landscaping Vendor", ""))
-            if not vendor_name and safe_update:
-                continue
-            vendor_id = None
-            if vendor_name:
-                key = vendor_key(vendor_name)
-                vendor = existing_vendors.get(key)
-                if vendor:
-                    vendor_id = int(vendor["id"])
-                else:
-                    display_color = landscaping_color_for_name(vendor_name, used_colors)
-                    vendor_created_at = datetime.utcnow()
-                    vendor_id = conn.execute(
-                        text(
-                            """
-                            insert into landscaping_vendors (
-                                vendor_name, normalized_name, display_color, active, created_at, updated_at
-                            )
-                            values (
-                                :vendor_name, :normalized_name, :display_color, true, :created_at, :updated_at
-                            )
-                            returning id
-                            """
-                        ),
-                        {
-                            "vendor_name": vendor_name,
-                            "normalized_name": key,
-                            "display_color": display_color,
-                            "created_at": vendor_created_at,
-                            "updated_at": vendor_created_at,
-                        },
-                    ).scalar()
-                    existing_vendors[key] = {
-                        "id": vendor_id,
-                        "vendor_name": vendor_name,
-                        "normalized_name": key,
-                        "display_color": display_color,
-                    }
-                    used_colors.add(display_color)
-                    summary["new_vendors_created"] += 1
-            assignment = conn.execute(
-                text(
-                    """
-                    select a.id, a.landscaping_vendor_id, a.landscaping_schedule, v.vendor_name
-                    from store_landscaping_assignments a
-                    left join landscaping_vendors v on v.id = a.landscaping_vendor_id
-                    where a.store_id = :store_id
-                    """
-                ),
-                {"store_id": int(row["store_id"])},
-            ).mappings().first()
-            previous_name = assignment["vendor_name"] if assignment else ""
-            previous_schedule = assignment["landscaping_schedule"] if assignment else ""
-            new_schedule = clean_text(row.get("Landscaping Schedule", ""))
-            assignment_updated_at = datetime.utcnow()
-            changed = (
-                assignment is None
-                or assignment["landscaping_vendor_id"] != vendor_id
-                or (new_schedule and previous_schedule != new_schedule)
+    now = datetime.utcnow()
+    existing_vendors = {
+        row["normalized_name"]: dict(row)
+        for row in conn.execute(text("select id, vendor_name, normalized_name, display_color from landscaping_vendors")).mappings().all()
+    }
+    used_colors.update(row.get("display_color") for row in existing_vendors.values() if row.get("display_color"))
+    run_id = conn.execute(
+        text(
+            """
+            insert into landscaping_import_runs (
+                file_name, imported_at, imported_by, source, rows_found, unique_stores,
+                matched_stores, unmatched_stores, blank_vendor_rows, created_at, updated_at
             )
-            if assignment is None:
-                conn.execute(
+            values (
+                :file_name, :imported_at, :imported_by, :source, :rows_found, :unique_stores,
+                :matched_stores, :unmatched_stores, :blank_vendor_rows, :created_at, :updated_at
+            )
+            returning id
+            """
+        ),
+        {
+            "file_name": file_name,
+            "imported_at": now,
+            "imported_by": imported_by,
+            "source": "Landscaping upload",
+            "rows_found": summary["rows_found"],
+            "unique_stores": summary["unique_stores"],
+            "matched_stores": summary["matched_stores"],
+            "unmatched_stores": summary["unmatched_stores"],
+            "blank_vendor_rows": summary["blank_vendor_rows"],
+            "created_at": now,
+            "updated_at": now,
+        },
+    ).scalar()
+    for _, row in preview.iterrows():
+        if row["Match Status"] != "Matched" or not row.get("store_id"):
+            summary["unmatched"].append(
+                {
+                    "Store Number": row.get("Store", ""),
+                    "Address": row.get("Address From Upload", ""),
+                    "Landscaping Vendor": row.get("Landscaping Vendor", ""),
+                    "Reason": "Store number not found in master Stores database.",
+                }
+            )
+            continue
+        vendor_name = normalize_vendor_name(row.get("Landscaping Vendor", ""))
+        if not vendor_name and safe_update:
+            continue
+        vendor_id = None
+        if vendor_name:
+            key = vendor_key(vendor_name)
+            vendor = existing_vendors.get(key)
+            if vendor:
+                vendor_id = int(vendor["id"])
+            else:
+                display_color = landscaping_color_for_name(vendor_name, used_colors)
+                vendor_created_at = datetime.utcnow()
+                vendor_id = conn.execute(
                     text(
                         """
-                        insert into store_landscaping_assignments (
-                            store_id, landscaping_vendor_id, landscaping_schedule, source, import_run_id,
-                            active, created_at, updated_at
+                        insert into landscaping_vendors (
+                            vendor_name, normalized_name, display_color, active, created_at, updated_at
                         )
                         values (
-                            :store_id, :vendor_id, :schedule, :source, :import_run_id,
-                            true, :created_at, :updated_at
+                            :vendor_name, :normalized_name, :display_color, true, :created_at, :updated_at
                         )
+                        returning id
                         """
                     ),
                     {
-                        "store_id": int(row["store_id"]),
-                        "vendor_id": vendor_id,
-                        "schedule": new_schedule or None,
-                        "source": file_name,
-                        "import_run_id": run_id,
-                        "created_at": assignment_updated_at,
-                        "updated_at": assignment_updated_at,
+                        "vendor_name": vendor_name,
+                        "normalized_name": key,
+                        "display_color": display_color,
+                        "created_at": vendor_created_at,
+                        "updated_at": vendor_created_at,
                     },
-                )
-            else:
-                conn.execute(
-                    text(
-                        """
-                        update store_landscaping_assignments
-                        set landscaping_vendor_id = :vendor_id,
-                            landscaping_schedule = coalesce(:schedule, landscaping_schedule),
-                            source = :source,
-                            import_run_id = :import_run_id,
-                            active = true,
-                            updated_at = :updated_at
-                        where store_id = :store_id
-                        """
-                    )
-                    ,
-                    {
-                        "store_id": int(row["store_id"]),
-                        "vendor_id": vendor_id,
-                        "schedule": new_schedule or None,
-                        "source": file_name,
-                        "import_run_id": run_id,
-                        "updated_at": assignment_updated_at,
-                    },
-                )
-            if changed:
-                summary["updated_assignments"] += 1
-                summary["changes"].append(
-                    {
-                        "Store Number": row.get("Store", ""),
-                        "Previous Vendor": previous_name,
-                        "New Vendor": vendor_name,
-                    }
-                )
-            else:
-                summary["unchanged_assignments"] += 1
-        conn.execute(
+                ).scalar()
+                existing_vendors[key] = {
+                    "id": vendor_id,
+                    "vendor_name": vendor_name,
+                    "normalized_name": key,
+                    "display_color": display_color,
+                }
+                used_colors.add(display_color)
+                summary["new_vendors_created"] += 1
+        assignment = conn.execute(
             text(
                 """
-                update landscaping_import_runs
-                set updated_assignments = :updated_assignments,
-                    unchanged_assignments = :unchanged_assignments,
-                    new_vendors_created = :new_vendors_created,
-                    unmatched_json = :unmatched_json,
-                    changes_json = :changes_json,
-                    updated_at = :updated_at
-                where id = :run_id
+                select a.id, a.landscaping_vendor_id, a.landscaping_schedule, v.vendor_name
+                from store_landscaping_assignments a
+                left join landscaping_vendors v on v.id = a.landscaping_vendor_id
+                where a.store_id = :store_id
                 """
             ),
-            {
-                "run_id": run_id,
-                "updated_assignments": summary["updated_assignments"],
-                "unchanged_assignments": summary["unchanged_assignments"],
-                "new_vendors_created": summary["new_vendors_created"],
-                "unmatched_json": json.dumps(summary["unmatched"]),
-                "changes_json": json.dumps(summary["changes"]),
-                "updated_at": datetime.utcnow(),
-            },
+            {"store_id": int(row["store_id"])},
+        ).mappings().first()
+        previous_name = assignment["vendor_name"] if assignment else ""
+        previous_schedule = assignment["landscaping_schedule"] if assignment else ""
+        new_schedule = clean_text(row.get("Landscaping Schedule", ""))
+        assignment_updated_at = datetime.utcnow()
+        changed = (
+            assignment is None
+            or assignment["landscaping_vendor_id"] != vendor_id
+            or (new_schedule and previous_schedule != new_schedule)
         )
+        if assignment is None:
+            conn.execute(
+                text(
+                    """
+                    insert into store_landscaping_assignments (
+                        store_id, landscaping_vendor_id, landscaping_schedule, source, import_run_id,
+                        active, created_at, updated_at
+                    )
+                    values (
+                        :store_id, :vendor_id, :schedule, :source, :import_run_id,
+                        true, :created_at, :updated_at
+                    )
+                    """
+                ),
+                {
+                    "store_id": int(row["store_id"]),
+                    "vendor_id": vendor_id,
+                    "schedule": new_schedule or None,
+                    "source": file_name,
+                    "import_run_id": run_id,
+                    "created_at": assignment_updated_at,
+                    "updated_at": assignment_updated_at,
+                },
+            )
+        else:
+            conn.execute(
+                text(
+                    """
+                    update store_landscaping_assignments
+                    set landscaping_vendor_id = :vendor_id,
+                        landscaping_schedule = coalesce(:schedule, landscaping_schedule),
+                        source = :source,
+                        import_run_id = :import_run_id,
+                        active = true,
+                        updated_at = :updated_at
+                    where store_id = :store_id
+                    """
+                )
+                ,
+                {
+                    "store_id": int(row["store_id"]),
+                    "vendor_id": vendor_id,
+                    "schedule": new_schedule or None,
+                    "source": file_name,
+                    "import_run_id": run_id,
+                    "updated_at": assignment_updated_at,
+                },
+            )
+        if changed:
+            summary["updated_assignments"] += 1
+            summary["changes"].append(
+                {
+                    "Store Number": row.get("Store", ""),
+                    "Previous Vendor": previous_name,
+                    "New Vendor": vendor_name,
+                }
+            )
+        else:
+            summary["unchanged_assignments"] += 1
+    conn.execute(
+        text(
+            """
+            update landscaping_import_runs
+            set updated_assignments = :updated_assignments,
+                unchanged_assignments = :unchanged_assignments,
+                new_vendors_created = :new_vendors_created,
+                unmatched_json = :unmatched_json,
+                changes_json = :changes_json,
+                updated_at = :updated_at
+            where id = :run_id
+            """
+        ),
+        {
+            "run_id": run_id,
+            "updated_assignments": summary["updated_assignments"],
+            "unchanged_assignments": summary["unchanged_assignments"],
+            "new_vendors_created": summary["new_vendors_created"],
+            "unmatched_json": json.dumps(summary["unmatched"]),
+            "changes_json": json.dumps(summary["changes"]),
+            "updated_at": datetime.utcnow(),
+        },
+    )
     return summary
 
 

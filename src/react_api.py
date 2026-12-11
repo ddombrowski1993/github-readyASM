@@ -1547,6 +1547,31 @@ def landscaping_map(request):
     return JSONResponse(data)
 
 
+async def landscaping_import(request):
+    require_origin(request)
+    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    filename, content = await read_file(request, 10 * 1024 * 1024)
+    return await run_in_threadpool(process_landscaping_import, request, actor, schema, filename, content)
+
+
+def process_landscaping_import(request, actor, schema, filename, content):
+    from src.react_landscaping import import_upload, scan_upload
+
+    try:
+        scans = scan_upload(filename, content)
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            data = import_upload(session, scans, filename, content, request.query_params, actor["email"] or actor["username"])
+            if request.query_params.get("stage") == "apply":
+                session.commit()
+    except territories.TerritoryConflict as error:
+        raise ApiError(409, str(error)) from None
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    except (DataError, IntegrityError):
+        raise ApiError(409, "The import could not be saved. Check the workbook values and try again.") from None
+    return safe_json(data)
+
+
 async def landscaping_assignment(request):
     require_origin(request)
     return await run_in_threadpool(save_landscaping_assignment, request, await json_payload(request))
@@ -2034,6 +2059,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
         Route("/api/workspaces/{workspace}/map", workspace_map),
         Route("/api/workspaces/{workspace}/landscaping", landscaping_map),
+        Route("/api/workspaces/{workspace}/landscaping/import", landscaping_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/landscaping/{store:int}", landscaping_assignment, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/rebalance", map_rebalance, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/export", map_assignment_export),
