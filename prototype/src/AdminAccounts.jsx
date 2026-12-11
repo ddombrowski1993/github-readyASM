@@ -15,6 +15,7 @@ export default function AdminAccounts({ onExpired, onSaved, openProfile }) {
     .some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
   return <>
     {message && <p role="status">{message}</p>}
+    <AccountDiagnostics onExpired={onExpired} />
     <Panel title="Account access" action={<SearchBox value={query} onChange={setQuery} placeholder="Find an account…" />}>
       {error || !data ? <Pending error={error} /> : <div className="table-wrap"><table>
         <thead><tr>{['Name', 'Email', 'Username', 'Role', 'Status', 'Manager', 'Last sign-in', 'Actions'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -38,9 +39,40 @@ export default function AdminAccounts({ onExpired, onSaved, openProfile }) {
   </>
 }
 
+function AccountDiagnostics({ onExpired }) {
+  const [value, setValue] = useState('')
+  const [lookup, setLookup] = useState('')
+  const { data, error } = useResource('admin/account-diagnostics', onExpired)
+  const result = useResource(lookup ? 'admin/account-diagnostics?' + new URLSearchParams({ q: lookup }) : null, onExpired)
+  return <Panel title="Account storage and diagnostics">
+    {!data ? <Pending error={error} /> : <div className="import-counts">
+      <span><b>{data.accounts}</b>Login accounts</span><span><b>{data.workspaces}</b>Initialized workspaces</span>
+      <span><b>{data.storage}</b>Workspace storage</span><span><b>{data.environment}</b>Environment</span>
+      <span><b>{data.hosted ? 'Yes' : 'No'}</b>Hosted runtime</span>
+      <span><b>{data.signed_in_as}</b>{data.email} · {data.role}</span>
+    </div>}
+    <details><summary>Login account lookup</summary>
+      <form className="filterbar" onSubmit={event => { event.preventDefault(); setLookup(value.trim()) }}>
+        <label className="select-control">Username or email<input value={value} maxLength={120} onChange={event => setValue(event.target.value)} /></label>
+        <Button type="submit" disabled={!value.trim()}>Check login account</Button>
+      </form>
+      {lookup && (!result.data ? <Pending error={result.error} /> : <>
+        <p>Normalized search <b>{result.data.normalized_search}</b> · {result.data.user_count} accounts checked</p>
+        {result.data.matches.length ? <div className="table-wrap"><table><thead><tr>
+          {['Username', 'Email', 'Role', 'Status', 'Recovery set', 'Last sign-in'].map(label => <th key={label} scope="col">{label}</th>)}
+        </tr></thead><tbody>{result.data.matches.map(row => <tr key={row.id}>
+          <td>{row.username}</td><td>{row.email}</td><td>{row.account_role}</td><td>{row.active ? 'Active' : 'Inactive'}</td>
+          <td>{row.secret_question_set ? 'Yes' : 'No'}</td><td>{row.last_login?.slice(0, 19) || '—'}</td>
+        </tr>)}</tbody></table></div> : <p>No matching login account.</p>}
+      </>)}
+    </details>
+  </Panel>
+}
+
 function AccountActions({ row, accounts, onExpired, onClose, onSaved, openProfile }) {
   const [role, setRole] = useState(row.account_role)
   const [manager, setManager] = useState(String(row.manager_user_id || ''))
+  const [assignment, setAssignment] = useState('')
   const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -79,6 +111,13 @@ function AccountActions({ row, accounts, onExpired, onClose, onSaved, openProfil
       {row.active ? <><label className="select-control">Type DISABLE to confirm<input value={confirm} onChange={event => setConfirm(event.target.value)} /></label>
         <Button disabled={busy || confirm !== 'DISABLE'} onClick={() => update({ action: 'status', active: false, confirmation: confirm })}>Disable user</Button></>
         : <Button variant="primary" disabled={busy} onClick={() => update({ action: 'status', active: true })}>Reactivate user</Button>}
+    </div></details>
+    <details><summary>Manager assignment</summary><div className="filterbar">
+      <Select label="Assign to manager" value={assignment} onChange={setAssignment} disabled={busy || !row.active || !!row.manager_user_id}
+        options={[{ value: '', label: 'Choose a manager' }, ...managers.map(account => ({ value: String(account.id), label: name(account) }))]} />
+      <Button variant="primary" disabled={busy || !row.active || !assignment || !!row.manager_user_id}
+        onClick={() => update({ action: 'assign_manager', manager_id: Number(assignment) })}>Assign manager</Button>
+      <Button disabled={busy || !row.manager_user_id} onClick={() => update({ action: 'remove_manager' })}>Remove manager assignment</Button>
     </div></details>
     {error && <p role="alert">{error}</p>}
   </Panel>

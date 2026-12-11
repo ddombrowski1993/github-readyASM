@@ -26,8 +26,8 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from src.auth import (
-    OWNER_ADMIN_EMAIL, SECRET_QUESTIONS, _safe_identifier, accessible_accounts, change_manager_claim, create_user,
-    hash_password, is_postgresql_url, match_login_user,
+    OWNER_ADMIN_EMAIL, SECRET_QUESTIONS, _safe_identifier, accessible_accounts, auth_lookup_diagnostics,
+    change_manager_claim, create_user, deployment_environment, hash_password, is_hosted_runtime, is_postgresql_url, match_login_user,
     normalize_database_url, normalize_login_identifier, remove_startup_search_path_options,
     reset_password_with_secret, update_user_profile, verify_password,
 )
@@ -1945,6 +1945,24 @@ def admin_accounts(request):
         return safe_json([dict(row) for row in rows])
 
 
+def admin_account_diagnostics(request):
+    actor = admin_actor(request)
+    query, _ = search_params(request)
+    with request.app.state.engine.connect() as connection:
+        if query:
+            return safe_json(auth_lookup_diagnostics(query, connection=connection))
+        counts = connection.execute(text("""
+            select count(*) as accounts, count(*) filter (where exists (
+                select 1 from pg_catalog.pg_namespace n join pg_catalog.pg_class c on c.relnamespace = n.oid
+                where n.nspname = 'fp_' || u.account_slug and c.relname = 'stores' and c.relkind = 'r'
+            )) as workspaces from public.app_users u
+        """)).mappings().one()
+        return safe_json({**dict(counts), "environment": deployment_environment() or "local",
+                          "hosted": is_hosted_runtime(), "storage": "PostgreSQL workspace schemas",
+                          "signed_in_as": " ".join(filter(None, (actor["first_name"], actor["last_name"]))) or actor["username"],
+                          "email": actor["email"], "role": actor["account_role"]})
+
+
 async def admin_account_write(request):
     require_origin(request)
     return await run_in_threadpool(commit_admin_account, request, await json_payload(request, limit=4096))
@@ -1964,6 +1982,16 @@ def commit_admin_account(request, payload):
             raise ApiError(403, "Only active administrators can manage account access.")
         if not target:
             raise ApiError(404, "Account not found.")
+        if action in ("assign_manager", "remove_manager"):
+            assign = action == "assign_manager"
+            manager = payload.get("manager_id") if assign else actor["id"]
+            if type(manager) is not int:
+                raise ApiError(400, "Choose a manager account.")
+            saved, message = change_manager_claim(connection, identifier, manager, release=not assign, admin_override=not assign)
+            if not saved:
+                raise ApiError(409, message)
+            audit_account_action(connection, actor, identifier, "manager assignment created" if assign else "manager assignment removed")
+            return JSONResponse({"message": "Manager assigned." if assign else "Manager assignment removed."})
         owner = (target["email"] or "").lower() == OWNER_ADMIN_EMAIL
         last_admin = target["account_role"] == "Admin" and target["active"] == 1 and sum(
             row["account_role"] == "Admin" and row["active"] == 1 for row in records
@@ -2839,6 +2867,7 @@ def create_app(frontend=None):
         Route("/api/employee-claims", employee_claims),
         Route("/api/employee-claims/{record:int}", employee_claim_write, methods=["POST"]),
         Route("/api/admin/accounts", admin_accounts),
+        Route("/api/admin/account-diagnostics", admin_account_diagnostics),
         Route("/api/admin/accounts/{record:int}", admin_account_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance", attendance_read),
         Route("/api/workspaces/{workspace}/attendance", attendance_write, methods=["POST"]),

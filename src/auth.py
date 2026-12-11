@@ -325,12 +325,17 @@ def match_login_user(users, login_key):
     return matches[0]
 
 
-def auth_lookup_diagnostics(identifier):
-    init_auth_db()
+def auth_lookup_diagnostics(identifier, *, connection=None):
+    if connection is None:
+        init_auth_db()
     login_key = normalize_login_identifier(identifier)
-    users_table = _public_table("app_users")
-    with _engine().connect() as conn:
-        rows = _rows_dict(conn.execute(text(f"select * from {users_table} order by id")).fetchall())
+    users_table = "public.app_users" if connection is not None else _public_table("app_users")
+    with (_engine().connect() if connection is None else nullcontext(connection)) as conn:
+        question = "to_jsonb(u)->>'secret_question'" if conn.dialect.name == "postgresql" else "secret_question"
+        rows = conn.execute(text(f"""
+            select id, username, email, account_role, active, manager_user_id, last_login, created_at,
+                   {question} as secret_question from {users_table} u order by id
+        """)).mappings().all()
     matches = []
     for row in rows:
         username_key = normalize_login_identifier(row.get("username"))

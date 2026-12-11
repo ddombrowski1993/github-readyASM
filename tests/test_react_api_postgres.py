@@ -248,7 +248,10 @@ def test_admin_account_access_status_and_password_are_protected(api_environment)
     headers = {"Origin": origin}
     path = "/api/admin/accounts"
     with api_environment.begin() as connection:
-        connection.exec_driver_sql("alter table public.app_users add column updated_at timestamp")
+        connection.exec_driver_sql("""
+            alter table public.app_users add column updated_at timestamp, add column secret_question text;
+            update public.app_users set secret_question='Private fixture question' where id=3;
+        """)
     app = create_app()
     with TestClient(app, base_url=origin) as admin, TestClient(app, base_url=origin) as manager, TestClient(app, base_url=origin) as member:
         for client, user in ((admin, "admin"), (manager, "manager"), (member, "member")):
@@ -271,6 +274,19 @@ def test_admin_account_access_status_and_password_are_protected(api_environment)
         assert admin.post(path + "/3", headers=headers, json=password).is_success
         assert member.post("/api/login", headers=headers, json={"identifier": "member", "password": password["password"]}).is_success
         assert member.get("/api/session").json()["user"]["role"] == "Manager"
+        diagnostics = "/api/admin/account-diagnostics"
+        assert manager.get(diagnostics).status_code == 403
+        assert admin.get(diagnostics).json()["workspaces"] == 2
+        lookup = admin.get(diagnostics, params={"q": " MEMBER @Example.Test "})
+        assert lookup.json()["normalized_search"] == "member@example.test"
+        match = lookup.json()["matches"][0]
+        assert match["id"] == 3 and match["secret_question_set"]
+        assert "Private fixture question" not in lookup.text and "password_hash" not in lookup.text
+        assignment = {"action": "assign_manager", "manager_id": 3}
+        assert admin.post(path + "/1", headers=headers, json=assignment).is_success
+        assert admin.get("/api/session").json()["user"]["role"] == "Admin"
+        assert admin.post(path + "/2", headers=headers, json={**assignment, "manager_id": 1}).status_code == 409
+        assert admin.post(path + "/1", headers=headers, json={"action": "remove_manager"}).is_success
 
 
 def test_recovery_validates_question_and_revokes_existing_session(api_environment):
