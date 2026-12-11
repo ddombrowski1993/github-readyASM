@@ -10,6 +10,7 @@ const Help = lazy(() => import('./Help'))
 const Attendance = lazy(() => import('./Attendance'))
 const SiteVisits = lazy(() => import('./SiteVisits'))
 const Landscaping = lazy(() => import('./Landscaping'))
+const BetServices = lazy(() => import('./BetServices'))
 const PmtReconciliation = lazy(() => import('./PmtReconciliation'))
 const Reports = lazy(() => import('./Reports'))
 const Weather = lazy(() => import('./Weather'))
@@ -38,7 +39,7 @@ const legacyPaths = {
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', ...Object.keys(operations)])
+  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
@@ -190,6 +191,9 @@ function App() {
         </Suspense>}
         {page === 'Landscaping' && <Suspense fallback={<div className="panel">Loading landscaping…</div>}>
           <Landscaping key={workspace} workspace={workspace} onExpired={expire} />
+        </Suspense>}
+        {page === 'Brand Enhancement' && <Suspense fallback={<div className="panel">Loading BET service tracker…</div>}>
+          <BetServices key={workspace} workspace={workspace} onExpired={expire} />
         </Suspense>}
 
       </main>

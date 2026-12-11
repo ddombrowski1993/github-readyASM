@@ -1,0 +1,146 @@
+import React, { useState } from 'react'
+import { ClipboardCheck } from 'lucide-react'
+import { Pending, post, useResource } from './live'
+import { Button, Panel, Select, Stat } from './ui'
+import { Grid } from './workflows'
+
+const progressColumns = { owner_label: 'BET technician or team', assigned_stores: 'Assigned stores',
+  power_washing: 'Power washed', lot_striping: 'Lot striped', both_complete: 'Both complete',
+  total_services_completed: 'Services completed', remaining_services: 'Services remaining' }
+
+export default function BetServices({ workspace, onExpired }) {
+  const [year, setYear] = useState('')
+  const [tab, setTab] = useState('Overview')
+  const [revision, setRevision] = useState(0)
+  const [group, setGroup] = useState('teams')
+  const [owner, setOwner] = useState('')
+  const base = 'workspaces/' + workspace + '/bet-services'
+  const { data, error } = useResource(base + '?' + new URLSearchParams({ ...(year && { year }), revision }), onExpired, true)
+  return <><h1>BET Service Tracker</h1>
+    <div className="filterbar">
+      <form className="filterbar" onSubmit={event => {
+        event.preventDefault(); setYear(String(new FormData(event.currentTarget).get('year'))); setOwner('')
+      }}>
+        <label className="select-control">Service year<input name="year" type="number" min="2000" max="2200"
+          required defaultValue={year || data?.year || new Date().getFullYear()} /></label>
+        <Button type="submit">Load service year</Button>
+      </form>
+      {['Overview', 'Log service completion'].map(label => <Button key={label} aria-pressed={tab === label}
+        variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
+    </div>
+    {!data || (year && String(data.year) !== year) ? <Pending error={error} /> : tab === 'Overview' ? <>
+      <ProgressCards totals={data.totals} />
+      <Panel title="Current territory progress">
+        <Select label="Group progress by" value={group} options={[{ value: 'teams', label: 'BET team or area' },
+          { value: 'technicians', label: 'BET technician' }]} onChange={value => { setGroup(value); setOwner('') }} />
+        <Grid id="owner_key" rows={data[group]} columns={progressColumns}
+          action={row => <Button onClick={() => setOwner(row.owner_key)}>View {row.owner_label}</Button>} />
+        {owner && <>
+          <ProgressCards totals={data[group].find(row => row.owner_key === owner)} />
+          <Grid id="id" rows={data.stores.filter(row => row.bet_assigned && row.field_service &&
+            row[group === 'teams' ? 'owner_key' : 'technician_key'] === owner).map(row => ({ ...row,
+              wash: status(row, 'power_washing'), stripe: status(row, 'lot_striping') }))}
+            columns={{ store_number: 'Store', city: 'City', wash: 'Power washing', stripe: 'Lot striping',
+              remaining_services: 'Services remaining' }} />
+        </>}
+      </Panel>
+      <CreditTable title="Completed today" rows={data.today_credit} />
+      <CreditTable title="Work credited this service year" rows={data.annual_credit} />
+    </> : <Completion key={data.year} data={data} base={base} onExpired={onExpired}
+      onSaved={() => setRevision(value => value + 1)} />}
+  </>
+}
+
+const status = (row, key) => row[key + '_complete'] ? 'Completed' : row[key + '_applicable'] ? 'Still needed' : 'Not applicable'
+
+function ProgressCards({ totals }) {
+  if (!totals) return null
+  return <div className="stats">{[
+    ['Power washing', totals.power_washing_applicable_completed + ' / ' + totals.power_washing_expected, 'blue'],
+    ['Lot striping', totals.lot_striping_applicable_completed + ' / ' + totals.lot_striping_expected, 'teal'],
+    ['Both complete', totals.both_complete, 'green'], ['Total services completed', totals.total_services_completed, 'violet'],
+    ['Services remaining', totals.remaining_services, 'orange'],
+  ].map(([label, value, tone]) => <Stat key={label} icon={ClipboardCheck} label={label} value={value} tone={tone} />)}</div>
+}
+
+function CreditTable({ title, rows }) {
+  const columns = Object.fromEntries(Object.keys(rows[0] ?? {}).map(label => [label, label]))
+  return <Panel title={title} subtitle="Credit uses the technician or team recorded when the work was completed.">
+    <Grid rows={rows} columns={columns} />
+  </Panel>
+}
+
+function Completion({ data, base, onExpired, onSaved }) {
+  const [query, setQuery] = useState('')
+  const [identifier, setIdentifier] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(null)
+  const exact = data.stores.find(store => store.store_number.toLowerCase() === query)
+  const matches = !query ? [] : exact ? [exact] : data.stores.filter(store => store.store_number.toLowerCase().includes(query))
+  const row = matches.find(store => String(store.id) === identifier) ?? matches[0]
+  async function submit(event, correcting) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const payload = correcting
+      ? { completion_id: Number(form.get('completion')), reason: form.get('reason'), confirmed: form.has('confirmed') }
+      : { store_id: row.id, year: data.year, services: form.getAll('services'), date: form.get('date'),
+        work_order_number: form.get('work_order_number'), notes: form.get('notes'),
+        override: form.has('override'), override_reason: form.get('override_reason') ?? '',
+        employee_id: Number(form.get('employee')) || null, team_id: Number(form.get('team')) || null }
+    setBusy(true)
+    setNotice(null)
+    try {
+      const result = await post(base, payload)
+      setNotice({ text: correcting ? 'Completion voided. The original entry remains in history.'
+        : `Saved ${result.created.length} new service completions.` })
+      onSaved()
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setNotice({ error: true, text: failure.message })
+    } finally { setBusy(false) }
+  }
+  const corrections = data.corrections.filter(record => record.store_id === row?.id)
+  return <Panel title="Find a store and log BET service">
+    <div className="filterbar">
+      <label className="select-control">Store number<input onChange={event => {
+        setQuery(event.target.value.trim().toLowerCase()); setIdentifier(''); setNotice(null)
+      }} /></label>
+      {matches.length > 1 && <Select label="Matching store" value={String(row.id)} onChange={setIdentifier}
+        options={matches.map(store => ({ value: String(store.id), label: [store.store_number, store.city].filter(Boolean).join(' · ') }))} />}
+    </div>
+    {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+    {query && !row && <p>No active store matches that number.</p>}
+    {row && <Panel title={'Store ' + row.store_number} subtitle={row.owner_label}>
+      {!row.bet_assigned && <p>Assign this store in Areas &amp; Maps before logging completed work.</p>}
+      <form className="filterbar" key={row.id + ':' + row.total_services_completed} onSubmit={event => submit(event, false)}>
+        {Object.entries(data.services).map(([key, label]) => <label key={key}>
+          <input type="checkbox" name="services" value={key} disabled={row[key + '_complete'] || !row[key + '_applicable']}
+            defaultChecked={row[key + '_complete']} /> {label} · {status(row, key)}
+        </label>)}
+        <label className="select-control">Completed date<input type="date" name="date" required
+          defaultValue={data.today.startsWith(String(data.year) + '-') ? data.today : ''} max={data.today} /></label>
+        <label className="select-control">Work order number<input name="work_order_number" maxLength={120} /></label>
+        <label className="select-control">Notes<textarea name="notes" maxLength={3000} /></label>
+        {data.can_override && <details><summary>Optional credit override</summary>
+          <label><input type="checkbox" name="override" /> Override credited technician or team</label>
+          {[['employee', 'Credit technician', data.credit_technicians], ['team', 'Credit team', data.credit_teams]].map(([name, label, choices]) =>
+            <label className="select-control" key={name}>{label}<select aria-label={label} name={name}>
+              <option value="">Use current assignment</option>{choices.map(choice => <option value={choice.id} key={choice.id}>{choice.name}</option>)}
+            </select></label>)}
+          <label className="select-control">Override reason<input name="override_reason" maxLength={3000} /></label>
+        </details>}
+        <Button type="submit" variant="primary" disabled={busy || !row.bet_assigned || !row.remaining_services}>Save service completion</Button>
+      </form>
+      {!!corrections.length && <details><summary>Undo or correct completion</summary>
+        <form className="filterbar" onSubmit={event => submit(event, true)}>
+          <label className="select-control">Completion to correct<select aria-label="Completion to correct" name="completion">
+            {corrections.map(record => <option key={record.id} value={record.id}>{data.services[record.type]} · {record.date}</option>)}
+          </select></label>
+          <label className="select-control">Correction reason<input name="reason" required maxLength={1000} /></label>
+          <label><input type="checkbox" name="confirmed" required /> Confirm this completion should be voided</label>
+          <Button type="submit" disabled={busy}>Void completion</Button>
+        </form>
+      </details>}
+    </Panel>}
+  </Panel>
+}

@@ -1723,6 +1723,46 @@ def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment,
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(api_environment):
+    from starlette.testclient import TestClient
+    from src.bet_services import working_today
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/bet-services"
+    today = working_today()
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        response = client.get(base)
+        assert response.is_success, response.text
+        data = response.json()
+        assert data["totals"]["expected_services"] == 2
+        assert data["teams"][0]["owner_label"] == "Existing BET team"
+        assert client.get(base.replace("/3/", "/4/")).status_code == 403
+        payload = {"store_id": 1, "year": today.year, "date": today.isoformat(), "services": ["power_washing"],
+                   "work_order_number": "WO-BET-1", "notes": "Fixture pressure wash"}
+        assert client.post(base, headers=headers, json={**payload, "override": True, "override_reason": "Fixture"}).status_code == 403
+        saved = client.post(base, headers=headers, json=payload)
+        assert saved.is_success, saved.text
+        completion = saved.json()["created"][0]
+        assert client.post(base, headers=headers, json=payload).json() == {"created": []}
+        data = client.get(base).json()
+        assert data["totals"]["power_washing_applicable_completed"] == 1
+        assert data["stores"][0]["power_washing_credited_to"] == "Existing BET team"
+        assert data["corrections"][0]["id"] == completion
+        void = {"completion_id": completion, "reason": "Wrong date", "confirmed": True}
+        assert client.post(base, headers=headers, json={**void, "confirmed": False}).status_code == 400
+        assert client.post(base, headers=headers, json=void).json() == {"voided": True}
+        assert client.get(base).json()["totals"]["power_washing_applicable_completed"] == 0
+    with api_environment.connect() as connection:
+        entry = connection.execute(text("select active, void_reason from fp_member.bet_service_completions")).one()
+        assert tuple(entry) == (False, "Wrong date")
+        assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id = 1")) == 1
+        assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+
+
 def test_landscaping_filtered_map_and_exports_match_streamlit(api_environment, monkeypatch):
     from contextlib import contextmanager
     from types import SimpleNamespace

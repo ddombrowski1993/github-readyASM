@@ -1531,6 +1531,47 @@ def operation_form_service(register):
     return service
 
 
+def bet_service_tracker(request):
+    from src import react_bet_services
+    from src.bet_schema import BetSchemaRequired, require_bet_schema
+    from src.bet_services import working_today
+
+    user, _, schema = workspace_context(request)
+    try:
+        year = react_bet_services.service_year(request.query_params.get("year", working_today().year))
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            require_bet_schema(session.connection(), schema)
+            return safe_json(react_bet_services.tracker(session, year, react_bet_services.actor_for(user)))
+    except BetSchemaRequired:
+        raise ApiError(503, "BET Service Tracker storage is unavailable for this workspace.") from None
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+
+
+async def bet_service_write(request):
+    require_origin(request)
+    return await run_in_threadpool(save_bet_service, request, await json_payload(request, limit=16 * 1024))
+
+
+def save_bet_service(request, payload):
+    from src import react_bet_services
+    from src.bet_schema import BetSchemaRequired, require_bet_schema
+
+    user, _, schema = workspace_context(request)
+    try:
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            require_bet_schema(session.connection(), schema)
+            data = react_bet_services.write_completion(session, react_bet_services.actor_for(user), payload)
+            session.commit()
+    except BetSchemaRequired:
+        raise ApiError(503, "BET Service Tracker storage is unavailable for this workspace.") from None
+    except PermissionError as error:
+        raise ApiError(403, str(error)) from None
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    return JSONResponse(data)
+
+
 def landscaping_map(request):
     from src.react_landscaping import map_view
 
@@ -2059,6 +2100,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
         Route("/api/workspaces/{workspace}/map", workspace_map),
         Route("/api/workspaces/{workspace}/landscaping", landscaping_map),
+        Route("/api/workspaces/{workspace}/bet-services", bet_service_tracker),
+        Route("/api/workspaces/{workspace}/bet-services", bet_service_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/landscaping/import", landscaping_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/landscaping/{store:int}", landscaping_assignment, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/rebalance", map_rebalance, methods=["POST"]),

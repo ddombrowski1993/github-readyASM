@@ -1,0 +1,74 @@
+"""React adapter for workspace-scoped BET service completion."""
+from datetime import date
+
+from src.bet_services import (
+    SERVICES, ServiceActor, completion_report, daily_productivity, read_bet_service_data,
+    save_bet_service_completion, service_status_rows, service_totals, team_progress,
+    void_bet_service_completion, working_today,
+)
+
+
+def service_year(value):
+    try:
+        year = int(value)
+    except (ValueError, TypeError):
+        raise ValueError("Choose a service year between 2000 and 2200.") from None
+    if not 2000 <= year <= 2200:
+        raise ValueError("Choose a service year between 2000 and 2200.")
+    return year
+
+
+def actor_for(user):
+    name = " ".join(part for part in (user["first_name"], user["last_name"]) if part).strip()
+    return ServiceActor(user["id"], name or user["username"], user["account_role"])
+
+
+def tracker(session, year, actor):
+    data = read_bet_service_data(session, year)
+    rows = service_status_rows(data)
+    assigned = [row for row in rows if row["bet_assigned"] and row["field_service"]]
+    today = working_today()
+    can_override = actor.role in {"Admin", "Manager"}
+    corrections = [{"id": row["id"], "store_id": row["store_id"], "type": row["service_type"], "date": row["completed_date"]}
+                   for row in data["completions"] if row["active"] and (can_override or row["entered_by_user_id"] == actor.user_id)]
+    roles = {"brand", "brand enhancement", "bet", "afm", "brand technician", "brand enhancement technician"}
+    return {
+        "year": year, "today": today, "services": SERVICES, "stores": rows,
+        "totals": service_totals(assigned), "teams": team_progress(assigned), "technicians": team_progress(assigned, by="technician"),
+        "today_credit": daily_productivity(completion_report(data, today, today)),
+        "annual_credit": daily_productivity([row for row in data["completions"] if row["active"]]),
+        "corrections": corrections, "can_override": can_override,
+        "credit_technicians": [row for row in data["employees"] if row["active"]
+                               and str(row["role"] or "").strip().lower() in roles] if can_override else [],
+        "credit_teams": [row for row in data["teams"] if row["active"] and row["type"] == "Brand Enhancement"] if can_override else [],
+    }
+
+
+def write_completion(session, actor, payload):
+    if "completion_id" in payload:
+        identifier, reason = payload.get("completion_id"), payload.get("reason")
+        if type(identifier) is not int or not isinstance(reason, str) or len(reason) > 1000:
+            raise ValueError("Select a completion and enter a correction reason.")
+        return {"voided": void_bet_service_completion(
+            session, completion_id=identifier, actor=actor, reason=reason, confirmed=payload.get("confirmed") is True,
+        )}
+    store, services = payload.get("store_id"), payload.get("services")
+    date_string = payload.get("date")
+    fields = {key: payload.get(key, "") for key in ("work_order_number", "notes", "override_reason")}
+    if (type(store) is not int or type(payload.get("year")) is not int or not isinstance(services, list)
+            or any(not isinstance(value, str) for value in services) or not isinstance(date_string, str)):
+        raise ValueError("Choose a store, service year, services and completion date.")
+    if any(not isinstance(value, str) or len(value) > (120 if key == "work_order_number" else 3000)
+           for key, value in fields.items()):
+        raise ValueError("Check the work order number, notes and override reason lengths.")
+    credit = None
+    if payload.get("override") is True:
+        data = read_bet_service_data(session, service_year(payload["year"]))
+        current = next((row for row in data["stores"] if row["id"] == store), {})
+        credit = tuple(payload.get(key) or current.get("bet_" + key) for key in ("employee_id", "team_id"))
+        if any(value is not None and type(value) is not int for value in credit):
+            raise ValueError("Choose a valid technician or team.")
+    return {"created": save_bet_service_completion(
+        session, store_id=store, service_year=payload["year"], services=services, completed_date=date.fromisoformat(date_string),
+        actor=actor, credit_override=credit, **fields,
+    )}
