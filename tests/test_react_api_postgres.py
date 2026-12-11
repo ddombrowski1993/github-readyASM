@@ -1750,6 +1750,17 @@ def test_landscaping_map_filters_and_export_are_workspace_scoped(api_environment
         rows = list(load_workbook(BytesIO(workbook.content), read_only=True)["Report"].values)
         assert rows[1][rows[0].index("Landscaping Vendor")] == "Test vendor"
         assert client.get(route.replace("/3/", "/4/")).status_code == 403
+        headers = {"Origin": origin}
+        change = {"vendor": "Fixture Lawn", "schedule": "Friday"}
+        assert client.post(route.replace("/3/", "/4/") + "/1", headers=headers, json=change).status_code == 403
+        assert client.post(route + "/1", headers=headers, json=change).is_success
+        changed = client.get(route).json()["stores"][0]
+        assert (changed["landscaping_vendor"], changed["landscaping_schedule"]) == ("Fixture Lawn", "Friday")
+        assert client.post(route + "/1", headers=headers, json={"vendor": "", "schedule": ""}).is_success
+        changed = client.get(route).json()["stores"][0]
+        assert (changed["vendor_label"], changed["landscaping_schedule"]) == ("Unassigned", "Friday")
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id = 1")) == 1
 
 
 def test_site_visit_workspace_workflows_match_streamlit(api_environment, monkeypatch):

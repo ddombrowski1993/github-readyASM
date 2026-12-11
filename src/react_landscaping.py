@@ -4,6 +4,7 @@ import pandas as pd
 
 from src import landscaping
 from src.exports import csv_bytes, excel_bytes
+from src.models import AuditLog
 from src.react_workflows import json_records
 
 EXPORT_FIELDS = {
@@ -11,6 +12,24 @@ EXPORT_FIELDS = {
     "landscaping_vendor": "Landscaping Vendor", "latitude": "Latitude", "longitude": "Longitude",
     "landscaping_schedule": "Landscaping Schedule",
 }
+
+
+def save_assignment(session, store, data):
+    values = [data.get(key, "") for key in ("vendor", "schedule")]
+    if any(not isinstance(value, str) or len(value) > 180 for value in values):
+        raise ValueError("Vendor and schedule must be text up to 180 characters.")
+    session.execute(text("select pg_advisory_xact_lock(hashtextextended(current_schema() || :suffix, 0))"),
+                    {"suffix": ":landscaping"})
+    number = session.scalar(text("""
+        select store_number from stores where id = :store and active is true for update
+    """), {"store": store})
+    if number is None:
+        return False
+    landscaping.apply_manual_assignment(session.connection(), store, *values, "Manual correction")
+    session.add(AuditLog(action_type="landscaping assignment manually updated",
+                         table_name="store_landscaping_assignments", record_id=store,
+                         description=f"Store {number} set to {values[0].strip() or 'Unassigned'}."))
+    return True
 
 
 def map_view(session, query, params, kind):

@@ -1547,6 +1547,26 @@ def landscaping_map(request):
     return JSONResponse(data)
 
 
+async def landscaping_assignment(request):
+    require_origin(request)
+    return await run_in_threadpool(save_landscaping_assignment, request, await json_payload(request))
+
+
+def save_landscaping_assignment(request, data):
+    from src.react_landscaping import save_assignment
+
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            saved = save_assignment(session, request.path_params["store"], data)
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        if not saved:
+            raise ApiError(404, "Active store not found.")
+        session.commit()
+    return JSONResponse({"saved": True})
+
+
 def site_visit_options(request):
     from src import react_site_visits
 
@@ -2014,6 +2034,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
         Route("/api/workspaces/{workspace}/map", workspace_map),
         Route("/api/workspaces/{workspace}/landscaping", landscaping_map),
+        Route("/api/workspaces/{workspace}/landscaping/{store:int}", landscaping_assignment, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/rebalance", map_rebalance, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/export", map_assignment_export),
         Route("/api/workspaces/{workspace}/map/options", map_assignment_options),

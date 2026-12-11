@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Download, MapPin } from 'lucide-react'
 import GeographicMap, { located } from './GeographicMap'
-import { Pending, useResource } from './live'
+import { Pending, post, useResource } from './live'
 import { Button, Panel, Select, Stat } from './ui'
 import { Grid, Pager } from './workflows'
 
@@ -15,7 +15,10 @@ export default function Landscaping({ workspace, onExpired }) {
   const [query, setQuery] = useState('')
   const [dots, setDots] = useState(true)
   const [page, setPage] = useState(1)
-  const path = 'workspaces/' + workspace + '/landscaping?' + new URLSearchParams({ ...filters, q: query })
+  const [editing, setEditing] = useState(null)
+  const [revision, setRevision] = useState(0)
+  const base = 'workspaces/' + workspace + '/landscaping'
+  const path = base + '?' + new URLSearchParams({ ...filters, q: query, revision })
   const { data, error } = useResource(path, onExpired, true)
   const change = (key, value) => { setFilters(current => ({ ...current, [key]: value })); setPage(1) }
   const columns = { 'Landscaping Vendor': 'Vendor', Stores: 'Stores', '% of Landscaping Stores': 'Share of stores' }
@@ -51,6 +54,9 @@ export default function Landscaping({ workspace, onExpired }) {
       {query && <p>Store search includes all active stores in this workspace.</p>}
       {error && data && <p role="alert">{error}</p>}
       {data ? <>
+        {editing && <AssignmentForm key={editing.id} row={editing} vendors={data.choices.vendor}
+          path={base + '/' + editing.id} onExpired={onExpired} onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); setRevision(value => value + 1) }} />}
         {data.stores.some(located) ? <GeographicMap title="Landscaping territory map" stores={data.stores} areas={data.areas}
           describe={describe} colorFor={vendorColor} showMarkers={dots || !!query} fitKey={path} />
           : <p>No stores with coordinates match this view.</p>}
@@ -58,10 +64,44 @@ export default function Landscaping({ workspace, onExpired }) {
           <span style={{ color: row.color }} aria-hidden="true">● </span>{row['Landscaping Vendor']} ({row.Stores})
         </li>)}</ul>
         <Grid id="id" rows={data.stores.slice((page - 1) * 25, page * 25)} columns={{ store_number: 'Store', address: 'Address',
-          city: 'City', state: 'State', market: 'Market', vendor_label: 'Vendor', landscaping_schedule: 'Landscaping schedule' }} />
+          city: 'City', state: 'State', market: 'Market', vendor_label: 'Vendor', landscaping_schedule: 'Landscaping schedule' }}
+          action={row => <Button onClick={() => setEditing(row)}>Edit store {row.store_number}</Button>} />
         <Pager page={page} total={data.stores.length} setPage={setPage} />
       </> : <Pending error={error} />}
     </Panel>
     {data && <Panel title="Vendor overview"><Grid rows={data.summary} columns={columns} id="Landscaping Vendor" /></Panel>}
   </>
+}
+
+function AssignmentForm({ row, vendors, path, onExpired, onClose, onSaved }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function save(event) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    setBusy(true)
+    setError('')
+    try {
+      await post(path, { vendor: fields.get('new_vendor').trim() || fields.get('vendor'), schedule: fields.get('schedule') })
+      onSaved()
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Panel title={'Landscaping assignment for store ' + row.store_number} action={<Button onClick={onClose}>Close</Button>}>
+    <form className="filterbar" onSubmit={save}>
+      <label className="select-control">Assigned vendor<select aria-label="Assigned vendor" name="vendor" defaultValue={row.landscaping_vendor}>
+        <option value="">Unassigned</option>
+        {vendors.filter(vendor => vendor !== 'Unassigned').map(vendor => <option key={vendor}>{vendor}</option>)}
+      </select></label>
+      <label className="select-control">New vendor name<input name="new_vendor" maxLength={180} /></label>
+      <label className="select-control">Landscaping schedule<input name="schedule" maxLength={180}
+        defaultValue={row.landscaping_schedule ?? ''} /></label>
+      <Button type="submit" disabled={busy} variant="primary">Save landscaping assignment</Button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+  </Panel>
 }

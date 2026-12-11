@@ -672,89 +672,94 @@ def vendor_summary(df):
 
 def manual_assign_store(store_id, vendor_name, schedule="", source="Manual correction"):
     from src.database import ensure_workspace_schema, get_database_url, get_engine
-    from sqlalchemy import text
 
     ensure_landscaping_tables()
-    clean_name = normalize_vendor_name(vendor_name)
-    key = vendor_key(clean_name)
     engine = get_engine(get_database_url(), schema=ensure_workspace_schema())
     with engine.begin() as conn:
-        used_colors = {
-            row["display_color"]
-            for row in conn.execute(text("select display_color from landscaping_vendors where display_color is not null")).mappings().all()
-        }
-        vendor_id = None
-        if clean_name:
-            existing = conn.execute(
-                text("select id from landscaping_vendors where normalized_name = :normalized_name"),
-                {"normalized_name": key},
-            ).mappings().first()
-            if existing:
-                vendor_id = int(existing["id"])
-            else:
-                vendor_created_at = datetime.utcnow()
-                vendor_id = conn.execute(
-                    text(
-                        """
-                        insert into landscaping_vendors (
-                            vendor_name, normalized_name, display_color, active, created_at, updated_at
-                        )
-                        values (
-                            :vendor_name, :normalized_name, :display_color, true, :created_at, :updated_at
-                        )
-                        returning id
-                        """
-                    ),
-                    {
-                        "vendor_name": clean_name,
-                        "normalized_name": key,
-                        "display_color": landscaping_color_for_name(clean_name, used_colors),
-                        "created_at": vendor_created_at,
-                        "updated_at": vendor_created_at,
-                    },
-                ).scalar()
-        existing_assignment = conn.execute(
-            text("select id from store_landscaping_assignments where store_id = :store_id"),
-            {"store_id": int(store_id)},
+        apply_manual_assignment(conn, store_id, vendor_name, schedule, source)
+
+
+def apply_manual_assignment(conn, store_id, vendor_name, schedule, source):
+    from sqlalchemy import text
+
+    clean_name = normalize_vendor_name(vendor_name)
+    key = vendor_key(clean_name)
+    used_colors = {
+        row["display_color"]
+        for row in conn.execute(text("select display_color from landscaping_vendors where display_color is not null")).mappings().all()
+    }
+    vendor_id = None
+    if clean_name:
+        existing = conn.execute(
+            text("select id from landscaping_vendors where normalized_name = :normalized_name"),
+            {"normalized_name": key},
         ).mappings().first()
-        params = {
-            "store_id": int(store_id),
-            "vendor_id": vendor_id,
-            "schedule": clean_text(schedule) or None,
-            "source": source,
-            "updated_at": datetime.utcnow(),
-        }
-        if existing_assignment:
-            conn.execute(
-                text(
-                    """
-                    update store_landscaping_assignments
-                    set landscaping_vendor_id = :vendor_id,
-                        landscaping_schedule = coalesce(:schedule, landscaping_schedule),
-                        source = :source,
-                        active = true,
-                        updated_at = :updated_at
-                    where store_id = :store_id
-                    """
-                ),
-                params,
-            )
+        if existing:
+            vendor_id = int(existing["id"])
         else:
-            conn.execute(
+            vendor_created_at = datetime.utcnow()
+            vendor_id = conn.execute(
                 text(
                     """
-                    insert into store_landscaping_assignments (
-                        store_id, landscaping_vendor_id, landscaping_schedule, source,
-                        active, created_at, updated_at
+                    insert into landscaping_vendors (
+                        vendor_name, normalized_name, display_color, active, created_at, updated_at
                     )
                     values (
-                        :store_id, :vendor_id, :schedule, :source,
-                        true, :created_at, :updated_at
+                        :vendor_name, :normalized_name, :display_color, true, :created_at, :updated_at
                     )
+                    returning id
                     """
                 ),
-                {**params, "created_at": params["updated_at"]},
-            )
+                {
+                    "vendor_name": clean_name,
+                    "normalized_name": key,
+                    "display_color": landscaping_color_for_name(clean_name, used_colors),
+                    "created_at": vendor_created_at,
+                    "updated_at": vendor_created_at,
+                },
+            ).scalar()
+    existing_assignment = conn.execute(
+        text("select id from store_landscaping_assignments where store_id = :store_id"),
+        {"store_id": int(store_id)},
+    ).mappings().first()
+    params = {
+        "store_id": int(store_id),
+        "vendor_id": vendor_id,
+        "schedule": clean_text(schedule) or None,
+        "source": source,
+        "updated_at": datetime.utcnow(),
+    }
+    if existing_assignment:
+        conn.execute(
+            text(
+                """
+                update store_landscaping_assignments
+                set landscaping_vendor_id = :vendor_id,
+                    landscaping_schedule = coalesce(:schedule, landscaping_schedule),
+                    source = :source,
+                    active = true,
+                    updated_at = :updated_at
+                where store_id = :store_id
+                """
+            ),
+            params,
+        )
+    else:
+        conn.execute(
+            text(
+                """
+                insert into store_landscaping_assignments (
+                    store_id, landscaping_vendor_id, landscaping_schedule, source,
+                    active, created_at, updated_at
+                )
+                values (
+                    :store_id, :vendor_id, :schedule, :source,
+                    true, :created_at, :updated_at
+                )
+                """
+            ),
+            {**params, "created_at": params["updated_at"]},
+        )
 
 
 def _cluster_points(points, max_gap_miles=85):
