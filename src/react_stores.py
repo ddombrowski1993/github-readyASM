@@ -138,7 +138,58 @@ def details(session, identifier):
     if store is None:
         return None
     fields = (*TEXT_FIELDS, "id", "store_number", "service_type", "latitude", "longitude", "active", "updated_at")
-    return {key: getattr(store, key) for key in fields}
+    result = {key: getattr(store, key) for key in fields}
+    columns = "assigned_pmt, assigned_brand, assigned_calibration, pmt_team, brand_team, calibration_team"
+    result["assignments"] = dict(session.execute(text(f"""
+        select {columns} from ({STORE_LIST}) as stores_with_assignments where id = :id
+    """), {"id": identifier}).mappings().one())
+    return result
+
+
+RELATED_RECORDS = {
+    "followups": ("""
+        select f.id, f.issue_title, f.issue_description, f.followup_type, f.category, f.priority, f.status,
+               f.date_opened, f.due_date, f.next_followup_date, e.full_name as assigned_employee,
+               f.related_person, f.external_contact, f.organization, f.vendor, f.internal_notes, f.resolution_notes
+        from followups f left join employees e on e.id = f.assigned_employee_id
+        where f.store_id = :id and f.status not in ('Completed', 'Cancelled')
+        order by f.date_opened desc nulls last, f.id desc
+    """),
+    "deferred": ("""
+        select d.id, d.work_order_number, d.title, d.description, d.work_order_type, d.priority, d.status,
+               d.date_created, d.assigned_date, d.due_date, d.completed_date, e.full_name as assigned_employee,
+               t.team_name as assigned_team, c.team_name as completed_team, d.notes
+        from deferred_work_orders d left join employees e on e.id = d.assigned_employee_id
+        left join teams t on t.id = d.assigned_team_id left join teams c on c.id = d.completed_team_id
+        where d.store_id = :id order by d.date_created desc nulls last, d.id desc
+    """),
+    "schedule": ("""
+        select s.id, s.schedule_date, s.work_type, s.status, e.full_name as employee, t.team_name as team,
+               s.sequence_number, s.cycle_label, s.schedule_source, s.planned_start_time, s.planned_end_time,
+               s.original_schedule_date, s.rain_delay, s.weather_notes, s.completion_notes
+        from schedule_items s left join employees e on e.id = s.employee_id left join teams t on t.id = s.team_id
+        where s.store_id = :id order by s.schedule_date desc, s.sequence_number, s.id desc
+    """),
+}
+
+
+def related_records(session, identifier, kind, page):
+    if session.get(Store, identifier) is None:
+        return None
+    if kind == "files":
+        installed = inspect(session.connection()).has_table("attachment_content")
+        join = "left join attachment_content c on c.attachment_id = f.id" if installed else ""
+        available = "c.attachment_id is not null" if installed else "false"
+        query = f"""
+            select f.id, f.file_name, f.file_type, f.uploaded_at, f.uploaded_by, f.notes, {available} as available
+            from uploaded_files f {join}
+            where f.related_table = 'stores' and f.related_id = :id order by f.uploaded_at desc, f.id desc
+        """
+    else:
+        query = RELATED_RECORDS[kind]
+    rows = session.execute(text(query + " limit 26 offset :offset"),
+                           {"id": identifier, "offset": (page - 1) * 25}).mappings().all()
+    return {"rows": [dict(row) for row in rows[:25]], "has_more": len(rows) > 25}
 
 
 def coordinates(data, *, required):

@@ -216,6 +216,44 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_store_related_records_and_attachments_are_scoped(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/stores/1"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.followups (store_id, issue_title, external_contact, status, created_at, updated_at)
+            values (1, 'Open fixture issue', 'Fixture contact', 'Open', now(), now()),
+                   (1, 'Completed fixture issue', null, 'Completed', now(), now());
+            insert into fp_member.deferred_work_orders (store_id, title, work_order_number, created_at, updated_at)
+            values (1, 'Fixture deferred work', 'WO-1', now(), now());
+            insert into fp_member.uploaded_files (id, related_table, related_id, file_name, file_path_or_url, uploaded_at)
+            values (101, 'stores', 1, 'Available.pdf', 'database:attachment_content', now()),
+                   (102, 'stores', 1, 'Historical.pdf', 'private/old/path', now()),
+                   (103, 'followups', 1, 'Unrelated.pdf', 'database:attachment_content', now());
+            insert into fp_member.attachment_content values (101, decode('25504446', 'hex')), (103, decode('25504446', 'hex'));
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        assignments = client.get(base).json()["assignments"]
+        assert assignments["assigned_pmt"] == "Field Technician" and assignments["brand_team"] == "Existing BET team"
+        followups = client.get(base + "/related/followups").json()["rows"]
+        assert [(row["issue_title"], row["external_contact"]) for row in followups] == [("Open fixture issue", "Fixture contact")]
+        assert client.get(base + "/related/deferred").json()["rows"][0]["work_order_number"] == "WO-1"
+        assert client.get(base + "/related/schedule").json()["rows"][0]["schedule_date"] == "2027-01-10"
+        files = client.get(base + "/related/files")
+        assert {row["id"]: row["available"] for row in files.json()["rows"]} == {101: True, 102: False}
+        assert "private/old/path" not in files.text
+        assert client.get(base + "/attachments/101").content == b"%PDF"
+        assert client.get(base + "/attachments/102").status_code == 404
+        assert client.get(base + "/attachments/103").status_code == 404
+        assert client.get(base.replace("/3/", "/4/") + "/related/files").status_code == 403
+        assert client.get(base.replace("/3/", "/4/") + "/attachments/101").status_code == 403
+
+
 def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

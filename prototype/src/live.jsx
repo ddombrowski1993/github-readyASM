@@ -212,7 +212,47 @@ function StoreForm({ workspace, identifier, onExpired, onClose, onSaved }) {
   return <Panel title={identifier ? 'Edit store details' : 'Add store'} action={<Button onClick={onClose}>Close form</Button>}>
     {identifier && !data ? <Pending error={error} />
       : <StoreFields key={identifier ?? 'new'} row={data} path={path} lookupPath={base + '/coordinates'} onExpired={onExpired} onSaved={onSaved} />}
+    {data && <StoreRelated path={path} assignments={data.assignments} onExpired={onExpired} />}
   </Panel>
+}
+
+const storeRecordTabs = { assignments: 'Assignments', followups: 'Open follow-ups', deferred: 'Deferred work orders',
+  schedule: 'Schedule history', files: 'Uploaded files' }
+const storeRecordLabel = key => key.replaceAll('_', ' ').replace(/^./, character => character.toUpperCase())
+
+function StoreRelated({ path, assignments, onExpired }) {
+  const [tab, setTab] = useState('assignments')
+  const [page, setPage] = useState(1)
+  const { data, error } = useResource(tab === 'assignments' ? null : path + '/related/' + tab + '?page=' + page, onExpired)
+  const fields = Object.keys(data?.rows[0] || {}).filter(field => !['id', 'available'].includes(field))
+  return <section aria-label="Related store records">
+    <div className="filterbar" aria-label="Store record views" role="group">
+      {Object.entries(storeRecordTabs).map(([key, label]) => <Button key={key} variant={tab === key ? 'primary' : 'secondary'}
+        aria-pressed={tab === key} onClick={() => { setTab(key); setPage(1) }}>{label}</Button>)}
+    </div>
+    {tab === 'assignments' ? <div className="table-wrap"><table>
+      <thead><tr><th scope="col">Service</th><th scope="col">Technician</th><th scope="col">Team</th></tr></thead>
+      <tbody>{[['PMT', 'pmt'], ['Brand Enhancement', 'brand'], ['Calibration', 'calibration']].map(([label, key]) => <tr key={key}>
+        <th scope="row">{label}</th><td>{assignments['assigned_' + key] || 'Unassigned'}</td>
+        <td>{assignments[key + '_team'] || 'Unassigned'}</td>
+      </tr>)}</tbody>
+    </table></div> : !data ? <Pending error={error} /> : <>
+      {data.rows.length ? <div className="table-wrap"><table><thead><tr>
+        {fields.map(field => <th key={field} scope="col">{storeRecordLabel(field)}</th>)}
+        {tab === 'files' && <th scope="col">File access</th>}
+      </tr></thead><tbody>{data.rows.map(row => <tr key={row.id}>
+        {fields.map(field => <td key={field}>{typeof row[field] === 'boolean' ? (row[field] ? 'Yes' : 'No') : row[field] ?? '—'}</td>)}
+        {tab === 'files' && <td>{row.available
+          ? <a className="button secondary" href={'/api/' + path + '/attachments/' + row.id}>Download {row.file_name}</a>
+          : 'Original file unavailable'}</td>}
+      </tr>)}</tbody></table></div> : <p className="empty">No records for this store.</p>}
+      {(page > 1 || data.has_more) && <div className="pagination">
+        <Button disabled={page === 1} onClick={() => setPage(value => value - 1)}>Previous</Button>
+        <span>Page {page}</span>
+        <Button disabled={!data.has_more} onClick={() => setPage(value => value + 1)}>Next</Button>
+      </div>}
+    </>}
+  </section>
 }
 
 function StoreFields({ row, path, lookupPath, onExpired, onSaved }) {

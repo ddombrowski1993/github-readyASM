@@ -320,6 +320,33 @@ def store_detail(request):
     return safe_json(value)
 
 
+def store_related_records(request):
+    from src.react_stores import RELATED_RECORDS, related_records
+
+    schema = workspace_schema(request)
+    _, page = search_params(request)
+    kind = request.path_params["kind"]
+    if kind not in {*RELATED_RECORDS, "files"}:
+        raise ApiError(404, "Store records not found.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        value = related_records(session, request.path_params["record"], kind, page)
+    if value is None:
+        raise ApiError(404, "Store not found.")
+    return safe_json(value)
+
+
+def store_attachment_download(request):
+    from src.models import Store
+
+    schema = workspace_schema(request)
+    identifier = request.path_params["record"]
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if session.get(Store, identifier) is None:
+            raise ApiError(404, "Store not found.")
+        item = workflows.attachment_content(session, "stores", identifier, request.path_params["attachment"])
+        return attachment_response(item)
+
+
 async def store_form_write(request):
     require_origin(request)
     return await run_in_threadpool(process_store_form, request, await json_payload(request, limit=48 * 1024))
@@ -2121,11 +2148,15 @@ def attachment_download(request):
             item = workflows.get_attachment(session, register, record, request.path_params["attachment"])
         except LookupError:
             raise ApiError(404, "Attachment record not found.") from None
-        if item is None:
-            raise ApiError(404, "The attachment content is unavailable.")
-        return Response(bytes(item["content"]), media_type="application/octet-stream", headers={
-            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(item["file_name"], safe=""),
-        })
+        return attachment_response(item)
+
+
+def attachment_response(item):
+    if item is None:
+        raise ApiError(404, "The attachment content is unavailable.")
+    return Response(bytes(item["content"]), media_type="application/octet-stream", headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''" + quote(item["file_name"], safe=""),
+    })
 
 
 async def equipment_import(request):
@@ -2270,6 +2301,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/store-import/bundled", store_import_bundled),
         Route("/api/workspaces/{workspace}/stores", store_form_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/stores/{record:int}", store_detail),
+        Route("/api/workspaces/{workspace}/stores/{record:int}/related/{kind}", store_related_records),
+        Route("/api/workspaces/{workspace}/stores/{record:int}/attachments/{attachment:int}", store_attachment_download),
         Route("/api/workspaces/{workspace}/stores/{record:int}", store_form_write, methods=["PATCH"]),
         Route("/api/workspaces/{workspace}/stores/coordinates", store_coordinate_lookup, methods=["POST"]),
         Route("/api/workspaces/{workspace}/directory/{directory}/{record:int}", directory_edit, methods=["PATCH"]),

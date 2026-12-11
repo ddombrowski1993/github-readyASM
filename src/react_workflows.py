@@ -1299,6 +1299,10 @@ def add_attachment(session, register, record_id, filename, payload, actor_id):
 
 def get_attachment(session, register, record_id, attachment_id):
     table = attachment_parent(session, register, record_id)
+    return attachment_content(session, table, record_id, attachment_id)
+
+
+def attachment_content(session, table, record_id, attachment_id):
     if not inspect(session.connection()).has_table("attachment_content"):
         return None
     return session.execute(text("""
