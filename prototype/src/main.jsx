@@ -19,6 +19,7 @@ const BetPlanning = lazy(() => import('./BetPlanning'))
 const ViewSchedule = lazy(() => import('./ViewSchedule'))
 const PmtPlanning = lazy(() => import('./PmtPlanning'))
 const AccountProfile = lazy(() => import('./AccountProfile'))
+const RegisterAccount = lazy(() => import('./RegisterAccount'))
 
 const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred' }
 const groups = [
@@ -55,6 +56,8 @@ function Login({ enter, startupError }) {
   const [show, setShow] = useState(false)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const [registering, setRegistering] = useState(false)
+  const [registrationNotice, setRegistrationNotice] = useState('')
   async function submit(event) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
@@ -71,14 +74,17 @@ function Login({ enter, startupError }) {
   }
   return <main className="login">
     <section className="login-intro"><Brand /><div><p className="hero-label">FIELD OPERATIONS</p><h1>Plan the work.<br />See the progress.</h1><p>Scheduling, field operations, and equipment performance in one workspace.</p></div></section>
-    <section className="login-body"><form onSubmit={submit}>
+    <section className="login-body">{registering ? <Suspense fallback={<p role="status">Loading registration…</p>}>
+      <RegisterAccount enter={enter} onBack={message => { setRegistrationNotice(message || ''); setRegistering(false) }} />
+    </Suspense> : <form onSubmit={submit}>
     <h2>Sign in to Field Planner</h2><p>Open your Field Planner workspace.</p>
     <label className="login-field">Username or email<input name="identifier" required autoComplete="username" /></label>
     <label className="login-field">Password<span className="password"><input type={show ? 'text' : 'password'} name="password" required autoComplete="current-password" /><IconButton icon={show ? EyeOff : Eye} label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)} type="button" /></span></label>
     {(error || startupError) && <p role="alert" className="form-error">{error || startupError}</p>}
+    {registrationNotice && <p role="status">{registrationNotice}</p>}
     <Button variant="primary" icon={ArrowRight} type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</Button>
-    <div className="login-links"><a href="/legacy/">Register or recover an account</a></div>
-    </form></section>
+    <div className="login-links"><Button type="button" onClick={() => setRegistering(true)}>Create an account</Button> <a href="/legacy/">Recover an account</a></div>
+    </form>}</section>
   </main>
 }
 

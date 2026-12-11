@@ -3,7 +3,7 @@ import logging
 import os
 import re
 import hashlib
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -412,9 +412,9 @@ def ensure_performance_indexes(engine):
             conn.execute(text(statement))
 
 
-def ensure_undo_table(engine=None):
-    engine = engine or get_engine(get_database_url())
-    with engine.begin() as conn:
+def ensure_undo_table(engine=None, *, connection=None):
+    engine = connection.engine if connection is not None else engine or get_engine(get_database_url())
+    with (engine.begin() if connection is None else nullcontext(connection)) as conn:
         conn.execute(
             text(
                 """
@@ -438,6 +438,23 @@ def ensure_undo_table(engine=None):
                 """
             )
         )
+
+
+def provision_react_workspace(connection, account_slug):
+    from src.equipment_reporting_models import EquipmentReportingBase
+
+    schema = _quote_identifier("fp_" + account_slug)
+    connection.execute(text(f"create schema {schema}"))
+    connection.execute(text(f"set local search_path to {schema}"))
+    Base.metadata.create_all(connection, checkfirst=False)
+    EquipmentReportingBase.metadata.create_all(connection, checkfirst=False)
+    ensure_undo_table(connection=connection)
+    connection.execute(text("""
+        create table attachment_content (
+            attachment_id integer primary key references uploaded_files (id) on delete cascade,
+            content bytea not null check (octet_length(content) between 1 and 10485760)
+        )
+    """))
 
 
 def ensure_schema_updates(engine):

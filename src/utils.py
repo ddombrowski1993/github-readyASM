@@ -8,7 +8,7 @@ from urllib.parse import urlencode, urlsplit
 import streamlit as st
 from dotenv import load_dotenv
 
-from src.auth import authenticate, authenticate_with_reason, accessible_accounts_for_current_user, can_access_account_slug, create_user, find_user_by_email, get_user_by_id, init_auth_db, reset_password_with_secret, sign_in, sign_out, user_count
+from src.auth import SECRET_QUESTIONS, authenticate, authenticate_with_reason, accessible_accounts_for_current_user, can_access_account_slug, create_user, find_user_by_email, get_user_by_id, init_auth_db, reset_password_with_secret, sign_in, sign_out, user_count
 
 
 APP_DIR = Path(__file__).resolve().parents[1]
@@ -37,15 +37,6 @@ STATUS_COLORS = {
     "Cancelled": "#64748b",
 }
 
-SECRET_QUESTIONS = [
-    "What city were you born in?",
-    "What was the name of your first pet?",
-    "What was your childhood nickname?",
-    "What is your mother's maiden name?",
-    "What was the name of your first school?",
-    "What was the make of your first car?",
-    "What is the name of the street you grew up on?",
-]
 
 
 def apply_theme():

@@ -240,6 +240,50 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_registration_provisions_isolated_workspace_and_regular_role(api_environment):
+    from starlette.testclient import TestClient
+    from src.auth import OWNER_ADMIN_EMAIL
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            alter table public.app_users add column updated_at timestamp, add column street_address text,
+                add column position_title text, add column s_number text, add column city text,
+                add column state text, add column zip_code text, add column secret_question text, add column secret_answer_hash text;
+            select setval('public.app_users_id_seq', 5);
+            create schema fp_registered_user;
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        question = client.get("/api/register").json()["questions"][0]
+        data = {"username": "registered-user", "email": "registered@example.test", "password": "fixture-password",
+                "confirmation": "fixture-password", "secret_question": question, "secret_answer": " fixture city ",
+                "first_name": "Registered", "last_name": "User", "position_title": "Operations",
+                "s_number": "s 266", "street_address": "100 Fixture Drive", "city": "Dayton", "state": "oh", "zip_code": "45402",
+                "account_role": "Admin"}
+        assert client.post("/api/register", json=data).status_code == 403
+        assert client.post("/api/register", headers=headers, json={**data, "email": OWNER_ADMIN_EMAIL}).status_code == 400
+        assert client.post("/api/register", headers=headers, json={**data, "confirmation": "wrong"}).status_code == 400
+        created = client.post("/api/register", headers=headers, json=data)
+        assert created.status_code == 201, created.text
+        assert client.post("/api/register", headers=headers, json=data).status_code == 400
+        credentials = {"identifier": data["username"], "password": data["password"]}
+        assert client.post("/api/login", headers=headers, json=credentials).is_success
+        session = client.get("/api/session").json()
+        assert session["user"]["role"] == "User" and [row["id"] for row in session["workspaces"]] == ["6"]
+        assert client.get("/api/workspaces/6/dashboard").json()["active_stores"] == 0
+        assert client.get("/api/workspaces/3/dashboard").status_code == 403
+    with api_environment.connect() as connection:
+        stored = connection.execute(text("""
+            select account_slug, password_hash, secret_answer_hash from public.app_users where id=6
+        """)).one()
+        assert stored.account_slug == "registered_user_2"
+        assert stored.password_hash != data["password"] and stored.secret_answer_hash != "fixture city"
+        assert inspect(connection).has_table("attachment_content", schema="fp_registered_user_2")
+        assert inspect(connection).has_table("undo_snapshots", schema="fp_registered_user_2")
+
+
 def test_workspace_profile_reuses_validation_and_preserves_login(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

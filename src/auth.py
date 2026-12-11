@@ -17,6 +17,18 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.auth_diagnostics import diagnose
 
+OWNER_ADMIN_EMAIL = "daniel.dombrowski@7-11.com"
+
+SECRET_QUESTIONS = [
+    "What city were you born in?",
+    "What was the name of your first pet?",
+    "What was your childhood nickname?",
+    "What is your mother's maiden name?",
+    "What was the name of your first school?",
+    "What was the make of your first car?",
+    "What is the name of the street you grew up on?",
+]
+
 
 APP_DIR = Path(__file__).resolve().parents[1]
 LEGACY_DATABASE_PATH = APP_DIR / "asm_command_center.db"
@@ -507,7 +519,7 @@ def init_auth_db():
                 where lower(trim(coalesce(email, ''))) = lower(trim(:email))
                 """,
                 ),
-                {"email": "daniel.dombrowski@7-11.com"},
+                {"email": OWNER_ADMIN_EMAIL},
             )
     except DatabaseUnavailable:
         raise
@@ -606,8 +618,12 @@ def create_user(
     city="",
     state="",
     zip_code="",
+    *,
+    connection=None,
+    provision_workspace=None,
 ):
-    init_auth_db()
+    if connection is None:
+        init_auth_db()
     first_name = first_name.strip()
     last_name = last_name.strip()
     username = username.strip()
@@ -638,6 +654,8 @@ def create_user(
         return False, "Username needs at least 3 characters."
     if "@" not in email or "." not in email:
         return False, "Enter a valid email address."
+    if email == OWNER_ADMIN_EMAIL:
+        return False, "This address is reserved. Contact your administrator."
     if len(password) < 6:
         return False, "Password needs at least 6 characters."
     if len(secret_question.strip()) < 3:
@@ -645,11 +663,13 @@ def create_user(
     if len(normalize_secret_answer(secret_answer)) < 1:
         return False, "Enter a password recovery answer."
 
-    base_slug = slugify(username)
+    base_slug = slugify(username)[:48]
     account_slug = base_slug
-    engine = _engine()
-    users_table = _public_table("app_users")
-    with engine.begin() as conn:
+    engine = connection.engine if connection is not None else _engine()
+    users_table = "public.app_users" if engine.dialect.name == "postgresql" else "app_users"
+    with (engine.begin() if connection is None else nullcontext(connection)) as conn:
+        if engine.dialect.name == "postgresql":
+            conn.execute(text(f"lock table {users_table} in share row exclusive mode"))
         existing = conn.execute(
             text(f"select 1 from {users_table} where lower(trim(coalesce(username, ''))) = lower(trim(:username))"),
             {"username": username},
@@ -663,10 +683,12 @@ def create_user(
         if existing_s:
             return False, "That S Number is already used by another account."
         suffix = 2
-        while conn.execute(text(f"select 1 from {users_table} where account_slug = :account_slug"), {"account_slug": account_slug}).fetchone():
+        while (conn.execute(text(f"select 1 from {users_table} where account_slug = :account_slug"), {"account_slug": account_slug}).fetchone()
+               or (provision_workspace and conn.scalar(text("select to_regnamespace(:schema) is not null"),
+                                                      {"schema": "fp_" + account_slug}))):
             account_slug = f"{base_slug}_{suffix}"
             suffix += 1
-        account_role = "Admin" if email.lower() == "daniel.dombrowski@7-11.com" else "User"
+        account_role = "User"
         now = datetime.utcnow() if engine.dialect.name == "postgresql" else datetime.utcnow().isoformat()
         conn.execute(
             text(
@@ -704,10 +726,13 @@ def create_user(
                 "zip_code": zip_code,
             },
         )
+        if provision_workspace:
+            provision_workspace(conn, account_slug)
 
-    db_path = account_db_path(account_slug)
-    if not using_hosted_database() and user_count() == 1 and LEGACY_DATABASE_PATH.exists() and not db_path.exists():
-        shutil.copy2(LEGACY_DATABASE_PATH, db_path)
+    if connection is None:
+        db_path = account_db_path(account_slug)
+        if not using_hosted_database() and user_count() == 1 and LEGACY_DATABASE_PATH.exists() and not db_path.exists():
+            shutil.copy2(LEGACY_DATABASE_PATH, db_path)
     return True, "Account created."
 
 
@@ -851,7 +876,7 @@ def update_user_access(user_id, account_role, manager_user_id=None):
 def update_user_status(user_id, active):
     init_auth_db()
     user = get_user_by_id(user_id)
-    if user and user.get("email", "").lower() == "daniel.dombrowski@7-11.com" and not active:
+    if user and user.get("email", "").lower() == OWNER_ADMIN_EMAIL and not active:
         return False, "The owner admin account cannot be disabled."
     engine = _engine()
     users_table = _public_table("app_users")

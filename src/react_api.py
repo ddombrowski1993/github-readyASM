@@ -26,10 +26,10 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from src.auth import (
-    _safe_identifier, accessible_accounts, change_manager_claim, hash_password, is_postgresql_url, match_login_user,
+    SECRET_QUESTIONS, _safe_identifier, accessible_accounts, change_manager_claim, create_user, hash_password, is_postgresql_url, match_login_user,
     normalize_database_url, normalize_login_identifier, remove_startup_search_path_options, update_user_profile, verify_password,
 )
-from src.database import dashboard_counts
+from src.database import dashboard_counts, provision_react_workspace
 from src import react_workflows as workflows
 from src import react_territories as territories
 from src import react_brand_schedule, react_calibration_schedule, react_attendance, react_carryover, react_carryover_import, react_pmt_planning
@@ -122,17 +122,21 @@ async def login(request):
     return await run_in_threadpool(sign_in, request, normalize_login_identifier(login_key), password)
 
 
-def sign_in(request, login_key, password):
-    state = request.app.state
+def limit_auth_attempts(state, operation, identifier, account_limit, global_limit):
     now = monotonic()
     with state.attempt_lock:
         state.attempts = {key: entry for key, entry in state.attempts.items() if entry[1] > now}
-        keys = (("account", sha256(login_key.encode()).digest()), ("global", None))
-        if any(state.attempts.get(key, (0, 0))[0] >= limit for key, limit in zip(keys, (8, 100))):
-            raise ApiError(429, "Too many sign-in attempts. Try again in a minute.")
+        keys = ((operation, sha256(identifier.encode()).digest()), (operation, None))
+        if any(state.attempts.get(key, (0, 0))[0] >= limit for key, limit in zip(keys, (account_limit, global_limit))):
+            raise ApiError(429, "Too many attempts. Try again in a minute.")
         for key in keys:
             count, expiry = state.attempts.get(key, (0, now + 60))
             state.attempts[key] = count + 1, expiry
+
+
+def sign_in(request, login_key, password):
+    state = request.app.state
+    limit_auth_attempts(state, "login", login_key, 8, 100)
     token = secrets.token_urlsafe(32)
     with state.engine.begin() as connection:
         records = connection.execute(text(f"""
@@ -185,6 +189,37 @@ def dashboard(request):
 
 PROFILE_FIELDS = {"first_name": 120, "last_name": 120, "position_title": 160, "s_number": 80,
                   "street_address": 255, "city": 120, "state": 2, "zip_code": 20}
+
+
+def registration_questions(request):
+    return JSONResponse({"questions": SECRET_QUESTIONS})
+
+
+async def register_account(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_registration, request, await json_payload(request, limit=8192))
+
+
+def commit_registration(request, payload):
+    limits = {**PROFILE_FIELDS, "username": 80, "email": 250, "password": 1024,
+              "secret_question": 200, "secret_answer": 512}
+    values = {field: payload.get(field) for field in limits}
+    if any(not isinstance(value, str) or len(value) > limits[field] for field, value in values.items()):
+        raise ApiError(400, "Check the registration fields and try again.")
+    if values["secret_question"] not in SECRET_QUESTIONS:
+        raise ApiError(400, "Choose a recovery question.")
+    if payload.get("confirmation") != values["password"]:
+        raise ApiError(400, "Passwords do not match.")
+    state = request.app.state
+    limit_auth_attempts(state, "registration", normalize_login_identifier(values["email"]), 4, 20)
+    try:
+        with state.engine.begin() as connection:
+            saved, message = create_user(**values, connection=connection, provision_workspace=provision_react_workspace)
+            if not saved:
+                raise ApiError(400, message)
+    except IntegrityError:
+        raise ApiError(409, "This account could not be created because its details conflict with an existing record.") from None
+    return JSONResponse({"message": message}, status_code=201)
 
 
 def workspace_profile(request):
@@ -2584,6 +2619,8 @@ def create_app(frontend=None):
     routes = [
         Route("/api/health", health),
         Route("/api/login", login, methods=["POST"]),
+        Route("/api/register", registration_questions),
+        Route("/api/register", register_account, methods=["POST"]),
         Route("/api/logout", logout, methods=["POST"]),
         Route("/api/session", session),
         Route("/api/workspaces/{workspace}/dashboard", dashboard),
