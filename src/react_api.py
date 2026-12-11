@@ -1541,6 +1541,8 @@ def bet_service_tracker(request):
         year = react_bet_services.service_year(request.query_params.get("year", working_today().year))
         with workflows.workspace_session(request.app.state.engine, schema) as session:
             require_bet_schema(session.connection(), schema)
+            if request.query_params.get("view") == "overview-stores":
+                return safe_json(react_bet_services.overview_stores(session, year, request.query_params))
             if request.query_params.get("view") == "map":
                 query, _ = search_params(request)
                 kind = request.query_params.get("format")

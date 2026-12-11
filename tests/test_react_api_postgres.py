@@ -1761,6 +1761,12 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
         assert data["totals"]["power_washing_applicable_completed"] == 1
         assert data["stores"][0]["power_washing_credited_to"] == "Existing BET team"
         assert data["corrections"][0]["id"] == completion
+        drill = {"view": "overview-stores", "group": "teams", "owner": "team:1", "status": "Power Wash Only"}
+        rows = client.get(base, params=drill).json()["stores"]
+        assert rows[0]["Store"] == "101" and rows[0]["Power Wash Status"] == "Completed"
+        assert client.get(base, params={**drill, "group": "technicians"}).json()["stores"] == rows
+        assert client.get(base, params={**drill, "status": "Both Complete"}).json()["stores"] == []
+        assert client.get(base, params={**drill, "owner": "team:999"}).json()["stores"] == []
         map_filters = {"view": "map", "owner": "team:1", "mode": "Power Washing", "status": "Power Wash Only", "q": "101"}
         map_result = client.get(base, params=map_filters).json()
         assert map_result["stores"][0]["completion_color"] == "#16a34a"

@@ -57,6 +57,18 @@ def service_map(session, year, query, params):
     }
 
 
+def overview_stores(session, year, params):
+    status = params.get("status", "All")
+    group = params.get("group", "teams")
+    if status not in STATUS_FILTERS or group not in {"teams", "technicians"}:
+        raise ValueError("Choose a valid group and completion status.")
+    field = "owner_key" if group == "teams" else "technician_key"
+    owner = params.get("owner")
+    rows = [row for row in service_status_rows(read_bet_service_data(session, year))
+            if row["bet_assigned"] and row["field_service"] and row[field] == owner]
+    return {"stores": json_records(status_table(filter_status(rows, status))), "statuses": STATUS_FILTERS}
+
+
 def history(session, year, query, params):
     status = params.get("status", "All")
     period = params.get("period", "Current BET Cycle")

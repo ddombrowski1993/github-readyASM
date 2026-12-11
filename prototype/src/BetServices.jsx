@@ -36,17 +36,12 @@ export default function BetServices({ workspace, onExpired }) {
           { value: 'technicians', label: 'BET technician' }]} onChange={value => { setGroup(value); setOwner('') }} />
         <Grid id="owner_key" rows={data[group]} columns={progressColumns}
           action={row => <Button onClick={() => setOwner(row.owner_key)}>View {row.owner_label}</Button>} />
-        {owner && <>
-          <ProgressCards totals={data[group].find(row => row.owner_key === owner)} />
-          <Grid id="id" rows={data.stores.filter(row => row.bet_assigned && row.field_service &&
-            row[group === 'teams' ? 'owner_key' : 'technician_key'] === owner).map(row => ({ ...row,
-              wash: status(row, 'power_washing'), stripe: status(row, 'lot_striping') }))}
-            columns={{ store_number: 'Store', city: 'City', wash: 'Power washing', stripe: 'Lot striping',
-              remaining_services: 'Services remaining' }} />
-        </>}
+        {owner && <OwnerDetails key={[data.year, group, owner].join(':')} data={data} base={base} group={group} owner={owner}
+          revision={revision} onExpired={onExpired} onSaved={() => setRevision(value => value + 1)} />}
       </Panel>
       <CreditTable title="Completed today" rows={data.today_credit} />
       <CreditTable title="Work credited this service year" rows={data.annual_credit} />
+      <HistoricalCredit key={data.year} data={data} base={base} revision={revision} onExpired={onExpired} />
     </> : tab === 'Completion history' ? <History key={data.year} data={data} base={base} onExpired={onExpired} />
     : tab === 'Service map' ? <ServiceMap key={data.year} data={data} base={base} revision={revision} onExpired={onExpired}
       onSaved={() => setRevision(value => value + 1)} />
@@ -56,6 +51,51 @@ export default function BetServices({ workspace, onExpired }) {
 }
 
 const status = (row, key) => row[key + '_complete'] ? 'Completed' : row[key + '_applicable'] ? 'Still needed' : 'Not applicable'
+
+function OwnerDetails({ data, base, group, owner, revision, onExpired, onSaved }) {
+  const [filter, setFilter] = useState('All')
+  const path = base + '?' + new URLSearchParams({ view: 'overview-stores', year: data.year, group, owner, status: filter, revision })
+  const { data: details, error } = useResource(path, onExpired, true)
+  const totals = data[group].find(row => row.owner_key === owner)
+  const stores = data.stores.filter(row => row.bet_assigned && row.field_service &&
+    row[group === 'teams' ? 'owner_key' : 'technician_key'] === owner)
+  if (!totals) return null
+  return <Panel title={totals.owner_label} subtitle={totals.assigned_stores + ' assigned stores'}>
+    <ProgressCards totals={totals} />
+    <ul>{Object.entries(data.services).map(([key, label]) => {
+      const expected = totals[key + '_expected']
+      const completed = totals[key + '_applicable_completed']
+      return <li key={key}>{label} · {completed} / {expected} ({expected ? (completed / expected * 100).toFixed(1) : '0.0'}%) · {totals[key + '_remaining']} remaining</li>
+    })}</ul>
+    <p>{totals.applicable_services_completed} / {totals.expected_services} applicable services complete</p>
+    <Completion data={data} base={base} scopedStores={stores} onExpired={onExpired} onSaved={onSaved} />
+    <Select label="Show stores behind these counts" value={filter} options={details?.statuses ?? ['All']} onChange={setFilter} />
+    {error ? <Pending error={error} /> : details ? <HistoryGrid key={path} rows={details.stores} /> : <Pending />}
+  </Panel>
+}
+
+function HistoricalCredit({ data, base, revision, onExpired }) {
+  const [opened, setOpened] = useState(false)
+  const [credit, setCredit] = useState('')
+  const [service, setService] = useState('')
+  const path = base + '?' + new URLSearchParams({
+    view: 'history', year: data.year, voided: 'false', credit, historical_service: service, revision,
+  })
+  const { data: report, error } = useResource(opened ? path : null, onExpired, true)
+  return <details className="panel" onToggle={event => setOpened(event.currentTarget.open)}>
+    <summary>Stores behind historical credit totals</summary>
+    {opened && <>
+      <div className="filterbar">
+        <Select label="Credited BET technician or team" value={credit} onChange={setCredit}
+          options={[{ value: '', label: 'All' }, ...(report?.credits ?? [])]} />
+        <Select label="Credited service" value={service} onChange={setService} options={[
+          { value: '', label: 'All' }, ...Object.entries(data.services).map(([value, label]) => ({ value, label })),
+        ]} />
+      </div>
+      {error ? <Pending error={error} /> : report ? <HistoryGrid key={path} rows={report.audit} /> : <Pending />}
+    </>}
+  </details>
+}
 
 function ProgressCards({ totals }) {
   if (!totals) return null
@@ -208,13 +248,14 @@ function ServiceMap({ data, base, revision, onExpired, onSaved }) {
   </Panel>
 }
 
-function Completion({ data, base, selectedStore, onExpired, onSaved }) {
+function Completion({ data, base, selectedStore, scopedStores, onExpired, onSaved }) {
   const [query, setQuery] = useState('')
   const [identifier, setIdentifier] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
-  const exact = data.stores.find(store => store.store_number.toLowerCase() === query)
-  const matches = !query ? [] : exact ? [exact] : data.stores.filter(store => store.store_number.toLowerCase().includes(query))
+  const stores = scopedStores ?? data.stores
+  const exact = stores.find(store => store.store_number.toLowerCase() === query)
+  const matches = !query ? [] : exact ? [exact] : stores.filter(store => store.store_number.toLowerCase().includes(query))
   const row = selectedStore ? data.stores.find(store => store.id === selectedStore)
     : matches.find(store => String(store.id) === identifier) ?? matches[0]
   async function submit(event, correcting) {
