@@ -1723,6 +1723,94 @@ def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment,
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_landscaping_filtered_map_and_exports_match_streamlit(api_environment, monkeypatch):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    import pandas as pd
+    import streamlit.components.v1 as components
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from streamlit.testing.v1 import AppTest
+    from streamlit.delta_generator import DeltaGenerator
+    from src import database, landscaping, utils
+    from src.react_api import create_app
+    from src.react_workflows import workspace_session
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            update fp_member.stores set state = 'OH', market = 'Central' where id = 1;
+            insert into fp_member.stores (store_number, latitude, longitude, state, market, active, created_at, updated_at)
+            values ('42102', 40.17, -82.44, 'OH', 'Central', true, now(), now()),
+                   ('42103', 40.13, -82.36, 'OH', 'Central', true, now(), now()),
+                   ('42104', 41.2, -83.1, 'IN', 'West', true, now(), now());
+            insert into fp_member.landscaping_vendors (vendor_name, normalized_name, display_color, active, created_at, updated_at)
+            values ('Central Lawn', 'central lawn', '#2563eb', true, now(), now());
+            insert into fp_member.store_landscaping_assignments
+                (store_id, landscaping_vendor_id, landscaping_schedule, active, created_at, updated_at)
+            values (1, 1, 'Thursday', true, now(), now()), (2, 1, 'Monday', true, now(), now()),
+                   (3, 1, 'Friday', true, now(), now());
+        """)
+
+    @contextmanager
+    def legacy_begin():
+        with workspace_session(api_environment, "fp_member") as session:
+            yield session.connection()
+            session.commit()
+
+    def legacy_query(sql, params=None, **_):
+        with legacy_begin() as connection:
+            return pd.read_sql_query(text(sql), connection, params=params)
+
+    monkeypatch.setattr(database, "get_engine", lambda *args, **kwargs: SimpleNamespace(
+        dialect=api_environment.dialect, begin=legacy_begin,
+    ))
+    monkeypatch.setattr(database, "get_database_url", lambda: "")
+    monkeypatch.setattr(database, "ensure_workspace_schema", lambda: "fp_member")
+    monkeypatch.setattr(database, "safe_query", legacy_query)
+    for helper in ("apply_theme", "sidebar_nav", "ensure_database_or_stop", "page_header"):
+        monkeypatch.setattr(utils, helper, lambda *args, **kwargs: None)
+    downloads, map_frames, legacy_shapes = {}, [], []
+    monkeypatch.setattr(DeltaGenerator, "download_button", lambda self, label, data, **kwargs: downloads.update({
+        kwargs["file_name"]: data,
+    }))
+    monkeypatch.setattr(components, "html", lambda html, **kwargs: map_frames.append(html))
+    territory_shapes = landscaping.territory_shapes
+
+    def record_shapes(frame):
+        shapes = territory_shapes(frame)
+        legacy_shapes[:] = shapes
+        return shapes
+
+    monkeypatch.setattr(landscaping, "territory_shapes", record_shapes)
+    page = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "pages/20_Landscaping_Map.py")).run()
+    assert not page.exception
+    next(control for control in page.selectbox if control.label == "State").select("OH").run()
+    assert not page.exception
+    assert len(legacy_shapes) == 1 and "L.polygon(" in map_frames[-1]
+    shape = legacy_shapes[0]
+    assert "Store 42102" in map_frames[-1] and "Store 42104" not in map_frames[-1]
+    origin = "https://field-planner.example.test"
+    route = "/api/workspaces/3/landscaping"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        response = client.get(route, params={"state": "OH"})
+        assert response.is_success
+        result = response.json()
+        assert (result["total"], result["assigned"], result["vendors"]) == (4, 3, 1)
+        assert {row["store_number"] for row in result["stores"]} == {"101", "42102", "42103"}
+        area = result["areas"][0]
+        assert area["area_name"] == shape["vendor"] and area["color"] == shape["color"]
+        assert area["center"] == list(shape["center"])
+        assert area["geometry"]["coordinates"][0][:-1] == [[lon, lat] for lat, lon in shape["hull"]]
+        csv = client.get(route, params={"state": "OH", "format": "csv"})
+        assert csv.content == downloads["landscaping_assignments.csv"]
+        excel = client.get(route, params={"state": "OH", "format": "xlsx"})
+        rows = lambda content: list(load_workbook(BytesIO(content), read_only=True).active.values)
+        assert rows(excel.content) == rows(downloads["landscaping_assignments.xlsx"])
+
+
 def test_landscaping_map_filters_and_export_are_workspace_scoped(api_environment):
     from openpyxl import Workbook, load_workbook
     from starlette.testclient import TestClient
