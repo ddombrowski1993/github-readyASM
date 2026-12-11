@@ -877,55 +877,61 @@ def update_user_password(user_id, new_password):
     return True, "Password updated."
 
 
-def claim_user_for_manager(user_id, manager_user_id):
-    init_auth_db()
-    target = get_user_by_id(user_id)
-    manager = get_user_by_id(manager_user_id)
+def change_manager_claim(connection, user_id, manager_user_id, *, release=False, admin_override=False):
+    postgresql = connection.dialect.name == "postgresql"
+    users_table = "public.app_users" if postgresql else "app_users"
+    if postgresql:
+        connection.execute(text(f"lock table {users_table} in share row exclusive mode"))
+    users = {row["id"]: row for row in connection.execute(text(f"""
+        select id, account_role, manager_user_id, coalesce(active, 1) as active from {users_table}
+    """)).mappings()}
+    user_id, manager_user_id = int(user_id), int(manager_user_id)
+    target, manager = users.get(user_id), users.get(manager_user_id)
     if not target:
         return False, "User account was not found."
-    if not manager:
-        return False, "Manager account was not found."
-    if int(target.get("id")) == int(manager.get("id")):
-        return False, "You cannot claim your own account."
-    if int(target.get("active", 1)) != 1:
-        return False, "Only active users can be claimed."
-    if target.get("account_role") not in ("User", "Manager", "Admin"):
-        return False, "Only User, Manager, or Admin accounts can be claimed by a manager."
-    if manager.get("account_role") not in ("Admin", "Manager"):
-        return False, "Only Manager or Admin accounts can claim users."
-    existing_manager_id = target.get("manager_user_id")
-    if existing_manager_id and int(existing_manager_id) != int(manager_user_id):
-        return False, "That user is already assigned to another manager."
-    engine = _engine()
-    users_table = _public_table("app_users")
-    now = datetime.utcnow() if engine.dialect.name == "postgresql" else datetime.utcnow().isoformat()
-    with engine.begin() as conn:
-        conn.execute(
-            text(f"update {users_table} set manager_user_id = :manager_user_id, updated_at = :updated_at where id = :user_id"),
-            {"manager_user_id": int(manager_user_id), "updated_at": now, "user_id": int(user_id)},
-        )
+    if not admin_override and (not manager or manager["active"] != 1 or manager["account_role"] not in ("Admin", "Manager")):
+        return False, "Only active Manager or Admin accounts can manage claims."
+    existing = target["manager_user_id"]
+    if release:
+        if not existing:
+            return False, "That user is not assigned to a manager."
+        if not admin_override and existing != manager_user_id:
+            return False, "You can only release users assigned to you."
+    else:
+        if user_id == manager_user_id:
+            return False, "You cannot claim your own account."
+        if target["active"] != 1 or target["account_role"] not in ("User", "Manager", "Admin"):
+            return False, "Only active User, Manager, or Admin accounts can be claimed."
+        if existing and existing != manager_user_id:
+            return False, "That user is already assigned to another manager."
+        seen = set()
+        ancestor = manager_user_id
+        while ancestor in users and ancestor not in seen:
+            if ancestor == user_id:
+                return False, "This claim would create a circular management relationship."
+            seen.add(ancestor)
+            ancestor = users[ancestor]["manager_user_id"]
+        if ancestor in seen:
+            return False, "This management relationship already contains a cycle."
+    now = datetime.utcnow() if postgresql else datetime.utcnow().isoformat()
+    connection.execute(text(f"""
+        update {users_table} set manager_user_id = :manager, updated_at = :updated_at where id = :user_id
+    """), {"manager": None if release else manager_user_id, "updated_at": now, "user_id": user_id})
+    if release:
+        return True, "User released."
     return True, "User claimed. Their workspace will now appear in your sidebar workspace switcher."
+
+
+def claim_user_for_manager(user_id, manager_user_id):
+    init_auth_db()
+    with _engine().begin() as connection:
+        return change_manager_claim(connection, user_id, manager_user_id)
 
 
 def release_user_from_manager(user_id, manager_user_id, admin_override=False):
     init_auth_db()
-    target = get_user_by_id(user_id)
-    if not target:
-        return False, "User account was not found."
-    existing_manager_id = target.get("manager_user_id")
-    if not existing_manager_id:
-        return False, "That user is not assigned to a manager."
-    if not admin_override and int(existing_manager_id) != int(manager_user_id):
-        return False, "You can only release users assigned to you."
-    engine = _engine()
-    users_table = _public_table("app_users")
-    now = datetime.utcnow() if engine.dialect.name == "postgresql" else datetime.utcnow().isoformat()
-    with engine.begin() as conn:
-        conn.execute(
-            text(f"update {users_table} set manager_user_id = null, updated_at = :updated_at where id = :user_id"),
-            {"updated_at": now, "user_id": int(user_id)},
-        )
-    return True, "User released."
+    with _engine().begin() as connection:
+        return change_manager_claim(connection, user_id, manager_user_id, release=True, admin_override=admin_override)
 
 
 def accessible_accounts_for_current_user():

@@ -240,6 +240,40 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_manager_claims_guard_scope_addresses_and_hierarchy(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/employee-claims"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            alter table public.app_users add column updated_at timestamp, add column street_address text;
+            update public.app_users set street_address='Fixture private address' where id=4;
+        """)
+    with TestClient(create_app(), base_url=origin) as manager, TestClient(create_app(), base_url=origin) as admin, TestClient(create_app(), base_url=origin) as member:
+        for client, user in ((manager, "manager"), (admin, "admin"), (member, "member")):
+            assert client.post("/api/login", headers=headers, json={"identifier": user, "password": "test-password"}).is_success
+        assert member.get(path).status_code == 403
+        assert member.post(path + "/4", headers=headers, json={"action": "claim"}).status_code == 403
+        assert "Fixture private address" not in manager.get(path).text
+        assert "Fixture private address" in admin.get(path).text
+        assert manager.post(path + "/4", json={"action": "claim"}).status_code == 403
+        assert manager.post(path + "/2", headers=headers, json={"action": "claim"}).status_code == 409
+        assert manager.post(path + "/5", headers=headers, json={"action": "claim"}).status_code == 409
+        assert manager.post(path + "/4", headers=headers, json={"action": "claim"}).is_success
+        assert "Fixture private address" in manager.get(path).text
+        assert manager.get("/api/workspaces/4/dashboard").is_success
+        assert admin.post(path + "/4", headers=headers, json={"action": "release"}).status_code == 409
+        assert manager.post(path + "/4", headers=headers, json={"action": "release"}).is_success
+        assert manager.get("/api/workspaces/4/dashboard").status_code == 403
+        assert manager.post(path + "/1", headers=headers, json={"action": "claim"}).is_success
+        assert admin.get("/api/session").json()["user"]["role"] == "Admin"
+        assert admin.post(path + "/2", headers=headers, json={"action": "claim"}).status_code == 409
+        assert manager.post(path + "/1", headers=headers, json={"action": "release"}).is_success
+
+
 def test_employee_pmt_transfer_preview_export_and_apply(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

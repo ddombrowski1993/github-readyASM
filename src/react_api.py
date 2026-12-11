@@ -12,7 +12,7 @@ from time import monotonic
 from threading import Lock
 from urllib.parse import quote, urlsplit
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from starlette.applications import Starlette
@@ -26,7 +26,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from src.auth import (
-    _safe_identifier, accessible_accounts, hash_password, is_postgresql_url, match_login_user,
+    _safe_identifier, accessible_accounts, change_manager_claim, hash_password, is_postgresql_url, match_login_user,
     normalize_database_url, normalize_login_identifier, remove_startup_search_path_options, verify_password,
 )
 from src.database import dashboard_counts
@@ -1818,6 +1818,57 @@ def managed_employees(request):
     return managed_operation_response(request, managed_employee_queue, "manager_rollup_employees")
 
 
+def claims_actor(request):
+    user = auth_required(request)
+    if user["account_role"] not in {"Admin", "Manager"}:
+        raise ApiError(403, "Only managers and administrators can manage claims.")
+    return user
+
+
+def employee_claims(request):
+    actor = claims_actor(request)
+    with request.app.state.engine.connect() as connection:
+        users = connection.execute(text("""
+            select u.id, u.username, u.first_name, u.last_name, u.email,
+                   coalesce(u.account_role, 'User') as role, u.manager_user_id,
+                   to_jsonb(u)->>'position_title' as position, to_jsonb(u)->>'s_number' as s_number,
+                   case when :admin or u.id = :actor or u.manager_user_id = :actor
+                        then to_jsonb(u)->>'street_address' end as street_address,
+                   to_jsonb(u)->>'city' as city, to_jsonb(u)->>'state' as state,
+                   to_jsonb(u)->>'zip_code' as zip, u.created_at, u.last_login,
+                   coalesce(nullif(trim(concat_ws(' ', m.first_name, m.last_name)), ''), m.email) as manager
+            from public.app_users u left join public.app_users m on u.manager_user_id = m.id
+            where coalesce(u.active, 1) = 1 order by u.first_name, u.last_name, u.id
+        """), {"actor": actor["id"], "admin": actor["account_role"] == "Admin"}).mappings()
+        return safe_json([dict(row) for row in users])
+
+
+async def employee_claim_write(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_employee_claim, request, await json_payload(request, limit=2048))
+
+
+def commit_employee_claim(request, payload):
+    actor = claims_actor(request)
+    action = payload.get("action")
+    if action not in ("claim", "release"):
+        raise ApiError(400, "Choose claim or release.")
+    identifier = request.path_params["record"]
+    with request.app.state.engine.begin() as connection:
+        saved, message = change_manager_claim(connection, identifier, actor["id"], release=action == "release")
+        if not saved:
+            raise ApiError(409, message)
+        if actor["account_slug"]:
+            schema = _safe_identifier("fp_" + actor["account_slug"])
+            if inspect(connection).has_table("audit_log", schema=schema):
+                connection.execute(text(f"""
+                    insert into "{schema}".audit_log (action_type, table_name, record_id, description, created_at)
+                    values (:action, 'app_users', :target, :description, timezone('UTC', now()))
+                """), {"action": "user account claimed" if action == "claim" else "user account released",
+                       "target": identifier, "description": f"{actor['username']} changed management for account {identifier}."})
+    return JSONResponse({"message": message})
+
+
 def managed_operation_response(request, queue, filename):
     user = auth_required(request)
     if user["account_role"] not in {"Admin", "Manager"}:
@@ -2591,6 +2642,8 @@ def create_app(frontend=None):
         Route("/api/managed-site-visits", managed_site_visits),
         Route("/api/managed-stores", managed_stores),
         Route("/api/managed-employees", managed_employees),
+        Route("/api/employee-claims", employee_claims),
+        Route("/api/employee-claims/{record:int}", employee_claim_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance", attendance_read),
         Route("/api/workspaces/{workspace}/attendance", attendance_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),

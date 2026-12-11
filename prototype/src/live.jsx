@@ -6,6 +6,7 @@ const DashboardCharts = lazy(() => import('./dashboardCharts'))
 const StoreImport = lazy(() => import('./StoreImport'))
 const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
 const EmployeeTeams = lazy(() => import('./EmployeeTeams'))
+const EmployeeClaims = lazy(() => import('./EmployeeClaims'))
 
 export async function api(path, options) {
   const response = await fetch('/api/' + path, options)
@@ -111,7 +112,7 @@ function PmtProgress({ workspace, onExpired, navigate }) {
   </Panel>
 }
 
-export function LiveDirectory({ workspace, kind, role, onExpired }) {
+export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaimsChanged }) {
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
@@ -119,6 +120,7 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   const [showImport, setShowImport] = useState(false)
   const [managed, setManaged] = useState(false)
   const [showTeams, setShowTeams] = useState(false)
+  const [showClaims, setShowClaims] = useState(false)
   const [inactiveEmployees, setInactiveEmployees] = useState(false)
   const [request, setRequest] = useState({ query: '', page: 1 })
   const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active', role: '', team: '' })
@@ -130,7 +132,8 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   const scope = employees ? { activity: inactiveEmployees ? 'inactive' : 'all', team: filters.team, role: filters.role } : filters
   const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...scope })
   const path = 'workspaces/' + workspace + (employees ? '/employee-register' : '/store-register')
-  const { data, error } = useResource(managed || showTeams ? null : path + '?' + params, onExpired, !managed && !showTeams)
+  const browsing = !managed && !showTeams && !showClaims
+  const { data, error } = useResource(browsing ? path + '?' + params : null, onExpired, browsing)
   const changeFilter = key => value => {
     setFilters(current => ({ ...current, [key]: value }))
     setRequest(current => ({ ...current, page: 1 }))
@@ -144,15 +147,21 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   </div>
   if (managed && !employees) return <><div className="page-title"><h1>Stores</h1></div>{switcher}<ManagedStores onExpired={onExpired} /></>
   const employeeViews = employees && <div className="filterbar" role="group" aria-label="Employee views">
-    <Button variant={!managed && !showTeams && !inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={!managed && !showTeams && !inactiveEmployees}
-      onClick={() => { setManaged(false); setShowTeams(false); setInactiveEmployees(false); setRequest(current => ({ ...current, page: 1 })) }}>Employee list</Button>
+    <Button variant={browsing && !inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={browsing && !inactiveEmployees}
+      onClick={() => { setShowClaims(false); setManaged(false); setShowTeams(false); setInactiveEmployees(false); setRequest(current => ({ ...current, page: 1 })) }}>Employee list</Button>
     <Button variant={showTeams ? 'primary' : 'secondary'} aria-pressed={showTeams}
-      onClick={() => { setManaged(false); setShowTeams(true) }}>Teams</Button>
-    <Button variant={!managed && !showTeams && inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={!managed && !showTeams && inactiveEmployees}
-      onClick={() => { setManaged(false); setShowTeams(false); setInactiveEmployees(true); setRequest(current => ({ ...current, page: 1 })) }}>Inactive employees</Button>
-    {['Manager', 'Admin'].includes(role) && <Button variant={managed ? 'primary' : 'secondary'} aria-pressed={managed}
-      onClick={() => { setShowTeams(false); setManaged(true) }}>Managed areas</Button>}
+      onClick={() => { setShowClaims(false); setManaged(false); setShowTeams(true) }}>Teams</Button>
+    <Button variant={browsing && inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={browsing && inactiveEmployees}
+      onClick={() => { setShowClaims(false); setManaged(false); setShowTeams(false); setInactiveEmployees(true); setRequest(current => ({ ...current, page: 1 })) }}>Inactive employees</Button>
+    {['Manager', 'Admin'].includes(role) && <>
+      <Button variant={managed ? 'primary' : 'secondary'} aria-pressed={managed}
+        onClick={() => { setShowClaims(false); setShowTeams(false); setManaged(true) }}>Managed areas</Button>
+      <Button variant={showClaims ? 'primary' : 'secondary'} aria-pressed={showClaims}
+        onClick={() => { setManaged(false); setShowTeams(false); setShowClaims(true) }}>User accounts</Button>
+    </>}
   </div>
+  if (showClaims) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}
+    <Suspense fallback={<Pending />}><EmployeeClaims actor={actor} onExpired={onExpired} onChanged={onClaimsChanged} /></Suspense></>
   if (managed) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}<ManagedEmployees onExpired={onExpired} /></>
   if (showTeams) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}
     <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense></>
