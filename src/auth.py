@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shutil
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -710,8 +711,10 @@ def create_user(
     return True, "Account created."
 
 
-def update_user_profile(user_id, first_name, last_name, position_title, s_number, street_address, city, state, zip_code):
-    init_auth_db()
+def update_user_profile(user_id, first_name, last_name, position_title, s_number, street_address, city, state, zip_code,
+                        *, connection=None):
+    if connection is None:
+        init_auth_db()
     first_name = str(first_name or "").strip()
     last_name = str(last_name or "").strip()
     position_title = str(position_title or "").strip()
@@ -734,10 +737,12 @@ def update_user_profile(user_id, first_name, last_name, position_title, s_number
             return False, message
     if len(state) < 2:
         return False, "Please enter a two-letter state."
-    engine = _engine()
-    users_table = _public_table("app_users")
+    engine = connection.engine if connection is not None else _engine()
+    users_table = "public.app_users" if engine.dialect.name == "postgresql" else "app_users"
     now = datetime.utcnow() if engine.dialect.name == "postgresql" else datetime.utcnow().isoformat()
-    with engine.begin() as conn:
+    with (engine.begin() if connection is None else nullcontext(connection)) as conn:
+        if engine.dialect.name == "postgresql":
+            conn.execute(text(f"lock table {users_table} in share row exclusive mode"))
         duplicate = conn.execute(
             text(f"select id from {users_table} where upper(coalesce(s_number, '')) = upper(:s_number) and id <> :user_id"),
             {"s_number": s_number, "user_id": int(user_id)},

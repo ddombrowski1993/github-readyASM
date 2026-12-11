@@ -27,7 +27,7 @@ from starlette.staticfiles import StaticFiles
 
 from src.auth import (
     _safe_identifier, accessible_accounts, change_manager_claim, hash_password, is_postgresql_url, match_login_user,
-    normalize_database_url, normalize_login_identifier, remove_startup_search_path_options, verify_password,
+    normalize_database_url, normalize_login_identifier, remove_startup_search_path_options, update_user_profile, verify_password,
 )
 from src.database import dashboard_counts
 from src import react_workflows as workflows
@@ -181,6 +181,44 @@ def session(request):
 def dashboard(request):
     schema = workspace_schema(request)
     return JSONResponse(dashboard_counts(engine=request.app.state.engine, schema=schema))
+
+
+PROFILE_FIELDS = {"first_name": 120, "last_name": 120, "position_title": 160, "s_number": 80,
+                  "street_address": 255, "city": 120, "state": 2, "zip_code": 20}
+
+
+def workspace_profile(request):
+    workspace_context(request)
+    identifier = int(request.path_params["workspace"])
+    fields = ", ".join(f"to_jsonb(u)->>'{field}' as {field}" for field in PROFILE_FIELDS)
+    with request.app.state.engine.connect() as connection:
+        row = connection.execute(text(f"""
+            select username, email, {fields} from public.app_users u where u.id = :identifier
+        """), {"identifier": identifier}).mappings().one()
+        return safe_json(dict(row))
+
+
+async def workspace_profile_write(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_workspace_profile, request, await json_payload(request, limit=8192))
+
+
+def commit_workspace_profile(request, payload):
+    actor, _, _ = workspace_context(request)
+    values = {field: payload.get(field) for field in PROFILE_FIELDS}
+    if any(not isinstance(value, str) or len(value.strip()) > PROFILE_FIELDS[field] for field, value in values.items()):
+        raise ApiError(400, "Check the profile fields and enter a two-letter state.")
+    identifier = int(request.path_params["workspace"])
+    with request.app.state.engine.begin() as connection:
+        connection.execute(text("lock table public.app_users in share row exclusive mode"))
+        accounts = connection.execute(text(f"select {ACCOUNT_COLUMNS} from public.app_users")).mappings().all()
+        current = next((row for row in accounts if row["id"] == actor["id"] and row["active"] == 1), None)
+        if not current or not any(row["id"] == identifier for row in accessible_accounts(accounts, current["id"], current["account_role"])):
+            raise ApiError(403, "You do not have access to this profile.")
+        saved, message = update_user_profile(identifier, **values, connection=connection)
+        if not saved:
+            raise ApiError(400, message)
+    return JSONResponse({"message": message})
 
 
 def directory(request):
@@ -2549,6 +2587,8 @@ def create_app(frontend=None):
         Route("/api/logout", logout, methods=["POST"]),
         Route("/api/session", session),
         Route("/api/workspaces/{workspace}/dashboard", dashboard),
+        Route("/api/workspaces/{workspace}/profile", workspace_profile),
+        Route("/api/workspaces/{workspace}/profile", workspace_profile_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/employee-register", employee_list),

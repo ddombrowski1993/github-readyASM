@@ -18,6 +18,7 @@ const CalibrationPlanning = lazy(() => import('./CalibrationPlanning'))
 const BetPlanning = lazy(() => import('./BetPlanning'))
 const ViewSchedule = lazy(() => import('./ViewSchedule'))
 const PmtPlanning = lazy(() => import('./PmtPlanning'))
+const AccountProfile = lazy(() => import('./AccountProfile'))
 
 const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred' }
 const groups = [
@@ -39,7 +40,7 @@ const legacyPaths = {
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', ...Object.keys(operations)])
+  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
@@ -150,6 +151,9 @@ function App() {
           <a className="button" href={legacyUrl(page, workspace)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
+        {page === 'My profile' && <Suspense fallback={<p role="status">Loading profile…</p>}>
+          <AccountProfile key={workspace} workspace={workspace} name={workspaceName} onExpired={expire} onSaved={loadSession} />
+        </Suspense>}
         {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />}
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace}
           kind={page.toLowerCase()} role={session.user.role} actor={session.user.id} onExpired={expire} onClaimsChanged={loadSession} />}

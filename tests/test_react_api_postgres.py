@@ -240,6 +240,41 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_workspace_profile_reuses_validation_and_preserves_login(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    endpoint = "/api/workspaces/3/profile"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            alter table public.app_users add column updated_at timestamp, add column street_address text,
+                add column position_title text, add column s_number text, add column city text,
+                add column state text, add column zip_code text;
+            update public.app_users set s_number='S123' where id=4;
+        """)
+    data = {"first_name": "Fixture", "last_name": "Updated", "position_title": "Operations",
+            "s_number": "s 214", "street_address": "123 Fixture Ave", "city": "Dayton", "state": "oh", "zip_code": "45402"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(endpoint.replace("/3/", "/4/")).status_code == 403
+        assert client.post(endpoint.replace("/3/", "/4/"), headers=headers, json=data).status_code == 403
+        assert client.post(endpoint, json=data).status_code == 403
+        assert client.post(endpoint, headers=headers, json={**data, "s_number": "s 123"}).status_code == 400
+        assert client.post(endpoint, headers=headers, json={**data, "state": "O"}).status_code == 400
+        saved = client.post(endpoint, headers=headers, json={**data, "email": "ignored@example.test", "account_role": "Admin"})
+        assert saved.is_success, saved.text
+        profile = client.get(endpoint).json()
+        assert (profile["email"], profile["s_number"], profile["state"]) == ("member@example.test", "S214", "OH")
+        assert client.get("/api/session").json()["user"] == {"id": 3, "name": "Fixture Updated", "role": "User"}
+        assert client.post("/api/logout", headers=headers).is_success
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        assert client.get(endpoint).json()["street_address"] == "123 Fixture Ave"
+        assert client.post(endpoint, headers=headers, json={**data, "position_title": "Field Operations"}).is_success
+        assert client.get(endpoint).json()["position_title"] == "Field Operations"
+
+
 def test_manager_claims_guard_scope_addresses_and_hierarchy(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

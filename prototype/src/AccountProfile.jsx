@@ -1,0 +1,52 @@
+import React, { useState } from 'react'
+import { Pending, post, useResource } from './live'
+import { Button, Panel } from './ui'
+
+const groups = {
+  'Employee information': { first_name: 'First name', last_name: 'Last name', position_title: 'Position / job title', s_number: 'S Number' },
+  'Home base': { street_address: 'Street address', city: 'City', state: 'State', zip_code: 'ZIP code' },
+}
+
+export default function AccountProfile({ workspace, name, onExpired, onSaved }) {
+  const path = 'workspaces/' + workspace + '/profile'
+  const [revision, setRevision] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [failure, setFailure] = useState('')
+  const { data, error } = useResource(path + '?rev=' + revision, onExpired)
+  async function save(event) {
+    event.preventDefault()
+    setBusy(true)
+    setFailure('')
+    setNotice('')
+    try {
+      const result = await post(path, Object.fromEntries(new FormData(event.currentTarget)))
+      setNotice(result.message)
+      setRevision(value => value + 1)
+      await onSaved()
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setFailure(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Panel title="My profile" subtitle={name ? 'Editing account for ' + name : undefined}>
+    {notice && <p role="status">{notice}</p>}
+    {failure && <p role="alert">{failure}</p>}
+    {!data ? <Pending error={error} /> : <form key={revision} onSubmit={save}>
+      {Object.entries(groups).map(([heading, fields]) => <section key={heading}>
+        <h3>{heading}</h3>
+        <div className="filterbar">{Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>
+          {label}<input name={key} defaultValue={data[key] || ''} maxLength={key === 'state' ? 2 : undefined} required />
+        </label>)}</div>
+      </section>)}
+      <h3>Login information</h3>
+      <div className="filterbar">
+        <label className="select-control">Email<input value={data.email || ''} readOnly /></label>
+        <label className="select-control">Username<input value={data.username || ''} readOnly /></label>
+      </div>
+      <Button variant="primary" type="submit" disabled={busy}>Save profile</Button>
+    </form>}
+  </Panel>
+}
