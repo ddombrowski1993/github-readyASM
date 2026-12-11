@@ -8,7 +8,8 @@ from src.bet_services import (
     void_bet_service_completion, working_today, reporting_range,
 )
 from src.bet_service_reporting import STATUS_FILTERS, filter_status, history_table, status_table
-from src.bet_service_map import assignment_status_color, completion_halo_color
+from src.bet_service_map import assignment_status_color, build_service_map, completion_halo_color
+from src.maps import map_html
 from src.react_workflows import json_records
 
 PERIODS = ("Today", "This Week", "This Month", "Current BET Cycle", "Custom Date Range")
@@ -39,7 +40,15 @@ def service_map(session, year, query, params):
         except (TypeError, ValueError):
             continue
         if isinstance(geometry, dict) and geometry.get("type") in {"Polygon", "MultiPolygon"} and geometry.get("coordinates"):
-            areas.append({"area_name": area["area_name"], "color": area["color"], "geometry": geometry})
+            areas.append({"area_name": area["area_name"], "color": area["color"],
+                          "geometry": {"type": geometry["type"], "coordinates": geometry["coordinates"]}})
+    if params.get("format") == "html":
+        chosen_team = next((row["bet_team_id"] for row in filtered if row["owner_key"] == owner), None)
+        overlays = [{**area, "geometry_json": json.dumps(area["geometry"])} for area in areas]
+        rendered = build_service_map(filtered, overlays, mode, chosen_team)
+        if rendered is None:
+            raise ValueError("No stores with coordinates match these filters.")
+        return map_html(rendered)
     return {
         "stores": filtered, "areas": areas, "statuses": STATUS_FILTERS,
         "modes": ["Overall Completion", *SERVICES.values()],

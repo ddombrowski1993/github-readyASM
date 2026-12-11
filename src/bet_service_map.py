@@ -22,6 +22,11 @@ def assignment_status_color(status):
     return ASSIGNMENT_COLORS.get(status, "#2563eb")
 
 
+def map_text(value):
+    # Folium inserts popup and tooltip markup into JavaScript template literals.
+    return escape(str(value)).translate(str.maketrans({"\\": "&#92;", "`": "&#96;", "$": "&#36;"}))
+
+
 def completion_halo_color(row, mode="Overall Completion"):
     if mode in SERVICES.values():
         service = next(key for key, label in SERVICES.items() if label == mode)
@@ -51,7 +56,7 @@ def completion_popup(row):
                 text.append('Credited to: ' + str(credit))
         else:
             text.append(label + (': Not Completed' if row.get(service + '_applicable', True) else ': Not Applicable'))
-    return '<br>'.join(escape(value) for value in text)
+    return '<br>'.join(map_text(value) for value in text)
 
 
 def add_completion_legend(fmap, mode="Overall Completion"):
@@ -71,7 +76,11 @@ def build_service_map(rows, areas=(), mode="Overall Completion", selected_team_i
         return None
     center = [sum(float(r[k]) for r in valid)/len(valid) for k in ('latitude','longitude')]
     fmap = folium.Map(location=center, zoom_start=14 if len(valid)==1 else 8, tiles='OpenStreetMap')
-    add_area_overlays(fmap, pd.DataFrame(areas))
+    add_area_overlays(fmap, pd.DataFrame([
+        {**area, "area_name": map_text(area.get("area_name") or "Area"),
+         "color": area.get("color") if re.fullmatch(r"#[0-9a-fA-F]{6}", area.get("color") or "") else None}
+        for area in areas
+    ]))
     for row in valid:
         # Match Areas & Maps' Brand Enhancement assignment state/color exactly.
         state = 'current_area' if selected_team_id and row['bet_team_id']==selected_team_id else 'other_same_group' if row['bet_team_id'] else 'unassigned'
@@ -81,12 +90,13 @@ def build_service_map(rows, areas=(), mode="Overall Completion", selected_team_i
                 ', '.join(str(row.get(k) or '') for k in ('city','state')).strip(', '),
                 'BET Technician: ' + (row['bet_employee_name'] or 'Team-based assignment'),
                 'BET Team / Area: ' + (row['bet_team_name'] or 'Unassigned')]
-        popup = f'<span data-bet-store-id="{int(row["id"])}"></span>' + '<br>'.join(escape(t) for t in text)
+        popup = f'<span data-bet-store-id="{int(row["id"])}"></span>' + '<br>'.join(map_text(t) for t in text)
         popup += '<br><br>' + completion_popup(row) + '<br><br>Use Service Changes below the map.'
         folium.CircleMarker([float(row['latitude']),float(row['longitude'])], radius=radius,
             color='#ffffff', weight=2 if state=='current_area' else 1, fill=True,
             fill_color=assignment_status_color(state), fill_opacity=.92,
-            tooltip=f"Store {row['store_number']} — {row['owner_label']}", popup=folium.Popup(popup,max_width=360)).add_to(fmap)
+            tooltip=map_text(f"Store {row['store_number']} — {row['owner_label']}"),
+            popup=folium.Popup(popup,max_width=360)).add_to(fmap)
     if len(valid)>1:
         fmap.fit_bounds([[min(float(r['latitude']) for r in valid),min(float(r['longitude']) for r in valid)],
                          [max(float(r['latitude']) for r in valid),max(float(r['longitude']) for r in valid)]])

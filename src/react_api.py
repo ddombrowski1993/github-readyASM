@@ -1543,7 +1543,16 @@ def bet_service_tracker(request):
             require_bet_schema(session.connection(), schema)
             if request.query_params.get("view") == "map":
                 query, _ = search_params(request)
-                return safe_json(react_bet_services.service_map(session, year, query, request.query_params))
+                kind = request.query_params.get("format")
+                if kind not in {None, "html"}:
+                    raise ApiError(400, "Choose a valid BET map export.")
+                result = react_bet_services.service_map(session, year, query, request.query_params)
+                if kind:
+                    return Response(result, media_type="text/html", headers={
+                        "Content-Disposition": f'attachment; filename="bet_service_map_{year}.html"',
+                        "X-Content-Type-Options": "nosniff",
+                    })
+                return safe_json(result)
             if request.query_params.get("view") == "history":
                 query, _ = search_params(request)
                 kind = request.query_params.get("format")

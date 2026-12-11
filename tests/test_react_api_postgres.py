@@ -1739,6 +1739,8 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
               '{"type":"Polygon","coordinates":[[[-83,40],[-82,40],[-82,41],[-83,40]]]}',
               '#2563eb', true, now(), now())
         """)
+        connection.execute(text("update fp_member.stores set address = :address where id = 1"),
+                           {"address": "Fixture ` ${label} <address>"})
     with TestClient(create_app(), base_url=origin) as client:
         assert client.post("/api/login", headers=headers,
                            json={"identifier": "member", "password": "test-password"}).is_success
@@ -1766,6 +1768,13 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
         assert map_result["areas"][0]["geometry"]["type"] == "Polygon"
         assert client.get(base, params={**map_filters, "status": "Both Complete"}).json()["stores"] == []
         assert client.get(base.replace("/3/", "/4/"), params=map_filters).status_code == 403
+        exported = client.get(base, params={**map_filters, "format": "html"})
+        assert exported.is_success, exported.text
+        assert exported.headers["content-disposition"] == f'attachment; filename="bet_service_map_{today.year}.html"'
+        assert "BET fixture boundary" in exported.text and "tile.openstreetmap.org" in exported.text
+        assert "&#36;{label}" in exported.text and "${label}" not in exported.text
+        assert client.get(base, params={**map_filters, "q": "no matches", "format": "html"}).status_code == 400
+        assert client.get(base.replace("/3/", "/4/"), params={**map_filters, "format": "html"}).status_code == 403
         void = {"completion_id": completion, "reason": "Wrong date", "confirmed": True}
         assert client.post(base, headers=headers, json={**void, "confirmed": False}).status_code == 400
         assert client.post(base, headers=headers, json=void).json() == {"voided": True}

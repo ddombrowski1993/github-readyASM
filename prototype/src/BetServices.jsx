@@ -184,7 +184,10 @@ function ServiceMap({ data, base, revision, onExpired, onSaved }) {
         {mode === 'Overall Completion' ? <><span>Yellow ring · one service complete</span><span>Green ring · both complete</span></>
           : <span>Green ring · {mode} complete</span>}
       </div>
-      {map.stores.some(located) ? <GeographicMap title="BET service completion map" stores={map.stores} areas={map.areas}
+      {map.stores.some(located) ? <>
+        {!error && <a className="button secondary" href={'/api/' + path + '&format=html'}>
+          <Download size={16} />Export BET service map</a>}
+        <GeographicMap title="BET service completion map" stores={map.stores} areas={map.areas}
         describe={store => [store.address, [store.city, store.state].filter(Boolean).join(', '),
           'BET technician: ' + (store.bet_employee_name || 'Team-based assignment'), 'BET team: ' + store.owner_label,
           ...Object.entries(data.services).flatMap(([key, label]) => [
@@ -193,6 +196,7 @@ function ServiceMap({ data, base, revision, onExpired, onSaved }) {
           ])]}
         colorFor={store => store.assignment_color} haloFor={store => store.completion_color}
         fitKey={path} selected={row ? [row.id] : []} selectOnMarker onStore={id => setSelected(String(id))} />
+      </>
         : <p>{row ? 'Matching stores have no map coordinates.' : 'No current BET stores match these filters.'}</p>}
       {!!missing && <p>{missing} matching stores have no coordinates and can be selected below.</p>}
       {row && <>
