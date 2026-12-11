@@ -1525,6 +1525,43 @@ def operation_form_service(register):
     return service
 
 
+def site_visit_options(request):
+    from src import react_site_visits
+
+    schema = workspace_schema(request)
+    action = request.path_params["action"]
+    if action not in {"plan", "complete"}:
+        raise ApiError(404, "Site visit action not found.")
+    reader = react_site_visits.planning_options if action == "plan" else react_site_visits.completion_options
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(reader(session, date.today()))
+
+
+async def site_visit_write(request):
+    require_origin(request)
+    return await run_in_threadpool(save_site_visit, request, await json_payload(request, limit=32 * 1024))
+
+
+def save_site_visit(request, data):
+    from src import react_site_visits
+
+    actor, _, schema = workspace_context(request)
+    action = request.path_params["action"]
+    if action not in {"plan", "complete"}:
+        raise ApiError(404, "Site visit action not found.")
+    label = actor["email"] or actor["username"]
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = (react_site_visits.create_plan(session, data, label, date.today()) if action == "plan"
+                      else react_site_visits.save_visit(session, data, label))
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        session.commit()
+    return JSONResponse(result)
+
+
 def deferred_schedule_read(request):
     from src import react_deferred
 
@@ -1992,6 +2029,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance/{view}", attendance_read),
         Route("/api/workspaces/{workspace}/operations/{register}", operation_register),
+        Route("/api/workspaces/{workspace}/site-visits/{action}", site_visit_options),
+        Route("/api/workspaces/{workspace}/site-visits/{action}", site_visit_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/operations/deferred/schedule/{action}", deferred_schedule_read),
         Route("/api/workspaces/{workspace}/operations/deferred/import/template", deferred_import_template),
         Route("/api/workspaces/{workspace}/operations/deferred/import", deferred_import, methods=["POST"]),

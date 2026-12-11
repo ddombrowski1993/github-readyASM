@@ -1645,6 +1645,47 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
             assert "pm_work_order_active_filter_detail.xlsx" in client.get(path, params={"format": "active"}).headers["content-disposition"]
 
 
+def test_site_visits_plan_and_complete_in_workspace(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.stores (store_number, active, created_at, updated_at)
+            values ('102', true, now(), now()), ('103', false, now(), now())
+        """)
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/site-visits"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        plan = {"start": "2027-01-02", "visits_per_day": 1, "days": 2, "workdays": ["Monday", "Wednesday"]}
+        assert client.post(base.replace("/3/", "/4/") + "/plan", headers=headers, json=plan).status_code == 403
+        assert client.post(base + "/plan", headers=headers, json={**plan, "workdays": []}).status_code == 400
+        assert client.get(base + "/plan").json()["total"] == 2
+        assert client.post(base + "/plan", headers=headers, json=plan).json() == {"count": 2}
+        options = client.get(base + "/complete").json()
+        assert [row["scheduled_date"] for row in options["visits"]] == ["2027-01-04", "2027-01-06"]
+        assert {row["store_number"] for row in options["stores"]} == {"101", "102"}
+        visit = options["visits"][0]
+        complete = {"visit_id": visit["id"], "version": visit["updated_at"], "visit_date": date.today().isoformat(),
+                    "visit_type": "Full Store Audit", "status": "Completed", "lot_striping": "Good",
+                    "landscaping": "Needs Attention", "equipment_audit": "Good", "pest_issues": "No Issue",
+                    "fire_extinguishers": "Current", "comments": "Check parking lot", "next_action": "Call the vendor"}
+        assert client.post(base + "/complete", headers=headers, json=complete).json() == {"id": visit["id"]}
+        assert client.post(base + "/complete", headers=headers, json=complete).status_code == 409
+        assert client.get(base + "/plan").json()["total"] == 1
+        direct = {**complete, "visit_id": None, "store_id": options["stores"][1]["id"], "status": "Needs Follow-Up"}
+        assert client.post(base + "/complete", headers=headers, json=direct).is_success
+    with api_environment.connect() as connection:
+        row = connection.execute(text("""
+            select scheduled_date, status, landscaping, next_action from fp_member.site_visits where id = :id
+        """), {"id": visit["id"]}).one()
+        assert tuple(row) == (date(2027, 1, 4), "Completed", "Needs Attention", "Call the vendor")
+        assert connection.scalar(text("select count(*) from fp_outside.site_visits")) == 0
+
+
 def test_managed_deferred_matches_streamlit_and_authorized_scope(api_environment, monkeypatch, tmp_path):
     import sqlite3
     import pandas as pd

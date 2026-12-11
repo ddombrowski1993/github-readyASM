@@ -11,6 +11,7 @@ from src.manager_rollup import manager_rollup_query
 from src.maps import render_plain_table
 from src.models import SiteVisit
 from src.pdf_reports import build_pdf_report, pdf_bytes
+from src.site_visit_planning import plan_visit_dates
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, sidebar_nav
 
 
@@ -134,12 +135,7 @@ with tabs[1]:
     st.metric("Stores Not Visited This Year", len(candidate_stores))
     render_plain_table(candidate_stores.head(100), max_rows=100)
     if st.button("Create Visit Plan", disabled=candidate_stores.empty or not workdays, key="site_visit_create_plan"):
-        plan_dates = []
-        current = start
-        while len(plan_dates) < int(days_to_plan):
-            if current.strftime("%A") in workdays:
-                plan_dates.append(current)
-            current += timedelta(days=1)
+        plan_dates = plan_visit_dates(start, workdays, int(days_to_plan))
         capacity = int(visits_per_day) * len(plan_dates)
         to_schedule = candidate_stores.head(capacity)
         with session_scope() as session:

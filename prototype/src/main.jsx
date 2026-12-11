@@ -8,6 +8,7 @@ import './styles.css'
 
 const Help = lazy(() => import('./Help'))
 const Attendance = lazy(() => import('./Attendance'))
+const SiteVisits = lazy(() => import('./SiteVisits'))
 const PmtReconciliation = lazy(() => import('./PmtReconciliation'))
 const Reports = lazy(() => import('./Reports'))
 const Weather = lazy(() => import('./Weather'))
@@ -16,7 +17,7 @@ const BetPlanning = lazy(() => import('./BetPlanning'))
 const ViewSchedule = lazy(() => import('./ViewSchedule'))
 const PmtPlanning = lazy(() => import('./PmtPlanning'))
 
-const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred', 'Site Visits': 'visits' }
+const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred' }
 const groups = [
   { name: 'Planning', links: [['PMT Monthly Scheduler', CalendarDays], ['View Schedule', CalendarDays], ['Published schedules', CalendarDays], ['Schedule reconciliation', Activity], ['Carryover & Backlog', CalendarDays], ['Brand Enhancement', CalendarDays], ['BET Scheduler', CalendarDays], ['Calibration', CalendarDays], ['Landscaping', Map]] },
   { name: 'Field operations', links: [['Employees', Users], ['Call-Off & PTO', CalendarDays], ['Stores', Store], ['Areas & Maps', Map], ['Site Visits', Map], ['Follow-Ups', Activity], ['Deferred Work Orders', Activity], ['Weather', CloudSun]] },
@@ -36,7 +37,7 @@ const legacyPaths = {
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
 const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Help', 'Manager Playbook', ...Object.keys(operations)])
+  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Help', 'Manager Playbook', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
@@ -183,6 +184,9 @@ function App() {
         </Suspense>}
         {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]}
           role={session.user.role} onExpired={expire} />}
+        {page === 'Site Visits' && <Suspense fallback={<div className="panel">Loading site visits…</div>}>
+          <SiteVisits key={workspace} workspace={workspace} onExpired={expire} />
+        </Suspense>}
 
       </main>
     </div>
