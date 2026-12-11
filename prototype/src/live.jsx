@@ -3,6 +3,7 @@ import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, 
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
 const DashboardCharts = lazy(() => import('./dashboardCharts'))
+const StoreImport = lazy(() => import('./StoreImport'))
 
 export async function api(path, options) {
   const response = await fetch('/api/' + path, options)
@@ -114,6 +115,7 @@ export function LiveDirectory({ workspace, kind, onExpired }) {
   const [edit, setEdit] = useState(null)
   const [editError, setEditError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [showImport, setShowImport] = useState(false)
   const [request, setRequest] = useState({ query: '', page: 1 })
   const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active' })
   useEffect(() => {
@@ -153,7 +155,12 @@ export function LiveDirectory({ workspace, kind, onExpired }) {
   }
   const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
   return <><div className="page-title"><h1>{title}</h1></div>
-    {!employees && <Button variant="primary" onClick={() => { setEdit({ id: null }); setEditError('') }}>Add store</Button>}
+    {!employees && <div className="filterbar">
+      <Button variant="primary" onClick={() => { setEdit({ id: null }); setEditError('') }}>Add store</Button>
+      <Button onClick={() => setShowImport(value => !value)}>Review store workbook</Button>
+    </div>}
+    {!employees && showImport && <Suspense fallback={<Pending />}><StoreImport key={workspace} workspace={workspace}
+      onExpired={onExpired} onClose={() => setShowImport(false)} /></Suspense>}
     {!employees && edit && <StoreForm key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
       onExpired={onExpired} onClose={() => setEdit(null)} onSaved={() => {
         setEdit(null); setRevision(value => value + 1)

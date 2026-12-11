@@ -201,6 +201,47 @@ def directory(request):
     return safe_json({"rows": [dict(row) for row in rows], "total": count, "page_size": 25})
 
 
+async def store_import_preview(request):
+    from src.store_import_mapping import STORE_UPLOAD_LIMIT
+
+    require_origin(request)
+    await run_in_threadpool(workspace_schema, request)
+    filename, content = await read_file(request, STORE_UPLOAD_LIMIT)
+    return await run_in_threadpool(preview_store_upload, request, filename, content)
+
+
+def preview_store_upload(request, filename, content):
+    from src.exports import csv_bytes, excel_bytes
+    from src.store_import_mapping import inspect_store_workbook
+
+    params = request.query_params
+    try:
+        mapping = json.loads(params.get("mapping", "{}"))
+        if not isinstance(mapping, dict) or not all(isinstance(value, str) for value in mapping.values()):
+            raise ValueError("Choose valid workbook column mappings.")
+        preview, review = inspect_store_workbook(filename, content, params.get("sheet", ""), mapping)
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    output = params.get("format")
+    if output == "csv":
+        return Response(csv_bytes(review), media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="store_import_review.csv"'})
+    if output == "xlsx":
+        return Response(excel_bytes(review), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="store_import_review.xlsx"'})
+    return safe_json(preview)
+
+
+def store_import_template(request):
+    from src.exports import excel_bytes
+    from src.imports import sample_store_template
+
+    workspace_schema(request)
+    return Response(excel_bytes(sample_store_template()),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="store_template.xlsx"'})
+
+
 def store_register(request):
     from src.exports import csv_bytes, excel_bytes
     from src.react_stores import store_filter_options, store_list
@@ -2184,6 +2225,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/store-register", store_register),
+        Route("/api/workspaces/{workspace}/store-import/preview", store_import_preview, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/store-import/template", store_import_template),
         Route("/api/workspaces/{workspace}/stores", store_form_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/stores/{record:int}", store_detail),
         Route("/api/workspaces/{workspace}/stores/{record:int}", store_form_write, methods=["PATCH"]),

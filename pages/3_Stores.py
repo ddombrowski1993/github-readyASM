@@ -1,5 +1,3 @@
-import re
-
 import pandas as pd
 import streamlit as st
 
@@ -11,6 +9,7 @@ from src.geocoding import build_address, geocode_address
 from src.imports import clean_store_number, import_stores, sample_store_template
 from src.manager_rollup import manager_rollup_query
 from src.models import Store
+from src.store_import_mapping import EXACT_ASSIGNMENT_HEADERS, find_exact_upload_column, force_exact_assignment_columns
 from src.store_service_rules import NON_FIELD_SERVICE_TYPES, STORE_SERVICE_TYPES, clear_field_service_for_store
 from src.smart_import import (
     REQUIRED_FIELDS,
@@ -28,45 +27,6 @@ from src.utils import apply_theme, df_search, effective_rollup_user_id, ensure_d
 
 
 LOCAL_STORE_CSV = "data/stores.csv"
-
-EXACT_ASSIGNMENT_HEADERS = {
-    "assigned_pmt": ["pmt", "assigned pmt", "pmt technician", "assigned pmt technician"],
-    "assigned_brand": ["assigned brand", "brand enhancement", "brand team", "brand technician"],
-    "assigned_calibration": ["calibration", "assigned calibration", "calibration technician"],
-}
-
-
-def normalized_upload_header(value):
-    return re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
-
-
-def find_exact_upload_column(columns, candidates):
-    lookup = {normalized_upload_header(column): column for column in columns}
-    for candidate in candidates:
-        column = lookup.get(normalized_upload_header(candidate))
-        if column:
-            return column
-    return ""
-
-
-def force_exact_assignment_columns(mapped, incoming):
-    corrected = mapped.copy()
-    forced = {}
-    for field, headers in EXACT_ASSIGNMENT_HEADERS.items():
-        exact_column = find_exact_upload_column(incoming.columns, headers)
-        if not exact_column:
-            continue
-        raw_values = incoming[exact_column].fillna("").astype(str).str.strip()
-        raw_unique = raw_values[raw_values.ne("")].nunique()
-        mapped_unique = 0
-        if field in corrected.columns:
-            mapped_values = corrected[field].fillna("").astype(str).str.strip()
-            mapped_unique = mapped_values[mapped_values.ne("")].nunique()
-        if raw_unique or field not in corrected.columns or mapped_unique <= 1:
-            corrected[field] = raw_values
-            forced[field] = {"column": exact_column, "unique": int(raw_unique)}
-    return corrected, forced
-
 
 def render_store_import_summary(summary):
     errors = summary.get("errors") or []

@@ -116,6 +116,36 @@ def api_environment(monkeypatch):
         engine.dispose()
 
 
+def test_store_workbook_preview_preserves_detection_and_remapping(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    import json
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin, "Content-Type": "application/octet-stream"}
+    route = "/api/workspaces/3/store-import/preview"
+    upload = b"Site Number,City,State,Assigned PMT,Alternate City\n45201,Dayton,OH,Fixture Technician,Columbus\n45201,Dayton,OH,Fixture Technician,Columbus\n"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        params = {"name": "store-fixture.csv"}
+        assert client.post(route.replace("/3/", "/4/"), params=params, headers=headers, content=upload).status_code == 403
+        preview = client.post(route, params=params, headers=headers, content=upload)
+        assert preview.is_success, preview.text
+        data = preview.json()
+        assert data["summary"]["rows"] == 2
+        assert data["mapping"]["store_number"] == "Site Number"
+        assert data["mapping"]["assigned_pmt"] == "Assigned PMT"
+        assert data["rows"][0]["city"] == "Dayton"
+        params["mapping"] = json.dumps({"city": "Alternate City"})
+        remapped = client.post(route, params=params, headers=headers, content=upload)
+        assert remapped.json()["rows"][0]["city"] == "Columbus"
+        review = client.post(route, params={**params, "format": "csv"}, headers=headers, content=upload)
+        assert review.is_success and "Duplicate store number" in review.text
+        assert client.get("/api/workspaces/3/store-import/template").content.startswith(b"PK")
+        assert client.get("/api/workspaces/3/store-register").json()["total"] == 1
+
+
 def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
