@@ -1603,6 +1603,15 @@ def test_followup_create_complete_and_workspace_isolation(api_environment):
         files = client.get(attachment_url).json()
         assert len(files) == 1 and files[0]["file_name"] == "work-note.csv"
         assert client.get(f"{attachment_url}/{files[0]['id']}").content == attachment[1]
+        history = base + "/attachment-history"
+        rows = client.get(history).json()["rows"]
+        assert any(row["file_name"] == "missing.png" and not row["available"] for row in rows)
+        match = client.get(history, params={"q": data["issue_title"]}).json()
+        assert match["total"] == 1 and match["rows"][0]["available"] is True
+        assert match["rows"][0]["related_id"] == identifier
+        assert client.get(history.replace("/3/", "/4/")).status_code == 403
+        assert client.get(base, params={"category": ""}).json()["total"] == 2
+        assert client.get(base, params={"category": "Maintenance"}).json()["rows"][0]["id"] == identifier
         matching = {"queue": "attention", "store": "101", "priority": "High"}
         assert client.get(base, params=matching).json()["rows"][0]["id"] == identifier
         assert client.get(base, params={**matching, "overdue": "true"}).json()["total"] == 0

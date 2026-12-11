@@ -1688,6 +1688,7 @@ export function OperationsRegister({ workspace, register, onExpired }) {
   const [selected, setSelected] = useState(null)
   const [editing, setEditing] = useState(null)
   const [manageLookups, setManageLookups] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
   const [queue, setQueue] = useState('all')
@@ -1696,7 +1697,10 @@ export function OperationsRegister({ workspace, register, onExpired }) {
   const params = new URLSearchParams({ q: query, page, revision })
   if (register === 'followups') {
     params.set('queue', queue)
-    for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value)
+    for (const [key, value] of Object.entries(filters)) {
+      if (key === 'category' && value) params.set(key, value === 'blank' ? '' : value.slice('category:'.length))
+      else if (value) params.set(key, value)
+    }
   }
   const { data, error } = useResource(base + '?' + params, onExpired, true)
   const filter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setPage(1) }
@@ -1706,8 +1710,10 @@ export function OperationsRegister({ workspace, register, onExpired }) {
       <Button disabled={editing !== null} aria-expanded={manageLookups} onClick={() => setManageLookups(open => !open)}>
         Manage follow-up dropdowns
       </Button>
+      <Button aria-expanded={showHistory} onClick={() => setShowHistory(open => !open)}>Attachment history</Button>
     </div>}
     {manageLookups && <FollowupLookups base={base} onExpired={onExpired} />}
+    {showHistory && <FollowupAttachmentHistory base={base} revision={revision} onExpired={onExpired} />}
     {notice && <p role="status">{notice}</p>}
     {editing !== null && <FollowupForm key={editing} path={base + (editing === 'new' ? '/form' : '/' + editing + '/form')}
       creating={editing === 'new'} onExpired={onExpired} onClose={() => setEditing(null)} onSaved={() => {
@@ -1719,10 +1725,13 @@ export function OperationsRegister({ workspace, register, onExpired }) {
           { value: 'all', label: 'All follow-ups' }, { value: 'open', label: 'Open' },
           { value: 'attention', label: 'Needs attention' }, { value: 'completed', label: 'Completed' },
         ]} onChange={value => { setQueue(value); setFilters({}); setPage(1) }} />
-        {Object.entries({ status: 'Status filter', priority: 'Priority filter', category: 'Category filter',
+        {Object.entries({ status: 'Status filter', priority: 'Priority filter',
           vendor: 'Vendor filter', owner: 'Assigned to' }).map(([key, label]) =>
           <Select key={key} label={label} value={filters[key] ?? ''} onChange={value => filter(key, value)}
             options={[{ value: '', label: 'All' }, ...(data?.choices?.[key] ?? [])]} />)}
+        <Select label="Category filter" value={filters.category ?? ''} onChange={value => filter('category', value)}
+          options={[{ value: '', label: 'All' }, { value: 'blank', label: 'Uncategorized' },
+            ...(data?.choices?.category ?? []).map(label => ({ value: 'category:' + label, label }))]} />
         <label className="select-control">Store number<input value={filters.store ?? ''} onChange={event => filter('store', event.target.value)} /></label>
         <label><input type="checkbox" checked={filters.overdue === 'true'} onChange={event => filter('overdue', event.target.checked ? 'true' : '')} /> Overdue only</label>
         <Button onClick={() => { setFilters({}); setText(''); setPage(1) }}>Clear filters</Button>
@@ -1738,8 +1747,26 @@ export function OperationsRegister({ workspace, register, onExpired }) {
         <Pager page={page} total={data.total} setPage={setPage} /></> : <Pending error={error} />}
     </Panel>
     {selected && <Attachments key={selected.id} path={base + '/' + selected.id + '/attachments'}
-      title={selected.issue_title ?? selected.title} spreadsheets={register === "followups"} onClose={() => setSelected(null)} onExpired={onExpired} />}
+      title={selected.issue_title ?? selected.title} spreadsheets={register === "followups"}
+      onUploaded={() => setRevision(value => value + 1)} onClose={() => setSelected(null)} onExpired={onExpired} />}
   </>
+}
+
+function FollowupAttachmentHistory({ base, revision, onExpired }) {
+  const [input, setInput, query] = useSearch()
+  const [page, setPage] = useState(1)
+  const params = new URLSearchParams({ q: query, page, revision })
+  const { data, error } = useResource(base + '/attachment-history?' + params, onExpired)
+  return <Panel title="Follow-up attachment history" action={<SearchBox value={input} placeholder="Search files or follow-ups…"
+    onChange={value => { setInput(value); setPage(1) }} />}>
+    {data ? <>
+      <Grid id="id" rows={data.rows} columns={{ file_name: 'File', issue_title: 'Follow-up', file_type: 'Type', uploaded_at: 'Uploaded' }}
+        action={row => row.available
+          ? <a className="button" href={`/api/${base}/${row.related_id}/attachments/${row.id}`}><Download size={16} />Download</a>
+          : <span>File unavailable</span>} />
+      <Pager page={page} total={data.total} setPage={setPage} />
+    </> : <Pending error={error} />}
+  </Panel>
 }
 
 function FollowupLookups({ base, onExpired }) {
@@ -1866,7 +1893,7 @@ function FollowupForm({ path, creating, onExpired, onClose, onSaved }) {
   </Panel>
 }
 
-function Attachments({ path, title, spreadsheets, onClose, onExpired }) {
+function Attachments({ path, title, spreadsheets, onUploaded, onClose, onExpired }) {
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
@@ -1885,6 +1912,7 @@ function Attachments({ path, title, spreadsheets, onClose, onExpired }) {
       })
       form.reset()
       setRevision(value => value + 1)
+      onUploaded?.()
       setNotice({ error: false, text: 'Attachment saved.' })
     } catch (error) {
       if (error.status === 401) onExpired()

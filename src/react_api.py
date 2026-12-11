@@ -1490,6 +1490,15 @@ def followup_form(request):
     return safe_json(form)
 
 
+def followup_attachment_history(request):
+    from src import react_followups
+
+    schema = workspace_schema(request)
+    query, page = search_params(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(react_followups.attachment_history(session, query, page))
+
+
 def followup_options(request):
     from src import react_followups
 
@@ -1848,6 +1857,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/attendance/{view}", attendance_read),
         Route("/api/workspaces/{workspace}/operations/{register}", operation_register),
         Route("/api/workspaces/{workspace}/operations/followups/form", followup_form),
+        Route("/api/workspaces/{workspace}/operations/followups/attachment-history", followup_attachment_history),
         Route("/api/workspaces/{workspace}/operations/followups/options/{kind}", followup_options),
         Route("/api/workspaces/{workspace}/operations/followups/options/{kind}", followup_option_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/operations/followups/form", followup_write, methods=["POST"]),

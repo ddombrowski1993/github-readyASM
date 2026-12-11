@@ -3,7 +3,7 @@ import re
 from datetime import date, timedelta
 from io import BytesIO
 
-from sqlalchemy import select, text
+from sqlalchemy import inspect, select, text
 
 from src.exports import csv_bytes, excel_bytes
 from src.models import AuditLog, Employee, Followup, FollowupOption, Store
@@ -73,7 +73,8 @@ def queue(session, query, page, params):
         conditions.append("strpos(lower(concat_ws(' ', issue_title, category, status, store_number, owner, vendor)), lower(:q)) > 0")
         args["q"] = query
     for field in FILTER_FIELDS:
-        if value := params.get(field):
+        value = params.get(field)
+        if value or (field == "category" and value == ""):
             conditions.append(f"coalesce({field}, '') = :{field}")
             args[field] = value
     if store := params.get("store"):
@@ -102,6 +103,29 @@ def queue(session, query, page, params):
     rows = [dict(row) for row in result.mappings()]
     total = session.scalar(text(f"select count(*) {scoped}"), args)
     return {"rows": rows, "total": total, "choices": choices}
+
+
+def attachment_history(session, query, page):
+    installed = inspect(session.connection()).has_table("attachment_content")
+    content = "left join attachment_content c on c.attachment_id = f.id" if installed else ""
+    available = "c.attachment_id is not null and record.id is not null" if installed else "false"
+    source = """
+        from uploaded_files f
+        left join followups record on record.id = f.related_id
+    """
+    scope = """
+        where f.related_table = 'followups'
+          and strpos(lower(concat_ws(' ', f.file_name, record.issue_title)), lower(:query)) > 0
+    """
+    args = {"query": query, "offset": (page - 1) * 25}
+    rows = session.execute(text(f"""
+        select f.id, f.related_id, f.file_name, f.file_type, f.uploaded_at, record.issue_title,
+            {available} as available
+        {source} {content} {scope}
+        order by f.uploaded_at desc nulls last, f.id desc limit 25 offset :offset
+    """), args)
+    return {"rows": [dict(row) for row in rows.mappings()],
+            "total": session.scalar(text(f"select count(*) {source} {scope}"), args)}
 
 
 def lookup_options(session):
