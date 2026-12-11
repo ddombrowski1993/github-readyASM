@@ -240,6 +240,43 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_settings_wipe_preserves_accounts_and_other_workspaces(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/4/settings/wipe"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        assert client.get(path.replace("/4/", "/3/")).status_code == 403
+        assert client.post("/api/login", headers=headers, json={"identifier": "admin", "password": "test-password"}).is_success
+        outside = client.get(path).json()
+        assert outside["workspace"] == "outside" and not outside["blocked_by"]
+        assert next(row for row in outside["rows"] if row["table"] == "stores")["count"] == 1
+        member = client.get(path.replace("/4/", "/3/")).json()
+        assert member["blocked_by"] == "pmt_carryover_stores"
+        payload = {"password": "test-password", "confirmation": "WIPE", "acknowledged": True, "preview": outside["preview"]}
+        assert client.post(path, json=payload).status_code == 403
+        assert client.post(path, headers=headers, json={**payload, "acknowledged": False}).status_code == 400
+        assert client.post(path, headers=headers, json={**payload, "password": "wrong"}).status_code == 403
+        assert client.post(path, headers=headers, json={**payload, "preview": member["preview"]}).status_code == 409
+        assert client.post(path.replace("/4/", "/3/"), headers=headers, json={**payload, "preview": member["preview"]}).status_code == 409
+        wiped = client.post(path, headers=headers, json=payload)
+        assert wiped.is_success, wiped.text
+        assert client.get("/api/workspaces/4/store-register").json()["total"] == 0
+        assert client.get("/api/workspaces/3/store-register").json()["total"] == 1
+        assert client.get("/api/session").is_success
+    with api_environment.begin() as connection:
+        assert connection.scalar(text("select count(*) from public.app_users")) == 5
+        assert connection.scalar(text("select count(*) from fp_member.pmt_carryover_stores")) == 1
+        assert connection.scalar(text("select count(*) from fp_outside.audit_log where action_type='workspace data wiped'")) == 1
+        connection.exec_driver_sql("""
+            insert into fp_outside.stores (store_number, store_name, active, created_at, updated_at)
+            values ('45202', 'Disposable browser store', true, now(), now());
+        """)
+
+
 def test_settings_hard_delete_blocks_history_and_requires_confirmation(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

@@ -399,6 +399,66 @@ def settings_delete_records(request):
         return safe_json({"rows": [dict(row) for row in rows], "total": total})
 
 
+def settings_wipe_preview(request):
+    from src.workspace_cleanup import workspace_wipe_counts, workspace_wipe_dependencies
+
+    admin_actor(request)
+    _, slug, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        connection = session.connection()
+        tables = set(inspect(connection).get_table_names(schema=schema))
+        counts, key = workspace_wipe_counts(connection, schema, tables)
+        blocker = workspace_wipe_dependencies(connection, schema, tables)
+    return safe_json({"workspace": slug, "rows": counts, "preview": key, "blocked_by": blocker})
+
+
+async def settings_wipe_write(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_settings_wipe, request, await json_payload(request, limit=4096))
+
+
+def commit_settings_wipe(request, payload):
+    from src.models import AuditLog
+    from src.workspace_cleanup import workspace_wipe_counts, workspace_wipe_dependencies
+
+    actor = admin_actor(request)
+    _, _, schema = workspace_context(request)
+    password = payload.get("password")
+    if (payload.get("confirmation") != "WIPE" or payload.get("acknowledged") is not True
+            or not isinstance(password, str) or not 1 <= len(password) <= 1024):
+        raise ApiError(400, "Enter your password, type WIPE, and acknowledge the workspace deletion.")
+    state = request.app.state
+    limit_auth_attempts(state, "workspace-wipe", str(actor["id"]), 4, 20)
+    try:
+        with workflows.workspace_session(state.engine, schema) as session:
+            connection = session.connection()
+            account = connection.execute(text("""
+                select password_hash from public.app_users
+                where id = :id and active = 1 and account_role = 'Admin' for share
+            """), {"id": actor["id"]}).mappings().first()
+            if not account or not verify_password(password, account["password_hash"]):
+                raise ApiError(403, "Your administrator password could not be verified.")
+            tables = set(inspect(connection).get_table_names(schema=schema))
+            if tables:
+                locked = ", ".join(connection.dialect.identifier_preparer.quote(table) for table in sorted(tables))
+                connection.execute(text(f"lock table {locked} in share row exclusive mode"))
+            counts, key = workspace_wipe_counts(connection, schema, tables)
+            if not counts or payload.get("preview") != key:
+                raise ApiError(409, "The workspace changed. Refresh the record counts before confirming.")
+            if workspace_wipe_dependencies(connection, schema, tables):
+                raise ApiError(409, "Records outside this wipe still reference workspace data. No records were removed.")
+            for row in counts:
+                table = connection.dialect.identifier_preparer.quote(row["table"])
+                connection.execute(text(f"delete from {table}"))
+            if "audit_log" in tables:
+                session.add(AuditLog(action_type="workspace data wiped", table_name="settings",
+                                     description=f"{actor['username']} cleared {sum(row['count'] for row in counts)} workspace records."))
+            session.commit()
+    except IntegrityError:
+        raise ApiError(409, "Related records prevented the workspace wipe. No records were removed.") from None
+    return safe_json({"rows": counts, "message": "Workspace records cleared."})
+
+
 async def settings_delete_write(request):
     require_origin(request)
     return await run_in_threadpool(commit_settings_delete, request, await json_payload(request, limit=2048))
@@ -3100,6 +3160,8 @@ def create_app(frontend=None):
         Route("/api/settings/managed-summary", settings_managed_summary),
         Route("/api/workspaces/{workspace}/settings/delete-record", settings_delete_records),
         Route("/api/workspaces/{workspace}/settings/delete-record", settings_delete_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/settings/wipe", settings_wipe_preview),
+        Route("/api/workspaces/{workspace}/settings/wipe", settings_wipe_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/sample", settings_sample_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/restore-preview", settings_restore_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/restore-apply", settings_restore_preview, methods=["POST"]),

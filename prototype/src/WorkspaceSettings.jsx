@@ -10,7 +10,7 @@ export default function WorkspaceSettings({ workspace, onExpired, navigate, open
   return <>
     <div className="page-title"><h1>Settings</h1></div>
     <div className="filterbar" role="group" aria-label="Settings sections">
-      {['Status', 'Sample data', 'City anchors', 'Backup', 'Audit log', 'Managed accounts', 'Hard delete'].map(label => <Button key={label} aria-pressed={tab === label}
+      {['Status', 'Sample data', 'City anchors', 'Backup', 'Audit log', 'Managed accounts', 'Hard delete', 'Workspace wipe'].map(label => <Button key={label} aria-pressed={tab === label}
         variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
       <Button onClick={() => navigate('Admin controls')}>Account access</Button>
       <Button onClick={() => navigate('My profile')}>My profile</Button>
@@ -19,9 +19,63 @@ export default function WorkspaceSettings({ workspace, onExpired, navigate, open
       : tab === 'Sample data' ? <WorkspaceSamples workspace={workspace} onExpired={onExpired} />
       : tab === 'Managed accounts' ? <ManagedAccountSummary onExpired={onExpired} openWorkspace={openWorkspace} />
       : tab === 'Hard delete' ? <HardDelete workspace={workspace} onExpired={onExpired} />
+      : tab === 'Workspace wipe' ? <WorkspaceWipe workspace={workspace} onExpired={onExpired} />
       : tab === 'City anchors' ? <CityAnchors workspace={workspace} onExpired={onExpired} />
       : <WorkspaceBackup key={tab} workspace={workspace} onExpired={onExpired} audit={tab === 'Audit log'} />}
   </>
+}
+
+function WorkspaceWipe({ workspace, onExpired }) {
+  const path = 'workspaces/' + workspace + '/settings/wipe'
+  const [revision, setRevision] = useState(0)
+  const [confirmation, setConfirmation] = useState('')
+  const [acknowledged, setAcknowledged] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [failure, setFailure] = useState('')
+  const { data, error } = useResource(path + '?rev=' + revision, onExpired)
+  async function wipe(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    setBusy(true)
+    setNotice('')
+    setFailure('')
+    try {
+      const password = new FormData(form).get('password')
+      const result = await post(path, { password, confirmation, acknowledged, preview: data.preview })
+      setNotice(result.message)
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setFailure(failure.message)
+    } finally {
+      form.reset()
+      setConfirmation('')
+      setAcknowledged(false)
+      setRevision(value => value + 1)
+      setBusy(false)
+    }
+  }
+  return <Panel title="Wipe workspace records" subtitle="This permanently clears the listed workspace records and their attached files.">
+    {notice && <p role="status">{notice}</p>}
+    {failure && <p role="alert">{failure}</p>}
+    {!data ? <Pending error={error} /> : <>
+      <p>Selected workspace <strong>{data.workspace}</strong></p>
+      <div className="table-wrap"><table><thead><tr><th scope="col">Table</th><th scope="col">Records</th></tr></thead>
+        <tbody>{data.rows.map(row => <tr key={row.table}><td>{row.table.replaceAll('_', ' ')}</td><td>{row.count}</td></tr>)}</tbody>
+      </table></div>
+      {data.blocked_by && <p role="alert">Records in {data.blocked_by.replaceAll('_', ' ')} still reference this workspace data. Wipe is blocked.</p>}
+      <form className="filterbar" onSubmit={wipe}>
+        <label className="select-control">Administrator password<input type="password" name="password" required disabled={busy}
+          maxLength={1024} autoComplete="current-password" /></label>
+        <label className="select-control">Type WIPE to confirm<input value={confirmation} disabled={busy}
+          onChange={event => setConfirmation(event.target.value)} /></label>
+        <label><input type="checkbox" checked={acknowledged} disabled={busy} onChange={event => setAcknowledged(event.target.checked)} />
+          I understand this permanently clears the listed records in the selected workspace.</label>
+        <Button type="submit" variant="primary" disabled={busy || !acknowledged || confirmation !== 'WIPE' ||
+          !!data.blocked_by || !data.rows.some(row => row.count)}>Wipe workspace records</Button>
+      </form>
+    </>}
+  </Panel>
 }
 
 function HardDelete({ workspace, onExpired }) {

@@ -28,6 +28,7 @@ from src.database import apply_automatic_schedule_completion, get_database_statu
 from src.geocoding import geocode_address
 from src.imports import import_employees, import_stores, sample_employee_template, sample_store_template
 from src.models import Employee, Store
+from src.workspace_cleanup import WIPE_WORKSPACE_TABLES
 from src.workspace_backup import (
     CSV_TABLES, RESTORE_TABLES, normalize_restore_value, restore_key_columns, restore_status_for_row,
     workspace_backup_bytes, workspace_restore_preview,
@@ -41,28 +42,6 @@ ensure_database_or_stop()
 require_page_access("Settings")
 page_header("Settings", "Database status, folders, demo data, backups, city anchors, security warnings, and admin actions.")
 
-WIPE_WORKSPACE_TABLES = [
-    "schedule_items",
-    "schedules",
-    "pmt_schedule_runs",
-    "pmt_assignment_changes",
-    "followups",
-    "deferred_work_orders",
-    "calloff_pto",
-    "site_visits",
-    "construction_projects",
-    "pm_completion_report_rows",
-    "followup_options",
-    "uploaded_files",
-    "reports",
-    "map_areas",
-    "store_assignments",
-    "stores",
-    "employees",
-    "teams",
-    "custom_city_anchors",
-    "audit_log",
-]
 
 
 
