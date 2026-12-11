@@ -16,6 +16,8 @@ from sqlalchemy import create_engine, text
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.applications import Starlette
+from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -1521,23 +1523,65 @@ def save_followup_option(request, data):
 
 async def followup_write(request):
     require_origin(request)
-    return await run_in_threadpool(save_followup, request, await json_payload(request, limit=32 * 1024))
+    target = await run_in_threadpool(workspace_context, request)
+    if request.headers.get("content-type", "").partition(";")[0] == "multipart/form-data":
+        data, attachment = await followup_upload_payload(request)
+    else:
+        data, attachment = await json_payload(request, limit=32 * 1024), None
+    return await run_in_threadpool(save_followup, request, target, data, attachment)
 
 
-def save_followup(request, data):
+async def followup_upload_payload(request):
+    async def bounded_stream():
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > workflows.ATTACHMENT_LIMIT + 48 * 1024:
+                raise ApiError(413, "The follow-up upload exceeds the size limit.")
+            yield chunk
+
+    try:
+        form = await MultiPartParser(request.headers, bounded_stream(), max_files=1, max_fields=1,
+                                     max_part_size=32 * 1024).parse()
+    except MultiPartException:
+        raise ApiError(400, "Send one follow-up record and one attachment.") from None
+    try:
+        fields, attachment = form.get("record"), form.get("attachment")
+        if not isinstance(fields, str) or not isinstance(attachment, UploadFile):
+            raise ApiError(400, "Send one follow-up record and one attachment.")
+        try:
+            data = json.loads(fields)
+        except ValueError:
+            raise ApiError(400, "Send a valid follow-up record.") from None
+        if not isinstance(data, dict):
+            raise ApiError(400, "Send a valid follow-up record.")
+        if attachment.size is not None and attachment.size > workflows.ATTACHMENT_LIMIT:
+            raise ApiError(413, "The attachment exceeds the upload size limit.")
+        return data, (attachment.filename or "", await attachment.read(workflows.ATTACHMENT_LIMIT + 1))
+    finally:
+        await form.close()
+
+
+def save_followup(request, target, data, attachment):
     from src import react_followups
 
-    actor, _, schema = workspace_context(request)
+    actor, _, schema = target
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
             identifier = react_followups.save(session, data, actor["email"] or actor["username"],
                                               request.path_params.get("record"))
+            if identifier is None:
+                raise ApiError(404, "Follow-up not found.")
+            if attachment is not None:
+                filename, content = attachment
+                try:
+                    workflows.add_attachment(session, "followups", identifier, filename, content, actor["id"])
+                except RuntimeError:
+                    raise ApiError(503, "Attachment storage is unavailable.") from None
         except territories.TerritoryConflict as error:
             raise ApiError(409, str(error)) from None
         except ValueError as error:
             raise ApiError(400, str(error)) from None
-        if identifier is None:
-            raise ApiError(404, "Follow-up not found.")
         session.commit()
     return JSONResponse({"id": identifier})
 

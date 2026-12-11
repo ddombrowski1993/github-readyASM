@@ -1559,6 +1559,7 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
 
 
 def test_followup_create_complete_and_workspace_isolation(api_environment):
+    import json
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -1588,10 +1589,20 @@ def test_followup_create_complete_and_workspace_isolation(api_environment):
                 "status": "Open", "store_id": form["stores"][0]["id"], "assigned_employee_id": form["employees"][0]["id"]}
         assert client.post(base.replace("/3/", "/4/") + "/form", headers=headers, json=data).status_code == 403
         assert client.post(base + "/form", headers=headers, json={**data, "store_id": 99999}).status_code == 400
-        response = client.post(base + "/form", headers=headers, json=data)
+        attachment = ("work-note.csv", b"record,note\n1,Fixture\n", "text/csv")
+        invalid = client.post(base + "/form", headers=headers, data={"record": json.dumps(data)},
+                              files={"attachment": ("bad.pdf", b"Not a PDF", "application/pdf")})
+        assert invalid.status_code == 400
+        assert client.get(base, params={"q": data["issue_title"]}).json()["total"] == 0
+        response = client.post(base + "/form", headers=headers, data={"record": json.dumps(data)},
+                               files={"attachment": attachment})
         assert response.status_code == 200
         identifier = response.json()["id"]
         url = f"{base}/{identifier}/form"
+        attachment_url = f"{base}/{identifier}/attachments"
+        files = client.get(attachment_url).json()
+        assert len(files) == 1 and files[0]["file_name"] == "work-note.csv"
+        assert client.get(f"{attachment_url}/{files[0]['id']}").content == attachment[1]
         matching = {"queue": "attention", "store": "101", "priority": "High"}
         assert client.get(base, params=matching).json()["rows"][0]["id"] == identifier
         assert client.get(base, params={**matching, "overdue": "true"}).json()["total"] == 0

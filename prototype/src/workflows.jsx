@@ -1793,12 +1793,27 @@ function FollowupForm({ path, creating, onExpired, onClose, onSaved }) {
   const [failure, setFailure] = useState('')
   const save = async event => {
     event.preventDefault()
-    const values = Object.fromEntries(new FormData(event.currentTarget))
+    const form = new FormData(event.currentTarget)
+    const file = form.get('attachment')
+    form.delete('attachment')
+    const values = Object.fromEntries(form)
     for (const field of ['store_id', 'assigned_employee_id']) values[field] = values[field] ? Number(values[field]) : null
+    if (file?.size > 10 * 1024 * 1024) {
+      setFailure('Attachments must be 10 MB or smaller.')
+      return
+    }
     setBusy(true)
     setFailure('')
     try {
-      await post(path, { ...values, version: data.values.version })
+      const record = { ...values, version: data.values.version }
+      if (file?.name) {
+        const body = new FormData()
+        body.set('record', JSON.stringify(record))
+        body.set('attachment', file)
+        await api(path, { method: 'POST', body })
+      } else {
+        await post(path, record)
+      }
       onSaved()
     } catch (error) {
       if (error.status === 401) onExpired()
@@ -1841,6 +1856,9 @@ function FollowupForm({ path, creating, onExpired, onClose, onSaved }) {
       <div className="filterbar">
         <label className="select-control">Comments / details<textarea name="issue_description" defaultValue={data.values.issue_description ?? ''} /></label>
         <label className="select-control">Internal notes<textarea name="internal_notes" defaultValue={data.values.internal_notes ?? ''} /></label>
+        {creating && <label className="select-control">Attachment
+          <input name="attachment" type="file" accept=".png,.jpg,.jpeg,.pdf,.xlsx,.csv" />
+        </label>}
         <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Save follow-up'}</Button>
       </div>
       {failure && <p role="alert">{failure}</p>}
