@@ -1645,6 +1645,56 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
             assert "pm_work_order_active_filter_detail.xlsx" in client.get(path, params={"format": "active"}).headers["content-disposition"]
 
 
+def test_deferred_import_preview_create_update_and_template(api_environment):
+    from openpyxl import Workbook, load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("update fp_member.stores set store_number = '45200' where store_number = '101'")
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin, "Content-Type": "application/octet-stream"}
+    base = "/api/workspaces/3/operations/deferred/import"
+    columns = ["work_order_number", "store_number", "title", "notes"]
+    workbook = Workbook()
+    workbook.active.append(columns)
+    workbook.active.append(["WO-1234", "45200", "Matched work order", "Inspect light"])
+    workbook.active.append(["WO-5678", "99999", "Unmatched work order", "Confirm address"])
+    workbook.active.append(["", "45200", "Missing number"])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    raw = buffer.getvalue()
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        template = client.get(base + "/template")
+        assert next(load_workbook(BytesIO(template.content), read_only=True).active.values)[:3] == (
+            "work_order_number", "store_number", "title",
+        )
+        params = {"name": "orders.xlsx"}
+        preview = client.post(base, params=params, headers=headers, content=raw).json()
+        assert preview["rows"] == 3 and preview["columns"] == columns
+        register = base.removesuffix("/import")
+        assert client.get(register).json()["total"] == 0
+        assert client.post(base.replace("/3/", "/4/"), params=params, headers=headers, content=raw).status_code == 403
+        assert client.post(base, params={**params, "confirm": "true", "digest": "wrong"}, headers=headers, content=raw).status_code == 409
+        imported = client.post(base, params={**params, "confirm": "true", "digest": preview["digest"]}, headers=headers, content=raw)
+        assert imported.is_success, imported.text
+        summary = imported.json()
+        assert (summary["created"], summary["updated"], summary["skipped"]) == (2, 0, 1)
+        assert "99999" in summary["warnings"][0] and "WO number is required" in summary["errors"][0]
+        repeat = b"work_order_number,store_number,title\nWO-1234,45200,Updated repair\n"
+        params = {"name": "update.csv"}
+        preview = client.post(base, params=params, headers=headers, content=repeat).json()
+        changed = client.post(base, params={**params, "confirm": "true", "digest": preview["digest"]},
+                              headers=headers, content=repeat)
+        assert changed.json()["updated"] == 1 and changed.json()["created"] == 0
+        assert client.get(register, params={"q": "Updated repair"}).json()["total"] == 1
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select store_id from fp_member.deferred_work_orders where title = 'Updated repair'")) == 1
+        assert connection.scalar(text("select store_id from fp_member.deferred_work_orders where title = 'Unmatched work order'")) is None
+
+
 def test_deferred_create_and_edit_with_attachment(api_environment):
     import json
     from openpyxl import load_workbook

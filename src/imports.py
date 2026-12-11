@@ -805,6 +805,14 @@ def import_employees(df, update_mode="fill_missing", geocode_missing=False, defa
 
 
 def import_deferred_work_orders(df):
+    with session_scope() as session:
+        summary = apply_deferred_work_orders(session, df)
+    if "warnings" in summary:
+        log_action("deferred WO import completed", "deferred_work_orders", description=str(summary))
+    return summary
+
+
+def apply_deferred_work_orders(session, df):
     df = normalize_columns(df)
     required = {"work_order_number"}
     missing = required - set(df.columns)
@@ -817,49 +825,47 @@ def import_deferred_work_orders(df):
         }
 
     summary = {"created": 0, "updated": 0, "skipped": 0, "errors": [], "warnings": []}
-    with session_scope() as session:
-        store_lookup = {}
-        for store in session.scalars(select(Store)).all():
-            if store.store_number:
-                store_lookup[str(store.store_number).strip()] = store
-                store_lookup[clean_identifier(store.store_number)] = store
-        wo_lookup = {}
-        for existing_wo in session.scalars(select(DeferredWorkOrder)).all():
-            if existing_wo.work_order_number:
-                wo_lookup[clean_identifier(existing_wo.work_order_number)] = existing_wo
-        for idx, row in df.iterrows():
-            wo_number = clean_identifier(row.get("work_order_number", ""))
-            store_number = clean_store_number(row.get("store_number", ""))
-            title = first_value(row, "title", "description", "notes") or f"WO {wo_number}"
-            description = first_value(row, "description", "wo_description", "work_order_description", "notes", "title")
-            if not wo_number:
-                summary["skipped"] += 1
-                summary["errors"].append(f"Row {idx + 2}: WO number is required")
-                continue
-            store = store_lookup.get(store_number)
-            if store is None:
-                warning = f"Row {idx + 2}: store {store_number or 'blank'} was not found; WO imported without a linked store"
-                summary["warnings"].append(warning)
-            dwo = wo_lookup.get(wo_number)
-            created = dwo is None
-            if created:
-                dwo = DeferredWorkOrder(work_order_number=wo_number, date_created=date.today())
-                session.add(dwo)
-                wo_lookup[wo_number] = dwo
-            dwo.store_id = store.id if store else None
-            dwo.title = title
-            dwo.description = description
-            dwo.work_order_type = first_value(row, "work_order_type", "wo_type", "type", "category", "trade") or dwo.work_order_type or "Other"
-            dwo.priority = first_value(row, "priority") or dwo.priority or "Medium"
-            dwo.due_date = parse_date(row.get("due_date", ""))
-            row_notes = first_value(row, "notes")
-            if store is None and store_number:
-                row_notes = f"{row_notes}\nUploaded store number not matched: {store_number}".strip()
-            dwo.notes = row_notes or dwo.notes or ""
-            if not dwo.status:
-                dwo.status = "Available"
-            summary["created" if created else "updated"] += 1
-    log_action("deferred WO import completed", "deferred_work_orders", description=str(summary))
+    store_lookup = {}
+    for store in session.scalars(select(Store)).all():
+        if store.store_number:
+            store_lookup[str(store.store_number).strip()] = store
+            store_lookup[clean_identifier(store.store_number)] = store
+    wo_lookup = {}
+    for existing_wo in session.scalars(select(DeferredWorkOrder)).all():
+        if existing_wo.work_order_number:
+            wo_lookup[clean_identifier(existing_wo.work_order_number)] = existing_wo
+    for idx, row in df.iterrows():
+        wo_number = clean_identifier(row.get("work_order_number", ""))
+        store_number = clean_store_number(row.get("store_number", ""))
+        title = first_value(row, "title", "description", "notes") or f"WO {wo_number}"
+        description = first_value(row, "description", "wo_description", "work_order_description", "notes", "title")
+        if not wo_number:
+            summary["skipped"] += 1
+            summary["errors"].append(f"Row {idx + 2}: WO number is required")
+            continue
+        store = store_lookup.get(store_number)
+        if store is None:
+            warning = f"Row {idx + 2}: store {store_number or 'blank'} was not found; WO imported without a linked store"
+            summary["warnings"].append(warning)
+        dwo = wo_lookup.get(wo_number)
+        created = dwo is None
+        if created:
+            dwo = DeferredWorkOrder(work_order_number=wo_number, date_created=date.today())
+            session.add(dwo)
+            wo_lookup[wo_number] = dwo
+        dwo.store_id = store.id if store else None
+        dwo.title = title
+        dwo.description = description
+        dwo.work_order_type = first_value(row, "work_order_type", "wo_type", "type", "category", "trade") or dwo.work_order_type or "Other"
+        dwo.priority = first_value(row, "priority") or dwo.priority or "Medium"
+        dwo.due_date = parse_date(row.get("due_date", ""))
+        row_notes = first_value(row, "notes")
+        if store is None and store_number:
+            row_notes = f"{row_notes}\nUploaded store number not matched: {store_number}".strip()
+        dwo.notes = row_notes or dwo.notes or ""
+        if not dwo.status:
+            dwo.status = "Available"
+        summary["created" if created else "updated"] += 1
     return summary
 
 

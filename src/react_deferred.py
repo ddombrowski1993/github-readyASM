@@ -1,6 +1,9 @@
 """Workspace-scoped Deferred Work Order forms and transactional writes."""
 from datetime import date, datetime, timedelta, timezone
+from hashlib import sha256
 from io import BytesIO
+from pathlib import PurePath
+from zipfile import BadZipFile, ZipFile
 
 import pandas as pd
 from sqlalchemy import select, text
@@ -8,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.models import AuditLog, DeferredWorkOrder, Employee, Schedule, ScheduleItem, Store, Team
 from src.exports import csv_bytes, excel_bytes
+from src.imports import apply_deferred_work_orders, normalize_columns, read_upload, sample_deferred_wo_template
 from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
 from src.react_workflows import json_records
@@ -53,6 +57,41 @@ DEFERRED_AVAILABLE = """
     order by d.priority desc nulls last, d.due_date nulls last, d.id
 """
 DEFERRED_VIEWS = {"available": DEFERRED_AVAILABLE, "completed": DEFERRED_COMPLETED, "reports": DEFERRED_REPORT}
+IMPORT_LIMIT = 10 * 1024 * 1024
+
+
+def import_template():
+    return excel_bytes(sample_deferred_wo_template())
+
+
+def prepare_import(filename, content):
+    extension = PurePath(filename).suffix.lower()
+    if extension not in {".xlsx", ".csv"}:
+        raise ValueError("Upload an XLSX or CSV work order file.")
+    source = BytesIO(content)
+    source.name = filename
+    if extension == ".xlsx":
+        try:
+            with ZipFile(source) as archive:
+                if sum(entry.file_size for entry in archive.infolist()) > 100 * 1024**2:
+                    raise ValueError("The workbook exceeds the uncompressed size limit.")
+        except BadZipFile:
+            raise ValueError("The deferred work order workbook could not be read.") from None
+    frame = read_upload(source)
+    missing = "work_order_number" not in normalize_columns(frame).columns
+    digest = sha256(extension.encode("ascii") + content).hexdigest()
+    return frame, {
+        "digest": digest, "rows": len(frame), "columns": frame.columns.tolist(), "preview": json_records(frame.head(25)),
+        "errors": ["Missing columns: work_order_number"] if missing else [],
+    }
+
+
+def save_import(session, frame, actor):
+    summary = apply_deferred_work_orders(session, frame)
+    session.add(AuditLog(action_type="deferred WO import completed", table_name="deferred_work_orders",
+                         description=f"{actor}: {summary['created']} created, {summary['updated']} updated, "
+                                     f"{summary['skipped']} skipped."))
+    return summary
 
 
 def report_file(frame, kind):

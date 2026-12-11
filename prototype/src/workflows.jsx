@@ -1718,7 +1718,7 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
     {register === 'deferred' && <div className="filterbar">
       <Button variant="primary" onClick={() => { setEditing('new'); setDeferredView(''); setNotice('') }}>Add work order</Button>
       {[['scheduled', 'Scheduled work'], ['available', 'Available work'], ['assign', 'Assign work'],
-        ['completed', 'Completed work'], ['reports', 'Reports']].map(([value, label]) =>
+        ['completed', 'Completed work'], ['import', 'Upload work orders'], ['reports', 'Reports']].map(([value, label]) =>
         <Button key={value} aria-pressed={deferredView === value} onClick={() => {
           setEditing(null); setDeferredView(current => current === value ? '' : value)
         }}>{label}</Button>)}
@@ -1727,6 +1727,8 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
       revision={revision} onExpired={onExpired} onSaved={() => setRevision(value => value + 1)} />}
     {['available', 'completed', 'reports'].includes(deferredView) &&
       <DeferredWorkView key={deferredView} base={base + '/schedule'} view={deferredView} revision={revision} onExpired={onExpired} />}
+    {deferredView === 'import' && <DeferredImport path={base + '/import'} onExpired={onExpired}
+      onSaved={() => { setPage(1); setRevision(value => value + 1) }} />}
     {manageLookups && <FollowupLookups base={base} onExpired={onExpired} />}
     {showHistory && <FollowupAttachmentHistory base={base} revision={revision} onExpired={onExpired} />}
     {notice && <p role="status">{notice}</p>}
@@ -1758,6 +1760,66 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
       title={selected.issue_title ?? selected.title} spreadsheets={register === "followups"}
       onUploaded={() => setRevision(value => value + 1)} onClose={() => setSelected(null)} onExpired={onExpired} />}
   </>
+}
+
+function DeferredImport({ path, onExpired, onSaved }) {
+  const [file, setFile] = useState(null)
+  const [preview, setPreview] = useState(null)
+  const [result, setResult] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const send = async confirm => {
+    if (!file?.size || file.size > 10 * 1024 * 1024) {
+      setError('Choose a nonempty Excel or CSV file up to 10 MB.')
+      return
+    }
+    const params = new URLSearchParams({ name: file.name })
+    if (confirm) {
+      params.set('confirm', 'true')
+      params.set('digest', preview.digest)
+    } else {
+      setPreview(null)
+      setResult(null)
+    }
+    setError('')
+    setBusy(true)
+    try {
+      const data = await api(path + '?' + params, {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+      })
+      if (confirm) {
+        setResult(data)
+        setPreview(null)
+        onSaved()
+      } else setPreview(data)
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setError(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Panel title="Upload deferred work orders" subtitle="Work order number is required. Existing numbers update the matching work order.">
+    <div className="filterbar">
+      <a className="button secondary" href={'/api/' + path + '/template'}><Download size={16} />Download upload template</a>
+      <label className="select-control">Work order file<input type="file" accept=".xlsx,.csv" disabled={busy}
+        onChange={event => { setFile(event.target.files[0] ?? null); setPreview(null); setResult(null); setError('') }} /></label>
+      <Button disabled={!file || busy} onClick={() => send(false)}>Preview work orders</Button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {preview && <>
+      {preview.errors.map(message => <p key={message} role="alert">{message}</p>)}
+      <p>Showing {preview.preview.length} of {preview.rows} rows</p>
+      <Grid rows={preview.preview} columns={Object.fromEntries(preview.columns.map(column => [column, column]))} />
+      <Button variant="primary" disabled={!preview.rows || !!preview.errors.length || busy} onClick={() => send(true)}>Import work orders</Button>
+    </>}
+    {result && <>
+      <h3>Last import</h3>
+      <DeferredMetrics metrics={result} labels={{ created: 'Created', updated: 'Updated', skipped: 'Skipped' }} />
+      {result.errors.length > 0 && <ul aria-label="Skipped row errors">{result.errors.map(message => <li key={message}>{message}</li>)}</ul>}
+      {result.warnings.length > 0 && <ul aria-label="Import warnings">{result.warnings.map(message => <li key={message}>{message}</li>)}</ul>}
+    </>}
+  </Panel>
 }
 
 function deferredPeriod(today, period) {

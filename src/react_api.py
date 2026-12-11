@@ -14,7 +14,7 @@ from urllib.parse import quote, urlsplit
 
 from sqlalchemy import create_engine, text
 from starlette.concurrency import run_in_threadpool
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from starlette.applications import Starlette
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -1545,6 +1545,43 @@ def deferred_schedule_read(request):
     return safe_json(data)
 
 
+def deferred_import_template(request):
+    from src.react_deferred import import_template
+
+    workspace_schema(request)
+    return Response(import_template(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="deferred_wo_template.xlsx"'})
+
+
+async def deferred_import(request):
+    from src.react_deferred import IMPORT_LIMIT
+
+    require_origin(request)
+    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    filename, content = await read_file(request, IMPORT_LIMIT)
+    return await run_in_threadpool(process_deferred_import, request, actor, schema, filename, content)
+
+
+def process_deferred_import(request, actor, schema, filename, content):
+    from src import react_deferred
+
+    try:
+        frame, details = react_deferred.prepare_import(filename, content)
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+    if request.query_params.get("confirm") != "true":
+        return JSONResponse(details)
+    if details["errors"] or not details["rows"] or request.query_params.get("digest") != details["digest"]:
+        raise ApiError(409, "Preview a valid work order file before importing.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = react_deferred.save_import(session, frame, actor["email"] or actor["username"])
+            session.commit()
+        except (DataError, IntegrityError):
+            raise ApiError(409, "The import could not be saved. Review conflicting work order numbers or field lengths and try again.") from None
+    return JSONResponse(result)
+
+
 async def deferred_schedule_write(request):
     require_origin(request)
     return await run_in_threadpool(save_deferred_schedule, request, await json_payload(request, limit=48 * 1024))
@@ -1945,6 +1982,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/attendance/{view}", attendance_read),
         Route("/api/workspaces/{workspace}/operations/{register}", operation_register),
         Route("/api/workspaces/{workspace}/operations/deferred/schedule/{action}", deferred_schedule_read),
+        Route("/api/workspaces/{workspace}/operations/deferred/import/template", deferred_import_template),
+        Route("/api/workspaces/{workspace}/operations/deferred/import", deferred_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/operations/deferred/schedule/{action}", deferred_schedule_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/operations/{register}/form", operation_form),
         Route("/api/workspaces/{workspace}/operations/followups/attachment-history", followup_attachment_history),
