@@ -1,4 +1,5 @@
 """Transactional follow-up edits within the authenticated workspace."""
+import re
 from datetime import date, timedelta
 from io import BytesIO
 
@@ -113,9 +114,64 @@ def lookup_options(session):
         values = {}
         for value in (*defaults, *custom, *used):
             if value.strip():
-                values.setdefault(value.strip().casefold(), value.strip())
+                values.setdefault(option_key(value), value.strip())
         options[field] = list(values.values())
     return options
+
+
+def option_key(value):
+    return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
+
+
+def custom_options(session, kind):
+    if kind not in LOOKUPS:
+        raise ValueError("Choose a follow-up dropdown.")
+    return session.scalars(select(FollowupOption).where(FollowupOption.option_type == kind)
+                           .order_by(FollowupOption.option_value, FollowupOption.id))
+
+
+def list_options(session, kind):
+    return [{"id": row.id, "value": row.option_value, "notes": row.notes, "active": row.active}
+            for row in custom_options(session, kind)]
+
+
+def save_option(session, kind, data):
+    if kind not in LOOKUPS:
+        raise ValueError("Choose a follow-up dropdown.")
+    session.execute(text("""
+        select pg_advisory_xact_lock(hashtextextended(current_schema() || ':followup_options:' || :kind, 0))
+    """), {"kind": kind})
+    entries = list(custom_options(session, kind))
+    identifier = data.get("deactivate")
+    if identifier is not None:
+        if type(identifier) is not int:
+            raise ValueError("Select a custom option to deactivate.")
+        option = next((row for row in entries if row.id == identifier), None)
+        if option is None:
+            return None
+        option.active = False
+        action = "followup dropdown option deactivated"
+    else:
+        value, notes = data.get("value"), data.get("notes", "")
+        if not isinstance(value, str) or not isinstance(notes, str) or len(notes) > 3000:
+            raise ValueError("Enter an option and valid notes.")
+        value = " ".join(value.split())
+        if not value or len(value) > min(180, TEXT_FIELDS[kind]):
+            raise ValueError(f"Enter an option up to {min(180, TEXT_FIELDS[kind])} characters.")
+        option = next((row for row in entries if row.option_value == value), None)
+        if option is None:
+            option = next((row for row in entries if option_key(row.option_value) == option_key(value)), None)
+        if option is None:
+            option = FollowupOption(option_type=kind)
+            session.add(option)
+        option.option_value = value
+        option.notes = " ".join(notes.split())
+        option.active = True
+        action = "followup dropdown option added"
+    session.flush()
+    session.add(AuditLog(action_type=action, table_name="followup_options", record_id=option.id,
+                         description=f"{kind}: {option.option_value}"))
+    return option.id
 
 
 def form(session, identifier=None):

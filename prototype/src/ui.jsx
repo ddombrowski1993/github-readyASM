@@ -23,6 +23,6 @@ export function SearchBox({ value, onChange, placeholder = 'Search techniciansâ€
 export function Progress({ value, tone = 'mint' }) {
   return <span className="progress" role="progressbar" aria-label="Completion" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}><span className={tone} style={{ width: (value ?? 0) + '%' }} /></span>
 }
-export function Select({ label, value, onChange, options }) {
-  return <label className="select-control"><span>{label}</span><select aria-label={label} value={value} onChange={e => onChange(e.target.value)}>{options.map(option => <option key={typeof option === 'string' ? option : option.value} value={typeof option === 'string' ? option : option.value}>{typeof option === 'string' ? option : option.label}</option>)}</select></label>
+export function Select({ label, value, onChange, options, disabled = false }) {
+  return <label className="select-control"><span>{label}</span><select aria-label={label} value={value} disabled={disabled} onChange={e => onChange(e.target.value)}>{options.map(option => <option key={typeof option === 'string' ? option : option.value} value={typeof option === 'string' ? option : option.value}>{typeof option === 'string' ? option : option.label}</option>)}</select></label>
 }

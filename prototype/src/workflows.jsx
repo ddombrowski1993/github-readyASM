@@ -1687,6 +1687,7 @@ export function OperationsRegister({ workspace, register, onExpired }) {
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState(null)
   const [editing, setEditing] = useState(null)
+  const [manageLookups, setManageLookups] = useState(false)
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
   const [queue, setQueue] = useState('all')
@@ -1700,7 +1701,13 @@ export function OperationsRegister({ workspace, register, onExpired }) {
   const { data, error } = useResource(base + '?' + params, onExpired, true)
   const filter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setPage(1) }
   return <><h1>{config.title}</h1>
-    {register === 'followups' && <Button variant="primary" onClick={() => { setEditing('new'); setNotice('') }}>Add follow-up</Button>}
+    {register === 'followups' && <div className="filterbar">
+      <Button variant="primary" onClick={() => { setEditing('new'); setManageLookups(false); setNotice('') }}>Add follow-up</Button>
+      <Button disabled={editing !== null} aria-expanded={manageLookups} onClick={() => setManageLookups(open => !open)}>
+        Manage follow-up dropdowns
+      </Button>
+    </div>}
+    {manageLookups && <FollowupLookups base={base} onExpired={onExpired} />}
     {notice && <p role="status">{notice}</p>}
     {editing !== null && <FollowupForm key={editing} path={base + (editing === 'new' ? '/form' : '/' + editing + '/form')}
       creating={editing === 'new'} onExpired={onExpired} onClose={() => setEditing(null)} onSaved={() => {
@@ -1725,7 +1732,7 @@ export function OperationsRegister({ workspace, register, onExpired }) {
       </div>}
       {error && data && <p role="alert">{error}</p>}
       {data ? <><Grid rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <>
-        {register === 'followups' && <Button onClick={() => { setEditing(row.id); setNotice('') }}>Edit {row.issue_title}</Button>}
+        {register === 'followups' && <Button onClick={() => { setEditing(row.id); setManageLookups(false); setNotice('') }}>Edit {row.issue_title}</Button>}
         <Button onClick={() => setSelected(row)}>Attachments</Button>
       </> : null} />
         <Pager page={page} total={data.total} setPage={setPage} /></> : <Pending error={error} />}
@@ -1733,6 +1740,51 @@ export function OperationsRegister({ workspace, register, onExpired }) {
     {selected && <Attachments key={selected.id} path={base + '/' + selected.id + '/attachments'}
       title={selected.issue_title ?? selected.title} spreadsheets={register === "followups"} onClose={() => setSelected(null)} onExpired={onExpired} />}
   </>
+}
+
+function FollowupLookups({ base, onExpired }) {
+  const [kind, setKind] = useState('followup_type')
+  const [revision, setRevision] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(null)
+  const path = base + '/options/' + kind
+  const { data, error } = useResource(path + '?revision=' + revision, onExpired)
+  const labels = { followup_type: 'Follow-up type', category: 'Category', vendor: 'Vendor / person / company' }
+  const change = async (payload, form) => {
+    setBusy(true)
+    setNotice(null)
+    try {
+      await post(path, payload)
+      form?.reset()
+      setNotice({ text: payload.deactivate ? 'Option deactivated.' : 'Option saved.' })
+      setRevision(value => value + 1)
+    } catch (error) {
+      if (error.status === 401) onExpired()
+      else setNotice({ text: error.message, error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Panel title="Follow-up dropdown options">
+    <p>Options belong to this workspace. Built-in defaults and values already used on follow-ups stay available.</p>
+    <Select label="Dropdown to manage" value={kind} disabled={busy}
+      options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
+      onChange={value => { setKind(value); setNotice(null) }} />
+    <form key={kind} className="filterbar" onSubmit={event => {
+      event.preventDefault()
+      change(Object.fromEntries(new FormData(event.currentTarget)), event.currentTarget)
+    }}>
+      <label className="select-control">Option name<input name="value" required /></label>
+      <label className="select-control">Option notes<input name="notes" maxLength={3000} /></label>
+      <Button type="submit" variant="primary" disabled={busy}>Add dropdown option</Button>
+    </form>
+    {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
+    {data ? <Grid id="id" rows={data.map(row => ({ ...row, status: row.active ? 'Active' : 'Inactive' }))}
+      columns={{ value: 'Option', status: 'Status', notes: 'Notes' }} action={row => row.active ?
+        <Button disabled={busy} onClick={() => change({ deactivate: row.id })}>Deactivate {row.value}</Button> :
+        <Button disabled={busy} onClick={() => change({ value: row.value, notes: row.notes ?? '' })}>Reactivate {row.value}</Button>} />
+      : <Pending error={error} />}
+  </Panel>
 }
 
 function FollowupForm({ path, creating, onExpired, onClose, onSaved }) {

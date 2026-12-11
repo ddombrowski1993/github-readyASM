@@ -1488,6 +1488,37 @@ def followup_form(request):
     return safe_json(form)
 
 
+def followup_options(request):
+    from src import react_followups
+
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            return JSONResponse(react_followups.list_options(session, request.path_params["kind"]))
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+
+
+async def followup_option_write(request):
+    require_origin(request)
+    return await run_in_threadpool(save_followup_option, request, await json_payload(request, limit=16 * 1024))
+
+
+def save_followup_option(request, data):
+    from src import react_followups
+
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            identifier = react_followups.save_option(session, request.path_params["kind"], data)
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        if identifier is None:
+            raise ApiError(404, "Custom option not found.")
+        session.commit()
+    return JSONResponse({"id": identifier})
+
+
 async def followup_write(request):
     require_origin(request)
     return await run_in_threadpool(save_followup, request, await json_payload(request, limit=32 * 1024))
@@ -1773,6 +1804,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/attendance/{view}", attendance_read),
         Route("/api/workspaces/{workspace}/operations/{register}", operation_register),
         Route("/api/workspaces/{workspace}/operations/followups/form", followup_form),
+        Route("/api/workspaces/{workspace}/operations/followups/options/{kind}", followup_options),
+        Route("/api/workspaces/{workspace}/operations/followups/options/{kind}", followup_option_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/operations/followups/form", followup_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/operations/followups/{record:int}/form", followup_form),
         Route("/api/workspaces/{workspace}/operations/followups/{record:int}/form", followup_write, methods=["POST"]),

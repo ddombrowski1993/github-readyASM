@@ -1570,6 +1570,19 @@ def test_followup_create_complete_and_workspace_isolation(api_environment):
         assert client.post("/api/login", headers=headers,
                            json={"identifier": "member", "password": "test-password"}).status_code == 200
         form = client.get(base + "/form").json()
+        options = base + "/options/vendor"
+        created = client.post(options, headers=headers, json={"value": "Fixtures - Repair", "notes": "Preferred vendor"})
+        assert created.status_code == 200
+        option_id = created.json()["id"]
+        assert client.get(options.replace("/3/", "/4/")).status_code == 403
+        assert client.post(options.replace("/3/", "/4/"), headers=headers, json={"deactivate": option_id}).status_code == 403
+        assert client.post(base + "/options/category", headers=headers, json={"deactivate": option_id}).status_code == 404
+        assert "Fixtures - Repair" in client.get(base + "/form").json()["lookups"]["vendor"]
+        assert client.post(options, headers=headers, json={"deactivate": option_id}).status_code == 200
+        assert client.get(options).json()[0]["active"] is False
+        assert "Fixtures - Repair" not in client.get(base + "/form").json()["lookups"]["vendor"]
+        assert client.post(options, headers=headers, json={"value": "fixtures repair"}).json()["id"] == option_id
+        assert client.get(options).json() == [{"id": option_id, "value": "fixtures repair", "notes": "", "active": True}]
         data = {**form["values"], "issue_title": "Confirm cooler repair", "issue_description": "Call the vendor",
                 "followup_type": form["lookups"]["followup_type"][0], "category": "Maintenance", "priority": "High",
                 "status": "Open", "store_id": form["stores"][0]["id"], "assigned_employee_id": form["employees"][0]["id"]}
