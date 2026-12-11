@@ -313,7 +313,6 @@ def store_import_bundled(request):
 
 
 def store_register(request):
-    from src.exports import csv_bytes, excel_bytes
     from src.react_stores import store_filter_options, store_list
     from src.store_service_rules import STORE_SERVICE_TYPES
 
@@ -333,10 +332,34 @@ def store_register(request):
             options = store_filter_options(session)
             options["services"] = sorted(set(options["services"]).union(STORE_SERVICE_TYPES))
             return safe_json({**data, "options": options})
+    return register_export(data, output, "store_list")
+
+
+def employee_list(request):
+    from src.react_employees import employee_register
+
+    schema = workspace_schema(request)
+    query, page = search_params(request)
+    params = request.query_params
+    filters = {key: params.get(key, "") for key in ("role", "team")}
+    filters.update(query=query, activity=params.get("activity", "all"))
+    output = params.get("format", "")
+    if filters["activity"] not in {"all", "inactive"} or any(len(value) > 120 for value in filters.values()):
+        raise ApiError(400, "Choose valid employee filters.")
+    if output not in {"", "csv", "xlsx"}:
+        raise ApiError(400, "Choose Excel or CSV.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        data = employee_register(session, filters, None if output else page)
+    return register_export(data, output, "employees") if output else safe_json(data)
+
+
+def register_export(data, output, filename):
+    from src.exports import csv_bytes, excel_bytes
+
     encoder, media_type = ((csv_bytes, "text/csv") if output == "csv" else (
         excel_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
     return Response(encoder(data), media_type=media_type,
-                    headers={"Content-Disposition": f'attachment; filename="store_list.{output}"'})
+                    headers={"Content-Disposition": f'attachment; filename="{filename}.{output}"'})
 
 
 def store_detail(request):
@@ -1746,6 +1769,12 @@ def managed_stores(request):
     return managed_operation_response(request, managed_store_queue, "manager_rollup_stores")
 
 
+def managed_employees(request):
+    from src.react_employees import managed_employee_queue
+
+    return managed_operation_response(request, managed_employee_queue, "manager_rollup_employees")
+
+
 def managed_operation_response(request, queue, filename):
     user = auth_required(request)
     if user["account_role"] not in {"Admin", "Manager"}:
@@ -2428,6 +2457,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard", dashboard),
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
+        Route("/api/workspaces/{workspace}/employee-register", employee_list),
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile),
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-profile/{record:int}", employee_profile),
@@ -2511,6 +2541,7 @@ def create_app(frontend=None):
         Route("/api/managed-deferred", managed_deferred),
         Route("/api/managed-site-visits", managed_site_visits),
         Route("/api/managed-stores", managed_stores),
+        Route("/api/managed-employees", managed_employees),
         Route("/api/workspaces/{workspace}/attendance", attendance_read),
         Route("/api/workspaces/{workspace}/attendance", attendance_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),

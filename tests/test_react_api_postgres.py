@@ -240,6 +240,43 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_employee_register_and_managed_exports_match_filters(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/employee-register"
+    managed = "/api/managed-employees"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            update fp_member.employees set phone='555-0199', drop_ship_store_id=1 where id=1;
+            insert into fp_member.employees (full_name, role, team_id, active, created_at, updated_at)
+            values ('Fixture BET Tech', 'Brand Enhancement', 1, true, now(), now());
+            insert into fp_outside.employees (full_name, role, active, created_at, updated_at)
+            values ('Outside PMT', 'PMT', true, now(), now());
+        """)
+    for user in ("member", "manager", "admin"):
+        with TestClient(create_app(), base_url=origin) as client:
+            assert client.post("/api/login", headers=headers, json={"identifier": user, "password": "test-password"}).is_success
+            if user == "member":
+                assert client.get(managed).status_code == 403
+                assert client.get(path.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
+                filters = {"role": "PMT", "q": "555-0199"}
+                assert [row["full_name"] for row in client.get(path, params=filters).json()["rows"]] == ["Field Technician"]
+                assert client.get(path, params={"team": "Existing BET team"}).json()["total"] == 1
+                response = client.get(path, params={**filters, "format": "xlsx"})
+                heading, row = list(load_workbook(BytesIO(response.content)).active.values)
+                assert dict(zip(heading, row))["drop_ship_store"] == "101"
+            else:
+                result = client.get(managed, params={"role": "PMT"}).json()
+                assert result["totals"]["pmt"] == (2 if user == "manager" else 3)
+                assert result["total"] == (2 if user == "manager" else 3)
+                exported = client.get(managed, params={"role": "Brand Enhancement", "format": "csv"})
+                assert "Fixture BET Tech" in exported.text and "Field Technician" not in exported.text
+
+
 def test_employee_status_preserves_history_and_independent_assignments(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

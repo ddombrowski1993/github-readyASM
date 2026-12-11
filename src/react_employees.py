@@ -1,7 +1,8 @@
 """Workspace employee profiles and form options."""
 from datetime import date
 
-from sqlalchemy import and_, func, inspect, or_, select
+import pandas as pd
+from sqlalchemy import and_, func, inspect, or_, select, text
 
 from src.database import write_undo_snapshot
 from src.employee_deactivation import assigned_store_count_for_role, deactivate_employee, technician_assignment_config
@@ -17,6 +18,69 @@ FIELDS = ("first_name", "last_name", "employee_number", "phone", "email", "truck
 BET_TEAM = or_(Team.team_type == "Brand Enhancement",
                and_(or_(Team.team_type.in_(("", "Other")), Team.team_type.is_(None)),
                     select(Store.id).where(Store.active.is_(True), Store.assigned_brand_team_id == Team.id).exists()))
+EMPLOYEE_EXPORT_COLUMNS = """full_name, employee_number, role, team_name, phone, email,
+    truck_number, home_city, home_state, home_latitude, home_longitude, active"""
+EMPLOYEE_LIST = """
+    select e.id, e.full_name, e.employee_number, e.role, t.team_name, e.phone, e.email,
+           e.truck_number, e.home_city, e.home_state, e.home_latitude, e.home_longitude,
+           e.active, ds.store_number as drop_ship_store
+    from employees e left join teams t on t.id = e.team_id
+    left join stores ds on ds.id = e.drop_ship_store_id
+"""
+
+
+def employee_register(session, filters, page):
+    source = f"""
+        from ({EMPLOYEE_LIST}) as employee_list
+        where (:activity <> 'inactive' or active is false)
+          and (:role = '' or role = :role)
+          and (:team = '' or team_name = :team)
+          and (:query = '' or strpos(lower(concat_ws(' ', id, full_name, employee_number, role, team_name,
+                phone, email, truck_number, home_city, home_state, home_latitude, home_longitude, active,
+                drop_ship_store)), lower(:query)) > 0)
+    """
+    order = "order by active desc, full_name, id"
+    if page is None:
+        return pd.read_sql_query(text(f"select id, {EMPLOYEE_EXPORT_COLUMNS}, drop_ship_store {source} {order}"),
+                                 session.connection(), params=filters)
+    total = session.scalar(text(f"select count(*) {source}"), filters)
+    rows = session.execute(text(f"""
+        select id, full_name, employee_number, role, team_name, home_city, home_state, active
+        {source} {order} limit 25 offset :offset
+    """), {**filters, "offset": (page - 1) * 25}).mappings()
+    choices = session.execute(text("""
+        select array_agg(distinct e.role order by e.role) as roles,
+               array_agg(distinct t.team_name order by t.team_name) as teams
+        from employees e left join teams t on t.id = e.team_id
+        where (:activity <> 'inactive' or e.active is false)
+    """), filters).mappings().one()
+    return {"rows": [dict(row) for row in rows], "total": total, "page_size": 25,
+            "options": {key: [item for item in (values or []) if item] for key, values in choices.items()}}
+
+
+def managed_employee_queue(engine, accounts, user_id, query, params):
+    from src.react_workflows import managed_workspace_frame
+
+    frame, unavailable = managed_workspace_frame(
+        engine, accounts, user_id,
+        f"select {EMPLOYEE_EXPORT_COLUMNS} from ({EMPLOYEE_LIST}) as employee_list order by active desc, full_name",
+        {"employees", "teams", "stores"},
+    )
+    totals = {"areas": 0, "active": 0, "pmt": 0, "calibration": 0, "unavailable": unavailable}
+    if frame.empty:
+        return frame, totals, {"roles": []}
+    active = frame["active"].eq(True)
+    totals.update(areas=frame["Managed Area"].nunique(), active=int(active.sum()),
+                  pmt=int((active & frame["role"].eq("PMT")).sum()),
+                  calibration=int((active & frame["role"].eq("Calibration")).sum()))
+    roles = sorted(frame["role"].dropna().unique().tolist())
+    if params.get("role"):
+        frame = frame[frame["role"].eq(params["role"])]
+    if query:
+        frame = frame[frame.fillna("").astype(str).apply(
+            lambda column: column.str.contains(query, case=False, regex=False)
+        ).any(axis=1)]
+    return frame, totals, {"roles": roles}
 
 
 def employee_form(session, identifier):

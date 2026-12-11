@@ -120,35 +120,39 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
   const [showTeams, setShowTeams] = useState(false)
   const [inactiveEmployees, setInactiveEmployees] = useState(false)
   const [request, setRequest] = useState({ query: '', page: 1 })
-  const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active' })
+  const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active', role: '', team: '' })
   useEffect(() => {
     const timer = setTimeout(() => setRequest(current => current.query === query ? current : { query, page: 1 }), 250)
     return () => clearTimeout(timer)
   }, [query])
   const employees = kind === 'employees'
-  const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision,
-    ...(employees ? { activity: inactiveEmployees ? 'inactive' : 'all' } : filters) })
-  const path = 'workspaces/' + workspace + (employees ? '/directory/employees' : '/store-register')
+  const scope = employees ? { activity: inactiveEmployees ? 'inactive' : 'all', team: filters.team, role: filters.role } : filters
+  const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...scope })
+  const path = 'workspaces/' + workspace + (employees ? '/employee-register' : '/store-register')
   const { data, error } = useResource(managed || showTeams ? null : path + '?' + params, onExpired, !managed && !showTeams)
   const changeFilter = key => value => {
     setFilters(current => ({ ...current, [key]: value }))
     setRequest(current => ({ ...current, page: 1 }))
   }
-  const exportUrl = format => '/api/' + path + '?' + new URLSearchParams({ ...filters, q: query, format })
+  const exportUrl = format => '/api/' + path + '?' + new URLSearchParams({ ...scope, q: query, format })
   const title = employees ? 'Employees' : 'Stores'
   const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
   const switcher = !employees && ['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Store scope">
     <Button variant={!managed ? 'primary' : 'secondary'} aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace stores</Button>
     <Button variant={managed ? 'primary' : 'secondary'} aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
   </div>
-  if (managed) return <><div className="page-title"><h1>Stores</h1></div>{switcher}<ManagedStores onExpired={onExpired} /></>
+  if (managed && !employees) return <><div className="page-title"><h1>Stores</h1></div>{switcher}<ManagedStores onExpired={onExpired} /></>
   const employeeViews = employees && <div className="filterbar" role="group" aria-label="Employee views">
-    <Button variant={!showTeams && !inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={!showTeams && !inactiveEmployees}
-      onClick={() => { setShowTeams(false); setInactiveEmployees(false); setRequest(current => ({ ...current, page: 1 })) }}>Employee list</Button>
-    <Button variant={showTeams ? 'primary' : 'secondary'} aria-pressed={showTeams} onClick={() => setShowTeams(true)}>Teams</Button>
-    <Button variant={!showTeams && inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={!showTeams && inactiveEmployees}
-      onClick={() => { setShowTeams(false); setInactiveEmployees(true); setRequest(current => ({ ...current, page: 1 })) }}>Inactive employees</Button>
+    <Button variant={!managed && !showTeams && !inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={!managed && !showTeams && !inactiveEmployees}
+      onClick={() => { setManaged(false); setShowTeams(false); setInactiveEmployees(false); setRequest(current => ({ ...current, page: 1 })) }}>Employee list</Button>
+    <Button variant={showTeams ? 'primary' : 'secondary'} aria-pressed={showTeams}
+      onClick={() => { setManaged(false); setShowTeams(true) }}>Teams</Button>
+    <Button variant={!managed && !showTeams && inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={!managed && !showTeams && inactiveEmployees}
+      onClick={() => { setManaged(false); setShowTeams(false); setInactiveEmployees(true); setRequest(current => ({ ...current, page: 1 })) }}>Inactive employees</Button>
+    {['Manager', 'Admin'].includes(role) && <Button variant={managed ? 'primary' : 'secondary'} aria-pressed={managed}
+      onClick={() => { setShowTeams(false); setManaged(true) }}>Managed areas</Button>}
   </div>
+  if (managed) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}<ManagedEmployees onExpired={onExpired} /></>
   if (showTeams) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}
     <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense></>
   return <><div className="page-title"><h1>{title}</h1></div>
@@ -169,6 +173,16 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
       }} />}
     <Panel title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}
       action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
+      {employees && data?.options && <div className="filterbar">
+        <Select label="Role" value={filters.role} onChange={changeFilter('role')} options={[
+          { label: 'All roles', value: '' }, ...data.options.roles,
+        ]} />
+        <Select label="Team" value={filters.team} onChange={changeFilter('team')} options={[
+          { label: 'All teams', value: '' }, ...data.options.teams,
+        ]} />
+        {data.total > 0 && <><a className="button secondary" href={exportUrl('xlsx')}>Download Excel</a>
+          <a className="button secondary" href={exportUrl('csv')}>Download CSV</a></>}
+      </div>}
       {!employees && data?.options && <div className="filterbar">
         <Select label="City" value={filters.city} onChange={changeFilter('city')} options={[
           { label: 'All cities', value: '' }, { label: 'Missing city', value: '__missing__' }, ...data.options.cities,
@@ -188,11 +202,12 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
       </div>}
       {error && data && <p role="alert">{error}</p>}
       {data ? <>
-      <div className="table-wrap"><table><thead><tr>{(employees ? ['Employee', 'Employee number', 'Role', 'Base', 'Status', 'Actions'] : ['Store', 'Name', 'City', 'Area', 'Status', 'Actions']).map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
+      <div className="table-wrap"><table><thead><tr>{(employees ? ['Employee', 'Employee number', 'Role', 'Home location', 'Team', 'Status', 'Actions'] : ['Store', 'Name', 'City', 'Area', 'Status', 'Actions']).map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
       <tbody>{data.rows.map(row => <tr key={row.id}>
         <td><b>{employees ? row.full_name : row.store_number}</b></td><td>{(employees ? row.employee_number : row.store_name) || '—'}</td>
         <td>{(employees ? row.role : [row.city, row.state].filter(Boolean).join(', ')) || '—'}</td>
-        <td>{(employees ? [row.base_city, row.base_state].filter(Boolean).join(', ') : row.area) || '—'}</td>
+        <td>{(employees ? [row.home_city, row.home_state].filter(Boolean).join(', ') : row.area) || '—'}</td>
+        {employees && <td>{row.team_name || '—'}</td>}
         <td><span className={'badge ' + (row.active ? 'mint' : 'gray')}>{row.active ? 'Active' : 'Inactive'}</span></td>
         <td><Button onClick={() => setEdit(row)}>Edit</Button></td>
       </tr>)}</tbody></table>{!data.rows.length && <p className="empty">No matching records.</p>}</div>
@@ -200,6 +215,48 @@ export function LiveDirectory({ workspace, kind, role, onExpired }) {
       </> : <Pending error={error} />}
     </Panel>
   </>
+}
+
+function ManagedEmployees({ onExpired }) {
+  const [role, setRole] = useState('')
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  useEffect(() => {
+    const timer = setTimeout(() => { setQuery(search); setPage(1) }, 250)
+    return () => clearTimeout(timer)
+  }, [search])
+  const params = new URLSearchParams({ q: query, role, page })
+  const { data, error } = useResource('managed-employees?' + params, onExpired, true)
+  const fields = { 'Managed Area': 'Managed area', full_name: 'Employee', employee_number: 'Employee number',
+    role: 'Role', team_name: 'Team', phone: 'Phone', email: 'Email', truck_number: 'Truck',
+    home_city: 'Home city', home_state: 'Home state', active: 'Status' }
+  return <Panel title="Employees across managed areas" subtitle="Choose an individual workspace to edit employee records.">
+    {data && <div className="stats">
+      {Object.entries({ areas: 'Managed areas', active: 'Active employees', pmt: 'Active PMTs', calibration: 'Active Calibration' })
+        .map(([key, label], index) => <Stat key={key} icon={Users} tone={['violet', 'mint', 'blue', 'orange'][index]}
+          label={label} value={data.totals[key]} />)}
+    </div>}
+    {data?.totals.unavailable.length > 0 && <p role="status">Employee data unavailable for {data.totals.unavailable.join(', ')}.</p>}
+    <div className="filterbar">
+      <SearchBox value={search} onChange={setSearch} placeholder="Search managed employees…" />
+      <Select label="Role" value={role} onChange={value => { setRole(value); setPage(1) }}
+        options={[{ label: 'All roles', value: '' }, ...(data?.choices.roles || [])]} />
+      {data?.total > 0 && ['xlsx', 'csv'].map(format => <a key={format} className="button secondary"
+        href={'/api/managed-employees?' + new URLSearchParams({ q: search, role, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
+    </div>
+    {error || !data ? <Pending error={error} /> : <>
+      {data.rows.length ? <div className="table-wrap"><table><thead><tr>
+        {Object.values(fields).map(label => <th key={label} scope="col">{label}</th>)}
+      </tr></thead><tbody>{data.rows.map((row, index) => <tr key={index}>
+        {Object.keys(fields).map(field => <td key={field}>{field === 'active' ? (row.active ? 'Active' : 'Inactive') : row[field] || '—'}</td>)}
+      </tr>)}</tbody></table></div> : <p className="empty">No managed employees match these filters.</p>}
+      <div className="pagination"><span>{data.total} records</span><div>
+        <Button disabled={page === 1} onClick={() => setPage(value => value - 1)}>Previous</Button>
+        <span>Page {page}</span><Button disabled={page * 25 >= data.total} onClick={() => setPage(value => value + 1)}>Next</Button>
+      </div></div>
+    </>}
+  </Panel>
 }
 
 const managedStoreFields = { 'Managed Area': 'Managed area', store_number: 'Store', store_name: 'Store name',
