@@ -274,7 +274,7 @@ if selected_section == "Store List":
     city = c1.selectbox("City", city_options, key="store_list_city_filter")
     status = c2.selectbox("Status", ["All"] + sorted(stores["store_status"].dropna().unique().tolist()) if not stores.empty else ["All"])
     existing_service_types = sorted(stores["service_type"].dropna().unique().tolist()) if not stores.empty else []
-    service_type_options = ["All"] + sorted(set(STORE_SERVICE_TYPES + existing_service_types))
+    service_type_options = ["All"] + sorted(set(STORE_SERVICE_TYPES).union(existing_service_types))
     service_type_filter = c3.selectbox("Service Type", service_type_options, key="store_list_service_type_filter_v2_codo")
     filtered = stores.copy()
     if city == "Missing City":
