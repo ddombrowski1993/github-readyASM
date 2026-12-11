@@ -1,11 +1,12 @@
 """Workspace employee profiles and form options."""
 from datetime import date
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, inspect, or_, select
 
 from src.database import write_undo_snapshot
 from src.employee_deactivation import assigned_store_count_for_role, deactivate_employee, technician_assignment_config
 from src.models import AuditLog, Employee, Store, Team
+from src.bet_models import BetServiceCompletion
 from src.react_stores import coordinates
 from src.react_territories import TerritoryConflict
 
@@ -35,6 +36,8 @@ def employee_form(session, identifier):
         for index, field in enumerate(("first_name", "last_name")):
             profile[field] = profile[field] or (names[index] if len(names) > index else "")
         profile["assignment_count"] = assigned_store_count_for_role(session, employee.id, employee.role)
+        if not employee.active:
+            profile["related_records_count"] = related_employee_count(session, employee.id)
     return {
         "employee": profile,
         "roles": list(dict.fromkeys([*ROLES, *([employee.role] if employee and employee.role else [])])),
@@ -140,6 +143,38 @@ def change_employee_status(session, identifier, payload, actor):
                          table_name="employees", record_id=identifier,
                          description=f"{employee.full_name}; {cleared} assignments cleared; changed by {actor}."))
     return {"id": identifier, "cleared": cleared, "active": activate}
+
+
+def related_employee_count(session, identifier):
+    tables = set(inspect(session.connection()).get_table_names(schema=session.scalar(select(func.current_schema()))))
+    total = 0
+    for table in Employee.metadata.tables.values():
+        if table.name not in tables:
+            continue
+        matching = [column == identifier for column in table.columns
+                    if any(key.target_fullname == "employees.id" for key in column.foreign_keys)]
+        if table is BetServiceCompletion.__table__:
+            matching.append(table.c.bet_employee_id == identifier)
+        if matching:
+            total += session.scalar(select(func.count()).select_from(table).where(or_(*matching)))
+    return total
+
+
+def delete_inactive_employee(session, identifier, payload, actor):
+    if payload.get("confirmation") != "DELETE":
+        raise ValueError("Type DELETE to confirm permanent deletion.")
+    employee = session.scalar(select(Employee).where(Employee.id == identifier).with_for_update())
+    if employee is None:
+        return None
+    if not employee.updated_at or payload.get("version") != employee.updated_at.isoformat() or employee.active:
+        raise TerritoryConflict("Only a current inactive employee record can be permanently deleted.")
+    if related_employee_count(session, identifier):
+        raise TerritoryConflict("This employee has related records. Keep the employee inactive to preserve their history.")
+    write_undo_snapshot(session.connection(), ["employees"], "Inactive employee permanently deleted")
+    session.delete(employee)
+    session.add(AuditLog(action_type="employee permanently deleted", table_name="employees", record_id=identifier,
+                         description=f"{employee.full_name}; deleted by {actor}."))
+    return {"id": identifier}
 
 
 def list_teams(session):

@@ -262,9 +262,24 @@ def test_employee_status_preserves_history_and_independent_assignments(api_envir
         assert [row["full_name"] for row in inactive["rows"]] == ["Field Technician"]
         employee = client.get(path).json()["employee"]
         assert employee["inactive_reason"] == "Fixture turnover"
+        assert employee["related_records_count"] > 0
+        deletion = {"confirmation": "DELETE", "version": employee["updated_at"]}
+        assert client.request("DELETE", path, headers=headers, json=deletion).status_code == 409
         assert client.post(path + "/status", headers=headers,
                            json={"active": True, "version": employee["updated_at"]}).is_success
         assert client.get(path).json()["employee"]["inactive_reason"] == ""
+        create_path = path.rsplit("/", 1)[0]
+        created = client.post(create_path, headers=headers, json={"first_name": "Disposable record",
+                             "role": "Calibration", "active": False})
+        assert created.is_success, created.text
+        disposable = f'{create_path}/{created.json()["id"]}'
+        profile = client.get(disposable).json()["employee"]
+        assert profile["related_records_count"] == 0
+        deletion = {"confirmation": "DELETE", "version": profile["updated_at"]}
+        assert client.request("DELETE", disposable.replace("/3/", "/4/"), headers=headers, json=deletion).status_code == 403
+        assert client.request("DELETE", disposable, headers=headers, json={**deletion, "confirmation": "Delete"}).status_code == 400
+        assert client.request("DELETE", disposable, headers=headers, json=deletion).is_success
+        assert client.get(disposable).status_code == 404
     with api_environment.connect() as connection:
         record = connection.execute(text("select assigned_pmt_employee_id, assigned_brand_team_id from fp_member.stores where id=1")).one()
         assert tuple(record) == (None, 1)

@@ -27,17 +27,23 @@ function EmployeeStatus({ row, path, onExpired, onSaved }) {
   const [reason, setReason] = useState('')
   const [unassign, setUnassign] = useState(false)
   const [confirm, setConfirm] = useState(false)
+  const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const eligible = ['PMT', 'Calibration'].includes(row.role)
   const label = row.active ? 'Mark employee inactive' : 'Reactivate employee'
-  async function change(event) {
+  async function change(event, deleting = false) {
     event.preventDefault()
     setBusy(true)
     setError('')
     try {
-      await post(path + '/status', { active: !row.active, reason, unassign, confirm_unassign: confirm,
-        assignment_count: row.assignment_count, version: row.updated_at })
+      if (deleting) {
+        await api(path, { method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmation: deleteConfirmation, version: row.updated_at }) })
+      } else {
+        await post(path + '/status', { active: !row.active, reason, unassign, confirm_unassign: confirm,
+          assignment_count: row.assignment_count, version: row.updated_at })
+      }
       onSaved()
     } catch (failure) {
       if (failure.status === 401) onExpired()
@@ -47,7 +53,7 @@ function EmployeeStatus({ row, path, onExpired, onSaved }) {
     }
   }
   return <details><summary>Employee status</summary>
-    <form onSubmit={change}>
+    <form onSubmit={event => change(event)}>
       {row.active ? <div className="filterbar">
         <label className="select-control">Reason for deactivation<input value={reason} maxLength={8000}
           onChange={event => setReason(event.target.value)} /></label>
@@ -61,6 +67,12 @@ function EmployeeStatus({ row, path, onExpired, onSaved }) {
       {error && <p role="alert">{error}</p>}
       <Button type="submit" variant="primary" disabled={busy || (unassign && !confirm)}>{label}</Button>
     </form>
+    {!row.active && (row.related_records_count > 0 ? <p>{row.related_records_count} related records. Keep this employee inactive to preserve their history.</p>
+        : <form className="filterbar" onSubmit={event => change(event, true)}>
+          <label className="select-control">Type DELETE to confirm permanent deletion<input value={deleteConfirmation}
+            onChange={event => setDeleteConfirmation(event.target.value)} /></label>
+          <Button type="submit" disabled={busy || deleteConfirmation !== 'DELETE'}>Permanently delete employee</Button>
+        </form>)}
   </details>
 }
 
