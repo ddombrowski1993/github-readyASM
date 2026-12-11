@@ -20,6 +20,7 @@ from src import equipment_reporting_schedule as equipment_schedule
 from src import equipment_reporting_store as equipment_storage
 from src.database import _quote_identifier
 from src.exports import excel_bytes
+from src.manager_rollup import _account_label, _rollup_manager_label
 from src.pdf_reports import build_pdf_document
 from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows
 
@@ -29,6 +30,35 @@ def workspace_session(engine, schema):
     with Session(engine) as session:
         session.execute(text(f"SET LOCAL search_path TO {_quote_identifier(schema)}"))
         yield session
+
+
+def managed_workspace_frame(engine, accounts, user_id, sql, required_tables):
+    areas = {int(account["id"]): account for account in accounts}
+    frames, unavailable = [], []
+    metadata = (
+        ("Managed Email", "email"), ("Managed Position", "position_title"), ("Managed S Number", "s_number"),
+        ("Managed City", "city"), ("Managed State", "state"),
+    )
+    for identifier, account in areas.items():
+        if identifier == user_id:
+            continue
+        label = _account_label(account)
+        schema = "fp_" + (account["account_slug"] or "")
+        with workspace_session(engine, schema) as session:
+            tables = inspect(session.connection()).get_table_names(schema=schema)
+            if not required_tables.issubset(tables):
+                unavailable.append(label)
+                continue
+            result = session.execute(text(sql))
+            frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
+        if frame.empty:
+            continue
+        frame.insert(0, "Roll-Up Manager", _rollup_manager_label(account, user_id, areas))
+        frame.insert(1, "Managed Area", label)
+        for index, (heading, key) in enumerate(metadata, start=2):
+            frame.insert(index, heading, account.get(key) or "")
+        frames.append(frame)
+    return (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()), unavailable
 
 
 def json_records(frame):

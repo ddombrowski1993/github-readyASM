@@ -1645,6 +1645,82 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
             assert "pm_work_order_active_filter_detail.xlsx" in client.get(path, params={"format": "active"}).headers["content-disposition"]
 
 
+def test_managed_deferred_matches_streamlit_and_authorized_scope(api_environment, monkeypatch, tmp_path):
+    import sqlite3
+    import pandas as pd
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from streamlit.testing.v1 import AppTest
+    from src import exports, manager_rollup, utils
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.deferred_work_orders (title, status, created_at, updated_at)
+                values ('Available fixture', 'Available', now(), now()),
+                       ('In progress fixture', 'In Progress', now(), now()),
+                       ('Completed fixture', 'Completed', now(), now());
+            insert into fp_outside.deferred_work_orders (title, status, created_at, updated_at)
+                values ('Outside fixture', 'Completed', now(), now());
+        """)
+        accounts = pd.read_sql_query("select * from public.app_users", connection).to_dict("records")
+        for slug in ("member", "outside"):
+            with sqlite3.connect(tmp_path / f"{slug}.db") as legacy_db:
+                for table in ("deferred_work_orders", "stores"):
+                    pd.read_sql_query(f"select * from fp_{slug}.{table}", connection).to_sql(table, legacy_db, index=False)
+    for account in accounts:
+        if pd.isna(account["manager_user_id"]):
+            account["manager_user_id"] = None
+    by_name = {account["username"]: account for account in accounts}
+    monkeypatch.setattr(manager_rollup, "list_app_users", lambda: accounts)
+    monkeypatch.setattr(manager_rollup, "account_db_path", lambda slug: tmp_path / f"{slug}.db")
+    monkeypatch.setattr(utils, "is_all_managed_view", lambda: True)
+    for name in ("apply_theme", "sidebar_nav", "page_header"):
+        monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)
+    captured = {}
+    monkeypatch.setattr(exports, "download_table", lambda frame, label: captured.update({
+        label: (exports.csv_bytes(frame), exports.excel_bytes(frame)),
+    }))
+    legacy_page = Path(__file__).resolve().parents[1] / "pages/8_Deferred_Work_Orders.py"
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    route = "/api/managed-deferred"
+    for username in ("member", "manager", "admin"):
+        with TestClient(create_app(), base_url=origin) as client:
+            assert client.post("/api/login", headers=headers,
+                               json={"identifier": username, "password": "test-password"}).is_success
+            response = client.get(route, params={"workspace": 4})
+            if username == "member":
+                assert response.status_code == 403
+                assert client.get(route, params={"format": "csv"}).status_code == 403
+                continue
+            assert response.is_success
+            report = response.json()
+            expected = {"Available fixture", "In progress fixture", "Completed fixture"}
+            if username == "admin":
+                expected.add("Outside fixture")
+            assert {row["title"] for row in report["rows"]} == expected
+            visible = ["manager", "member"] if username == "manager" else ["admin", "manager", "member", "outside"]
+            monkeypatch.setattr(manager_rollup, "accessible_accounts_for_current_user",
+                                lambda: [by_name[name].copy() for name in visible])
+            monkeypatch.setattr(utils, "effective_rollup_user_id", lambda: by_name[username]["id"])
+            legacy = AppTest.from_file(legacy_page, default_timeout=30).run()
+            assert not legacy.exception
+            assert {metric.label: int(metric.value) for metric in legacy.metric} == {
+                "Managed Areas": report["totals"]["areas"], "Available": report["totals"]["available"],
+                "In Progress": report["totals"]["in_progress"], "Completed": report["totals"]["completed"],
+            }
+            next(control for control in legacy.selectbox if control.label == "Status").select("Completed").run()
+            assert not legacy.exception
+            original_csv, original_excel = captured["manager_rollup_deferred_work_orders"]
+            params = {"status": "Completed"}
+            assert client.get(route, params={**params, "format": "csv"}).content == original_csv
+            workbook = client.get(route, params={**params, "format": "xlsx"})
+            workbook_rows = lambda content: list(load_workbook(BytesIO(content), read_only=True)["Report"].values)
+            assert workbook_rows(workbook.content) == workbook_rows(original_excel)
+            assert client.post(route, headers=headers, json={}).status_code == 405
+
+
 def test_deferred_import_preview_create_update_and_template(api_environment):
     from openpyxl import Workbook, load_workbook
     from starlette.testclient import TestClient

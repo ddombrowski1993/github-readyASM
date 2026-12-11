@@ -1703,9 +1703,11 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
   }
   const { data, error } = useResource(managed ? null : base + '?' + params, onExpired, true)
   const filter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setPage(1) }
-  const scopeSwitch = register === 'followups' && ['Admin', 'Manager'].includes(role) &&
+  const scopeSwitch = ['followups', 'deferred'].includes(register) && ['Admin', 'Manager'].includes(role) &&
     <Button onClick={() => setManaged(value => !value)}>{managed ? 'Return to workspace' : 'Managed areas'}</Button>
-  if (managed) return <><h1>Follow-Ups</h1>{scopeSwitch}<ManagedFollowups onExpired={onExpired} /></>
+  if (managed) return <><h1>{config.title}</h1>{scopeSwitch}
+    {register === 'followups' ? <ManagedFollowups onExpired={onExpired} /> : <ManagedDeferred onExpired={onExpired} />}
+  </>
   return <><h1>{config.title}</h1>
     {register === 'followups' && <div className="filterbar">
       <Button variant="primary" onClick={() => { setEditing('new'); setManageLookups(false); setNotice('') }}>Add follow-up</Button>
@@ -1722,6 +1724,7 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
         <Button key={value} aria-pressed={deferredView === value} onClick={() => {
           setEditing(null); setDeferredView(current => current === value ? '' : value)
         }}>{label}</Button>)}
+      {scopeSwitch}
     </div>}
     {['scheduled', 'assign'].includes(deferredView) && <DeferredSchedule key={deferredView} base={base + '/schedule'} view={deferredView}
       revision={revision} onExpired={onExpired} onSaved={() => setRevision(value => value + 1)} />}
@@ -2015,6 +2018,35 @@ function ManagedFollowups({ onExpired }) {
         next_followup_date: row.next_followup_date?.slice(0, 10), due_date: row.due_date?.slice(0, 10),
         completed_date: row.completed_date?.slice(0, 10) }))} columns={{ 'Roll-Up Manager': 'Roll-up manager', 'Managed Area': 'Managed area',
         ...operationPages.followups.columns }} />
+      <Pager page={page} total={data.total} setPage={setPage} />
+    </> : <Pending error={error} />}
+  </Panel>
+}
+
+function ManagedDeferred({ onExpired }) {
+  const [text, setText, query] = useSearch()
+  const [status, setStatus] = useState('')
+  const [page, setPage] = useState(1)
+  const path = 'managed-deferred?' + new URLSearchParams({ q: query, status, page })
+  const { data, error } = useResource(path, onExpired, true)
+  const columns = { 'Roll-Up Manager': 'Roll-up manager', 'Managed Area': 'Managed area',
+    work_order_number: 'Work order', store_number: 'Store', city: 'City', title: 'Title', description: 'Description',
+    priority: 'Priority', status: 'Status', date_created: 'Created', due_date: 'Due date',
+    completed_date: 'Completed on', notes: 'Notes' }
+  return <Panel title="Managed deferred work" subtitle="Select an individual workspace to make changes."
+    action={<SearchBox value={text} placeholder="Search managed work orders…" onChange={value => { setText(value); setPage(1) }} />}>
+    {data ? <>
+      {error && <p role="alert">{error}</p>}
+      {!!data.totals.unavailable.length && <p role="status">Deferred work unavailable for {data.totals.unavailable.join(', ')}.</p>}
+      <DeferredMetrics metrics={data.totals} labels={{ areas: 'Managed areas', available: 'Available',
+        in_progress: 'In progress', completed: 'Completed' }} />
+      <div className="filterbar">
+        <Select label="Managed work status" value={status} options={[{ value: '', label: 'All' }, ...data.choices.status]}
+          onChange={value => { setStatus(value); setPage(1) }} />
+        <DeferredExports path={path} formats={['csv', 'xlsx']} />
+      </div>
+      <Grid columns={columns} rows={data.rows.map(row => ({ ...row, date_created: row.date_created?.slice(0, 10),
+        due_date: row.due_date?.slice(0, 10), completed_date: row.completed_date?.slice(0, 10) }))} />
       <Pager page={page} total={data.total} setPage={setPage} />
     </> : <Pending error={error} />}
   </Panel>

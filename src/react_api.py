@@ -1422,21 +1422,31 @@ def managed_attendance(request):
 def managed_followups(request):
     from src import react_followups
 
+    return managed_operation_response(request, react_followups.managed_queue, "manager_rollup_followups")
+
+
+def managed_deferred(request):
+    from src import react_deferred
+
+    return managed_operation_response(request, react_deferred.managed_queue, "manager_rollup_deferred_work_orders")
+
+
+def managed_operation_response(request, queue, filename):
     user = auth_required(request)
     if user["account_role"] not in {"Admin", "Manager"}:
-        raise ApiError(403, "Only managers and administrators can view managed follow-ups.")
+        raise ApiError(403, "Only managers and administrators can view managed operations.")
     engine = request.app.state.engine
     query, page = search_params(request)
     kind = request.query_params.get("format")
     if kind not in {None, "csv", "xlsx"}:
         raise ApiError(400, "Choose CSV or Excel.")
-    frame, totals, choices = react_followups.managed_queue(
+    frame, totals, choices = queue(
         engine, managed_account_details(engine, user), user["id"], query, request.query_params,
     )
     if kind:
         mime = "text/csv" if kind == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         return Response(react_attendance.managed_download(frame, kind), media_type=mime, headers={
-            "Content-Disposition": f"attachment; filename=manager_rollup_followups.{kind}",
+            "Content-Disposition": f"attachment; filename={filename}.{kind}",
         })
     return JSONResponse({"rows": workflows.json_records(frame.iloc[(page - 1) * 25:page * 25]),
                          "total": len(frame), "totals": totals, "choices": choices})
@@ -1976,6 +1986,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", write_work_order_duration_rule, methods=["POST"]),
         Route("/api/managed-attendance", managed_attendance),
         Route("/api/managed-followups", managed_followups),
+        Route("/api/managed-deferred", managed_deferred),
         Route("/api/workspaces/{workspace}/attendance", attendance_read),
         Route("/api/workspaces/{workspace}/attendance", attendance_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),

@@ -7,11 +7,10 @@ import pandas as pd
 from sqlalchemy import inspect, select, text
 
 from src.exports import csv_bytes, excel_bytes
-from src.manager_rollup import _account_label, _rollup_manager_label
 from src.models import AuditLog, Employee, Followup, FollowupOption, Store
 from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
-from src.react_workflows import workspace_session
+from src.react_workflows import managed_workspace_frame
 
 STATUSES = ("Open", "Waiting on Vendor", "Waiting on Store", "Waiting on Internal Team",
             "Scheduled", "Completed", "Cancelled")
@@ -107,36 +106,14 @@ def queue(session, query, page, params):
 
 
 def managed_queue(engine, accounts, user_id, query, params):
-    areas = {int(account["id"]): account for account in accounts}
-    frames, unavailable = [], []
-    metadata = (
-        ("Managed Email", "email"), ("Managed Position", "position_title"), ("Managed S Number", "s_number"),
-        ("Managed City", "city"), ("Managed State", "state"),
+    frame, unavailable = managed_workspace_frame(
+        engine, accounts, user_id, followup_base_query() + " order by f.due_date, f.priority desc, f.id desc",
+        {"followups", "stores", "employees"},
     )
-    for identifier, account in areas.items():
-        if identifier == user_id:
-            continue
-        label = _account_label(account)
-        schema = "fp_" + (account["account_slug"] or "")
-        with workspace_session(engine, schema) as session:
-            tables = inspect(session.connection()).get_table_names(schema=schema)
-            if not {"followups", "stores", "employees"}.issubset(tables):
-                unavailable.append(label)
-                continue
-            result = session.execute(text(followup_base_query() + " order by f.due_date, f.priority desc, f.id desc"))
-            frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
-        if frame.empty:
-            continue
-        frame.insert(0, "Roll-Up Manager", _rollup_manager_label(account, user_id, areas))
-        frame.insert(1, "Managed Area", label)
-        for index, (heading, key) in enumerate(metadata, start=2):
-            frame.insert(index, heading, account.get(key) or "")
-        frames.append(frame)
     fields = {"area": "Managed Area", **{field: field for field in FILTER_FIELDS}}
     totals = {"areas": 0, "open": 0, "overdue": 0, "completed": 0, "unavailable": unavailable}
-    if not frames:
-        return pd.DataFrame(), totals, {field: [] for field in fields}
-    frame = pd.concat(frames, ignore_index=True)
+    if frame.empty:
+        return frame, totals, {field: [] for field in fields}
     opened = ~frame["status"].isin(("Completed", "Cancelled"))
     overdue = opened & (pd.to_datetime(frame["due_date"], errors="coerce") < pd.Timestamp(date.today()))
     totals.update(areas=int(frame["Managed Area"].nunique()), open=int(opened.sum()), overdue=int(overdue.sum()),

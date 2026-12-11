@@ -14,7 +14,7 @@ from src.exports import csv_bytes, excel_bytes
 from src.imports import apply_deferred_work_orders, normalize_columns, read_upload, sample_deferred_wo_template
 from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
-from src.react_workflows import json_records
+from src.react_workflows import json_records, managed_workspace_frame
 
 TYPES = ("Maintenance", "Landscaping", "Pest", "Cleaning", "Repair", "Inspection", "Vendor", "Other")
 PRIORITIES = ("Low", "Medium", "High", "Critical")
@@ -58,6 +58,29 @@ DEFERRED_AVAILABLE = """
 """
 DEFERRED_VIEWS = {"available": DEFERRED_AVAILABLE, "completed": DEFERRED_COMPLETED, "reports": DEFERRED_REPORT}
 IMPORT_LIMIT = 10 * 1024 * 1024
+
+
+def managed_queue(engine, accounts, user_id, query, params):
+    frame, unavailable = managed_workspace_frame(engine, accounts, user_id, """
+        select d.work_order_number, coalesce(s.store_number, '') as store_number, coalesce(s.city, '') as city,
+               d.title, d.description, d.priority, d.status, d.date_created, d.due_date, d.completed_date, d.notes
+        from deferred_work_orders d left join stores s on s.id = d.store_id
+        order by d.status, d.priority desc nulls last, d.due_date nulls last, d.id
+    """, {"deferred_work_orders", "stores"})
+    totals = {"areas": 0, "available": 0, "in_progress": 0, "completed": 0, "unavailable": unavailable}
+    if frame.empty:
+        return frame, totals, {"status": []}
+    totals["areas"] = int(frame["Managed Area"].nunique())
+    for key, status in (("available", "Available"), ("in_progress", "In Progress"), ("completed", "Completed")):
+        totals[key] = int(frame["status"].eq(status).sum())
+    choices = {"status": sorted(frame["status"].dropna().unique())}
+    if status := params.get("status"):
+        frame = frame.loc[frame["status"].eq(status)]
+    if query:
+        columns = ["work_order_number", "store_number", "title", "description", "Managed Area"]
+        matches = frame[columns].fillna("").apply(lambda column: column.str.contains(query, case=False, regex=False))
+        frame = frame.loc[matches.any(axis=1)]
+    return frame, totals, choices
 
 
 def import_template():
