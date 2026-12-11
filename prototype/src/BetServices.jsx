@@ -3,6 +3,7 @@ import { ClipboardCheck, Download } from 'lucide-react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, Select, Stat } from './ui'
 import { Grid, Pager } from './workflows'
+import GeographicMap, { located } from './GeographicMap'
 
 const progressColumns = { owner_label: 'BET technician or team', assigned_stores: 'Assigned stores',
   power_washing: 'Power washed', lot_striping: 'Lot striped', both_complete: 'Both complete',
@@ -25,7 +26,7 @@ export default function BetServices({ workspace, onExpired }) {
           required defaultValue={year || data?.year || new Date().getFullYear()} /></label>
         <Button type="submit">Load service year</Button>
       </form>
-      {['Overview', 'Log service completion', 'Completion history'].map(label => <Button key={label} aria-pressed={tab === label}
+      {['Overview', 'Log service completion', 'Service map', 'Completion history'].map(label => <Button key={label} aria-pressed={tab === label}
         variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
     </div>
     {!data || (year && String(data.year) !== year) ? <Pending error={error} /> : tab === 'Overview' ? <>
@@ -47,6 +48,8 @@ export default function BetServices({ workspace, onExpired }) {
       <CreditTable title="Completed today" rows={data.today_credit} />
       <CreditTable title="Work credited this service year" rows={data.annual_credit} />
     </> : tab === 'Completion history' ? <History key={data.year} data={data} base={base} onExpired={onExpired} />
+    : tab === 'Service map' ? <ServiceMap key={data.year} data={data} base={base} revision={revision} onExpired={onExpired}
+      onSaved={() => setRevision(value => value + 1)} />
     : <Completion key={data.year} data={data} base={base} onExpired={onExpired}
       onSaved={() => setRevision(value => value + 1)} />}
   </>
@@ -143,20 +146,80 @@ function HistoryGrid({ rows }) {
   </>
 }
 
-function Completion({ data, base, onExpired, onSaved }) {
+function ServiceMap({ data, base, revision, onExpired, onSaved }) {
+  const [filters, setFilters] = useState({})
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState('')
+  const params = new URLSearchParams({ year: data.year, view: 'map', q: query, ...filters })
+  const path = base + '?' + params
+  const { data: map, error } = useResource(path + '&revision=' + revision, onExpired, true)
+  const options = values => [{ value: '', label: 'All' }, ...Object.entries(values ?? {})
+    .map(([value, label]) => ({ value, label }))]
+  const change = (key, value) => { setSelected(''); setFilters(previous => ({ ...previous, [key]: value })) }
+  const row = map?.stores.find(store => String(store.id) === selected) ?? map?.stores[0]
+  const mode = filters.mode ?? 'Overall Completion'
+  const missing = map?.stores.filter(store => !located(store)).length ?? 0
+  return <Panel title="BET service map">
+    <div className="filterbar">
+      <Select label="Map BET owner" value={filters.owner ?? ''} options={options(map?.owners)} onChange={value => change('owner', value)} />
+      <Select label="Map BET technician" value={filters.technician ?? ''} options={options(map?.technicians)}
+        onChange={value => change('technician', value)} />
+      <Select label="Completion display" value={mode} options={map?.modes ?? ['Overall Completion']} onChange={value => change('mode', value)} />
+      <Select label="Map completion status" value={filters.status ?? 'All'} options={map?.statuses ?? ['All']}
+        onChange={value => change('status', value)} />
+      <form className="filterbar" onSubmit={event => {
+        event.preventDefault(); setSelected(''); setQuery(String(new FormData(event.currentTarget).get('store')).trim())
+      }}>
+        <label className="select-control">Find store on service map<input name="store" maxLength={120} /></label>
+        <Button type="submit">Find store</Button>
+        <Button type="reset" onClick={() => { setSelected(''); setQuery('') }}>Clear search</Button>
+      </form>
+    </div>
+    {error && map && <p role="alert">{error}</p>}
+    {!map ? <Pending error={error} /> : <>
+      <div className="filterbar" aria-label="BET map legend">
+        <span><span style={{ color: '#16a34a' }}>●</span> Selected BET team</span>
+        <span><span style={{ color: '#dc2626' }}>●</span> Other assigned team</span>
+        <span><span style={{ color: '#9ca3af' }}>●</span> No team</span>
+        {mode === 'Overall Completion' ? <><span>Yellow ring · one service complete</span><span>Green ring · both complete</span></>
+          : <span>Green ring · {mode} complete</span>}
+      </div>
+      {map.stores.some(located) ? <GeographicMap title="BET service completion map" stores={map.stores} areas={map.areas}
+        describe={store => [store.address, [store.city, store.state].filter(Boolean).join(', '),
+          'BET technician: ' + (store.bet_employee_name || 'Team-based assignment'), 'BET team: ' + store.owner_label,
+          ...Object.entries(data.services).flatMap(([key, label]) => [
+            label + ': ' + status(store, key) + (store[key + '_date'] ? ' · ' + store[key + '_date'] : ''),
+            store[key + '_credited_to'] && 'Credited to: ' + store[key + '_credited_to'],
+          ])]}
+        colorFor={store => store.assignment_color} haloFor={store => store.completion_color}
+        fitKey={path} selected={row ? [row.id] : []} selectOnMarker onStore={id => setSelected(String(id))} />
+        : <p>{row ? 'Matching stores have no map coordinates.' : 'No current BET stores match these filters.'}</p>}
+      {!!missing && <p>{missing} matching stores have no coordinates and can be selected below.</p>}
+      {row && <>
+        <Select label="Store selected on map" value={String(row.id)} onChange={setSelected}
+          options={map.stores.map(store => ({ value: String(store.id), label: store.store_number }))} />
+        <Completion key={row.id} data={data} base={base} selectedStore={row.id} onExpired={onExpired} onSaved={onSaved} />
+      </>}
+    </>}
+  </Panel>
+}
+
+function Completion({ data, base, selectedStore, onExpired, onSaved }) {
   const [query, setQuery] = useState('')
   const [identifier, setIdentifier] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
   const exact = data.stores.find(store => store.store_number.toLowerCase() === query)
   const matches = !query ? [] : exact ? [exact] : data.stores.filter(store => store.store_number.toLowerCase().includes(query))
-  const row = matches.find(store => String(store.id) === identifier) ?? matches[0]
+  const row = selectedStore ? data.stores.find(store => store.id === selectedStore)
+    : matches.find(store => String(store.id) === identifier) ?? matches[0]
   async function submit(event, correcting) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const payload = correcting
       ? { completion_id: Number(form.get('completion')), reason: form.get('reason'), confirmed: form.has('confirmed') }
       : { store_id: row.id, year: data.year, services: form.getAll('services'), date: form.get('date'),
+        source: selectedStore ? 'map' : 'search',
         work_order_number: form.get('work_order_number'), notes: form.get('notes'),
         override: form.has('override'), override_reason: form.get('override_reason') ?? '',
         employee_id: Number(form.get('employee')) || null, team_id: Number(form.get('team')) || null }
@@ -173,14 +236,14 @@ function Completion({ data, base, onExpired, onSaved }) {
     } finally { setBusy(false) }
   }
   const corrections = data.corrections.filter(record => record.store_id === row?.id)
-  return <Panel title="Find a store and log BET service">
-    <div className="filterbar">
+  return <Panel title={selectedStore ? 'Selected store service changes' : 'Find a store and log BET service'}>
+    {!selectedStore && <div className="filterbar">
       <label className="select-control">Store number<input onChange={event => {
         setQuery(event.target.value.trim().toLowerCase()); setIdentifier(''); setNotice(null)
       }} /></label>
       {matches.length > 1 && <Select label="Matching store" value={String(row.id)} onChange={setIdentifier}
         options={matches.map(store => ({ value: String(store.id), label: [store.store_number, store.city].filter(Boolean).join(' · ') }))} />}
-    </div>
+    </div>}
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     {query && !row && <p>No active store matches that number.</p>}
     {row && <Panel title={'Store ' + row.store_number} subtitle={row.owner_label}>

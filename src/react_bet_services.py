@@ -1,4 +1,5 @@
 """React adapter for workspace-scoped BET service completion."""
+import json
 from datetime import date
 
 from src.bet_services import (
@@ -7,9 +8,44 @@ from src.bet_services import (
     void_bet_service_completion, working_today, reporting_range,
 )
 from src.bet_service_reporting import STATUS_FILTERS, filter_status, history_table, status_table
+from src.bet_service_map import assignment_status_color, completion_halo_color
 from src.react_workflows import json_records
 
 PERIODS = ("Today", "This Week", "This Month", "Current BET Cycle", "Custom Date Range")
+
+
+def service_map(session, year, query, params):
+    mode = params.get("mode", "Overall Completion")
+    status = params.get("status", "All")
+    if mode not in ("Overall Completion", *SERVICES.values()) or status not in STATUS_FILTERS:
+        raise ValueError("Choose valid completion map filters.")
+    data = read_bet_service_data(session, year)
+    rows = [row for row in service_status_rows(data) if row["bet_assigned"] and row["field_service"]]
+    owner, technician = params.get("owner", ""), params.get("technician", "")
+    filtered = filter_status([row for row in rows if (not owner or row["owner_key"] == owner)
+                              and (not technician or row["technician_key"] == technician)
+                              and query.casefold() in str(row["store_number"]).casefold()], status)
+    for row in filtered:
+        state = (
+            "current_area" if row["bet_team_id"] and row["owner_key"] == owner
+            else "other_same_group" if row["bet_team_id"] else "unassigned"
+        )
+        row["assignment_color"] = assignment_status_color(state)
+        row["completion_color"] = completion_halo_color(row, mode)
+    areas = []
+    for area in data["areas"]:
+        try:
+            geometry = json.loads(area["geometry_json"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        if isinstance(geometry, dict) and geometry.get("type") in {"Polygon", "MultiPolygon"} and geometry.get("coordinates"):
+            areas.append({"area_name": area["area_name"], "color": area["color"], "geometry": geometry})
+    return {
+        "stores": filtered, "areas": areas, "statuses": STATUS_FILTERS,
+        "modes": ["Overall Completion", *SERVICES.values()],
+        "owners": {row["owner_key"]: row["owner_label"] for row in rows},
+        "technicians": {row["technician_key"]: row["technician_label"] for row in rows},
+    }
 
 
 def history(session, year, query, params):
@@ -107,6 +143,7 @@ def write_completion(session, actor, payload):
            for key, value in fields.items()):
         raise ValueError("Check the work order number, notes and override reason lengths.")
     credit = None
+    source = "Map entry" if payload.get("source") == "map" else "Store search"
     if payload.get("override") is True:
         data = read_bet_service_data(session, service_year(payload["year"]))
         current = next((row for row in data["stores"] if row["id"] == store), {})
@@ -115,5 +152,5 @@ def write_completion(session, actor, payload):
             raise ValueError("Choose a valid technician or team.")
     return {"created": save_bet_service_completion(
         session, store_id=store, service_year=payload["year"], services=services, completed_date=date.fromisoformat(date_string),
-        actor=actor, credit_override=credit, **fields,
+        actor=actor, credit_override=credit, source=source, **fields,
     )}

@@ -1732,6 +1732,13 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
     headers = {"Origin": origin}
     base = "/api/workspaces/3/bet-services"
     today = working_today()
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.map_areas (area_name, area_type, team_id, geometry_json, color, active, created_at, updated_at)
+            values ('BET fixture boundary', 'Brand Enhancement', 1,
+              '{"type":"Polygon","coordinates":[[[-83,40],[-82,40],[-82,41],[-83,40]]]}',
+              '#2563eb', true, now(), now())
+        """)
     with TestClient(create_app(), base_url=origin) as client:
         assert client.post("/api/login", headers=headers,
                            json={"identifier": "member", "password": "test-password"}).is_success
@@ -1741,7 +1748,7 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
         assert data["totals"]["expected_services"] == 2
         assert data["teams"][0]["owner_label"] == "Existing BET team"
         assert client.get(base.replace("/3/", "/4/")).status_code == 403
-        payload = {"store_id": 1, "year": today.year, "date": today.isoformat(), "services": ["power_washing"],
+        payload = {"store_id": 1, "year": today.year, "date": today.isoformat(), "services": ["power_washing"], "source": "map",
                    "work_order_number": "WO-BET-1", "notes": "Fixture pressure wash"}
         assert client.post(base, headers=headers, json={**payload, "override": True, "override_reason": "Fixture"}).status_code == 403
         saved = client.post(base, headers=headers, json=payload)
@@ -1752,6 +1759,13 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
         assert data["totals"]["power_washing_applicable_completed"] == 1
         assert data["stores"][0]["power_washing_credited_to"] == "Existing BET team"
         assert data["corrections"][0]["id"] == completion
+        map_filters = {"view": "map", "owner": "team:1", "mode": "Power Washing", "status": "Power Wash Only", "q": "101"}
+        map_result = client.get(base, params=map_filters).json()
+        assert map_result["stores"][0]["completion_color"] == "#16a34a"
+        assert map_result["stores"][0]["assignment_color"] == "#16a34a"
+        assert map_result["areas"][0]["geometry"]["type"] == "Polygon"
+        assert client.get(base, params={**map_filters, "status": "Both Complete"}).json()["stores"] == []
+        assert client.get(base.replace("/3/", "/4/"), params=map_filters).status_code == 403
         void = {"completion_id": completion, "reason": "Wrong date", "confirmed": True}
         assert client.post(base, headers=headers, json={**void, "confirmed": False}).status_code == 400
         assert client.post(base, headers=headers, json=void).json() == {"voided": True}
@@ -1760,6 +1774,7 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
         history = client.get(base, params=filters).json()
         assert history["audit"][0]["Entry Status"] == "Voided"
         assert history["audit"][0]["Correction Reason"] == "Wrong date"
+        assert history["audit"][0]["Source"] == "Map entry"
         assert history["productivity"] == []
         assert client.get(base, params={**filters, "voided": "false"}).json()["audit"] == []
         csv = client.get(base, params={**filters, "format": "history"})

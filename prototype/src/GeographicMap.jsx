@@ -48,7 +48,7 @@ function validColor(value) {
 }
 
 export default function GeographicMap({
-  stores, areas = [], routes = [], describe, colorFor = () => '#2563eb', title,
+  stores, areas = [], routes = [], describe, colorFor = () => '#2563eb', haloFor, title,
   onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, showMarkers = true,
 }) {
   const container = useRef(null)
@@ -130,6 +130,11 @@ export default function GeographicMap({
       const button = document.createElement('span')
       button.className = 'field-map-dot' + (highlighted ? ' is-selected' : '')
       button.style.setProperty('--map-marker', validColor(colorFor(row)))
+      const halo = haloFor?.(row)
+      if (halo) {
+        button.classList.add('has-completion-halo')
+        button.style.setProperty('--map-halo', validColor(halo))
+      }
       const marker = L.marker([row.latitude, row.longitude], {
         icon: L.divIcon({ className: 'field-map-marker', html: button, iconSize: [16, 16], iconAnchor: [8, 8] }),
         title: 'Store ' + row.store_number, alt: 'Store ' + row.store_number, riseOnHover: true,
@@ -150,7 +155,7 @@ export default function GeographicMap({
       }
       activeFit.current = fitKey
     }
-  }, [stores, areas, routes, describe, colorFor, selected, fitKey, onStore, selectOnMarker, showMarkers])
+  }, [stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers])
 
   useEffect(() => {
     const map = mapRef.current
