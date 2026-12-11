@@ -240,6 +240,39 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_admin_account_access_status_and_password_are_protected(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/admin/accounts"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("alter table public.app_users add column updated_at timestamp")
+    app = create_app()
+    with TestClient(app, base_url=origin) as admin, TestClient(app, base_url=origin) as manager, TestClient(app, base_url=origin) as member:
+        for client, user in ((admin, "admin"), (manager, "manager"), (member, "member")):
+            assert client.post("/api/login", headers=headers, json={"identifier": user, "password": "test-password"}).is_success
+        assert "password_hash" not in admin.get(path).text
+        assert manager.get(path).status_code == 403
+        status = {"action": "status", "active": False, "confirmation": "DISABLE"}
+        assert manager.post(path + "/3", headers=headers, json=status).status_code == 403
+        assert admin.post(path + "/3", json=status).status_code == 403
+        assert admin.post(path + "/1", headers=headers, json=status).status_code == 409
+        assert admin.post(path + "/3", headers=headers, json={**status, "confirmation": ""}).status_code == 400
+        assert admin.post(path + "/3", headers=headers, json=status).is_success
+        assert member.get("/api/session").status_code == 401
+        assert admin.post(path + "/3", headers=headers, json={"action": "status", "active": True}).is_success
+        assert member.get("/api/session").status_code == 401
+        role = {"action": "access", "role": "Manager", "manager_id": 2}
+        assert admin.post(path + "/2", headers=headers, json={**role, "manager_id": 3}).status_code == 400
+        assert admin.post(path + "/3", headers=headers, json=role).is_success
+        password = {"action": "password", "password": "fixture-new-password", "confirmation": "fixture-new-password"}
+        assert admin.post(path + "/3", headers=headers, json=password).is_success
+        assert member.post("/api/login", headers=headers, json={"identifier": "member", "password": password["password"]}).is_success
+        assert member.get("/api/session").json()["user"]["role"] == "Manager"
+
+
 def test_recovery_validates_question_and_revokes_existing_session(api_environment):
     from starlette.testclient import TestClient
     from src.auth import hash_password

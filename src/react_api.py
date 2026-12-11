@@ -26,7 +26,8 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from src.auth import (
-    SECRET_QUESTIONS, _safe_identifier, accessible_accounts, change_manager_claim, create_user, hash_password, is_postgresql_url, match_login_user,
+    OWNER_ADMIN_EMAIL, SECRET_QUESTIONS, _safe_identifier, accessible_accounts, change_manager_claim, create_user,
+    hash_password, is_postgresql_url, match_login_user,
     normalize_database_url, normalize_login_identifier, remove_startup_search_path_options,
     reset_password_with_secret, update_user_profile, verify_password,
 )
@@ -1924,6 +1925,91 @@ def claims_actor(request):
     return user
 
 
+def admin_actor(request):
+    user = auth_required(request)
+    if user["account_role"] != "Admin":
+        raise ApiError(403, "Only administrators can manage account access.")
+    return user
+
+
+def admin_accounts(request):
+    admin_actor(request)
+    with request.app.state.engine.connect() as connection:
+        rows = connection.execute(text(f"""
+            select {ACCOUNT_COLUMNS}, created_at, last_login,
+                   to_jsonb(u)->>'updated_at' as updated_at,
+                   to_jsonb(u)->>'position_title' as position_title, to_jsonb(u)->>'s_number' as s_number,
+                   to_jsonb(u)->>'city' as city, to_jsonb(u)->>'state' as state
+            from public.app_users u order by first_name, last_name, id
+        """)).mappings()
+        return safe_json([dict(row) for row in rows])
+
+
+async def admin_account_write(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_admin_account, request, await json_payload(request, limit=4096))
+
+
+def commit_admin_account(request, payload):
+    actor = admin_actor(request)
+    identifier = request.path_params["record"]
+    action = payload.get("action")
+    engine = request.app.state.engine
+    with engine.begin() as connection:
+        connection.execute(text("lock table public.app_users in share row exclusive mode"))
+        records = connection.execute(text(f"select {ACCOUNT_COLUMNS} from public.app_users")).mappings().all()
+        accounts = {row["id"]: row for row in records}
+        current, target = accounts.get(actor["id"]), accounts.get(identifier)
+        if not current or current["active"] != 1 or current["account_role"] != "Admin":
+            raise ApiError(403, "Only active administrators can manage account access.")
+        if not target:
+            raise ApiError(404, "Account not found.")
+        owner = (target["email"] or "").lower() == OWNER_ADMIN_EMAIL
+        last_admin = target["account_role"] == "Admin" and target["active"] == 1 and sum(
+            row["account_role"] == "Admin" and row["active"] == 1 for row in records
+        ) == 1
+        values = {"id": identifier}
+        if action == "access":
+            role = payload.get("role")
+            manager = payload.get("manager_id")
+            if role not in ("User", "Manager", "Admin") or (manager is not None and type(manager) is not int):
+                raise ApiError(400, "Choose a valid role and manager.")
+            if role != "Admin" and (owner or last_admin):
+                raise ApiError(409, "The owner or last active administrator must retain administrator access.")
+            manager = None if role == "Admin" else manager
+            if manager is not None:
+                destination = accounts.get(manager)
+                descendants = {row["id"] for row in accessible_accounts(records, identifier, "Manager")}
+                if not destination or destination["active"] != 1 or destination["account_role"] not in ("Admin", "Manager") or manager in descendants:
+                    raise ApiError(400, "Choose an active manager outside this account’s reporting hierarchy.")
+            statement = "account_role = :role, manager_user_id = :manager"
+            values.update(role=role, manager=manager)
+        elif action == "status":
+            active = payload.get("active")
+            if type(active) is not bool or (not active and payload.get("confirmation") != "DISABLE"):
+                raise ApiError(400, "Type DISABLE to confirm disabling access.")
+            if not active and (owner or last_admin):
+                raise ApiError(409, "The owner or last active administrator cannot be disabled.")
+            statement = "active = :active"
+            values["active"] = int(active)
+        elif action == "password":
+            password = payload.get("password")
+            if not isinstance(password, str) or not 6 <= len(password) <= 1024 or password != payload.get("confirmation"):
+                raise ApiError(400, "Enter matching temporary passwords of at least six characters.")
+            statement = "password_hash = :password_hash"
+            values["password_hash"] = hash_password(password)
+        else:
+            raise ApiError(400, "Choose an account change.")
+        connection.execute(text(f"update public.app_users set {statement}, updated_at = timezone('UTC', now()) where id = :id"), values)
+        if action == "password" or (action == "status" and not values["active"]):
+            connection.execute(text("delete from public.fp_react_sessions where user_id = :id"), {"id": identifier})
+        audit_account_action(connection, actor, identifier, {
+            "access": "account role updated", "status": "account status updated", "password": "account password reset",
+        }[action])
+    return JSONResponse({"message": {"access": "Account access updated.", "status": "Account status updated.",
+                                     "password": "Temporary password saved."}[action]})
+
+
 def employee_claims(request):
     actor = claims_actor(request)
     with request.app.state.engine.connect() as connection:
@@ -1957,15 +2043,19 @@ def commit_employee_claim(request, payload):
         saved, message = change_manager_claim(connection, identifier, actor["id"], release=action == "release")
         if not saved:
             raise ApiError(409, message)
-        if actor["account_slug"]:
-            schema = _safe_identifier("fp_" + actor["account_slug"])
-            if inspect(connection).has_table("audit_log", schema=schema):
-                connection.execute(text(f"""
-                    insert into "{schema}".audit_log (action_type, table_name, record_id, description, created_at)
-                    values (:action, 'app_users', :target, :description, timezone('UTC', now()))
-                """), {"action": "user account claimed" if action == "claim" else "user account released",
-                       "target": identifier, "description": f"{actor['username']} changed management for account {identifier}."})
+        audit_account_action(connection, actor, identifier, "user account claimed" if action == "claim" else "user account released")
     return JSONResponse({"message": message})
+
+
+def audit_account_action(connection, actor, identifier, action):
+    if actor["account_slug"]:
+        schema = _safe_identifier("fp_" + actor["account_slug"])
+        if inspect(connection).has_table("audit_log", schema=schema):
+            connection.execute(text(f"""
+                insert into "{schema}".audit_log (action_type, table_name, record_id, description, created_at)
+                values (:action, 'app_users', :target, :description, timezone('UTC', now()))
+            """), {"action": action, "target": identifier,
+                   "description": f"{actor['username']} performed {action} for account {identifier}."})
 
 
 def managed_operation_response(request, queue, filename):
@@ -2748,6 +2838,8 @@ def create_app(frontend=None):
         Route("/api/managed-employees", managed_employees),
         Route("/api/employee-claims", employee_claims),
         Route("/api/employee-claims/{record:int}", employee_claim_write, methods=["POST"]),
+        Route("/api/admin/accounts", admin_accounts),
+        Route("/api/admin/accounts/{record:int}", admin_account_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance", attendance_read),
         Route("/api/workspaces/{workspace}/attendance", attendance_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/attendance/{record:int}", attendance_write, methods=["POST"]),
