@@ -1541,6 +1541,17 @@ def bet_service_tracker(request):
         year = react_bet_services.service_year(request.query_params.get("year", working_today().year))
         with workflows.workspace_session(request.app.state.engine, schema) as session:
             require_bet_schema(session.connection(), schema)
+            if request.query_params.get("view") == "history":
+                query, _ = search_params(request)
+                kind = request.query_params.get("format")
+                if kind not in {None, "status", "history"}:
+                    raise ApiError(400, "Choose a valid BET export.")
+                result = react_bet_services.history(session, year, query, request.query_params)
+                if kind:
+                    return Response(result, media_type="text/csv", headers={
+                        "Content-Disposition": f'attachment; filename="bet_service_{kind}_{year}.csv"',
+                    })
+                return safe_json(result)
             return safe_json(react_bet_services.tracker(session, year, react_bet_services.actor_for(user)))
     except BetSchemaRequired:
         raise ApiError(503, "BET Service Tracker storage is unavailable for this workspace.") from None

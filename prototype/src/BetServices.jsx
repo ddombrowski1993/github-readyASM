@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
-import { ClipboardCheck } from 'lucide-react'
+import { ClipboardCheck, Download } from 'lucide-react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, Select, Stat } from './ui'
-import { Grid } from './workflows'
+import { Grid, Pager } from './workflows'
 
 const progressColumns = { owner_label: 'BET technician or team', assigned_stores: 'Assigned stores',
   power_washing: 'Power washed', lot_striping: 'Lot striped', both_complete: 'Both complete',
@@ -25,7 +25,7 @@ export default function BetServices({ workspace, onExpired }) {
           required defaultValue={year || data?.year || new Date().getFullYear()} /></label>
         <Button type="submit">Load service year</Button>
       </form>
-      {['Overview', 'Log service completion'].map(label => <Button key={label} aria-pressed={tab === label}
+      {['Overview', 'Log service completion', 'Completion history'].map(label => <Button key={label} aria-pressed={tab === label}
         variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
     </div>
     {!data || (year && String(data.year) !== year) ? <Pending error={error} /> : tab === 'Overview' ? <>
@@ -46,7 +46,8 @@ export default function BetServices({ workspace, onExpired }) {
       </Panel>
       <CreditTable title="Completed today" rows={data.today_credit} />
       <CreditTable title="Work credited this service year" rows={data.annual_credit} />
-    </> : <Completion key={data.year} data={data} base={base} onExpired={onExpired}
+    </> : tab === 'Completion history' ? <History key={data.year} data={data} base={base} onExpired={onExpired} />
+    : <Completion key={data.year} data={data} base={base} onExpired={onExpired}
       onSaved={() => setRevision(value => value + 1)} />}
   </>
 }
@@ -68,6 +69,78 @@ function CreditTable({ title, rows }) {
   return <Panel title={title} subtitle="Credit uses the technician or team recorded when the work was completed.">
     <Grid rows={rows} columns={columns} />
   </Panel>
+}
+
+function History({ data, base, onExpired }) {
+  const [filters, setFilters] = useState({})
+  const [store, setStore] = useState('')
+  const [dates, setDates] = useState({ start: data.year + '-01-01', end: [data.today, data.year + '-12-31'].sort()[0] })
+  const params = new URLSearchParams({ year: data.year, view: 'history', q: store, ...filters })
+  const path = base + '?' + params
+  const { data: report, error } = useResource(path, onExpired, true)
+  const change = (key, value) => setFilters(previous => ({ ...previous, [key]: value }))
+  const choices = object => [{ value: '', label: 'All' }, ...Object.entries(object ?? {})
+    .map(([value, label]) => ({ value, label }))]
+  const services = choices(data.services)
+  return <>
+    <Panel title="Current-cycle store status">
+      <div className="filterbar">
+        <Select label="Current BET owner" value={filters.owner ?? ''} options={choices(report?.owners)} onChange={value => change('owner', value)} />
+        <Select label="Current BET technician" value={filters.technician ?? ''} options={choices(report?.technicians)}
+          onChange={value => change('technician', value)} />
+        <Select label="Completion status" value={filters.status ?? 'All'} options={report?.statuses ?? ['All']}
+          onChange={value => change('status', value)} />
+        <Select label="Current service" value={filters.service ?? ''} options={services} onChange={value => change('service', value)} />
+        <form className="filterbar" onSubmit={event => {
+          event.preventDefault(); setStore(String(new FormData(event.currentTarget).get('store')).trim())
+        }}>
+          <label className="select-control">History store number<input name="store" maxLength={120} /></label>
+          <Button type="submit">Search history</Button>
+          <Button type="reset" onClick={() => setStore('')}>Clear search</Button>
+        </form>
+      </div>
+      {!error && report && <a className="button secondary" href={'/api/' + path + '&format=status'}>
+        <Download size={16} />Export store service status</a>}
+      {report ? <HistoryGrid key={path} rows={report.current} /> : <Pending error={error} />}
+    </Panel>
+    <Panel title="Completion history and audit">
+      <div className="filterbar">
+        <Select label="Completion date range" value={filters.period ?? 'Current BET Cycle'}
+          options={report?.periods ?? ['Current BET Cycle']} onChange={value => {
+            setFilters(previous => ({ ...previous, period: value, ...(value === 'Custom Date Range' && dates) }))
+          }} />
+        <Select label="Historical credited technician or team" value={filters.credit ?? ''}
+          options={[{ value: '', label: 'All' }, ...(report?.credits ?? [])]} onChange={value => change('credit', value)} />
+        <Select label="Historical service" value={filters.historical_service ?? ''} options={services}
+          onChange={value => change('historical_service', value)} />
+        <label><input type="checkbox" checked={filters.voided !== 'false'}
+          onChange={event => change('voided', String(event.target.checked))} /> Include voided entries</label>
+      </div>
+      {filters.period === 'Custom Date Range' && <form className="filterbar" onSubmit={event => {
+        event.preventDefault(); setFilters(previous => ({ ...previous, ...dates }))
+      }}>
+        {Object.entries({ start: 'From', end: 'Through' }).map(([name, label]) =>
+          <label key={name} className="select-control">{label}<input type="date" required value={dates[name]}
+            onChange={event => setDates(previous => ({ ...previous, [name]: event.target.value }))} /></label>)}
+        <Button type="submit">Apply date range</Button>
+      </form>}
+      {error && report && <p role="alert">{error}</p>}
+      {!error && report && <a className="button secondary" href={'/api/' + path + '&format=history'}>
+        <Download size={16} />Export completion history</a>}
+      {report && <>
+        <CreditTable title="Historical work credited" rows={report.productivity} />
+        <HistoryGrid key={path} rows={report.audit} />
+      </>}
+    </Panel>
+  </>
+}
+
+function HistoryGrid({ rows }) {
+  const [page, setPage] = useState(1)
+  const columns = Object.fromEntries(Object.keys(rows[0] ?? {}).map(key => [key, key]))
+  return <><Grid rows={rows.slice((page - 1) * 25, page * 25)} columns={columns} />
+    <Pager page={page} total={rows.length} setPage={setPage} />
+  </>
 }
 
 function Completion({ data, base, onExpired, onSaved }) {

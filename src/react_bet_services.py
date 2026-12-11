@@ -4,8 +4,53 @@ from datetime import date
 from src.bet_services import (
     SERVICES, ServiceActor, completion_report, daily_productivity, read_bet_service_data,
     save_bet_service_completion, service_status_rows, service_totals, team_progress,
-    void_bet_service_completion, working_today,
+    void_bet_service_completion, working_today, reporting_range,
 )
+from src.bet_service_reporting import STATUS_FILTERS, filter_status, history_table, status_table
+from src.react_workflows import json_records
+
+PERIODS = ("Today", "This Week", "This Month", "Current BET Cycle", "Custom Date Range")
+
+
+def history(session, year, query, params):
+    status = params.get("status", "All")
+    period = params.get("period", "Current BET Cycle")
+    service, historical_service = params.get("service", ""), params.get("historical_service", "")
+    if status not in STATUS_FILTERS or period not in PERIODS or any(key and key not in SERVICES for key in (service, historical_service)):
+        raise ValueError("Choose valid service, date range, and completion filters.")
+    today = working_today()
+    custom = None
+    if period == "Custom Date Range":
+        custom = (date.fromisoformat(params.get("start", "")), date.fromisoformat(params.get("end", "")))
+        if custom[1] < custom[0]:
+            raise ValueError("The end date must be on or after the start date.")
+    start, end = reporting_range(period, today, year, custom)
+    data = read_bet_service_data(session, year)
+    stores = service_status_rows(data)
+    owner, technician, credit = (params.get(key, "") for key in ("owner", "technician", "credit"))
+    selected = filter_status([row for row in stores if
+        (not owner or row["owner_key"] == owner) and (not technician or row["technician_key"] == technician)
+        and (not service or row[service + "_applicable"] or row[service + "_complete"])
+        and query.casefold() in str(row["store_number"]).casefold()], status)
+    owned = {row["id"] for row in stores if row["owner_key"] == owner}
+    records = completion_report(data, start, end, params.get("voided") != "false")
+    credits = sorted({row["bet_employee_name"] or row["bet_team_name"] or "Unassigned" for row in records})
+    records = [row for row in records if (not owner or row["store_id"] in owned)
+               and (not credit or (row["bet_employee_name"] or row["bet_team_name"] or "Unassigned") == credit)
+               and (not historical_service or row["service_type"] == historical_service)
+               and query.casefold() in row["store_number"].casefold()]
+    current, audit = status_table(selected), history_table(records)
+    kind = params.get("format")
+    if kind:
+        frame = current if kind == "status" else audit
+        frame = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
+        return frame.to_csv(index=False).encode("utf-8")
+    return {
+        "current": json_records(current), "audit": json_records(audit), "productivity": daily_productivity(records),
+        "owners": {row["owner_key"]: row["owner_label"] for row in stores},
+        "technicians": {row["technician_key"]: row["technician_label"] for row in stores},
+        "credits": credits, "statuses": STATUS_FILTERS, "periods": PERIODS,
+    }
 
 
 def service_year(value):

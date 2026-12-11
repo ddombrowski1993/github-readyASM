@@ -1756,11 +1756,33 @@ def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(
         assert client.post(base, headers=headers, json={**void, "confirmed": False}).status_code == 400
         assert client.post(base, headers=headers, json=void).json() == {"voided": True}
         assert client.get(base).json()["totals"]["power_washing_applicable_completed"] == 0
+        filters = {"view": "history", "period": "Today", "q": "101"}
+        history = client.get(base, params=filters).json()
+        assert history["audit"][0]["Entry Status"] == "Voided"
+        assert history["audit"][0]["Correction Reason"] == "Wrong date"
+        assert history["productivity"] == []
+        assert client.get(base, params={**filters, "voided": "false"}).json()["audit"] == []
+        csv = client.get(base, params={**filters, "format": "history"})
+        assert b"Wrong date" in csv.content and b"WO-BET-1" in csv.content
+        assert b"Still Needed" in client.get(base, params={**filters, "format": "status"}).content
+        assert client.get(base, params={**filters, "period": "Custom Date Range", "start": today.isoformat(),
+                                       "end": "2000-01-01"}).status_code == 400
+        assert client.get(base.replace("/3/", "/4/"), params={**filters, "format": "history"}).status_code == 403
     with api_environment.connect() as connection:
         entry = connection.execute(text("select active, void_reason from fp_member.bet_service_completions")).one()
         assert tuple(entry) == (False, "Wrong date")
         assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id = 1")) == 1
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+    for username in ("manager", "admin"):
+        with TestClient(create_app(), base_url=origin) as client:
+            assert client.post("/api/login", headers=headers,
+                               json={"identifier": username, "password": "test-password"}).is_success
+            save = client.post(base, headers=headers, json={**payload, "services": ["lot_striping"], "override": True,
+                                                           "team_id": 1, "override_reason": "Verified team credit"})
+            assert save.is_success and len(save.json()["created"]) == (1 if username == "manager" else 0)
+            rows = client.get(base, params={"view": "history", "historical_service": "lot_striping",
+                                            "credit": "Existing BET team"}).json()["audit"]
+            assert rows[0]["Entered By"] == "manager Sample"
 
 
 def test_landscaping_filtered_map_and_exports_match_streamlit(api_environment, monkeypatch):
