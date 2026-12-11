@@ -240,6 +240,40 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_settings_hard_delete_blocks_history_and_requires_confirmation(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/settings/delete-record"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.stores (store_number, store_name, active, created_at, updated_at)
+            values ('45201', 'Disposable record', true, now(), now()),
+                   ('45202', 'Browser disposable record', true, now(), now());
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        assert client.get(path).status_code == 403
+        assert client.post(path, headers=headers, json={}).status_code == 403
+        assert client.post("/api/login", headers=headers, json={"identifier": "admin", "password": "test-password"}).is_success
+        values = {"kind": "store", "confirmation": "DELETE"}
+        retained = client.get(path, params={"kind": "store", "q": "101"}).json()["rows"][0]
+        assert client.post(path, headers=headers,
+                           json={**values, "id": retained["id"], "version": retained["updated_at"]}).status_code == 409
+        disposable = client.get(path, params={"kind": "store", "q": "45201"}).json()["rows"][0]
+        data = {**values, "id": disposable["id"], "version": disposable["updated_at"]}
+        assert client.post(path, headers=headers, json={**data, "confirmation": "delete"}).status_code == 400
+        assert client.post(path, headers=headers, json={**data, "version": "stale"}).status_code == 409
+        assert client.post(path, headers=headers, json=data).is_success
+        assert client.get(path, params={"kind": "store", "q": "45201"}).json()["total"] == 0
+        assert client.get("/api/workspaces/4/stores/1").json()["store_name"] == "Outside store"
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
+        assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+
+
 def test_managed_account_summary_counts_and_workspace_scope(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

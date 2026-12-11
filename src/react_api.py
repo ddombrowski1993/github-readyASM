@@ -374,6 +374,68 @@ def settings_managed_summary(request):
     return safe_json({"rows": rows})
 
 
+def settings_delete_target(kind):
+    from src.models import Employee, Store
+
+    if kind == "employee":
+        return Employee, Employee.full_name
+    if kind == "store":
+        return Store, Store.store_number
+    raise ApiError(400, "Choose an employee or store record type.")
+
+
+def settings_delete_records(request):
+    from sqlalchemy import func, select
+
+    admin_actor(request)
+    schema = workspace_schema(request)
+    query, page = search_params(request)
+    model, label = settings_delete_target(request.query_params.get("kind", "employee"))
+    criteria = func.strpos(func.lower(label), query.lower()) > 0 if query else True
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        total = session.scalar(select(func.count()).select_from(model).where(criteria))
+        rows = session.execute(select(model.id, label.label("label"), model.active, model.updated_at).where(criteria)
+                               .order_by(label, model.id).limit(25).offset((page - 1) * 25)).mappings()
+        return safe_json({"rows": [dict(row) for row in rows], "total": total})
+
+
+async def settings_delete_write(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_settings_delete, request, await json_payload(request, limit=2048))
+
+
+def commit_settings_delete(request, payload):
+    from src.database import write_undo_snapshot
+    from src.models import AuditLog
+    from src.record_dependencies import related_record_count
+
+    actor = admin_actor(request)
+    schema = workspace_schema(request)
+    model, label = settings_delete_target(payload.get("kind"))
+    identifier = payload.get("id")
+    if type(identifier) is not int or identifier < 1 or payload.get("confirmation") != "DELETE":
+        raise ApiError(400, "Select a record and type DELETE to confirm.")
+    table = model.__tablename__
+    try:
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            row = session.get(model, identifier, with_for_update=True)
+            if row is None:
+                raise ApiError(404, "Record not found in this workspace.")
+            if not row.updated_at or payload.get("version") != row.updated_at.isoformat():
+                raise ApiError(409, "The record has changed. Refresh before deleting.")
+            references = related_record_count(session, table, identifier)
+            if references:
+                raise ApiError(409, f"This record has {references} related records. Keep it inactive to preserve its history.")
+            write_undo_snapshot(session.connection(), [table], "Admin record deletion")
+            session.delete(row)
+            session.add(AuditLog(action_type="admin hard delete", table_name=table, record_id=identifier,
+                                 description=f"{actor['username']} deleted {getattr(row, label.key)}."))
+            session.commit()
+    except IntegrityError:
+        raise ApiError(409, "Related records prevent deletion.") from None
+    return JSONResponse({"message": "Record deleted."})
+
+
 async def settings_sample_write(request):
     require_origin(request)
     return await run_in_threadpool(commit_settings_sample, request, await json_payload(request, limit=2048))
@@ -3036,6 +3098,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/settings/backup", settings_backup),
         Route("/api/workspaces/{workspace}/settings/status", settings_status),
         Route("/api/settings/managed-summary", settings_managed_summary),
+        Route("/api/workspaces/{workspace}/settings/delete-record", settings_delete_records),
+        Route("/api/workspaces/{workspace}/settings/delete-record", settings_delete_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/sample", settings_sample_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/restore-preview", settings_restore_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/restore-apply", settings_restore_preview, methods=["POST"]),

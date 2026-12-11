@@ -3,12 +3,12 @@ from datetime import date
 from hashlib import sha256
 
 import pandas as pd
-from sqlalchemy import and_, func, inspect, or_, select, text
+from sqlalchemy import and_, or_, select, text
 
 from src.database import write_undo_snapshot
 from src.employee_deactivation import assigned_store_count_for_role, deactivate_employee, technician_assignment_config
 from src.models import AuditLog, Employee, Store, Team
-from src.bet_models import BetServiceCompletion
+from src.record_dependencies import related_record_count
 from src.pmt_redistribution import PMT_TRANSFER_MODES, apply_pmt_removal_plan, build_pmt_removal_preview
 from src.react_stores import coordinates, workspace_geocoder
 from src.react_territories import TerritoryConflict
@@ -264,18 +264,7 @@ def pmt_transfer(session, identifier, payload, actor=None):
 
 
 def related_employee_count(session, identifier):
-    tables = set(inspect(session.connection()).get_table_names(schema=session.scalar(select(func.current_schema()))))
-    total = 0
-    for table in Employee.metadata.tables.values():
-        if table.name not in tables:
-            continue
-        matching = [column == identifier for column in table.columns
-                    if any(key.target_fullname == "employees.id" for key in column.foreign_keys)]
-        if table is BetServiceCompletion.__table__:
-            matching.append(table.c.bet_employee_id == identifier)
-        if matching:
-            total += session.scalar(select(func.count()).select_from(table).where(or_(*matching)))
-    return total
+    return related_record_count(session, "employees", identifier)
 
 
 def delete_inactive_employee(session, identifier, payload, actor):

@@ -10,7 +10,7 @@ export default function WorkspaceSettings({ workspace, onExpired, navigate, open
   return <>
     <div className="page-title"><h1>Settings</h1></div>
     <div className="filterbar" role="group" aria-label="Settings sections">
-      {['Status', 'Sample data', 'City anchors', 'Backup', 'Audit log', 'Managed accounts'].map(label => <Button key={label} aria-pressed={tab === label}
+      {['Status', 'Sample data', 'City anchors', 'Backup', 'Audit log', 'Managed accounts', 'Hard delete'].map(label => <Button key={label} aria-pressed={tab === label}
         variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
       <Button onClick={() => navigate('Admin controls')}>Account access</Button>
       <Button onClick={() => navigate('My profile')}>My profile</Button>
@@ -18,9 +18,69 @@ export default function WorkspaceSettings({ workspace, onExpired, navigate, open
     {tab === 'Status' ? <WorkspaceStatus workspace={workspace} onExpired={onExpired} />
       : tab === 'Sample data' ? <WorkspaceSamples workspace={workspace} onExpired={onExpired} />
       : tab === 'Managed accounts' ? <ManagedAccountSummary onExpired={onExpired} openWorkspace={openWorkspace} />
+      : tab === 'Hard delete' ? <HardDelete workspace={workspace} onExpired={onExpired} />
       : tab === 'City anchors' ? <CityAnchors workspace={workspace} onExpired={onExpired} />
       : <WorkspaceBackup key={tab} workspace={workspace} onExpired={onExpired} audit={tab === 'Audit log'} />}
   </>
+}
+
+function HardDelete({ workspace, onExpired }) {
+  const path = 'workspaces/' + workspace + '/settings/delete-record'
+  const [kind, setKind] = useState('employee')
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const [revision, setRevision] = useState(0)
+  const [selected, setSelected] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [failure, setFailure] = useState('')
+  const { data, error } = useResource(path + '?' + new URLSearchParams({ kind, q: query, page, revision }), onExpired)
+  const record = data?.rows.find(row => String(row.id) === selected)
+  function choose(value) {
+    setSelected(value)
+    setConfirmation('')
+  }
+  async function remove() {
+    if (!record || confirmation !== 'DELETE') return
+    setBusy(true)
+    setNotice('')
+    setFailure('')
+    try {
+      const result = await post(path, { kind, id: record.id, version: record.updated_at, confirmation })
+      setNotice(result.message)
+      choose('')
+      setRevision(value => value + 1)
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setFailure(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Panel title="Hard delete" subtitle="Permanently remove an employee or store record. Use inactive status for records with operational history.">
+    <form className="filterbar" onSubmit={event => { event.preventDefault(); choose(''); setQuery(search); setPage(1) }}>
+      <Select label="Record type" value={kind} disabled={busy}
+        onChange={value => { choose(''); setKind(value); setPage(1) }}
+        options={[{ value: 'employee', label: 'Employee' }, { value: 'store', label: 'Store' }]} />
+      <label className="select-control">Find a record<input value={search} disabled={busy} maxLength={120} onChange={event => setSearch(event.target.value)} /></label>
+      <Button type="submit" disabled={busy}>Search records</Button>
+    </form>
+    {error || !data ? <Pending error={error} /> : <div className="filterbar">
+      <Select label="Record" value={selected} disabled={busy} onChange={choose} options={[
+        { value: '', label: 'Choose a record' }, ...data.rows.map(row => ({ value: String(row.id),
+          label: row.label + ' · ' + (row.active ? 'Active' : 'Inactive') })),
+      ]} />
+      <Button disabled={busy || page === 1} onClick={() => { choose(''); setPage(value => value - 1) }}>Previous records</Button>
+      <Button disabled={busy || page * 25 >= data.total} onClick={() => { choose(''); setPage(value => value + 1) }}>Next records</Button>
+      <label className="select-control">Type DELETE to confirm<input value={confirmation} disabled={busy || !record}
+        onChange={event => setConfirmation(event.target.value)} /></label>
+      <Button variant="primary" disabled={busy || !record || confirmation !== 'DELETE'} onClick={remove}>Permanently delete record</Button>
+    </div>}
+    {notice && <p role="status">{notice}</p>}
+    {failure && <p role="alert">{failure}</p>}
+  </Panel>
 }
 
 const summaryFields = { email: 'Email', role: 'Role', position_title: 'Position', s_number: 'S Number',
