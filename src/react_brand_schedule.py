@@ -96,7 +96,7 @@ def change_run_state(session, run, data, actor):
 
 
 BET_DELAY_REASONS = ("Rain Delay", "Snow Delay", "Crew Call-Off", "Team Unavailable", "Manual Schedule Adjustment", "Other",
-                     "Deferred Work Orders Completed Instead")
+                     "Deferred Work Orders Completed Instead", "Pull Future Work Forward")
 
 
 def deferred_choices(query):
@@ -121,8 +121,13 @@ def adjust_published_run(session, run, data, actor):
         raise ValueError("Select unfinished BET stops or deferred work orders.")
     if reason == "Deferred Work Orders Completed Instead" and not deferred:
         raise ValueError("Select at least one deferred work order.")
+    pulling = reason == "Pull Future Work Forward"
+    if pulling and (not ids or deferred):
+        raise ValueError("Choose future BET stops to pull forward.")
     target = date.fromisoformat(str(data.get("resume", ""))) if ids else affected
-    if ids and (target <= affected or target.year >= 9999):
+    if pulling and target >= affected:
+        raise ValueError("Choose a working date before the future source date.")
+    if ids and not pulling and (target <= affected or target.year >= 9999):
         raise ValueError("Choose a target date after the affected date.")
     if ids and (type(capacity) is not int or not 1 <= capacity <= 50 or not isinstance(weekdays, list)
             or not weekdays or any(day not in DAYS for day in weekdays)):
@@ -170,7 +175,10 @@ def adjust_published_run(session, run, data, actor):
     )
     session.add(AuditLog(action_type=reason, table_name="schedules", record_id=run,
                          description=f"{actor} moved {count} BET stops from {affected} to {target} and assigned {added} deferred orders. {notes}"))
-    return {"status": "Published", "items": count, "deferred_added": added}
+    result = {"status": "Published", "items": count, "deferred_added": added}
+    if pulling:
+        result["end_date"] = schedule.end_date.isoformat()
+    return result
 
 
 def published_log(query, run):

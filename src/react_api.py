@@ -1801,7 +1801,9 @@ async def bet_published_state(request):
 
 def apply_bet_published_state(request, data):
     actor, _, schema = workspace_context(request)
-    if data.get("confirm") is not True:
+    preview = (data.get("preview") is True and data.get("action") == "adjust"
+               and data.get("reason") == "Pull Future Work Forward")
+    if not preview and data.get("confirm") is not True:
         raise ApiError(400, "Confirm the schedule change.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
@@ -1814,7 +1816,8 @@ def apply_bet_published_state(request, data):
             raise ApiError(400, str(error)) from None
         if result is None:
             raise ApiError(404, "BET schedule not found.")
-        session.commit()
+        if not preview:
+            session.commit()
     return JSONResponse(result)
 
 

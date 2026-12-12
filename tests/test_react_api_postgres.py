@@ -1960,6 +1960,14 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         assert adjusted["stops"][0]["work_type"] == "Deferred Work Order" and adjusted["deferred_choices"] == []
         assert client.post(detail + "/state", headers=headers, json=adjust | {"ids": []}).status_code == 409
         assert adjusted["history"][0]["adjustment_type"] == "Rain Delay"
+        pull = adjust | {"reason": "Pull Future Work Forward", "affected": "2027-01-26",
+                         "resume": "2027-01-25", "weekdays": ["Monday", "Tuesday"],
+                         "ids": [adjusted["stops"][-1]["id"]], "deferred_ids": []}
+        preview = client.post(detail + "/state", headers=headers, json=pull | {"preview": True, "confirm": False})
+        assert preview.json()["end_date"] == "2027-01-25"
+        assert client.get(detail).json()["stops"][-1]["schedule_date"][:10] == "2027-01-26"
+        assert client.post(detail + "/state", headers=headers, json=pull).json()["end_date"] == "2027-01-25"
+        assert client.get(detail).json()["stops"][-1]["schedule_date"][:10] == "2027-01-25"
         with api_environment.connect() as conn:
             assert conn.scalar(text("select rain_delay from fp_member.schedule_items where id=:id"),
                                {"id": adjust["ids"][0]}) is True

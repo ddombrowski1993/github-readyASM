@@ -15,19 +15,26 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
   const action = adjusting ? 'adjust' : paused ? 'resume' : 'pause'
   const titles = { adjust: 'Weather or call-off adjustment', pause: 'Pause BET schedule', resume: 'Resume BET schedule' }
   const reasons = ['Rain Delay', 'Snow Delay', 'Crew Call-Off', 'Team Unavailable', 'Manual Schedule Adjustment', 'Other',
-    'Deferred Work Orders Completed Instead']
+    'Deferred Work Orders Completed Instead', 'Pull Future Work Forward']
   const [form, setForm] = useState({ affected: localDay(new Date()), resume: localDay(new Date()),
     capacity: 2, weekdays, notes: '', confirm: false, reason: reasons[0], ids: [], deferred_ids: [] })
   const movesStops = paused || (adjusting && form.ids.length > 0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const set = (key, value) => setForm(previous => ({ ...previous, [key]: value }))
+  const [preview, setPreview] = useState(null)
+  const pulling = adjusting && form.reason === 'Pull Future Work Forward'
+  const set = (key, value) => {
+    setForm(previous => ({ ...previous, confirm: false, [key]: value, ...(key === 'reason' ? { deferred_ids: [] } : {}) }))
+    if (key !== 'confirm') setPreview(null)
+  }
   async function submit(event) {
     event.preventDefault()
     setError('')
     setBusy(true)
     try {
-      onSaved(await post(path + '/state', { ...form, action }))
+      const result = await post(path + '/state', { ...form, action, preview: pulling && !preview })
+      if (pulling && !preview) setPreview(result)
+      else onSaved(result)
     } catch (failure) {
       if (failure.status === 401) onExpired()
       else setError(failure.message)
@@ -37,10 +44,11 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
     <summary>{titles[action]}</summary>
     <form onSubmit={submit}>
       <div className="filterbar">
-        <label className="select-control">{adjusting ? 'Affected BET date' : 'Pause start date'}<input type="date" required value={form.affected}
-          onChange={e => setForm(current => ({ ...current, affected: e.target.value, ids: [], confirm: false }))} /></label>
+        <label className="select-control">{pulling ? 'Future source date' : adjusting ? 'Affected BET date' : 'Pause start date'}<input type="date" required value={form.affected}
+          onChange={e => { setForm(current => ({ ...current, affected: e.target.value, ids: [], confirm: false })); setPreview(null) }} /></label>
         {movesStops && <>
-          <label className="select-control">{adjusting ? 'Target BET date' : 'Resume date'}<input type="date" required min={form.affected} value={form.resume}
+          <label className="select-control">{pulling ? 'Working date to fill' : adjusting ? 'Target BET date' : 'Resume date'}<input type="date" required
+            min={pulling ? undefined : form.affected} max={pulling ? form.affected : undefined} value={form.resume}
             onChange={e => set('resume', e.target.value)} /></label>
           <label className="select-control">Stops per day<input type="number" required min={1} max={50} value={form.capacity}
             onChange={e => set('capacity', Number(e.target.value))} /></label>
@@ -60,7 +68,7 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
               onChange={e => set('ids', e.target.checked ? [...form.ids, row.id] : form.ids.filter(id => id !== row.id))} />
               Store {row.store_number} · {row.team_name || 'Unassigned'}</label>)}
         </fieldset>
-        {deferred.length > 0 && <fieldset><legend>Deferred work to assign on the affected date</legend>
+        {!pulling && deferred.length > 0 && <fieldset><legend>Deferred work to assign on the affected date</legend>
           {deferred.map(row => <label className="checkbox-row" key={row.id}><input type="checkbox"
             checked={form.deferred_ids.includes(row.id)} onChange={e => set('deferred_ids', e.target.checked
               ? [...form.deferred_ids, row.id] : form.deferred_ids.filter(id => id !== row.id))} />
@@ -71,11 +79,12 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
       </>}
       <label className="select-control">Schedule adjustment notes<textarea maxLength={8000} value={form.notes}
         onChange={e => set('notes', e.target.value)} /></label>
-      <label className="checkbox-row"><input type="checkbox" checked={form.confirm} onChange={e => set('confirm', e.target.checked)} />
-        Confirm {action} for {run.schedule_name}</label>
-      <Button variant="primary" type="submit" disabled={busy || !form.confirm || (movesStops && !form.weekdays.length)
+      {preview && <p role="status">{preview.items} selected stops · projected schedule finish {preview.end_date}.</p>}
+      {(!pulling || preview) && <label className="checkbox-row"><input type="checkbox" checked={form.confirm} onChange={e => set('confirm', e.target.checked)} />
+        Confirm {action} for {run.schedule_name}</label>}
+      <Button variant="primary" type="submit" disabled={busy || ((!pulling || preview) && !form.confirm) || (movesStops && !form.weekdays.length)
         || (adjusting && !form.ids.length && !form.deferred_ids.length)}>
-        {adjusting ? 'Apply BET adjustment' : paused ? 'Apply resume' : 'Apply pause'}
+        {pulling && !preview ? 'Preview pull-forward' : adjusting ? 'Apply BET adjustment' : paused ? 'Apply resume' : 'Apply pause'}
       </Button>
       {error && <p role="alert">{error}</p>}
     </form>
