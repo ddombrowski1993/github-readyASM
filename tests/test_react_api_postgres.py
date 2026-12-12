@@ -1024,6 +1024,59 @@ def test_employee_profile_create_edit_and_validate_workspace_references(api_envi
         assert current["phone"] == "555-0101" and current["active"] is True
 
 
+def test_team_auto_assignment_and_clear(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    with api_environment.begin() as c:
+        c.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into teams(team_name,team_type,city,state,active,created_at,updated_at)
+            values ('South','Brand Enhancement','Houston','TX',true,now(),now()),
+                   ('North','PMT','Dallas','TX',true,now(),now());
+            insert into map_areas(area_type,area_name,team_id,employee_id,geometry_json,active,created_at,updated_at)
+            values ('PMT','North',3,2,'{}',true,now(),now());
+            update stores set latitude=32.78, longitude=-96.8;
+            insert into stores(store_number,latitude,longitude,active,created_at,updated_at)
+            values ('202',29.76,-95.37,true,now(),now());
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier":"member","password":"test-password"}).is_success
+
+        def submit(layer="bet", workspace=3, **opts):
+            return client.post(f"/api/workspaces/{workspace}/map/auto", headers=headers,
+                               json={"layer":layer, **opts})
+
+        assert submit(workspace=4, action="options").status_code == 403
+        assert submit(teams=[3]).status_code == 400
+        assert submit(teams=[1,2]).status_code == 400
+        first = submit(action="options").json()["teams"][0]
+        fix = dict(action="anchor", team=1, city="Dallas", state="TX", apply=True, confirm=True, version=first["version"])
+        assert submit(**fix).is_success
+        assert submit(**fix).status_code == 409
+        assert [r["target"] for r in submit(teams=[1,2]).json()["rows"]] == [1,2]
+        opts = dict(teams=[1,2], moves={"1":2})
+        preview = submit(**opts).json()
+        assert submit(teams=[1,2], apply=True, confirm=True, signature=preview["signature"]).status_code == 409
+        assert submit(**opts, apply=True, confirm=True, signature=preview["signature"]).json() == {"updated":2}
+        with api_environment.connect() as c:
+            assert c.execute(text("select assigned_brand_team_id, assigned_pmt_employee_id from fp_member.stores order by id")).all() == [(2,1),(2,None)]
+        pmt = submit("pmt", teams=[3]).json()
+        assert submit("pmt", teams=[3], apply=True, confirm=True, signature=pmt["signature"]).is_success
+        clear = submit(action="clear").json()
+        assert clear["stores"] == 2
+        removal = dict(action="clear", apply=True, confirm=True, signature=clear["signature"])
+        assert submit(**removal).status_code == 409
+        assert submit(**removal, text="CLEAR").json() == {"updated":2}
+        assert submit(**removal, text="CLEAR").status_code == 409
+        with api_environment.connect() as c:
+            assert c.execute(text("select assigned_brand_team_id, assigned_pmt_employee_id from fp_member.stores")).all() == [(None,2),(None,2)]
+            assert c.scalar(text("select count(*) from fp_member.pmt_assignment_changes")) == 2
+            assert c.scalar(text("select count(*) from fp_member.map_areas where active")) == 1
+
+
 def test_calibration_split(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

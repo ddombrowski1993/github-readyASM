@@ -179,6 +179,169 @@ def edit_territory(session, data, identifier, actor):
     return area.id
 
 
+def team_auto_assignment(session, data, actor):
+    from src.maps import stable_color
+    from src.territory_auto_assign import auto_assign, team_anchor_center
+
+    layer = data.get("layer")
+    if not isinstance(layer, str) or layer not in LAYERS:
+        raise ValueError("Choose an assignment layer.")
+    group = LAYERS[layer]
+    config = GROUPS[group]
+    team_field, employee_field = config["team_field"], config["employee_field"]
+    save = data.get("apply") is True
+    action = data.get("action", "assign")
+    if action not in ("assign", "options", "anchor", "clear"):
+        raise ValueError("Choose a map action.")
+    if save and data.get("confirm") is not True:
+        raise ValueError("Confirm the reviewed changes.")
+
+    def records(model, condition):
+        stmt = select(model).where(condition).order_by(model.id)
+        return session.scalars(stmt.with_for_update() if save else stmt).all()
+
+    eligible = select(getattr(Store, team_field)).where(Store.active.is_(True))
+    teams = records(Team, Team.active.is_(True) & ((Team.team_type == group) |
+                    (Team.team_type.in_(["Other", ""]) & Team.id.in_(eligible))))
+    teams.sort(key=lambda t: t.team_name)
+    if action == "options":
+        return {"teams": [dict(id=t.id, name=t.team_name, city=t.city or "", state=t.state or "",
+                               version=t.updated_at.isoformat()) for t in teams]}
+    if action == "anchor":
+        team = next((t for t in teams if t.id == data.get("team")), None)
+        if not save or not team or type(data.get("team")) is not int or team.updated_at.isoformat() != data.get("version"):
+            raise TerritoryConflict("Reload the team before updating its anchor.")
+        city, state = data.get("city"), data.get("state")
+        if (not isinstance(city, str) or not 0 < len(city.strip()) <= 120 or not isinstance(state, str)
+                or not re.fullmatch("[a-zA-Z]{2}", state.strip())):
+            raise ValueError("Enter a city and two-letter state.")
+        write_undo_snapshot(session.connection(), ["teams"], "Team city anchor")
+        team.city, team.state = city.strip(), state.strip().upper()
+        session.add(AuditLog(action_type="Team anchor updated", table_name="teams", record_id=team.id,
+                             description=f"Updated {group} team anchor. Actor: {actor}"))
+        return {"updated": 1}
+
+    stores = records(Store, True if action == "clear" else Store.active.is_(True))
+    areas = records(MapArea, MapArea.active.is_(True) & (MapArea.area_type == group))
+    versions = [[(obj.id, str(obj.updated_at)) for obj in collection] for collection in (teams, stores, areas)]
+    tables = ["stores", "map_areas"] + (["pmt_assignment_changes"] if layer == "pmt" else [])
+    batch = uuid4().hex
+    if action == "clear":
+        affected = [s for s in stores if getattr(s, team_field) or getattr(s, employee_field)]
+        signature = sha256(json.dumps([group, "clear", versions, [s.id for s in affected]]).encode()).hexdigest()
+        if not save:
+            return {"stores": len(affected), "areas": len(areas), "signature": signature}
+        if data.get("text") != "CLEAR" or signature != data.get("signature"):
+            raise TerritoryConflict("Review current counts and type CLEAR to confirm.")
+        write_undo_snapshot(session.connection(), tables, f"Clear {group} assignments")
+        for store in affected:
+            if layer == "pmt":
+                apply_pmt_assignment_change(store, None, None, "PMT Map", "Removed", batch, actor=actor)
+            else:
+                setattr(store, team_field, None)
+                setattr(store, employee_field, None)
+        for area in areas:
+            area.active = False
+        session.add(AuditLog(action_type="Assignments cleared", table_name="stores",
+                             description=f"{group}: {len(affected)} stores, {len(areas)} areas. Actor: {actor}"))
+        return {"updated": len(affected)}
+
+    included = data.get("teams")
+    if (not isinstance(included, list) or not included or any(type(i) is not int for i in included)
+            or len(set(included)) != len(included) or not set(included).issubset(t.id for t in teams)):
+        raise ValueError("Select active teams in this service.")
+    active = {t.id: t for t in teams if t.id in included}
+    boundaries = {}
+    for area in areas:
+        if area.team_id not in active:
+            continue
+        if area.team_id in boundaries:
+            raise ValueError("Resolve duplicate areas for " + active[area.team_id].team_name)
+        boundaries[area.team_id] = area
+    candidates = {s.id: s for s in stores if (s.service_type or "Standard") == "Standard"}
+    points = pd.DataFrame([dict(id=s.id, store_number=s.store_number, address=s.address, city=s.city, state=s.state,
+                                latitude=s.latitude, longitude=s.longitude, current=getattr(s, team_field))
+                           for s in candidates.values() if s.latitude is not None and s.longitude is not None
+                           and abs(s.latitude) <= 90 and abs(s.longitude) <= 180])
+    if points.empty:
+        raise ValueError("No eligible stores with coordinates.")
+    center, geocode = workspace_geocoder(session, partial(read_query, session=session))
+
+    def locate(city, state):
+        result = geocode("", city, state, "")
+        return (result["latitude"], result["longitude"]) if result else None
+
+    centers, anchors, owners = {}, [], {}
+    for team in active.values():
+        area = boundaries.get(team.id)
+        person = session.get(Employee, area.employee_id) if layer != "bet" and area and area.employee_id else None
+        if person and (not person.active or not employee_role_matches(person.role, group)):
+            raise ValueError("Review the technician for " + team.team_name)
+        owners[team.id] = person.id if person else None
+        row = dict(id=team.id, team_name=team.team_name, city=team.city or "", state=team.state or "",
+                   technician=person.full_name if person else None,
+                   color=(area.color if area else None) or stable_color(team.team_name))
+        anchor, issue = team_anchor_center(row, points, app_city_center_for=center, city_state_anchor=locate)
+        if issue:
+            raise ValueError(team.team_name + " · " + issue)
+        centers[team.id] = (anchor, "")
+        anchors.append(row)
+    preview = auto_assign(points, pd.DataFrame(anchors), group, team_anchor_center=lambda t, _: centers[t["id"]])
+    rows = json_records(preview.drop(columns=["proposed_team_name"]).rename(columns={"proposed_team_id": "target"}))
+    manual = data.get("moves", {})
+    if not isinstance(manual, dict) or not set(manual).issubset({str(row["id"]) for row in rows}) or any(
+            type(v) is not int or v not in active for v in manual.values()):
+        raise ValueError("Choose mapped stores and an included team.")
+    names = {t.id: t.team_name for t in teams}
+    technicians = dict(session.execute(select(Employee.id, Employee.full_name).where(
+        Employee.id.in_({getattr(s, employee_field) for s in candidates.values()} - {None})
+    )).all())
+    for row in rows:
+        row["current_name"] = names.get(row["current"], "Other team" if row["current"] else "Unassigned")
+        person = technicians.get(getattr(candidates[row["id"]], employee_field))
+        if person:
+            row["current_name"] = " · ".join(filter(None, (person, names.get(row["current"]))))
+        if str(row["id"]) in manual:
+            row.update(target=manual[str(row["id"])], assignment_reason="Manual preview move")
+    signature = sha256(json.dumps([group, anchors, owners, versions, rows], sort_keys=True).encode()).hexdigest()
+    if not save:
+        return dict(rows=rows, anchors=anchors, signature=signature, excluded=[], missing=len(candidates)-len(rows))
+    if data.get("signature") != signature:
+        raise TerritoryConflict("Assignments or teams changed. Review again.")
+    write_undo_snapshot(session.connection(), tables, f"{group} bulk auto assignment")
+    previous_teams = {getattr(candidates[row["id"]], team_field) for row in rows}
+    for row in rows:
+        store, team_id = candidates[row["id"]], row["target"]
+        owner = owners[team_id]
+        if layer == "pmt":
+            apply_pmt_assignment_change(store, owner, team_id, "PMT Map", "Reassigned", batch, actor=actor)
+        else:
+            setattr(store, team_field, team_id)
+            if owner:
+                setattr(store, employee_field, owner)
+    for area in areas:
+        if area.team_id and area.team_id in previous_teams and area.team_id not in active:
+            area.assigned_store_ids = json.dumps([s.id for s in stores if getattr(s, team_field) == area.team_id])
+    for team in active.values():
+        assigned = [s for s in candidates.values() if getattr(s, team_field) == team.id]
+        area = boundaries.get(team.id)
+        if not assigned and not area:
+            continue
+        geometry = territory_rebalance.polygon_from_points(pd.DataFrame(
+            [(s.latitude, s.longitude) for s in assigned], columns=["latitude", "longitude"]))
+        if not area:
+            area = MapArea(team_id=team.id, area_type=group, area_name=team.team_name, active=True,
+                           assignment_type=config["default_assignment"],
+                           geometry_json=json.dumps({"type": "Polygon", "coordinates": [[]]}))
+            session.add(area)
+        area.geometry_json = geometry or area.geometry_json
+        area.color = area.color or stable_color(team.team_name)
+        area.assigned_store_ids = json.dumps([s.id for s in assigned])
+    session.add(AuditLog(action_type="Bulk area assignment", table_name="stores",
+                         description=f"{group}: {len(rows)} stores. Actor: {actor}"))
+    return {"updated": len(rows)}
+
+
 def calibration_split(session, data, actor):
     """Use virtual team IDs until confirmation so a preview never creates teams."""
     from src.maps import stable_color

@@ -4,7 +4,9 @@ import { Button, Panel, Select } from './ui'
 import { post } from './live'
 import { Grid, MapDownload, Pager } from './workflows'
 
-export default function CalibrationSplit({ path, onExpired, onSaved }) {
+export default function CalibrationSplit({ path, onExpired, onSaved, layer, group, teams }) {
+  const bulk = Boolean(layer)
+  const title = bulk ? group + ' team assignment' : 'Calibration area split'
   const [scope, setScope] = useState('unassigned')
   const [preview, setPreview] = useState(null)
   const [selected, setSelected] = useState([])
@@ -21,8 +23,8 @@ export default function CalibrationSplit({ path, onExpired, onSaved }) {
     setError('')
     setMessage('')
     try {
-      const result = await post(path + '/split', {
-        scope, moves: edits, apply, confirm: confirmed, signature: preview?.signature,
+      const result = await post(path + (bulk ? '/auto' : '/split'), {
+        scope, layer, teams, moves: edits, apply, confirm: confirmed, signature: preview?.signature,
       })
       setSelected([])
       setConfirmed(false)
@@ -30,7 +32,7 @@ export default function CalibrationSplit({ path, onExpired, onSaved }) {
       setPage(1)
       if (apply) {
         setPreview(null)
-        setMessage('Saved Calibration assignments for ' + result.updated + ' stores.')
+        setMessage('Saved ' + (group || 'Calibration') + ' assignments for ' + result.updated + ' stores.')
         onSaved()
       } else {
         setPreview(result)
@@ -45,49 +47,67 @@ export default function CalibrationSplit({ path, onExpired, onSaved }) {
   }
 
   const techs = new Map(preview?.anchors.map(a => [a.id, a]))
-  const name = row => techs.get(row.target).team_name
+  const name = row => {
+    const target = techs.get(row.target)
+    if (bulk && layer !== 'bet') return target.team_name + ' · ' + (target.technician ||
+      (layer === 'pmt' ? 'No PMT assigned' : 'Retain current technician'))
+    return target.team_name
+  }
   const color = row => techs.get(row.target).color
-  const current = row => techs.get(row.current)?.team_name || (row.current ? 'Other technician' : 'Unassigned')
+  const current = row => row.current_name || techs.get(row.current)?.team_name || (row.current ? 'Other technician' : 'Unassigned')
   const details = row => [row.address, row.city, 'Current · ' + current(row), 'Proposed · ' + name(row), row.assignment_reason]
   const toggle = id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
-  return <Panel title="Calibration area split"
-    subtitle="Assign mapped stores to the nearest technician city. The main nearby city takes priority over home city. Review and adjust before saving.">
+  return <Panel title={title}
+    subtitle={bulk ? 'Assign all active mapped field-service stores to the closest selected team city. This can replace existing assignments.' :
+      'Assign mapped stores to the nearest technician city. The main nearby city takes priority over home city. Review and adjust before saving.'}>
     <div className="filterbar">
-      <Select label="Stores to split" disabled={busy} value={scope}
+      {!bulk && <Select label="Stores to split" disabled={busy} value={scope}
         onChange={value => { setScope(value); setPreview(null); setMessage(''); setError('') }}
-        options={[{ value: 'unassigned', label: 'Unassigned Calibration stores only' }, { value: 'all', label: 'All active field-service stores' }]} />
-      <Button disabled={busy} onClick={() => submit({})}>{busy ? 'Working…' : preview ? 'Reset split preview' : 'Preview area split'}</Button>
+        options={[{ value: 'unassigned', label: 'Unassigned Calibration stores only' }, { value: 'all', label: 'All active field-service stores' }]} />}
+      <Button disabled={busy} onClick={() => submit({})}>{busy ? 'Working…' : preview ? 'Reset preview' : bulk ? 'Preview auto assignment' : 'Preview area split'}</Button>
     </div>
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     {preview && <>
       <p role="status">{preview.rows.length} stores in preview · {preview.missing} without usable coordinates</p>
+      {layer === 'pmt' && preview.anchors.some(a => !a.technician) && <p role="alert">
+        A selected team has no linked PMT. Saving removes the individual PMT assignment for stores routed to that team.
+      </p>}
       {!!preview.excluded.length && <p>Missing city or state · {preview.excluded.join(', ')}</p>}
       <div className="map-legend">{preview.anchors.map(a => <Button key={a.id} aria-pressed={target === String(a.id)}
         onClick={() => setTarget(String(a.id))}><i style={{ background: a.color }} />
         {a.team_name} · {a.city}, {a.state} · {preview.rows.filter(row => row.target === a.id).length}
       </Button>)}</div>
-      <GeographicMap title="Proposed Calibration territories" stores={preview.rows} describe={details}
+      {bulk && <details><summary>Assignment reasons by team</summary>
+        <Grid columns={{ team: 'Team', nearest: 'Nearest city', manual: 'Manual moves' }}
+          rows={preview.anchors.map(a => {
+            const proposed = preview.rows.filter(row => row.target === a.id)
+            const manual = proposed.filter(row => row.assignment_reason === 'Manual preview move').length
+            return { team: a.team_name, nearest: proposed.length - manual, manual }
+          })} />
+      </details>}
+      <GeographicMap title={title + ' preview'} stores={preview.rows} describe={details}
         selected={selected} colorFor={color} onStore={toggle} onSelection={setSelected} fitKey={scope} />
       <div className="filterbar">
         <Select label="Move selected stores to" value={target} onChange={setTarget} options={[
-          { value: '', label: 'Choose technician' }, ...preview.anchors.map(a => ({ value: String(a.id), label: a.team_name }))]} />
+          { value: '', label: bulk ? 'Choose team' : 'Choose technician' }, ...preview.anchors.map(a => ({ value: String(a.id), label: a.team_name }))]} />
         <Button disabled={busy || !target || !selected.length}
           onClick={() => submit({ ...moves, ...Object.fromEntries(selected.map(id => [id, Number(target)])) })}>
           Move {selected.length} in preview
         </Button>
         <Button onClick={() => setSelected([])}>Clear chosen stores</Button>
-        <MapDownload title="Calibration split preview" filename="calibration_split.html" stores={preview.rows}
-          color={color} label={name} details={details}>Export split map</MapDownload>
+        <MapDownload title={title + ' preview'} filename={bulk ? layer + '_auto_assign.html' : 'calibration_split.html'} stores={preview.rows}
+          color={color} label={name} details={details}>{bulk ? 'Export auto assignment map' : 'Export split map'}</MapDownload>
       </div>
       <Grid columns={{ store_number: 'Store', city: 'City', previous: 'Current', next: 'Proposed', assignment_reason: 'Reason' }}
         rows={preview.rows.slice((page - 1) * 25, page * 25).map(row => ({ ...row, previous: current(row), next: name(row) }))}
         id="id" action={row => <Button aria-pressed={selected.includes(row.id)} onClick={() => toggle(row.id)}>Select store {row.store_number}</Button>} />
       <Pager page={page} setPage={setPage} total={preview.rows.length} allowJump />
       <label className="checkbox-row"><input type="checkbox" checked={confirmed} disabled={busy}
-        onChange={e => setConfirmed(e.target.checked)} /> I reviewed the split and approve updating Calibration teams, assignments and boundaries.</label>
+        onChange={e => setConfirmed(e.target.checked)} /> {bulk ? 'I approve replacing the reviewed ' + group + ' assignments and boundaries.' :
+          'I reviewed the split and approve updating Calibration teams, assignments and boundaries.'}</label>
       <Button disabled={busy || !confirmed || selected.length > 0} variant="primary"
-        onClick={() => submit(moves, true)}>Save Calibration split</Button>
+        onClick={() => submit(moves, true)}>{bulk ? 'Save auto assignments' : 'Save Calibration split'}</Button>
     </>}
   </Panel>
 }

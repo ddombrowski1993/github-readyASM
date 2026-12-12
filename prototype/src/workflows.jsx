@@ -99,6 +99,7 @@ function UnassignedStores({ path, service, onExpired }) {
 
 const ManagedMap = lazy(() => import('./ManagedMap'))
 const CalibrationSplit = lazy(() => import('./CalibrationSplit'))
+const TeamAutoAssign = lazy(() => import('./TeamAutoAssign'))
 
 export function WorkspaceMap({ role, ...props }) {
   const [managed, setManaged] = useState(false)
@@ -121,6 +122,7 @@ function AssignmentEditor({ workspace, onExpired }) {
   const [showRebalance, setShowRebalance] = useState(false)
   const [showRefresh, setShowRefresh] = useState(false)
   const [showSplit, setShowSplit] = useState(false)
+  const [showAuto, setShowAuto] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [showUnassigned, setShowUnassigned] = useState(false)
   const [showBases, setShowBases] = useState(false)
@@ -206,11 +208,18 @@ function AssignmentEditor({ workspace, onExpired }) {
         {showRefresh ? 'Close area refresh' : 'Refresh ' + serviceLabels[service] + ' map areas'}
       </Button>}
       <Button onClick={() => setShowHistory(value => !value)}>Territory and assignment history</Button>
+      <Button aria-expanded={showAuto} onClick={() => setShowAuto(value => !value)}>
+        {showAuto ? 'Close bulk auto assignment' : 'Bulk auto assignment'}
+      </Button>
     </div>
     {!!selectedStores.length && <div className="map-selection"><strong>{selectedStores.length} stores selected</strong>
       <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
       <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
   </Panel>
+  {showAuto && <Suspense fallback={<Pending />}>
+    <TeamAutoAssign key={service} path={path} layer={service} group={serviceLabels[service]} onExpired={onExpired}
+      onSaved={() => { setEditor(null); setSelected([]); setEmployee(''); refresh() }} />
+  </Suspense>}
   {showSplit && service === 'calibration' && <Suspense fallback={<Pending />}>
     <CalibrationSplit path={path} onExpired={onExpired} onSaved={() => {
       setEditor(null); setSelected([]); setEmployee(''); setAreaType('Calibration'); refresh()
