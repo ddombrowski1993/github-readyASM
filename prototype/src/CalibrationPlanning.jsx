@@ -37,6 +37,31 @@ function DraftEditor({ draft, statuses, busy, save }) {
   </form>
 }
 
+function PublishedCalibration({ workspace, revision, onExpired }) {
+  const basePath = 'workspaces/' + workspace + '/calibration-published'
+  const runs = useResource(basePath + '?revision=' + revision, onExpired)
+  const [selection, setSelection] = useState('')
+  const run = runs.data?.find(row => String(row.id) === selection) ?? runs.data?.[0]
+  const path = run ? basePath + '/' + run.id : null
+  const stops = useResource(path, onExpired)
+  return <Panel title="Published Calibration schedules">
+    {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No Calibration schedules have been published yet.</p> : <>
+      <div className="filterbar">
+        <Select label="Calibration schedule run" value={String(run.id)} onChange={setSelection}
+          options={runs.data.map(row => ({ value: String(row.id), label: row.schedule_name }))} />
+        {['xlsx', 'pdf'].map(format => <a key={format} className="button" href={'/api/' + path + '?format=' + format}>
+          <Download size={16} /> {format === 'xlsx' ? 'Published Excel' : 'Published PDF'}
+        </a>)}
+      </div>
+      <p>{run.start_date?.slice(0, 10)} to {run.end_date?.slice(0, 10)} · {run.technician || 'Unassigned'} · {run.status}</p>
+      {!stops.data ? <Pending error={stops.error} /> : <Grid id="id" columns={{
+        schedule_date: 'Date', sequence_number: 'Stop', technician: 'Technician', store_number: 'Store',
+        address: 'Address', city: 'City', state: 'State', status: 'Status', completion_notes: 'Notes',
+      }} rows={stops.data.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))} />}
+    </>}
+  </Panel>
+}
+
 export default function CalibrationPlanning({ workspace, navigate, onExpired }) {
   const now = new Date()
   const dateText = value => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
@@ -55,6 +80,7 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [notice, setNotice] = useState('')
+  const [revision, setRevision] = useState(0)
   const path = 'workspaces/' + workspace + '/calibration-planning'
   const options = useResource(path, onExpired)
   const selected = options.data?.technicians.find(row => String(row.id) === technician) ?? options.data?.technicians[0]
@@ -81,6 +107,7 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
         const result = await post(path + '/publish', { ...recipe, confirm: confirmed, signature: draft.signature,
           name: name || 'Calibration · ' + selected.full_name + ' · ' + settings.start })
         reset()
+        setRevision(value => value + 1)
         setNotice('Published Calibration schedule #' + result.id + ' with ' + result.created + ' stops.')
       } else {
         const response = await fetch('/api/' + path + '/' + action, {
@@ -171,5 +198,6 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
         </div>
       </>}
     </Panel>}
+    <PublishedCalibration workspace={workspace} revision={revision} onExpired={onExpired} />
   </>
 }

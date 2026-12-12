@@ -1936,6 +1936,20 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
         result = client.post(path + "/publish", headers=headers, json=signed)
         assert result.is_success, result.text
         assert result.json()["created"] == 2
+        published = "/api/workspaces/3/calibration-published"
+        run_id = result.json()["id"]
+        assert [(row["id"], row["schedule_name"]) for row in client.get(published).json()] == [(run_id, "Fixture Calibration")]
+        detail = published + "/" + str(run_id)
+        assert [row["store_number"] for row in client.get(detail).json()] == ["202", "101"]
+        excel = client.get(detail, params={"format": "xlsx"})
+        book = load_workbook(BytesIO(excel.content), read_only=True)
+        try:
+            assert book.active["I3"].value == "Rescheduled"
+        finally:
+            book.close()
+        assert client.get(detail, params={"format": "pdf"}).content.startswith(b"%PDF")
+        assert client.get(published + "/1").status_code == 404
+        assert client.get(detail.replace("/3/", "/4/")).status_code == 403
         assert client.post(path + "/publish", headers=headers, json=signed).status_code == 409
         with api_environment.connect() as conn:
             rows = conn.execute(text("""

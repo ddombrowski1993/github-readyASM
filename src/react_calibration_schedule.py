@@ -27,6 +27,29 @@ def options(session):
             "days": DAYS, "statuses": STATUSES}
 
 
+def published_runs(session):
+    return read_query("""
+        select s.id, s.schedule_name, s.start_date, s.end_date, s.status, e.full_name as technician
+        from schedules s left join employees e on e.id = s.employee_id
+        where s.schedule_type = 'Calibration Scheduler'
+        order by s.created_at desc, s.id desc
+    """, session=session)
+
+
+def published_items(session, run):
+    return read_query("""
+        select si.id, si.schedule_date, si.sequence_number, e.full_name as technician,
+               s.store_number, s.address, s.city, s.state, si.status, si.completion_notes
+        from schedule_items si
+        join schedules r on r.id = si.schedule_id
+        left join stores s on s.id = si.store_id
+        left join employees e on e.id = si.employee_id
+        where si.schedule_id = :run and r.schedule_type = 'Calibration Scheduler'
+          and si.work_type = 'Calibration'
+        order by si.schedule_date, si.sequence_number, si.id
+    """, {"run": run}, session=session)
+
+
 def apply_edits(draft, edits, start, end):
     if not isinstance(edits, list) or len(edits) > len(draft):
         raise ValueError("Provide one edit per drafted store.")

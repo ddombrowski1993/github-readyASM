@@ -1794,6 +1794,34 @@ async def bet_planning_action(request):
     )
 
 
+def calibration_published_runs(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return JSONResponse(workflows.json_records(react_calibration_schedule.published_runs(session)))
+
+
+def calibration_published_items(request):
+    from src.schedule_views import report_bytes
+
+    schema = workspace_schema(request)
+    run = request.path_params["run"]
+    format_name = request.query_params.get("format")
+    if format_name not in {None, "xlsx", "pdf"}:
+        raise ApiError(400, "Choose Excel or PDF.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        exists = session.execute(text("""
+            select 1 from schedules where id = :run and schedule_type = 'Calibration Scheduler'
+        """), {"run": run}).scalar()
+        if not exists:
+            raise ApiError(404, "Calibration schedule not found.")
+        frame = react_calibration_schedule.published_items(session, run)
+    if not format_name:
+        return JSONResponse(workflows.json_records(frame))
+    mime = "application/pdf" if format_name == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return Response(report_bytes(frame, format_name, "Calibration Schedule", max_columns=len(frame.columns)),
+                    media_type=mime, headers={"Content-Disposition": f'attachment; filename="calibration_schedule_{run}.{format_name}"'})
+
+
 def calibration_planning_options(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -3306,6 +3334,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_scan),
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_export, methods=["POST"]),
         Route("/api/workspaces/{workspace}/calibration-planning", calibration_planning_options),
+        Route("/api/workspaces/{workspace}/calibration-published", calibration_published_runs),
+        Route("/api/workspaces/{workspace}/calibration-published/{run:int}", calibration_published_items),
         Route("/api/workspaces/{workspace}/calibration-planning/{operation}", calibration_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning", bet_planning_options),
         Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),
