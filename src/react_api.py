@@ -3157,7 +3157,7 @@ def equipment_planned_progress(request):
     detail_kind = params.get("detail", "stores")
     if any(len(value) > 250 for value in (*filters.values(), source or "", month or "", technician or "")):
         raise ApiError(400, "Invalid reporting filter.")
-    if detail_kind not in {"stores", "orders"} or (detail_kind == "orders" and (not month or technician is None)):
+    if detail_kind not in {"stores", "orders", "reported", "unscheduled"} or (detail_kind == "orders" and (not month or technician is None)):
         raise ApiError(400, "Select a scheduled month and technician to view outstanding work.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         snapshot = next((row for row in workflows.reporting_snapshots(session)
@@ -3167,6 +3167,7 @@ def equipment_planned_progress(request):
         try:
             return JSONResponse(workflows.equipment_planned_progress(
                 session, snapshot, filters, source, month, technician, page, store_status, detail_kind, params.get("priority"),
+                earliest=params.get("earliest") == "1", overview_technician=params.get("overview_technician"),
             ))
         except ValueError as error:
             raise ApiError(400, str(error)) from None

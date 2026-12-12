@@ -370,7 +370,10 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
 def equipment_schedule_source(session, cycle, source):
     runs = equipment_schedule.schedule_runs(session, cycle)
     refs = equipment_storage.reference(session, cycle, "schedule")
-    sources = [{"value": str(run.id), "label": f"{run.run_name} · {run.status} · #{run.id}"} for run in runs]
+    sources = [{"value": str(run.id), "label": f"{run.run_name} · {run.status} · #{run.id}",
+                "start": str(run.cycle_start), "end": str(run.cycle_end),
+                "revised": str(run.updated_at or run.created_at or "")[:10], "stores": run.store_count,
+                "technicians": run.technician_count} for run in runs]
     if refs:
         sources.append({"value": "reference", "label": "Imported schedule reference"})
     sources.append({"value": "none", "label": "No schedule selected"})
@@ -903,7 +906,7 @@ def equipment_report(session, snapshot, filters, params):
 
 
 def equipment_planned_progress(session, snapshot, filters, source, month, technician, page,
-                               store_status=None, detail_kind="stores", priority=None):
+                               store_status=None, detail_kind="stores", priority=None, earliest=False, overview_technician=None):
     from src.equipment_report_tables import SCHEDULE_DETAIL
 
     cycle = snapshot["cycle"].replace("-H", " H")
@@ -912,8 +915,28 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     if month and month not in months and month not in relative_months:
         raise ValueError("Choose a scheduled month in this reporting cycle.")
     sources, source, plan = equipment_schedule_source(session, cycle, source)
+    regional_plan = plan
     frame, config = equipment_reporting_data(session, snapshot)
     team, stores, plan = equipment_schedule_scope(session, cycle, frame, filters, plan)
+    start = (page - 1) * 25
+    if detail_kind in {"reported", "unscheduled"}:
+        for key in ("status", "equipment"):
+            if key in filters:
+                team = team[team[key].eq(filters[key])]
+        if detail_kind == "unscheduled":
+            if overview_technician:
+                team = team[team["technician"].eq(overview_technician)]
+            rows = metrics.aggregate(team[~team["store"].isin(plan["store"])], ["technician", "store"])
+            rows = rows.sort_values(["technician", "store"])
+            return {"rows": json_records(rows.iloc[start:start + 25]), "total": len(rows)}
+        rows = equipment_schedule.reported_store_progress(
+            team, equipment_schedule.operational_stores(session, stores), regional_plan, config.get("aliases"),
+        ).sort_values("store")
+        return {"rows": json_records(rows.iloc[start:start + 25]), "total": len(rows),
+                "pairs": int(team[["technician", "store"]].drop_duplicates().shape[0]),
+                "matched": int(rows["scheduled_month"].notna().sum()),
+                "mismatches": int(rows["assignment_mismatch"].sum()),
+                "states": rows["completion_status"].value_counts().to_dict()}
     reporting_stores = set(team["store"])
     aliases = config.get("aliases") or {}
     scheduled_stores = set(plan["store"])
@@ -926,6 +949,7 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
             frame = frame[frame[key].eq(filters[key])]
     progress = equipment_schedule.scheduled_progress(plan, frame[frame["store"].isin(scheduled_stores)], aliases)
     monthly = equipment_schedule.monthly_progress(progress)
+    earlier = equipment_schedule.earlier_incomplete(monthly)
     priorities = equipment_schedule.operational_priorities(progress, snapshot["date"].replace(day=1))
     if priority is not None and priority not in priorities:
         raise ValueError("Choose a valid operational priority.")
@@ -942,7 +966,16 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
         detail = detail[detail["scheduled_month"].astype(str).eq(month)]
     if technician is not None:
         detail = detail[detail["scheduled_technician"].eq(technician)]
-    start = (page - 1) * 25
+    if earliest:
+        if earlier.empty:
+            detail = detail.iloc[:0]
+        else:
+            first = earlier.set_index("technician")["earliest_month"]
+            detail = detail[detail["scheduled_month"].eq(detail["scheduled_technician"].map(first)) & detail["open"].gt(0)]
+    states = {state: int(detail["completion_status"].eq(state).sum()) for state in (
+        equipment_schedule.COMPLETE, equipment_schedule.PARTIAL, equipment_schedule.NOT_STARTED,
+        equipment_schedule.STARTED, equipment_schedule.MISSING,
+    )}
     status_options = [equipment_schedule.COMPLETE, equipment_schedule.PARTIAL, equipment_schedule.NOT_STARTED,
                       equipment_schedule.STARTED, equipment_schedule.MISSING, "Only 1–3 WOs remaining",
                       "Assignment discrepancies", "Work In Progress", "Overdue incomplete"]
@@ -967,7 +1000,7 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
         detail = detail[detail["completion_status"].eq(store_status)]
     return {
         "sources": sources, "source": source, "months": months, "monthly": json_records(monthly),
-        "earlier": json_records(equipment_schedule.earlier_incomplete(monthly)),
+        "earlier": json_records(earlier), "states": states,
         "priorities": {label: int(mask.sum()) for label, mask in priorities.items()},
         "frequently_unfinished": trends.groupby("equipment")["open"].sum().nlargest(3).index.tolist() if not trends.empty else [],
         detail_kind: json_records(detail[fields].iloc[start:start + 25]), "total": len(detail),

@@ -1493,7 +1493,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
     </details>
     <details className="panel">
       <summary>PMT schedule and store progress</summary>
-      <EquipmentPlannedProgress key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/planned'} onStore={lookup}
+      <EquipmentPlannedProgress key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/planned'} onStore={lookup} overviewTech={overviewTech}
         filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
     <Panel title="Equipment work orders" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" />}>
@@ -2230,7 +2230,60 @@ function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpire
   </details>
 }
 
-function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds, onExpired, onStore }) {
+const storeStates = { fully_complete: ['Complete', '#00b86b'], partial: ['Partial', '#06b6d4'], not_started: ['Not started', '#ef4444'],
+  in_progress: ['In progress', '#ff7a00'], no_data: ['Missing reporting', '#8893a3'] }
+const storeRate = value => value == null ? '—' : (value * 100).toFixed(1) + '%'
+
+function EquipmentMonthlyStores({ monthly }) {
+  const [month, setMonth] = useState('')
+  const [page, setPage] = useState(1)
+  const rows = monthly.filter(row => !month || row.scheduled_month.startsWith(month))
+  const totals = new Map()
+  for (const row of rows) {
+    const name = row.scheduled_technician
+    if (!totals.has(name)) totals.set(name, { name })
+    const group = totals.get(name)
+    for (const key of Object.keys(storeStates)) group[key] = (group[key] || 0) + row[key]
+  }
+  return <Panel title="Monthly store totals">
+    <Select label="Store completion chart month" value={month} onChange={value => { setMonth(value); setPage(1) }}
+      options={[{ value: '', label: 'All selected months' }, ...[...new Set(monthly.map(row => row.scheduled_month.slice(0, 10)))].sort()
+        .map(value => ({ value, label: formatReleaseMonth(value) }))]} />
+    <EquipmentStack rows={[...totals.values()]} name="name" fields={storeStates} />
+    <Grid rows={rows.slice((page - 1) * 25, page * 25).map(row => ({ ...row, scheduled_month: formatReleaseMonth(row.scheduled_month),
+      completion: storeRate(row.completion), store_completion: storeRate(row.store_completion) }))} columns={monthlyFields} />
+    {rows.length > 25 && <Pager total={rows.length} page={page} setPage={setPage} allowJump />}
+  </Panel>
+}
+
+function EquipmentCoverage({ path, scope, kind, onExpired, onStore }) {
+  const [open, setOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const { data, error } = useResource(open ? path + '?' + new URLSearchParams({ ...scope, page, detail: kind }) : null, onExpired)
+  const reported = kind === 'reported'
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{reported ? 'All reported store progress' : 'Unscheduled stores with work orders'}</summary>
+    {open && (!data ? <Pending error={error} /> : <>
+      {reported && <>
+        <p>{data.total} reported stores · {data.pairs} technician/store pairs · {data.matched} scheduled · {data.mismatches} assignment discrepancies</p>
+        <EquipmentStack rows={Object.entries(data.states).map(([status, stores]) => ({ status, stores }))}
+          name="status" fields={{ stores: ['Stores', '#2563eb'] }} />
+      </>}
+      <Grid rows={data.rows.map(row => ({ ...row, completion: storeRate(row.completion),
+        scheduled_month: row.scheduled_month ? formatReleaseMonth(row.scheduled_month) : 'Unscheduled',
+        assignment_mismatch: row.assignment_mismatch ? 'Review' : '—' }))}
+        columns={{ store: 'Store', ...(reported ? { reported_technician: 'Reported technician', current_pmt: 'Current PMT',
+          scheduled_technician: 'Scheduled technician', scheduled_month: 'Scheduled month', completion_status: 'Status',
+          assignment_mismatch: 'Assignment mismatch' } : { technician: 'Technician' }),
+          total: 'Orders', eligible: 'Eligible', closed: 'Complete', open: 'Remaining', completion: 'Completion',
+          wip: 'In progress', cancelled: 'Cancelled', unknown: 'Unknown' }}
+        action={row => <Button onClick={() => onStore(row.store, scope.source)}>Inspect store {row.store}</Button>} />
+      <Pager page={page} total={data.total} setPage={setPage} allowJump />
+    </>)}
+  </details>
+}
+
+function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds, onExpired, onStore, overviewTech }) {
   const [open, setOpen] = useState(false)
   const [source, setSource] = useState('')
   const [mode, setMode] = useState('Work orders')
@@ -2239,15 +2292,18 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
   const [detailKind, setDetailKind] = useState('stores')
   const [storeStatus, setStoreStatus] = useState('')
   const [priority, setPriority] = useState('')
+  const [earliest, setEarliest] = useState(false)
   const params = new URLSearchParams({ ...filters, page, rev: referenceRevision, detail: detailKind, ...(source && { source }),
+    ...(earliest && { earliest: 1 }),
     ...(priority && { priority }),
     ...(storeStatus && detailKind === 'stores' && { store_status: storeStatus }),
     ...(selection?.month && { month: selection.month }), ...(selection?.technician && { technician: selection.technician }) })
   const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
-  const reset = () => { setSelection(null); setDetailKind('stores'); setStoreStatus(''); setPriority(''); setPage(1) }
+  const reset = () => { setSelection(null); setDetailKind('stores'); setStoreStatus(''); setPriority(''); setPage(1); setEarliest(false) }
   if (!open) return <p><Button onClick={() => setOpen(true)}>Load schedule progress</Button></p>
   if (!data) return <Pending error={error} />
   const completionField = mode === 'Work orders' ? 'completion' : 'store_completion'
+  const run = data.sources.find(row => row.value === data.source)
   const technicians = new Map()
   for (const row of data.monthly) {
     if (!technicians.has(row.scheduled_technician)) technicians.set(row.scheduled_technician, new Map())
@@ -2275,17 +2331,24 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
         const selected = selection?.month === month && selection.technician === technician
         return <td key={month}>{row ? <button type="button" className="equipment-heatmap-cell" aria-pressed={selected}
           aria-label={`${technician}, ${formatReleaseMonth(month)} scheduled, ${value == null ? 'No reporting data' : value + '% complete'}`}
-          onClick={() => { if (selected) reset(); else { setPriority(''); setSelection({ month, technician }); setPage(1) } }}>
+          onClick={() => { reset(); if (!selected) setSelection({ month, technician }) }}>
           <strong>{value == null ? 'N/A' : value + '%'}</strong>
           <Progress value={value} tone={completionTone(completion, thresholds)} />
           <small>{row.scheduled_stores} scheduled · {row.no_data} without data</small>
         </button> : '—'}</td>
       })}</tr>)}</tbody>
     </table></div>
+    {!!data.monthly.length && <EquipmentMonthlyStores key={data.source} monthly={data.monthly} />}
     <h3>Earlier unfinished months</h3>
     <Grid id="technician" rows={data.earlier.map(row => ({ ...row, earliest_month: formatReleaseMonth(row.earliest_month) }))}
       columns={{ technician: 'Technician', earliest_month: 'Earliest month', remaining_stores: 'Remaining stores',
-        open: 'Open work orders', later_completed_wos: 'Work orders completed in later months' }} />
+        open: 'Open work orders', later_completed_wos: 'Work orders completed in later months' }}
+      action={row => <Button onClick={() => {
+        reset(); setEarliest(true)
+        setSelection({ technician: row.technician, month: data.earlier.find(item => item.technician === row.technician).earliest_month.slice(0, 10) })
+      }}>Review earliest for {row.technician}</Button>} />
+    {!!data.earlier.length && <label className="checkbox-row"><input type="checkbox" checked={earliest}
+      onChange={event => { setEarliest(event.target.checked); setPage(1) }} />Show earliest unfinished months only</label>}
     <h3>{detailKind === 'stores' ? 'Scheduled store details' : 'Outstanding work at scheduled stores'}</h3>
     {priority && <p>{priority} <Button onClick={reset}>Clear operational priority</Button></p>}
     <div className="filterbar">
@@ -2300,6 +2363,9 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
       <Button onClick={reset}>Show all scheduled stores</Button>
     </div>
     {detailKind === 'stores' ? <>
+    <div className="filterbar">{Object.entries(data.states).map(([state, count]) => <Button key={state}
+      variant={storeStatus === state ? 'primary' : 'secondary'} onClick={() => { setStoreStatus(storeStatus === state ? '' : state); setPage(1) }}>
+      {state} · {count}</Button>)}</div>
     <Select label="Scheduled store status" value={storeStatus} options={[{ value: '', label: 'All statuses' }, ...data.store_statuses]}
       onChange={value => { setStoreStatus(value); setPage(1) }} />
     <EquipmentStoreProgress rows={data.stores} action={row => <Button onClick={() => onStore(row.store, data.source)}>View scheduled store {row.store}</Button>} />
@@ -2310,6 +2376,8 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
     <Pager page={page} total={data.total} setPage={setPage} />
     <details>
       <summary>Schedule and reporting reconciliation</summary>
+      {run?.start && <p>{run.label} · {run.start} to {run.end} · Revised {run.revised || 'date unavailable'}.
+        Saved totals · {run.technicians ?? '—'} PMTs and {run.stores ?? '—'} stores. The table shows the selected reporting scope.</p>}
       <p>A store can match even when its reported work-order assignee differs from the scheduled technician.</p>
       <Grid rows={[data.coverage]} columns={{ scheduled_technicians: 'Scheduled technicians', reporting_technicians: 'Reporting technicians',
         matched_technicians: 'Matched technicians', scheduled_stores: 'Scheduled stores', matched_stores: 'Matched stores',
@@ -2319,6 +2387,9 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
         reporting_stores: 'Reporting stores', reporting_wos: 'Reported work orders', current_roster_stores: 'Current roster stores',
         reconciliation: 'Match status' }} />
     </details>
+    {['reported', 'unscheduled'].map(kind => <EquipmentCoverage key={kind + data.source + overviewTech} path={path}
+      kind={kind} scope={{ ...filters, source: data.source, rev: referenceRevision, overview_technician: overviewTech }}
+      onStore={onStore} onExpired={onExpired} />)}
   </>
 }
 

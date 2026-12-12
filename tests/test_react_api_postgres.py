@@ -6454,6 +6454,17 @@ def test_equipment_planned_progress_and_earlier_unfinished(api_environment):
         assert (february["closed"], february["completion"], february["store_completion"]) == (1, 1, 1)
         assert result["earlier"][0]["remaining_stores"] == 1
         assert result["earlier"][0]["later_completed_wos"] == 1
+        assert sum(result["states"].values()) == 3
+        early = client.get(path, params={"earliest": 1}).json()
+        assert [row["store"] for row in early["stores"]] == ["101"]
+        assert sum(early["states"].values()) == 1
+        reported = client.get(path, params={"detail": "reported", "source": "3"}).json()
+        assert (reported["total"], reported["pairs"], reported["matched"]) == (2, 2, 1)
+        assert sum(reported["states"].values()) == 2
+        unplanned = client.get(path, params={"detail": "unscheduled", "source": "3"}).json()
+        assert [(row["store"], row["open"]) for row in unplanned["rows"]] == [("101", 1)]
+        assert client.get(path, params={"detail": "reported", "asm": "missing"}).json()["total"] == 0
+        assert client.get(path.replace("/3/", "/4/"), params={"detail": "reported"}).status_code == 403
         detail = client.get(path, params={"month": "2027-01-01", "technician": "Field Technician"}).json()
         assert {row["store"] for row in detail["stores"]} == {"101", "303"}
         missing_status = next(row["completion_status"] for row in detail["stores"] if row["store"] == "303")
