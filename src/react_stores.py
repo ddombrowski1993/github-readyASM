@@ -183,10 +183,20 @@ def lookup_coordinates(session, data):
     address = text_fields(data, ("address", "city", "state", "zip"))
     if not any(address.values()):
         raise ValueError("Enter an address, city and state, or ZIP to find coordinates.")
-    found = workspace_geocoder(session)(address["address"], address["city"], address["state"], address["zip"])
+    detailed = data.get("include_match") is True
+    found, attempts = workspace_geocoder(session)(address["address"], address["city"], address["state"],
+                                                 address["zip"], return_diagnostics=True)
+    if detailed and not found:
+        return {"attempts": [{"source": attempt["Attempt"],
+                              "result": "Lookup failed" if attempt["Result"].startswith("Error:") else "No match"}
+                             for attempt in attempts]}
     if not found:
         raise ValueError("Coordinates could not be found. Check the address or enter latitude and longitude.")
-    return {field: found[field] for field in ("latitude", "longitude")}
+    point = {field: found[field] for field in ("latitude", "longitude")}
+    if detailed:
+        point.update(match=found.get("display_name") or ", ".join(filter(None, address.values())),
+                     quality=found.get("match_quality") or "Address match")
+    return point
 
 
 def import_workbook(session, schema, actor, mapped, mode, replace, geocode, *, clear_blanks=False,
@@ -309,10 +319,12 @@ def save(session, data, actor, identifier=None):
         store.latitude, store.longitude,
     )
     created = store is None
+    reactivated = not created and not store.active and (identifier is None or active)
     leaving_field_service = not created and service_type in NON_FIELD_SERVICE_TYPES and store.service_type != service_type
     if leaving_field_service and data.get("confirm_service_change") is not True:
         raise ValueError("Confirm removal of field-service assignments, open stops, and backlog before saving.")
     if created:
+        write_undo_snapshot(session.connection(), ["stores"], "Manual store add")
         store = Store(store_number=normalized)
         session.add(store)
     else:
@@ -323,10 +335,17 @@ def save(session, data, actor, identifier=None):
             setattr(store, key, value or None)
     store.latitude, store.longitude = lat, lon
     store.active = active if identifier is not None else True
+    if identifier is None:
+        store.priority = store.priority or "Medium"
+        store.store_status = store.store_status or "Not Started"
     store.service_type = service_type
     removed, backlog = clear_field_service_for_store(session, store) if leaving_field_service else (0, 0)
     session.flush()
     session.add(AuditLog(action_type="store added" if created else "store details updated",
                          table_name="stores", record_id=store.id,
                          description=f"Store {store.store_number}; {removed} open stops and {backlog} backlog rows removed. Saved by {actor}."))
-    return {"id": store.id, "removed_stops": removed, "removed_backlog": backlog}
+    return {"id": store.id, "number": store.store_number, "latitude": lat, "longitude": lon,
+            "action": "added" if created else "reactivated" if reactivated else "updated",
+            "assigned": any(getattr(store, f"assigned_{service}_{kind}_id") is not None
+                            for service in ("pmt", "brand", "calibration") for kind in ("employee", "team")),
+            "removed_stops": removed, "removed_backlog": backlog}

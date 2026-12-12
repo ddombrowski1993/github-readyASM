@@ -1578,6 +1578,40 @@ def test_store_related_records_and_attachments_are_scoped(api_environment):
         assert client.get(base.replace("/3/", "/4/") + "/attachments/101").status_code == 403
 
 
+def test_store_lookup_results_and_reactivation(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/stores"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.stores set store_number='4101', active=false, priority='High', store_status='Complete';
+            insert into fp_member.custom_city_anchors (city,state,latitude,longitude,active,created_at,updated_at)
+            values ('fixture town','OH',39.76,-84.19,true,now(),now());
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        lookup = {"city": "Fixture Town", "state": "OH", "include_match": True}
+        point = client.post(base + "/coordinates", json=lookup, headers=headers).json()
+        assert point["quality"] == "Offline city estimate" and "Fixture Town" in point["match"]
+        result = client.post(base, json={"store_number": "4101", "latitude": point["latitude"],
+                                        "longitude": point["longitude"], "priority": "", "store_status": ""},
+                             headers=headers).json()
+        assert result["action"] == "reactivated" and result["assigned"] and result["id"] == 1
+        details = client.get(base + "/1").json()
+        assert details["priority"] == "High" and details["store_status"] == "Complete"
+        assert details["assignments"]["brand_team"] == "Existing BET team"
+        assert details["assignments"]["assigned_pmt"] == "Field Technician"
+        monkeypatch.setattr("src.react_stores.workspace_geocoder", lambda session: lambda *args, **kw:
+                            (None, [{"Attempt": "Fixture", "Result": "Error: private diagnostic"}]))
+        failed = client.post(base + "/coordinates", json=lookup, headers=headers)
+        assert failed.json() == {"attempts": [{"source": "Fixture", "result": "Lookup failed"}]}
+        assert client.post(base + "/coordinates", json={"city": "Example"}, headers=headers).status_code == 400
+
+
 def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -1636,7 +1670,7 @@ def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(a
         assert client.get(base + "/1").json()["notes"] == "New fixture note"
     with api_environment.connect() as connection:
         assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) is None
-        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 2
+        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 3
 
 
 def test_dashboard_equipment_workload_and_order_links(api_environment):

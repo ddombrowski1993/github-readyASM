@@ -399,8 +399,8 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
     {showImport && <Suspense fallback={<Pending />}><StoreImport key={workspace} workspace={workspace} employees={employees}
       onExpired={onExpired} onClose={() => setShowImport(false)} onImported={() => setRevision(value => value + 1)} /></Suspense>}
     {!employees && edit && <StoreForm key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
-      onExpired={onExpired} onClose={() => setEdit(null)} onSaved={() => {
-        setEdit(null); setRevision(value => value + 1)
+      onExpired={onExpired} onClose={() => setEdit(null)} onSaved={message => {
+        setEdit(null); setNotice(message); setRevision(value => value + 1)
       }} />}
     <Panel title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}
       action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
@@ -589,6 +589,8 @@ function StoreRelated({ path, assignments, onExpired }) {
 }
 
 function StoreFields({ row, path, lookupPath, onExpired, onSaved }) {
+  const [match, setMatch] = useState(null)
+  const [attempts, setAttempts] = useState([])
   const [service, setService] = useState(row?.service_type || 'Standard')
   const [lat, setLat] = useState(row?.latitude ?? '')
   const [lon, setLon] = useState(row?.longitude ?? '')
@@ -601,11 +603,20 @@ function StoreFields({ row, path, lookupPath, onExpired, onSaved }) {
     event.preventDefault()
     const values = Object.fromEntries(new FormData(event.currentTarget))
     const locate = event.nativeEvent.submitter?.value === 'locate'
+    let lookup = match
+    setAttempts([])
     setBusy(true)
     setError('')
     try {
       if (locate || (!row && lat === '' && lon === '')) {
-        const found = await post(lookupPath, Object.fromEntries(['address', 'city', 'state', 'zip'].map(key => [key, values[key]])))
+        const found = await post(lookupPath, { include_match: true, address: values.address,
+          city: values.city, state: values.state, zip: values.zip })
+        if (found.attempts) {
+          setAttempts(found.attempts)
+          throw new Error('No matching coordinates. Correct the address or enter latitude and longitude.')
+        }
+        lookup = found
+        setMatch(found)
         setLat(found.latitude); setLon(found.longitude)
         values.latitude = found.latitude
         values.longitude = found.longitude
@@ -613,23 +624,36 @@ function StoreFields({ row, path, lookupPath, onExpired, onSaved }) {
       if (locate) return
       const payload = { ...values, service_type: service, active: row ? values.active === 'on' : true,
         confirm_service_change: values.confirm_service_change === 'on', version: row?.updated_at }
-      await api(path, { method: row ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-      onSaved()
+      const result = await api(path, { method: row ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      onSaved(['Store ' + result.number + ' ' + result.action, result.assigned ? 'Assignments retained' : 'Unassigned',
+        result.latitude != null && result.longitude != null && [result.latitude, result.longitude].join(', '),
+        lookup && lookup.match + ' (' + lookup.quality + ')',
+        reclassifying && result.removed_stops + ' open stops and ' + result.removed_backlog + ' backlog rows removed',
+      ].filter(Boolean).join(' · '))
     } catch (failure) {
       if (failure.status === 401) onExpired()
       else setError(failure.message)
     } finally { setBusy(false) }
   }
-  return <form onSubmit={save}>
+  return <form onSubmit={save} onChange={event => {
+    const field = event.target.name
+    if (['address', 'city', 'state', 'zip'].includes(field)) {
+      if (match) { setLat(''); setLon('') }
+      setMatch(null); setAttempts([])
+    } else if (['latitude', 'longitude'].includes(field)) setMatch(null)
+  }}>
     <div className="filterbar">
       <label className="select-control">Store number<input name="store_number" defaultValue={row?.store_number ?? ''}
         readOnly={!!row} required maxLength={80} /></label>
       {Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
-        <input name={key} defaultValue={row?.[key] ?? (key === 'priority' ? 'Medium' : key === 'store_status' ? 'Not Started' : '')} />
+        <input name={key} defaultValue={row?.[key] ?? ''} placeholder={key === 'priority' ? 'Medium' : key === 'store_status' ? 'Not Started' : ''} />
       </label>)}
       <label className="select-control">Latitude<input name="latitude" type="number" step="any" min="-90" max="90" value={lat} onChange={event => setLat(event.target.value)} /></label>
       <label className="select-control">Longitude<input name="longitude" type="number" step="any" min="-180" max="180" value={lon} onChange={event => setLon(event.target.value)} /></label>
       <Button type="submit" value="locate" formNoValidate disabled={busy}>Find coordinates</Button>
+      {match && <p role="status">{match.match} · {match.quality}</p>}
+      {!!attempts.length && <details><summary>Lookup attempts</summary><ul>{attempts.map((attempt, index) =>
+        <li key={index}>{attempt.source} · {attempt.result}</li>)}</ul></details>}
       <Select label="Service type" value={service} options={['Standard', 'COCM', 'CODO']} onChange={setService} />
       {row && <label><input name="active" type="checkbox" defaultChecked={row.active} /> Active store</label>}
     </div>
