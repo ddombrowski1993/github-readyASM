@@ -454,7 +454,7 @@ def calibration_split(session, data, actor):
     return {"updated": len(rows)}
 
 
-def refresh_areas(session, data, actor):
+def refresh_areas(session, data, actor, *, reviewed_rebalance=False):
     """Preview and confirm the original team/area synchronization in this workspace."""
     from src.maps import stable_color
 
@@ -511,9 +511,10 @@ def refresh_areas(session, data, actor):
     signature = sha256(json.dumps([layer, rows, versions], sort_keys=True).encode()).hexdigest()
     if not save:
         return {"rows": rows, "signature": signature}
-    if not rows or data.get("signature") != signature:
+    if not reviewed_rebalance and (not rows or data.get("signature") != signature):
         raise TerritoryConflict("Assignments or boundaries changed. Review the refresh again.")
-    write_undo_snapshot(session.connection(), ["teams", "stores", "map_areas"], f"{group} areas synced")
+    if not reviewed_rebalance:
+        write_undo_snapshot(session.connection(), ["teams", "stores", "map_areas"], f"{group} areas synced")
     for employee, area, geometry, assigned in updates:
         team = ensure_technician_team(session, employee, group)
         for store in assigned:
@@ -745,7 +746,10 @@ def rebalance_preview(session, data):
     preview["version"] = preview["store_id"].map(lambda identifier: versions[identifier].isoformat())
     rows = json_records(preview)
     counts = {int(row.employee_id): int(row.assigned_stores) for row in summary.itertuples()}
-    signature = sha256(json.dumps([layer, rows, counts], sort_keys=True).encode()).hexdigest()
+    boundaries = None
+    if data.get("refresh") is True:
+        boundaries = refresh_areas(session, {"layer": layer}, None)["signature"]
+    signature = sha256(json.dumps([layer, rows, counts, boundaries], sort_keys=True).encode()).hexdigest()
     return {"rows": rows, "counts": counts, "impact": json_records(territory_rebalance.rebalance_impact_summary(summary, preview)),
             "signature": signature, "issue": issue}
 
@@ -778,8 +782,14 @@ def export_rebalance(session, data):
 
 
 def apply_rebalance(session, data, actor):
+    from base64 import b64encode
+    from src.schedule_views import report_bytes
+
     if data.get("confirm") is not True:
         raise ValueError("Confirm the suggested assignments before applying them.")
+    if data.get("refresh") is True:
+        # Serialize boundary writes before verifying the preview, including new areas.
+        session.execute(text("lock table map_areas in share row exclusive mode"))
     rows = [row for row in reviewed_rebalance(session, data) if row["include"]]
     if not rows:
         raise ValueError("Choose at least one store to move.")
@@ -798,5 +808,13 @@ def apply_rebalance(session, data, actor):
             session, {"layer": layer, "target": target, "stores": stores, "confirm": True},
             actor, save=True, snapshot=False, batch=batch, change_source="Territory Rebalance",
         ))
+    result = {"changes": changed}
+    if data.get("refresh") is True:
+        session.flush()
+        result["areas"] = refresh_areas(session, {"layer": layer, "apply": True, "confirm": True},
+                                        actor, reviewed_rebalance=True)["updated"]
+    if data.get("workbook") is True:
+        report = territory_reports.rebalance_store_change_export(pd.DataFrame(rows))
+        result["workbook"] = b64encode(report_bytes(report, "xlsx", "Store changes")).decode("ascii")
     session.commit()
-    return {"changes": changed}
+    return result

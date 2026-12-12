@@ -4184,8 +4184,17 @@ def test_edited_rebalance_and_filtered_exports(api_environment):
             assert sheet["G2"].value == "Unassigned" and sheet["H2"].value == "Field Technician"
             assert sheet["K1"].value == "Mileage Difference"
         assert request(apply=True, confirm=True, overrides=[]).status_code == 409
-        saved = request(apply=True, confirm=True)
+        assert request(apply=True, confirm=True, refresh=True).status_code == 409
+        proposal["refresh"] = True
+        proposal["signature"] = request().json()["signature"]
+        saved = request(apply=True, confirm=True, workbook=True)
         assert saved.is_success, saved.text
+        from base64 import b64decode
+        assert saved.json()["areas"] == 1
+        actual = load_workbook(BytesIO(b64decode(saved.json()["workbook"])))["Report"]
+        assert list(actual.values) == list(sheet.values)
+        with api_environment.connect() as conn:
+            assert conn.exec_driver_sql("select employee_id,assigned_store_ids from fp_member.map_areas").all() == [(1, "[1, 2]")]
         assert [change["store"] for change in saved.json()["changes"]] == ["202"]
         assert request(export="all").status_code == 409
         proposal = {"layer": "calibration", "targets": [3], "sources": [], "source_mode": "Unassigned stores only",

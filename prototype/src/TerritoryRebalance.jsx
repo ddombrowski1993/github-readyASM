@@ -60,6 +60,8 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
   const [page, setPage] = useState(1)
   const [distance, setDistance] = useState('')
   const [initial, setInitial] = useState(false)
+  const [refresh, setRefresh] = useState(false)
+  const [savedWorkbook, setSavedWorkbook] = useState('')
   const [preview, setPreview] = useState(null)
   const [selected, setSelected] = useState([])
   const [overrides, setOverrides] = useState([])
@@ -134,7 +136,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
     try {
       const payload = {
         layer, targets, sources: selectedSource, source_mode: mode, count: Number(count),
-        distance: distance ? Number(distance) : null, initial,
+        distance: distance ? Number(distance) : null, initial, refresh,
       }
       if (action === 'apply' || action === 'all' || action === 'selected') {
         Object.assign(payload, { overrides, selected, signature: preview.signature })
@@ -143,10 +145,12 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
           setNotice('Excel preview downloaded.')
           return
         }
-        const result = await post(path + '/rebalance', { ...payload, apply: true, confirm })
+        const result = await post(path + '/rebalance', { ...payload, apply: true, confirm, workbook: true })
+        setSavedWorkbook(result.workbook)
         setPreview(null)
         setConfirm(false)
-        setNotice(result.changes.length + ' store assignments updated.')
+        setNotice(result.changes.length + ' store assignments updated.' +
+          (refresh ? ' Refreshed ' + result.areas + ' technician areas.' : ''))
         onSaved()
       } else {
         const result = await post(path + '/rebalance', { ...payload, overrides: edits })
@@ -175,6 +179,8 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
           value={distance} placeholder="No limit" onChange={event => update(setDistance, event.target.value)} /></label>
         <label className="checkbox-row"><input type="checkbox" checked={initial}
           onChange={event => update(setInitial, event.target.checked)} /> Initial assignment</label>
+        <label className="checkbox-row"><input type="checkbox" checked={refresh}
+          onChange={event => update(setRefresh, event.target.checked)} /> Rebuild all active {layer === 'pmt' ? 'PMT' : 'Calibration'} technician boundaries when saving</label>
       </div>
       {mode === sourceModes[1] && <TechnicianSelection legend="Source technicians" selected={sources}
         setSelected={values => update(setSources, values)}
@@ -187,6 +193,15 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
     </form>
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
+    {savedWorkbook && <Button onClick={() => {
+      const link = document.createElement('a')
+      const bytes = Uint8Array.from(atob(savedWorkbook), c => c.charCodeAt(0))
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+      link.href = url
+      link.download = layer + '_saved_store_changes.xlsx'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }}>Download last saved changes</Button>}
     {preview && (preview.rows.length ? <>
       <Panel title="Suggested store moves">
         <div className="filterbar">
@@ -249,6 +264,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
           <Button variant="primary" disabled={!!marked.length} onClick={() => revise(groups)}>Update move preview</Button>
           <Button onClick={resetDrawing}>Discard area edits</Button>
         </div>}
+        {refresh && <p role="alert">Saving will replace existing technician boundaries for this service with polygons based on active assigned stores.</p>}
         <label className="checkbox-row"><input type="checkbox" disabled={pending || !valid} checked={confirm} onChange={event => setConfirm(event.target.checked)} />
           Confirm changing {selected.length} store assignments</label>
         <Button variant="primary" disabled={busy || pending || !confirm || !valid} onClick={() => submit('apply')}>Apply selected moves</Button>
