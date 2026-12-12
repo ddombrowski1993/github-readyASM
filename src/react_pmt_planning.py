@@ -18,10 +18,10 @@ from src.react_territories import TerritoryConflict
 from src.react_workflows import json_records
 from src.scheduler import TERRITORY_DIRECTIONS
 
-MODES = ("Monthly store list only", "Monthly schedule with dates", "Monthly schedule with daily stops")
-DIRECTIONS = (planning.PMT_RECOMMENDED_ROUTE, *TERRITORY_DIRECTIONS)
+MODES = ("Monthly store list only", "Monthly schedule with dates", "Monthly schedule with daily stops", planning.DAILY_LIMIT)
+DIRECTIONS = (planning.PMT_RECOMMENDED_ROUTE, *TERRITORY_DIRECTIONS, *planning.HOME_OPTIONS)
 PUBLISH_ACTIONS = ("new-cycle", "add-missing", "replace-unfinished")
-DRAFT_EXPORTS = {"xlsx": "xlsx", "pdf": "pdf", "full": "xlsx", "routes": "xlsx",
+DRAFT_EXPORTS = {"xlsx": "xlsx", "pdf": "pdf", "full": "xlsx", "routes": "xlsx", "options": "xlsx",
                  "unscheduled": "xlsx", "map": "html", "route-csv": "csv"}
 DRAFT_FIELDS = [
     "technician", "month", "schedule_date", "sequence_number", "store_number", "address", "city", "state",
@@ -49,9 +49,11 @@ def properties(session):
 def planning_options(assignments, versions):
     fields = ["store_id", "store_number", "store_city", "latitude", "longitude"]
     return {
-        "modes": MODES, "directions": DIRECTIONS,
+        "modes": MODES, "directions": DIRECTIONS, "home_routes": planning.HOME_OPTIONS,
+        "priority_directions": list(TERRITORY_DIRECTIONS),
         "technicians": [{
             "id": int(identifier), "name": rows.iloc[0]["technician_name"],
+            "has_home": bool(rows.iloc[0][["home_latitude", "home_longitude"]].notna().all()),
             "saved_target": int(rows.iloc[0]["monthly_target"]), "version": versions.get(identifier),
             "stores": json_records(rows[fields]),
         } for identifier, rows in assignments.groupby("employee_id", sort=False)],
@@ -116,6 +118,21 @@ def export_draft(draft, overflow, data, variant):
         frame = draft[DRAFT_FIELDS]
     elif variant == "routes":
         frame = exports.route_table_view(exports.saved_route_rows(draft))
+    elif variant == "options":
+        if draft[["home_latitude", "home_longitude"]].isna().any().any():
+            raise ValueError("Save starting coordinates for all included technicians to compare both routes.")
+        alternatives = []
+        for _, pool in draft.groupby(["month_start", "employee_id"]):
+            lat, lon = pool.iloc[0][["home_latitude", "home_longitude"]]
+            for method, note in ((planning.HOME_ROUTE, "One store per day, starting from home."),
+                                 (planning.NEXT_ROUTE, "Continue from the previous store.")):
+                ordered = planning.home_route_stops(pool, method, lat, lon)
+                ordered["sequence_number"] = range(1, len(ordered) + 1)
+                rows = exports.saved_route_rows(ordered)
+                rows["route_type"] = method
+                rows["notes"] = note
+                alternatives.append(rows)
+        frame = exports.route_table_view(pd.concat(alternatives, ignore_index=True))
     elif variant in {"map", "route-csv"}:
         employee = data.get("map_employee")
         if type(employee) is not int:
@@ -144,6 +161,13 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         raise ValueError("Select an ordered range of up to 12 months and a target from 1 to 60.")
     if mode not in MODES or direction not in DIRECTIONS or not isinstance(releases, list) or not releases:
         raise ValueError("Select technicians, a route direction, and a schedule mode.")
+    if mode == planning.DAILY_LIMIT:
+        limit = data.get("daily_limit")
+        if type(limit) is not int or not 1 <= limit <= 60:
+            raise ValueError("Choose a daily limit of 1 to 60 stores.")
+        exclusions = [name for name in ("weekends", "holidays", "PTO") if data.get("avoid_" + name.lower(), True) is True]
+        calendar = "Skip " + ", ".join(exclusions) if exclusions else "All dates"
+        mode = f"{planning.DAILY_LIMIT} · {limit} per day · {calendar}"
     if any(not isinstance(row, dict) or type(row.get("id")) is not int for row in releases):
         raise ValueError("Select valid technicians for this draft.")
     identifiers = {row["id"] for row in releases}
@@ -191,10 +215,15 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     workday = lru_cache(maxsize=None)(partial(planning.first_workday, query=query))
     draft, overflow = planning.build_pmt_draft(
         assignments, start, months, target_values, direction, data.get("avoid_weekends", True) is True,
-        data.get("avoid_holidays", True) is True, data.get("avoid_pto", True) is True, mode, territories, workday=workday,
+        data.get("avoid_holidays", True) is True, data.get("avoid_pto", True) is True, mode, territories, workday=workday, query=query,
     )
     if "edits" in data:
         draft = apply_draft_edits(draft, data["edits"], start, end, target_values)
+        if data["edits"] and mode.startswith(planning.DAILY_LIMIT):
+            for (employee, month), group in draft.groupby(["employee_id", "month_start"]):
+                limit, available = planning.limited_workdays(mode, month, int(employee), query=query)
+                if not group["schedule_date"].isin(available).all() or group["schedule_date"].value_counts().max() > limit:
+                    raise ValueError("Check availability and the daily stop limit for " + group.iloc[0]["technician"] + ".")
     payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow)}
     draft_version = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     if "draft_version" in data and data["draft_version"] != draft_version:
@@ -221,9 +250,11 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
                 miles = planning.pmt_full_route_miles(stops)
                 recommended = miles
                 if chosen != planning.PMT_RECOMMENDED_ROUTE or data.get("edits"):
-                    routes, _ = planning.pmt_monthly_routes(
-                        territories[employee][0], target_values[employee], months, planning.PMT_RECOMMENDED_ROUTE,
-                    )
+                    candidates = territories[employee][0]
+                    if chosen in planning.HOME_OPTIONS:
+                        candidates = candidates[candidates["store_id"].isin(stops["store_id"])]
+                    routes, _ = planning.pmt_monthly_routes(candidates, target_values[employee], months,
+                                                           planning.PMT_RECOMMENDED_ROUTE)
                     recommended = planning.pmt_full_route_miles(pd.concat(routes)) if routes else None
                 payload["routes"].append({
                     "employee_id": int(employee), "technician": stops.iloc[0]["technician"], "direction": chosen,

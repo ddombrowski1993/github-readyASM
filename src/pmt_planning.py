@@ -14,6 +14,11 @@ from src.pmt_schedule_reader import (
 from src.scheduler import TERRITORY_DIRECTIONS, haversine_miles, is_company_holiday, order_territory_stores
 
 PMT_RECOMMENDED_ROUTE = "Recommended Route"
+DAILY_LIMIT = "Workdays with a stop limit"
+
+
+class RouteConfigurationError(ValueError):
+    """A technician needs a home location or a change in daily availability."""
 
 
 def assigned_pmt_store_candidates(employee_id, run_id=None, include_scheduled=False, *, query):
@@ -304,7 +309,95 @@ def recommended_pmt_stops(stores, target):
     return stores.iloc[order]
 
 
+# Original PMT route helpers from pages/13_PMT_Monthly_Scheduler.py at 54563aa.
+def nearest_neighbor_route(stores_df, start_lat, start_lon, limit=None):
+    remaining = stores_df.copy()
+    ordered_rows = []
+    current_lat = float(start_lat)
+    current_lon = float(start_lon)
+    stop_limit = len(remaining) if limit is None else min(int(limit), len(remaining))
+    while not remaining.empty and len(ordered_rows) < stop_limit:
+        remaining = remaining.copy()
+        remaining["_route_distance"] = remaining.apply(
+            lambda row: haversine_miles(current_lat, current_lon, float(row["latitude"]), float(row["longitude"])),
+            axis=1,
+        )
+        next_index = remaining["_route_distance"].idxmin()
+        next_row = remaining.loc[next_index].drop(labels=["_route_distance"], errors="ignore").copy()
+        next_row["miles_from_previous_stop"] = round(float(remaining.loc[next_index, "_route_distance"]), 1)
+        ordered_rows.append(next_row)
+        current_lat = float(next_row["latitude"])
+        current_lon = float(next_row["longitude"])
+        remaining = remaining.drop(index=next_index)
+    return ordered_rows
+
+
+def home_distance_route(stores_df, start_lat, start_lon, limit=None):
+    ordered = stores_df.sort_values(["distance_from_home", "store_number"], ascending=[True, True]).copy()
+    if limit is not None:
+        ordered = ordered.head(int(limit)).copy()
+    current_lat = float(start_lat)
+    current_lon = float(start_lon)
+    routed_rows = []
+    for _, row in ordered.iterrows():
+        next_row = row.copy()
+        next_row["miles_from_previous_stop"] = round(
+            haversine_miles(current_lat, current_lon, float(next_row["latitude"]), float(next_row["longitude"])),
+            1,
+        )
+        routed_rows.append(next_row)
+        current_lat = float(next_row["latitude"])
+        current_lon = float(next_row["longitude"])
+    return routed_rows
+
+
+HOME_ROUTE = "Home-Based Route"
+NEXT_ROUTE = "Next-Closest Store Route"
+FAR_RELEASE = "Farthest release · "
+HOME_OPTIONS = (HOME_ROUTE, NEXT_ROUTE, FAR_RELEASE + HOME_ROUTE, FAR_RELEASE + NEXT_ROUTE)
+
+
+def home_route_stops(pool, route_type, lat, lon):
+    """Use the original publication order, visiting imported carryover first."""
+    route = nearest_neighbor_route if route_type == NEXT_ROUTE else home_distance_route
+    imported = pool["imported_carryover"].fillna(False)
+    ordered = route(pool[imported], lat, lon)
+    if ordered and route_type == NEXT_ROUTE:
+        lat, lon = ordered[-1]["latitude"], ordered[-1]["longitude"]
+    ordered.extend(route(pool[~imported], lat, lon))
+    result = pd.DataFrame(ordered)
+    if route_type == HOME_ROUTE and ordered:
+        # The legacy comparison workbook recomputes every leg in final stop
+        # order, including the transition from carryover to ordinary work.
+        result["miles_from_previous_stop"] = [
+            ordered[0]["miles_from_previous_stop"], *[round(miles, 1) for miles in pmt_stop_miles(result)[1:]]
+        ]
+    return result
+
+
+def home_monthly_routes(prioritized, target, months, direction):
+    if prioritized.empty:
+        return [], prioritized
+    lat, lon = (to_float(prioritized.iloc[0][key]) for key in ("home_latitude", "home_longitude"))
+    if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        name = prioritized.iloc[0]["technician_name"]
+        raise RouteConfigurationError(f"Set home coordinates for {name} or choose a route that does not require a starting point.")
+    ranked = prioritized.assign(distance_from_home=[
+        haversine_miles(lat, lon, point.latitude, point.longitude) for point in prioritized.itertuples()
+    ]).sort_values(["imported_carryover", "rotation_priority_group", "distance_from_home", "store_number"],
+                   ascending=[False, True, not direction.startswith(FAR_RELEASE), True])
+    routes = []
+    for offset in range(0, min(target * months, len(ranked)), target):
+        pool = ranked.iloc[offset:offset + target]
+        stops = home_route_stops(pool, direction.removeprefix(FAR_RELEASE), lat, lon)
+        # The modern mileage comparison excludes home travel for all route types.
+        routes.append(stops.assign(miles_from_previous_stop=pmt_stop_miles(stops)))
+    return routes, ranked.iloc[target * months:]
+
+
 def pmt_monthly_routes(prioritized, target, months, direction):
+    if direction in HOME_OPTIONS:
+        return home_monthly_routes(prioritized, target, months, direction)
     ranked = prioritized.sort_values(
         ["imported_carryover", "rotation_priority_group", "rotation_priority_score", "store_number"],
         ascending=[False, True, False, True],
@@ -394,6 +487,10 @@ def priority_route_context(session, employee_id, start, today):
 
 
 def first_workday(value, avoid_weekends=True, avoid_holidays=True, employee_id=None, avoid_pto=True, *, query):
+    return next(workdays(value, avoid_weekends, avoid_holidays, employee_id, avoid_pto, query=query), value)
+
+
+def workdays(value, avoid_weekends, avoid_holidays, employee_id, avoid_pto, *, query):
     current = value
     end = add_months(value, 1)
     pto_dates = set()
@@ -424,8 +521,33 @@ def first_workday(value, avoid_weekends=True, avoid_holidays=True, employee_id=N
         if current in pto_dates:
             current += timedelta(days=1)
             continue
-        return current
-    return value
+        yield current
+        current += timedelta(days=1)
+
+
+def limited_workdays(mode, month, employee_id, *, query):
+    """Return the per-day capacity and eligible dates only for the opt-in daily mode."""
+    if not mode or not mode.startswith(DAILY_LIMIT + " · "):
+        return None
+    try:
+        _, capacity, exclusions = mode.split(" · ")
+        limit = int(capacity.split()[0])
+        if not 1 <= limit <= 60:
+            raise ValueError
+    except (ValueError, IndexError):
+        raise RouteConfigurationError("Review the daily stop limit and calendar settings.") from None
+    dates = list(workdays(month, "weekends" in exclusions, "holidays" in exclusions, employee_id,
+                          "PTO" in exclusions, query=query))
+    return limit, dates
+
+
+def limited_stop_date(calendar, position, month, technician):
+    limit, days = calendar
+    index = (position - 1) // limit
+    if index >= len(days):
+        raise RouteConfigurationError(f"{technician} has only {len(days)} available days in {month_label(month)}. "
+                                      "Review time off, monthly targets or stops per day.")
+    return days[index]
 
 
 def pmt_store_history(query):
@@ -544,7 +666,7 @@ def prioritize_territories(assignments, start_month, schedule_history, backlog_h
 
 def build_pmt_draft(
     assignments, start_month, months, targets, direction, avoid_weekends, avoid_holidays, avoid_pto,
-    schedule_mode, territories, *, workday,
+    schedule_mode, territories, *, workday, query=None,
 ):
     rows = []
     unscheduled = []
@@ -587,10 +709,13 @@ def build_pmt_draft(
             })
         for month_index, stops in enumerate(routes):
             cycle_month = add_months(start_month, month_index)
-            first_date = workday(cycle_month, avoid_weekends, avoid_holidays, employee_id, avoid_pto)
+            calendar = limited_workdays(schedule_mode, cycle_month, employee_id, query=query)
+            first_date = None if calendar else workday(cycle_month, avoid_weekends, avoid_holidays, employee_id, avoid_pto)
             for sequence_number, (_, row) in enumerate(stops.iterrows(), start=1):
                 schedule_date = first_date
-                if schedule_mode == "Monthly schedule with daily stops":
+                if calendar:
+                    schedule_date = limited_stop_date(calendar, sequence_number, cycle_month, tech_name)
+                elif schedule_mode == "Monthly schedule with daily stops":
                     schedule_date = workday(cycle_month + timedelta(days=(sequence_number - 1)), avoid_weekends, avoid_holidays, int(employee_id), avoid_pto)
                 rows.append(
                     {

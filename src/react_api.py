@@ -1534,10 +1534,14 @@ async def pmt_reconciliation_compare(request):
         raise ApiError(400, "Confirm the reviewed transfer and limit its reason to 250 characters.")
     if export and (apply or not isinstance(signature, str) or len(signature) != 64):
         raise ApiError(400, "Review the selected changes before downloading the comparison.")
-    return await run_in_threadpool(
-        pmt_reconciliation_response, request, comparison=(selected, target), export_signature=signature if export else None,
-        transfer=(signature, reason) if apply else None,
-    )
+    from src.pmt_planning import RouteConfigurationError
+    try:
+        return await run_in_threadpool(
+            pmt_reconciliation_response, request, comparison=(selected, target), export_signature=signature if export else None,
+            transfer=(signature, reason) if apply else None,
+        )
+    except RouteConfigurationError as error:
+        raise ApiError(409, str(error)) from None
 
 
 def pmt_reconciliation_response(request, *, reason=None, comparison=None, transfer=None, export_signature=None):

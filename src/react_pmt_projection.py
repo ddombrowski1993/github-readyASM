@@ -22,7 +22,7 @@ def temporary_plan(session):
     with Session(bind=connection, join_transaction_mode="create_savepoint") as trial:
         try:
             trial.execute(text("set local search_path to pg_temp"))
-            for table in ("employees", "stores", "calloff_pto"):
+            for table in ("employees", "stores", "calloff_pto", "pmt_carryover_stores"):
                 # OFFSET makes each view read-only, even if the writer changes in the future.
                 trial.execute(text(f"create temporary view {table} as select * from {schema}.{table} offset 0"))
             for table in ("teams", "pmt_schedule_runs", "schedules", "schedule_items", "pmt_schedule_backlog"):

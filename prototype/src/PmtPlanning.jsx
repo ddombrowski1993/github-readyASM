@@ -105,6 +105,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   const [start, setStart] = useState(currentMonth)
   const [end, setEnd] = useState(currentMonth)
   const [mode, setMode] = useState(data.modes[0])
+  const [dailyLimit, setDailyLimit] = useState(1)
   const [direction, setDirection] = useState(data.directions[0])
   const [directions, setDirections] = useState({})
   const [publication, setPublication] = useState('new-cycle')
@@ -144,11 +145,14 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
       monthly_target: monthly, total_cycle_capacity: months * monthly, leftover_stores: Math.max(0, released - months * monthly) }
   })
   const targetsValid = selected.length > 0 && capacity.every(row => validTarget(row.monthly_target))
-  const ready = targetsValid && validTarget(Number(target)) && months >= 1 && months <= 12 && capacity.every(row => row.assigned_stores)
+  const homeBased = selected.filter(row => data.home_routes.includes(directions[row.id] || direction))
+  const missingHome = homeBased.filter(row => !row.has_home)
+  const ready = !missingHome.length && targetsValid && validTarget(Number(target)) && months >= 1 && months <= 12 && capacity.every(row => row.assigned_stores)
   function invalidate() { setDraft(null); setEdits([]); setEditorOpen(false); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
   function draftParameters() {
     return {
       start, end, mode, direction, default_target: Number(target), use_saved: useSaved, ...options,
+      daily_limit: Number(dailyLimit),
       technicians: selected.map(row => ({
         id: row.id, direction: directions[row.id] || direction,
         ...(overrides[row.id] == null ? {} : { target: Number(overrides[row.id]) }),
@@ -254,6 +258,8 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
           onChange={event => { setTarget(event.target.value); invalidate() }} /></label>
         <Select label="Default route direction" value={direction} options={data.directions} onChange={value => { setDirection(value); invalidate() }} />
         <Select label="Schedule mode" value={mode} options={data.modes} onChange={value => { setMode(value); invalidate() }} />
+        {mode === 'Workdays with a stop limit' && <label>Stores per workday<input type="number" min="1" max="60"
+          required value={dailyLimit} onChange={event => { setDailyLimit(event.target.value); invalidate() }} /></label>}
       </div>
       <div className="inline-edit">
         <label className="checkbox-row"><input type="checkbox" checked={useSaved}
@@ -262,6 +268,8 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
           <label className="checkbox-row" key={key}><input type="checkbox" checked={options[key]}
             onChange={event => { setOptions({ ...options, [key]: event.target.checked }); invalidate() }} />{label}</label>)}
       </div>
+      {!!homeBased.length && <p className="thresholds">Home-Based orders each month by distance from home for single-store days. Next-Closest starts from home and continues from the last store. Farthest release fills earlier months with distant stores first. Imported carryover keeps priority.</p>}
+      {!!missingHome.length && <p role="alert">Missing starting coordinates for {missingHome.map(row => row.name).join(', ')}. {temporary ? 'Check the workbook home sheet' : 'Open Missing home locations'} or choose a different route.</p>}
       <div className="planning-technicians">
       {data.technicians.map(row => <details key={row.id} className="help-section">
         <summary>{row.name} · {(stores[row.id] ?? row.stores).length} released · {activeTarget(row)} stores/month · {directions[row.id] || direction}</summary>
@@ -318,6 +326,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
         <Button disabled={busy} onClick={() => downloadDraft('xlsx')}>Draft route workbook</Button>
         <Button disabled={busy} onClick={() => downloadDraft('pdf')}>Draft route report PDF</Button>
         <Button disabled={busy} onClick={() => downloadDraft('routes')}>Draft routes Excel</Button>
+        <Button disabled={busy} onClick={() => downloadDraft('options')}>Compare home and next-closest Excel</Button>
         <Button disabled={busy} onClick={() => downloadDraft('full')}>Full draft Excel</Button>
       </div>}
       {!!draft.unscheduled.length && <Button disabled={busy || editorOpen} onClick={() => downloadDraft('unscheduled')}>Unscheduled stores Excel</Button>}
@@ -479,7 +488,7 @@ function PriorityRoute({ data, endpoint, onExpired }) {
       <Select label="Priority technician" value={employee} options={data.technicians.map(row => ({ value: String(row.id), label: row.name }))}
         onChange={value => { setEmployee(value); setPreview(null); setConfirm(false) }} />
       <label>Priority start month<input type="month" value={month} required onChange={event => { setMonth(event.target.value); setPreview(null); setConfirm(false) }} /></label>
-      <Select label="Priority direction" value={direction} options={data.directions.slice(1)} onChange={value => { setDirection(value); setPreview(null); setConfirm(false) }} />
+      <Select label="Priority direction" value={direction} options={data.priority_directions} onChange={value => { setDirection(value); setPreview(null); setConfirm(false) }} />
       <Button type="submit" disabled={busy} variant="primary">Preview priority route</Button>
     </form>
     {error && <p role="alert">{error}</p>}

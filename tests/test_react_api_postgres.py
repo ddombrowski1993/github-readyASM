@@ -2428,6 +2428,83 @@ def test_pmt_transfer_projection(api_environment):
             assert conn.scalar(text("select store_id from fp_member.pmt_schedule_backlog where status='Not Scheduled'")) == 4
 
 
+def test_pmt_home_and_daily_routes(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.pmt_planning import DAILY_LIMIT, HOME_ROUTE, NEXT_ROUTE, FAR_RELEASE
+    from openpyxl import load_workbook
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-planning"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("SET LOCAL search_path TO fp_member")
+        conn.exec_driver_sql("""
+            insert into stores (store_number, latitude, longitude, assigned_pmt_employee_id, active, created_at, updated_at)
+            values ('202',40.2,-82,1,true,now(),now()), ('303',40.21,-82.4,1,true,now(),now()),
+                   ('404',40.6,-82,1,true,now(),now());
+            insert into calloff_pto(employee_id,event_date,end_date,event_type,status,created_at,updated_at)
+            values(1,'2030-03-04','2030-03-04','PTO','Approved',now(),now());
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        def plan(action="draft", **options):
+            payload = {"start": "2030-03", "end": "2030-03", "default_target": 4,
+                       "direction": HOME_ROUTE, "technicians": [{"id": 1}], "name": "March routing",
+                       "mode": DAILY_LIMIT, "daily_limit": 1, **options}
+            return client.post(base + "/" + action, headers=headers, json=payload)
+
+        assert not client.get(base).json()["technicians"][0]["has_home"]
+        assert plan().status_code == 400
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set home_latitude=40, home_longitude=-82 where id=1")
+        assert plan(daily_limit=True).status_code == 400
+        assert plan(daily_limit=0).status_code == 400
+        first = plan().json()["draft"]
+        assert [r["store_number"] for r in first] == ["101", "202", "303", "404"]
+        assert [r["schedule_date"][:10] for r in first] == ["2030-03-01", "2030-03-05", "2030-03-06", "2030-03-07"]
+        far = plan(default_target=2, direction=FAR_RELEASE + HOME_ROUTE).json()
+        assert [r["store_number"] for r in far["draft"]] == ["101", "404"]
+        assert {r["Store Number"] for r in far["unscheduled"]} == {"202", "303"}
+        for day in ("2030-03-01", "2030-03-02", "2030-03-04"):
+            edit = {"employee_id": 1, "store_id": 2, "sequence_number": 2, "schedule_date": day}
+            assert plan(edits=[edit]).status_code == 400
+        options = {"daily_limit": 2, "technicians": [{"id": 1, "direction": NEXT_ROUTE}]}
+        route = plan(**options).json()
+        assert [r["store_number"] for r in route["draft"]] == ["101", "303", "202", "404"]
+        assert [r["schedule_date"][:10] for r in route["draft"]] == ["2030-03-01"] * 2 + ["2030-03-05"] * 2
+        book = load_workbook(BytesIO(plan("draft-routes", **options).content), read_only=True)
+        assert [r[3] for r in list(book.active.values)[1:]] == ["101", "303", "202", "404"]
+        book.close()
+        book = load_workbook(BytesIO(plan("draft-options", **options).content), read_only=True)
+        fields, *results = book.active.values
+        assert [row[fields.index("Route Type")] for row in results] == [HOME_ROUTE] * 4 + [NEXT_ROUTE] * 4
+        assert [row[fields.index("Store Number")] for row in results] == ["101", "202", "303", "404", "101", "303", "202", "404"]
+        from src.scheduler import haversine_miles
+        assert results[1][fields.index("Distance From Previous Stop")] == round(haversine_miles(40.1, -82.4, 40.2, -82), 1)
+        book.close()
+        review = plan("publish-review", **options).json()
+        published = plan("publish-new-cycle", confirm=True, signature=review["signature"], **options).json()
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""
+                select store_id, schedule_date from fp_member.schedule_items
+                where pmt_schedule_run_id=:run order by sequence_number
+            """), {"run": published["run_id"]}).all() == [
+                (1, date(2030, 3, 1)), (3, date(2030, 3, 1)), (2, date(2030, 3, 5)), (4, date(2030, 3, 5))]
+            mode, notes = conn.execute(text("""
+                select schedule_mode, notes from fp_member.pmt_schedule_runs where id=:run
+            """), {"run": published["run_id"]}).one()
+            assert "2 per day" in mode and "PTO" in mode and NEXT_ROUTE in notes
+        manage = f"/api/workspaces/3/pmt-manage/{published['run_id']}"
+        preview = client.post(manage + "/preview-rebuild", headers=headers, json={
+            "employee": 1, "version": client.get(manage).json()["version"], "start": "2030-03",
+            "capacity": 4, "reason": "Check persisted route choices",
+        })
+        assert preview.is_success, preview.text
+        assert [(row["store"], row["date"]) for row in preview.json()["rows"]] == [
+            (row["store_number"], row["schedule_date"][:10]) for row in route["draft"]]
+
+
 def test_pmt_locations(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app

@@ -7,10 +7,10 @@ import pandas as pd
 from sqlalchemy import func, select
 
 from src.models import Employee, PMTScheduleBacklog, PMTScheduleRun, ScheduleItem, Store, Team
-from src.pmt_carryover import coordinates_available
+from src.pmt_carryover import carryover_records, coordinates_available, priority_store_ids
 from src.pmt_planning import (
-    PMT_RECOMMENDED_ROUTE, add_months, apply_pmt_rotation_priority, assigned_pmt_store_candidates, month_start,
-    pmt_monthly_routes, pmt_store_history,
+    HOME_OPTIONS, PMT_RECOMMENDED_ROUTE, add_months, apply_pmt_rotation_priority, assigned_pmt_store_candidates, month_start,
+    limited_workdays, limited_stop_date, pmt_monthly_routes, pmt_store_history,
 )
 from src.pmt_schedule_exports import canonicalize_pmt_export_draft, pmt_excel_output_rows, safe_sheet_name
 from src.pmt_schedule_reader import (
@@ -1192,9 +1192,13 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
         _, separator, saved_directions = (run.notes or "").partition("\nRoute directions: ")
         if separator:
             direction = json.loads(saved_directions).get(str(employee_id), "North to South")
-    if direction == PMT_RECOMMENDED_ROUTE and not prioritized.empty:
+    planned_route = direction == PMT_RECOMMENDED_ROUTE or direction in HOME_OPTIONS
+    if planned_route and not prioritized.empty:
+        imported = (priority_store_ids(carryover_records(session, open_only=True, before=start_value))
+                    if direction in HOME_OPTIONS else set())
         routes, overflow = pmt_monthly_routes(
-            prioritized.assign(imported_carryover=False), monthly_target, months_available, direction,
+            prioritized.assign(imported_carryover=prioritized["store_id"].isin(imported)),
+            monthly_target, months_available, direction,
         )
         scheduled = pd.concat(routes)
     else:
@@ -1238,15 +1242,17 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
                 break
             current_month = add_months(start_value, month_index)
             month_pool = remaining.head(monthly_target)
-            if direction != PMT_RECOMMENDED_ROUTE:
+            if not planned_route:
                 month_pool = order_territory_stores(month_pool, direction)
             remaining = remaining.iloc[len(month_pool):]
+            calendar = limited_workdays(clean(run.schedule_mode), current_month, int(employee_id), query=query)
             for sequence_number, (_, row) in enumerate(month_pool.iterrows(), start=1):
                 store_id = int(row["store_id"])
                 existing_rows = active_by_store.get(store_id, [])
                 target_rows = [item for item in existing_rows if item.employee_id == int(employee_id)]
                 keep_item = target_rows[0] if target_rows else existing_rows[0] if existing_rows else None
-                schedule_date = workday(current_month, employee_id=int(employee_id))
+                schedule_date = (limited_stop_date(calendar, sequence_number, current_month, employee.full_name)
+                                 if calendar else workday(current_month, employee_id=int(employee_id)))
                 if clean(run.schedule_mode) == "Monthly schedule with daily stops":
                     schedule_date = workday(current_month + timedelta(days=(sequence_number - 1)), employee_id=int(employee_id))
                 placements.append((store_id, schedule_date, sequence_number, current_month, keep_item))
