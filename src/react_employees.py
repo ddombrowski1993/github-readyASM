@@ -31,6 +31,52 @@ EMPLOYEE_LIST = """
 """
 
 
+def missing_home_query():
+    return select(Employee).where(
+        Employee.active.is_(True), text("nullif(trim(employees.home_address), '') is not null"),
+        or_(Employee.home_latitude.is_(None), Employee.home_longitude.is_(None)))
+
+
+def home_candidate(employee):
+    address = [getattr(employee, "home_" + key) or "" for key in ("address", "city", "state", "zip")]
+    version = sha256(repr((employee.id, address, employee.home_latitude, employee.home_longitude,
+                           employee.updated_at)).encode()).hexdigest()
+    return {"id": employee.id, "name": employee.full_name, "address": address,
+            "latitude": employee.home_latitude, "longitude": employee.home_longitude, "version": version}
+
+
+def repair_home(session, actor, identifier, payload):
+    query = missing_home_query().where(Employee.id == identifier)
+
+    def checked(statement):
+        employee = session.scalar(statement)
+        if employee is None or home_candidate(employee)["version"] != payload.get("version"):
+            raise TerritoryConflict("This employee changed. Refresh the list before retrying.")
+        return employee
+
+    candidate = home_candidate(checked(query))
+    if payload.get("method") == "lookup":
+        match, attempts = workspace_geocoder(session)(*candidate["address"], return_diagnostics=True)
+        if not match:
+            return {"saved": False, "attempts": [
+                {"source": item["Attempt"], "result": "Lookup failed" if item["Result"].startswith("Error:")
+                 else "No match"} for item in attempts]}
+        point = coordinates(match, required=True)
+        quality = match.get("match_quality") or "Address lookup"
+    elif payload.get("method") == "manual":
+        point = coordinates(payload, required=True)
+        quality = "Manual entry"
+    else:
+        raise ValueError("Choose address lookup or manual entry.")
+    if point == (0, 0):
+        raise ValueError("Enter the employee’s home coordinates.")
+    employee = checked(query.with_for_update().execution_options(populate_existing=True))
+    employee.home_latitude, employee.home_longitude = point
+    session.add(AuditLog(action_type="employee coordinates updated", table_name="employees",
+                         description=f"{actor} updated home coordinates for employee {identifier} ({quality})."))
+    return {"saved": True, "quality": quality, "latitude": point[0], "longitude": point[1]}
+
+
 def employee_register(session, filters, page):
     source = f"""
         from ({EMPLOYEE_LIST}) as employee_list

@@ -1094,6 +1094,46 @@ def test_employee_teams_create_edit_and_scope(api_environment):
         assert connection.scalar(text("select assigned_brand_team_id from fp_member.stores where id=1")) == 1
 
 
+def test_missing_employee_homes(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/employee-homes"
+    with api_environment.begin() as conn:
+        conn.execute(text("update fp_member.employees set home_address='Example', home_latitude=null, active=(id=1)"))
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(base.replace("/3/", "/4/")).status_code == 403
+        rows = client.get(base).json()["rows"]
+        assert [r["id"] for r in rows] == [1]
+        payload = dict(method="manual", latitude=39, longitude=-84, version=rows[0]["version"])
+        path = base + "/1"
+        assert client.post(path, json=payload).status_code == 403
+        assert client.post(path.replace("/3/", "/4/"), headers=headers, json=payload).status_code == 403
+        assert client.post(path, headers=headers, json=dict(payload, latitude=91)).status_code == 400
+        monkeypatch.setattr("src.react_employees.workspace_geocoder", lambda session: lambda *args, **kw:
+                            (None, [{"Attempt": "Fixture", "Result": "Error: private exception"}]))
+        failed = client.post(path, headers=headers, json=dict(payload, method="lookup"))
+        assert failed.json() == {"saved": False, "attempts": [{"source": "Fixture", "result": "Lookup failed"}]}
+
+        def delayed(*args, **kwargs):
+            with api_environment.begin() as conn:
+                conn.execute(text("update fp_member.employees set home_address='Changed' where id=1"))
+            return {"latitude": 30, "longitude": -90}, []
+
+        monkeypatch.setattr("src.react_employees.workspace_geocoder", lambda session: delayed)
+        assert client.post(path, headers=headers, json=dict(payload, method="lookup")).status_code == 409
+        payload["version"] = client.get(base).json()["rows"][0]["version"]
+        assert client.post(path, headers=headers, json=payload).json()["saved"]
+        assert client.get(base).json()["rows"] == []
+        assert client.post(path, headers=headers, json=payload).status_code == 409
+    with api_environment.connect() as conn:
+        assert tuple(conn.execute(text("select home_latitude, home_longitude from fp_member.employees where id=1")).one()) == (39, -84)
+
+
 def test_employee_profile_create_edit_and_validate_workspace_references(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

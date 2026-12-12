@@ -8,6 +8,7 @@ const DashboardDetails = lazy(() => import('./DashboardDetails'))
 const DashboardWeather = lazy(() => import('./DashboardWeather'))
 const StoreImport = lazy(() => import('./StoreImport'))
 const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
+const EmployeeHomes = lazy(() => import('./EmployeeHomes'))
 const EmployeeTeams = lazy(() => import('./EmployeeTeams'))
 const EmployeeClaims = lazy(() => import('./EmployeeClaims'))
 
@@ -288,6 +289,7 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   const [showTeams, setShowTeams] = useState(false)
   const [showClaims, setShowClaims] = useState(Boolean(initial?.claims))
   const [inactiveEmployees, setInactiveEmployees] = useState(false)
+  const [showHomes, setShowHomes] = useState(false)
   const [request, setRequest] = useState({ query: '', page: 1 })
   const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active', role: '', team: '' })
   useEffect(() => {
@@ -338,7 +340,12 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
     <div className="filterbar">
       <Button variant="primary" onClick={() => setEdit({ id: null })}>{employees ? 'Add employee' : 'Add store'}</Button>
       <Button onClick={() => setShowImport(value => !value)}>Review {employees ? 'employee' : 'store'} workbook</Button>
+      {employees && !inactiveEmployees && <Button aria-expanded={showHomes} onClick={() => setShowHomes(value => !value)}>Fix home coordinates</Button>}
     </div>
+    {employees && !inactiveEmployees && showHomes && <Suspense fallback={<Pending />}>
+      <EmployeeHomes key={workspace} workspace={workspace} revision={revision} onExpired={onExpired}
+        onSaved={() => setRevision(value => value + 1)} />
+    </Suspense>}
     {employees && edit && <Suspense fallback={<Pending />}><EmployeeProfile key={edit.id ?? 'new'} workspace={workspace}
       identifier={edit.id} onExpired={onExpired} onClose={() => setEdit(null)}
       onSaved={message => { setEdit(null); setNotice(message || ''); setRevision(value => value + 1) }} /></Suspense>}

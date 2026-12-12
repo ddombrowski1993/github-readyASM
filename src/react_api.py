@@ -943,6 +943,36 @@ def process_store_form(request, payload, locate=False):
     return JSONResponse(result)
 
 
+def missing_employee_homes(request):
+    from src.react_employees import missing_home_query, home_candidate
+    from src.models import Employee
+
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        rows = session.scalars(missing_home_query().order_by(Employee.full_name, Employee.id))
+        return safe_json({"rows": [home_candidate(row) for row in rows]})
+
+
+async def employee_home_write(request):
+    require_origin(request)
+    return await run_in_threadpool(commit_employee_home, request, await json_payload(request))
+
+
+def commit_employee_home(request, payload):
+    from src.react_employees import repair_home
+
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = repair_home(session, actor["username"], request.path_params["record"], payload)
+            session.commit()
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    return safe_json(result)
+
+
 def employee_profile(request):
     from src.react_employees import employee_form
 
@@ -4045,6 +4075,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard/equipment", dashboard_equipment),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/employee-register", employee_list),
+        Route("/api/workspaces/{workspace}/employee-homes", missing_employee_homes),
+        Route("/api/workspaces/{workspace}/employee-homes/{record:int}", employee_home_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile),
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-profile/{record:int}", employee_profile),
