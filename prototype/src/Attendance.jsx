@@ -41,8 +41,8 @@ function Calendar({ rows, start, end }) {
   </div>
 }
 
-export default function Attendance({ workspace, role, onExpired }) {
-  const [tab, setTab] = useState(tabs[0])
+export default function Attendance({ workspace, role, onExpired, initial }) {
+  const [tab, setTab] = useState(initial?.managed ? 'Managed areas' : tabs[0])
   const [calendar, setCalendar] = useState(false)
   const [filters, setFilters] = useState(initialFilters)
   const [month, setMonth] = useState(localDay.slice(0, 7))
@@ -52,8 +52,8 @@ export default function Attendance({ workspace, role, onExpired }) {
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState(false)
   const base = 'workspaces/' + workspace + '/attendance'
-  const { data, error } = useResource(base + '?' + new URLSearchParams({ ...filters, revision }), onExpired, true)
-  const report = useResource(base + '/report?' + new URLSearchParams({ month, revision }), onExpired)
+  const { data, error } = useResource(tab === 'Managed areas' ? null : base + '?' + new URLSearchParams({ ...filters, revision }), onExpired, true)
+  const report = useResource(tab === 'Managed areas' ? null : base + '/report?' + new URLSearchParams({ month, revision }), onExpired)
   const field = key => value => setForm(previous => ({ ...previous, [key]: value }))
   const filter = key => value => setFilters(previous => ({ ...previous, [key]: value }))
 

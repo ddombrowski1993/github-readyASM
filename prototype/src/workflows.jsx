@@ -1867,7 +1867,7 @@ const operationPages = {
   attendance: { title: 'Call-Off & PTO', columns: { employee_id: 'Employee ID', event_type: 'Event', event_date: 'Start', end_date: 'End', status: 'Status' } },
 }
 
-export function OperationsRegister({ workspace, register, role, onExpired }) {
+export function OperationsRegister({ workspace, register, role, onExpired, initial }) {
   const config = operationPages[register]
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
@@ -1878,7 +1878,7 @@ export function OperationsRegister({ workspace, register, role, onExpired }) {
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
   const [queue, setQueue] = useState('all')
-  const [managed, setManaged] = useState(false)
+  const [managed, setManaged] = useState(Boolean(initial?.managed))
   const [deferredView, setDeferredView] = useState('')
   const [filters, setFilters] = useState({})
   const base = 'workspaces/' + workspace + '/operations/' + register

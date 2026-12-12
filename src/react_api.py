@@ -3048,6 +3048,20 @@ def audit_account_action(connection, actor, identifier, action):
                    "description": f"{actor['username']} performed {action} for account {identifier}."})
 
 
+def managed_dashboard(request):
+    from src.react_management import managed_dashboard as summary
+
+    actor = auth_required(request)
+    if actor["account_role"] not in {"Manager", "Admin"}:
+        raise ApiError(403, "Only managers and administrators can view managed operations.")
+    engine = request.app.state.engine
+    accounts = managed_account_details(engine, actor)
+    try:
+        return JSONResponse(summary(engine, accounts, actor["id"], request.query_params.get("manager")))
+    except PermissionError:
+        raise ApiError(403, "This management scope is unavailable.") from None
+
+
 def managed_operation_response(request, queue, filename):
     user = auth_required(request)
     if user["account_role"] not in {"Admin", "Manager"}:
@@ -3851,6 +3865,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/work-orders/import", work_order_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", work_order_duration_rules),
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", write_work_order_duration_rule, methods=["POST"]),
+        Route("/api/managed-dashboard", managed_dashboard),
         Route("/api/managed-attendance", managed_attendance),
         Route("/api/managed-followups", managed_followups),
         Route("/api/managed-deferred", managed_deferred),

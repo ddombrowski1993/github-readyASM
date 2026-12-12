@@ -1171,6 +1171,72 @@ def test_dashboard_equipment_workload_and_order_links(api_environment):
                 assert client.get(report.replace("/3/", "/4/"), params=who).status_code == 403
 
 
+def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            UPDATE fp_member.employees SET employee_number='TECH1' WHERE id=1;
+            INSERT INTO fp_outside.employees (full_name,employee_number,role,active,created_at,updated_at)
+            VALUES ('Other assignment','tech1','PMT',true,now(),now());
+            INSERT INTO fp_outside.stores (store_number, active, created_at, updated_at) VALUES ('OT1',true,now(),now());
+            INSERT INTO fp_member.deferred_work_orders (work_order_number,title,status,created_at,updated_at)
+            VALUES ('Test Number','Review','Available',now(),now());
+            INSERT INTO fp_outside.deferred_work_orders (work_order_number,title,status,created_at,updated_at)
+            VALUES ('TEST NUMBER','Duplicate entry','Available',now(),now());
+            INSERT INTO fp_member.schedule_items
+               (schedule_id,schedule_date,sequence_number,store_id,employee_id,pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            VALUES (1,current_date,1,1,1,1,'PMT','Completed',false,now(),now()),
+                   (1,current_date,2,1,1,1,'PMT','Not Completed',false,now(),now());
+            UPDATE fp_member.schedule_items SET schedule_date=current_date - interval '2 months' WHERE id=1;
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/managed-dashboard"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(path).status_code == 401
+        for name in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": name, "password": "test-password"}).is_success
+            if name == "member":
+                assert client.get(path).status_code == client.get(path + "?manager=2").status_code == 403
+                continue
+            result = client.get(path)
+            assert result.is_success, result.text
+            data = result.json()
+            assert "fp_member" not in result.text and "@example.test" not in result.text
+            assert "TECH1" not in result.text and "Test Number" not in result.text
+            assert data["totals"]["PMT Month Progress"] == 50
+            assert data["totals"]["PMT Completed This Month"] == 1
+            assert data["distinct"]["deferred"] == data["distinct"]["employees"] == 1
+            assert data["unnumbered"]["employees"] == 1
+            assert client.get(path + "?manager=4").status_code == 403
+            if name == "manager":
+                assert [row["id"] for row in data["rows"]] == ["3"]
+                assert "outside" not in result.text and data["distinct"]["stores"] == 1
+                assert client.get(path + "?manager=2").status_code == 403
+            else:
+                assert {row["id"] for row in data["rows"]} == {"3", "4"}
+                assert data["totals"]["Active Stores"] == 3 and data["distinct"]["stores"] == 2
+                assert data["totals"]["Active Employees"] == 3 and data["totals"]["Deferred WOs Available"] == 2
+                assert data["managers"] == {"2": "manager Sample"} and "manager Sample" in data["unavailable"]
+                assert client.get(path + "?manager=2").json()["rows"][0]["id"] == "3"
+                original = client.post("/api/workspaces/3/reports/preview",
+                                       json={"type": "Manager Roll-Up", "scope": "managed"}).json()
+                for key in ("PMT Scheduled", "Active Stores", "Active Employees"):
+                    assert original["summary"][key] == data["totals"][key]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                UPDATE public.app_users SET manager_user_id=2, account_role='Manager' WHERE id=4;
+                UPDATE public.app_users SET manager_user_id=4 WHERE id=3;
+            """)
+        assert client.post("/api/login", json={"identifier": "manager", "password": "test-password"}).is_success
+        assert [row["id"] for row in client.get(path + "?manager=4").json()["rows"]] == ["3"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("UPDATE public.app_users SET manager_user_id=null WHERE id=4")
+        assert client.get(path + "?manager=4").status_code == 403
+        assert client.get(path).json()["totals"] is None
+
+
 def test_dashboard_readiness_and_weekly_pm_report(api_environment, monkeypatch):
     from openpyxl import load_workbook
     from reportlab import rl_config

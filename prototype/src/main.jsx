@@ -7,6 +7,7 @@ import { EquipmentReporting, OperationsRegister, PmtCarryover, PublishedSchedule
 import './styles.css'
 
 const Help = lazy(() => import('./Help'))
+const ManagerTools = lazy(() => import('./ManagerTools'))
 const Attendance = lazy(() => import('./Attendance'))
 const SiteVisits = lazy(() => import('./SiteVisits'))
 const Landscaping = lazy(() => import('./Landscaping'))
@@ -43,7 +44,7 @@ const legacyPaths = {
   'Report generation': '/Reports', 'Admin controls': '/Admin_Controls', 'Manager tools': '/',
   'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
-const modernPages = new Set(['dashboard', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
+const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement'])
@@ -110,6 +111,7 @@ function App() {
   const [scheduleLink, setScheduleLink] = useState(null)
   const initialRun = scheduleLink?.workspace === workspace ? scheduleLink.run : ''
   const [drilldown, setDrilldown] = useState(null)
+  const context = drilldown?.workspace === workspace ? drilldown : null
   const navigate = (target, run = '', context = null) => {
     setDrilldown(context ? { ...context, workspace } : null)
     setScheduleLink(run ? { workspace, run: String(run) } : null)
@@ -128,7 +130,9 @@ function App() {
     const requested = browserSelection()
     setWorkspace(current.workspaces.some(row => row.id === requested.workspace) ? requested.workspace : String(current.user.id))
     setSession(current)
-    setPage(modernPages.has(requested.page) ? requested.page : 'dashboard')
+    const permitted = (!adminPages.has(requested.page) || current.user.role === 'Admin') &&
+      (requested.page !== 'Manager tools' || ['Admin', 'Manager'].includes(current.user.role))
+    setPage(permitted && modernPages.has(requested.page) ? requested.page : 'dashboard')
     setStartupError('')
   }, [])
   useEffect(() => {
@@ -182,7 +186,12 @@ function App() {
           <AccountProfile key={workspace} workspace={workspace} name={workspaceName} onExpired={expire} onSaved={loadSession} />
         </Suspense>}
         {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />}
+        {page === 'Manager tools' && ['Manager', 'Admin'].includes(session.user.role) && <Suspense fallback={<p role="status">Loading managed areas…</p>}>
+          <ManagerTools workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
+            openArea={id => { setWorkspace(id); navigate('dashboard') }} />
+        </Suspense>}
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace}
+          initial={context}
           kind={page.toLowerCase()} role={session.user.role} actor={session.user.id} onExpired={expire} onClaimsChanged={loadSession} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
           <PmtPlanning key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} onExpired={expire} />
@@ -193,11 +202,11 @@ function App() {
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Report generation' && <Suspense fallback={<p role="status">Loading report generation…</p>}>
           <Reports key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
-            preset={drilldown?.workspace === workspace ? drilldown.filters : null} />
+            preset={context?.filters} />
         </Suspense>}
         {page === 'Weather' && <Suspense fallback={<p role="status">Loading weather…</p>}>
           <Weather key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
-            initial={drilldown?.workspace === workspace ? drilldown.filters : null} />
+            initial={context?.filters} />
         </Suspense>}
         {page === 'Calibration' && <Suspense fallback={<p role="status">Loading Calibration scheduler…</p>}>
           <CalibrationPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
@@ -207,21 +216,21 @@ function App() {
         </Suspense>}
         {page === 'View Schedule' && <Suspense fallback={<p role="status">Loading schedule views…</p>}>
           <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
-            initial={drilldown?.workspace === workspace ? drilldown : null} />
+            initial={context} />
         </Suspense>}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire}
-          initial={drilldown?.workspace === workspace ? drilldown : null} />}
+          initial={context} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}
         {(page === 'Help' || page === 'Manager Playbook') && <Suspense fallback={<p role="status">Loading guide…</p>}>
           <Help key={page} playbook={page === 'Manager Playbook'} navigate={navigate} />
         </Suspense>}
         {page === 'Call-Off & PTO' && <Suspense fallback={<p role="status">Loading attendance…</p>}>
-          <Attendance key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} />
+          <Attendance key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} />
         </Suspense>}
         {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]}
-          role={session.user.role} onExpired={expire} />}
+          role={session.user.role} onExpired={expire} initial={context} />}
         {page === 'Site Visits' && <Suspense fallback={<div className="panel">Loading site visits…</div>}>
           <SiteVisits key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} />
         </Suspense>}

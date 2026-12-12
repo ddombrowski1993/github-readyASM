@@ -51,6 +51,7 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
   const { data, error } = useResource('workspaces/' + workspace + '/dashboard', onExpired)
   return <>
     <div className="hero"><div><p className="hero-label"><CalendarDays size={15} /> FIELD OPERATIONS</p><h1>Operations overview</h1><p>See today’s scheduled work, staffing, and the follow-ups that need attention.</p><Button variant="hero-button" icon={Store} onClick={() => navigate('Stores')}>Browse stores</Button></div></div>
+    {['Manager', 'Admin'].includes(role) && <div className="filterbar"><Button onClick={() => navigate('Manager tools')}>Compare managed areas</Button></div>}
     {data ? <>
       <div className="stats">
         <Stat icon={Store} tone="blue" label="Active stores" value={data.active_stores} detail="In this workspace" onClick={() => navigate('Stores')} />
@@ -267,15 +268,15 @@ function PmtProgress({ workspace, onExpired, navigate }) {
   </Panel>
 }
 
-export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaimsChanged }) {
+export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaimsChanged, initial }) {
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
   const [edit, setEdit] = useState(null)
   const [showImport, setShowImport] = useState(false)
-  const [managed, setManaged] = useState(false)
+  const [managed, setManaged] = useState(Boolean(initial?.managed))
   const [showTeams, setShowTeams] = useState(false)
-  const [showClaims, setShowClaims] = useState(false)
+  const [showClaims, setShowClaims] = useState(Boolean(initial?.claims))
   const [inactiveEmployees, setInactiveEmployees] = useState(false)
   const [request, setRequest] = useState({ query: '', page: 1 })
   const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active', role: '', team: '' })
