@@ -1,18 +1,20 @@
 """Scoped review and manual changes for published PMT routes."""
+from contextlib import nullcontext
 from datetime import date
-from functools import partial
+from functools import lru_cache, partial
 from hashlib import sha256
 import json
 
 import pandas as pd
 from sqlalchemy import select
 
-from src import pmt_schedule_reader as reader, pmt_schedule_writes as writes
+from src import pmt_planning as planning, pmt_schedule_reader as reader, pmt_schedule_writes as writes
 from src.models import AuditLog, Employee, PMTScheduleRun, ScheduleItem, Store
 from src.pmt_carryover import lock_import_writes
 from src.pmt_reconciliation import pmt_manage_run_items
 from src.react_territories import TerritoryConflict
 from src.react_workflows import json_records
+from src.scheduler import TERRITORY_DIRECTIONS, order_territory_stores
 
 STATUSES = ("Scheduled", "Needs Rescheduled", "Rescheduled", "Rain Delay", "Not Completed",
             "Completed", "Skipped", "Cancelled")
@@ -72,12 +74,148 @@ def route(session, run_id, *, lock=False):
     result = {
         "id": run.id, "name": run.run_name, "start": run.cycle_start.isoformat(), "end": run.cycle_end.isoformat(),
         "cleanup": cleanup_review(session, run),
+        "target": run.default_monthly_target, "directions": [*TERRITORY_DIRECTIONS, "Store number"],
+        "people": json_records(assignments[["employee_id", "technician_name"]].drop_duplicates()),
         "rows": rows, "statuses": STATUSES, "counts": {
             "stores": len(ids), "active": len(active), "technicians": int(active["employee_id"].nunique()),
             "missing": len(set(owner) - ids), "manual": manual, "other_completed": len(completed) - manual,
         },
     }
     return {**result, "version": _version(result)}
+
+
+def candidates(session, run_id, employee, direction):
+    if type(employee) is not int or direction not in (*TERRITORY_DIRECTIONS, "Store number"):
+        raise ValueError("Choose an assigned technician and a supported store order.")
+    run = session.get(PMTScheduleRun, run_id)
+    if not run or writes.normalize_run_status(run.status) != "published":
+        raise TerritoryConflict("Choose a published schedule.")
+    if not session.scalar(select(Employee.id).where(Employee.id == employee, Employee.active.is_(True))):
+        raise ValueError("Select an active technician.")
+    frame = planning.assigned_pmt_store_candidates(
+        employee, run_id, True, query=partial(reader.read_query, session=session),
+    )
+    if frame.empty:
+        raise TerritoryConflict("This technician has no active assigned Standard stores.")
+    frame = frame.drop(columns=["home_latitude", "home_longitude"])
+    history = reader.read_query("""
+        select store_id, status from schedule_items
+        where pmt_schedule_run_id=:run and work_type='PMT' and schedule_date between :start and :end
+    """, {"run": run_id, "start": run.cycle_start, "end": run.cycle_end}, session=session)
+    completed = history.loc[reader.pmt_completed_item_mask(history), "store_id"]
+    frame["completed"] = frame["store_id"].isin(completed)
+    frame["already_scheduled"] = frame["scheduled_count"] > 0
+    frame["conflict"] = frame["already_scheduled"] & (frame["scheduled_employee_id"] != employee)
+    frame["assigned_pmt_employee_id"] = employee
+    return (frame.sort_values("store_number") if direction == "Store number"
+            else order_territory_stores(frame, direction))
+
+
+def add_stops(session, run_id, data, actor, *, save):
+    from src.react_pmt_planning import calendar_month
+
+    employee, direction, manual = data.get("employee"), data.get("direction"), data.get("manual")
+    capacity, notes = data.get("capacity"), data.get("notes", "")
+    auto = data.get("auto") is True
+    start = calendar_month(data.get("start"))
+    end = calendar_month(data.get("end")) if auto else start
+    if end < start or end > planning.add_months(start, 12):
+        raise ValueError("Choose a fill period of up to 13 months.")
+    if type(capacity) is not int or not 1 <= capacity <= 100 or not isinstance(notes, str) or len(notes) > 8000:
+        raise ValueError("Choose a monthly capacity of 1 to 100 and notes up to 8,000 characters.")
+    if (not isinstance(manual, list) or any(type(i) is not int for i in manual)
+            or len(set(manual)) != len(manual) or type(employee) is not int):
+        raise ValueError("Choose distinct stores in the desired stop order.")
+    if save:
+        lock_import_writes(session)
+        session.get(Employee, employee, with_for_update=True)
+        session.execute(select(Store.id).where(Store.assigned_pmt_employee_id == employee)
+                        .order_by(Store.id).with_for_update()).all()
+    plan = route(session, run_id, lock=save)
+    if data.get("version") != plan["version"]:
+        raise TerritoryConflict("The schedule changed. Reload it before adding stores.")
+    frame = candidates(session, run_id, employee, direction)
+    eligible = ~frame["already_scheduled"]
+    if data.get("transfer") is True:
+        eligible |= frame["conflict"]
+    if data.get("include_active") is True:
+        eligible |= frame["already_scheduled"] & ~frame["conflict"]
+    pool = frame[eligible & ~frame["completed"]]
+    if not set(manual).issubset(set(pool["store_id"])):
+        raise TerritoryConflict("A store is no longer available for the selected schedule options.")
+    order = manual.copy()
+    if auto:
+        order.extend(pool.loc[~pool["store_id"].isin(manual), "store_id"].astype(int).tolist())
+    if not order:
+        raise ValueError("Select stores or enable automatic fill.")
+    source = pool[pool["store_id"].isin(order)]
+    day = lru_cache(maxsize=None)(partial(planning.first_workday, query=partial(reader.read_query, session=session)))
+    proposal = planning.manual_add_preview(
+        source, order, set(manual), employee, frame.iloc[0]["technician"], start,
+        "Manual First + Auto-Fill Remaining" if auto else "Manual Only", capacity, end, first_workday=day,
+    )
+    selected = proposal["store_id"].astype(int).tolist()
+    if set(manual) - set(selected):
+        raise ValueError("Increase capacity or extend the fill period to include all manually selected stores.")
+    check = writes.validate_pmt_schedule_proposal(
+        pd.DataFrame(), proposal, assignments=writes.proposal_assignment_validation_frame(proposal),
+        employee_id=employee, monthly_target=capacity,
+    )
+    if check["failures"] or check["warnings"]:
+        raise ValueError(" | ".join((check["failures"] + check["warnings"])[:10]))
+    # Include all current owners in the review, even if duplicate rows would be hidden by the canonical view.
+    impacted = reader.read_query("""
+        select i.id, s.store_number, e.full_name as technician, i.schedule_date, i.status, i.employee_id
+        from schedule_items i join stores s on s.id=i.store_id left join employees e on e.id=i.employee_id
+        where i.pmt_schedule_run_id=:run and i.work_type='PMT' and i.store_id=any(cast(:stores as integer[]))
+        order by i.schedule_date, i.id
+    """, {"run": run_id, "stores": selected}, session=session)
+    affected = impacted[reader.pmt_active_item_mask(impacted)]
+    if data.get("transfer") is not True and (affected["employee_id"].fillna(-1) != employee).any():
+        raise TerritoryConflict("Review transfers from other technicians before proceeding.")
+    if data.get("include_active") is not True and (affected["employee_id"] == employee).any():
+        raise TerritoryConflict("Enable existing stops to change this technician’s active schedule.")
+    proposed_dates = dict(zip(selected, proposal["Proposed Date"]))
+    for item in session.execute(writes.pmt_new_cycle_conflicts(
+        [], start, planning.add_months(end, 1) - pd.Timedelta(days=1), selected,
+    )).mappings():
+        if (item["run_id"] != run_id or not item["can_archive"]) and (
+            planning.month_start(item["schedule_date"]) == planning.month_start(proposed_dates[item["store_id"]])
+        ):
+            raise TerritoryConflict(f"Store {item['store_number']} already has PMT work in {item['schedule_date']:%B %Y}.")
+    records = json_records(proposal)
+    result = {"rows": records, "current": json_records(affected), "overflow": len(order) - len(records),
+              "start": min(plan["start"], min(proposed_dates.values()).isoformat()),
+              "end": max(plan["end"], max(proposed_dates.values()).isoformat())}
+    signature = _version([plan["version"], employee, notes, capacity, result])
+    if not save:
+        return {**result, "signature": signature}
+    if data.get("confirm") is not True or data.get("signature") != signature:
+        raise TerritoryConflict("Review the proposed dates, order and transfers again before saving.")
+    anchor = session.scalar(select(ScheduleItem.id).where(
+        ScheduleItem.pmt_schedule_run_id == run_id, ScheduleItem.work_type == "PMT").limit(1))
+    if not anchor or writes.create_pmt_reconciliation_snapshots(
+        session, [anchor], notes, purpose="adding PMT stops", actor=actor,
+    ) != 1:
+        raise TerritoryConflict("The previous run could not be preserved. No stops were added.")
+
+    def audit(action, table, record, description):
+        session.add(AuditLog(action_type=action, table_name=table, record_id=record,
+                             description=f"{description} Applied by {actor}."))
+
+    try:
+        applied = writes.apply_pmt_manage_build_preview(
+            run_id, employee, records, notes, monthly_target=capacity, session_scope=lambda _: nullcontext(session),
+            log_action=audit, first_workday=day,
+        )
+    except RuntimeError as error:
+        if not str(error).startswith("Manual apply validation failed"):
+            raise
+        raise TerritoryConflict("The route failed saved-stop validation. No changes were saved.") from None
+    if applied.get("error") or applied["saved"] != len(selected) or applied["export_visible_rows"] != len(selected):
+        raise TerritoryConflict(applied.get("error") or "The saved stops did not match the review. No changes were saved.")
+    session.commit()
+    return applied
 
 
 def cleanup(session, run_id, data, actor, action):

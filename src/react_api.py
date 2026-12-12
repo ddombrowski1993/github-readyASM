@@ -2059,9 +2059,15 @@ def pmt_manage_read(request):
     run = request.path_params.get("run")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if run is not None and "employee" in request.query_params:
+                return JSONResponse(workflows.json_records(react_pmt_manage.candidates(
+                    session, run, int(request.query_params["employee"]), request.query_params.get("direction"),
+                )))
             return JSONResponse(react_pmt_manage.published(session) if run is None else react_pmt_manage.route(session, run))
         except territories.TerritoryConflict as error:
             raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
 
 
 async def pmt_manage_write(request):
@@ -2072,10 +2078,14 @@ async def pmt_manage_write(request):
 def process_pmt_change(request, data):
     actor, _, schema = workspace_context(request)
     action = request.path_params["action"]
-    if action not in ("review", "save", "archive-outside", "delete-plan"):
+    if action not in ("review", "save", "archive-outside", "delete-plan", "preview-add", "apply-add"):
         raise ApiError(404, "Unknown schedule action.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if action in ("preview-add", "apply-add"):
+                return JSONResponse(react_pmt_manage.add_stops(
+                    session, request.path_params["run"], data, actor["email"] or actor["username"], save=action == "apply-add",
+                ))
             if action in ("archive-outside", "delete-plan"):
                 return JSONResponse(react_pmt_manage.cleanup(
                     session, request.path_params["run"], data, actor["email"] or actor["username"], action,

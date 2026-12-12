@@ -2089,18 +2089,7 @@ def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes=""):
 
 
 def add_preview_leg_distances(preview_df):
-    if preview_df.empty:
-        return preview_df
-    preview_df = preview_df.copy()
-    preview_df["Distance From Previous Stop"] = None
-    previous_lat = previous_lon = None
-    for index, row in preview_df.iterrows():
-        lat = to_float(row.get("latitude"))
-        lon = to_float(row.get("longitude"))
-        if previous_lat is not None and previous_lon is not None and lat is not None and lon is not None:
-            preview_df.at[index, "Distance From Previous Stop"] = round(haversine_miles(previous_lat, previous_lon, lat, lon), 1)
-        previous_lat, previous_lon = lat, lon
-    return preview_df
+    return pmt_planning.add_preview_leg_distances(preview_df)
 
 
 def split_run_items_by_period(run_items, cycle_start, cycle_end):
@@ -2462,75 +2451,7 @@ def import_existing_pmt_schedule(normalized, run_name):
 
 
 def assigned_pmt_store_candidates(employee_id, run_id=None, include_scheduled=False):
-    params = {"employee_id": int(employee_id)}
-    run_filter = ""
-    schedule_join = ""
-    schedule_columns = "null as scheduled_item_id, null as scheduled_employee_id, null as scheduled_technician, null as scheduled_date, 0 as scheduled_count"
-    if run_id is not None:
-        params["run_id"] = int(run_id)
-        schedule_columns = """
-               min(si.id) as scheduled_item_id,
-               coalesce(
-                   max(case when si.employee_id <> :employee_id then si.employee_id end),
-                   min(si.employee_id)
-               ) as scheduled_employee_id,
-               coalesce(
-                   max(case when si.employee_id <> :employee_id then se.full_name end),
-                   max(se.full_name)
-               ) as scheduled_technician,
-               min(si.schedule_date) as scheduled_date,
-               count(si.id) as scheduled_count
-        """
-        schedule_join = """
-        left join schedule_items si
-          on si.pmt_schedule_run_id = :run_id
-         and si.store_id = s.id
-         and si.work_type = 'PMT'
-         and si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay','Not Completed')
-        left join employees se on se.id = si.employee_id
-        """
-        if not include_scheduled:
-            run_filter = """
-          and not exists (
-              select 1 from schedule_items si
-              where si.pmt_schedule_run_id = :run_id
-                and si.store_id = s.id
-                and si.work_type = 'PMT'
-                and si.status in ('Scheduled','Needs Rescheduled','Rescheduled','Rain Delay','Not Completed')
-          )
-            """
-    df = safe_query(
-        f"""
-        select s.id as store_id, s.store_number, s.address, s.city, s.state, s.zip,
-               s.latitude, s.longitude, e.full_name as technician,
-               e.home_latitude, e.home_longitude,
-               {schedule_columns}
-        from stores s
-        join employees e on e.id = s.assigned_pmt_employee_id
-        {schedule_join}
-        where s.active = true
-          and coalesce(s.service_type, 'Standard') = 'Standard'
-          and s.assigned_pmt_employee_id = :employee_id
-          {run_filter}
-        group by s.id, s.store_number, s.address, s.city, s.state, s.zip,
-                 s.latitude, s.longitude, e.full_name, e.home_latitude, e.home_longitude
-        order by s.store_number
-        """,
-        params,
-    )
-    if df.empty:
-        return df
-    df = df.copy()
-    df["distance_from_home"] = df.apply(
-        lambda row: round(haversine_miles(float(row["home_latitude"]), float(row["home_longitude"]), float(row["latitude"]), float(row["longitude"])), 1)
-        if pd.notna(row.get("home_latitude"))
-        and pd.notna(row.get("home_longitude"))
-        and pd.notna(row.get("latitude"))
-        and pd.notna(row.get("longitude"))
-        else None,
-        axis=1,
-    )
-    return df
+    return pmt_planning.assigned_pmt_store_candidates(employee_id, run_id, include_scheduled, query=safe_query)
 
 
 def pmt_route_builder_store_pool(run_items, employee_ids, selected_month="All months", run_id=None, selected_month_end=None):
@@ -6740,46 +6661,10 @@ with tab_manage:
                                 "The preview will show those stores moving to this PMT and the other PMT's remaining schedule."
                             )
                         if st.button("Preview Schedule Changes", type="primary", disabled=not fill_store_ids and not selected_conflict_ids, key="pmt_manage_build_preview_button"):
-                            preview_source = route_source.copy()
-                            preview_source["move_from_employee_id"] = preview_source["scheduled_employee_id"]
-                            preview_source["move_from_technician"] = preview_source["scheduled_technician"]
-                            order_lookup = {int(store_id): index for index, store_id in enumerate(fill_store_ids)}
-                            preview_source["_proposed_order"] = preview_source["store_id"].astype(int).map(order_lookup)
-                            preview_source = preview_source.sort_values("_proposed_order").drop(columns=["_proposed_order"], errors="ignore")
-                            preview_source["Manual or Auto-Filled"] = preview_source.apply(
-                                lambda row: (
-                                    f"{'Manual' if int(row['store_id']) in selected_set else 'Auto-filled'} - move from {row.get('scheduled_technician') or 'another PMT'}"
-                                    if bool(row.get("already_scheduled")) and scalar_int(row.get("scheduled_employee_id"), 0) != int(selected_employee)
-                                    else ("Manual" if int(row["store_id"]) in selected_set else "Auto-filled")
-                                ),
-                                axis=1,
+                            preview_source = pmt_planning.manual_add_preview(
+                                route_source, fill_store_ids, selected_set, selected_employee, selected_tech_name,
+                                add_month, selected_method, fill_capacity, fill_end_month, first_workday=first_workday,
                             )
-                            proposed_dates = []
-                            proposed_month_labels = []
-                            proposed_stops = []
-                            kept_indices = []
-                            cursor_month = add_month
-                            month_stop = 0
-                            for row_index in preview_source.index:
-                                if selected_method == "Manual First + Auto-Fill Remaining" and month_stop >= int(fill_capacity):
-                                    cursor_month = add_months(cursor_month, 1)
-                                    month_stop = 0
-                                if selected_method == "Manual First + Auto-Fill Remaining" and cursor_month > fill_end_month:
-                                    continue
-                                month_stop += 1
-                                kept_indices.append(row_index)
-                                proposed_month_labels.append(month_label(cursor_month))
-                                proposed_dates.append(first_workday(cursor_month, employee_id=int(selected_employee)))
-                                proposed_stops.append(month_stop)
-                            preview_source = preview_source.loc[kept_indices].copy()
-                            preview_source["Proposed Month"] = proposed_month_labels
-                            preview_source["Proposed Date"] = proposed_dates
-                            preview_source["Proposed Stop"] = proposed_stops
-                            preview_source["technician"] = selected_tech_name
-                            preview_source["schedule_date"] = preview_source["Proposed Date"]
-                            preview_source["sequence_number"] = preview_source["Proposed Stop"]
-                            preview_source["status"] = preview_source["Manual or Auto-Filled"]
-                            preview_source = add_preview_leg_distances(preview_source)
                             st.session_state["pmt_manage_build_preview_scope"] = preview_scope
                             st.session_state["pmt_manage_build_preview"] = preview_source.to_dict("records")
                             st.session_state["pmt_manage_build_preview_ids"] = fill_store_ids

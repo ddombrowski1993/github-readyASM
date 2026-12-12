@@ -5,6 +5,7 @@ import { Pending, post, useResource } from './live'
 import { Grid, Pager } from './workflows'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
+const PmtAddStops = lazy(() => import('./PmtAddStops'))
 const key = row => String(row.schedule_item_id)
 const month = row => row.schedule_date.slice(0, 7)
 const choice = row => ({ value: key(row), label: '#' + row.sequence_number + ' · Store ' + row.store_number })
@@ -25,6 +26,9 @@ export default function PmtManage({ workspace, navigate, onExpired }) {
       setSelection('')
     } else if (result.action === 'archive-outside') {
       setMessage(result.count + ' active stops outside the schedule period archived. Completed records retained.')
+    } else if (result.action === 'add') {
+      setMessage(result.created + ' stops added · ' + result.updated + ' updated · ' + result.superseded +
+        ' earlier stops superseded. Verified ' + result.export_visible_rows + ' stops for export.')
     } else {
       setMessage(result.updated + ' stops updated · ' + result.removed + ' removed. The previous plan is available under Published schedules.')
     }
@@ -47,6 +51,7 @@ export default function PmtManage({ workspace, navigate, onExpired }) {
 }
 
 function Plan({ plan, ...actions }) {
+  const [adding, setAdding] = useState(false)
   const { counts, rows } = plan
   const people = new Map(rows.filter(row => row.employee_id != null).map(row => [String(row.employee_id), row.technician]))
   const [technician, setTechnician] = useState(String(rows.find(row => row.editable)?.employee_id ?? people.keys().next().value ?? ''))
@@ -71,6 +76,8 @@ function Plan({ plan, ...actions }) {
         rows={Object.entries(plan.cleanup.breakdown).map(([status, count]) => ({ status, count }))} />
     </details>
     {!!plan.cleanup.outside.length && <Cleanup plan={plan} {...actions} />}
+    {!!plan.people.length && <Button onClick={() => setAdding(!adding)}>{adding ? 'Close add stores' : 'Add or transfer assigned stores'}</Button>}
+    {adding && <Suspense fallback={<Pending />}><PmtAddStops plan={plan} {...actions} /></Suspense>}
     {people.size ? <>
       <div className="filterbar">
         <Select label="Scheduled PMT" value={technician} options={Array.from(people, ([value, label]) => ({ value, label }))}

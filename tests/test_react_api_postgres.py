@@ -1533,6 +1533,81 @@ def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, 
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_pmt_add_transfer_and_fill(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            update fp_member.stores set assigned_pmt_employee_id=2;
+            insert into fp_member.stores (store_number, active, assigned_pmt_employee_id, latitude, longitude, created_at, updated_at)
+            values ('202',true,2,42,-82,now(),now()), ('303',true,2,39,-84,now(),now()),
+                   ('404',true,1,39,-83,now(),now());
+        """))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-manage/1"
+    with TestClient(create_app(), base_url=origin) as client:
+        def preview(data):
+            return client.post(base + "/preview-add", headers=headers, json=data)
+
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        plan = client.get(base).json()
+        options = {"employee": 2, "direction": "North to South"}
+        pool = client.get(base, params=options).json()
+        assert [item["store_number"] for item in pool] == ["202", "101", "303"]
+        assert pool[1]["conflict"] and "home_latitude" not in pool[0]
+        params = options | {"manual": [3], "auto": True, "capacity": 1, "start": "2027-01", "end": "2027-03",
+                            "version": plan["version"], "notes": "Add and transfer"}
+        assert preview(params | {"manual": [1]}).status_code == 409
+        assert preview(params | {"manual": [4]}).status_code == 409
+        assert preview(params | {"manual": [3,3]}).status_code == 400
+        assert preview(params | {"capacity": 0}).status_code == 400
+        with api_environment.begin() as conn:
+            conn.execute(text("""
+                insert into fp_member.schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-01-25',3,3,2,'PMT','Scheduled',false,now(),now())
+            """))
+        assert preview(params).status_code == 409
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set status='Cancelled' where store_id=3"))
+        manual = preview(params | {"auto": False})
+        assert manual.is_success, manual.text
+        assert [r["store_number"] for r in manual.json()["rows"]] == ["303"]
+        params["transfer"] = True
+        proposed = preview(params)
+        assert proposed.is_success, proposed.text
+        rows = proposed.json()["rows"]
+        assert [r["store_number"] for r in rows] == ["303", "202", "101"]
+        assert [r["Proposed Date"][:10] for r in rows] == ["2027-01-04", "2027-02-01", "2027-03-01"]
+        assert proposed.json()["current"][0]["technician"] == "Field Technician"
+        save = params | {"signature": proposed.json()["signature"], "confirm": True}
+        assert client.get(base).json() == plan
+        endpoint = base + "/apply-add"
+        assert client.post(endpoint.replace("/3/", "/4/"), headers=headers, json=save).status_code == 403
+        assert client.post(endpoint, headers=headers, json=save | {"confirm": False}).status_code == 409
+        assert client.post(endpoint, headers=headers, json=save | {"notes": "Changed"}).status_code == 409
+        result = client.post(endpoint, headers=headers, json=save)
+        assert result.is_success, result.text
+        assert result.json()["created"] == 3 and result.json()["superseded"] == 1
+        assert client.post(endpoint, headers=headers, json=save).status_code == 409
+        saved = client.get(base).json()
+        assert saved["counts"]["active"] == 3 and saved["counts"]["technicians"] == 1
+        assert all(row["employee_id"] == 2 and row["editable"] for row in saved["rows"])
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select status from fp_member.schedule_items where id=1")) == "Transferred"
+            assert conn.scalar(text("select assigned_brand_team_id from fp_member.stores where id=1")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set status='Completed' where store_id=3 and pmt_schedule_run_id=1"))
+        completed = client.get(base).json()
+        options = params | {"version": completed["version"], "include_active": True}
+        assert preview(options).status_code == 409
+        assert len(preview(options | {"manual": []}).json()["rows"]) == 2
+
+
 def test_pmt_outside_period_and_plan_cleanup(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
