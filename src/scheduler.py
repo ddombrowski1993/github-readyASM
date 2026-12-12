@@ -560,64 +560,71 @@ def update_schedule_items_status(item_ids, status, notes=""):
     return len(item_ids)
 
 
+def schedule_deferred_work_orders_in_session(session, dwo_ids, assign_date, team_id=None, employee_id=None, notes="", schedule_id=None):
+    if not dwo_ids:
+        return 0
+    schedule = session.get(Schedule, int(schedule_id)) if schedule_id else None
+    if not schedule:
+        schedule = Schedule(
+            schedule_name=f"Deferred Work {assign_date}",
+            team_id=team_id,
+            employee_id=employee_id,
+            schedule_type="Deferred Work",
+            start_date=assign_date,
+            end_date=assign_date,
+            status="Published",
+            notes=notes,
+        )
+        session.add(schedule)
+        session.flush()
+    existing_count = (
+        session.query(ScheduleItem)
+        .filter(ScheduleItem.schedule_id == schedule.id, ScheduleItem.schedule_date == assign_date)
+        .count()
+    )
+    count = 0
+    for offset, dwo_id in enumerate(dwo_ids, start=1):
+        dwo = session.get(DeferredWorkOrder, int(dwo_id))
+        if not dwo:
+            continue
+        already_scheduled = session.scalar(
+            select(ScheduleItem.id).where(
+                ScheduleItem.deferred_work_order_id == int(dwo_id),
+                ScheduleItem.schedule_date == assign_date,
+                ScheduleItem.status.in_(["Scheduled", "In Progress", "Assigned"]),
+            )
+        )
+        if already_scheduled:
+            continue
+        dwo.status = "Assigned"
+        dwo.assigned_employee_id = employee_id
+        dwo.assigned_team_id = team_id
+        dwo.assigned_date = assign_date
+        session.add(
+            ScheduleItem(
+                schedule_id=schedule.id,
+                schedule_date=assign_date,
+                sequence_number=existing_count + offset,
+                store_id=dwo.store_id,
+                employee_id=employee_id,
+                team_id=team_id,
+                work_type="Deferred Work Order",
+                deferred_work_order_id=dwo.id,
+                status="Scheduled",
+                completion_notes=notes,
+            )
+        )
+        count += 1
+    if schedule.end_date < assign_date:
+        schedule.end_date = assign_date
+    return count
+
+
 def schedule_deferred_work_orders(dwo_ids, assign_date, team_id=None, employee_id=None, notes="", schedule_id=None):
     if not dwo_ids:
         return 0
     with session_scope() as session:
-        schedule = session.get(Schedule, int(schedule_id)) if schedule_id else None
-        if not schedule:
-            schedule = Schedule(
-                schedule_name=f"Deferred Work {assign_date}",
-                team_id=team_id,
-                employee_id=employee_id,
-                schedule_type="Deferred Work",
-                start_date=assign_date,
-                end_date=assign_date,
-                status="Published",
-                notes=notes,
-            )
-            session.add(schedule)
-            session.flush()
-        existing_count = (
-            session.query(ScheduleItem)
-            .filter(ScheduleItem.schedule_id == schedule.id, ScheduleItem.schedule_date == assign_date)
-            .count()
-        )
-        count = 0
-        for offset, dwo_id in enumerate(dwo_ids, start=1):
-            dwo = session.get(DeferredWorkOrder, int(dwo_id))
-            if not dwo:
-                continue
-            already_scheduled = session.scalar(
-                select(ScheduleItem.id).where(
-                    ScheduleItem.deferred_work_order_id == int(dwo_id),
-                    ScheduleItem.schedule_date == assign_date,
-                    ScheduleItem.status.in_(["Scheduled", "In Progress", "Assigned"]),
-                )
-            )
-            if already_scheduled:
-                continue
-            dwo.status = "Assigned"
-            dwo.assigned_employee_id = employee_id
-            dwo.assigned_team_id = team_id
-            dwo.assigned_date = assign_date
-            session.add(
-                ScheduleItem(
-                    schedule_id=schedule.id,
-                    schedule_date=assign_date,
-                    sequence_number=existing_count + offset,
-                    store_id=dwo.store_id,
-                    employee_id=employee_id,
-                    team_id=team_id,
-                    work_type="Deferred Work Order",
-                    deferred_work_order_id=dwo.id,
-                    status="Scheduled",
-                    completion_notes=notes,
-                )
-            )
-            count += 1
-        if schedule.end_date < assign_date:
-            schedule.end_date = assign_date
+        count = schedule_deferred_work_orders_in_session(session, dwo_ids, assign_date, team_id, employee_id, notes, schedule_id)
     log_parts = [f"{count} assigned on {assign_date} for schedule {schedule_id or 'new'}"]
     if schedule_id is not None:
         log_parts.append(f"schedule_id={int(schedule_id)}")

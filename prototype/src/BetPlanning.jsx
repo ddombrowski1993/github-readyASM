@@ -9,14 +9,16 @@ const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
 const localDay = value => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
 const directionName = value => 'Start ' + value.slice(6) + ', then closest store'
 
-function BetRunState({ run, path, onSaved, onExpired, stops }) {
+function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
   const paused = run.status === 'Paused'
   const adjusting = Boolean(stops)
   const action = adjusting ? 'adjust' : paused ? 'resume' : 'pause'
   const titles = { adjust: 'Weather or call-off adjustment', pause: 'Pause BET schedule', resume: 'Resume BET schedule' }
-  const reasons = ['Rain Delay', 'Snow Delay', 'Crew Call-Off', 'Team Unavailable', 'Manual Schedule Adjustment', 'Other']
+  const reasons = ['Rain Delay', 'Snow Delay', 'Crew Call-Off', 'Team Unavailable', 'Manual Schedule Adjustment', 'Other',
+    'Deferred Work Orders Completed Instead']
   const [form, setForm] = useState({ affected: localDay(new Date()), resume: localDay(new Date()),
-    capacity: 2, weekdays, notes: '', confirm: false, reason: reasons[0], ids: [] })
+    capacity: 2, weekdays, notes: '', confirm: false, reason: reasons[0], ids: [], deferred_ids: [] })
+  const movesStops = paused || (adjusting && form.ids.length > 0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const set = (key, value) => setForm(previous => ({ ...previous, [key]: value }))
@@ -37,14 +39,14 @@ function BetRunState({ run, path, onSaved, onExpired, stops }) {
       <div className="filterbar">
         <label className="select-control">{adjusting ? 'Affected BET date' : 'Pause start date'}<input type="date" required value={form.affected}
           onChange={e => setForm(current => ({ ...current, affected: e.target.value, ids: [], confirm: false }))} /></label>
-        {(paused || adjusting) && <>
+        {movesStops && <>
           <label className="select-control">{adjusting ? 'Target BET date' : 'Resume date'}<input type="date" required min={form.affected} value={form.resume}
             onChange={e => set('resume', e.target.value)} /></label>
           <label className="select-control">Stops per day<input type="number" required min={1} max={50} value={form.capacity}
             onChange={e => set('capacity', Number(e.target.value))} /></label>
         </>}
       </div>
-      {(paused || adjusting) && <fieldset><legend>Work days after the change</legend>
+      {movesStops && <fieldset><legend>Work days after the change</legend>
         <div className="filterbar">{['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(day =>
           <label className="checkbox-row" key={day}><input type="checkbox" checked={form.weekdays.includes(day)}
             onChange={e => set('weekdays', e.target.checked ? [...form.weekdays, day] : form.weekdays.filter(value => value !== day))} />{day}</label>)}</div>
@@ -58,14 +60,21 @@ function BetRunState({ run, path, onSaved, onExpired, stops }) {
               onChange={e => set('ids', e.target.checked ? [...form.ids, row.id] : form.ids.filter(id => id !== row.id))} />
               Store {row.store_number} · {row.team_name || 'Unassigned'}</label>)}
         </fieldset>
+        {deferred.length > 0 && <fieldset><legend>Deferred work to assign on the affected date</legend>
+          {deferred.map(row => <label className="checkbox-row" key={row.id}><input type="checkbox"
+            checked={form.deferred_ids.includes(row.id)} onChange={e => set('deferred_ids', e.target.checked
+              ? [...form.deferred_ids, row.id] : form.deferred_ids.filter(id => id !== row.id))} />
+            {row.work_order_number || row.title} · Store {row.store_number || 'Unavailable'} · {row.priority || 'No priority'}
+          </label>)}
+        </fieldset>}
         <p>Later unfinished stops for the selected team may also move to respect daily capacity.</p>
       </>}
       <label className="select-control">Schedule adjustment notes<textarea maxLength={8000} value={form.notes}
         onChange={e => set('notes', e.target.value)} /></label>
       <label className="checkbox-row"><input type="checkbox" checked={form.confirm} onChange={e => set('confirm', e.target.checked)} />
         Confirm {action} for {run.schedule_name}</label>
-      <Button variant="primary" type="submit" disabled={busy || !form.confirm || ((paused || adjusting) && !form.weekdays.length)
-        || (adjusting && !form.ids.length)}>
+      <Button variant="primary" type="submit" disabled={busy || !form.confirm || (movesStops && !form.weekdays.length)
+        || (adjusting && !form.ids.length && !form.deferred_ids.length)}>
         {adjusting ? 'Apply BET adjustment' : paused ? 'Apply resume' : 'Apply pause'}
       </Button>
       {error && <p role="alert">{error}</p>}
@@ -95,8 +104,9 @@ function PublishedBet({ workspace, revision, onExpired }) {
         }} />}
       {!details.data ? <Pending error={details.error} /> : <>
         {run.status === 'Published' && <BetRunState key={run.id + ':adjust:' + updates} run={run} path={path}
-          stops={details.data.stops} onExpired={onExpired} onSaved={result => {
-            setNotice('BET schedule adjusted. ' + result.items + ' selected stops moved.')
+          stops={details.data.stops} deferred={details.data.deferred_choices} onExpired={onExpired} onSaved={result => {
+            setNotice('BET schedule adjusted. ' + result.items + ' selected stops moved.' +
+              (result.deferred_added ? ' ' + result.deferred_added + ' deferred work orders assigned.' : ''))
             setUpdates(value => value + 1)
           }} />}
         <div className="download-row">

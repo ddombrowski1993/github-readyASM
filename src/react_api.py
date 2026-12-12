@@ -1837,8 +1837,10 @@ def bet_published(request):
             raise ApiError(404, "BET schedule not found.")
         stops = react_brand_schedule.published_items(query, run)
         history = react_brand_schedule.published_log(query, run)
+        choices = react_brand_schedule.deferred_choices(query) if not export else None
     if not export:
-        return JSONResponse({"stops": workflows.json_records(stops), "history": workflows.json_records(history)})
+        return JSONResponse({"stops": workflows.json_records(stops), "history": workflows.json_records(history),
+                             "deferred_choices": workflows.json_records(choices)})
     if export == "daily":
         frame = stops.groupby(["schedule_date", "team_name", "work_type", "status"], dropna=False).size().reset_index(name="Count")
     elif export == "deferred":

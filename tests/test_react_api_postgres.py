@@ -1944,12 +1944,21 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         resumed = client.get(detail).json()
         assert [row["schedule_date"][:10] for row in resumed["stops"]] == ["2027-01-19", "2027-01-20"]
         assert [row["adjustment_type"] for row in resumed["history"][:2]] == ["schedule resumed", "schedule paused"]
+        with api_environment.begin() as conn:
+            dwo_id = conn.scalar(text("""
+                insert into fp_member.deferred_work_orders (work_order_number, store_id, title, status, created_at, updated_at)
+                values ('DWO-BET', 1, 'Indoor repair', 'Available', now(), now()) returning id
+            """))
+        assert client.get(detail).json()["deferred_choices"][0]["id"] == dwo_id
         adjust = resume | {"action": "adjust", "affected": "2027-01-19", "resume": "2027-01-20",
-                           "reason": "Rain Delay", "ids": [resumed["stops"][0]["id"]]}
+                           "reason": "Rain Delay", "ids": [resumed["stops"][0]["id"]], "deferred_ids": [dwo_id]}
         assert client.post(detail + "/state", headers=headers, json=adjust | {"ids": [1]}).status_code == 409
-        assert client.post(detail + "/state", headers=headers, json=adjust).json() == {"status": "Published", "items": 1}
+        assert client.post(detail + "/state", headers=headers, json=adjust).json() == {
+            "status": "Published", "items": 1, "deferred_added": 1}
         adjusted = client.get(detail).json()
-        assert [row["schedule_date"][:10] for row in adjusted["stops"]] == ["2027-01-20", "2027-01-26"]
+        assert [row["schedule_date"][:10] for row in adjusted["stops"]] == ["2027-01-19", "2027-01-20", "2027-01-26"]
+        assert adjusted["stops"][0]["work_type"] == "Deferred Work Order" and adjusted["deferred_choices"] == []
+        assert client.post(detail + "/state", headers=headers, json=adjust | {"ids": []}).status_code == 409
         assert adjusted["history"][0]["adjustment_type"] == "Rain Delay"
         with api_environment.connect() as conn:
             assert conn.scalar(text("select rain_delay from fp_member.schedule_items where id=:id"),
