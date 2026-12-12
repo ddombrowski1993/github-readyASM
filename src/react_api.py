@@ -2025,6 +2025,8 @@ def map_edit_transaction(request, data):
                 result = territories.calibration_split(session, data, actor_label)
             elif operation == "auto" and not request.path_params.get("territory"):
                 result = territories.team_auto_assignment(session, data, actor_label)
+            elif operation == "replacement" and not request.path_params.get("territory"):
+                result = territories.technician_replacement(session, data, actor_label)
             elif operation == "territory":
                 result = {"id": territories.edit_territory(session, data, request.path_params.get("territory"), actor_label)}
             else:

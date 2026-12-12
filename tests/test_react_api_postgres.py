@@ -3932,6 +3932,49 @@ def test_assignment_history_reports(api_environment):
                 book.close()
 
 
+@pytest.mark.parametrize("layer,action", [("pmt","transfer"), ("calibration","transfer"), ("calibration","clear"), ("pmt","keep")])
+def test_map_technician_replacement(api_environment, layer, action):
+    from base64 import b64decode
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    with api_environment.begin() as c:
+        c.exec_driver_sql("""
+            insert into fp_member.employees(full_name,role,active,created_at,updated_at)
+            values ('East','Calibration',true,now(),now()), ('West','Calibration',true,now(),now());
+            update fp_member.stores set assigned_calibration_employee_id=3;
+        """)
+    source = 1 if layer == "pmt" else 3
+    target = source + 1 if action == "transfer" else None
+    payload = dict(source=source, target=target, action=action, layer=layer)
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+
+        def send(workspace=3, **fields):
+            return client.post(f"/api/workspaces/{workspace}/map/replacement", json=payload | fields)
+
+        assert send(4).status_code == 403
+        assert send(action="transfer", target=4 if layer=="pmt" else 2).status_code == 400
+        preview = send().json()
+        sheet = load_workbook(BytesIO(b64decode(preview["workbook"]))).active
+        assert sheet["C2"].value == "101" and sheet["H2"].value == preview["rows"][0]["proposed_technician"]
+        assert send(apply=True, signature=preview["signature"]).status_code == 400
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.stores set updated_at=now()")
+        assert send(apply=True, confirm=True, signature=preview["signature"]).status_code == 409
+        fresh = send().json()
+        assert send(apply=True, confirm=True, signature=fresh["signature"]).is_success
+        assert send(apply=True, confirm=True, signature=fresh["signature"]).status_code == 400
+        with api_environment.connect() as c:
+            assert not c.scalar(text("select active from fp_member.employees where id=:id"), {"id":source})
+            assert c.exec_driver_sql("select assigned_pmt_employee_id,assigned_calibration_employee_id,assigned_brand_team_id from fp_member.stores").one() == (
+                2 if layer=="pmt" and action=="transfer" else 1, target if layer=="calibration" else 3, 1)
+            assert c.exec_driver_sql("select employee_id,status from fp_member.schedule_items").one() == (1,"Scheduled")
+            assert c.scalar(text("select count(*) from fp_member.pmt_assignment_changes")) == int(layer=="pmt" and action=="transfer")
+
+
 def test_large_territory_batch(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

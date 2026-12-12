@@ -527,6 +527,87 @@ def refresh_areas(session, data, actor, *, reviewed_rebalance=False):
     return {"updated": len(rows)}
 
 
+def technician_replacement(session, data, actor):
+    """The map action only handles employees and territory assignments. It leaves schedules intact."""
+    from base64 import b64encode
+    from src.schedule_views import report_bytes
+
+    layer, source, target = data.get("layer"), data.get("source"), data.get("target")
+    action = data.get("action")
+    actions = {"keep": "Leave stores assigned for now", "clear": "Clear assignments and mark unassigned",
+               "transfer": "Reassign all stores to one technician"}
+    if layer not in ("pmt", "calibration") or not isinstance(action, str) or action not in actions:
+        raise ValueError("Choose a technician layer and deactivation action.")
+    if type(source) is not int or (action == "transfer" and (type(target) is not int or source == target)):
+        raise ValueError("Choose a technician and a distinct replacement for a transfer.")
+    if action != "transfer" and target is not None:
+        raise ValueError("Only choose a replacement when transferring stores.")
+    save = data.get("apply") is True
+    if save and data.get("confirm") is not True:
+        raise ValueError("Confirm the reviewed technician change.")
+    group = LAYERS[layer]
+    owner, team_field = (GROUPS[group][key] for key in ("employee_field", "team_field"))
+    people = select(Employee).where(Employee.id.in_([source, target])).order_by(Employee.id)
+    by_id = {p.id: p for p in session.scalars(people.with_for_update() if save else people)}
+    required = [source, target] if action == "transfer" else [source]
+    for identifier in required:
+        person = by_id.get(identifier)
+        if not person or not person.active or not employee_role_matches(person.role, group):
+            raise ValueError("Choose active technicians in the selected service.")
+    employee = by_id[source]
+    replacement = by_id.get(target)
+    if replacement:
+        team = session.scalar(select(Team).where(Team.team_name == replacement.full_name))
+        if team and team.team_type != group:
+            raise ValueError("The replacement name matches another service team. Review team names first.")
+    query = select(Store).where(getattr(Store, owner) == source).order_by(Store.id)
+    stores = session.scalars(query.with_for_update() if save else query).all()
+    if not stores:
+        raise TerritoryConflict("No stores remain assigned to this technician.")
+    proposed = replacement.full_name if replacement else employee.full_name if action == "keep" else "Unassigned"
+    rows = [dict(include=action != "keep", store_id=s.id, store_number=s.store_number, address=s.address,
+                 city=s.city, state=s.state, current_technician=employee.full_name, proposed_technician=proposed,
+                 reason="Technician deactivation: " + actions[action], review_flag="" if s.active else "Inactive store")
+            for s in stores]
+    versions = [(item.id, str(item.updated_at)) for item in (*by_id.values(), *stores)]
+    boundaries = refresh_areas(session, {"layer": layer}, actor)["signature"]
+    signature = sha256(json.dumps([layer, action, source, target, versions, rows, boundaries], sort_keys=True).encode()).hexdigest()
+    if not save:
+        report = territory_reports.rebalance_store_change_export(pd.DataFrame(rows))
+        return {"rows": rows, "signature": signature,
+                "workbook": b64encode(report_bytes(report, "xlsx", "Store changes")).decode("ascii")}
+    if data.get("signature") != signature:
+        raise TerritoryConflict("The technician or territory changed. Review the replacement again.")
+    tables = ["employees", "stores", "map_areas", "teams"]
+    if layer == "pmt":
+        tables.append("pmt_assignment_changes")
+    write_undo_snapshot(session.connection(), tables, f"{group} technician deactivated")
+    employee.active = False
+    team = ensure_technician_team(session, replacement, group) if replacement else None
+    batch = uuid4().hex
+    if action != "keep":
+        for store in stores:
+            team_id = team.id if team else None
+            if layer == "pmt":
+                apply_pmt_assignment_change(store, target, team_id, "Technician Deactivation",
+                                            "Deactivated Technician Transfer" if target else "Removed", batch, actor=actor)
+            else:
+                setattr(store, owner, target)
+                setattr(store, team_field, team_id)
+            session.add(AuditLog(action_type=f"{group.lower()} technician deactivated", table_name="stores",
+                                 record_id=store.id, description=f"{employee.full_name} to {proposed}. Actor: {actor}"))
+        for area in session.scalars(select(MapArea).where(MapArea.area_type == group,
+                                                          MapArea.employee_id == source).with_for_update()):
+            area.assigned_store_ids = "[]"
+            if action == "clear":
+                area.active = False
+    session.add(AuditLog(action_type=f"{group.lower()} technician deactivated", table_name="employees",
+                         record_id=source, description=f"{employee.full_name}. {actions[action]}. Actor: {actor}"))
+    session.flush()
+    refresh_areas(session, {"layer": layer, "apply": True, "confirm": True}, actor, reviewed_rebalance=True)
+    return {"updated": 0 if action == "keep" else len(stores)}
+
+
 def history(session):
     from datetime import date, timedelta
     assignment = session.execute(text("""

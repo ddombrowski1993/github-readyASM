@@ -100,6 +100,7 @@ function UnassignedStores({ path, service, onExpired }) {
 const ManagedMap = lazy(() => import('./ManagedMap'))
 const CalibrationSplit = lazy(() => import('./CalibrationSplit'))
 const TeamAutoAssign = lazy(() => import('./TeamAutoAssign'))
+const TechnicianReplacement = lazy(() => import('./TechnicianReplacement'))
 
 export function WorkspaceMap({ role, ...props }) {
   const [managed, setManaged] = useState(false)
@@ -123,6 +124,7 @@ function AssignmentEditor({ workspace, onExpired }) {
   const [showRefresh, setShowRefresh] = useState(false)
   const [showSplit, setShowSplit] = useState(false)
   const [showAuto, setShowAuto] = useState(false)
+  const [showReplacement, setShowReplacement] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [showUnassigned, setShowUnassigned] = useState(false)
   const [showBases, setShowBases] = useState(false)
@@ -202,6 +204,9 @@ function AssignmentEditor({ workspace, onExpired }) {
         options={[{ label: 'Choose territory', value: '' }, ...data.areas.map(area => ({ label: area.area_name, value: String(area.id) }))]}
         onChange={value => setEditor(data.areas.find(area => String(area.id) === value) ?? null)} />
       {service !== 'bet' && <Button onClick={() => setShowRebalance(value => !value)}>Suggest territory rebalance</Button>}
+      {service !== 'bet' && <Button aria-expanded={showReplacement} onClick={() => setShowReplacement(value => !value)}>
+        {showReplacement ? 'Close technician changes' : 'Deactivate or replace technician'}
+      </Button>}
       {service === 'calibration' && <Button aria-expanded={showSplit} onClick={() => setShowSplit(value => !value)}>
         {showSplit ? 'Close Calibration split' : 'Split Calibration areas'}
       </Button>}
@@ -217,6 +222,12 @@ function AssignmentEditor({ workspace, onExpired }) {
       <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
       <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
   </Panel>
+  {showReplacement && service !== 'bet' && <Suspense fallback={<Pending />}>
+    <TechnicianReplacement key={service} layer={service} group={serviceLabels[service]} path={path}
+      onExpired={onExpired} onSaved={() => {
+        setEmployee(''); setSelected([]); setEditor(null); setShowRebalance(false); refresh()
+      }} />
+  </Suspense>}
   {showAuto && <Suspense fallback={<Pending />}>
     <TeamAutoAssign key={service} path={path} layer={service} group={serviceLabels[service]} onExpired={onExpired}
       onSaved={() => { setEditor(null); setSelected([]); setEmployee(''); refresh() }} />
