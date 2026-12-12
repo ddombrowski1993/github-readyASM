@@ -248,6 +248,14 @@ def test_managed_schedule_scope_breakdown_and_exports(api_environment):
     headers = {"Origin": origin}
     endpoint = "/api/managed-schedules"
     params = {"start": "2027-01-01", "end": "2027-01-31", "work_type": "PMT"}
+    with api_environment.begin() as connection:
+        connection.execute(text("""
+            insert into fp_member.schedule_items
+                (schedule_id, schedule_date, sequence_number, store_id, employee_id, work_type, status, rain_delay, created_at, updated_at)
+            values (1, :today, 1, 1, 1, 'Calibration', 'Scheduled', false, now(), now()),
+                   (1, :today, 2, 1, 1, 'Calibration', 'Completed', false, now(), now()),
+                   (1, :today, 3, 1, 1, 'Calibration', 'Needs Rescheduled', false, now(), now())
+        """), {"today": date.today()})
     with TestClient(create_app(), base_url=origin) as client:
         assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
         assert client.get(endpoint, params={**params, "format": "xlsx"}).status_code == 403
@@ -263,6 +271,11 @@ def test_managed_schedule_scope_breakdown_and_exports(api_environment):
         exported = client.get(endpoint, params={**params, "format": "csv"})
         assert "Field Technician" in exported.text and "Outside store" not in exported.text
         assert client.get(endpoint, params={**params, "format": "xlsx"}).content.startswith(b"PK")
+        calibration = {"start": date.today().isoformat(), "end": date.today().isoformat(),
+                       "work_type": "Calibration", "status": "Completed"}
+        summary = client.get(endpoint, params=calibration).json()
+        assert summary["total"] == 1 and summary["rows"][0]["status"] == "Completed"
+        assert summary["totals"]["calibration"] == {"today": 1, "completed": 1, "remaining": 1, "delayed": 1}
 
 
 def test_settings_maintenance_is_additive_idempotent_and_scoped(api_environment):

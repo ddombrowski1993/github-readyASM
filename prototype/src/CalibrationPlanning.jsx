@@ -3,6 +3,7 @@ import { CalendarDays, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
 import { Grid } from './workflows'
+import { ManagedSchedule } from './ViewSchedule'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const defaultDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
@@ -226,7 +227,19 @@ function PublishedCalibration({ workspace, revision, statuses, workdays, onExpir
   </Panel>
 }
 
-export default function CalibrationPlanning({ workspace, navigate, onExpired }) {
+export default function CalibrationPlanning({ workspace, role, navigate, onExpired }) {
+  const [managed, setManaged] = useState(false)
+  return <>
+    {['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Calibration scope">
+      <Button aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace Calibration</Button>
+      <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed Calibration</Button>
+    </div>}
+    {managed ? <ManagedSchedule fixedGroup="Calibration" onExpired={onExpired} /> :
+      <WorkspaceCalibration workspace={workspace} navigate={navigate} onExpired={onExpired} />}
+  </>
+}
+
+function WorkspaceCalibration({ workspace, navigate, onExpired }) {
   const now = new Date()
   const [period, setPeriod] = useState('months')
   const [months, setMonths] = useState(1)

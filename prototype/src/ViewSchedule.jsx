@@ -110,12 +110,12 @@ export default function ViewSchedule({ workspace, role, navigate, onExpired }) {
   </>
 }
 
-function ManagedSchedule({ onExpired }) {
+export function ManagedSchedule({ onExpired, fixedGroup = '' }) {
   const start = new Date()
   start.setDate(start.getDate() - (start.getDay() + 6) % 7)
   const end = new Date(start)
-  end.setDate(end.getDate() + 7)
-  const [filters, setFilters] = useState({ start: dateText(start), end: dateText(end), work_type: '', status: '' })
+  end.setDate(end.getDate() + (fixedGroup ? 6 : 7))
+  const [filters, setFilters] = useState({ start: dateText(start), end: dateText(end), work_type: fixedGroup, status: '' })
   const [page, setPage] = useState(1)
   const change = (field, value) => { setFilters(current => ({ ...current, [field]: value })); setPage(1) }
   const path = 'managed-schedules'
@@ -123,19 +123,23 @@ function ManagedSchedule({ onExpired }) {
   const columns = { 'Managed Area': 'Managed area', schedule_date: 'Date', work_type: 'Work group', status: 'Status',
     team: 'Team', technician: 'Technician', store_number: 'Store', city: 'City', state: 'State',
     sequence_number: 'Stop', completion_notes: 'Notes' }
-  return <Panel title="Managed schedule" subtitle="Review planned work across managed areas.">
+  return <Panel title={fixedGroup ? 'Managed Calibration schedules' : 'Managed schedule'} subtitle="Review planned work across managed areas.">
     <div className="filterbar">
       <label className="select-control">Start date<input type="date" value={filters.start} onChange={e => change('start', e.target.value)} /></label>
       <label className="select-control">End date<input type="date" value={filters.end} onChange={e => change('end', e.target.value)} /></label>
-      <Select label="Work group" value={filters.work_type} onChange={value => change('work_type', value)}
-        options={[{ label: 'All work groups', value: '' }, 'Brand Enhancement', 'PMT', 'Calibration']} />
+      {!fixedGroup && <Select label="Work group" value={filters.work_type} onChange={value => change('work_type', value)}
+        options={[{ label: 'All work groups', value: '' }, 'Brand Enhancement', 'PMT', 'Calibration']} />}
       <Select label="Status" value={filters.status} onChange={value => change('status', value)}
-        options={[{ label: 'All statuses', value: '' }, 'Scheduled', 'Completed', 'Needs Rescheduled', 'Not Completed', 'Rain Delay', 'Skipped', 'Cancelled']} />
+        options={[{ label: 'All statuses', value: '' }, 'Scheduled', 'Completed', 'Needs Rescheduled', 'Not Completed', 'Rescheduled', 'Rain Delay', 'Skipped', 'Cancelled']} />
       {data?.total > 0 && ['xlsx', 'csv'].map(format => <a key={format} className="button secondary"
         href={'/api/' + path + '?' + new URLSearchParams({ ...filters, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
     </div>
     {!data ? <Pending error={error} /> : <>
       {!!data.totals.unavailable.length && <p role="status">Schedule unavailable for {data.totals.unavailable.join(', ')}.</p>}
+      {data.totals.calibration && <div className="stats-grid" aria-label="Calibration progress across managed areas">
+        {Object.entries({ today: 'Scheduled today', completed: 'Completed this week', remaining: 'Remaining this week', delayed: 'Delayed or needs rescheduling' })
+          .map(([key, label]) => <Stat key={key} label={label} value={data.totals.calibration[key]} icon={Activity} tone={key === 'delayed' ? 'orange' : 'blue'} />)}
+      </div>}
       <div className="stats-grid">
         <Stat label="Schedule items" value={data.total} icon={CalendarDays} tone="mint" />
         {Object.entries({ completed: 'Completed', reschedule: 'Needs rescheduling', areas: 'Managed areas' })

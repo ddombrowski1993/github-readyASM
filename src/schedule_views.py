@@ -465,6 +465,19 @@ def managed_schedule_queue(engine, accounts, user_id, query, params):
         order by si.schedule_date, si.work_type, si.sequence_number, si.id
     """, {"schedule_items", "stores", "employees", "teams"}, {"start": start, "end": end})
     totals = {"completed": 0, "reschedule": 0, "areas": 0, "breakdown": [], "unavailable": unavailable}
+    if params.get("work_type") == "Calibration" and not params.get("format"):
+        monday = today - timedelta(days=today.weekday())
+        summary, missing = managed_workspace_frame(engine, accounts, user_id, """
+            select count(*) filter (where schedule_date = :today and status in ('Scheduled','In Progress')) as today,
+                   count(*) filter (where schedule_date between :monday and :sunday and status = 'Completed') as completed,
+                   count(*) filter (where schedule_date between :monday and :sunday and status in ('Scheduled','In Progress')) as remaining,
+                   count(*) filter (where status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled')
+                       or rain_delay or (original_schedule_date <> schedule_date and status <> 'Completed')) as delayed
+            from schedule_items where work_type = 'Calibration'
+        """, {"schedule_items"}, {"today": today, "monday": monday, "sunday": monday + timedelta(days=6)})
+        totals["calibration"] = {key: int(summary[key].sum()) if not summary.empty else 0
+                                 for key in ("today", "completed", "remaining", "delayed")}
+        totals["unavailable"] = sorted(set(unavailable) | set(missing))
     if frame.empty:
         return frame, totals, {}
     for field in ("work_type", "status"):

@@ -193,7 +193,7 @@ function App() {
           <Weather key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'Calibration' && <Suspense fallback={<p role="status">Loading Calibration scheduler…</p>}>
-          <CalibrationPlanning key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />
+          <CalibrationPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'BET Scheduler' && <Suspense fallback={<p role="status">Loading BET scheduler…</p>}>
           <BetPlanning key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />
