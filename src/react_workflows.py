@@ -641,6 +641,9 @@ def equipment_outstanding(session, snapshot, filters, params, page):
     orders = population[population["open"] & population["equipment"].eq(category)]
     if technician:
         orders = orders[orders["technician"].eq(technician)]
+    stores = _options(orders, "store")
+    if params.get("q"):
+        orders = orders[orders["wo"].str.contains(params["q"].strip(), case=False, regex=False)]
     order_table = columns(orders, ["store", "scheduled_month", "wo", "description", "equipment", "status",
                                   "priority", "technician", "vendor"])
     matrix = equipment_heatmap(breakdown, summary, measure)
@@ -653,6 +656,7 @@ def equipment_outstanding(session, snapshot, filters, params, page):
         "technicians": json_records(detail.sort_values(field, ascending=ascending, na_position="last")),
         "matrix": {"columns": list(matrix.columns), "rows": json_records(matrix)},
         "orders": json_records(order_table.iloc[start:start + 25]), "total": len(order_table), "category_open": open_count,
+        "stores": stores,
     }
     context = " · ".join((cycle, f"Data as of {snapshot['date']}", mode, category or "No category", *([technician] if technician else [])))
     tables = {"Team Equipment Totals": summary, "Outstanding Equipment by Technician": detail.sort_values("open", ascending=False),

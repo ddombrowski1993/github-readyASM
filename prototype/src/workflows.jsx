@@ -1962,13 +1962,19 @@ function EquipmentPerformance({ path, filters, thresholds, onExpired }) {
 
 function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, onExpired, onStore }) {
   const [open, setOpen] = useState(false)
+  const [message, setMessage] = useState('')
+  const [store, setStore] = useState('')
+  const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [settings, setSettings] = useState({
     source: '', population: 'Partially completed stores only', category: '', technician: '',
     sort: 'Most outstanding WOs', measure: 'Outstanding WO count',
   })
   const update = (key, value, resetCategory = false, resetTechnician = false) => {
-    setSettings(previous => ({ ...previous, ...(resetCategory && { category: '' }),
+    setMessage('')
+    const clearSearch = resetTechnician || key === 'technician'
+    if (clearSearch) { setStore(''); setSearch('') }
+    setSettings(previous => ({ ...previous, ...(clearSearch && { q: '' }), ...(resetCategory && { category: '' }),
       ...(resetTechnician && { technician: '' }), [key]: value }))
     setPage(1)
   }
@@ -1984,12 +1990,22 @@ function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, on
   const percentageMatrix = ['Completion percentage', 'Percentage remaining'].includes(settings.measure)
   const maxOutstanding = Math.max(1, ...data.equipment.map(row => row.open))
   const matrixColumns = data.matrix.columns.filter(column => column !== 'Technician')
+  const heatMax = data.matrix.rows.reduce((max, row) => Math.max(max, ...matrixColumns.map(key => row[key] || 0)), 1)
+  function heatStyle(value) {
+    if (percentageMatrix || !value) return undefined
+    const strength = value / heatMax
+    return { color: '#101828', background: `rgb(${Math.floor(255 - 47 * strength)}, ${Math.floor(244 - 119 * strength)}, ${Math.floor(163 - 129 * strength)})` }
+  }
+  const highest = data.equipment[0]
+  const selectedStore = data.stores.includes(store) ? store : data.stores[0]
   const reportRows = data.total + data.equipment.length + data.technicians.length
   return <>
     <div className="filterbar">
       <Select label="Outstanding schedule source" value={data.source} options={data.sources} onChange={value => update('source', value, true, true)} />
       <Select label="Analysis population" value={settings.population} options={data.populations} onChange={value => update('population', value, true, true)} />
     </div>
+    <p>{data.totals.eligible} eligible work orders · {data.totals.closed} completed · {data.totals.open} remaining.
+      Excluded from completion · {data.totals.cancelled} cancelled and {data.totals.unknown} unknown.</p>
     {data.totals.open ? <>
       <div className="stats">
         <Stat icon={ClipboardList} tone="orange" label="Outstanding equipment work orders" value={data.totals.open} />
@@ -1997,13 +2013,15 @@ function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, on
         <Stat icon={ClipboardList} tone="blue" label="Eligible work-order completion" value={percent(data.totals.completion)} />
       </div>
       <Panel title="Outstanding work by equipment">
+        {highest.open / data.totals.open >= .2 && <p><strong>{highest.equipment}</strong> accounts for {percent(highest.open / data.totals.open)}
+          {' '}of open equipment orders · {highest.open} orders across {highest.stores} stores and {highest.technicians} technicians.</p>}
         <div className="rankings">{data.equipment.filter(row => row.open > 0).slice(0, 20).map(row =>
           <button className="equipment-heatmap-cell" type="button" key={row.equipment} aria-pressed={row.equipment === data.category}
             onClick={() => update('category', row.equipment, false, true)}>
             <strong>{row.equipment} · {row.open} open</strong><Progress value={Math.round(100 * row.open / maxOutstanding)} tone="orange" />
             <small>{row.stores} stores · {row.technicians} technicians</small>
           </button>)}</div>
-        <Grid id="equipment" rows={teamRows} columns={{ equipment: 'Equipment', assigned: 'Assigned', completed: 'Completed',
+        <Grid id="equipment" rows={teamRows} columns={{ equipment: 'Equipment', assigned: 'Assigned', eligible: 'Eligible', completed: 'Completed',
           open: 'Open', completion: 'Completion', open_pct: 'Outstanding', stores: 'Stores', technicians: 'Technicians' }} />
       </Panel>
       <Panel title="Technician equipment comparison">
@@ -2012,6 +2030,9 @@ function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, on
           <Select label="Technician equipment sort" value={settings.sort} options={data.sorts} onChange={value => update('sort', value)} />
         </div>
         <p>{data.category} · {data.category_open} open work orders</p>
+        <EquipmentStack rows={data.technicians.filter(row => row.open > 0).sort((a, b) => b.open - a.open)}
+          name="technician" fields={{ open: ['Open orders', '#ff7a00'] }}
+          renderName={name => <button className="scope-link" onClick={() => update('technician', name)}>{name || 'Unassigned'}</button>} />
         <Grid id="technician_key" rows={people} columns={{ technician: 'Technician', assigned: 'Assigned',
           completed: 'Completed', open: 'Open', completion: 'Completion', open_pct: 'Outstanding',
           team_backlog_share: 'Share of category backlog', stores: 'Stores' }} />
@@ -2022,7 +2043,7 @@ function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, on
           <tbody>{data.matrix.rows.map(row => <tr key={row.Technician}><th scope="row">{row.Technician}</th>
             {matrixColumns.map(column => {
               const value = row[column]
-              return <td key={column}>{percentageMatrix ? percent(value) : value ?? '—'}
+              return <td key={column} style={heatStyle(value)}>{percentageMatrix ? percent(value) : value ?? '—'}
                 {percentageMatrix && value != null && <Progress value={Math.round(value * 100)}
                   tone={completionTone(settings.measure === 'Percentage remaining' ? 1 - value : value, thresholds)} />}</td>
             })}</tr>)}</tbody></table></div>
@@ -2030,10 +2051,24 @@ function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, on
       <Panel title="Outstanding equipment work orders">
         <Select label="Equipment technician drill-down" value={settings.technician} options={[{ value: '', label: 'All technicians' },
           ...data.technicians.map(row => row.technician).filter(Boolean)]} onChange={value => update('technician', value)} />
+        <form className="filterbar" onSubmit={event => { event.preventDefault(); update('q', search.trim()) }}>
+          <label className="select-control">Outstanding work order number<input value={search} maxLength={120}
+            onChange={event => setSearch(event.target.value)} /></label>
+          <Button type="submit">Find order</Button>
+          {settings.q && <Button type="button" onClick={() => { setSearch(''); update('q', '') }}>Clear order search</Button>}
+          {selectedStore && <>
+            <Select label="Outstanding store to view" value={selectedStore} options={data.stores} onChange={setStore} />
+            <Button type="button" onClick={() => onStore(selectedStore, data.source)}>View outstanding store</Button>
+          </>}
+        </form>
+        {message && <p role="status">{message}</p>}
         <Grid id="wo" rows={data.orders.map(row => ({ ...row, scheduled_month: row.scheduled_month ? formatReleaseMonth(row.scheduled_month) : 'Unscheduled' }))}
-          columns={{ wo: 'Work order', store: 'Store', scheduled_month: 'Scheduled month', description: 'Description',
+          columns={{ wo: 'Work order', store: 'Store', equipment: 'Equipment', scheduled_month: 'Scheduled month', description: 'Description',
             status: 'Status', priority: 'Priority', technician: 'Technician', vendor: 'Vendor' }}
-          action={row => <Button onClick={() => onStore(row.store, data.source)}>View equipment store {row.store}</Button>} />
+          action={row => <><Button onClick={async () => {
+            try { await navigator.clipboard.writeText(row.wo); setMessage('Copied ' + row.wo + '.') }
+            catch { setMessage('Select and copy ' + row.wo + ' from the table.') }
+          }}>Copy {row.wo}</Button><Button onClick={() => onStore(row.store, data.source)}>View equipment store {row.store}</Button></>} />
         <Pager page={page} total={data.total} setPage={setPage} />
         {data.total > 0 && <div className="filterbar">{[['xlsx', 'Excel', 125000], ['pdf', 'PDF', 5000]].map(([format, label, limit]) =>
           reportRows <= limit && <a key={format} className="button secondary" href={'/api/' + query + '&format=' + format}>

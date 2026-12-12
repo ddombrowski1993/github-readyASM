@@ -6739,6 +6739,9 @@ def test_equipment_outstanding_populations_and_quick_exports(api_environment):
         assert expanded["totals"]["open"] == 2
         assert expanded["technicians"][0]["team_backlog_share"] == 1
         assert expanded["orders"][0]["wo"] == "WO-unscheduled"
+        assert expanded["stores"] == ["202"]
+        assert client.get(path, params={**params, "q": "UNSCHE"}).json()["total"] == 1
+        assert client.get(path, params={**params, "q": "WO-.*"}).json()["total"] == 0
         assert expanded["matrix"]["rows"][-1]["Bean-to-Cup"] == .5
         assert client.get(path, params={"asm": "Unknown scope"}).json()["total"] == 0
         assert client.get(path, params={**params, "category": "Unknown category"}).status_code == 400
