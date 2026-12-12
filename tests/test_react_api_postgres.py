@@ -6929,7 +6929,7 @@ def test_equipment_performance_comparison_cohorts_and_vendor_dispatch(api_enviro
         assert client.get(path.replace("/3/", "/4/")).status_code == 403
 
 
-def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
+def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
@@ -6986,9 +6986,63 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
                                           "Assignment discrepancies": 0}
         assert priority["frequently_unfinished"] == ["Bean-to-Cup"]
         assert [row["store"] for row in priority["stores"]] == ["101"]
+        coverage = client.get(planned).json()["coverage"]
+        subset = client.get(path, params={"asm": "Area Manager"}).json()
+        outstanding = client.get(path + "/outstanding").json()
         assert client.get(planned, params={"priority": "Missing reporting data"}).json()["total"] == 0
         assert client.get(planned, params={"priority": "Unknown"}).status_code == 400
         assert client.get(planned.replace("/3/", "/4/")).status_code == 403
+
+    from streamlit.testing.v1 import AppTest
+    from src import equipment_reporting_ui as legacy
+
+    scoped_db = create_engine(api_environment.url, connect_args={"options": "-csearch_path=fp_member"})
+    monkeypatch.setattr(legacy, "can_edit_current_scope", lambda: True)
+    monkeypatch.setattr(legacy, "authenticated_user_id", lambda: 3)
+    monkeypatch.setattr(legacy, "effective_account_slug", lambda: "member")
+    monkeypatch.setattr(legacy, "can_access_account_slug", lambda slug: slug == "member")
+    monkeypatch.setattr(legacy, "current_account_schema", lambda: "fp_member")
+    monkeypatch.setattr(legacy.db, "get_database_url", lambda: "fixture")
+    monkeypatch.setattr(legacy.db, "get_engine", lambda *args, **kwargs: scoped_db)
+    app = AppTest.from_string(
+        "from src.equipment_reporting_ui import render_equipment_reporting\nrender_equipment_reporting()",
+        default_timeout=60,
+    )
+    app.session_state["authenticated"] = True
+    app.session_state["user_id"] = 3
+    app.session_state["account_slug"] = "member"
+
+    def metric(name):
+        return next(row.value for row in app.metric if row.label == name)
+
+    def compare_overview(result):
+        assert not app.exception and not app.error
+        for label, field in [("Total WOs", "total"), ("Closed Complete", "closed"),
+                             ("Outstanding WOs", "open"), ("Unique stores", "stores")]:
+            assert int(metric(label)) == result["totals"][field]
+        assert metric("Completion") == f"{result['totals']['completion']:.1%}"
+        assert int(metric("Grand total")) == result["hierarchy"]["grand"][0]["total"]
+
+    legacy.cached_orders.clear()
+    try:
+        app.run()
+        compare_overview(full)
+        next(widget for widget in app.selectbox if widget.label == "ASM").set_value("Area Manager").run()
+        compare_overview(subset)
+        next(widget for widget in app.button if widget.label == "Back to All Teams").click().run()
+        compare_overview(full)
+        for section in legacy.SECTIONS[1:]:
+            app.radio[0].set_value(section).run()
+            assert not app.exception and not app.error, section
+            if section == "Schedule & Store Progress":
+                for key, value in coverage.items():
+                    if key != "unscheduled_reporting_stores":
+                        assert int(metric(key.replace("_", " ").capitalize())) == value
+            if section == "Incomplete Stores & Work Orders":
+                assert int(metric("Team outstanding equipment WOs")) == outstanding["totals"]["open"]
+    finally:
+        legacy.cached_orders.clear()
+        scoped_db.dispose()
 
 
 def test_work_order_export_parts_are_complete_and_consistent(api_environment, monkeypatch):

@@ -2384,7 +2384,7 @@ function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpire
   const params = new URLSearchParams({ ...filters, ...(technician && { technician }), ...(status && { status }) })
   if (!status) params.delete('status')
   const { data, error } = useResource(peer ? path + peer + '?' + params : null, onExpired)
-  const percent = value => value == null ? '—' : Math.round(value * 100) + '%'
+  const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%'
   return <details id="equipment-history" className="panel"><summary>Snapshot history and comparison</summary>
     <Grid id="id" rows={compatible.map((row, index) => ({ ...row, state: index === 0 ? 'Active' : 'Historical',
       imported_at: row.imported_at ? new Date(row.imported_at).toLocaleString() : null }))}
@@ -2401,7 +2401,7 @@ function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpire
           options={[{ value: '', label: 'All statuses' }, ...data.filters.status.filter(Boolean)]} />
       </div>
       <Grid id="version" rows={data.totals.map(row => ({ ...row, date: row.date.slice(0, 10), completion: percent(row.completion) }))}
-        columns={{ version: 'Snapshot', date: 'Data as of', total: 'Work orders', closed: 'Completed', open: 'Open',
+        columns={{ version: 'Snapshot', date: 'Data as of', total: 'Work orders', eligible: 'Eligible', closed: 'Completed', open: 'Open',
           accepted: 'Accepted', wip: 'In progress', cancelled: 'Cancelled', unknown: 'Unknown', completion: 'Completion',
           technicians: 'Technicians', workload: 'Workload', open_per_tech: 'Open per technician', stores: 'Stores' }} />
       <p>{data.changed_assignees} common work orders changed assignee. Technician–ASM relationships: {data.relationships_added} added, {data.relationships_absent} absent.</p>

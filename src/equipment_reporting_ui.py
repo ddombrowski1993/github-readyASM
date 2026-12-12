@@ -463,11 +463,11 @@ def render_exports(frame, baseline, progress, region_progress, snapshot, thresho
         report_progress = region_progress[region_progress["store"].eq(store)]
         context.append(store)
     if level == "Scheduled month":
-        month = choice(st, "Scheduled month", metrics.cycle_months(snapshot.cycle), prefix + "report_month")
+        month = choice(st, "Scheduled month", metrics.cycle_months(snapshot.cycle.replace("-H", " H")), prefix + "report_month")
         report_progress = report_progress[report_progress["scheduled_month"].eq(month)]
         report_frame = baseline[baseline["store"].isin(report_progress["store"])]
         context.append(str(month))
-    all_tables = report_tables(report_frame, baseline, report_progress, snapshot.cycle, thresholds, config, equipment_mode)
+    all_tables = report_tables(report_frame, baseline, report_progress, snapshot.cycle.replace("-H", " H"), thresholds, config, equipment_mode)
     if template in {"ASM Comparison Report", "RSM and Director Comparison Report"}:
         table = all_tables["Management Comparison"]
         asm_rows = table["comparison_level"].eq("ASM")
@@ -630,6 +630,8 @@ def render_equipment_reporting():
     if activated:
         st.session_state[prefix + "snapshot"] = next(key for key, item in snapshots_by_choice.items() if item.id == activated.id)
     snapshot = snapshots_by_choice[choice(header_cols[2], "Data as-of snapshot", list(snapshots_by_choice), prefix + "snapshot")]
+    # Preserve the stored dataset identity above. Schedule readers use the spaced cycle label.
+    cycle = snapshot.cycle.replace("-H", " H")
     st.caption(f"Data as of **{snapshot.as_of}** · {snapshot.cycle} · {snapshot.scope_kind} · {snapshot.scope_label}")
     digest = sha256(url.encode()).hexdigest()
     with Session(engine) as session:
