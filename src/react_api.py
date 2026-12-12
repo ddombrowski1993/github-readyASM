@@ -1588,6 +1588,27 @@ def combined_schedule(request):
     params = request.query_params
     view = params.get("group", "all")
     format_name = params.get("format")
+    term = params.get("search", "").strip()
+    order = params.get("order", "")
+    sort_fields = ({"store": "Store Number", "city": "City", "state": "State", "owner": "PMT Technician"}
+                   if view == "all" else
+                   {"store": "store_number", "city": "city", "state": "state", "date": "schedule_date",
+                    "owner": "team_name" if view == "bet" else "technician", "status": "status"})
+    if len(term) > 120 or (order and order not in sort_fields):
+        raise ApiError(400, "Choose a valid sort and search up to 120 characters.")
+
+    def review(rows):
+        if term and not rows.empty:
+            matches = None
+            for column in rows.columns:
+                if column == "id" or column.endswith("_id"):
+                    continue
+                found = rows[column].astype("string").str.contains(term, case=False, regex=False, na=False)
+                matches = found if matches is None else matches | found
+            rows = rows.loc[matches]
+        if order and not rows.empty:
+            rows = rows.sort_values(sort_fields[order], ascending=params.get("descending") != "true", kind="stable")
+        return rows
     if view not in {"all", *schedule_views.WORK_GROUPS} or format_name not in {None, "csv", "xlsx", "pdf"}:
         raise ApiError(400, "Choose a supported schedule view and export format.")
     if params.get("exceptions") == "true":
@@ -1597,7 +1618,7 @@ def combined_schedule(request):
             frame = schedule_views.agenda(
                 partial(read_query, session=session), schedule_views.WORK_GROUPS[view], exception_register=True,
             )
-        return JSONResponse({"rows": workflows.json_records(frame)})
+        return JSONResponse({"rows": workflows.json_records(review(frame))})
     today = date.today()
     try:
         start, end = workflows.date_range(params.get("start"), params.get("end"))
@@ -1615,6 +1636,7 @@ def combined_schedule(request):
                 query=query, current_only=True,
             )
             filters = {}
+            frame = review(frame)
             totals = {label: int(frame[column].fillna("").ne("").sum()) for label, column in
                       [("pmt", "PMT Service Month"), ("bet", "Brand Enhancement Date"), ("calibration", "Calibration Date")]}
         else:
@@ -1636,6 +1658,7 @@ def combined_schedule(request):
                 frame = frame[frame["status"].eq(params["status"])]
             if params.get("problems") == "true":
                 frame = frame[frame["problem"].notna()]
+            frame = review(frame)
             totals = {"completed": int(frame["status"].eq("Completed").sum()), "problems": int(frame["problem"].notna().sum())}
         projection = None
         progress = None

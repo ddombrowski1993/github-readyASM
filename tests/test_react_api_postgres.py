@@ -5220,6 +5220,17 @@ def test_combined_schedule_lists_services_and_filters_owner(api_environment, mon
         assert row["Calibration Technician"] == "Second PMT"
         assert row["Same-Day Overlap"] == "01/10/2027: Brand Enhancement, Calibration, PMT"
         assert overall.json()["totals"] == {"pmt": 1, "bet": 1, "calibration": 1}
+        ordered = period | dict(active="true", order="store", descending="true")
+        assert [r["Store Number"] for r in client.get(endpoint, params=ordered).json()["rows"]] == ["202","101"]
+        for service in ("all", "bet", "calibration", "pmt"):
+            assert client.get(endpoint, params=period | dict(group=service, order="owner", search="101")).is_success
+        assert client.get(endpoint, params=period | dict(order="invalid")).status_code == 400
+        assert client.get(endpoint, params=ordered | dict(search="%")).json()["rows"] == []
+        assert client.get(endpoint, params=ordered | dict(search="Second PMT")).json()["totals"] == overall.json()["totals"]
+        result = client.get(endpoint, params=ordered | dict(search="Second PMT",format="xlsx"))
+        assert load_workbook(BytesIO(result.content)).active.max_row == 2
+        issues = client.get(endpoint, params=dict(group="bet", exceptions="true", search="REVISIT")).json()["rows"]
+        assert len(issues) == 1 and issues[0]["work_type"] == "Brand Enhancement"
         projection = client.get(endpoint, params=period | {"group": "pmt", "status": "Completed"}).json()["projection"]
         assert projection["active_stores"] == 1
         assert projection["scheduled_by_year_end"] == 1

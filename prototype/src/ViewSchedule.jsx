@@ -8,10 +8,29 @@ const GeographicMap = lazy(() => import('./GeographicMap'))
 const groups = { all: 'All-in-One', pmt: 'PMT', bet: 'Brand Enhancement', calibration: 'Calibration' }
 const schedulerPages = { pmt: 'PMT Monthly Scheduler', bet: 'BET Scheduler', calibration: 'Calibration' }
 const agendaColumns = { schedule_date: 'Date', day_of_week: 'Day', sequence_number: 'Stop', store_number: 'Store',
-  technician: 'Technician', team_name: 'Team', city: 'City', status: 'Status', problem: 'Issue', completion_notes: 'Notes' }
+  technician: 'Technician', team_name: 'Team', address: 'Address', city: 'City', state: 'State', work_type: 'Service',
+  status: 'Status', problem: 'Issue', completion_notes: 'Notes' }
 const combinedColumns = { 'Store Number': 'Store', City: 'City', 'PMT Service Month': 'PMT month', 'PMT Service Date': 'PMT date',
   'PMT Technician': 'PMT technician', 'Brand Enhancement Date': 'BET date', 'Brand Enhancement Team': 'BET team',
-  'Calibration Date': 'Calibration date', 'Calibration Technician': 'Calibration technician', 'Same-Day Overlap': 'Same-day overlap' }
+  'Calibration Date': 'Calibration date', 'Calibration Technician': 'Calibration technician', 'Same-Day Overlap': 'Same-day overlap',
+  Address: 'Address', State: 'State', ZIP: 'ZIP', Latitude: 'Latitude', Longitude: 'Longitude' }
+
+function AgendaControls({ group, title, review, onChange }) {
+  const [term, setTerm] = useState('')
+  return <form className="filterbar" onSubmit={e => { e.preventDefault(); onChange({ ...review, search: term.trim() }) }}>
+    <label className="select-control">Search {title}<input value={term} onChange={e => setTerm(e.target.value)}
+      maxLength={120} placeholder="Store, address or owner" /></label>
+    <Select label={'Sort ' + title} value={review.order || ''} options={[
+      { value: '', label: 'Original order' }, { value: 'store', label: 'Store number' }, { value: 'city', label: 'City' },
+      { value: 'state', label: 'State' }, { value: 'owner', label: group === 'bet' ? 'Team' : group === 'all' ? 'PMT' : 'Technician' },
+      ...(group === 'all' ? [] : [{ value: 'date', label: 'Date' }, { value: 'status', label: 'Status' }]),
+    ]} onChange={order => onChange({ ...review, order, descending: !!order && review.descending === true })} />
+    <label className="checkbox-row"><input type="checkbox" disabled={!review.order} checked={!!review.descending}
+      onChange={e => onChange({ ...review, descending: e.target.checked })} />Descending</label>
+    <Button type="submit">Search {title}</Button>
+    <Button type="button" onClick={() => { setTerm(''); onChange({}) }}>Reset {title} search and sort</Button>
+  </form>
+}
 
 function dateText(date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
@@ -183,7 +202,8 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
   const [page, setPage] = useState(1)
   const groupIsAll = group === 'all'
   const base = 'workspaces/' + workspace + '/schedule-view'
-  const query = { group, ...range, ...filters }
+  const [review, setReview] = useState({})
+  const query = { group, ...range, ...filters, ...review }
   const { data, error } = useResource(base + '?' + new URLSearchParams(query), onExpired)
   const rows = (data?.rows ?? []).map((row, index) => groupIsAll ? {
     ...row, id: index + 1, store_number: row['Store Number'], latitude: row.Latitude, longitude: row.Longitude,
@@ -206,7 +226,7 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
       <div className="filterbar">
         <Select label="Schedule group" value={group} options={Object.entries(groups).map(([value, label]) => ({ value, label }))}
           onChange={value => {
-            setGroup(value); setRange(value === 'all' ? year : weeks); setPage(1)
+            setGroup(value); setRange(value === 'all' ? year : weeks); setPage(1); setReview({})
             setFilters({ status: '', employee: '', team: '', problems: false, active: false })
           }} />
         <label className="select-control">Start date <input type="date" value={range.start} onChange={e => setDate('start', e.target.value)} /></label>
@@ -224,6 +244,7 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
         </>}
         <Button onClick={() => setMap(!map)}>{map ? 'Hide schedule map' : 'Show schedule map'}</Button>
       </div>
+      <AgendaControls key={group} title="agenda" group={group} review={review} onChange={v => { setPage(1); setReview(v) }} />
       {!groupIsAll && <div className="filterbar" role="group" aria-label="Agenda week">
         <Button variant="secondary" onClick={() => selectWeek(-1)}>Previous week</Button>
         <Button variant="secondary" onClick={() => selectWeek(0, weeks.start)}>This week</Button>
@@ -264,7 +285,9 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
       {map && <Panel title="Store locations"><Suspense fallback={<Pending />}>
         <GeographicMap title="Schedule store locations" stores={mapStores}
           fitKey={group + ':' + range.start + ':' + range.end}
-          describe={row => [row.city || row.City, row.schedule_date || row['PMT Service Month'], row.status || row['Same-Day Overlap']].filter(Boolean)} />
+          describe={row => [row.address || row.Address, row.city || row.City, row.schedule_date || row['PMT Service Month'],
+            row.technician || row.team_name || row['PMT Technician'], row['Brand Enhancement Team'], row['Calibration Technician'],
+            row.status || row['Same-Day Overlap']].filter(Boolean)} />
       </Suspense></Panel>}
       <Panel title={groups[group] + ' schedule'}>
         <div className="download-row">{(groupIsAll ? ['csv', 'xlsx'] : ['csv', 'xlsx', 'pdf']).map(format =>
@@ -284,15 +307,17 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
 }
 
 function ScheduleExceptions({ base, group, onExpired }) {
+  const [review, setReview] = useState({})
   const [open, setOpen] = useState(false)
   const [page, setPage] = useState(1)
-  const { data, error } = useResource(open ? base + '?' + new URLSearchParams({ group, exceptions: 'true' }) : null, onExpired)
+  const { data, error } = useResource(open ? base + '?' + new URLSearchParams({ group, exceptions: 'true', ...review }) : null, onExpired)
   const rows = data?.rows ?? []
   return <Panel title="Schedule exception register" subtitle="Review up to 1,000 recent issues for this service across all dates.">
     <Button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide exception register' : 'Show exception register'}</Button>
+    <div hidden={!open}><AgendaControls title="exceptions" group={group} review={review}
+      onChange={v => { setPage(1); setReview(v) }} /></div>
     {open && (!data ? <Pending error={error} /> : <>
-      <Grid id="id" columns={{ schedule_date: 'Date', store_number: 'Store', technician: 'Technician',
-        team_name: 'Team', status: 'Status', problem: 'Issue' }}
+      <Grid id="id" columns={agendaColumns}
         rows={rows.slice((page - 1) * 25, page * 25).map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))} />
       <div className="pagination"><span>Page {page}</span><div>
         <Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
