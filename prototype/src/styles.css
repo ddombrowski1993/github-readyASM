@@ -89,6 +89,14 @@ small{font-size:12px}
 .weekly-service details{margin-top:auto;color:var(--muted)}
 .weekly-service summary{cursor:pointer;font-weight:650}
 .weekly-service p{color:var(--muted)}
+.dashboard-bars{display:grid;gap:10px}
+.dashboard-bars .filterbar i{width:10px;height:10px;border-radius:50%}
+.dashboard-bars .filterbar .button{margin-left:0}
+.dashboard-bars button[aria-pressed=true]{background:var(--mint-bg);color:var(--mint-text)}
+.status-stack{display:flex;overflow:hidden;background:var(--track);height:18px;border-radius:6px;margin-top:4px}
+.status-stack button{border:0;padding:0}
+.status-stack button:hover,.status-stack button:focus-visible{filter:brightness(.82)}
+.status-stack button:focus-visible{outline-offset:-2px}
 .delay-count{background:var(--orange-bg);color:var(--orange-text);border-radius:8px;padding:6px 9px;font-weight:650}
 .workday-bar{display:flex;height:9px;width:100%;overflow:hidden;border-radius:6px;background:var(--track)}
 .workday-bar span{background:#00b86b}

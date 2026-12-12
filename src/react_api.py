@@ -1137,6 +1137,146 @@ def edit_record(request, data):
     return JSONResponse({"ok": True})
 
 
+def dashboard_details(request):
+    from src.dashboard_details import dashboard_followups, dashboard_health, dashboard_progress, dashboard_today
+    from src.react_reports import workspace_query
+
+    schema = workspace_schema(request)
+    query, page = search_params(request)
+    section = request.path_params["section"]
+    params = request.query_params
+    views = {
+        "health": (dashboard_health, ("weekend", "duplicates", "inactive", "coordinates", "unassigned", "balance")),
+        "today": (dashboard_today, ("stops", "week", "deferred_week", "off")),
+        "followups": (dashboard_followups, ("open", "overdue", "reschedule")),
+        "progress": (dashboard_progress, ("deferred",)),
+    }
+    if section not in views:
+        raise ApiError(404, "Dashboard section unavailable.")
+    load, keys = views[section]
+    selected = params.get("table", keys[0])
+    if selected not in keys:
+        raise ApiError(400, "Choose a dashboard table.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        tables = load(workspace_query(session), date.today())
+    frame = tables[keys.index(selected)]
+    kind = params.get("format")
+    if kind:
+        if selected != "deferred" or kind not in ("xlsx", "csv"):
+            raise ApiError(400, "Choose a deferred work order export.")
+        mime = "text/csv" if kind == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        return Response(react_attendance.managed_download(frame, kind), media_type=mime, headers={
+            "Content-Disposition": f"attachment; filename=available_deferred_work_orders.{kind}",
+        })
+    response = {"counts": {key: len(table) for key, table in zip(keys, tables)}}
+    if section == "health":
+        response["gap"] = tables[6]
+        response["issues"] = sum(response["counts"][key] for key in keys[:-1])
+    if section == "progress":
+        response["progress"] = workflows.json_records(tables[1])
+    if query:
+        visible = frame.drop(columns=["id"], errors="ignore")
+        frame = frame[visible.astype(str).apply(
+            lambda column: column.str.contains(query, case=False, regex=False)).any(axis=1)]
+    sort = params.get("sort")
+    if sort:
+        if sort == "id" or sort not in frame.columns:
+            raise ApiError(400, "Choose a visible sort field.")
+        frame = frame.sort_values(sort, ascending=params.get("direction") != "desc", kind="stable")
+    response.update(total=len(frame), columns=[col for col in frame.columns if col != "id"],
+                    rows=workflows.json_records(frame.iloc[(page - 1) * 25:page * 25]))
+    return JSONResponse(response)
+
+
+async def dashboard_stop_removal(request):
+    require_origin(request)
+    return await run_in_threadpool(review_dashboard_removal, request, await json_payload(request, limit=2048))
+
+
+def review_dashboard_removal(request, data):
+    from src.database import write_undo_snapshot
+    from src.models import AuditLog, DeferredWorkOrder, Schedule, ScheduleItem
+    from src.scheduler import release_deferred_order
+
+    actor, _, schema = workspace_context(request)
+    item_id = data.get("id")
+    save = data.get("action") == "remove"
+    if type(item_id) is not int or item_id < 1 or data.get("action") not in ("review", "remove"):
+        raise ApiError(400, "Select a stop from today’s schedule.")
+    if save and data.get("confirmation") != "DELETE":
+        raise ApiError(400, "Type DELETE to confirm removal.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            item = session.get(ScheduleItem, item_id)
+            if not item or item.schedule_date != date.today():
+                raise ApiError(409, "This stop is no longer on today’s schedule.")
+            pmt = item.work_type == "PMT"
+            schedule = session.get(Schedule, item.schedule_id, with_for_update=save and not pmt)
+            if not schedule or (schedule.status or "").lower() in {"archived", "snapshot", "historical", "deleted"}:
+                raise ApiError(409, "Historical schedules are read-only.")
+            order = session.get(DeferredWorkOrder, item.deferred_work_order_id, with_for_update=save) if item.deferred_work_order_id else None
+            if save and not pmt:
+                item = session.get(ScheduleItem, item_id, with_for_update=True, populate_existing=True)
+            if (not item or item.schedule_id != schedule.id or item.schedule_date != date.today()
+                    or (item.work_type == "PMT") != pmt):
+                raise ApiError(409, "This stop changed. Review it again.")
+            if not pmt and item.pmt_schedule_run_id is not None:
+                raise ApiError(409, "Review this inconsistent PMT link in Schedule reconciliation.")
+            if (item.status or "").strip().lower() in {"completed", "complete", "archived", "deleted", "removed"}:
+                raise ApiError(409, "Completed and historical stops are protected.")
+            if item.deferred_work_order_id != (order.id if order else None):
+                raise ApiError(409, "The linked order changed. Review it again.")
+            if order:
+                other = session.execute(text("""
+                    select 1 from schedule_items where deferred_work_order_id=:order and id<>:item
+                    and status not in ('Cancelled','Skipped','Archived') limit 1
+                """), {"order": order.id, "item": item_id}).first()
+                if pmt or order.status != "Assigned" or other or order.assigned_date != item.schedule_date:
+                    raise ApiError(409, "Review the linked order in Deferred Work Orders before changing this stop.")
+            plan = None
+            if pmt:
+                if not item.pmt_schedule_run_id:
+                    raise ApiError(409, "Review this unlinked PMT stop in Schedule reconciliation.")
+                route = react_pmt_manage.route(session, item.pmt_schedule_run_id)
+                plan = {"version": route["version"], "edits": [{"id": item_id, "remove": True}]}
+                changes = react_pmt_manage.change(session, item.pmt_schedule_run_id, plan, actor["username"], save=False)
+                plan.update(signature=changes["signature"], confirm=True)
+            row = session.execute(text("""
+                select s.store_number, e.full_name, t.team_name from schedule_items si
+                left join stores s on s.id=si.store_id left join employees e on e.id=si.employee_id
+                left join teams t on t.id=si.team_id where si.id=:id
+            """), {"id": item_id}).mappings().one_or_none()
+            if row is None:
+                raise ApiError(409, "This stop is no longer on today’s schedule.")
+            review = {**row, "schedule": schedule.schedule_name, "service": item.work_type,
+                      "date": item.schedule_date.isoformat(), "stop": item.sequence_number, "status": item.status,
+                      "release": bool(order), "work_order": order.work_order_number if order else None}
+            fingerprint = [actor["id"], schema, item_id, schedule.id, str(schedule.updated_at),
+                           [str(getattr(item, column.key)) for column in ScheduleItem.__table__.columns],
+                           str(order.updated_at) if order else None, review, plan]
+            signature = sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
+            if not save:
+                return JSONResponse({**review, "signature": signature})
+            if data.get("signature") != signature:
+                raise ApiError(409, "The schedule changed. Review the stop again.")
+            if pmt:
+                react_pmt_manage.change(session, item.pmt_schedule_run_id, plan, actor["username"], save=True)
+            else:
+                tables = ["schedule_items"] + (["deferred_work_orders"] if order else [])
+                write_undo_snapshot(session.connection(), tables, "Remove stop from today’s schedule")
+                if order:
+                    release_deferred_order(order)
+                session.delete(item)
+                session.add(AuditLog(action_type="schedule item deleted from dashboard", table_name="schedule_items",
+                                     record_id=item_id, description=f"{actor['username']} removed a stop on {review['date']}."))
+                session.commit()
+            return JSONResponse({"message": "Stop removed from today’s schedule."})
+        except (territories.TerritoryConflict, ValueError) as error:
+            raise ApiError(409, str(error)) from None
+        except IntegrityError:
+            raise ApiError(409, "Related records prevent this removal.") from None
+
+
 def dashboard_readiness(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -3174,6 +3314,8 @@ def bet_service_tracker(request):
         year = react_bet_services.service_year(request.query_params.get("year", working_today().year))
         with workflows.workspace_session(request.app.state.engine, schema) as session:
             require_bet_schema(session.connection(), schema)
+            if request.query_params.get("view") == "dashboard":
+                return safe_json(react_bet_services.dashboard(session, request.query_params))
             if request.query_params.get("view") == "overview-stores":
                 return safe_json(react_bet_services.overview_stores(session, year, request.query_params))
             if request.query_params.get("view") == "map":
@@ -3770,6 +3912,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/settings/restore-apply", settings_restore_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/dashboard/readiness", dashboard_readiness),
+        Route("/api/workspaces/{workspace}/dashboard/details/{section}", dashboard_details),
+        Route("/api/workspaces/{workspace}/dashboard/stop-removal", dashboard_stop_removal, methods=["POST"]),
         Route("/api/workspaces/{workspace}/dashboard/equipment", dashboard_equipment),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/employee-register", employee_list),

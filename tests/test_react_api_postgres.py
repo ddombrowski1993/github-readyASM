@@ -1302,6 +1302,144 @@ def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):
         assert client.get(path).json()["totals"] is None
 
 
+def test_dashboard_detail_sections_and_territory_health(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.bet_services import working_today
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update schedules set notes='Workdays: Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday';
+            insert into teams (team_name,team_type,active,created_at,updated_at)
+                values ('Expansion','Brand Enhancement',true,now(),now());
+            insert into stores(store_number,assigned_brand_team_id,active,created_at,updated_at)
+                select 'M-'||n,case when n<=42 then 2 end,true,now(),now() from generate_series(1,44) n;
+            insert into schedule_items (schedule_id,schedule_date,sequence_number,store_id,team_id,
+                work_type,status,rain_delay,created_at,updated_at)
+                select 1,current_date,seq,1,1,'Brand Enhancement','Scheduled',false,now(),now()
+                from generate_series(1,2) seq;
+            insert into schedule_items (schedule_id,schedule_date,sequence_number,store_id,team_id,
+                work_type,status,rain_delay,created_at,updated_at)
+                values (1,make_date(extract(year from current_date)::int+1,12,25),1,1,1,
+                        'Brand Enhancement','Needs Rescheduled',false,now(),now());
+            update followups set due_date=current_date-1 where id=1;
+            insert into deferred_work_orders (title,status,created_at,updated_at)
+                values ('Review sign','Available',now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/dashboard/details/"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(base + "today").status_code == 401
+        for name in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": name, "password": "test-password"}).is_success
+            check = client.get(base + "health").json()
+            assert check["gap"] == 41 and check["counts"]["duplicates"] == 1
+            assert check["counts"]["coordinates"] == 44 and check["counts"]["unassigned"] == 2
+            assert check["counts"]["weekend"] >= 1 and check["issues"] == sum(check["counts"].values()) - 2
+            second = client.get(base + "health?table=coordinates&page=2").json()
+            assert len(second["rows"]) == 19
+            result = client.get(base + "health?table=coordinates&sort=store_number&q=M-41").json()
+            assert [row["store_number"] for row in result["rows"]] == ["M-41"]
+            assert client.get(base + "today?table=week").json()["total"] >= 2
+            today = client.get(base + "today").json()
+            assert today["total"] >= 2 and "day_of_week" in today["columns"]
+            follow = client.get(base + "followups?table=overdue").json()
+            assert follow["counts"] == {"open": 2, "overdue": 1, "reschedule": 1}
+            assert follow["rows"][0]["issue"] == "Inspect cooler"
+            progress = client.get(base + "progress").json()
+            assert any(row["count"] == 2 and row["team"] == "Existing BET team" for row in progress["progress"])
+            assert b"Review sign" in client.get(base + "progress?format=csv").content
+            book = load_workbook(BytesIO(client.get(base + "progress?format=xlsx").content), read_only=True)
+            assert any("Review sign" in row for row in book.active.values)
+            assert client.get(base + "today?table=deferred").status_code == 400
+            assert client.get(base + "today?sort=other").status_code == 400
+            assert client.get(base + "health?format=xlsx").status_code == 400
+            if name != "admin":
+                assert client.get(base.replace("/3/", "/4/") + "progress?format=csv").status_code == 403
+        path = "/api/workspaces/3/bet-services"
+        current = working_today()
+        payload = {"store_id": 1, "year": current.year, "date": current.isoformat(), "services": ["power_washing"],
+                   "source": "map", "work_order_number": "WO-BET-1", "notes": "Fixture pressure wash"}
+        assert client.post(path, json=payload).is_success
+        snapshot = client.get(path).json()
+        for period in ("Today", "This Week", "This Month", "Current BET Cycle", "Custom Date Range"):
+            params = {"view": "dashboard", "period": period, "start": current.isoformat(), "end": current.isoformat()}
+            result = client.get(path, params=params).json()
+            assert result["totals"] == snapshot["totals"] and result["teams"] == snapshot["teams"]
+            assert result["credit"] == snapshot["today_credit"] and result["stores"] == result["services"] == 1
+        assert client.get(path, params={**params, "start": "bad"}).status_code == 400
+
+
+def test_dashboard_today_removal_protects_history_and_deferred_links(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update schedules set notes='Workdays: Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday',status='Published';
+            insert into deferred_work_orders(work_order_number,title,assigned_date,assigned_team_id,status,created_at,updated_at)
+                values ('TEMP-DW','Fixture order',current_date,1,'Assigned',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,team_id,work_type,status,
+                                       deferred_work_order_id,rain_delay,created_at,updated_at)
+                values (1,current_date,2,1,1,'Brand Enhancement','Scheduled',null,false,now(),now()),
+                       (1,current_date,3,1,1,'Deferred Work Order','Scheduled',1,false,now(),now()),
+                       (1,current_date,4,1,1,'Calibration','Completed',null,false,now(),now()),
+                       (1,current_date+2,5,1,1,'Brand Enhancement','Scheduled',null,false,now(),now());
+            update pmt_schedule_runs set cycle_start=date_trunc('month',current_date)::date,
+                cycle_end=(date_trunc('month',current_date)+interval '6 months - 1 day')::date, store_count=1 where id=1;
+            update schedule_items set schedule_date=current_date where id=1;
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/dashboard/stop-removal"
+    with TestClient(create_app(), base_url=origin) as client:
+        headers = {"Origin": origin}
+
+        def review(identifier):
+            return client.post(path, headers=headers, json={"id": identifier, "action": "review"})
+
+        def remove(identifier, signed, confirm="DELETE"):
+            return client.post(path, headers=headers, json={"id": identifier, "action": "remove",
+                               "confirmation": confirm, "signature": signed})
+
+        assert review(2).status_code == 401
+        for user, identifier in (("member", 2), ("manager", 3), ("admin", 1)):
+            assert client.post("/api/login", headers=headers, json={"identifier": user, "password": "test-password"}).is_success
+            assert client.post(path, json={"id": identifier, "action": "review"}).status_code == 403
+            assert review(4).status_code == 409 and review(5).status_code == 409
+            if user != "admin":
+                assert client.post(path.replace("/3/", "/4/"), headers=headers,
+                                   json={"id": identifier, "action": "review"}).status_code == 403
+            response = review(identifier)
+            assert response.is_success, response.text
+            result = response.json()
+            assert result["release"] == (identifier == 3)
+            assert remove(identifier, result["signature"], "").status_code == 400
+            assert remove(identifier, "bad").status_code == 409
+            if identifier == 2:
+                with api_environment.begin() as conn:
+                    conn.exec_driver_sql("update fp_member.schedule_items set pmt_schedule_run_id=1 where id=2")
+                assert review(identifier).status_code == 409
+                with api_environment.begin() as conn:
+                    conn.exec_driver_sql("update fp_member.schedule_items set pmt_schedule_run_id=null,completion_notes='Changed' where id=2")
+                assert remove(identifier, result["signature"]).status_code == 409
+                result = review(identifier).json()
+            saved = remove(identifier, result["signature"])
+            assert saved.is_success, saved.text
+            assert remove(identifier, result["signature"]).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("set local search_path to fp_member")
+            assert conn.exec_driver_sql("select count(*) from schedule_items where id in (1,2,3)").scalar() == 0
+            assert conn.exec_driver_sql("select count(*) from schedule_items where id in (4,5)").scalar() == 2
+            assert conn.exec_driver_sql("select count(*) from pmt_schedule_runs where status='Snapshot'").scalar() == 1
+            assert conn.exec_driver_sql("select store_count from pmt_schedule_runs where id=1").scalar() == 0
+            assert conn.exec_driver_sql("select status,assigned_team_id,assigned_date from deferred_work_orders where id=1").one() == ("Available", None, None)
+            assert conn.exec_driver_sql("select count(*) from undo_snapshots").scalar() == 2
+            assert conn.exec_driver_sql("select count(*) from audit_log where action_type='schedule item deleted from dashboard'").scalar() == 2
+
+
 def test_dashboard_readiness_and_weekly_pm_report(api_environment, monkeypatch):
     from openpyxl import load_workbook
     from reportlab import rl_config

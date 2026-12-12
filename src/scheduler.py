@@ -260,6 +260,16 @@ def schedule_publish_conflicts(preview_df, work_type, employee_id=None, team_id=
     return existing.merge(checks, on=["store_id", "schedule_date"], how="inner")
 
 
+def release_deferred_order(dwo):
+    if not dwo or dwo.status == "Completed":
+        return False
+    dwo.status = "Available"
+    dwo.assigned_employee_id = None
+    dwo.assigned_team_id = None
+    dwo.assigned_date = None
+    return True
+
+
 def delete_schedule_in_session(session, schedule_id, reset_completed_stores=False):
     schedule = session.get(Schedule, int(schedule_id))
     if not schedule:
@@ -276,11 +286,7 @@ def delete_schedule_in_session(session, schedule_id, reset_completed_stores=Fals
                 reset_store_count += 1
         if item.deferred_work_order_id:
             dwo = session.get(DeferredWorkOrder, item.deferred_work_order_id)
-            if dwo and dwo.status != "Completed":
-                dwo.status = "Available"
-                dwo.assigned_employee_id = None
-                dwo.assigned_team_id = None
-                dwo.assigned_date = None
+            if release_deferred_order(dwo):
                 released_dwo_count += 1
         session.delete(item)
 

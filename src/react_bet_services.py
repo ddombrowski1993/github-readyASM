@@ -125,6 +125,29 @@ def actor_for(user):
     return ServiceActor(user["id"], name or user["username"], user["account_role"])
 
 
+def dashboard(session, params):
+    today = working_today()
+    period = params.get("period", "Today")
+    if period not in PERIODS:
+        raise ValueError("Choose a BET report period.")
+    custom = None
+    if period == "Custom Date Range":
+        try:
+            custom = date.fromisoformat(params.get("start", "")), date.fromisoformat(params.get("end", ""))
+        except ValueError:
+            raise ValueError("Choose valid BET report dates.") from None
+        if custom[0] > custom[1]:
+            raise ValueError("The end date must be on or after the start date.")
+    start, end = reporting_range(period, today, today.year, custom)
+    data = read_bet_service_data(session, today.year)
+    assigned = [row for row in service_status_rows(data) if row["bet_assigned"] and row["field_service"]]
+    records = completion_report(data, start, end)
+    return {"year": today.year, "today": today, "periods": PERIODS, "start": start, "end": end,
+            "totals": service_totals(assigned), "teams": team_progress(assigned),
+            "services": len(records), "stores": len({row["store_id"] for row in records}),
+            "credit": daily_productivity(records)}
+
+
 def tracker(session, year, actor):
     data = read_bet_service_data(session, year)
     rows = service_status_rows(data)

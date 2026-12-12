@@ -18,7 +18,7 @@ export function Stat({ label, value, detail, icon: Icon, tone, onClick }) {
   return onClick ? <button className="stat clickable" onClick={onClick}>{content}</button> : <div className="stat">{content}</div>
 }
 export function SearchBox({ value, onChange, placeholder = 'Search technicians…' }) {
-  return <div className="search"><Search size={17} /><input aria-label={placeholder} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} />{value && <IconButton icon={X} label="Clear search" onClick={() => onChange('')} />}</div>
+  return <div className="search"><Search size={17} /><input aria-label={placeholder} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} />{value && <IconButton type="button" icon={X} label="Clear search" onClick={() => onChange('')} />}</div>
 }
 export function Progress({ value, tone = 'mint' }) {
   return <span className="progress" role="progressbar" aria-label="Completion" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}><span className={tone} style={{ width: (value ?? 0) + '%' }} /></span>

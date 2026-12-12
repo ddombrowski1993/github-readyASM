@@ -4,6 +4,7 @@ import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
 const DashboardCharts = lazy(() => import('./dashboardCharts'))
 const DashboardEquipment = lazy(() => import('./DashboardEquipment'))
+const DashboardDetails = lazy(() => import('./DashboardDetails'))
 const DashboardWeather = lazy(() => import('./DashboardWeather'))
 const StoreImport = lazy(() => import('./StoreImport'))
 const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
@@ -32,7 +33,11 @@ export function useResource(path, onExpired, keepPrevious = false) {
     if (!path) return
     const controller = new AbortController()
     api(path, { signal: controller.signal })
-      .then(data => setResult({ path, data }))
+      .then(data => {
+        if (controller.signal.aborted) return
+        setResult({ path, data })
+        setError(null)
+      })
       .catch(error => {
         if (controller.signal.aborted) return
         if (error.status === 401) onExpired()
@@ -40,7 +45,8 @@ export function useResource(path, onExpired, keepPrevious = false) {
       })
     return () => controller.abort()
   }, [path, onExpired])
-  return { data: result && (result.path === path || keepPrevious) ? result.data : null, error: error?.path === path ? error.message : null }
+  return { data: result && (result.path === path || keepPrevious) ? result.data : null, error: error?.path === path ? error.message : null,
+    pending: Boolean(path && result?.path !== path && error?.path !== path) }
 }
 
 export function Pending({ error }) {
@@ -48,10 +54,12 @@ export function Pending({ error }) {
 }
 
 export function LiveDashboard({ workspace, role, navigate, onExpired }) {
-  const { data, error } = useResource('workspaces/' + workspace + '/dashboard', onExpired)
+  const [revision, setRevision] = useState(0)
+  const { data, error } = useResource('workspaces/' + workspace + '/dashboard?rev=' + revision, onExpired, true)
   return <>
     <div className="hero"><div><p className="hero-label"><CalendarDays size={15} /> FIELD OPERATIONS</p><h1>Operations overview</h1><p>See today’s scheduled work, staffing, and the follow-ups that need attention.</p><Button variant="hero-button" icon={Store} onClick={() => navigate('Stores')}>Browse stores</Button></div></div>
     {['Manager', 'Admin'].includes(role) && <div className="filterbar"><Button onClick={() => navigate('Manager tools')}>Compare managed areas</Button></div>}
+    {error && data && <p role="alert">{error} Dashboard totals could be out of date.</p>}
     {data ? <>
       <div className="stats">
         <Stat icon={Store} tone="blue" label="Active stores" value={data.active_stores} detail="In this workspace" onClick={() => navigate('Stores')} />
@@ -67,10 +75,12 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
         <Stat icon={ClipboardList} tone="orange" label="Available deferred work orders" value={data.deferred_available} onClick={() => navigate('Deferred Work Orders')} />
         <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} onClick={() => navigate('View Schedule')} />
       </div>
+      <Suspense fallback={<Pending />}><DashboardDetails workspace={workspace} onExpired={onExpired} navigate={navigate}
+        onSaved={() => setRevision(value => value + 1)} /></Suspense>
       <WeeklyWork activity={data.activity} navigate={navigate} />
       <Suspense fallback={<Pending />}><DashboardWeather workspace={workspace} role={role} navigate={navigate} onExpired={onExpired} /></Suspense>
-      <PmtProgress workspace={workspace} onExpired={onExpired} navigate={navigate} />
-      <PmtReadiness workspace={workspace} onExpired={onExpired} navigate={navigate} />
+      <PmtProgress key={'progress' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />
+      <PmtReadiness key={'readiness' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />
       <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>
       <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
     </> : <Pending error={error} />}
