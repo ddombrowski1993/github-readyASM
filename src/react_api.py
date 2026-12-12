@@ -943,6 +943,31 @@ def process_store_form(request, payload, locate=False):
     return JSONResponse(result)
 
 
+async def undo_write(request):
+    require_origin(request)
+    return await run_in_threadpool(workspace_undo, request, await json_payload(request))
+
+
+def workspace_undo(request, payload=None):
+    from src.react_undo import latest
+
+    actor, _, schema = workspace_context(request)
+    if payload is not None and payload.get("confirmation") != "UNDO":
+        raise ApiError(400, "Type UNDO to confirm.")
+    try:
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            result = latest(session, schema, actor, payload)
+            if payload is not None:
+                session.commit()
+    except PermissionError as error:
+        raise ApiError(403, str(error)) from None
+    except territories.TerritoryConflict as error:
+        raise ApiError(409, str(error)) from None
+    except (SQLAlchemyError, ValueError, TypeError):
+        raise ApiError(409, "The workspace is busy or linked records prevent restoration. No changes were made.") from None
+    return safe_json(result)
+
+
 def missing_employee_homes(request):
     from src.react_employees import missing_home_query, home_candidate
     from src.models import Employee
@@ -4075,6 +4100,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard/equipment", dashboard_equipment),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/employee-register", employee_list),
+        Route("/api/workspaces/{workspace}/undo", workspace_undo),
+        Route("/api/workspaces/{workspace}/undo", undo_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-homes", missing_employee_homes),
         Route("/api/workspaces/{workspace}/employee-homes/{record:int}", employee_home_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile),

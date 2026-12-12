@@ -28,6 +28,11 @@ Baseline `main` at `b0ed16c` against the deployed hybrid baseline at `b336ac1`. 
 | Landscaping maps and scopes | Leaflet map, vendor shading and labels, store search, filters, vendor totals, filtered exports, manual correction, and workbook scan, mapping, preview, row diagnostics and safe-update import using original Python logic | Legacy remains available for comparison. | Verified. Mobile Chromium covered map interactions, manual corrections, CSV and multi-sheet Excel imports and diagnostics. Isolated PostgreSQL verified safe updates, stale preview rejection, workspace denial, and PMT assignment isolation. Direct Streamlit comparison matched filtered stores, vendor territory geometry, CSV bytes and Excel cells. | `pages/20_Landscaping_Map.py`, `src/landscaping.py`, `src/react_landscaping.py`, `prototype/src/Landscaping.jsx` |
 | BET Service Tracker: overview, service logging, territory map, history | React annual overview, team and technician drill-downs with scoped logging, historical credit detail, corrections, CSV reports, and Leaflet map with ownership filters, halos, logging and standalone filtered HTML export | Legacy remains available for comparison. | Verified. Mobile Chromium covered logging, corrections, overview and history filters, map interactions and downloads. Isolated PostgreSQL verified attribution, scope and schedule/PMT isolation. Streamlit and React fixture checks matched post-save counts, both CSV reports byte-for-byte, and territory, marker and completion legend in the HTML maps. | `pages/21_BET_Service_Tracker.py`, `src/bet_services.py`, `src/react_bet_services.py`, `prototype/src/BetServices.jsx` |
 
+### Shared workspace controls
+
+- **Undo Last Change — partial.** The Streamlit sidebar in `src/utils.py` restores entire tables using `src/database.py`. React now reviews the latest operational snapshot, counts additions, updates and removals, checks the workspace and current data version, requires typed UNDO and applies differences in dependency order. See `src/react_undo.py`, `src/react_api.py`, `prototype/src/WorkspaceUndo.jsx` and `prototype/src/main.jsx`. Chromium verified a store and team import, typed undo and reload for mobile User and desktop Manager/Admin. PostgreSQL tested repeat prevention, concurrent change rejection, attachment rollback, admin restrictions, workspace denial, linked schedule retention and two successive 125-store PMT reversals with BET preserved. Unsupported tables, incompatible schemas and conflicting dependencies are refused. Verify remaining snapshot types including PMT transfers, workbook restores and dependency cycles. The legacy warning about later edits still applies.
+
+
 ## Verification gates
 
 - For each workflow, test User, Manager, and Admin visibility plus direct API access. Test nested workspace access and cross-workspace denial on disposable PostgreSQL.
@@ -37,7 +42,7 @@ Baseline `main` at `b0ed16c` against the deployed hybrid baseline at `b336ac1`. 
 
 ## Next implementation steps
 
-- Next Review undo FK safety before exposing the original global undo. Check legacy uploads with team headers and live geocoding. PMT checks include live provider behavior and TEMP privileges.
+- Next Complete employee directory field and inactive dependency comparisons, check legacy uploads with team headers and live geocoding. PMT checks include live provider behavior and TEMP privileges.
 - In `pages/4_Map_Center.py`, preserve legacy staffing/territory rebalancing and its preview and export shapes while extracting additional operations. Keep legacy routes available for these actions until tested.
 
 React labels pages with remaining legacy-only actions. Help and Manager Playbook use “View Legacy Interface” for comparison. The same-origin return link carries the corresponding React page and an authorized workspace; tab-specific filters are not yet transferred.

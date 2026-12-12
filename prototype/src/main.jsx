@@ -1,12 +1,13 @@
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Activity, ArrowRight, BarChart3, Building2, CalendarDays, ChevronDown, ChevronsLeft, CircleHelp, CloudSun, Eye, EyeOff, FileBarChart, LayoutDashboard, LogOut, Map, Menu, Moon, Shield, Store, Sun, Users, X } from 'lucide-react'
+import { Activity, ArrowRight, BarChart3, Building2, CalendarDays, ChevronDown, ChevronsLeft, CircleHelp, CloudSun, Eye, EyeOff, FileBarChart, LayoutDashboard, LogOut, Map, Menu, Moon, Shield, Store, Sun, Undo2, Users, X } from 'lucide-react'
 import { Brand, Button, IconButton, Select } from './ui'
 import { api, LiveDashboard, LiveDirectory, post } from './live'
 import { EquipmentReporting, OperationsRegister, PmtCarryover, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
 import './styles.css'
 
 const Help = lazy(() => import('./Help'))
+const WorkspaceUndo = lazy(() => import('./WorkspaceUndo'))
 const ManagerTools = lazy(() => import('./ManagerTools'))
 const Attendance = lazy(() => import('./Attendance'))
 const SiteVisits = lazy(() => import('./SiteVisits'))
@@ -105,6 +106,8 @@ function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('field-planner-preview-theme') === 'dark' ? 'dark' : 'light')
   const [collapsed, setCollapsed] = useState(false)
   const [mobile, setMobile] = useState(false)
+  const [undo, setUndo] = useState(null)
+  const [restored, setRestored] = useState(null)
   const [expanded, setExpanded] = useState({ Analytics: true })
   const [workspace, setWorkspace] = useState(null)
   const [profile, setProfile] = useState(false)
@@ -124,7 +127,7 @@ function App() {
     const parameters = new URLSearchParams({ page, workspace })
     window.history.replaceState(null, '', '/?' + parameters)
   }, [page, workspace, session])
-  const expire = useCallback(() => { setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null); setDrilldown(null) }, [])
+  const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null); setDrilldown(null) }, [])
   const loadSession = useCallback(async () => {
     const current = await api('session')
     const requested = browserSelection()
@@ -163,12 +166,24 @@ function App() {
           .map(([label, Icon, id = label]) => modernPages.has(id)
             ? <button className={'nav-link ' + (page === id ? 'active' : '')} aria-current={page === id ? 'page' : undefined} key={id} title={label} onClick={() => navigate(id)}><Icon size={17} /><span>{label}</span></button>
             : <a className="nav-link" key={id} title={label} href={legacyUrl(id, workspace)}><Icon size={17} /><span>{label}</span></a>)}</div>)}
+        <button className="nav-link" aria-label="Undo last change" title="Undo last change" onClick={() => {
+          setUndo(workspace); setMobile(false); window.scrollTo({ top: 0 })
+        }}><Undo2 size={19} /><span>Undo last change</span></button>
       </nav>
-      <div className="sidebar-bottom"><button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>Collapse sidebar</span></button></div>
+      <div className="sidebar-bottom">
+        <button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>Collapse sidebar</span></button></div>
     </aside>
     <div className="main-area">
-      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={value => { setDrilldown(null); setWorkspace(value) }} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu"><Button icon={LogOut} onClick={signOut}>Sign out</Button></div>}</div></div></header>
-      <main className="content">
+      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={value => { setUndo(null); setDrilldown(null); setWorkspace(value) }} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu"><Button icon={LogOut} onClick={signOut}>Sign out</Button></div>}</div></div></header>
+      <main className="content" key={restored?.revision}>
+        {undo === workspace && <Suspense fallback={<p role="status">Loading undo review…</p>}>
+          <WorkspaceUndo key={workspace} workspace={workspace} name={workspaceName} onExpired={expire}
+            onClose={() => setUndo(null)} onRestored={message => {
+              setUndo(null); setDrilldown(null); setScheduleLink(null)
+              setRestored({ workspace, message, revision: Date.now() })
+            }} />
+        </Suspense>}
+        {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
         <div className="legacy-toolbar">
           {!comparisonPages.has(page) && <small>Some actions on this page are still available only in the legacy interface.</small>}
           <a className="button" href={legacyUrl(page, workspace)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>

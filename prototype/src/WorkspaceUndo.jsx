@@ -1,0 +1,43 @@
+import React, { useState } from 'react'
+import { Pending, post, useResource } from './live'
+import { Button, Panel } from './ui'
+
+export default function WorkspaceUndo({ workspace, name, onExpired, onClose, onRestored }) {
+  const path = 'workspaces/' + workspace + '/undo'
+  const [revision, setRevision] = useState(0)
+  const { data, error } = useResource(path + '?review=' + revision, onExpired)
+  const [confirmation, setConfirmation] = useState('')
+  const [failure, setFailure] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  async function undo() {
+    setSaving(true)
+    try {
+      const response = await post(path, { version: data.version, confirmation })
+      onRestored(response.message)
+    } catch (err) {
+      if (err.status === 401) return onExpired()
+      setFailure(err.message)
+      setConfirmation('')
+      setSaving(false)
+    }
+  }
+
+  return <Panel title="Undo last change" subtitle={name}
+    action={<Button disabled={saving} onClick={onClose}>Close review</Button>}>
+    {!data ? <Pending error={error} /> : !data.available ? <p>No undo point saved yet.</p> : <>
+      <h3>{data.label}</h3>
+      <p>Saved {new Date(data.created + 'Z').toLocaleString()}. This restores the listed tables for everyone in this workspace.
+        Later edits will be overwritten and records added since this point will be removed. Unsaved forms will close.</p>
+      <ul>{data.tables.map(row => <li key={row.table}><strong>{row.table.replaceAll('_', ' ')}</strong>
+        {' · '}{row.restore} to restore · {row.update} to overwrite · {row.remove} to remove</li>)}</ul>
+      {failure && <p role="alert">{failure}</p>}
+      <div className="filterbar">
+        <label className="select-control">Type UNDO to confirm<input value={confirmation} disabled={saving || !!failure}
+          autoComplete="off" onChange={event => setConfirmation(event.target.value)} /></label>
+        <Button disabled={confirmation !== 'UNDO' || saving || !!failure} onClick={undo}>{saving ? 'Restoring…' : 'Run undo'}</Button>
+      </div>
+    </>}
+    <Button disabled={saving} onClick={() => { setRevision(value => value + 1); setFailure(''); setConfirmation('') }}>Refresh undo review</Button>
+  </Panel>
+}

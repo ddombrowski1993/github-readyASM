@@ -1094,6 +1094,67 @@ def test_employee_teams_create_edit_and_scope(api_environment):
         assert connection.scalar(text("select assigned_brand_team_id from fp_member.stores where id=1")) == 1
 
 
+def test_workspace_undo_review_and_protection(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.database import write_undo_snapshot
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/undo"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.get(path).status_code == 401
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403
+        assert client.get(path).json() == {"available": False}
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("set local search_path to fp_member")
+            write_undo_snapshot(conn, ["employees", "teams", "stores"], "Fixture change")
+            conn.exec_driver_sql("""
+                update employees set notes='New' where id=1;
+                delete from employees where id=2;
+                insert into teams(team_name,team_type,active,created_at,updated_at)
+                values ('New PMT','PMT',true,now(),now());
+                update stores set assigned_pmt_team_id=2;
+            """)
+        preview = client.get(path).json()
+        assert preview["tables"] == [
+            dict(table="teams", restore=0, update=0, remove=1),
+            dict(table="employees", restore=1, update=1, remove=0),
+            dict(table="stores", restore=0, update=1, remove=0)]
+        assert "Field Technician" not in str(preview)
+        payload = {"version": preview["version"], "confirmation": "UNDO"}
+        assert client.post(path, json=payload).status_code == 403
+        assert client.post(path.replace("/3/", "/4/"), json=payload, headers=headers).status_code == 403
+        assert client.post(path, json=dict(payload, confirmation=""), headers=headers).status_code == 400
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set notes='Changed' where id=1")
+        assert client.post(path, json=payload, headers=headers).status_code == 409
+        payload["version"] = client.get(path).json()["version"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""insert into fp_member.uploaded_files
+                (related_table,related_id,file_name,file_path_or_url,uploaded_at)
+                values ('teams',2,'fixture','fixture',now())""")
+        assert client.post(path, json=payload, headers=headers).status_code == 409
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select notes from fp_member.employees where id=1")) == "Changed"
+            conn.exec_driver_sql("delete from fp_member.uploaded_files where file_name='fixture'")
+        result = client.post(path, json=payload, headers=headers)
+        assert result.is_success, result.text
+        assert client.post(path, json=payload, headers=headers).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("set local search_path to fp_member")
+            assert conn.scalar(text("select notes from employees where id=1")) is None
+            assert conn.scalar(text("select count(*) from employees")) == 2
+            assert conn.scalar(text("select count(*) from teams")) == 1
+            assert conn.scalar(text("select count(*) from schedule_items")) == 1
+            assert conn.scalar(text("select count(*) from audit_log where action_type='Workspace undo'")) == 1
+            write_undo_snapshot(conn, ["teams"], "Admin record deletion")
+        assert client.get(path).status_code == 403
+        assert client.post(path, json=payload, headers=headers).status_code == 403
+
+
 def test_missing_employee_homes(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -4192,6 +4253,16 @@ def test_large_territory_batch(api_environment):
         with api_environment.connect() as c:
             assert c.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=1 and assigned_brand_team_id=1")) == 126
             assert c.scalar(text("select count(*) from fp_member.pmt_assignment_changes")) == 250
+        undo = "/api/workspaces/3/undo"
+        for expected in (125, 0):
+            review = client.get(undo).json()
+            response = client.post(undo, headers=headers, json={"version": review["version"], "confirmation": "UNDO"})
+            assert response.is_success, response.text
+            with api_environment.connect() as c:
+                assert c.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=2")) == expected
+                assert c.scalar(text("select count(*) from fp_member.stores where assigned_brand_team_id=1")) == 126
+                assert c.scalar(text("select count(*) from fp_member.pmt_assignment_changes")) == expected
+                assert c.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
 def test_territory_rebalance_preserves_existing_assignment_layers(api_environment):

@@ -1,0 +1,124 @@
+"""Review and restore a workspace's most recent operational snapshot."""
+import json
+from hashlib import sha256
+
+from sqlalchemy import inspect, text
+
+from src.database import _json_default
+from src.models import AuditLog
+from src.react_territories import TerritoryConflict
+
+# Dependency order. Exclude accounts, files, diagnostics, audit and reporting snapshots.
+ORDER = (
+    "teams", "employees", "stores", "store_assignments", "map_areas", "pmt_assignment_changes",
+    "calloff_pto", "followup_options", "followups", "site_visits", "deferred_work_orders",
+    "schedules", "pmt_schedule_runs", "schedule_items", "pmt_schedule_backlog",
+    "pmt_carryover_imports", "pmt_carryover_stores", "pm_completion_report_rows",
+)
+INCOMPATIBLE = "This undo point is not compatible with the current workspace. Nothing was changed."
+
+
+def _plan(session, name, rows, digest, columns):
+    if not isinstance(rows, list) or "id" not in columns:
+        raise TerritoryConflict(INCOMPATIBLE)
+    saved = {}
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) != columns or type(row["id"]) is not int
+                or row["id"] in saved):
+            raise TerritoryConflict(INCOMPATIBLE)
+        saved[row["id"]] = row
+    update, remove = [], []
+    digest.update(name.encode())
+    for current in session.execute(text(f"select * from {name} order by id")).mappings():
+        encoded = json.dumps(dict(current), default=_json_default, sort_keys=True)
+        digest.update(encoded.encode())
+        previous = saved.pop(current["id"], None)
+        if previous is None:
+            remove.append(current["id"])
+        elif previous != json.loads(encoded):
+            update.append(previous)
+    return {"table": name, "restore": len(saved), "update": len(update), "remove": len(remove)}, (
+        [*saved.values(), *update], remove)
+
+
+def _guard_removal(session, name, ids, installed):
+    # Most dependencies are restrictive foreign keys. Also check app-managed links
+    # and references that would silently be set to NULL by PostgreSQL.
+    links = [("uploaded_files", "related_id", "and related_table = :name")]
+    if name == "stores":
+        links.extend([("employees", "drop_ship_store_id", ""), ("pmt_carryover_stores", "store_id", ""),
+                      ("bet_service_expectations", "store_id", ""), ("bet_service_completions", "store_id", "")])
+    if name == "employees":
+        links.append(("bet_service_completions", "bet_employee_id", ""))
+    if name == "teams":
+        links.append(("bet_service_completions", "bet_team_id", ""))
+    for table, column, extra in links:
+        if table in installed and session.scalar(text(
+                f"select exists(select 1 from {table} where {column} = any(:ids) {extra})"),
+                {"ids": ids, "name": name}):
+            raise TerritoryConflict("Linked records or attachments prevent this undo. No changes were made.")
+    if name == "stores" and "map_areas" in installed:
+        removed = set(map(str, ids))
+        for raw in session.scalars(text("select assigned_store_ids from map_areas where assigned_store_ids is not null")):
+            if raw and removed.intersection(map(str, json.loads(raw))):
+                raise TerritoryConflict("A map area still references a store that would be removed.")
+
+
+def latest(session, schema, actor, payload=None):
+    applying = payload is not None
+    inspector = inspect(session.connection())
+    installed = set(inspector.get_table_names(schema=schema))
+    if applying:
+        if payload.get("confirmation") != "UNDO":
+            raise ValueError("Type UNDO to confirm.")
+        session.execute(text("set local lock_timeout = '2s'"))
+        session.execute(text("lock table undo_snapshots in share row exclusive mode"))
+    row = session.execute(text("""
+        select id, action_label, created_at, snapshot_json from undo_snapshots order by id desc limit 1
+    """)).mappings().first() if "undo_snapshots" in installed else None
+    if not row:
+        if applying:
+            raise TerritoryConflict("No undo point remains. Refresh the list.")
+        return {"available": False}
+    saved = json.loads(row["snapshot_json"])
+    if not isinstance(saved, dict) or not saved or set(saved) - (set(ORDER) & installed):
+        raise TerritoryConflict(INCOMPATIBLE)
+    if row["action_label"] in {"Admin record deletion", "Settings sample data", "Workspace workbook restored"}:
+        if actor["account_role"] != "Admin":
+            raise PermissionError("Only an administrator can undo this workspace action.")
+    names = [name for name in ORDER if name in saved]
+    if applying:
+        guarded = set(names) | (installed & {"uploaded_files", "employees", "pmt_carryover_stores",
+                                           "bet_service_expectations", "bet_service_completions", "map_areas"})
+        session.execute(text(f"lock table {', '.join(sorted(guarded))} in share row exclusive mode"))
+    digest = sha256(f"{schema}/{row['id']}/".encode())
+    digest.update(row["snapshot_json"].encode())
+    summary, changes = [], {}
+    for name in names:
+        columns = {column["name"] for column in inspector.get_columns(name, schema=schema)}
+        counts, changes[name] = _plan(session, name, saved[name], digest, columns)
+        summary.append(counts)
+    if not applying:
+        return {"available": True, "label": row["action_label"], "created": row["created_at"],
+                "tables": summary, "version": digest.hexdigest()}
+    if payload.get("version") != digest.hexdigest():
+        raise TerritoryConflict("Workspace records changed. Review the latest undo point again.")
+    for name in names:
+        records = changes[name][0]
+        if records:
+            # Bind all values. Identifiers come only from the allowlist and installed schema.
+            quote = session.get_bind().dialect.identifier_preparer.quote_identifier
+            assignments = ", ".join(f"{quote(key)}=excluded.{quote(key)}" for key in records[0] if key != "id")
+            session.execute(text(f"""
+                insert into {name} select * from jsonb_populate_recordset(null::{name}, cast(:rows as jsonb))
+                on conflict (id) do update set {assignments}
+            """), {"rows": json.dumps(records)})
+    for name in reversed(names):
+        ids = changes[name][1]
+        if ids:
+            _guard_removal(session, name, ids, installed)
+            session.execute(text(f"delete from {name} where id = any(:ids)"), {"ids": ids})
+    session.execute(text("delete from undo_snapshots where id=:id"), {"id": row["id"]})
+    session.add(AuditLog(action_type="Workspace undo", table_name="undo_snapshots", record_id=row["id"],
+                         description=f"{actor['username']} reversed {row['action_label']}"))
+    return {"message": "Restored the reviewed workspace records."}
