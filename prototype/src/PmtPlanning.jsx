@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useState } from 'react'
-import { ArrowDown, ArrowUp, CalendarDays, MapPin } from 'lucide-react'
+import { ArrowDown, ArrowUp, CalendarDays, GripVertical, MapPin } from 'lucide-react'
 import { Grid } from './workflows'
 import { api, Pending, post, useResource } from './live'
 import { Button, Panel, Select } from './ui'
@@ -322,7 +322,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
       </div>}
       {!!draft.unscheduled.length && <Button disabled={busy || editorOpen} onClick={() => downloadDraft('unscheduled')}>Unscheduled stores Excel</Button>}
       <Button disabled={busy} onClick={invalidate}>Clear draft</Button>
-      {editorOpen && <DraftEditor rows={draft.draft} busy={busy} apply={applyEdits} />}
+      {editorOpen && <DraftEditor rows={draft.draft} busy={busy} apply={applyEdits} start={start} months={months} targets={draft.targets} />}
       {temporary?.changed && <p className="help-notice">To publish changed assignments, save them in Import PMT assignments and rebuild from the saved roster first.</p>}
       {!!draft.draft.length && !editorOpen && !temporary?.changed && <><div className="inline-edit">
         <label>Schedule name <input disabled={busy} maxLength={220} value={effectiveName} onChange={event => {
@@ -353,9 +353,15 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   </Panel>
 }
 
-function DraftEditor({ rows, busy, apply }) {
+function DraftEditor({ rows, busy, apply, start, months, targets }) {
+  const [drag, setDrag] = useState(null)
+  const periods = Array.from({ length: months }, (_, i) => {
+    const offset = monthIndex(start) + i - 1
+    return Math.floor(offset / 12) + '-' + String(offset % 12 + 1).padStart(2, '0')
+  })
   const [changes, setChanges] = useState(() => rows.map(row => ({
     employee_id: row.employee_id, store_id: row.store_id,
+    planned_month: row.month_start.slice(0, 7),
     schedule_date: row.schedule_date.slice(0, 10), sequence_number: row.sequence_number,
     notes: row.notes || '', status: row.status, estimated_drive_time: row.estimated_drive_time || '',
   })))
@@ -364,20 +370,38 @@ function DraftEditor({ rows, busy, apply }) {
     setChanges(current => current.map((row, position) => index === position ? { ...row, [field]: value } : row))
   }
 
-  function swap(index, delta) {
-    const neighbor = changes.findIndex((item, i) => rows[i].month_start === rows[index].month_start
-      && item.employee_id === changes[index].employee_id && item.sequence_number === changes[index].sequence_number + delta)
-    if (neighbor === -1) return
-    setChanges(current => current.map((row, i) => i === index || i === neighbor
-      ? { ...row, sequence_number: current[i === index ? neighbor : index].sequence_number } : row))
+  const group = row => row.employee_id + ':' + row.planned_month
+  const order = (a, b) => a.sequence_number - b.sequence_number
+  function move(index, month, position) {
+    const moving = changes[index]
+    const into = group({ ...moving, planned_month: month })
+    const destination = changes.filter(row => row !== moving && group(row) === into).sort(order)
+    destination.splice(position == null ? destination.length : position - 1, 0, moving)
+    const source = changes.filter(row => row !== moving && group(row) === group(moving)).sort(order)
+    const positions = new Map()
+    for (const route of [source, destination]) route.forEach((row, i) => positions.set(row, i + 1))
+    const [year, number] = month.split('-').map(Number)
+    const day = Math.min(Number(moving.schedule_date.slice(8)) || 1, new Date(Date.UTC(year, number, 0)).getUTCDate())
+    setChanges(changes.map(row => {
+      if (!positions.has(row)) return row
+      const revised = { ...row, sequence_number: positions.get(row) }
+      if (row === moving && month !== row.planned_month) {
+        revised.planned_month = month
+        revised.schedule_date = month + '-' + String(day).padStart(2, '0')
+      }
+      return revised
+    }))
   }
   const sizes = new Map()
-  const group = row => row.employee_id + ':' + row.month_start
-  rows.forEach(row => sizes.set(group(row), (sizes.get(group(row)) || 0) + 1))
-  const sorted = rows.map((row, index) => ({ ...row, index })).sort((a, b) => group(a).localeCompare(group(b))
-    || changes[a.index].sequence_number - changes[b.index].sequence_number)
+  changes.forEach(row => sizes.set(group(row), (sizes.get(group(row)) || 0) + 1))
+  const sorted = changes.map((row, index) => ({ ...rows[index], ...row, index }))
+    .sort((a, b) => group(a).localeCompare(group(b)) || order(a, b))
+  const over = targets.flatMap(row => periods.filter(month => sizes.get(row.employee_id + ':' + month) > row.monthly_target)
+    .map(month => row.technician_name + ' · ' + month + ' exceeds the target of ' + row.monthly_target))
   return <form onSubmit={event => { event.preventDefault(); apply(changes) }}>
-    <p className="thresholds">Move stops within each month. Dates stay with the store. Estimated drive time appears in draft exports only.</p>
+    <p className="thresholds">Drag store numbers within a route or use the arrows. Moving to a different month appends the stop and keeps the day when possible. Review manual dates for time off and holidays. Drive time appears in draft exports only.</p>
+    {over.map((text, i) => <p role="alert" key={i}>{text}. Move another stop before applying.</p>)}
+    <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0, margin: 0 }}>
     <Grid id="store_id" columns={{ technician: 'Technician', store: 'Store', month: 'Planned month', date: 'Scheduled date',
       position: 'Stop order', status: 'Status', notes: 'Notes', estimate: 'Estimated drive time' }}
       rows={sorted.map(row => {
@@ -385,17 +409,25 @@ function DraftEditor({ rows, busy, apply }) {
         return {
         store_id: row.store_id,
         technician: row.technician,
-        store: row.store_number,
-        month: row.month,
+        store: <span draggable={!busy} style={{ cursor: 'grab', display: 'inline-flex', alignItems: 'center' }}
+          aria-label={'Drag store ' + row.store_number} onDragStart={() => setDrag(index)} onDragEnd={() => setDrag(null)}
+          onDragOver={event => { if (drag != null && group(changes[drag]) === group(row)) event.preventDefault() }}
+          onDrop={event => {
+            event.preventDefault()
+            if (drag != null && group(changes[drag]) === group(row)) move(drag, row.planned_month, row.sequence_number)
+            setDrag(null)
+          }}><GripVertical size={16} />{row.store_number}</span>,
+        month: <select aria-label={'Planned month for store ' + row.store_number} value={row.planned_month}
+          onChange={event => move(index, event.target.value)}>{periods.map(value => <option key={value}>{value}</option>)}</select>,
         date: <input required type="date" aria-label={'Date for store ' + row.store_number} value={changes[index].schedule_date}
           onChange={event => update(index, 'schedule_date', event.target.value)} />,
         position: <div className="inline-edit"><input required type="number" min="1" max={sizes.get(group(row))}
           aria-label={'Stop order for store ' + row.store_number} value={changes[index].sequence_number}
           onChange={event => update(index, 'sequence_number', Number(event.target.value))} />
           <Button type="button" icon={ArrowUp} disabled={changes[index].sequence_number <= 1}
-            aria-label={'Move store ' + row.store_number + ' earlier'} onClick={() => swap(index, -1)} />
+            aria-label={'Move store ' + row.store_number + ' earlier'} onClick={() => move(index, row.planned_month, row.sequence_number - 1)} />
           <Button type="button" icon={ArrowDown} disabled={changes[index].sequence_number >= sizes.get(group(row))}
-            aria-label={'Move store ' + row.store_number + ' later'} onClick={() => swap(index, 1)} /></div>,
+            aria-label={'Move store ' + row.store_number + ' later'} onClick={() => move(index, row.planned_month, row.sequence_number + 1)} /></div>,
         status: <select aria-label={'Status for store ' + row.store_number} value={changes[index].status}
           onChange={e => update(index, 'status', e.target.value)}>
           {['Scheduled', 'Needs Rescheduled', 'Rescheduled', 'Rain Delay', 'Not Completed', 'Completed'].map(value =>
@@ -405,7 +437,8 @@ function DraftEditor({ rows, busy, apply }) {
         estimate: <input aria-label={'Estimated drive time for store ' + row.store_number} maxLength={100} value={changes[index].estimated_drive_time}
           onChange={e => update(index, 'estimated_drive_time', e.target.value)} />,
       }})} />
-    <Button type="submit" variant="primary" disabled={busy}>Apply draft edits</Button>
+    <Button type="submit" variant="primary" disabled={busy || !!over.length}>Apply draft edits</Button>
+    </fieldset>
   </form>
 }
 

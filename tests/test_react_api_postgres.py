@@ -2542,6 +2542,19 @@ def test_pmt_month_range_and_draft_downloads(api_environment):
         edit = {"employee_id": 1, "store_id": first["store_id"], "schedule_date": "2027-01-28",
                 "sequence_number": 1, "status": "Needs Rescheduled", "notes": "Review access", "estimated_drive_time": "45 min"}
         assert post("draft", params | {"edits": [edit | {"status": "Archived"}]}).status_code == 400
+        feb = edit | {"planned_month": "2027-02", "schedule_date": "2027-02-28"}
+        jan = {"employee_id": 1, "store_id": second["store_id"], "sequence_number": 1,
+               "planned_month": "2027-01", "schedule_date": "2027-01-07"}
+        assert post("draft", params | {"edits": [feb | {"sequence_number": 2}]}).status_code == 400
+        assert post("draft", params | {"edits": [feb | {"planned_month": "2027-03",
+                                                         "schedule_date": "2027-03-01"}]}).status_code == 400
+        assert post("draft", params | {"edits": [feb | {"sequence_number": 2}, jan]}).status_code == 400
+        swap = params | {"edits": [feb, jan], "name": "Swap January and February"}
+        moved = post("draft", swap).json()
+        assert [row["stores"] for row in moved["months"] if row["employee_id"] == 1] == [
+            second["store_number"], first["store_number"]]
+        assert next(r for r in workbook("draft-full", swap) if r["store_id"] == first["store_id"])["month"] == "February 2027"
+        assert first["store_number"] in post("draft-map", swap | {"map_start": "2027-02"}).text
         params["edits"] = [edit]
         assert post("draft-full", params | {"draft_version": preview["draft_version"]}).status_code == 409
         params["draft_version"] = post("draft", params).json()["draft_version"]
@@ -2565,6 +2578,16 @@ def test_pmt_month_range_and_draft_downloads(api_environment):
         assert post("draft-map", params | {"map_employee": 9999}).status_code == 400
         assert client.post(base.replace("/3/", "/4/") + "draft-full", headers=headers, json=params).status_code == 403
         assert client.post(base.replace("/3/", "/4/") + "draft-map", headers=headers, json=params).status_code == 403
+        swap["draft_version"] = moved["draft_version"]
+        reviewed = post("publish-review", swap).json()
+        assert not reviewed["issues"]
+        saved = post("publish-new-cycle", swap | {"confirm": True, "signature": reviewed["signature"]}).json()
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""
+                select store_id, schedule_date, sequence_number from fp_member.schedule_items
+                where pmt_schedule_run_id=:run and employee_id=1 order by schedule_date
+            """), {"run": saved["run_id"]}).all() == [
+                (second["store_id"], date(2027, 1, 7), 1), (first["store_id"], date(2027, 2, 28), 1)]
 
 
 def test_pmt_append_and_replace_with_individual_routes(api_environment):

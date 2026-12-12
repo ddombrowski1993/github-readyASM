@@ -194,7 +194,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         data.get("avoid_holidays", True) is True, data.get("avoid_pto", True) is True, mode, territories, workday=workday,
     )
     if "edits" in data:
-        draft = apply_draft_edits(draft, data["edits"])
+        draft = apply_draft_edits(draft, data["edits"], start, end, target_values)
     payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow)}
     draft_version = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     if "draft_version" in data and data["draft_version"] != draft_version:
@@ -270,13 +270,12 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     return result
 
 
-def apply_draft_edits(draft, edits):
+def apply_draft_edits(draft, edits, start, end, targets):
     if not isinstance(edits, list) or len(edits) > len(draft) or any(not isinstance(edit, dict) for edit in edits):
         raise ValueError("Provide one edit per generated stop.")
     if not edits:
         return draft
     edited = draft.copy()
-    sizes = draft.groupby(["employee_id", "month_start"]).size().to_dict()
     keys = {(int(row.employee_id), int(row.store_id)): index for index, row in draft.iterrows()}
     seen = set()
     for edit in edits:
@@ -290,11 +289,17 @@ def apply_draft_edits(draft, edits):
         except (TypeError, ValueError):
             raise ValueError("Choose a valid schedule date for each stop.") from None
         month = edited.at[index, "month_start"]
+        if "planned_month" in edit:
+            month = calendar_month(edit["planned_month"])
+            if month < start or month > end:
+                raise ValueError("Move stops only to months in this cycle.")
+            edited.at[index, "month_start"] = month
+            edited.at[index, "month"] = planning.month_label(month)
         if scheduled.replace(day=1) != month:
             raise ValueError("Choose a date within the stop’s planned month.")
         sequence = edit.get("sequence_number")
-        if type(sequence) is not int or not 1 <= sequence <= sizes[key[0], month]:
-            raise ValueError("Stop order must be within the number of stops in the technician’s planned month.")
+        if type(sequence) is not int or sequence < 1:
+            raise ValueError("Enter a positive whole number for each stop position.")
         for field, maximum in (("notes", 8000), ("estimated_drive_time", 100)):
             if field in edit:
                 value = edit[field]
@@ -309,6 +314,11 @@ def apply_draft_edits(draft, edits):
         edited.at[index, "schedule_date"] = scheduled
     if edited.duplicated(["employee_id", "month_start", "sequence_number"]).any():
         raise ValueError("Each technician’s stops must have a unique position within the planned month.")
+    for (employee, month), stops in edited.groupby(["employee_id", "month_start"]):
+        if len(stops) > targets[employee]:
+            raise ValueError(f"{stops.iloc[0]['technician']} exceeds the monthly target for {planning.month_label(month)}.")
+        if stops["sequence_number"].max() > len(stops):
+            raise ValueError("Stop positions must start at one and have no gaps in each technician’s month.")
     return planning.refresh_pmt_draft_miles(edited).sort_values(["month_start", "employee_id", "sequence_number"])
 
 
