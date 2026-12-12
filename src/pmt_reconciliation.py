@@ -1383,6 +1383,10 @@ def pmt_reconciliation_compare_workbook_bytes(preview):
         pmt_excel_output_rows(preview.get("old_schedule", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Old Schedule")
         pmt_excel_output_rows(preview.get("new_schedule", pd.DataFrame())).to_excel(writer, index=False, sheet_name="New Schedule Preview")
         pmt_excel_output_rows(preview.get("protected", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Protected Techs")
+        if "overflow" in preview and not preview["overflow"].empty:
+            pmt_excel_output_rows(preview["overflow"]).to_excel(writer, index=False, sheet_name="Backlog Changes")
+        if "overlaps" in preview and not preview["overlaps"].empty:
+            pmt_excel_output_rows(preview["overlaps"]).to_excel(writer, index=False, sheet_name="Overlapping Stops")
         for sheet in writer.sheets.values():
             for row in sheet.iter_rows():
                 for cell in row:

@@ -2341,6 +2341,93 @@ def test_pmt_published_manual_review_and_removal(api_environment):
         assert client.get(base + "/3").status_code == 409
 
 
+def test_pmt_transfer_projection(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-reconciliation"
+    params = {"date": "2035-01-01", "all-dates": "true"}
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("SET LOCAL search_path TO fp_member")
+        conn.exec_driver_sql("""
+            update pmt_schedule_runs set cycle_start='2035-01-01', cycle_end='2035-06-30',
+                direction='North to South' where id=1;
+            update schedule_items set schedule_date='2035-01-08' where id=1;
+            update stores set assigned_pmt_employee_id=2;
+            insert into stores (store_number, latitude, longitude, assigned_pmt_employee_id, active, created_at, updated_at)
+            values ('202',40.2,-82,1,true,now(),now()), ('303',40.3,-82,2,true,now(),now()),
+                   ('404',null,null,2,true,now(),now()), ('505',40,-82,2,true,now(),now());
+            insert into pmt_schedule_runs (run_name, cycle_start, cycle_end, months, default_monthly_target,
+                                           status, created_at, updated_at)
+            values ('Other run','2035-07-01','2035-12-31',6,2,'Published',now(),now());
+            insert into schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                                        pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2034-09-02',1,5,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2035-07-05',1,5,2,3,'PMT','Scheduled',false,now(),now()),
+                   (1,'2034-05-01',1,3,1,1,'PMT','Completed',false,now(),now()),
+                   (1,'2035-01-08',1,1,1,null,'Calibration','Scheduled',false,now(),now());
+        """)
+
+    def state():
+        with api_environment.connect() as conn:
+            return [(conn.scalar(text(f"select count(*) from fp_member.{table}")),
+                     conn.execute(text(f"select last_value, is_called from fp_member.{table}_id_seq")).one())
+                    for table in ("teams", "schedules", "schedule_items", "pmt_schedule_runs", "pmt_schedule_backlog")]
+
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        before = state()
+        def compare(**extra):
+            return client.post(base + "/compare", params=params, headers=headers,
+                               json={"stops": [1, 2], "target": 1, **extra})
+
+        preview = compare().json()
+        assert preview["impact"]["transferred"] == 1 and preview["impact"]["superseded"] == 1
+        assert preview["impact"]["rebuild_overflow"] == 1
+        assert [row["store_number"] for row in preview["overflow"]] == ["404"]
+        assert {row["store_number"] for row in preview["compare"] if row["change_status"] == "Added by rebuild"} == {
+            "202", "303", "505"}
+        assert any(row["store_number"] == "505" and row["change_status"] == "Removed from active route"
+                   for row in preview["compare"])
+        assert {row["technician"] for row in preview["new_schedule"]} == {"Field Technician", "Second PMT"}
+        book = load_workbook(BytesIO(compare(export=True, signature=preview["signature"]).content), read_only=True)
+        assert "Backlog Changes" in book.sheetnames
+        assert "404" in list(book["Backlog Changes"].values)[1]
+        book.close()
+        assert state() == before
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set schedule_date='2035-01-31' where id=4"))
+        blocked = compare().json()
+        assert blocked["overlaps"][0]["store_number"] == "303"
+        assert blocked["overlaps"][0]["status"] == "Completed"
+        assert compare(apply=True, signature=blocked["signature"]).status_code == 409
+        assert state() == before
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set schedule_date='2034-05-01' where id=4"))
+            conn.execute(text("update fp_member.stores set store_number='222' where id=2"))
+        assert compare(apply=True, signature=preview["signature"]).status_code == 409
+        assert state() == before
+        preview = compare().json()
+        outcome = compare(apply=True, signature=preview["signature"])
+        assert outcome.json() == preview["impact"]
+        with api_environment.connect() as conn:
+            actual = conn.execute(text("""
+                select s.store_number, e.full_name, i.schedule_date, i.sequence_number
+                from fp_member.schedule_items i join fp_member.stores s on s.id=i.store_id
+                join fp_member.employees e on e.id=i.employee_id
+                where i.pmt_schedule_run_id=1 and i.status='Scheduled'
+            """)).all()
+            assert sorted(actual) == sorted((row["store_number"], row["technician"],
+                                             date.fromisoformat(row["schedule_date"][:10]), row["sequence_number"])
+                                            for row in preview["new_schedule"])
+            assert conn.execute(text("select status, employee_id from fp_member.schedule_items where id in (3,4,5) order by id")).all() == [
+                ("Scheduled", 2), ("Completed", 1), ("Scheduled", 1)]
+            assert conn.scalar(text("select store_id from fp_member.pmt_schedule_backlog where status='Not Scheduled'")) == 4
+
+
 def test_pmt_locations(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app

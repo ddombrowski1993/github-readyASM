@@ -1544,7 +1544,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
     from src.pmt_planning import add_months, first_workday, month_start
     from src.pmt_reconciliation import (
         RECONCILIATION_COLOR_RULES, reconciliation_row_color_name,
-        apply_transfers, compare_preview, pmt_reconciliation_compare_workbook_bytes, pmt_reconciliation_package_bytes, scan,
+        pmt_reconciliation_compare_workbook_bytes, pmt_reconciliation_package_bytes, scan,
     )
     from src.pmt_carryover import lock_import_writes
     from src.pmt_schedule_reader import read_query
@@ -1591,12 +1591,17 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
             ]
             if not set(selected).issubset(eligible["schedule_item_id"]):
                 raise ApiError(409, "Selected stops changed or no longer have an assigned receiving technician in a published run.")
-            workday = partial(first_workday, query=query)
-            preview = compare_preview(result, selected, target, query=query, workday=workday)
+            from src.react_pmt_projection import projection, temporary_plan
+            if not session.scalar(text("select has_database_privilege(current_database(), 'TEMP')")):
+                raise ApiError(503, "Reconciliation preview needs PostgreSQL temporary table access. No changes saved.")
+            with temporary_plan(session) as trial:
+                projected, preview = projection(trial, result, selected, start, target, actor["username"])
+            if session.scalar(text("select current_schema()")) != schema:
+                raise ApiError(409, "Workspace changed. Refresh the reconciliation scan.")
             display = {key: workflows.json_records(frame) for key, frame in preview.items()}
             reviewed = eligible.loc[eligible["schedule_item_id"].isin(selected)]
             fingerprint = sha256(json.dumps([
-                str(start), identifier, target, workflows.json_records(reviewed), display,
+                str(start), identifier, target, workflows.json_records(reviewed), display, projected,
             ], sort_keys=True).encode()).hexdigest()
             if export_signature is not None:
                 if fingerprint != export_signature:
@@ -1610,17 +1615,18 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
                 signature, transfer_reason = transfer
                 if fingerprint != signature:
                     raise ApiError(409, "The reviewed transfer changed. Preview the selected stops again.")
+                if display["overlaps"]:
+                    raise ApiError(409, "Resolve overlapping stops before applying this rebuild.")
                 from src.models import AuditLog
-                result = apply_transfers(
-                    session, sorted(set(selected)), start, transfer_reason, target,
-                    actor=actor["username"], query=query, workday=workday,
-                )
+                result, actual = projection(session, result, selected, start, target, actor["username"], transfer_reason)
+                if result != projected or display != {key: workflows.json_records(frame) for key, frame in actual.items()}:
+                    raise ApiError(409, "The rebuild differed from the review. No changes saved. Preview again.")
                 session.add(AuditLog(action_type="pmt schedule reconciliation applied", table_name="schedule_items",
                                      description=("Transferred {transferred}, superseded {superseded}, "
                                                   "saved {snapshots_created} snapshots.").format(**result)))
                 session.commit()
                 return JSONResponse(result)
-            return JSONResponse({**display, "signature": fingerprint})
+            return JSONResponse({**display, "impact": projected, "signature": fingerprint})
     if reason is not None:
         return Response(
             pmt_reconciliation_package_bytes(result, start, reason),

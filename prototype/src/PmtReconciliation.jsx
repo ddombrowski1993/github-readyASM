@@ -248,20 +248,33 @@ export default function PmtReconciliation({ workspace, initialRun = '', navigate
         </div>
         {comparison && <Panel title="Proposed schedule changes">
           <p>{selection.length} selected · {comparison.compare.filter(row => row.change_status !== 'No change').length} changed or resequenced · {comparison.protected.length} protected PMTs · {comparison.compare.length} rows compared</p>
-          <p>Current month onward. Applying transfers rebuilds affected schedules from current assignments and the monthly target. Additional assigned stores may be included.</p>
+          <p className="thresholds">{comparison.impact.transferred} transfers · {comparison.impact.rebuilt_rows} rebuilt stops · {comparison.impact.superseded} superseded · {comparison.impact.rebuild_overflow} in overflow</p>
+          <p>Review both technicians’ routes. The rebuild uses current assignments and can change stops you did not select.</p>
+          {!!comparison.overlaps.length && <>
+            <p role="alert">Resolve these same-month overlaps before applying transfers. Completed work stays protected.</p>
+            <Grid rows={comparison.overlaps} columns={{ store_number: 'Store', technician: 'Technician',
+              schedule_date: 'Existing date', status: 'Status', saved_schedule: 'Schedule', run_id: 'Run ID' }} />
+            <Button disabled={busy} onClick={() => navigate('PMT Monthly Scheduler', run)}>Review published schedule</Button>
+          </>}
           <Grid rows={comparison.compare.map(row => ({
             ...row, old_schedule_date: row.old_schedule_date?.slice(0, 10), new_schedule_date: row.new_schedule_date?.slice(0, 10),
-          }))} columns={{ store_number: 'Store', change_status: 'Change', old_technician: 'Current technician',
+            source: row.selected ? 'Selected' : row.change_status === 'No change' ? 'Unchanged' : 'Also affected',
+          }))} columns={{ store_number: 'Store', source: 'Scope', change_status: 'Change', old_technician: 'Current technician',
             new_technician: 'Proposed technician', old_schedule_date: 'Current date', new_schedule_date: 'Proposed date',
             old_sequence_number: 'Current stop', new_sequence_number: 'Proposed stop', city: 'City', state: 'State',
-            old_month: 'Current month', new_month: 'Proposed month', status: 'Status', schedule_name: 'Run', conflict_type: 'Conflict' }} />
+            old_month: 'Current month', new_month: 'Proposed month', status: 'Current status', new_status: 'Proposed status', schedule_name: 'Run', conflict_type: 'Conflict' }} />
+          {!!comparison.overflow.length && <>
+            <h3>Backlog changes</h3>
+            <Grid rows={comparison.overflow} columns={{ store_number: 'Store', technician: 'Technician',
+              reason: 'Reason', cycles_missed: 'Cycles missed', schedule_name: 'Run' }} />
+          </>}
           <MonthReview rows={comparison.old_schedule} label="Old schedule" />
           <MonthReview rows={comparison.new_schedule} label="New schedule preview" proposed />
           <details><summary>Protected PMTs · {comparison.protected.length}</summary>
             <Grid id="employee_id" columns={techColumns} rows={comparison.protected} />
           </details>
           <Button icon={Download} onClick={() => download(true)} disabled={busy}>Download comparison workbook</Button>
-          {!!comparison.compare.length && <>
+          {!!comparison.compare.length && !comparison.overlaps.length && <>
             <label className="checkbox-row"><input type="checkbox" checked={confirmed}
               onChange={event => setConfirmed(event.target.checked)} /> Confirm the reviewed schedule changes</label>
             <Button variant="primary" onClick={() => compare(true)} disabled={!confirmed || busy}>Apply selected transfers</Button>
