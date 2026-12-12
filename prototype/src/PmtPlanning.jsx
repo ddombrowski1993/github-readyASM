@@ -1,9 +1,9 @@
 import React, { lazy, Suspense, useState } from 'react'
 import PlanningScope from './PlanningScope'
 import { ArrowDown, ArrowUp, CalendarDays, GripVertical, MapPin } from 'lucide-react'
-import { Grid } from './workflows'
+import { Grid, Pager } from './workflows'
 import { api, Pending, post, useResource } from './live'
-import { Button, Panel, Select } from './ui'
+import { Button, Panel, SearchBox, Select } from './ui'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const PmtManage = lazy(() => import('./PmtManage'))
@@ -352,13 +352,18 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
         <h3>Route comparison</h3>
         <p className="thresholds">Estimated straight-line miles between stores, including links between months. Home travel is excluded. A single stop has no mileage to compare.</p>
         <Grid id="employee_id" rows={draft.routes} columns={{ technician: 'Technician', direction: 'Route choice',
-          stops: 'Stops', miles: 'Draft miles', recommended: 'Recommended route miles' }} />
+          stops: 'Stops', within: 'Miles within months', miles: 'Full route miles', recommended: 'Recommended route miles' }} />
       </>}
       {!!draft.draft.length && <SchedulePreview rows={draft.draft} months={draft.months} dateField="schedule_date"
         orderField="sequence_number" technicianField="technician" download={downloadDraft} busy={busy || editorOpen}
         useRange={(first, last) => { setStart(first); setEnd(last); setRunName(''); invalidate() }} />}
-      {!!draft.unscheduled.length && <Grid id="store_id" rows={draft.unscheduled} columns={{
-        Technician: 'Technician', 'Store Number': 'Store', Reason: 'Unscheduled reason',
+      {!!draft.unscheduled.length && <Grid id="store_id" rows={draft.unscheduled.map(row => ({ ...row,
+        'Last Scheduled Month': row['Last Scheduled Month']?.slice(0, 7),
+        'Last Completed Date': row['Last Completed Date']?.slice(0, 10),
+      }))} columns={{
+        Technician: 'Technician', 'Store Number': 'Store', City: 'City', Status: 'Status', Reason: 'Unscheduled reason',
+        'Cycles Missed': 'Cycles missed', 'Last Scheduled Month': 'Last scheduled', 'Last Completed Date': 'Last completed',
+        'Priority Score': 'Rotation priority',
       }} />}
       {!!draft.draft.length && <Button disabled={busy} onClick={() => { setEditorOpen(!editorOpen); setReview(null); setPublishConfirmed(false) }}>
         {editorOpen ? 'Close draft editor' : 'Edit draft dates and stop order'}
@@ -569,14 +574,20 @@ function SchedulePreview({ rows, dateField, orderField, technicianField, months,
   const [last, setLast] = useState('')
   const owner = row => String(row.employee_id ?? row[technicianField])
   const names = new Map(rows.map(row => [owner(row), row[technicianField]]))
-  const scoped = rows.filter(row => !technician || owner(row) === technician)
+  const selectedOwner = names.has(technician) ? technician : ''
+  const scoped = rows.filter(row => !selectedOwner || owner(row) === selectedOwner)
   const monthOf = row => (row.month_start || row[dateField])?.slice(0, 7)
   const dates = [...new Set(scoped.map(monthOf))].filter(Boolean).sort()
   const start = dates.includes(first) ? first : dates[0]
   const end = dates.includes(last) && last >= start ? last : dates.at(-1)
   const inRange = month => month >= start && month <= end
-  const visible = scoped.filter(row => !months || inRange(monthOf(row)))
-  const monthly = (months || []).filter(row => (!technician || owner(row) === technician) && inRange(row.month))
+  const positions = new Map()
+  const visible = scoped.filter(row => !months || inRange(monthOf(row))).map(row => {
+    const key = owner(row)
+    positions.set(key, (positions.get(key) || 0) + 1)
+    return { ...row, routeOrder: positions.get(key) }
+  })
+  const monthly = (months || []).filter(row => (!selectedOwner || owner(row) === selectedOwner) && inRange(row.month))
   const within = monthly.reduce((sum, row) => sum + row.within, 0)
   const previous = new Set()
   let full = within
@@ -591,10 +602,10 @@ function SchedulePreview({ rows, dateField, orderField, technicianField, months,
     if (!routes.has(key)) routes.set(key, [])
     routes.get(key).push([row.longitude, row.latitude])
   }
-  const filters = { map_employee: Number(technician), map_start: start, map_end: end }
+  const filters = { map_employee: Number(selectedOwner), map_start: start, map_end: end }
   return <>
     <div className="map-selection">
-      <Select label="Preview technician" value={technician} options={[{ label: 'All technicians', value: '' },
+      <Select label="Preview technician" value={selectedOwner} options={[{ label: 'All technicians', value: '' },
         ...Array.from(names, ([value, label]) => ({ value, label }))]}
         onChange={id => { setTechnician(id); setFirst(''); setLast('') }} />
       {months && <>
@@ -610,10 +621,18 @@ function SchedulePreview({ rows, dateField, orderField, technicianField, months,
     {months && <>
       <p>{visible.length} stops · {previous.size} technicians · {within.toFixed(1)} miles within months · {full.toFixed(1)} full route miles</p>
       <details><summary>Monthly routes and store order</summary>
-        <Grid columns={{ month: 'Month', technician: 'Technician', stops: 'Stops', within: 'Miles within month', stores: 'Store order' }}
+        <Grid columns={{ month: 'Month', technician: 'Technician', direction: 'Route method', stops: 'Stops', within: 'Miles within month', stores: 'Store order' }}
           rows={monthly.map(row => ({ ...row, within: row.within.toFixed(1) }))} />
       </details>
-      {technician ? <div className="download-row">
+      <div className="filterbar" role="group" aria-label="Month summary">
+        <b>Review one month</b>
+        {dates.map(month => <Button key={month} aria-pressed={month === start && month === end}
+          onClick={() => { setFirst(month); setLast(month) }}>{month}</Button>)}
+        <Button onClick={() => { setFirst(''); setLast('') }}>Full range</Button>
+      </div>
+      {start === end && <Grid columns={{ technician: 'Technician', stops: 'Stores this month', stores: 'Store order' }}
+        rows={monthly} id="employee_id" />}
+      {selectedOwner ? <div className="download-row">
         <Button disabled={busy} onClick={() => download('map', filters)}>Route map HTML</Button>
         <Button disabled={busy} onClick={() => download('route-csv', filters)}>Selected route CSV</Button>
       </div> : <p className="thresholds">Choose a technician to download their route map and stop list.</p>}
@@ -621,12 +640,42 @@ function SchedulePreview({ rows, dateField, orderField, technicianField, months,
     {show && <Suspense fallback={<Pending />}>
       <p className="thresholds">Dashed lines show proposed stop order, not driving directions.</p>
       <GeographicMap title="PMT draft route map" stores={visible.map(row => ({ ...row, id: row.store_id }))}
-        fitKey={[technician, start, end].join(':')} routes={[...routes.values()]}
-        describe={row => [row[technicianField], monthOf(row) + ' · Stop ' + row[orderField], row.address, row.city]} />
+        fitKey={[selectedOwner, start, end].join(':')} routes={[...routes.values()]}
+        numberFor={row => row.routeOrder}
+        describe={row => [row[technicianField], 'Route stop ' + row.routeOrder,
+          months && row.month + ' · Monthly stop ' + row[orderField], row[dateField]?.slice(0, 10), row.address, row.city]} />
     </Suspense>}
-    <Grid id="store_id" rows={visible.map(row => ({ ...row, [dateField]: row[dateField]?.slice(0, 10) }))}
-      columns={{ [technicianField]: 'Technician', [dateField]: 'Date', [orderField]: 'Stop', store_number: 'Store',
-        ...(months ? { address: 'Address', city: 'City', state: 'State', distance_from_home: 'Miles from home',
-          miles_from_previous_stop: 'Miles from previous stop', status: 'Status', notes: 'Notes' } : {}) }} />
+    {months ? <DraftStops key={[selectedOwner, start, end].join(':')} rows={visible} /> :
+      <Grid id="store_id" rows={visible.map(row => ({ ...row, [dateField]: row[dateField]?.slice(0, 10) }))}
+        columns={{ [technicianField]: 'Technician', [dateField]: 'Date', [orderField]: 'Stop', store_number: 'Store' }} />}
+  </>
+}
+
+function DraftStops({ rows }) {
+  const [search, setSearch] = useState('')
+  const [full, setFull] = useState(false)
+  const [page, setPage] = useState(1)
+  const q = search.trim().toLowerCase()
+  const matches = !q ? rows : rows.filter(row =>
+    [row.technician, row.store_number, row.address, row.city, row.state, row.zip, row.status, row.notes]
+      .some(value => String(value ?? '').toLowerCase().includes(q)))
+  const current = Math.min(page, Math.max(1, Math.ceil(matches.length / 25)))
+  const stops = matches.slice((current - 1) * 25, current * 25)
+  return <>
+    <div className="filterbar">
+      <SearchBox placeholder="Search draft stops…" value={search} onChange={value => { setSearch(value); setPage(1) }} />
+      <Button aria-pressed={full} onClick={() => setFull(!full)}>{full ? 'Hide additional fields' : 'Show full draft fields'}</Button>
+    </div>
+    <p className="thresholds">Search filters this list only. Route numbers follow each technician across the selected months.</p>
+    <Grid id="store_id" rows={stops.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10),
+      month_start: row.month_start?.slice(0, 10), miles_from_previous_stop: row.miles_from_previous_stop?.toFixed(1),
+    }))} columns={{ technician: 'Technician', routeOrder: 'Route stop', sequence_number: 'Monthly stop',
+      store_number: 'Store', month: 'Month', schedule_date: 'Date', address: 'Address', city: 'City', state: 'State',
+      distance_from_home: 'Miles from home', miles_from_previous_stop: 'Miles from previous stop',
+      estimated_drive_time: 'Estimated drive time', status: 'Status', notes: 'Notes',
+      ...(full ? { route_direction: 'Route method', work_type: 'Service', zip: 'ZIP', latitude: 'Latitude',
+        longitude: 'Longitude', home_latitude: 'Home latitude', home_longitude: 'Home longitude',
+        month_start: 'Month start', employee_id: 'Employee ID', store_id: 'Store ID' } : {}) }} />
+    <Pager page={current} setPage={setPage} total={matches.length} allowJump />
   </>
 }

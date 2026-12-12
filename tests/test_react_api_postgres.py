@@ -3363,6 +3363,9 @@ def test_pmt_month_range_and_draft_downloads(api_environment):
         preview = post("draft", params).json()
         monthly = [row for row in preview["months"] if row["employee_id"] == 1]
         assert [row["within"] for row in monthly] == [0, 0]
+        assert [row["direction"] for row in monthly] == ["North to South"] * 2
+        assert preview["routes"][0]["within"] == 0
+        assert preview["routes"][0]["miles"] == round(monthly[1]["bridge"], 1)
         assert monthly[1]["bridge"] == pytest.approx(haversine_miles(40.1, -82.4, 39.1, -82.5))
         first, second = [row for row in preview["draft"] if row["employee_id"] == 1]
         edit = {"employee_id": 1, "store_id": first["store_id"], "schedule_date": "2027-01-28",
@@ -3447,6 +3450,7 @@ def test_pmt_append_and_replace_with_individual_routes(api_environment):
         for route in draft["routes"]:
             stops = [r for r in draft["draft"] if r["employee_id"] == route["employee_id"]]
             assert all(row["route_direction"] == route["direction"] for row in stops)
+            assert route["within"] == round(pd.DataFrame(stops)["miles_from_previous_stop"].sum(), 1)
             assert route["recommended"] == route["miles"] == round(pmt_full_route_miles(pd.DataFrame(stops)), 1)
         assert [row["store_number"] for row in draft["draft"] if row["employee_id"] == 2] == ["404", "303"]
         review = post("publish-review", params).json()

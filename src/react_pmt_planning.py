@@ -289,6 +289,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
                     payload["months"].append({
                         "employee_id": int(employee), "technician": group.iloc[0]["technician"],
                         "month": month.isoformat()[:7], "stops": len(group),
+                        "direction": group.iloc[0]["route_direction"],
                         "stores": " → ".join(group["store_number"].astype(str)),
                         "within": float(group["miles_from_previous_stop"].sum()),
                         "bridge": float(group["link_miles"].fillna(0).iloc[0]),
@@ -305,6 +306,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
                     recommended = planning.pmt_full_route_miles(pd.concat(routes)) if routes else None
                 payload["routes"].append({
                     "employee_id": int(employee), "technician": stops.iloc[0]["technician"], "direction": chosen,
+                    "within": round(float(stops["miles_from_previous_stop"].sum()), 1),
                     "stops": len(stops), "miles": round(miles, 1) if len(stops) > 1 else None,
                     "recommended": round(recommended, 1) if len(stops) > 1 and recommended is not None else None,
                 })
