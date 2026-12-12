@@ -3155,40 +3155,8 @@ def archive_out_of_period_pmt_schedule_items(run_id, item_ids, reason=""):
     item_ids = [int(item_id) for item_id in item_ids if scalar_int(item_id, 0)]
     if not item_ids:
         return 0
-    archived = 0
     with session_scope("Archive out-of-period PMT schedule rows") as session:
-        items = session.scalars(
-            select(ScheduleItem).where(
-                ScheduleItem.id.in_(item_ids),
-                ScheduleItem.pmt_schedule_run_id == int(run_id),
-                ScheduleItem.work_type == "PMT",
-            )
-        ).all()
-        for item in items:
-            if normalize_schedule_status(item.status) in PMT_COMPLETED_STATUSES:
-                continue
-            if item.original_schedule_date is None:
-                item.original_schedule_date = item.schedule_date
-            item.status = "Archived"
-            item.schedule_source = "PMT Out-of-Period Cleanup"
-            note_parts = [
-                clean(item.completion_notes),
-                "Archived because this row falls outside the selected PMT schedule run date range.",
-            ]
-            if reason:
-                note_parts.append(clean(reason))
-            item.completion_notes = " | ".join([part for part in note_parts if part])
-            archived += 1
-        run = session.get(PMTScheduleRun, int(run_id))
-        if run:
-            active_store_count = session.scalar(
-                select(func.count(func.distinct(ScheduleItem.store_id))).where(
-                    ScheduleItem.pmt_schedule_run_id == int(run_id),
-                    ScheduleItem.work_type == "PMT",
-                    ScheduleItem.status.in_(PMT_ACTIVE_STATUS_VALUES),
-                )
-            )
-            run.store_count = int(active_store_count or 0)
+        archived = pmt_schedule_writes.archive_outside_period_in_session(session, run_id, item_ids, reason)
     log_action("pmt out-of-period rows archived", "schedule_items", description=f"{archived} PMT schedule item(s) archived. Reason: {clean(reason)}")
     return archived
 
@@ -3208,21 +3176,7 @@ def delete_pmt_technician_schedule(run_id, employee_id, month_start_value=None, 
 
 def delete_pmt_schedule_run(run_id):
     with session_scope() as session:
-        items = session.scalars(select(ScheduleItem).where(ScheduleItem.pmt_schedule_run_id == int(run_id))).all()
-        schedule_ids = {item.schedule_id for item in items}
-        for item in items:
-            session.delete(item)
-        run = session.get(PMTScheduleRun, int(run_id))
-        if run:
-            run.status = "Deleted"
-            run.store_count = 0
-        for schedule_id in schedule_ids:
-            remaining = session.scalar(select(ScheduleItem.id).where(ScheduleItem.schedule_id == schedule_id))
-            if remaining is None:
-                schedule = session.get(Schedule, int(schedule_id))
-                if schedule:
-                    session.delete(schedule)
-        deleted = len(items)
+        deleted = pmt_schedule_writes.delete_pmt_schedule_run_in_session(session, run_id)
     log_action("pmt schedule run deleted", "pmt_schedule_runs", int(run_id), f"{deleted} PMT schedule items deleted")
     return deleted
 

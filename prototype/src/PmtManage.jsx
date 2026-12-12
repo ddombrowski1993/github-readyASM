@@ -14,16 +14,25 @@ export default function PmtManage({ workspace, navigate, onExpired }) {
   const [revision, setRevision] = useState(0)
   const [selection, setSelection] = useState('')
   const [message, setMessage] = useState('')
-  const runs = useResource(endpoint, onExpired)
+  const runs = useResource(endpoint + '?rev=' + revision, onExpired)
   const selected = selection || String(runs.data?.[0]?.id || '')
   const path = selected ? endpoint + '/' + selected : null
   const detail = useResource(path && path + '?rev=' + revision, onExpired)
   function saved(result) {
-    setMessage(result.updated + ' stops updated · ' + result.removed + ' removed. The previous plan is available under Published schedules.')
+    if (result.action === 'delete-plan') {
+      setMessage('Deleted ' + result.name + ' · ' + result.count + ' stops removed.' +
+        (result.snapshots ? ' A read-only snapshot is available under Published schedules.' : ''))
+      setSelection('')
+    } else if (result.action === 'archive-outside') {
+      setMessage(result.count + ' active stops outside the schedule period archived. Completed records retained.')
+    } else {
+      setMessage(result.updated + ' stops updated · ' + result.removed + ' removed. The previous plan is available under Published schedules.')
+    }
     setRevision(value => value + 1)
   }
   return <Panel title="Manage published PMT schedules" subtitle="Edit active routes without changing store assignments."
     action={<Button onClick={() => navigate('Schedule reconciliation')}>Reconcile assignments</Button>}>
+    {message && <p role="status">{message}</p>}
     {!runs.data ? <Pending error={runs.error} /> : !selected ? <p>No published schedules yet.</p> : <>
       <div className="filterbar">
         <Select label="Published PMT plan" value={selected}
@@ -31,7 +40,6 @@ export default function PmtManage({ workspace, navigate, onExpired }) {
           onChange={id => { setMessage(''); setSelection(id) }} />
         <Button onClick={() => { setMessage(''); setRevision(value => value + 1) }}>Reload plan</Button>
       </div>
-      {message && <p role="status">{message}</p>}
       {!detail.data ? <Pending error={detail.error} /> :
         <Plan key={selected + ':' + revision} plan={detail.data} path={path} onExpired={onExpired} onSaved={saved} />}
     </>}
@@ -57,6 +65,12 @@ function Plan({ plan, ...actions }) {
       <Stat label="Assigned without active stops" value={counts.missing} detail="Includes assigned stores already completed" icon={ClipboardList} tone="orange" />
       <Stat label="Manual completions" value={counts.manual} detail={counts.other_completed + ' other completed statuses'} icon={CheckCircle} tone="green" />
     </div>
+    <details><summary>All schedule records · {plan.cleanup.total}</summary>
+      <p>These totals also include historical statuses and stops outside this cycle.</p>
+      <Grid columns={{ status: 'Recorded status', count: 'Stops' }} id="status"
+        rows={Object.entries(plan.cleanup.breakdown).map(([status, count]) => ({ status, count }))} />
+    </details>
+    {!!plan.cleanup.outside.length && <Cleanup plan={plan} {...actions} />}
     {people.size ? <>
       <div className="filterbar">
         <Select label="Scheduled PMT" value={technician} options={Array.from(people, ([value, label]) => ({ value, label }))}
@@ -69,7 +83,54 @@ function Plan({ plan, ...actions }) {
       {editable.length ? <RouteEditor key={technician + ':' + date} rows={editable} plan={plan} {...actions} />
         : <p>No editable stops for this technician in this month.</p>}
     </> : <p>This plan has no active or completed routes.</p>}
+    <Cleanup plan={plan} deleting {...actions} />
   </>
+}
+
+function Cleanup({ plan, path, onExpired, onSaved, deleting = false }) {
+  const [confirmation, setConfirmation] = useState('')
+  const [confirm, setConfirm] = useState(false)
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const { outside, total } = plan.cleanup
+  const ids = outside.filter(row => row.active).map(row => row.schedule_item_id)
+  async function save() {
+    setBusy(true); setError('')
+    try {
+      onSaved(await post(path + (deleting ? '/delete-plan' : '/archive-outside'), {
+        version: plan.version, confirm, ...(deleting ? { confirmation } : { ids, notes }),
+      }))
+    } catch (problem) {
+      if (problem.status === 401) onExpired()
+      else setError(problem.message)
+      setConfirm(false)
+    } finally { setBusy(false) }
+  }
+  return <details open={!deleting && ids.length > 0 ? true : undefined}>
+    <summary>{deleting ? 'Delete entire PMT plan' : 'Outside the plan period · ' + ids.length + ' active'}</summary>
+    {deleting ? <>
+      <p role="alert">This marks {plan.name} as deleted and removes all {total} PMT stops in this plan, including completed records.
+        A snapshot preserves the rows for historical review. Ownership stays unchanged.</p>
+      <label className="select-control">Type DELETE to remove this plan
+        <input value={confirmation} onChange={e => { setConfirmation(e.target.value); setConfirm(false) }} /></label>
+    </> : <>
+      <Grid id="schedule_item_id" rows={outside.map(row => ({ ...row, action: row.active ? 'Archive' : 'Keep' }))}
+        columns={{ schedule_date: 'Date', sequence_number: 'Stop', technician: 'Scheduled PMT', assigned_technician: 'Assigned PMT',
+          store_number: 'Store', city: 'City', state: 'State', status: 'Status', schedule_source: 'Source', notes: 'Notes', action: 'Action' }} />
+      {!!ids.length && <label className="select-control">Cleanup note
+        <textarea maxLength={8000} value={notes} onChange={e => { setNotes(e.target.value); setConfirm(false) }} /></label>}
+    </>}
+    {(deleting || ids.length > 0) && <>
+      <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={e => setConfirm(e.target.checked)} />
+        {deleting ? 'I understand this deletes the entire selected schedule plan.' : 'Archive all listed active stops outside this schedule period.'}
+      </label>
+      <Button disabled={busy || !confirm || (deleting && confirmation !== 'DELETE')} onClick={save}>
+        {deleting ? 'Delete entire schedule plan' : 'Archive out-of-period stops'}
+      </Button>
+      {error && <p role="alert">{error}</p>}
+    </>}
+  </details>
 }
 
 function RouteEditor({ rows, plan, path, onExpired, onSaved }) {

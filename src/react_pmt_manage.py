@@ -1,5 +1,6 @@
 """Scoped review and manual changes for published PMT routes."""
 from datetime import date
+from functools import partial
 from hashlib import sha256
 import json
 
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from src import pmt_schedule_reader as reader, pmt_schedule_writes as writes
 from src.models import AuditLog, Employee, PMTScheduleRun, ScheduleItem, Store
 from src.pmt_carryover import lock_import_writes
+from src.pmt_reconciliation import pmt_manage_run_items
 from src.react_territories import TerritoryConflict
 from src.react_workflows import json_records
 
@@ -25,6 +27,22 @@ def published(session):
 
 def _version(value):
     return sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def cleanup_review(session, run):
+    raw = pmt_manage_run_items(run.id, query=partial(reader.read_query, session=session))
+    fields = ["schedule_item_id", "schedule_date", "sequence_number", "technician", "assigned_technician",
+              "store_number", "city", "state", "status", "schedule_source", "notes", "employee_id", "store_id"]
+    rows = json_records(raw.reindex(columns=fields).sort_values("schedule_item_id"))
+    outside = []
+    counts = {}
+    for row in rows:
+        status = reader.normalize_schedule_status(row["status"])
+        counts[status] = counts.get(status, 0) + 1
+        row["schedule_date"] = row["schedule_date"][:10]
+        if not run.cycle_start.isoformat() <= row["schedule_date"] <= run.cycle_end.isoformat():
+            outside.append({**row, "active": status in reader.PMT_ACTIVE_STATUSES})
+    return {"outside": outside, "total": len(rows), "breakdown": counts, "raw_version": _version(rows)}
 
 
 def route(session, run_id, *, lock=False):
@@ -53,12 +71,55 @@ def route(session, run_id, *, lock=False):
     manual = int(completed["notes"].fillna("").astype(str).str.contains("completed on", case=False, regex=False).sum())
     result = {
         "id": run.id, "name": run.run_name, "start": run.cycle_start.isoformat(), "end": run.cycle_end.isoformat(),
+        "cleanup": cleanup_review(session, run),
         "rows": rows, "statuses": STATUSES, "counts": {
             "stores": len(ids), "active": len(active), "technicians": int(active["employee_id"].nunique()),
             "missing": len(set(owner) - ids), "manual": manual, "other_completed": len(completed) - manual,
         },
     }
     return {**result, "version": _version(result)}
+
+
+def cleanup(session, run_id, data, actor, action):
+    if data.get("confirm") is not True or action not in ("archive-outside", "delete-plan"):
+        raise ValueError("Confirm the selected cleanup action.")
+    deleting = action == "delete-plan"
+    if deleting and data.get("confirmation") != "DELETE":
+        raise ValueError("Type DELETE to confirm removal of the entire plan.")
+    notes = data.get("notes", "")
+    if not isinstance(notes, str) or len(notes) > 8000:
+        raise ValueError("Enter a cleanup note of up to 8,000 characters.")
+    lock_import_writes(session)
+    plan = route(session, run_id, lock=True)
+    if data.get("version") != plan["version"]:
+        raise TerritoryConflict("The plan changed. Reload it and review the affected records again.")
+    if session.scalar(select(ScheduleItem.id).where(
+        ScheduleItem.pmt_schedule_run_id == run_id,
+        (ScheduleItem.work_type != "PMT") | ScheduleItem.work_type.is_(None),
+    ).limit(1)):
+        raise TerritoryConflict("This plan contains work from another service. No changes were made.")
+    if deleting:
+        ids = list(session.scalars(select(ScheduleItem.id).where(ScheduleItem.pmt_schedule_run_id == run_id)))
+        if len(ids) != plan["cleanup"]["total"]:
+            raise TerritoryConflict("The total stop count changed. Reload the plan.")
+    else:
+        ids = [row["schedule_item_id"] for row in plan["cleanup"]["outside"] if row["active"]]
+        if not ids or data.get("ids") != ids:
+            raise TerritoryConflict("Review all active stops outside this period before archiving them.")
+    snapshots = writes.create_pmt_reconciliation_snapshots(
+        session, ids, notes, purpose="plan deletion" if deleting else "out-of-period cleanup", actor=actor,
+    )
+    if ids and snapshots != 1:
+        raise TerritoryConflict("The schedule could not be preserved. No changes were made.")
+    count = (writes.delete_pmt_schedule_run_in_session(session, run_id) if deleting
+             else writes.archive_outside_period_in_session(session, run_id, ids, notes))
+    if count != len(ids):
+        raise TerritoryConflict("The reviewed stops changed. Nothing was saved.")
+    session.add(AuditLog(action_type="pmt schedule run deleted" if deleting else "pmt out-of-period rows archived",
+                         table_name="pmt_schedule_runs", record_id=run_id,
+                         description=f"{actor} · {plan['name']} · {count} stops. {notes}".strip()))
+    session.commit()
+    return {"name": plan["name"], "action": action, "count": count, "snapshots": snapshots}
 
 
 def change(session, run_id, data, actor, *, save):

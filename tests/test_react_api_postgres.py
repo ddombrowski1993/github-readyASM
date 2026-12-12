@@ -1533,6 +1533,57 @@ def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, 
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_pmt_outside_period_and_plan_cleanup(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO fp_member.schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                 pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            VALUES (1,'2026-12-15',1,1,1,1,'PMT','Completed',false,now(),now()),
+                   (1,'2027-07-12',1,1,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-07-12',1,1,1,null,'Calibration','Scheduled',false,now(),now());
+        """))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-manage/1"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        plan = client.get(base).json()
+        assert [row["active"] for row in plan["cleanup"]["outside"]] == [False, True]
+        assert plan["cleanup"]["breakdown"] == {"completed": 1, "scheduled": 2}
+        archive = base + "/archive-outside"
+        body = {"version": plan["version"], "ids": [3], "notes": "Outside June cycle", "confirm": True}
+        for invalid in ([1], [2], [2, 3], [4], []):
+            assert client.post(archive, headers=headers, json=body | {"ids": invalid}).status_code == 409
+        assert client.post(archive.replace("/3/", "/4/"), headers=headers, json=body).status_code == 403
+        assert client.post(archive, headers=headers, json=body | {"confirm": False}).status_code == 400
+        assert client.post(archive, headers=headers, json=body).json()["count"] == 1
+        assert client.post(archive, headers=headers, json=body).status_code == 409
+        plan = client.get(base).json()
+        assert plan["cleanup"]["total"] == 3 and plan["counts"]["active"] == 1
+        assert [r["status"] for r in plan["cleanup"]["outside"]] == ["Completed", "Archived"]
+        assert plan["cleanup"]["outside"][1]["notes"].endswith("Outside June cycle")
+        delete = base + "/delete-plan"
+        body = {"version": plan["version"], "confirm": True, "confirmation": "DELETE"}
+        assert client.post(delete, headers=headers, json=body | {"confirmation": "no"}).status_code == 400
+        assert client.post(delete, headers=headers, json=body | {"confirm": False}).status_code == 400
+        assert client.post(delete, headers=headers, json=body | {"version": "stale"}).status_code == 409
+        assert client.post(delete.replace("/3/", "/4/"), headers=headers, json=body).status_code == 403
+        assert client.post(delete, headers=headers, json=body).json()["count"] == 3
+        assert client.post(delete, headers=headers, json=body).status_code == 409
+        assert client.get(base).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select status from fp_member.pmt_schedule_runs where id=1")) == "Deleted"
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=1")) == 0
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where work_type='Calibration'")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.schedules where id=1")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where status='Completed'")) == 2
+            assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
+
+
 def test_pmt_published_manual_review_and_removal(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
