@@ -292,28 +292,45 @@ def year_end_projection(query, work_type, today, *, current_only=False):
     )
 
 
-def agenda(query, group, start, end):
-    return add_schedule_day(query("""
+def agenda(query, group, start=None, end=None, *, exception_register=False):
+    problem_statuses = (
+        "'Needs Rescheduled','Rain Delay','Not Completed'" if group == "Brand Enhancement"
+        else "'Not Completed','Skipped','Cancelled','Needs Rescheduled'"
+    )
+    exception = f"si.status in ({problem_statuses})"
+    if group == "Brand Enhancement":
+        exception += " or si.rain_delay"
+    if not exception_register:
+        exception = "si.status in ('Not Completed','Skipped','Cancelled','Needs Rescheduled','Rain Delay') or si.rain_delay"
+    missing_coordinates = "s.latitude is null or s.longitude is null"
+    scope = (
+        f"and (s.active = false or {exception} or {missing_coordinates})"
+        if exception_register else "and si.schedule_date between :start and :end"
+    )
+    order = (
+        "si.schedule_date desc, si.id desc limit 1000" if exception_register
+        else "si.schedule_date, t.team_name, e.full_name, si.sequence_number, si.id"
+    )
+    return add_schedule_day(query(f"""
         select si.id, si.schedule_date, si.sequence_number, si.employee_id, si.team_id, si.store_id,
                t.team_name, e.full_name as technician, s.store_number, s.address, s.city, s.state,
                s.latitude, s.longitude, si.work_type, si.status, si.rain_delay, si.completion_notes,
                case
                  when s.active = false then 'Inactive store scheduled'
-                 when si.status in ('Not Completed','Skipped','Cancelled','Needs Rescheduled','Rain Delay')
-                      or si.rain_delay then 'Schedule exception'
-                 when s.latitude is null or s.longitude is null then 'Missing store coordinates'
+                 when {exception} then 'Schedule exception'
+                 when {missing_coordinates} then 'Missing store coordinates'
                end as problem
         from schedule_items si
         left join stores s on s.id = si.store_id
         left join teams t on t.id = si.team_id
         left join employees e on e.id = si.employee_id
-        where si.schedule_date between :start and :end and si.work_type = :group
+        where si.work_type = :group {scope}
           and lower(trim(coalesce(si.status, ''))) not in ('archived','superseded','transferred','deleted')
           and not exists (
               select 1 from pmt_schedule_runs r where r.id = si.pmt_schedule_run_id
               and lower(trim(coalesce(r.status, ''))) in ('snapshot','archived','historical','deleted','draft')
           )
-        order by si.schedule_date, t.team_name, e.full_name, si.sequence_number, si.id
+        order by {order}
     """, {"start": start, "end": end, "group": group}))
 
 

@@ -218,6 +218,26 @@ function WorkspaceSchedule({ workspace, navigate, onExpired }) {
         </div></div>
       </Panel>
     </>}
+    {!groupIsAll && <ScheduleExceptions key={group} base={base} group={group} onExpired={onExpired} />}
     {group === 'pmt' && <PMTRunRegister key={workspace} workspace={workspace} onExpired={onExpired} />}
   </>
+}
+
+function ScheduleExceptions({ base, group, onExpired }) {
+  const [open, setOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const { data, error } = useResource(open ? base + '?' + new URLSearchParams({ group, exceptions: 'true' }) : null, onExpired)
+  const rows = data?.rows ?? []
+  return <Panel title="Schedule exception register" subtitle="Review up to 1,000 recent issues for this service across all dates.">
+    <Button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide exception register' : 'Show exception register'}</Button>
+    {open && (!data ? <Pending error={error} /> : <>
+      <Grid id="id" columns={{ schedule_date: 'Date', store_number: 'Store', technician: 'Technician',
+        team_name: 'Team', status: 'Status', problem: 'Issue' }}
+        rows={rows.slice((page - 1) * 25, page * 25).map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))} />
+      <div className="pagination"><span>Page {page}</span><div>
+        <Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
+        <Button disabled={page * 25 >= rows.length} onClick={() => setPage(page + 1)}>Next</Button>
+      </div></div>
+    </>)}
+  </Panel>
 }

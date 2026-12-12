@@ -1322,6 +1322,14 @@ def combined_schedule(request):
     format_name = params.get("format")
     if view not in {"all", *schedule_views.WORK_GROUPS} or format_name not in {None, "csv", "xlsx", "pdf"}:
         raise ApiError(400, "Choose a supported schedule view and export format.")
+    if params.get("exceptions") == "true":
+        if view == "all" or format_name:
+            raise ApiError(400, "Choose a service to review schedule exceptions.")
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            frame = schedule_views.agenda(
+                partial(read_query, session=session), schedule_views.WORK_GROUPS[view], exception_register=True,
+            )
+        return JSONResponse({"rows": workflows.json_records(frame)})
     today = date.today()
     try:
         start, end = workflows.date_range(params.get("start"), params.get("end"))

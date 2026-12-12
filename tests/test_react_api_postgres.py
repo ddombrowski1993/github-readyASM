@@ -1788,6 +1788,14 @@ def test_combined_schedule_lists_services_and_filters_owner(api_environment, mon
         bet = client.get(endpoint, params=period | {"group": "bet", "team": 1, "problems": "true"})
         assert bet.is_success, bet.text
         assert bet.json()["rows"][0]["status"] == "Needs Rescheduled"
+        exceptions = client.get(endpoint, params={"group": "bet", "exceptions": "true",
+                                                   "start": "2027-02-01", "end": "2027-02-28"})
+        assert exceptions.is_success, exceptions.text
+        issue, = exceptions.json()["rows"]
+        assert issue["problem"] == "Schedule exception"
+        assert issue["schedule_date"][:10] == "2027-01-10"
+        assert client.get(endpoint.replace("/3/", "/4/"),
+                          params={"group": "bet", "exceptions": "true"}).status_code == 403
         cal = client.get(endpoint, params=period | {"group": "calibration", "employee": 2, "status": "Completed"})
         assert cal.json()["totals"] == {"completed": 1, "problems": 0}
         workbook = client.get(endpoint, params=period | {"format": "xlsx"})
