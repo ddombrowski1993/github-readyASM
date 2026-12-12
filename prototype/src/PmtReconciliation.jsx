@@ -1,10 +1,32 @@
 import React, { useState } from 'react'
 import { CalendarDays, ClipboardList, Download, Shield } from 'lucide-react'
-import { Button, Panel, Select, Stat } from './ui'
+import { Button, Panel, SearchBox, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
-import { Grid } from './workflows'
+import { Grid, Pager } from './workflows'
 
-const initialFilters = { technician: '', type: '', month: '', timing: '', transferable: false }
+const initialFilters = { technician: '', type: '', month: '', timing: '', transferable: false, search: '' }
+const matches = (row, term, fields) => !term || Object.keys(fields).some(key =>
+  String(row[key] ?? '').toLowerCase().includes(term))
+const gapColumns = { store_number: 'Store', assigned_technician: 'Assigned technician', city: 'City',
+  state: 'State', work_timing: 'Timing', conflict_type: 'Schedule gap', recommended_action: 'Recommended action' }
+
+function Gaps({ rows }) {
+  const [search, setSearch] = useState('')
+  const [technician, setTechnician] = useState('')
+  const [page, setPage] = useState(1)
+  const term = search.trim().toLowerCase()
+  const filtered = rows.filter(row => (!technician || technician === row.assigned_technician) && matches(row, term, gapColumns))
+  return <>
+    <div className="filterbar">
+      <SearchBox placeholder="Find a missing store…" value={search} onChange={v => { setPage(1); setSearch(v) }} />
+      <Select label="Gap technician" options={choices(rows.map(row => row.assigned_technician))} value={technician}
+        onChange={v => { setPage(1); setTechnician(v) }} />
+    </div>
+    <Grid rows={filtered.slice((page-1)*25,page*25).map(row => ({ ...row, conflict_type: issueLabel(row) }))}
+      id="store_id" columns={gapColumns} />
+    <Pager page={page} total={filtered.length} setPage={setPage} allowJump />
+  </>
+}
 const choices = values => [{ value: '', label: 'All' }, ...new Set(values.filter(Boolean).sort())]
 const techColumns = { technician: 'Technician', assigned_stores: 'Assigned stores',
   future_schedule_items: 'Unfinished stops', reconciliation_status: 'Status' }
@@ -46,19 +68,25 @@ function MonthReview({ label, rows, proposed = false }) {
 }
 
 function Conflicts({ data, selection, choose, filters, filter, busy }) {
+  const [page, setPage] = useState(1)
   const { conflicts } = data
   const published = new Set(data.runs.map(row => row.id))
   const eligible = row => published.has(row.pmt_schedule_run_id) && row.assigned_employee_id &&
     row.scheduled_employee_id && row.assigned_employee_id !== row.scheduled_employee_id
-  const shown = conflicts.filter(row =>
+  const term = filters.search.trim().toLowerCase()
+  const matching = conflicts.filter(row =>
     (!filters.technician || [row.assigned_technician, row.scheduled_technician].includes(filters.technician)) &&
     (!filters.type || row.conflict_type === filters.type) &&
     (!filters.month || row.month === filters.month) &&
-    (!filters.timing || row.work_timing === filters.timing) &&
+    matches(row, term, conflictColumns) &&
     (!filters.transferable || eligible(row)))
+  const shown = matching.filter(row => !filters.timing || row.work_timing === filters.timing)
+  const visible = shown.slice((page-1)*25,page*25)
+  const pageIds = visible.filter(eligible).map(row => row.schedule_item_id)
   const ids = shown.filter(eligible).map(row => row.schedule_item_id)
   const selected = new Set(selection)
-  const select = (key, value) => filter({ ...filters, [key]: value })
+  const select = (key, value) => { setPage(1); filter({ ...filters, [key]: value }) }
+  const earlier = matching.filter(row => row.work_timing === 'Earlier unfinished work').length
   return <>
     <details>
       <summary>Conflict color guide</summary>
@@ -75,22 +103,39 @@ function Conflicts({ data, selection, choose, filters, filter, busy }) {
         options={[{ value: '', label: 'All' }, 'Earlier unfinished work', 'Effective-date/future work']} />
       <label className="checkbox-row"><input type="checkbox" disabled={busy} checked={filters.transferable}
         onChange={event => select('transferable', event.target.checked)} /> Show transferable only</label>
-      <Button disabled={busy} onClick={() => filter(initialFilters)}>Reset conflict filters</Button>
+      <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+        <SearchBox placeholder="Search conflicts…" value={filters.search} onChange={v => select('search', v)} />
+      </fieldset>
+      <Button disabled={busy} onClick={() => { setPage(1); filter(initialFilters) }}>Reset conflict filters</Button>
     </div>
     <div className="filterbar">
-      <label className="checkbox-row"><input type="checkbox" disabled={busy || !ids.length || ids.length > 500}
-        checked={!!ids.length && ids.every(id => selected.has(id))}
-        onChange={event => choose(event.target.checked ? ids : [])} /> Select all visible transfers</label>
+      {[['', 'All conflicts', matching.length], ['Earlier unfinished work', 'Earlier unfinished', earlier],
+        ['Effective-date/future work', 'Effective date onward', matching.length - earlier]].map(([value,label,total]) =>
+        <Button key={label} disabled={busy} aria-pressed={filters.timing === value}
+          variant={filters.timing === value ? 'primary' : 'secondary'}
+          onClick={() => { if (filters.timing !== value) select('timing',value) }}>{label} · {total}</Button>)}
+    </div>
+    <div className="filterbar">
+      <label className="checkbox-row"><input type="checkbox" disabled={busy || !pageIds.length ||
+        selection.length + pageIds.filter(id => !selected.has(id)).length > 500}
+        checked={!!pageIds.length && pageIds.every(id => selected.has(id))}
+        onChange={event => choose(event.target.checked ? [...new Set([...selection, ...pageIds])] :
+          selection.filter(id => !pageIds.includes(id)))} /> Select all visible transfers</label>
+      {shown.length > 25 && <Button disabled={busy || !ids.length || ids.length > 500}
+        onClick={() => choose(ids)}>Select all matching transfers · {ids.length}</Button>}
+      {!!selection.length && <Button disabled={busy} onClick={() => choose([])}>Clear transfer selection</Button>}
       <strong>{selection.length} selected · {shown.length} conflicts shown</strong>
     </div>
     {ids.length > 500 && <p>Filter to 500 or fewer transfers per review.</p>}
-    <Grid id="schedule_item_id" rows={shown.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10),
+    {!!selection.length && <p>Selections carry across pages. Changing conflict filters clears the transfer review.</p>}
+    <Grid id="schedule_item_id" rows={visible.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10),
       assignment_effective_date: row.assignment_effective_date?.slice(0, 10), conflict_type: issueLabel(row) }))}
       columns={conflictColumns} action={row => eligible(row) ? <input type="checkbox"
         disabled={busy || (!selected.has(row.schedule_item_id) && selection.length >= 500)}
         aria-label={'Compare reassignment for store ' + row.store_number} checked={selected.has(row.schedule_item_id)}
         onChange={event => choose(event.target.checked ? [...selection, row.schedule_item_id] : selection.filter(id => id !== row.schedule_item_id))} />
         : 'Manual review'} />
+    {shown.length > 25 && <Pager page={page} total={shown.length} setPage={setPage} allowJump />}
   </>
 }
 
@@ -306,9 +351,8 @@ export default function PmtReconciliation({ workspace, initialRun = '', navigate
           </>}
         </Panel>}
       </Panel>
-      <Panel title="Assigned stores missing a schedule">
-        <Grid rows={data.assigned_not_scheduled.map(row => ({ ...row, conflict_type: issueLabel(row) }))} id="store_id"
-          columns={{ store_number: 'Store', assigned_technician: 'Assigned technician', city: 'City', state: 'State', work_timing: 'Timing', conflict_type: 'Schedule gap', recommended_action: 'Recommended action' }} />
+      <Panel title="Assigned stores missing a schedule" subtitle="Includes stores scheduled under another PMT and assignments to technicians without a schedule. Use Schedule health for the full list of missing stops.">
+        <Gaps rows={data.assigned_not_scheduled} />
       </Panel>
       <Panel title="Affected technicians">
         <Grid rows={data.affected} id="employee_id" columns={techColumns} />
