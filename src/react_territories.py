@@ -132,6 +132,37 @@ def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None,
             for store, current in changes]
 
 
+def manual_assignment(session, data, actor, *, save):
+    if data.get("refresh") is not True:
+        return assignment_changes(session, data, actor, save=save)
+    layer = data.get("layer")
+    if layer not in ("pmt", "calibration"):
+        raise ValueError("Only technician layers can rebuild boundaries.")
+    if save:
+        if data.get("confirm") is not True:
+            raise ValueError("Confirm the assignments and boundary changes.")
+        session.execute(text("lock table employees, stores, teams, map_areas in share row exclusive mode"))
+    changes = assignment_changes(session, data, actor, save=False)
+    pending = {row["id"]: data.get("target") for row in changes}
+    preview = refresh_areas(session, {"layer": layer}, actor, pending=pending)
+    summary = [{key: value for key, value in row.items() if key != "geometry"} for row in preview["rows"]]
+    signature = sha256(json.dumps([layer, data.get("target"), changes, preview["signature"]],
+                                  sort_keys=True).encode()).hexdigest()
+    if not save:
+        return {"changes": changes, "areas": summary, "signature": signature}
+    if not changes or data.get("signature") != signature:
+        raise TerritoryConflict("Assignments or boundaries changed. Review the map again before saving.")
+    tables = ["stores", "teams", "map_areas"]
+    if layer == "pmt":
+        tables.append("pmt_assignment_changes")
+    write_undo_snapshot(session.connection(), tables, f"{LAYERS[layer]} map assignment and boundary refresh")
+    saved = assignment_changes(session, data, actor, save=True, snapshot=False)
+    session.flush()
+    refreshed = refresh_areas(session, {"layer": layer, "apply": True, "confirm": True},
+                              actor, reviewed_rebalance=True)
+    return {"changes": saved, "areas": refreshed["updated"]}
+
+
 def polygon_geometry(vertices):
     if not isinstance(vertices, list) or not 3 <= len(vertices) <= 100:
         raise ValueError("Draw a polygon with 3 to 100 points.")
@@ -481,7 +512,7 @@ def calibration_split(session, data, actor):
     return {"updated": len(rows)}
 
 
-def refresh_areas(session, data, actor, *, reviewed_rebalance=False):
+def refresh_areas(session, data, actor, *, reviewed_rebalance=False, pending=None):
     """Preview and confirm the original team/area synchronization in this workspace."""
     from src.maps import stable_color
 
@@ -501,8 +532,12 @@ def refresh_areas(session, data, actor, *, reviewed_rebalance=False):
 
     employees = records(Employee, Employee.active.is_(True) & (Employee.role == group))
     by_owner = {}
-    for store in records(Store, Store.active.is_(True) & getattr(Store, owner).in_([e.id for e in employees])):
-        by_owner.setdefault(getattr(store, owner), []).append(store)
+    pending = pending or {}
+    assigned_condition = getattr(Store, owner).in_([e.id for e in employees])
+    if pending:
+        assigned_condition |= Store.id.in_(list(pending))
+    for store in records(Store, Store.active.is_(True) & assigned_condition):
+        by_owner.setdefault(pending.get(store.id, getattr(store, owner)), []).append(store)
     employees = [e for e in employees if e.id in by_owner]
     names = [e.full_name for e in employees]
     if len(set(names)) != len(names) or any(not name or len(name) > 120 for name in names):

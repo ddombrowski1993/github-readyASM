@@ -4761,6 +4761,56 @@ def test_map_technician_replacement(api_environment, layer, action):
             assert c.scalar(text("select count(*) from fp_member.pmt_assignment_changes")) == int(layer=="pmt" and action=="transfer")
 
 
+@pytest.mark.parametrize("layer,target", [("pmt", 2), ("calibration", 4)])
+def test_manual_boundary_refresh(api_environment, layer, target):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/map"
+    with api_environment.begin() as c:
+        c.exec_driver_sql("""
+            insert into fp_member.employees(full_name,role,active,created_at,updated_at)
+              values ('East','Calibration',true,now(),now()), ('West','Calibration',true,now(),now());
+            update fp_member.stores set assigned_calibration_employee_id=3, latitude=40, longitude=-82;
+        """)
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+
+        def payload(owner):
+            store = client.get(base).json()["stores"][0]
+            return dict(layer=layer, refresh=True, target=owner, stores=[dict(id=store["id"], version=store["updated_at"])])
+
+        plan = payload(target)
+        assert client.post(base.replace("/3/", "/4/") + "/preview", json=plan).status_code == 403
+        assert client.post(base + "/preview", json=plan | {"layer":"bet"}).status_code == 400
+        review = client.post(base + "/preview", json=plan).json()
+        assert review["areas"][0]["id"] == target and review["areas"][0]["stores"] == 1
+        assert client.post(base + "/assign", json=plan | {"confirm":True}).status_code == 409
+        plan.update(signature=review["signature"], confirm=True)
+        with api_environment.begin() as c:
+            c.execute(text("update fp_member.employees set updated_at=now() where id=:id"), {"id":target})
+        assert client.post(base + "/assign", json=plan).status_code == 409
+        plan["signature"] = client.post(base + "/preview", json=plan).json()["signature"]
+        assert client.post(base + "/assign", json=plan).json()["areas"] == 1
+        with api_environment.connect() as c:
+            assert c.exec_driver_sql("select assigned_pmt_employee_id, assigned_calibration_employee_id, assigned_brand_team_id from fp_member.stores").one() == (
+                (2,3,1) if layer == "pmt" else (1,4,1))
+            assert c.scalar(text("select count(*) from fp_member.map_areas where employee_id=:id"), {"id":target}) == 1
+        clear = payload(None)
+        result = client.post(base + "/preview", json=clear).json()
+        assert result["areas"] == []
+        assert client.post(base + "/assign", json=clear | {"signature":result["signature"], "confirm":True}).is_success
+        for _ in range(2):
+            undo = "/api/workspaces/3/undo"
+            check = client.get(undo).json()
+            result = client.post(undo, json={"version":check["version"], "confirmation":"UNDO"})
+            assert result.is_success, result.text
+        with api_environment.connect() as c:
+            assert c.exec_driver_sql("select assigned_pmt_employee_id, assigned_calibration_employee_id, assigned_brand_team_id from fp_member.stores").one() == (1,3,1)
+            assert c.scalar(text("select count(*) from fp_member.map_areas where employee_id=:id"), {"id":target}) == 0
+
+
 def test_large_territory_batch(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
