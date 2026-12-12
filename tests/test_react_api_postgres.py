@@ -6761,6 +6761,7 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
         with api_environment.begin() as connection:
             connection.exec_driver_sql("update public.app_users set first_name='Other', last_name='ASM' where id=3")
         assert directors["Director"]["completion"] == .5
+        assert full["hierarchy"]["grand"][0]["completion"] == pytest.approx(1/3)
         assert directors["Other Director"]["completion"] == 0
         pairs = {(row["director"], row["rsm"]) for row in full["hierarchy"]["rsms"]}
         assert pairs == {("Director", "Regional Manager"), ("Other Director", "Regional Manager")}
@@ -6770,6 +6771,16 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
         assert scoped["my_team"] == "Other ASM"
         assert scoped["benchmarks"]["eligible"] == 3
         assert scoped["benchmarks"]["completion"] == pytest.approx(1/3)
+        assert scoped["asm_rank"]["completion_rank"] == 2
+        assert scoped["insight"]["points"] == pytest.approx(-100/3)
+        assert [row["completion"] for row in scoped["comparisons"]] == [0, 0, 0, pytest.approx(1/3)]
+        selected = client.get(path, params={"technician": "Field Technician", "status": "Accepted"}).json()
+        assert selected["totals"]["total"] == 1 and selected["benchmarks"]["total"] == 2
+        assert selected["population"] == {"director": 1, "rsm": 1, "technician_key": 1}
+        assert selected["filters"]["status"] == ["Accepted", "Closed Complete"]
+        assert client.get(path, params={"asm": "Other ASM", "status": "Cancelled"}).json()["asm_rank"] is None
+        assert client.get(path + "/team", params={"status": "Closed Complete"}).json()["workload"][0]["accepted"] == 0
+        assert client.get(path + "/planned", params={"status": "Accepted"}).json()["stores"][0]["closed"] == 0
         assert scoped["criteria"] == {"heavy": 1.15, "low": .85, "gap": .03}
         assert [row["wo"] for row in scoped["orders"]] == ["WO-other-director"]
         scoped = client.get(path, params={"director": "Director", "asm": "Unknown"}).json()

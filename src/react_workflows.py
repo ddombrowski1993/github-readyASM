@@ -270,26 +270,54 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     profile_key = metrics.person_key(profile)
     matches = frame.loc[frame["asm_key"].eq(profile_key), "asm"].dropna().unique()
     my_team = matches[0] if profile_key and len(matches) == 1 else None
-    baseline = frame[frame["equipment"].eq(filters["equipment"])] if "equipment" in filters else frame
+    baseline = frame
+    for key in ("equipment", "status"):
+        if key in filters:
+            baseline = baseline[baseline[key].eq(filters[key])]
     thresholds = metrics.Thresholds(**{key: configuration[key] for key in ("heavy", "low", "gap") if key in configuration})
-    hierarchy = frame
-    for key in ("director", "rsm", "equipment"):
+    hierarchy = baseline
+    for key in ("director", "rsm"):
         if key in filters:
             hierarchy = hierarchy[hierarchy[key].eq(filters[key])]
     hierarchy_levels = {}
     for level, columns in (
-        ("directors", ["director"]), ("rsms", ["director", "rsm"]), ("asms", ["director", "rsm", "asm_key"]),
+        ("grand", []), ("directors", ["director"]), ("rsms", ["director", "rsm"]), ("asms", ["director", "rsm", "asm_key"]),
     ):
         rows = metrics.hierarchy_rows(hierarchy, columns)
         if level == "asms" and not rows.empty:
             names = hierarchy.drop_duplicates("asm_key").set_index("asm_key")["asm"]
             rows["asm"] = rows["asm_key"].map(names)
         hierarchy_levels[level] = json_records(rows)
-    choices = {}
-    for key in ORG_FILTERS:
+    choices = {key: _options(frame, key) for key in ("equipment", "status")}
+    for key in ("director", "rsm", "asm", "technician"):
         choices[key] = _options(frame, key)
         if key in filters:
             frame = frame[frame[key].eq(filters[key])]
+    for key in ("equipment", "status"):
+        if key in filters:
+            frame = frame[frame[key].eq(filters[key])]
+    totals = metrics.totals(frame)
+    benchmark = metrics.benchmarks(baseline)
+    groups = frame[["director", "rsm"]].drop_duplicates()
+    director = filters.get("director", groups.iloc[0]["director"] if len(groups) == 1 else None)
+    rsm = filters.get("rsm", groups.iloc[0]["rsm"] if len(groups) == 1 else None)
+    comparison = {"Selected scope": totals}
+    region = baseline[baseline["director"].eq(director)] if director is not None else baseline
+    if rsm is not None:
+        comparison["Director / RSM group"] = metrics.totals(region[region["rsm"].eq(rsm)])
+    if director is not None:
+        comparison["Director"] = metrics.totals(region)
+    comparison["Authorized population"] = benchmark
+    ranks = []
+    if filters.get("asm") and not baseline.empty:
+        ranking = metrics.comparison(baseline, baseline, ["asm_key"], thresholds)
+        ranks = json_records(ranking[ranking["asm_key"].eq(metrics.person_key(filters["asm"]))])
+    insight = None
+    if (pd.notna(benchmark["workload"]) and benchmark["workload"] > 0 and pd.notna(totals["workload"])
+            and pd.notna(totals["completion"]) and pd.notna(benchmark["completion"])):
+        ratio = totals["workload"] / benchmark["workload"]
+        gap = totals["completion"] - benchmark["completion"]
+        insight = {"description": metrics.insight(ratio, gap, thresholds), "workload": float(ratio - 1), "points": float(100 * gap)}
     summaries = {key: json_records(metrics.aggregate(frame, [key]).sort_values("completion", ascending=False))
                  for key in (*ORG_FILTERS, "technician")}
     filtered = frame
@@ -311,10 +339,18 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     start = (page - 1) * 25
     lookup = frame.sort_values(["store", "wo"]).iloc[start:start + 25]
     return {
-        "thresholds": metrics.configured_completion_thresholds(configuration), "totals": json_records(pd.DataFrame([metrics.totals(filtered)]))[0], "filters": choices, "summary": summaries, "orders_total": len(frame),
+        "thresholds": metrics.configured_completion_thresholds(configuration), "totals": json_records(pd.DataFrame([totals]))[0],
+        "filters": choices, "summary": summaries, "orders_total": len(frame),
+        "population": {"technician_key": int(filtered["technician_key"].nunique()),
+                       **{key: int(filtered[key].replace("", pd.NA).nunique()) for key in ("director", "rsm")}},
+        "comparisons": json_records(pd.DataFrame([
+            {"scope": label, **{key: row[key] for key in ("completion", "workload", "open_per_tech")}}
+            for label, row in comparison.items()
+        ])),
+        "asm_rank": ranks[0] if ranks else None, "insight": insight,
         "hierarchy": hierarchy_levels,
         "my_team": my_team,
-        "benchmarks": json_records(pd.DataFrame([metrics.benchmarks(baseline)]))[0],
+        "benchmarks": json_records(pd.DataFrame([benchmark]))[0],
         "criteria": {"heavy": thresholds.heavy, "low": thresholds.low, "gap": thresholds.gap},
         "release_months": release_months,
         "released_progress": json_records(equipment_schedule.released_monthly_progress(filtered, cycle)) if release_months else [],
@@ -380,9 +416,10 @@ def equipment_team(session, snapshot, filters, params, page):
     sources, source, plan = equipment_schedule_source(session, cycle, params.get("source"))
     team, _, plan = equipment_schedule_scope(session, cycle, regional, filters, plan)
     baseline = regional
-    if "equipment" in filters:
-        team = team[team["equipment"].eq(filters["equipment"])]
-        baseline = baseline[baseline["equipment"].eq(filters["equipment"])]
+    for key in ("equipment", "status"):
+        if key in filters:
+            team = team[team[key].eq(filters[key])]
+            baseline = baseline[baseline[key].eq(filters[key])]
     populations = ["Field and unverified assignees (exclude management-held)",
                    "Verified field technicians only", "Include management-held assignments"]
     population = params.get("population", populations[0])
@@ -847,8 +884,9 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     reporting_people = {aliases.get(key, key) for key in team.loc[team["is_person"], "technician_key"]}
     operational = equipment_schedule.operational_stores(session, stores)
     reconciliation = equipment_schedule.technician_reconciliation(plan, team, operational, stores, aliases)
-    if "equipment" in filters:
-        frame = frame[frame["equipment"].eq(filters["equipment"])]
+    for key in ("equipment", "status"):
+        if key in filters:
+            frame = frame[frame[key].eq(filters[key])]
     progress = equipment_schedule.scheduled_progress(plan, frame[frame["store"].isin(scheduled_stores)], aliases)
     monthly = equipment_schedule.monthly_progress(progress)
     priorities = equipment_schedule.operational_priorities(progress, snapshot["date"].replace(day=1))

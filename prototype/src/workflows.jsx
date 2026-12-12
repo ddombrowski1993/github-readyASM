@@ -1309,13 +1309,28 @@ function rankEquipment(rows, field, order) {
   return [...rows].sort((a, b) => Number(a[metric] == null) - Number(b[metric] == null) ||
     direction * (a[metric] - b[metric]) || b.eligible - a.eligible || (a[field] || '').localeCompare(b[field] || ''))
 }
+const EquipmentStatusChart = lazy(() => import('./dashboardCharts').then(module => ({ default: module.EquipmentStatusChart })))
+function EquipmentComparisonSummary({ data }) {
+  const number = value => value == null ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+  const { asm_rank: rank, insight } = data
+  return <Panel title="Workload and completion">
+    <Grid id="scope" rows={data.comparisons.map(row => ({ ...row,
+      completion: row.completion == null ? '—' : number(row.completion * 100) + '%',
+      workload: number(row.workload), open_per_tech: number(row.open_per_tech),
+    }))} columns={{ scope: 'Population', completion: 'Completion', workload: 'Workload', open_per_tech: 'Open per tech' }} />
+    {rank && <p>ASM completion rank <strong>{number(rank.completion_rank)}</strong> · Workload rank <strong>{number(rank.workload_rank)}</strong> · {rank.insight}</p>}
+    {insight && <p>{insight.description}. Compared with the authorized population, workload is {number(Math.abs(insight.workload * 100))}%
+      {insight.workload >= 0 ? ' above' : ' below'} average and the completion difference is {number(insight.points)} points.</p>}
+  </Panel>
+}
+
 function EquipmentDefinitions({ data }) {
   const { benchmarks: values, criteria } = data
   const number = value => value == null ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: 3 })
   const rate = value => value == null ? '—' : number(value * 100) + '%'
   return <details className="panel">
     <summary>Benchmarks and calculation definitions</summary>
-    <p>The benchmark includes all authorized teams for the selected equipment. Schedule references never change operational PMT schedules.</p>
+    <p>The benchmark includes all authorized teams for the selected equipment and status. Schedule references never change operational PMT schedules.</p>
     <Grid rows={[{ ...values, completion: rate(values.completion), workload: number(values.workload),
       median_workload: number(values.median_workload), open_per_tech: number(values.open_per_tech) }]}
       columns={{ total: 'Work orders', closed: 'Closed complete', open: 'Open', accepted: 'Accepted', wip: 'In progress',
@@ -1333,6 +1348,7 @@ function EquipmentDefinitions({ data }) {
 
 function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   const [filters, setFilters] = useState(initial?.filters || {})
+  const [overviewTech, setOverviewTech] = useState('')
   const [assignee, setAssignee] = useState(initial?.technician || '')
   const [openOnly, setOpenOnly] = useState(Boolean(initial?.openOnly))
   const ordersPanel = useRef(null)
@@ -1352,17 +1368,19 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   const [rank, setRank] = useState('Highest completion')
   const releaseFilters = release ? { release_month: release.month, reported_technician: release.technician } : {}
   const orderFilters = { order_technician: assignee, order_scope: openOnly ? 'open' : 'all' }
-  const { data, error, pending } = useResource(base + '/' + snapshot.id + '?' + new URLSearchParams({ ...filters, ...releaseFilters, ...orderFilters, q: query, page }), onExpired, true)
+  const { data, error, pending } = useResource(base + '/' + snapshot.id + '?' + new URLSearchParams({ ...filters,
+    ...(overviewTech && { technician: overviewTech }), ...releaseFilters, ...orderFilters, q: query, page }), onExpired, true)
   useEffect(() => {
     if (data && !pending && focusOrders.current && ordersPanel.current) {
       focusOrders.current = false
       ordersPanel.current.focus()
     }
   }, [data, pending])
-  if (error) return <div role="alert" className="panel">{error} <Button onClick={() => { resetOrders(); setFilters({}); setRelease(null); setText('') }}>Clear filters</Button></div>
+  if (error) return <div role="alert" className="panel">{error} <Button onClick={() => selectScope({})}>Clear filters</Button></div>
   const fields = { director: 'Director', rsm: 'RSM', asm: 'ASM', equipment: 'Equipment' }
-  function selectScope(scope) {
+  function selectScope(scope, technician = '') {
     resetOrders()
+    setOverviewTech(technician)
     setRelease(null)
     setReportPreset(null)
     setText('')
@@ -1374,29 +1392,45 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
       setRelease(null)
       setText('')
       setPage(1)
-    } else selectScope({ ...filters, [key]: name })
+    } else selectScope({ ...filters, [key]: name }, overviewTech)
     setOpenOnly(outstanding)
     if (outstanding || key === 'technician') ordersPanel.current?.focus()
   }
   return <><Panel title="Reporting scope">{data ? <div className="filterbar">
     {Object.entries(fields).map(([key, label], index) => <Select key={key} label={label} value={filters[key] ?? ''} options={[{ value: '', label: 'All' }, ...data.filters[key].filter(Boolean)]} onChange={value => {
-      resetOrders()
-      setRelease(null)
-      setReportPreset(null)
-      setFilters(Object.fromEntries([...Object.entries(filters).filter(([name]) => Object.keys(fields).indexOf(name) < index), ...(value ? [[key, value]] : [])]))
+      if (key === 'equipment') selectScope({ ...filters, equipment: value }, overviewTech)
+      else selectScope({ ...Object.fromEntries(Object.entries(filters).filter(([name]) => Object.keys(fields).indexOf(name) < index)),
+        equipment: filters.equipment, [key]: value })
     }} />)}
+    <Select label="Overview technician" value={overviewTech} options={[{ value: '', label: 'All technicians' }, ...data.filters.technician.filter(Boolean)]}
+      onChange={value => selectScope(filters, value)} />
+    <Select label="Functional status" value={filters.status || ''} options={[{ value: '', label: 'All statuses' }, ...data.filters.status.filter(Boolean)]}
+      onChange={value => selectScope({ ...filters, status: value }, overviewTech)} />
     <Button disabled={!data.my_team || pending} onClick={() => selectScope({ asm: data.my_team })}>My team</Button>
     <Button onClick={() => selectScope({})}>Clear filters</Button>
   </div> : <Pending error={error} />}</Panel>
-    {data && <><div className="stats">
-      <Stat icon={ClipboardList} tone="mint" label="Completion" value={data.totals.completion == null ? '—' : Math.round(data.totals.completion * 100) + '%'} />
+    {data && <><p aria-live="polite">{pending ? 'Updating reporting scope…' :
+      ['All reporting teams', filters.director, filters.rsm, filters.asm, overviewTech, snapshot.cycle, snapshot.date].filter(Boolean).join(' › ')}</p>
+    {overviewTech && <p>Technician selection narrows overview metrics, release months and work orders. Team comparisons and scheduled-store coverage retain the full team.</p>}
+    <div className="stats">
+      <Stat icon={ClipboardList} tone="blue" label="Total work orders" value={data.totals.total} />
+      <Stat icon={ClipboardList} tone="mint" label="Completion" value={data.totals.completion == null ? '—' : Math.round(data.totals.completion * 1000) / 10 + '%'} />
       <Stat icon={ClipboardList} tone="blue" label="Closed complete" value={data.totals.closed} />
       <Stat icon={ClipboardList} tone="orange" label="Outstanding" value={data.totals.open} detail="Accepted and work in progress" />
     </div>
     <p className="thresholds">Configured completion bands · Green ≥ {Math.round(data.thresholds[0] * 100)}% · Yellow ≥ {Math.round(data.thresholds[1] * 100)}% · Orange ≥ {Math.round(data.thresholds[2] * 100)}%</p>
+    <div className="dashboard-grid">
+      <Suspense fallback={<Pending />}><EquipmentStatusChart totals={data.totals}
+        select={status => selectScope({ ...filters, status: status === filters.status ? '' : status }, overviewTech)} /></Suspense>
+      <EquipmentComparisonSummary data={data} />
+    </div>
+    <Panel title="Reporting coverage">
+      <Grid rows={[{ ...data.population, ...data.totals }]} columns={{ accepted: 'Accepted', wip: 'In progress', stores: 'Unique stores',
+        technician_key: 'Reporting assignees', director: 'Directors', rsm: 'RSMs', named_asms: 'ASMs', technicians: 'Technicians with eligible orders' }} />
+    </Panel>
     <EquipmentDefinitions data={data} />
     <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm}
-      onScope={scope => selectScope({ ...scope, equipment: filters.equipment })} />
+      onScope={scope => selectScope({ ...scope, equipment: filters.equipment, status: filters.status })} />
     <details className="panel"><summary>Equipment team and technician analysis</summary>
       <EquipmentTeam key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/team'} filters={filters}
         thresholds={data.thresholds} onExpired={onExpired} onStore={number => setStoreLookup({ number })}
@@ -1433,7 +1467,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
         filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired}
         onStore={number => setStoreLookup({ number })} />
     </details>
-    <EquipmentSnapshotHistory path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
+    <EquipmentSnapshotHistory key={JSON.stringify([filters, overviewTech])} initialTech={overviewTech} path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
     <details className="panel" ref={reportPanel}><summary>Generate equipment reports</summary>
       <EquipmentReports key={JSON.stringify([filters, reportPreset?.revision])} path={base + '/' + snapshot.id + '/report'}
@@ -1778,11 +1812,13 @@ function EquipmentHierarchy({ hierarchy, thresholds, selectedAsm, onScope }) {
   const summary = row => `${row.total.toLocaleString()} work orders · ${row.open.toLocaleString()} open · ${percent(row.completion)} complete`
   return <Panel title="Director, RSM, and ASM performance" subtitle="Completion is weighted by eligible work orders."
     action={<Select label="Organizational summary order" value={sort} onChange={setSort} options={Object.keys(sortFields)} />}>
+    {hierarchy.grand.map(row => <p key="grand"><strong>Grand total · {summary(row)}</strong>
+      {' · '}{row.accepted} accepted · {row.wip} in progress · {row.closed} closed complete</p>)}
     <Grid id="director" rows={ranked(hierarchy.directors).map(row => ({
       ...row, director: row.director || 'Director not listed', completion: percent(row.completion),
       accepted_pct: percent(row.accepted_pct), wip_pct: percent(row.wip_pct), closed_pct: percent(row.closed_pct),
     }))} columns={{ director: 'Director', total: 'Work orders', accepted: 'Accepted', accepted_pct: 'Accepted share',
-      wip: 'In progress', wip_pct: 'In-progress share', closed: 'Closed complete', closed_pct: 'Closed share',
+      wip: 'In progress', wip_pct: 'In-progress share', open: 'Outstanding', closed: 'Closed complete', closed_pct: 'Closed share',
       completion: 'Completion', named_asms: 'ASMs' }} />
     {ranked(hierarchy.directors).map(director => <details key={director.director}>
       <summary>{director.director || 'Director not listed'} · {summary(director)}</summary>
@@ -1811,13 +1847,14 @@ function EquipmentPerformance({ path, filters, thresholds, onExpired }) {
   const [page, setPage] = useState(1)
   const [chart, setChart] = useState('Completion ranking')
   const [settings, setSettings] = useState({
-    group: 'ASM', cohort: '', sort: 'Highest completion', dimension: 'asm', vendor: '', dispatched: '', status: '',
+    group: 'ASM', cohort: '', sort: 'Highest completion', dimension: 'asm', vendor: '', dispatched: '', status: filters.status || '',
   })
   const update = (key, value, reset = {}) => {
     setSettings(current => ({ ...current, ...reset, [key]: value }))
     setPage(1)
   }
   const params = new URLSearchParams({ ...filters, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value)), page })
+  if (!settings.status) params.delete('status')
   const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
   if (!open) return <p><Button onClick={() => setOpen(true)}>Load performance comparison</Button></p>
   if (!data) return <Pending error={error} />
@@ -2103,13 +2140,14 @@ function EquipmentReports({ path, filters, referenceRevision, onExpired, preset 
   </>
 }
 
-function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpired }) {
+function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpired, initialTech }) {
   const [peer, setPeer] = useState('')
-  const [technician, setTechnician] = useState('')
-  const [status, setStatus] = useState('')
+  const [technician, setTechnician] = useState(initialTech)
+  const [status, setStatus] = useState(filters.status || '')
   const compatible = snapshots.filter(row => ['cycle', 'scope', 'label'].every(key => row[key] === snapshot[key]))
   const peers = compatible.filter(row => row.id !== snapshot.id && row.date <= snapshot.date)
   const params = new URLSearchParams({ ...filters, ...(technician && { technician }), ...(status && { status }) })
+  if (!status) params.delete('status')
   const { data, error } = useResource(peer ? path + peer + '?' + params : null, onExpired)
   const percent = value => value == null ? '—' : Math.round(value * 100) + '%'
   return <details className="panel"><summary>Snapshot history and comparison</summary>

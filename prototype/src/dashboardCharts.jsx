@@ -3,6 +3,25 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { ArrowRight } from 'lucide-react'
 import { Button, Panel, Progress } from './ui'
 
+export function EquipmentStatusChart({ totals, select }) {
+  const items = [
+    ['Closed Complete', totals.closed, '#00b86b'], ['Accepted', totals.accepted, '#ff7a00'],
+    ['Work In Progress', totals.wip, '#2563eb'], ['Other', totals.unknown, '#738197'], ['Cancelled', totals.cancelled, '#d34a45'],
+  ].map(([name, value, color]) => ({ name, value, color })).filter(row => row.value > 0)
+  return <Panel title="Work order status">
+    {items.length ? <>
+      <ResponsiveContainer width="100%" height={184}>
+        <PieChart><Pie data={items} dataKey="value" innerRadius={48} outerRadius={80} stroke="none" cornerRadius={5}
+          cursor="pointer" onClick={row => select(row.name)} isAnimationActive={false}>
+          {items.map(row => <Cell key={row.name} fill={row.color} />)}
+        </Pie><Tooltip contentStyle={{ background: 'var(--surface)', borderRadius: 10 }} /></PieChart>
+      </ResponsiveContainer>
+      <div className="filterbar">{items.map(row => <button key={row.name} className="scope-link"
+        style={{ textDecorationColor: row.color }} onClick={() => select(row.name)}>{row.name} · {row.value}</button>)}</div>
+    </> : <p>No work orders in this scope.</p>}
+  </Panel>
+}
+
 export default function DashboardCharts({ data, navigate }) {
   const overdue = Math.min(data.overdue_followups, data.open_followups)
   const items = [

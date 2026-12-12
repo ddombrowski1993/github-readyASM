@@ -2922,7 +2922,7 @@ def equipment_snapshots(request):
 def equipment_snapshot(request):
     actor, _, schema = workspace_context(request)
     query, page = search_params(request)
-    filters = {key: request.query_params[key] for key in workflows.ORG_FILTERS if key in request.query_params}
+    filters = {key: request.query_params[key] for key in (*workflows.ORG_FILTERS, "status", "technician") if key in request.query_params}
     if any(len(value) > 250 for value in filters.values()):
         raise ApiError(400, "Invalid reporting filter.")
     snapshot_id = request.path_params["snapshot"]
@@ -2979,7 +2979,7 @@ def equipment_team(request):
     params = request.query_params
     if len(request.scope["query_string"]) > 16384:
         raise ApiError(400, "Too many technician filters.")
-    filters = {key: params[key] for key in workflows.ORG_FILTERS if key in params}
+    filters = {key: params[key] for key in (*workflows.ORG_FILTERS, "status") if key in params}
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         snapshot = next((row for row in workflows.reporting_snapshots(session)
                          if row["id"] == request.path_params["snapshot"]), None)
@@ -3137,7 +3137,7 @@ def equipment_planned_progress(request):
     schema = workspace_schema(request)
     _, page = search_params(request)
     params = request.query_params
-    filters = {key: params[key] for key in workflows.ORG_FILTERS if key in params}
+    filters = {key: params[key] for key in (*workflows.ORG_FILTERS, "status") if key in params}
     source, month, technician = (params.get(key) for key in ("source", "month", "technician"))
     store_status = params.get("store_status")
     detail_kind = params.get("detail", "stores")
