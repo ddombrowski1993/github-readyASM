@@ -1881,6 +1881,13 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         assert workbook.is_success, workbook.text[:400]
         assert load_workbook(BytesIO(workbook.content), read_only=True).active["C2"].value == "101"
         assert client.post(path + "/pdf", headers=headers, json=signed).content.startswith(b"%PDF")
+        route_map = client.post(path + "/html", headers=headers, json=signed)
+        assert route_map.is_success, route_map.text[:300]
+        assert "calibration_route_map.html" in route_map.headers["content-disposition"]
+        assert "Scheduled stop order (straight lines)" in route_map.text
+        assert route_map.text.index("Store 202") < route_map.text.index("Store 101")
+        assert client.post(path + "/html", headers=headers, json=signed | {"signature": ""}).status_code == 409
+        assert client.post(path.replace("/3/", "/4/") + "/html", headers=headers, json=signed).status_code == 403
         assert client.post(path.replace("/3/", "/4/") + "/publish", headers=headers, json=signed).status_code == 403
         assert client.post(path + "/publish", headers=headers, json=signed | {"confirm": False}).status_code == 409
         published = client.post(path + "/publish", headers=headers, json=signed)

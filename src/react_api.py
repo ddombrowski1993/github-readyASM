@@ -1906,7 +1906,7 @@ async def calibration_planning_action(request):
 def process_service_planning(request, data, adapter, prefix):
     actor, _, schema = workspace_context(request)
     operation = request.path_params["operation"]
-    if operation not in {"draft", "publish", "xlsx", "pdf", "csv"}:
+    if operation not in {"draft", "publish", "xlsx", "pdf", "csv"} and (prefix, operation) != ("calibration", "html"):
         raise ApiError(404, "Planning action not found.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
@@ -1919,6 +1919,14 @@ def process_service_planning(request, data, adapter, prefix):
         return JSONResponse(result)
     if not result["rows"] or data.get("signature") != result["signature"]:
         raise ApiError(409, "Generate and review the draft again before exporting.")
+    if operation == "html":
+        try:
+            content = adapter.draft_map(result["rows"])
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        return Response(content, media_type="text/html", headers={
+            "Content-Disposition": 'attachment; filename="calibration_route_map.html"',
+        })
     import pandas as pd
     from src.schedule_views import report_bytes
     mime = {"csv": "text/csv", "pdf": "application/pdf",

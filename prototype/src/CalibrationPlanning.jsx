@@ -288,7 +288,7 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
         const url = URL.createObjectURL(await response.blob())
         const link = document.createElement('a')
         link.href = url
-        link.download = 'calibration-draft.' + action
+        link.download = action === 'html' ? 'calibration_route_map.html' : 'calibration-draft.' + action
         link.click()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       }
@@ -362,6 +362,7 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
           <Button onClick={() => setMap(!map)}>{map ? 'Hide Calibration map' : 'Show Calibration map'}</Button>
           {['xlsx', 'pdf', 'csv'].map(format => <Button key={format} icon={Download} disabled={busy} onClick={() => run(format)}>
             {({ xlsx: 'Draft Excel', pdf: 'Draft PDF', csv: 'Draft CSV' })[format]}</Button>)}
+          <Button icon={Download} disabled={busy} onClick={() => run('html')}>Export Calibration route map</Button>
         </div>
         {editing && <DraftEditor draft={draft} statuses={options.data.statuses} busy={busy} save={changes => run('draft', changes)} />}
         {map && <Suspense fallback={<Pending />}><GeographicMap title="Calibration draft map"
