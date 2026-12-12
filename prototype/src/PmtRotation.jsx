@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { AlertTriangle, CalendarDays, ClipboardList, Download, Store } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
 import { Grid, Pager } from './workflows'
@@ -9,6 +9,27 @@ const stopKey = row => row.backlog_id ? 'b' + row.backlog_id : row.schedule_item
 const stats = { technician: 'PMT', assigned_stores: 'Assigned', unique_stores_scheduled: 'Scheduled',
   monthly_target: 'Monthly target', period_capacity: 'Capacity', assigned_stores_not_scheduled: 'Missing',
   scheduled_not_completed: 'Unfinished exceptions' }
+
+function rotationPeople(review) {
+  const people = new Map()
+  const names = new Set(), repeated = new Set()
+  for (const row of [...review.summary, ...review.gaps]) {
+    if (row.employee_id == null || people.has(row.employee_id)) continue
+    const name = row.technician || 'Unnamed technician'
+    if (names.has(name)) repeated.add(name)
+    names.add(name)
+    people.set(row.employee_id, name)
+  }
+  const labels = new Map([...people].map(([id, name]) => [id, repeated.has(name) ? name + ' · PMT #' + id : name]))
+  const display = row => ({ ...row, technician: labels.get(row.employee_id) || 'Unassigned' })
+  const affected = new Set(review.gaps.map(row => row.employee_id).filter(id => id != null))
+  return {
+    summary: review.summary.map(display),
+    gaps: review.gaps.map(display),
+    options: [...affected].map(id => ({ value: String(id), label: labels.get(id) }))
+      .sort((a, b) => a.label.localeCompare(b.label)),
+  }
+}
 
 export default function PmtRotation({ workspace, endpoint, onExpired }) {
   const { data, error } = useResource('workspaces/' + workspace + '/pmt-manage', onExpired)
@@ -80,10 +101,10 @@ function Rotation({ runs, endpoint, onExpired }) {
     setEdits(changes); setConfirmEdits(false); setConfirm(false)
   }
   const changes = Object.keys(edits).length
-  const gaps = review?.gaps || [], backlog = review?.backlog || []
+  const { gaps, summary, options } = useMemo(() => review ? rotationPeople(review) : { gaps: [] }, [review])
+  const backlog = review?.backlog || []
   const missing = period ? gaps.filter(row => row.source === 'Missing From Selected Period').length : gaps.length
-  const people = [...new Set(gaps.map(row => row.technician).filter(Boolean))].sort()
-  const filtered = employee ? gaps.filter(row => row.technician === employee) : gaps
+  const filtered = employee ? gaps.filter(row => String(row.employee_id) === employee) : gaps
   const count = statuses => backlog.filter(row => statuses.includes(row.status)).length
   const visible = backlog.slice((backlogPage - 1) * 25, backlogPage * 25)
   return <Panel title="Rotation gaps and carryover" subtitle="Check assigned stores against the dates of a published plan or choose a period. Schedule exceptions appear separately in the custom period review.">
@@ -107,20 +128,21 @@ function Rotation({ runs, endpoint, onExpired }) {
       <h3>{review.name}</h3>
       <div className="stats-grid">
         <Stat label="Missing assigned stores" value={missing} icon={Store} tone="orange" />
-        <Stat label="Affected technicians" value={people.length} icon={CalendarDays} tone="blue" />
+        <Stat label="Affected technicians" value={options.length} icon={CalendarDays} tone="blue" />
+        {period && <Stat label="Total PMT rotation gaps" value={gaps.length} icon={ClipboardList} tone="mint" />}
         {period && <Stat label="Scheduled exceptions" value={gaps.length - missing} icon={AlertTriangle} tone="red" />}
       </div>
-      {!!review.summary.length && <Grid rows={review.summary} columns={stats} id="employee_id" />}
+      {!!summary.length && <Grid rows={summary} columns={stats} id="employee_id" />}
       {!gaps.length ? <p>No missing stores{period ? ' or scheduled exceptions' : ''} in this period.</p> : <>
         <div className="filterbar">
-          <Select label="Gap detail technician" options={[{ value: '', label: 'All PMTs' }, ...people]} value={employee}
+          <Select label="Gap detail technician" options={[{ value: '', label: 'All PMTs' }, ...options]} value={employee}
             onChange={v => { setEmployee(v); setPage(1); setConfirm(false) }} />
           <Button icon={Download} disabled={busy} onClick={() => download('export')}>Export all gaps</Button>
         </div>
         <Grid rows={filtered.slice((page - 1) * 25, page * 25)} columns={{ technician: 'PMT', store_number: 'Store',
           city: 'City', state: 'State', ...(period ? { source: 'Gap type' } : {}), status: 'Status', reason: 'Reason' }} />
         {filtered.length > 25 && <Pager page={page} setPage={setPage} total={filtered.length} />}
-        <p>Saving includes all technicians in this review. Existing open records may be updated.</p>
+        <p>Showing {filtered.length} of {gaps.length} gaps. Saving and exporting include all technicians in this review. Existing open records may be updated.</p>
         <label className="checkbox-row"><input type="checkbox" checked={confirm} disabled={busy || !!changes}
           onChange={e => setConfirm(e.target.checked)} /> Save all {gaps.length} gaps to carryover</label>
         <Button disabled={!confirm || busy || !!changes} onClick={() => send('save')}>Save rotation gaps</Button>
