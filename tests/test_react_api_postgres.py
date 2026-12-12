@@ -3963,6 +3963,32 @@ def test_pmt_published_manual_review_and_removal(api_environment):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_work_order_large_browser_export(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    from src.react_workflows import WORK_ORDER_EXPORT_SIZE
+
+    monkeypatch.setenv("FIELD_PLANNER_ORDER_FIXTURE", str(tmp_path))
+    with api_environment.begin() as connection:
+        connection.execute(text("""
+            insert into fp_member.pm_work_order_snapshots
+                (workspace_key, work_order_id, store_number, original_status, normalized_status,
+                 first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
+            select 'member', 'bulk-' || i, '101', 'New', 'Open', now(), now(), true, now(), now()
+            from generate_series(1, :n) i
+        """), {"n": WORK_ORDER_EXPORT_SIZE})
+    run_browser_workflow(monkeypatch, "work_order_parts.cjs")
+    for index, count in [(1, WORK_ORDER_EXPORT_SIZE), (2, 1)]:
+        book = load_workbook(tmp_path / f"part-{index}.xlsx", read_only=True)
+        rows = iter(book["Report"].values)
+        assert next(rows)[0] == "work_order_id"
+        for row_index in range(count):
+            expected = f"bulk-{count - row_index}" if index == 1 else "WO-member"
+            assert next(rows)[0] == expected
+        assert next(rows, None) is None
+        book.close()
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_work_order_browser_lifecycle(api_environment, monkeypatch, tmp_path):
     from openpyxl import Workbook, load_workbook
 
@@ -6928,6 +6954,50 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
         assert client.get(planned, params={"priority": "Missing reporting data"}).json()["total"] == 0
         assert client.get(planned, params={"priority": "Unknown"}).status_code == 400
         assert client.get(planned.replace("/3/", "/4/")).status_code == 403
+
+
+def test_work_order_export_parts_are_complete_and_consistent(api_environment, monkeypatch):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src import react_workflows
+    from src.react_api import create_app
+
+    monkeypatch.setattr(react_workflows, "WORK_ORDER_EXPORT_SIZE", 2)
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.pm_work_order_snapshots
+                (workspace_key, work_order_id, store_number, original_status, normalized_status, duration_status,
+                 category, subcategory, first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
+            select 'member', 'part-' || i, '101', 'Canceled', 'Canceled', 'Below Expected Range',
+                   'Pump', i::text, now(), now(), true, now(), now()
+              from generate_series(1, 5) i
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/work-orders"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        for filters in [{"q": "part-"}, {"analysis": "cancellations"}, {"analysis": "duration"},
+                        {"analysis": "category", "analysis_category": "Pump"}]:
+            preview = dict(filters)
+            if filters.get("analysis") == "category":
+                preview.update(analysis_subcategory="2")
+            parts = client.get(path, params=preview).json()["export_parts"]
+            assert parts["total"] == 5 and parts["size"] == 2
+            params = dict(filters, format="xlsx", version=parts["version"])
+            assert client.get(path, params=params).status_code == 400
+            orders = []
+            for index in (1, 2, 3):
+                response = client.get(path, params=dict(params, part=index))
+                assert f"_part_{index}.xlsx" in response.headers["content-disposition"]
+                rows = list(load_workbook(BytesIO(response.content), read_only=True)["Report"].values)
+                orders.extend(row[0] for row in rows[1:])
+            assert orders == [f"part-{i}" for i in range(5, 0, -1)]
+        assert client.get(path, params=dict(params, part=4)).status_code == 400
+        assert client.get(path.replace("/3/", "/4/"), params=dict(params, part=1)).status_code == 403
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update fp_member.pm_work_order_snapshots set priority='High'")
+        assert client.get(path, params=dict(params, part=2)).status_code == 400
 
 
 def test_work_order_status_source_precedence_and_pagination(api_environment):

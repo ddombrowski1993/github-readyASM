@@ -689,6 +689,21 @@ function ScheduleRun({ run, base, navigate, onExpired }) {
   </Panel>
 }
 
+function OrderDownload({ data, path, children }) {
+  const parts = data.export_parts
+  if (!parts) return data.total > 0 && <a className="button secondary" href={'/api/' + path}>
+    <Download size={16} />{children}</a>
+  const count = Math.ceil(parts.total / parts.size)
+  return <details>
+    <summary>{children} · {count} Excel files</summary>
+    <p>Download each part for all {parts.total.toLocaleString()} work orders. Keep the same filters between downloads.</p>
+    <div className="filterbar">{Array.from({ length: count }, (_, i) => <a key={i} className="button secondary"
+      href={'/api/' + path + '&' + new URLSearchParams({ part: i + 1, version: parts.version })}>
+      <Download size={16} />Part {i + 1} · {(i * parts.size + 1).toLocaleString()}–{Math.min(parts.total, (i + 1) * parts.size).toLocaleString()}
+    </a>)}</div>
+  </details>
+}
+
 export function WorkOrderRegister({ workspace, onExpired }) {
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
@@ -775,8 +790,7 @@ export function WorkOrderRegister({ workspace, onExpired }) {
         {pending || error ? <Pending error={error} /> : <>
           <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns} />
           <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} allowJump />
-          {data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=active'}>
-            <Download size={16} />Download matching work orders</a>}
+          <OrderDownload data={data} path={path + '&format=active'}>Download matching work orders</OrderDownload>
         </>}
       </Panel>}
       <Panel title="Work order overview">
@@ -801,8 +815,7 @@ export function WorkOrderRegister({ workspace, onExpired }) {
             <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns} />
             <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} />
           </>}
-          {!pending && !error && data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=overview'}>
-            <Download size={16} />Export filtered work orders from overview</a>}
+          {!pending && !error && <OrderDownload data={data} path={path + '&format=overview'}>Export filtered work orders from overview</OrderDownload>}
         </details>
         <details><summary>Status diagnostics</summary>
           <Grid rows={data.diagnostics} columns={{ status: 'Source status', normalized_status: 'Normalized status', Count: 'Work orders' }} />
@@ -827,12 +840,8 @@ export function WorkOrderRegister({ workspace, onExpired }) {
           <div className="filterbar"><Button type="submit" variant="primary">Apply filters</Button>
             <Button type="button" onClick={clearFilters}>Clear filters</Button>
             <Select label="Rows per page" options={['50', '100', '250']} value={size} onChange={value => { setSize(value); resetPage(1) }} />
-            {!pending && !error && data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=xlsx'}>
-              <Download size={16} />Export filtered Excel detail</a>}
-            {!pending && !error && data.total > 0 && data.total <= 125000 && active &&
-              <a className="button secondary" href={'/api/' + path + '&format=active'}>
-                <Download size={16} />Export active filter detail</a>}
-            {data.total > 125000 && <span>Narrow the filters to export up to 125,000 work orders.</span>}
+            {!pending && !error && <OrderDownload data={data} path={path + '&format=xlsx'}>Export filtered Excel detail</OrderDownload>}
+            {!pending && !error && active && <OrderDownload data={data} path={path + '&format=active'}>Export active filter detail</OrderDownload>}
           </div>
         </form>
         {pending || error ? <Pending error={error} /> : <>
@@ -922,8 +931,8 @@ function WorkOrderReview({ path, filters, review, onExpired }) {
       expected_max_minutes: 'Expected maximum', duration_status: 'Duration status',
       short_description: 'Description' } : workOrderDetailColumns} />
     <Pager page={page} total={data.total} setPage={setPage} />
-    {data.total > 0 && <a className="button secondary" href={'/api/' + query + '&format=xlsx'}>
-      <Download size={16} />{duration ? 'Export duration exceptions' : 'Export canceled work orders'}</a>}
+    <OrderDownload data={data} path={query + '&format=xlsx'}>
+      {duration ? 'Export duration exceptions' : 'Export canceled work orders'}</OrderDownload>
     </>}
   </>
 }
@@ -1032,7 +1041,7 @@ function WorkOrderCategories({ path, filters, onExpired }) {
         in_progress: 'In progress', technicians: 'Technicians' }} />
       <Grid id="work_order_id" rows={data.rows} columns={workOrderDetailColumns} />
       <Pager page={page} total={data.total} setPage={setPage} />
-      <a className="button secondary" href={'/api/' + exportPath}><Download size={16} />Export category detail</a>
+      <OrderDownload data={data} path={exportPath}>Export category detail</OrderDownload>
     </>}
   </>
 }

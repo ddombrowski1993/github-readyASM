@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from math import isfinite
 import os
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 import secrets
@@ -3308,9 +3309,25 @@ def work_order_register(request):
     export = params.get("format")
     if export not in {None, "xlsx", "overview", "active", "diagnostics", "repeats"} or (export == "repeats" and filters.get("analysis") != "cancellations"):
         raise ApiError(400, "Choose Excel for work-order detail.")
+    if "part" in params:
+        if (export not in {"xlsx", "overview", "active"} or filters.get("analysis") == "technician"
+                or not re.fullmatch(r"[1-9][0-9]{0,7}", params["part"])):
+            raise ApiError(400, "Choose a numbered work order detail workbook.")
+        filters.update(export_part=int(params["part"]), export_version=params.get("version"))
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            session.execute(text("set transaction isolation level repeatable read, read only"))
             result = workflows.work_order_register(session, slug, query, page, filters, export=export)
+            if not export and filters.get("analysis") != "technician":
+                total = result["total"]
+                if filters.get("analysis") == "category" and filters.get("analysis_category"):
+                    # Original category downloads include every subcategory, even when viewing one.
+                    total = sum(row["total"] for row in result["subcategories"])
+                if total > workflows.WORK_ORDER_EXPORT_SIZE:
+                    result["export_parts"] = {
+                        "total": total, "size": workflows.WORK_ORDER_EXPORT_SIZE,
+                        "version": workflows.work_order_export_version(session, slug),
+                    }
         except ValueError as error:
             raise ApiError(400, str(error)) from None
     if export:
@@ -3329,6 +3346,8 @@ def work_order_register(request):
             filename = "pm_work_order_filtered_overview.xlsx"
         elif export == "active":
             filename = "pm_work_order_active_filter_detail.xlsx"
+        if "export_part" in filters:
+            filename = filename.removesuffix(".xlsx") + f"_part_{filters['export_part']}.xlsx"
         return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="{filename}"'})
     return safe_json(result)

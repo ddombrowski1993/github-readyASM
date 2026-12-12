@@ -1046,6 +1046,18 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
 
 
 WORK_ORDER_FACETS = ("normalized_status", "pm_technician", "work_type_group", "priority")
+WORK_ORDER_EXPORT_SIZE = 125000
+
+
+def work_order_export_version(session, slug):
+    # Bind successive downloads to the same workspace and snapshot, including same-count updates.
+    return session.scalar(text("""
+        select md5(concat_ws(':', workspace_key, count(*), max(id), max(updated_at),
+                             sum(cast(cast(xmin as text) as bigint))))
+          from pm_work_order_snapshots where workspace_key = :slug group by workspace_key
+    """), {"slug": slug})
+
+
 WORK_ORDER_SEARCH = ("store_number", "work_order_id", "category", "short_description")
 
 
@@ -1301,8 +1313,16 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         return work_order_workbook(("status", "normalized_status", "Count"), rows)
     if export:
         count = session.scalar(text(f"{scoped} select count(*) {base}"), params)
-        if count > 125000:
-            raise ValueError("Narrow the filters to export no more than 125,000 work orders.")
+        part = filters.get("export_part")
+        if part is not None:
+            if part < 1 or part > (count + WORK_ORDER_EXPORT_SIZE - 1) // WORK_ORDER_EXPORT_SIZE:
+                raise ValueError("Choose an available workbook part.")
+            if filters.get("export_version") != work_order_export_version(session, workspace_slug):
+                raise ValueError("The work order snapshot changed. Refresh and download all parts again.")
+            params.update(part_size=WORK_ORDER_EXPORT_SIZE, part_offset=(part - 1) * WORK_ORDER_EXPORT_SIZE)
+            ordered += " limit :part_size offset :part_offset"
+        elif count > WORK_ORDER_EXPORT_SIZE:
+            raise ValueError("Download the numbered workbooks for this selection.")
         result = session.execute(text(ordered).execution_options(yield_per=1000), params)
         with result:
             return work_order_detail_workbook(result.mappings(), category=analysis == "category")
