@@ -182,7 +182,7 @@ function WorkspaceStatus({ workspace, onExpired }) {
   }
   return <Panel title="Database status">
     {!data ? <Pending error={error} /> : <dl className="import-counts">
-      {Object.entries({ Connection: data.connected ? 'Connected' : 'Unavailable', 'Database type': data.type,
+      {Object.entries({ Configured: data.configured ? 'Yes' : 'No', Connection: data.connected ? 'Connected' : 'Unavailable', 'Database type': data.type,
         Database: data.database, 'Workspace schema': data.schema, 'Active schema': data.active_schema,
         Stores: data.stores, Schedules: data.schedules, 'Login accounts': data.users,
         'Attachment storage': data.attachments_ready ? 'Available' : 'Unavailable', 'App version': data.version,
@@ -242,7 +242,9 @@ function WorkspaceSamples({ workspace, onExpired }) {
   }
   return <Panel title="Sample data" subtitle="Sample imports add demonstration records to the selected workspace.">
     <form className="filterbar" onSubmit={apply}>
-      <Select label="Sample data action" value={action} disabled={busy} onChange={value => { setAction(value); setConfirmation('') }}
+      <Select label="Sample data action" value={action} disabled={busy} onChange={value => {
+        setAction(value); setConfirmation(''); setResult(null); setError('')
+      }}
         options={[{ value: 'employees', label: 'Import sample employees' }, { value: 'stores', label: 'Import sample stores' },
           { value: 'activate', label: 'Reactivate stores and employees' }]} />
       <label className="select-control">Type {word} to confirm<input value={confirmation} disabled={busy}

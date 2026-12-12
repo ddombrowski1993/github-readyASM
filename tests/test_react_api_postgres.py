@@ -3963,6 +3963,23 @@ def test_pmt_published_manual_review_and_removal(api_environment):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_admin_browser_lifecycle(api_environment, monkeypatch):
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            alter table public.app_users add column updated_at timestamp, add column secret_question text;
+            update fp_member.employees set active=false where id=2;
+        """)
+    run_browser_workflow(monkeypatch, "admin_lifecycle.cjs")
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 3
+        assert connection.scalar(text("select count(*) from fp_member.stores")) == 2
+        assert connection.scalar(text("select count(*) from fp_outside.stores")) == 1
+        assert connection.execute(text(
+            "select account_role, manager_user_id, active from public.app_users where id=3"
+        )).one() == ("User", 2, 1)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_settings_browser_lifecycle(api_environment, monkeypatch):
     with api_environment.begin() as connection:
         connection.exec_driver_sql("""

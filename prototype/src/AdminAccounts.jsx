@@ -13,8 +13,7 @@ export default function AdminAccounts({ onExpired, onSaved }) {
   const [view, setView] = useState('Access')
   const [page, setPage] = useState(1)
   const [message, setMessage] = useState('')
-  const { data, error } = useResource('admin/accounts?rev=' + revision, onExpired, true)
-  const row = data?.find(account => account.id === selected)
+  const { data, error } = useResource('admin/accounts?rev=' + revision, onExpired)
   const managers = new Map(data?.map(row => [row.id, row]))
   const visible = (data || []).filter(row => view !== 'Manager assignments' || row.manager_user_id)
     .map(row => ({ ...row, name: name(row), manager: managers.get(row.manager_user_id)?.email,
@@ -25,14 +24,15 @@ export default function AdminAccounts({ onExpired, onSaved }) {
       .some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
   const current = Math.min(page, Math.max(1, Math.ceil(visible.length / 25)))
   const rows = visible.slice((current - 1) * 25, current * 25)
+  const row = rows.find(account => account.id === selected)
   const manage = account => <Button onClick={() => { setSelected(account.id); setMessage('') }}>Manage account</Button>
   return <>
     {message && <p role="status">{message}</p>}
-    <AccountDiagnostics onExpired={onExpired} />
-    <Panel title="Account access" action={<SearchBox value={query} onChange={value => { setQuery(value); setPage(1) }} placeholder="Find an account…" />}>
+    <AccountDiagnostics onExpired={onExpired} revision={revision} />
+    <Panel title="Account access" action={<SearchBox value={query} onChange={value => { setSelected(null); setQuery(value); setPage(1) }} placeholder="Find an account…" />}>
       <div className="filterbar">{['Access', 'Account details', 'Manager assignments'].map(tab =>
         <Button key={tab} aria-pressed={view === tab} variant={view === tab ? 'primary' : 'secondary'}
-          onClick={() => { setView(tab); setPage(1) }}>{tab}</Button>)}</div>
+          onClick={() => { setSelected(null); setView(tab); setPage(1) }}>{tab}</Button>)}</div>
       {error || !data ? <Pending error={error} /> : view !== 'Access' ?
         <Grid id="id" rows={rows} action={manage} columns={{ name: 'Name', email: 'Email', account_role: 'Role',
           manager: 'Manager email', position_title: 'Position', s_number: 'S number', city: 'City', state: 'State', zip_code: 'ZIP',
@@ -49,7 +49,7 @@ export default function AdminAccounts({ onExpired, onSaved }) {
           </tr>
         })}</tbody>
       </table>{!visible.length && <p className="empty">No matching accounts.</p>}</div>}
-      {visible.length > 25 && <Pager page={current} total={visible.length} setPage={setPage} allowJump />}
+      {visible.length > 25 && <Pager page={current} total={visible.length} setPage={value => { setSelected(null); setPage(value) }} allowJump />}
     </Panel>
     {row && <AccountActions key={row.id + ':' + row.updated_at} row={row} accounts={data} onExpired={onExpired}
       onClose={() => setSelected(null)} onSaved={async message => {
@@ -60,11 +60,11 @@ export default function AdminAccounts({ onExpired, onSaved }) {
   </>
 }
 
-function AccountDiagnostics({ onExpired }) {
+function AccountDiagnostics({ onExpired, revision }) {
   const [value, setValue] = useState('')
   const [lookup, setLookup] = useState('')
-  const { data, error } = useResource('admin/account-diagnostics', onExpired)
-  const result = useResource(lookup ? 'admin/account-diagnostics?' + new URLSearchParams({ q: lookup }) : null, onExpired)
+  const { data, error } = useResource('admin/account-diagnostics?rev=' + revision, onExpired)
+  const result = useResource(lookup ? 'admin/account-diagnostics?' + new URLSearchParams({ q: lookup, rev: revision }) : null, onExpired)
   return <Panel title="Account storage and diagnostics">
     {!data ? <Pending error={error} /> : <div className="import-counts">
       <span><b>{data.accounts}</b>Login accounts</span><span><b>{data.workspaces}</b>Initialized workspaces</span>
@@ -83,10 +83,13 @@ function AccountDiagnostics({ onExpired }) {
       {lookup && (!result.data ? <Pending error={result.error} /> : <>
         <p>Normalized search <b>{result.data.normalized_search}</b> · {result.data.user_count} accounts checked</p>
         {result.data.matches.length ? <div className="table-wrap"><table><thead><tr>
-          {['Username', 'Email', 'Role', 'Status', 'Recovery set', 'Last sign-in'].map(label => <th key={label} scope="col">{label}</th>)}
+          {['Username', 'Email', 'Role', 'Status', 'Recovery set', 'Last sign-in', 'Account ID', 'Manager ID',
+            'Normalized username', 'Normalized email', 'Created'].map(label => <th key={label} scope="col">{label}</th>)}
         </tr></thead><tbody>{result.data.matches.map(row => <tr key={row.id}>
           <td>{row.username}</td><td>{row.email}</td><td>{row.account_role}</td><td>{row.active ? 'Active' : 'Inactive'}</td>
           <td>{row.secret_question_set ? 'Yes' : 'No'}</td><td>{row.last_login?.slice(0, 19) || '—'}</td>
+          <td>{row.id}</td><td>{row.manager_user_id ?? '—'}</td><td>{row.normalized_username}</td>
+          <td>{row.normalized_email}</td><td>{row.created_at?.slice(0, 19) || '—'}</td>
         </tr>)}</tbody></table></div> : <p>No matching login account.</p>}
       </>)}
     </details>
@@ -117,6 +120,7 @@ function AccountActions({ row, accounts, onExpired, onClose, onSaved }) {
     }
   }
   return <Panel title={'Manage ' + name(row)} action={<Button disabled={busy} onClick={onClose}>Close account controls</Button>}>
+    <p>{row.email} · {row.account_role} · {row.active ? 'Active' : 'Inactive'}</p>
     <div className="filterbar">
       <Select label="New role" value={role} onChange={setRole} options={['User', 'Manager', 'Admin']} disabled={busy} />
       <Select label="Manager for this user" value={selectedManager} onChange={setManager} disabled={busy || role === 'Admin'}
@@ -128,7 +132,7 @@ function AccountActions({ row, accounts, onExpired, onClose, onSaved }) {
         event.preventDefault()
         update({ action: 'profile', ...Object.fromEntries(new FormData(event.currentTarget)) })
       }}>
-        <p>{row.email} · {row.active ? 'Active' : 'Inactive'} · Login and access settings stay unchanged.</p>
+        <p>Login and access settings stay unchanged.</p>
         <ProfileFields data={row} />
         <Button type="submit" variant="primary" disabled={busy}>Save user profile</Button>
       </form>
