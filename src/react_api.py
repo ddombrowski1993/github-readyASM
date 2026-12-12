@@ -2080,7 +2080,7 @@ def map_assignment_export(request):
     schema = workspace_schema(request)
     params = request.query_params
     layer, scope, raw_recipient = (params.get(key, "") for key in ("layer", "scope", "recipient"))
-    if layer not in {"all", *territories.LAYERS} or scope not in {"all", "unassigned", "recipient", "coverage", "team"}:
+    if layer not in {"all", *territories.LAYERS} or scope not in {"all", "unassigned", "recipient", "coverage", "team", "employee"}:
         raise ApiError(400, "Choose a valid assignment export.")
     if raw_recipient and (not raw_recipient.isascii() or not raw_recipient.isdecimal() or len(raw_recipient) > 9):
         raise ApiError(400, "Choose a valid recipient.")

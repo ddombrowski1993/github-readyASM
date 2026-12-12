@@ -1505,6 +1505,10 @@ def test_brand_area_team_management(api_environment):
         header, values = list(load_workbook(BytesIO(document.content)).active.values)
         record = dict(zip(header, values))
         assert record["brand_person"] == "BET One" and record["brand_area"] == "Existing BET team"
+        export = "/api/workspaces/3/map/export?scope=employee&layer=bet&recipient="
+        assert client.get(export.replace("/3/", "/4/") + "3").status_code == 403
+        assert list(load_workbook(BytesIO(client.get(export + "3").content)).active.values) == [header, values]
+        assert load_workbook(BytesIO(client.get(export + "4").content)).active.max_row == 1
         request = {"action":"retire","version":roster()[0]["version"]}
         assert client.post(base + "/1", headers=headers, json=request).status_code == 400
         assert client.post(base + "/1", headers=headers, json=dict(request, confirmation="DELETE")).is_success
@@ -1537,6 +1541,23 @@ def test_brand_area_team_management(api_environment):
         assert client.post(endpoint, headers=headers, json=restore).is_success
         assert client.post(endpoint, headers=headers, json=restore).status_code == 409
         assert next(row for row in roster() if row["name"] == label)["total"] == 0
+        empty_area = next(area for area in client.get("/api/workspaces/3/map").json()["areas"]
+                          if area["team_id"] == target["id"])
+        assert empty_area["team_name"] == label and empty_area["area_type"] == "Brand Enhancement"
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.stores set assigned_pmt_team_id=(select id from fp_member.teams where team_name='North'),
+                assigned_calibration_team_id=(select id from fp_member.teams where team_type='Calibration' limit 1)
+                where store_number='101';
+            """)
+            for column, layer in (("assigned_pmt_team_id", "pmt"), ("assigned_calibration_team_id", "calibration")):
+                assert conn.scalar(text(f"select {column} from fp_member.stores where store_number='101'")) is not None
+        with api_environment.connect() as conn:
+            for column, layer in (("assigned_pmt_team_id", "pmt"), ("assigned_calibration_team_id", "calibration")):
+                recipient = conn.scalar(text(f"select {column} from fp_member.stores where store_number='101'"))
+                url = f"/api/workspaces/3/map/export?scope=team&layer={layer}&recipient="
+                assert load_workbook(BytesIO(client.get(url + str(recipient)).content)).active.max_row == 2
+                assert load_workbook(BytesIO(client.get(url + "1").content)).active.max_row == 1
         with api_environment.connect() as conn:
             assert conn.scalar(text("select team_type from fp_member.teams where team_name='North'")) == "PMT"
             assert conn.execute(query).one() == (1,3,1,2)

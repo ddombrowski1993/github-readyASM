@@ -130,8 +130,12 @@ def schedule_download(frame, run, format_name):
 
 def map_overlays(session):
     areas = records(session.execute(text("""
-        select id, area_name, area_type, assignment_type, employee_id, team_id, color, geometry_json, updated_at
-        from map_areas where active = true order by area_type, area_name, id
+        select a.id, a.area_name, a.area_type, a.assignment_type, a.employee_id, a.team_id,
+               a.color, a.geometry_json, a.updated_at, t.team_name, e.full_name as employee_name
+        from map_areas a
+        left join teams t on t.id = a.team_id
+        left join employees e on e.id = a.employee_id
+        where a.active = true order by a.area_type, a.area_name, a.id
     """)))
     for area in areas:
         try:

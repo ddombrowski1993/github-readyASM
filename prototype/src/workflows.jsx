@@ -196,10 +196,16 @@ function AssignmentEditor({ workspace, onExpired }) {
   const idKey = service + '_id'
   const teamKey = service + '_team_id'
   const assigned = row => row[idKey] != null || row[teamKey] != null
-  const technicians = [...new Map(data.stores.flatMap(row => [
+  const territoryOwners = data.areas.filter(area => area.area_type === serviceLabels[service]).flatMap(area => [
+    ...(area.employee_id != null && area.employee_name ? [{ value: String(area.employee_id),
+      label: area.employee_name, color: technicianColor(area.employee_id) }] : []),
+    ...(area.team_id != null && area.team_name ? [{ value: 'team:' + area.team_id,
+      label: area.team_name + ' (team)', color: technicianColor(area.team_id) }] : []),
+  ])
+  const technicians = [...new Map(territoryOwners.concat(data.stores.flatMap(row => [
     ...(row[idKey] != null ? [{ value: String(row[idKey]), label: row[service], color: technicianColor(row[idKey]) }] : []),
     ...(row[teamKey] != null ? [{ value: 'team:' + row[teamKey], label: row[service + '_team'] + ' (team)', color: technicianColor(row[teamKey]) }] : []),
-  ]).map(item => [item.value, item])).values()].sort((a, b) => a.label.localeCompare(b.label))
+  ])).map(item => [item.value, item])).values()].sort((a, b) => a.label.localeCompare(b.label))
   const search = query.trim().toLowerCase()
   const visible = data.stores.filter(row => {
     const matchesEmployee = !employee ? !hideUnassigned || assigned(row) : (employee === 'unassigned' ? !assigned(row)
@@ -217,9 +223,10 @@ function AssignmentEditor({ workspace, onExpired }) {
   const toggleStore = id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
   const assignmentExport = (layer, scope, recipient = '') => '/api/' + path + '/export?' +
     new URLSearchParams({ layer, scope, recipient })
-  const recipient = service === 'bet'
-    ? (employee.startsWith('team:') ? employee.slice(5) : '')
-    : (/^\d+$/.test(employee) ? employee : '')
+  const teamSelected = employee.startsWith('team:')
+  const recipient = teamSelected ? employee.slice(5) : (/^\d+$/.test(employee) ? employee : '')
+  const recipientScope = service === 'bet' ? (teamSelected ? 'recipient' : 'employee') :
+    (teamSelected ? 'team' : 'recipient')
   const shownBases = bases.filter(base => !employee || String(base.id) === employee)
   const color = row => technicianColor(row[idKey] ?? row[teamKey])
   const details = row => [row.store_name, row.address, [row.city, row.state, row.zip].filter(Boolean).join(' '),
@@ -334,7 +341,7 @@ function AssignmentEditor({ workspace, onExpired }) {
         {showUnassigned ? 'Hide unassigned report' : 'Preview unassigned stores'}
       </Button>
       <a className="button" href={assignmentExport(service, 'coverage')}><Download size={16} /> Geographic coverage</a>
-      {recipient && <a className="button" href={assignmentExport(service, 'recipient', recipient)}><Download size={16} /> Selected technician or team</a>}
+      {recipient && <a className="button" href={assignmentExport(service, recipientScope, recipient)}><Download size={16} /> Selected technician or team</a>}
     </div>
   </Panel>
   {showUnassigned && <UnassignedStores key={service + ':' + revision}
