@@ -1999,6 +1999,32 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
                 select status, completed_date, completed_team_id from fp_member.deferred_work_orders where id=:id
             """), {"id": dwo_id}).one()
             assert order == ("Assigned", None, None)
+        # Manual adjustment can reverse recorded completion without cascading any dates.
+        assert client.post(deferred_stop, headers=headers, json=completion | {"date": "2027-01-27"}).is_success
+        before = client.get(detail).json()["stops"]
+        mark = {"action": "adjust", "affected": "2027-01-27", "reason": "Mark selected stops Not Completed",
+                "ids": [stop["id"], edited["stops"][0]["id"]], "confirm": True}
+        mark["expected"] = {str(i): "Completed" for i in mark["ids"]}
+        assert client.post(detail + "/state", headers=headers, json=mark | {"confirm": False}).status_code == 400
+        assert client.post(detail.replace("/3/", "/4/") + "/state", headers=headers, json=mark).status_code == 403
+        for invalid in [{"ids": [1]}, {"affected": "2027-01-20"}, {"expected": {}}, {"ids": mark["ids"] * 2}]:
+            assert client.post(detail + "/state", headers=headers, json=mark | invalid).status_code == 409
+        assert client.post(detail + "/state", headers=headers, json=mark | {"deferred_ids": [dwo_id]}).status_code == 400
+        assert client.get(detail).json()["stops"] == before
+        assert client.post(detail + "/state", headers=headers, json=mark).json() == {
+            "status": "Published", "items": 2, "marked": "Not Completed"}
+        assert client.post(detail + "/state", headers=headers, json=mark).status_code == 409
+        marked = client.get(detail).json()
+        assert marked["stops"] == [row | {"status": "Not Completed"} if row["id"] in mark["ids"] else row
+                                   for row in before]
+        assert marked["history"][0]["adjustment_type"] == "BET stops marked Not Completed"
+        assert marked["summary"]["completed"] == 0
+        # Re-complete the BET store so the deletion test still exercises the optional reset.
+        assert client.post(stop_path, headers=headers, json=edit).is_success
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""
+                select status, completed_date, completed_team_id from fp_member.deferred_work_orders where id=:id
+            """), {"id": dwo_id}).one() == ("Assigned", None, None)
         with api_environment.begin() as conn:
             assert conn.scalar(text("select rain_delay from fp_member.schedule_items where id=:id"),
                                {"id": adjust["ids"][0]}) is True

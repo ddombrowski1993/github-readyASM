@@ -544,23 +544,28 @@ def sync_deferred_stop_completion(order, item, status, notes=""):
         order.completed_team_id = None
 
 
+def apply_schedule_item_status(session, items, status, notes=""):
+    """Apply the legacy status rules to already scoped stops in the caller's transaction."""
+    for item in items:
+        item.status = status
+        if notes:
+            item.completion_notes = notes
+        if item.deferred_work_order_id:
+            dwo = session.get(DeferredWorkOrder, item.deferred_work_order_id)
+            if dwo:
+                sync_deferred_stop_completion(dwo, item, status, notes)
+        if status in ("Rain Delay", "Needs Rescheduled"):
+            item.original_schedule_date = item.original_schedule_date or item.schedule_date
+            item.rain_delay = status == "Rain Delay"
+            item.weather_notes = notes
+
+
 def update_schedule_items_status(item_ids, status, notes=""):
     if not item_ids:
         return 0
     with session_scope() as session:
         items = session.scalars(select(ScheduleItem).where(ScheduleItem.id.in_(item_ids))).all()
-        for item in items:
-            item.status = status
-            if notes:
-                item.completion_notes = notes
-            if item.deferred_work_order_id:
-                dwo = session.get(DeferredWorkOrder, item.deferred_work_order_id)
-                if dwo:
-                    sync_deferred_stop_completion(dwo, item, status, notes)
-            if status in ("Rain Delay", "Needs Rescheduled"):
-                item.original_schedule_date = item.original_schedule_date or item.schedule_date
-                item.rain_delay = status == "Rain Delay"
-                item.weather_notes = notes
+        apply_schedule_item_status(session, items, status, notes)
     log_action("schedule item statuses updated", "schedule_items", description=f"{len(item_ids)} items marked {status}")
     return len(item_ids)
 

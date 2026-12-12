@@ -96,8 +96,9 @@ def change_run_state(session, run, data, actor):
     return result
 
 
+MARK_UNFINISHED = "Mark selected stops Not Completed"
 BET_DELAY_REASONS = ("Rain Delay", "Snow Delay", "Crew Call-Off", "Team Unavailable", "Manual Schedule Adjustment", "Other",
-                     "Deferred Work Orders Completed Instead", "Pull Future Work Forward")
+                     "Deferred Work Orders Completed Instead", "Pull Future Work Forward", MARK_UNFINISHED)
 
 
 def deferred_choices(query):
@@ -112,6 +113,26 @@ def deferred_choices(query):
     """)
 
 
+def _mark_unfinished(session, run, affected, ids, expected, notes, actor):
+    selected = select(ScheduleItem).where(
+        ScheduleItem.schedule_id == run, ScheduleItem.schedule_date == affected,
+        ScheduleItem.work_type.in_((GROUP, "Deferred Work Order")), ScheduleItem.id.in_(ids),
+    )
+    # Match the order-before-stop lock sequence used by individual deferred edits.
+    order_ids = selected.with_only_columns(ScheduleItem.deferred_work_order_id)
+    orders = session.scalars(select(DeferredWorkOrder).where(
+        DeferredWorkOrder.id.in_(order_ids),
+    ).order_by(DeferredWorkOrder.id).with_for_update()).all()
+    items = session.scalars(selected.order_by(ScheduleItem.id).with_for_update()).all()
+    if (len(items) != len(ids) or expected != {str(item.id): item.status for item in items}
+            or {item.deferred_work_order_id for item in items if item.deferred_work_order_id} != {o.id for o in orders}):
+        raise TerritoryConflict("The selected stops changed. Refresh and review their statuses before saving.")
+    scheduler.apply_schedule_item_status(session, items, "Not Completed", notes)
+    session.add(AuditLog(action_type="BET stops marked Not Completed", table_name="schedules", record_id=run,
+                         description=f"{actor} marked {len(items)} stops on {affected} Not Completed. Stops {ids}. {notes}".strip()))
+    return {"status": "Published", "items": len(items), "marked": "Not Completed"}
+
+
 def adjust_published_run(session, run, data, actor):
     affected = date.fromisoformat(str(data.get("affected", "")))
     ids, weekdays = data.get("ids"), data.get("weekdays")
@@ -123,14 +144,18 @@ def adjust_published_run(session, run, data, actor):
     if reason == "Deferred Work Orders Completed Instead" and not deferred:
         raise ValueError("Select at least one deferred work order.")
     pulling = reason == "Pull Future Work Forward"
+    marking = reason == MARK_UNFINISHED
+    if marking and (not ids or deferred):
+        raise ValueError("Select existing stops without assigning new deferred orders.")
     if pulling and (not ids or deferred):
         raise ValueError("Choose future BET stops to pull forward.")
-    target = date.fromisoformat(str(data.get("resume", ""))) if ids else affected
+    moving = ids and not marking
+    target = date.fromisoformat(str(data.get("resume", ""))) if moving else affected
     if pulling and target >= affected:
         raise ValueError("Choose a working date before the future source date.")
-    if ids and not pulling and (target <= affected or target.year >= 9999):
+    if moving and not pulling and (target <= affected or target.year >= 9999):
         raise ValueError("Choose a target date after the affected date.")
-    if ids and (type(capacity) is not int or not 1 <= capacity <= 50 or not isinstance(weekdays, list)
+    if moving and (type(capacity) is not int or not 1 <= capacity <= 50 or not isinstance(weekdays, list)
             or not weekdays or any(day not in DAYS for day in weekdays)):
         raise ValueError("Choose workdays and a daily capacity from 1 to 50.")
     if reason not in BET_DELAY_REASONS or not isinstance(notes, str) or len(notes) > 8000:
@@ -144,6 +169,8 @@ def adjust_published_run(session, run, data, actor):
         ScheduleItem.schedule_id == run, ScheduleItem.work_type == GROUP,
     ).limit(1)):
         return None
+    if marking:
+        return _mark_unfinished(session, run, affected, ids, data.get("expected"), notes, actor)
     items = session.scalars(select(ScheduleItem).where(
         ScheduleItem.schedule_id == run, ScheduleItem.id.in_(ids), ScheduleItem.work_type == GROUP,
         ScheduleItem.schedule_date == affected,
