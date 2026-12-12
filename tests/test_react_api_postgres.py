@@ -4229,6 +4229,8 @@ def test_pmt_month_range_and_draft_downloads(api_environment):
                                                          "schedule_date": "2027-03-01"}]}).status_code == 400
         assert post("draft", params | {"edits": [feb | {"sequence_number": 2}, jan]}).status_code == 400
         swap = params | {"edits": [feb, jan], "name": "Swap January and February"}
+        assert post("draft", swap | {"source_version": "stale"}).status_code == 409
+        swap["source_version"] = preview["draft_version"]
         moved = post("draft", swap).json()
         assert [row["stores"] for row in moved["months"] if row["employee_id"] == 1] == [
             second["store_number"], first["store_number"]]

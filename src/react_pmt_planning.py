@@ -259,6 +259,11 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         data.get("avoid_holidays", True) is True, data.get("avoid_pto", True) is True, mode, territories, workday=workday, query=query,
     )
     owner_changes = []
+    if "source_version" in data:
+        source = {"targets": json_records(summary), "draft": json_records(draft),
+                  "unscheduled": json_records(overflow), "owner_changes": []}
+        if data["source_version"] != sha256(json.dumps(source, sort_keys=True).encode()).hexdigest():
+            raise TerritoryConflict("Draft inputs changed. Regenerate the schedule before editing.")
     if "edits" in data:
         draft = apply_draft_edits(draft, data["edits"], start, end, target_values, by_tech, directions)
         if "original_employee_id" in draft:

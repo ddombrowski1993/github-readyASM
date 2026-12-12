@@ -20,7 +20,7 @@ export function Grid({ columns, rows, id, action }) {
 export function Pager({ page, total, setPage, size = 25, allowJump = false }) {
   const lastPage = Math.max(1, Math.ceil(total / size))
   return <div className="pagination"><span>{total.toLocaleString()} results</span><div>
-    <Button icon={ChevronLeft} disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+    <Button type="button" icon={ChevronLeft} disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
     {allowJump && lastPage > 1 ? <form key={page} className="page-jump" onSubmit={event => {
       event.preventDefault()
       setPage(Number(new FormData(event.currentTarget).get('page')))
@@ -31,7 +31,7 @@ export function Pager({ page, total, setPage, size = 25, allowJump = false }) {
       <span>of {lastPage}</span>
       <Button type="submit">Go to page</Button>
     </form> : <span>Page {page}</span>}
-    <Button icon={ChevronRight} disabled={page * size >= total} onClick={() => setPage(page + 1)}>Next</Button>
+    <Button type="button" icon={ChevronRight} disabled={page * size >= total} onClick={() => setPage(page + 1)}>Next</Button>
   </div></div>
 }
 

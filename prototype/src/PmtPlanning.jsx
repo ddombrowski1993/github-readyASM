@@ -218,8 +218,9 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   async function applyEdits(changes) {
     setBusy(true); setProblem(''); setReview(null); setPublishConfirmed(false)
     try {
-      const updated = await api(endpoint + '/draft', request({ ...draftParameters(), edits: changes }))
-      setDraft(updated)
+      const source_version = draft.source_version || draft.draft_version
+      const updated = await api(endpoint + '/draft', request({ ...draftParameters(), source_version, edits: changes }))
+      setDraft({ ...updated, source_version })
       if (updated.owner_changes.length) setPublication('new-cycle')
       setEdits(changes)
       setEditorOpen(false)
@@ -386,7 +387,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
       {!!draft.unscheduled.length && <Button disabled={busy || editorOpen} onClick={() => downloadDraft('unscheduled')}>Unscheduled stores Excel</Button>}
       <Button disabled={busy} onClick={invalidate}>Clear draft</Button>
       {editorOpen && <DraftEditor rows={draft.draft} busy={busy} apply={applyEdits} start={start} months={months} targets={draft.targets}
-        allowTransfer={canTransfer} />}
+        allowTransfer={canTransfer} prior={edits} />}
       {temporary?.changed && <p className="help-notice">To publish changed assignments, save them in Import PMT assignments and rebuild from the saved roster first.</p>}
       {!!draft.draft.length && !editorOpen && !temporary?.changed && <><div className="inline-edit">
         <label>Schedule name <input disabled={busy} maxLength={220} value={effectiveName} onChange={event => {
@@ -419,18 +420,29 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   </Panel>
 }
 
-function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer }) {
-  const [drag, setDrag] = useState(null)
+function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer, prior }) {
+  const [destination, setDestination] = useState(null)
+  function dropTarget(event, source) {
+    const handle = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-draft-index]')
+    if (!handle || handle.closest('form') !== event.currentTarget.closest('form')) return null
+    const target = Number(handle.dataset.draftIndex)
+    return target !== source && group(changes[source]) === group(changes[target]) ? target : null
+  }
+  const [search, setSearch] = useState('')
+  const [person, setPerson] = useState('')
+  const [period, setPeriod] = useState('')
+  const [page, setPage] = useState(1)
   const periods = Array.from({ length: months }, (_, i) => {
     const offset = monthIndex(start) + i - 1
     return Math.floor(offset / 12) + '-' + String(offset % 12 + 1).padStart(2, '0')
   })
-  const [changes, setChanges] = useState(() => rows.map(row => ({
+  const [original] = useState(() => rows.map(row => ({
     employee_id: row.original_employee_id ?? row.employee_id, target_employee_id: row.employee_id, store_id: row.store_id,
     planned_month: row.month_start.slice(0, 7),
     schedule_date: row.schedule_date.slice(0, 10), sequence_number: row.sequence_number,
     notes: row.notes || '', status: row.status, estimated_drive_time: row.estimated_drive_time || '',
   })))
+  const [changes, setChanges] = useState(original)
 
   function update(index, field, value) {
     setChanges(current => current.map((row, position) => index === position ? { ...row, [field]: value } : row))
@@ -463,16 +475,46 @@ function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer 
   changes.forEach(row => sizes.set(group(row), (sizes.get(group(row)) || 0) + 1))
   const sorted = changes.map((row, index) => ({ ...rows[index], ...row, index }))
     .sort((a, b) => group(a).localeCompare(group(b)) || order(a, b))
+  const term = search.trim().toLowerCase()
+  const matched = sorted.filter(row => (!person || String(row.target_employee_id) === person)
+    && (!period || row.planned_month === period)
+    && (!term || [row.store_number, row.address, row.city, row.state, row.zip].join(' ').toLowerCase().includes(term)))
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(matched.length / 25)))
+  const positions = new Set()
+  const invalid = sorted.filter(row => {
+    const key = group(row) + ':' + row.sequence_number
+    const duplicate = positions.has(key)
+    positions.add(key)
+    return duplicate || !Number.isInteger(row.sequence_number) || row.sequence_number < 1 ||
+      row.sequence_number > sizes.get(group(row)) || row.schedule_date.slice(0, 7) !== row.planned_month
+  })
+  const modified = changes.filter((row, index) => Object.keys(row).some(key => row[key] !== original[index][key]))
   const over = targets.flatMap(row => periods.filter(month => sizes.get(row.employee_id + ':' + month) > row.monthly_target)
     .map(month => row.technician_name + ' · ' + month + ' exceeds the target of ' + row.monthly_target))
-  return <form onSubmit={event => { event.preventDefault(); apply(changes) }}>
+  return <form onSubmit={event => {
+    event.preventDefault()
+    if (invalid.length || over.length || busy) return
+    const edits = new Map(prior.map(row => [row.store_id, row]))
+    modified.forEach(row => edits.set(row.store_id, row))
+    apply([...edits.values()])
+  }}>
     <p className="thresholds">Drag store numbers within a route or use the arrows. Moving to a different month appends the stop and keeps the day when possible. Review manual dates for time off and holidays. Drive time appears in draft exports only.</p>
     {allowTransfer && <p>Choose another included technician to propose a PMT transfer. It stays in this draft until separately confirmed at new-cycle publication.</p>}
     {over.map((text, i) => <p role="alert" key={i}>{text}. Move another stop before applying.</p>)}
     <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0, margin: 0 }}>
+    <div className="filterbar">
+      <SearchBox placeholder="Find a draft store or address…" value={search} onChange={value => { setSearch(value); setPage(1) }} />
+      <Select label="Edit technician" value={person} onChange={value => { setPerson(value); setPage(1) }}
+        options={[{ value: '', label: 'All technicians' }, ...targets.map(row => ({ value: String(row.employee_id), label: row.technician_name }))]} />
+      <Select label="Edit month" value={period} onChange={value => { setPeriod(value); setPage(1) }}
+        options={[{ value: '', label: 'All months' }, ...periods]} />
+      <Button type="button" onClick={() => { setSearch(''); setPerson(''); setPeriod(''); setPage(1) }}>Clear editor filters</Button>
+    </div>
+    <p aria-live="polite">{matched.length} matching stops · {modified.length} changed across all pages. Applying includes hidden edits.</p>
+    {!!invalid.length && <p role="alert">Check planned dates and unique stop positions for stores {invalid.map(row => row.store_number).join(', ')}.</p>}
     <Grid id="store_id" columns={{ technician: 'Technician', store: 'Store', month: 'Planned month', date: 'Scheduled date',
       position: 'Stop order', status: 'Status', notes: 'Notes', estimate: 'Estimated drive time' }}
-      rows={sorted.map(row => {
+      rows={matched.slice((currentPage - 1) * 25, currentPage * 25).map(row => {
         const index = row.index
         return {
         store_id: row.store_id,
@@ -480,19 +522,24 @@ function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer 
           onChange={event => move(index, row.planned_month, null, Number(event.target.value))}>
           {targets.map(tech => <option value={tech.employee_id} key={tech.employee_id}>{tech.technician_name}</option>)}
         </select> : row.technician,
-        store: <span draggable={!busy} style={{ cursor: 'grab', display: 'inline-flex', alignItems: 'center' }}
-          aria-label={'Drag store ' + row.store_number} onDragStart={() => setDrag(index)} onDragEnd={() => setDrag(null)}
-          onDragOver={event => { if (drag != null && group(changes[drag]) === group(row)) event.preventDefault() }}
-          onDrop={event => {
-            event.preventDefault()
-            if (drag != null && group(changes[drag]) === group(row)) move(drag, row.planned_month, row.sequence_number)
-            setDrag(null)
+        store: <span data-draft-index={index} className={'badge ' + (destination === index ? 'mint' : 'blue')}
+          style={{ cursor: 'grab', touchAction: 'none', userSelect: 'none', minHeight: 40, paddingInline: 12 }}
+          aria-label={'Drag store ' + row.store_number} onPointerDown={event => {
+            if (!busy && event.isPrimary && event.button === 0) event.currentTarget.setPointerCapture(event.pointerId)
+          }} onPointerMove={event => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) setDestination(dropTarget(event, index))
+          }} onLostPointerCapture={() => setDestination(null)}
+          onPointerUp={event => {
+            if (busy || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+            const target = dropTarget(event, index)
+            if (target != null) move(index, row.planned_month, changes[target].sequence_number)
+            setDestination(null)
           }}><GripVertical size={16} />{row.store_number}</span>,
         month: <select aria-label={'Planned month for store ' + row.store_number} value={row.planned_month}
           onChange={event => move(index, event.target.value)}>{periods.map(value => <option key={value}>{value}</option>)}</select>,
         date: <input required type="date" aria-label={'Date for store ' + row.store_number} value={changes[index].schedule_date}
           onChange={event => update(index, 'schedule_date', event.target.value)} />,
-        position: <div className="inline-edit"><input required type="number" min="1" max={sizes.get(group(row))}
+        position: <div className="inline-edit" style={{ flexWrap: 'nowrap', padding: 0 }}><input style={{ width: '5rem' }} required type="number" min="1" max={sizes.get(group(row))}
           aria-label={'Stop order for store ' + row.store_number} value={changes[index].sequence_number}
           onChange={event => update(index, 'sequence_number', Number(event.target.value))} />
           <Button type="button" icon={ArrowUp} disabled={changes[index].sequence_number <= 1}
@@ -508,7 +555,8 @@ function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer 
         estimate: <input aria-label={'Estimated drive time for store ' + row.store_number} maxLength={100} value={changes[index].estimated_drive_time}
           onChange={e => update(index, 'estimated_drive_time', e.target.value)} />,
       }})} />
-    <Button type="submit" variant="primary" disabled={busy || !!over.length}>Apply draft edits</Button>
+    {matched.length > 25 && <Pager page={currentPage} total={matched.length} setPage={setPage} />}
+    <Button type="submit" variant="primary" disabled={busy || !!over.length || !!invalid.length}>Apply draft edits</Button>
     </fieldset>
   </form>
 }
