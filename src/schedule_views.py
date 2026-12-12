@@ -433,14 +433,14 @@ def pmt_run_export(run_id, *, query):
     )
 
 
-def report_bytes(frame, format_name, title):
+def report_bytes(frame, format_name, title, *, notes="", max_columns=9):
     clean = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
     if format_name == "csv":
         return csv_bytes(clean)
     if format_name == "xlsx":
         return excel_bytes(clean)
     output = BytesIO()
-    build_pdf_document(output, title, clean, max_rows=None)
+    build_pdf_document(output, title, clean, notes=notes, max_rows=None, max_columns=max_columns)
     return output.getvalue()
 def managed_schedule_queue(engine, accounts, user_id, query, params):
     from datetime import date, timedelta

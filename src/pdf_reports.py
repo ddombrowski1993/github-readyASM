@@ -75,7 +75,7 @@ def fit_pdf_dataframe(df, available_width, max_columns=9, max_rows=80, font_size
     return fit_pdf_table(rows, available_width, font_size=font_size, header_color=header_color)
 
 
-def build_pdf_document(destination, title, df, notes="", max_rows=80):
+def build_pdf_document(destination, title, df, notes="", max_rows=80, *, max_columns=9):
     doc = SimpleDocTemplate(destination, pagesize=landscape(letter), rightMargin=32, leftMargin=32, topMargin=28, bottomMargin=28)
     styles = getSampleStyleSheet()
     story = [
@@ -88,7 +88,7 @@ def build_pdf_document(destination, title, df, notes="", max_rows=80):
     if df.empty:
         story.append(Paragraph("No records matched the selected filters.", styles["Normal"]))
     else:
-        story.append(fit_pdf_dataframe(df, doc.width, max_columns=9, max_rows=max_rows, font_size=7))
+        story.append(fit_pdf_dataframe(df, doc.width, max_columns=max_columns, max_rows=max_rows, font_size=7))
     doc.build(story)
 
 

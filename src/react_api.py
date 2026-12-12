@@ -1390,9 +1390,19 @@ def combined_schedule(request):
                 "schedule_date", "day_of_week", "sequence_number", "team_name", "technician", "store_number",
                 "address", "city", "work_type", "status", "completion_notes",
             ])
+            if format_name == "pdf":
+                frame = frame.rename(columns={
+                    "schedule_date": "Date", "day_of_week": "Day", "sequence_number": "Stop", "team_name": "Team",
+                    "technician": "Technician", "store_number": "Store", "address": "Address", "city": "City",
+                    "work_type": "Service", "status": "Status", "completion_notes": "Notes",
+                })
         mime = {"csv": "text/csv", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 "pdf": "application/pdf"}[format_name]
-        return Response(schedule_views.report_bytes(frame, format_name, "Schedule agenda"), media_type=mime, headers={
+        label = schedule_views.WORK_GROUPS.get(view, "All-in-One")
+        content = schedule_views.report_bytes(
+            frame, format_name, "Schedule agenda", notes=f"{label}: {start} to {end}", max_columns=len(frame.columns),
+        )
+        return Response(content, media_type=mime, headers={
             "Content-Disposition": f'attachment; filename="schedule-{view}.{format_name}"',
         })
     return JSONResponse({"rows": workflows.json_records(frame), "totals": totals, "filters": filters,

@@ -1743,7 +1743,9 @@ def test_pmt_run_register_preview_and_exports(api_environment):
 
 
 def test_combined_schedule_lists_services_and_filters_owner(api_environment, monkeypatch):
+    import csv
     from openpyxl import load_workbook
+    from reportlab import rl_config
     from starlette.testclient import TestClient
     from src import react_api
 
@@ -1753,6 +1755,7 @@ def test_combined_schedule_lists_services_and_filters_owner(api_environment, mon
             return cls(2027, 1, 1)
 
     monkeypatch.setattr(react_api, "date", FixtureDate)
+    monkeypatch.setattr(rl_config, "pageCompression", 0)
 
     with api_environment.begin() as conn:
         conn.execute(text("""
@@ -1764,6 +1767,7 @@ def test_combined_schedule_lists_services_and_filters_owner(api_environment, mon
                    (1,'2027-01-10',1,1,2,null,'Calibration','Completed',false,now(),now()),
                    (1,'2027-01-11',1,1,2,null,'PMT','Scheduled',false,now(),now());
             UPDATE fp_member.schedule_items SET pmt_schedule_run_id=2 WHERE schedule_date='2027-01-11';
+            UPDATE fp_member.schedule_items SET completion_notes='Revisit' WHERE work_type='Brand Enhancement';
         """))
     origin = "https://field-planner.example.test"
     headers = {"Origin": origin}
@@ -1809,8 +1813,38 @@ def test_combined_schedule_lists_services_and_filters_owner(api_environment, mon
         assert cal.json()["totals"] == {"completed": 1, "problems": 0}
         workbook = client.get(endpoint, params=period | {"format": "xlsx"})
         assert load_workbook(BytesIO(workbook.content), read_only=True).active["A2"].value == "101"
-        assert client.get(endpoint, params=period | {"group": "bet", "format": "pdf"}).content.startswith(b"%PDF")
+        pdf = client.get(endpoint, params=period | {"group": "bet", "format": "pdf"}).content
+        assert pdf.startswith(b"%PDF")
+        assert b"Brand Enhancement: 2027-01-01 to 2027-01-31" in pdf
+        for token in (b"(Status)", b"(Notes)", b"Needs", b"Reschedul", b"Revisit"):
+            assert token in pdf
         assert client.get(endpoint.replace("/3/", "/4/"), params=period).status_code == 403
+    columns = ["schedule_date", "day_of_week", "sequence_number", "team_name", "technician",
+               "store_number", "address", "city", "work_type", "status", "completion_notes"]
+    for identifier in ("member", "manager", "admin", "outside"):
+        with TestClient(react_api.create_app(), base_url=origin) as client:
+            assert client.post("/api/login", headers=headers,
+                               json={"identifier": identifier, "password": "test-password"}).is_success
+            filters = period | {"group": "bet", "team": "1", "status": "Needs Rescheduled"}
+            exported = client.get(endpoint, params=filters | {"format": "csv"})
+            if identifier == "outside":
+                assert exported.status_code == 403
+                continue
+            assert exported.is_success, exported.text
+            reader = csv.DictReader(exported.text.splitlines())
+            assert reader.fieldnames == columns
+            stop, = reader
+            assert (stop["day_of_week"], stop["team_name"], stop["store_number"], stop["status"]) == (
+                "Sunday", "Existing BET team", "101", "Needs Rescheduled")
+            excel = client.get(endpoint, params=filters | {"format": "xlsx"})
+            with BytesIO(excel.content) as content:
+                workbook = load_workbook(content, read_only=True)
+                try:
+                    header, row = workbook.active.values
+                    assert list(header) == columns
+                    assert row[3:6] == ("Existing BET team", None, "101")
+                finally:
+                    workbook.close()
 
 
 def test_bet_route_drafts_and_publication_use_original_algorithms(api_environment):
