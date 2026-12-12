@@ -3932,6 +3932,49 @@ def test_assignment_history_reports(api_environment):
                 book.close()
 
 
+def test_large_territory_batch(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/map"
+    with api_environment.begin() as c:
+        c.exec_driver_sql("""
+            update fp_member.employees set home_latitude=40.1, home_longitude=-82.4 where id=2;
+            insert into fp_member.stores (store_number,latitude,longitude,active,assigned_brand_team_id,created_at,updated_at)
+            select (80000+i)::text,40.1+i*0.001,-82.4,true,1,now(),now() from generate_series(1,125) i;
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier":"member","password":"test-password"}).is_success
+        plan = {"layer":"pmt", "targets":[2], "sources":[], "source_mode":"Unassigned stores only",
+                "count":125, "distance":None, "initial":True}
+        preview = client.post(base + "/rebalance", headers=headers, json=plan).json()
+        selected = [row["store_id"] for row in preview["rows"]]
+        assert len(selected) == 125
+        plan.update(selected=selected, signature=preview["signature"], apply=True, confirm=True)
+        response = client.post(base + "/rebalance", headers=headers, json=plan)
+        assert len(response.json()["changes"]) == 125
+        assert client.post(base + "/rebalance", headers=headers, json=plan).status_code == 409
+
+        def batch():
+            rows = client.get(base).json()["stores"]
+            return {"layer":"pmt", "target":1, "confirm":True, "stores":[
+                {"id":r["id"], "version":r["updated_at"]} for r in rows if r["id"] in selected]}
+
+        payload = batch()
+        assert len(client.post(base + "/preview", headers=headers, json=payload).json()) == 125
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.stores set updated_at=now() where id=126")
+        assert client.post(base + "/assign", headers=headers, json=payload).status_code == 409
+        with api_environment.connect() as c:
+            assert c.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=2")) == 125
+        assert len(client.post(base + "/assign", headers=headers, json=batch()).json()) == 125
+        with api_environment.connect() as c:
+            assert c.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=1 and assigned_brand_team_id=1")) == 126
+            assert c.scalar(text("select count(*) from fp_member.pmt_assignment_changes")) == 250
+
+
 def test_territory_rebalance_preserves_existing_assignment_layers(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

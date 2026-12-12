@@ -151,7 +151,8 @@ function AssignmentEditor({ workspace, onExpired }) {
   const areas = data.areas.filter(area => (!areaType || area.area_type === areaType) &&
     (!employee || (employee === 'unassigned' ? area.employee_id == null && area.team_id == null
       : employee.startsWith('team:') ? 'team:' + area.team_id === employee : String(area.employee_id) === employee)))
-  const selectedStores = data.stores.filter(row => selected.includes(row.id))
+  const selectedIds = new Set(selected)
+  const selectedStores = data.stores.filter(row => selectedIds.has(row.id))
   const refresh = () => setRevision(value => value + 1)
   const toggleStore = id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
   const assignmentExport = (layer, scope, recipient = '') => '/api/' + path + '/export?' +
@@ -297,6 +298,7 @@ function AreaRefresh({ layer, path, onSaved, onExpired }) {
 }
 
 function AssignmentReview({ path, service, rows, onExpired, onSave }) {
+  const [page, setPage] = useState(1)
   const { data, error } = useResource(path + '/options', onExpired)
   const [target, setTarget] = useState('')
   const [preview, setPreview] = useState(null)
@@ -320,10 +322,11 @@ function AssignmentReview({ path, service, rows, onExpired, onSave }) {
   return <Panel title={'Reassign ' + serviceLabels[service] + ' stores'} subtitle="Review current and proposed assignments before saving.">
     {!data ? <Pending error={error} /> : <div className="map-selection"><Select label="New assignment" value={target}
       options={[{ label: 'Choose recipient', value: '' }, { label: 'Unassigned', value: 'none' }, ...data[service].map(item => ({ label: item.name, value: String(item.id) }))]}
-      onChange={value => { setTarget(value); setPreview(null) }} />
-      <Button disabled={busy || !target || rows.length > 60} onClick={() => submit(false)}>Preview assignment changes</Button></div>}
-    {rows.length > 60 && <p role="alert">Select at most 60 stores per assignment batch.</p>}
-    {preview && <><Grid rows={preview} id="id" columns={{ store: 'Store', from: 'Current assignment', to: 'Proposed assignment' }} />
+      disabled={busy} onChange={value => { setTarget(value); setPreview(null); setPage(1) }} />
+      <Button disabled={busy || !target} onClick={() => submit(false)}>Preview assignment changes</Button></div>}
+    {preview && <><p role="status">{preview.length} changes across {rows.length} selected stores</p>
+      <Grid rows={preview.slice((page - 1) * 50, page * 50)} id="id" columns={{ store: 'Store', from: 'Current assignment', to: 'Proposed assignment' }} />
+      {preview.length > 50 && <Pager page={page} setPage={setPage} total={preview.length} size={50} allowJump />}
       <Button variant="primary" disabled={!preview.length || busy} onClick={() => submit(true)}>Confirm and save assignments</Button>
       {service === 'pmt' && <p className="thresholds">Review published schedules in PMT reconciliation after assignment changes.</p>}</>}
     {problem && <p role="alert">{problem}</p>}

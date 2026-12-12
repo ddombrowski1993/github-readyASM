@@ -46,11 +46,11 @@ def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None,
     layer, target, stores = data.get("layer"), data.get("target"), data.get("stores")
     if not isinstance(layer, str) or layer not in LAYERS or (target is not None and (type(target) is not int or target <= 0)):
         raise ValueError("Select a valid assignment layer and recipient.")
-    if (not isinstance(stores, list) or not 1 <= len(stores) <= 60
+    if (not isinstance(stores, list) or not stores
             or any(not isinstance(item, dict) or type(item.get("id")) is not int
                    or not isinstance(item.get("version"), str) for item in stores)
             or len({item["id"] for item in stores}) != len(stores)):
-        raise ValueError("Select between 1 and 60 distinct stores with current versions.")
+        raise ValueError("Select distinct stores with current versions.")
     if save and data.get("confirm") is not True:
         raise ValueError("Confirm the proposed assignment changes before saving.")
     group = LAYERS[layer]
@@ -70,8 +70,11 @@ def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None,
         recipient.full_name if recipient else "Unassigned"
     )
     versions = {item["id"]: item["version"] for item in stores}
-    query = select(Store).where(Store.id.in_(versions)).order_by(Store.id)
-    records = session.scalars(query.with_for_update() if save else query).all()
+    records = []
+    identifiers = sorted(versions)
+    for offset in range(0, len(identifiers), 1000):
+        query = select(Store).where(Store.id.in_(identifiers[offset:offset + 1000])).order_by(Store.id)
+        records.extend(session.scalars(query.with_for_update() if save else query).all())
     if len(records) != len(stores):
         raise TerritoryConflict("Some selected stores are no longer available. Refresh before retrying.")
     changes = []
@@ -670,9 +673,9 @@ def rebalance_preview(session, data):
             or not isinstance(sources, list) or len(sources) > 50 or any(type(value) is not int for value in sources)
             or set(targets).intersection(sources) or (source_mode == REBALANCE_SOURCES[1] and not sources)):
         raise ValueError("Select receiving technicians and any required source technicians.")
-    if type(count) is not int or not 1 <= count <= 60 or (distance is not None and (
+    if type(count) is not int or not 1 <= count <= 2147483647 or (distance is not None and (
             type(distance) not in (float, int) or not isfinite(distance) or not 0 < distance <= 10000)):
-        raise ValueError("Choose 1 to 60 moves and a valid distance limit.")
+        raise ValueError("Choose a positive move count and a valid distance limit.")
     group = LAYERS[layer]
     employee_field, team_field = (GROUPS[group][field] for field in ("employee_field", "team_field"))
     query = partial(read_query, session=session)
@@ -684,6 +687,7 @@ def rebalance_preview(session, data):
         raise ValueError("Choose source technicians in this workspace.")
     stores = territory_reports.stores_query(query)
     stores = stores[stores["service_type"].eq("Standard")]
+    count = min(count, max(1, len(stores)))
     center, geocode = workspace_geocoder(session, query)
 
     @lru_cache(maxsize=128)
@@ -703,7 +707,7 @@ def rebalance_preview(session, data):
             stores, summary, employee_field, f"{layer}_person", source_mode, target_employee_ids=targets, **shared,
         )
     overrides = data.get("overrides", [])
-    if (not isinstance(overrides, list) or len(overrides) > 60
+    if (not isinstance(overrides, list) or len(overrides) > len(stores)
             or any(not isinstance(item, dict) or type(item.get("id")) is not int
                    or type(item.get("target")) is not int or item["target"] not in eligible
                    for item in overrides)
@@ -777,8 +781,8 @@ def apply_rebalance(session, data, actor):
     if data.get("confirm") is not True:
         raise ValueError("Confirm the suggested assignments before applying them.")
     rows = [row for row in reviewed_rebalance(session, data) if row["include"]]
-    if not 1 <= len(rows) <= 60:
-        raise ValueError("Choose between 1 and 60 stores to move.")
+    if not rows:
+        raise ValueError("Choose at least one store to move.")
     layer = data["layer"]
     tables = ["stores", "teams", "map_areas"]
     if layer == "pmt":

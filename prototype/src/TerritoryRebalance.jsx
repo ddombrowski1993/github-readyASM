@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useState } from 'react'
 import { Button, Panel, Select } from './ui'
 import { Pending, post, useResource } from './live'
-import { Grid, MapDownload } from './workflows'
+import { Grid, MapDownload, Pager } from './workflows'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const sourceModes = ['Unassigned stores only', 'Pull from selected technicians', 'Pull from overloaded technicians', 'All stores']
@@ -57,6 +57,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
   const [targets, setTargets] = useState([])
   const [sources, setSources] = useState([])
   const [count, setCount] = useState(20)
+  const [page, setPage] = useState(1)
   const [distance, setDistance] = useState('')
   const [initial, setInitial] = useState(false)
   const [preview, setPreview] = useState(null)
@@ -81,7 +82,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
   const moves = new Map(preview?.rows.map(row => [row.store_id, row]))
   const byId = new Map(stores.map(store => [store.id, store]))
   const pending = groups.length > 0 || marked.length > 0
-  const valid = selected.length > 0 && selected.length <= 60
+  const valid = selected.length > 0
   const current = store => store[layer] || store[layer + '_team'] || 'Unassigned'
   const color = row => included.has(row.id) ? '#00a86b' : moves.has(row.id) ? '#ff7a00' : technicianColor(row[layer + '_id'])
   const label = row => included.has(row.id) ? 'Included' : moves.has(row.id) ? 'Excluded' : 'Current · ' + current(row)
@@ -150,6 +151,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
       } else {
         const result = await post(path + '/rebalance', { ...payload, overrides: edits })
         setPreview(result)
+        setPage(1)
         setOverrides(edits)
         select(result.rows.filter(row => !next || next.has(row.store_id)).map(row => row.store_id))
         if (next) setNotice('Updated preview. Review the selected moves before saving.')
@@ -167,7 +169,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
     <form onSubmit={event => { event.preventDefault(); submit() }}>
       <div className="filterbar">
         <Select label="Source stores" value={mode} options={sourceModes} onChange={value => update(setMode, value)} />
-        <label className="select-control">Maximum moves <input required min={1} max={60} type="number" value={count}
+        <label className="select-control">Maximum moves <input required min={1} type="number" value={count}
           onChange={event => update(setCount, event.target.value)} /></label>
         <label className="select-control">Distance limit in miles <input min={1} max={10000} type="number"
           value={distance} placeholder="No limit" onChange={event => update(setDistance, event.target.value)} /></label>
@@ -197,7 +199,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
             filename={layer + '_rebalance_preview_map.html'} stores={stores} bases={involvedBases} disabled={pending}
             selected={selected} color={color} label={label} details={details}>Download rebalance map</MapDownload>
         </div>
-        <Grid id="store_id" rows={preview.rows} columns={{ store_number: 'Store', city: 'City', current_technician: 'Current technician',
+        <Grid id="store_id" rows={preview.rows.slice((page - 1) * 50, page * 50)} columns={{ store_number: 'Store', city: 'City', current_technician: 'Current technician',
           distance_from_current_home: 'Current miles', distance_from_target_home: 'New miles', distance_improvement: 'Miles saved',
           reason: 'Reason', review_flag: 'Review' }}
           action={row => <div className="filterbar">
@@ -208,6 +210,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
               options={data[layer].filter(item => item.id !== row.current_employee_id).map(item => ({ value: item.id, label: item.name }))}
               onChange={target => revise([{ ids: [row.store_id], target }])} />
           </div>} />
+        {preview.rows.length > 50 && <Pager page={page} setPage={setPage} total={preview.rows.length} size={50} allowJump />}
         {selected.length > 0 && <Grid id="id" rows={impactFor(preview, included)}
           columns={{ name: 'Technician', before: 'Before', after: 'After selected moves', change: 'Change' }} />}
         <p className="thresholds">Green marks selected moves. Orange marks exclusions. Other colors show current territories.
@@ -246,7 +249,6 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
           <Button variant="primary" disabled={!!marked.length} onClick={() => revise(groups)}>Update move preview</Button>
           <Button onClick={resetDrawing}>Discard area edits</Button>
         </div>}
-        {selected.length > 60 && <p role="alert">Include up to 60 moves per save.</p>}
         <label className="checkbox-row"><input type="checkbox" disabled={pending || !valid} checked={confirm} onChange={event => setConfirm(event.target.checked)} />
           Confirm changing {selected.length} store assignments</label>
         <Button variant="primary" disabled={busy || pending || !confirm || !valid} onClick={() => submit('apply')}>Apply selected moves</Button>

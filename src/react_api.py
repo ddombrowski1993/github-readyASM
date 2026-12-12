@@ -1934,7 +1934,7 @@ def workspace_map(request):
 
 async def map_rebalance(request):
     require_origin(request)
-    return await run_in_threadpool(process_map_rebalance, request, await json_payload(request, limit=32 * 1024))
+    return await run_in_threadpool(process_map_rebalance, request, await json_payload(request, limit=1024 * 1024))
 
 
 def process_map_rebalance(request, data):
@@ -2007,7 +2007,7 @@ def map_history(request):
 
 async def map_edit(request):
     require_origin(request)
-    limit = 128 * 1024 if request.path_params["operation"] in ("split", "auto") else 4096
+    limit = 1024 * 1024 if request.path_params["operation"] in ("preview", "assign", "split", "auto") else 4096
     return await run_in_threadpool(map_edit_transaction, request, await json_payload(request, limit=limit))
 
 
