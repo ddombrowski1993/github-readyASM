@@ -86,6 +86,55 @@ export function MapDownload({ children, ...options }) {
   </Button>{error && <span role="alert">{error}</span>}</>
 }
 
+function AssignmentSummary({ path, service, onExpired }) {
+  const [page, setPage] = useState(1)
+  const [missing, setMissing] = useState(false)
+  const [query, setQuery] = useState('')
+  const [rank, setRank] = useState(1)
+  const { data, error } = useResource(path, onExpired)
+  const gaps = useResource(missing ? path + '&page=' + page : null, onExpired)
+  if (!data) return <Pending error={error} />
+  const team = service === 'bet'
+  const coverage = data.coverage.filter(row => row['Assigned To'].toLowerCase().includes(query.trim().toLowerCase()))
+  const columns = Object.fromEntries(Object.keys(coverage[0] || {}).map(name => [name, name]))
+  return <Panel title={serviceLabels[service] + ' assignment summary'}
+    subtitle={team ? 'Team counts cover field-service stores. ' + (data.active - data.standard) + ' stores outside field service.' :
+      'Assignment counts include all active stores. Technician workloads cover field-service stores, including technicians retaining assignments.'}>
+    <div className="stats">
+      {[[team ? 'Field-service stores' : 'Active stores', data.total, 'blue'], ['Assigned', data.assigned, 'mint'],
+        ['Unassigned', data.unassigned, 'orange'], [team ? 'Teams' : 'Technicians', data.population, 'teal']].map(([label, value, tone]) =>
+        <Stat key={label} label={label} value={value} icon={ClipboardList} tone={tone} />)}
+    </div>
+    <div className="import-counts">
+      <span><b>{data.average ?? '—'}</b>Average stores</span>
+      {['largest', 'smallest'].map(size => <span key={size}><b>{data[size]?.[1] ?? '—'}</b>
+        {size === 'largest' ? 'Most' : 'Fewest'} stores · {data[size]?.[0] || 'Unavailable'}</span>)}
+      {!team && <><span><b>{data.missing_address}</b>Missing home address</span><span><b>{data.missing_home}</b>Missing home coordinates</span></>}
+      <span><b>{data.missing}</b>Missing store coordinates</span>
+    </div>
+    {!!data.missing && <details onToggle={event => setMissing(event.currentTarget.open)}>
+      <summary>Stores missing coordinates</summary>
+      {!gaps.data ? <Pending error={gaps.error} /> : <Grid rows={gaps.data} columns={{ store_number: 'Store', address: 'Address',
+        city: 'City', state: 'State', zip: 'ZIP', owner: team ? 'Team' : 'Technician' }} />}
+      <Pager page={page} setPage={setPage} total={data.missing} allowJump />
+    </details>}
+    {data.locations && <details><summary>Technician location review</summary>
+      <Grid rows={data.locations} columns={{ technician: 'Name', assigned_stores: 'Stores', home_address: 'Home address',
+        home_city: 'Home city', home_state: 'Home state', base_city: 'Base city', base_state: 'Base state',
+        home_latitude: 'Latitude', home_longitude: 'Longitude' }} />
+    </details>}
+    <h3>Geographic coverage ranking</h3>
+    <p>Estimated area uses the north–south and east–west spread of mapped stores. Drive time risk reflects territory size. Actual travel times vary.</p>
+    <SearchBox placeholder="Find a coverage area…" value={query} onChange={value => { setQuery(value); setRank(1) }} />
+    {coverage.length ? <Grid columns={columns} rows={coverage.slice((rank - 1) * 25, rank * 25).map(row => {
+      const risk = row['Drive Time Risk']
+      return { ...row, 'Drive Time Risk': <span className={'badge ' + (risk === 'High' ? 'red' : risk === 'Medium' ? 'orange' : 'mint')}>{risk}</span> }
+    })} /> : <p>No matching assignments with coordinates.</p>}
+    {coverage.length > 25 && <Pager page={rank} setPage={setRank} total={coverage.length} allowJump />}
+  </Panel>
+}
+
+
 function UnassignedStores({ path, service, onExpired }) {
   const [page, setPage] = useState(1)
   const { data, error } = useResource(path + '&preview=' + page, onExpired)
@@ -133,6 +182,7 @@ function AssignmentEditor({ workspace, onExpired }) {
   const mapStart = useRef(null)
   const [showHistory, setShowHistory] = useState(false)
   const [showUnassigned, setShowUnassigned] = useState(false)
+  const [showSummary, setShowSummary] = useState(false)
   const [showBases, setShowBases] = useState(false)
   const [areaType, setAreaType] = useState('')
   const [service, setService] = useState('pmt')
@@ -212,6 +262,9 @@ function AssignmentEditor({ workspace, onExpired }) {
         onClick={() => setEmployee(employee === tech.value ? '' : tech.value)}><i style={{ background: tech.color }} />{tech.label}</Button>)}
     </div>
     <div className="map-selection">
+      <Button aria-expanded={showSummary} onClick={() => setShowSummary(value => !value)}>
+        {showSummary ? 'Hide assignment summary' : 'Assignment summary and coverage'}
+      </Button>
       <Button disabled={!visible.length} onClick={() => setSelected(visible.map(row => row.id))}>Select visible stores</Button>
       <Button onClick={() => setEditor({})}>New territory</Button>
       {service === 'bet' && <Button aria-expanded={showBrand} onClick={() => setShowBrand(value => !value)}>
@@ -270,7 +323,9 @@ function AssignmentEditor({ workspace, onExpired }) {
   </Suspense>}
   {showRefresh && service !== 'bet' && <AreaRefresh key={service} path={path} layer={service}
     onSaved={() => { setEditor(null); setAreaType(serviceLabels[service]); setEmployee(''); refresh() }} onExpired={onExpired} />}
-  <Panel title="Assignment workbooks" subtitle="Includes active stores without coordinates.">
+  {showSummary && <AssignmentSummary key={service + ':' + revision} service={service}
+    path={path + '?summary=' + service + '&rev=' + revision} onExpired={onExpired} />}
+  <Panel title="Assignment workbooks" subtitle="Assignment lists include active stores without coordinates. Geographic coverage uses mapped stores.">
     <div className="download-row">
       <a className="button" href={assignmentExport('all', 'all')}><Download size={16} /> All assignment layers</a>
       <a className="button" href={assignmentExport(service, 'all')}><Download size={16} /> {serviceLabels[service]} assignments</a>

@@ -739,6 +739,49 @@ def technician_bases(session, layer):
     return [dict(row) for row in rows if employee_role_matches(row["role"], LAYERS[layer])]
 
 
+def assignment_summary(session, layer):
+    group = LAYERS[layer]
+    config = GROUPS[group]
+    query = partial(read_query, session=session)
+    stores = territory_reports.stores_query(query)
+    field = stores[stores.service_type.str.strip().eq("Standard")]
+    missing = stores[["latitude", "longitude"]].isna().any(axis=1)
+    result = {"active": len(stores), "standard": len(field), "missing": int(missing.sum()),
+              "coverage": json_records(geographic_coverage_summary(stores, group))}
+    if layer == "bet":
+        counts = field.groupby(config["team_field"]).size()
+        teams = team_auto_assignment(session, {"action": "options", "layer": layer}, None)["teams"]
+        names = {team["id"]: team["name"] for team in teams}
+        owners = [(names.get(int(key), "Inactive team"), int(count)) for key, count in counts.items()]
+        total, assigned, population = len(field), int(counts.sum()), len(teams)
+    else:
+        roster = territory_rebalance.technician_assignment_summary(
+            group, config["employee_field"], config["team_field"], group, query=query)
+        owners = [(row.technician, int(row.assigned_stores)) for row in roster.itertuples()]
+        total, assigned, population = len(stores), int(stores[config["employee_field"]].notna().sum()), len(roster)
+        result["missing_address"] = int(roster.home_address.fillna("").eq("").sum())
+        result["missing_home"] = int(roster[["home_latitude", "home_longitude"]].isna().any(axis=1).sum())
+        if result["missing_address"] or result["missing_home"]:
+            result["locations"] = json_records(roster[["technician", "home_address", "home_city", "home_state",
+                "base_city", "base_state", "home_latitude", "home_longitude", "assigned_stores"]])
+    result.update(total=total, assigned=assigned, unassigned=total - assigned, population=population,
+                  average=round(assigned / population) if population else None,
+                  largest=max(owners, key=lambda x: x[1], default=None),
+                  smallest=min(owners, key=lambda x: x[1], default=None))
+    return result
+
+
+def missing_locations(session, layer, page):
+    owner = Team if layer == "bet" else Employee
+    name = Team.team_name if layer == "bet" else Employee.full_name
+    field = GROUPS[LAYERS[layer]]["team_field" if layer == "bet" else "employee_field"]
+    stmt = select(Store.store_number, Store.address, Store.city, Store.state, Store.zip, name.label("owner")).outerjoin(
+        owner, owner.id == getattr(Store, field)).where(
+        Store.active.is_(True), Store.latitude.is_(None) | Store.longitude.is_(None)
+    ).order_by(Store.store_number, Store.id).limit(25).offset((page - 1) * 25)
+    return [dict(row) for row in session.execute(stmt).mappings()]
+
+
 def assignment_frame(session, layer, scope, recipient):
     stores = territory_reports.stores_query(partial(read_query, session=session))
     group = LAYERS.get(layer)

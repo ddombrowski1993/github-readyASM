@@ -2031,6 +2031,14 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
 def workspace_map(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if "summary" in request.query_params:
+            layer = request.query_params["summary"]
+            if layer not in territories.LAYERS:
+                raise ApiError(400, "Choose an assignment layer.")
+            if "page" in request.query_params:
+                _, page = search_params(request)
+                return safe_json(territories.missing_locations(session, layer, page))
+            return safe_json(territories.assignment_summary(session, layer))
         if "roster" in request.query_params:
             layer = request.query_params["roster"]
             if layer not in ("pmt", "calibration"):

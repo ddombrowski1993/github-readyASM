@@ -4795,6 +4795,7 @@ def test_assignment_bases_and_unassigned_preview(api_environment):
     endpoint = "/api/workspaces/3/map"
     with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
         assert client.get(endpoint + "?bases=pmt").status_code == 401
+        assert client.get(endpoint + "?summary=pmt").status_code == 401
         for user in ("member", "manager", "admin"):
             assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
             assert "Fixture home" not in client.get(endpoint).text
@@ -4803,6 +4804,15 @@ def test_assignment_bases_and_unassigned_preview(api_environment):
             assert client.get(endpoint + "?bases=calibration").json() == []
             assert client.get(endpoint + "?bases=unknown").status_code == 400
             for layer, total in [("pmt", 26), ("calibration", 27), ("bet", 26)]:
+                summary = client.get(endpoint + "?summary=" + layer).json()
+                assert summary["unassigned"] == total and summary["missing"] == 26
+                if layer == "pmt":
+                    assert summary["largest"] == ["Field Technician", 1]
+                missing = client.get(endpoint + "?summary=" + layer + "&page=2").json()
+                assert [r["store_number"] for r in missing] == ["326"]
+                coverage = client.get(endpoint + "/export?scope=coverage&layer=" + layer)
+                header, *values = load_workbook(BytesIO(coverage.content), read_only=True).active.values
+                assert [dict(zip(header, row)) for row in values] == summary["coverage"]
                 report = endpoint + "/export?scope=unassigned&layer=" + layer
                 assert client.get(report + "&preview=0").status_code == 400
                 first = client.get(report + "&preview=1").json()
