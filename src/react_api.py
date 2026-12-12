@@ -2332,6 +2332,15 @@ def managed_employees(request):
     return managed_operation_response(request, managed_employee_queue, "manager_rollup_employees")
 
 
+def managed_schedules(request):
+    from src.schedule_views import managed_schedule_queue
+
+    try:
+        return managed_operation_response(request, managed_schedule_queue, "manager_rollup_schedule")
+    except ValueError:
+        raise ApiError(400, "Choose an ordered date range up to one year.") from None
+
+
 def claims_actor(request):
     user = auth_required(request)
     if user["account_role"] not in {"Admin", "Manager"}:
@@ -3291,6 +3300,7 @@ def create_app(frontend=None):
         Route("/api/managed-site-visits", managed_site_visits),
         Route("/api/managed-stores", managed_stores),
         Route("/api/managed-employees", managed_employees),
+        Route("/api/managed-schedules", managed_schedules),
         Route("/api/employee-claims", employee_claims),
         Route("/api/employee-claims/{record:int}", employee_claim_write, methods=["POST"]),
         Route("/api/admin/accounts", admin_accounts),

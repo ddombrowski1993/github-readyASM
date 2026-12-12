@@ -199,7 +199,7 @@ function App() {
           <BetPlanning key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'View Schedule' && <Suspense fallback={<p role="status">Loading schedule views…</p>}>
-          <ViewSchedule key={workspace} workspace={workspace} onExpired={expire} />
+          <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} />
         </Suspense>}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} onExpired={expire} />}

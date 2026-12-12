@@ -296,3 +296,40 @@ def report_bytes(frame, format_name, title):
     output = BytesIO()
     build_pdf_document(output, title, clean, max_rows=None)
     return output.getvalue()
+def managed_schedule_queue(engine, accounts, user_id, query, params):
+    from datetime import date, timedelta
+
+    from src.react_workflows import date_range, json_records, managed_workspace_frame
+
+    start, end = date_range(params.get("start"), params.get("end"))
+    today = date.today()
+    start = start or today - timedelta(days=today.weekday())
+    end = end or start + timedelta(days=7)
+    if not 0 <= (end - start).days <= 370:
+        raise ValueError("Choose an ordered date range up to one year.")
+    frame, unavailable = managed_workspace_frame(engine, accounts, user_id, """
+        select si.schedule_date, si.work_type, si.status, coalesce(t.team_name, '') as team,
+               coalesce(e.full_name, '') as technician, s.store_number, s.city, s.state,
+               si.sequence_number, si.completion_notes
+        from schedule_items si
+        left join stores s on s.id = si.store_id
+        left join employees e on e.id = si.employee_id
+        left join teams t on t.id = si.team_id
+        where si.schedule_date between :start and :end
+        order by si.schedule_date, si.work_type, si.sequence_number, si.id
+    """, {"schedule_items", "stores", "employees", "teams"}, {"start": start, "end": end})
+    totals = {"completed": 0, "reschedule": 0, "areas": 0, "breakdown": [], "unavailable": unavailable}
+    if frame.empty:
+        return frame, totals, {}
+    for field in ("work_type", "status"):
+        if params.get(field):
+            frame = frame[frame[field].eq(params[field])]
+    if query:
+        frame = frame[frame.fillna("").astype(str).apply(
+            lambda column: column.str.contains(query, case=False, regex=False)
+        ).any(axis=1)]
+    breakdown = frame.groupby(["Managed Area", "work_type", "status"], dropna=False).size().reset_index(name="Count")
+    totals.update(completed=int(frame["status"].eq("Completed").sum()),
+                  reschedule=int(frame["status"].eq("Needs Rescheduled").sum()),
+                  areas=frame["Managed Area"].nunique(), breakdown=json_records(breakdown))
+    return frame, totals, {}

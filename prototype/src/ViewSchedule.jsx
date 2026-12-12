@@ -16,7 +16,60 @@ function dateText(date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
 }
 
-export default function ViewSchedule({ workspace, onExpired }) {
+export default function ViewSchedule({ workspace, role, onExpired }) {
+  const [managed, setManaged] = useState(false)
+  return <>
+    {['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Schedule scope">
+      <Button aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace schedule</Button>
+      <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
+    </div>}
+    {managed ? <ManagedSchedule onExpired={onExpired} /> : <WorkspaceSchedule workspace={workspace} onExpired={onExpired} />}
+  </>
+}
+
+function ManagedSchedule({ onExpired }) {
+  const start = new Date()
+  start.setDate(start.getDate() - (start.getDay() + 6) % 7)
+  const end = new Date(start)
+  end.setDate(end.getDate() + 7)
+  const [filters, setFilters] = useState({ start: dateText(start), end: dateText(end), work_type: '', status: '' })
+  const [page, setPage] = useState(1)
+  const change = (field, value) => { setFilters(current => ({ ...current, [field]: value })); setPage(1) }
+  const path = 'managed-schedules'
+  const { data, error } = useResource(path + '?' + new URLSearchParams({ ...filters, page }), onExpired)
+  const columns = { 'Managed Area': 'Managed area', schedule_date: 'Date', work_type: 'Work group', status: 'Status',
+    team: 'Team', technician: 'Technician', store_number: 'Store', city: 'City', state: 'State',
+    sequence_number: 'Stop', completion_notes: 'Notes' }
+  return <Panel title="Managed schedule" subtitle="Review planned work across managed areas.">
+    <div className="filterbar">
+      <label className="select-control">Start date<input type="date" value={filters.start} onChange={e => change('start', e.target.value)} /></label>
+      <label className="select-control">End date<input type="date" value={filters.end} onChange={e => change('end', e.target.value)} /></label>
+      <Select label="Work group" value={filters.work_type} onChange={value => change('work_type', value)}
+        options={[{ label: 'All work groups', value: '' }, 'Brand Enhancement', 'PMT', 'Calibration']} />
+      <Select label="Status" value={filters.status} onChange={value => change('status', value)}
+        options={[{ label: 'All statuses', value: '' }, 'Scheduled', 'Completed', 'Needs Rescheduled', 'Not Completed', 'Rain Delay', 'Skipped', 'Cancelled']} />
+      {data?.total > 0 && ['xlsx', 'csv'].map(format => <a key={format} className="button secondary"
+        href={'/api/' + path + '?' + new URLSearchParams({ ...filters, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
+    </div>
+    {!data ? <Pending error={error} /> : <>
+      {!!data.totals.unavailable.length && <p role="status">Schedule unavailable for {data.totals.unavailable.join(', ')}.</p>}
+      <div className="stats-grid">
+        <Stat label="Schedule items" value={data.total} icon={CalendarDays} tone="mint" />
+        {Object.entries({ completed: 'Completed', reschedule: 'Needs rescheduling', areas: 'Managed areas' })
+          .map(([key, label]) => <Stat key={key} label={label} value={data.totals[key]} icon={Activity} tone="blue" />)}
+      </div>
+      <Grid columns={columns} rows={data.rows.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))} />
+      <div className="pagination"><span>Page {page}</span><div>
+        <Button disabled={page === 1} onClick={() => setPage(value => value - 1)}>Previous</Button>
+        <Button disabled={page * 25 >= data.total} onClick={() => setPage(value => value + 1)}>Next</Button>
+      </div></div>
+      <h3>Managed area schedule breakdown</h3>
+      <Grid columns={{ 'Managed Area': 'Managed area', work_type: 'Work group', status: 'Status', Count: 'Stops' }} rows={data.totals.breakdown} />
+    </>}
+  </Panel>
+}
+
+function WorkspaceSchedule({ workspace, onExpired }) {
   const today = new Date()
   const monday = new Date(today)
   monday.setDate(today.getDate() - (today.getDay() + 6) % 7)

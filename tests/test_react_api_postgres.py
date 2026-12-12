@@ -240,6 +240,31 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_managed_schedule_scope_breakdown_and_exports(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    endpoint = "/api/managed-schedules"
+    params = {"start": "2027-01-01", "end": "2027-01-31", "work_type": "PMT"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(endpoint, params={**params, "format": "xlsx"}).status_code == 403
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        rollup = client.get(endpoint, params=params)
+        assert rollup.is_success, rollup.text
+        payload = rollup.json()
+        assert payload["total"] == payload["totals"]["areas"] == 1
+        assert payload["totals"]["breakdown"][0]["Count"] == 1
+        assert payload["rows"][0]["technician"] == "Field Technician"
+        assert client.get(endpoint, params={**params, "status": "Completed"}).json()["total"] == 0
+        assert client.get(endpoint, params={**params, "end": "2026-12-31"}).status_code == 400
+        exported = client.get(endpoint, params={**params, "format": "csv"})
+        assert "Field Technician" in exported.text and "Outside store" not in exported.text
+        assert client.get(endpoint, params={**params, "format": "xlsx"}).content.startswith(b"PK")
+
+
 def test_settings_maintenance_is_additive_idempotent_and_scoped(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
