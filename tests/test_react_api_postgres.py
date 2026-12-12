@@ -1533,6 +1533,75 @@ def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, 
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_pmt_published_manual_review_and_removal(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO fp_member.stores (store_number, store_name, latitude, longitude, assigned_pmt_employee_id,
+                                          active, created_at, updated_at)
+            VALUES ('202','South',39.1,-82.5,1,true,now(),now()), ('303','West',40,-83,2,true,now(),now());
+            INSERT INTO fp_member.schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                 pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            VALUES (1,'2027-01-12',2,2,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-01-13',3,3,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-01-14',4,1,1,null,'Brand Enhancement','Scheduled',false,now(),now());
+            UPDATE fp_member.pmt_schedule_runs set store_count=3 where id=1;
+        """))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-manage"
+    with TestClient(create_app(), base_url=origin) as client:
+        def change(data, action="review"):
+            return client.post(base + "/1/" + action, headers=headers, json=data)
+
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        assert [run["id"] for run in client.get(base).json()] == [1]
+        assert client.get(base + "/2").status_code == 409
+        assert client.get(base.replace("/3/", "/4/")).status_code == 403
+        run = client.get(base + "/1").json()
+        assert run["counts"]["active"] == 3
+        assert {row["schedule_item_id"] for row in run["rows"] if row["editable"]} == {1, 2}
+        first = {"id": 1, "date": "2027-01-14", "status": "Scheduled", "sequence": 2, "notes": "Moved"}
+        second = {"id": 2, "date": "2027-01-12", "status": "Scheduled", "sequence": 1}
+        body = {"edits": [first, second], "version": run["version"]}
+        assert change(body | {"edits": [first]}).status_code == 400
+        for invalid in [3, 4, 999]:
+            assert change(body | {"edits": [{"id": invalid, "remove": True}]}).status_code == 409
+        for invalid in [{"date": "2028-01-02"}, {"status": "Archived"}, {"sequence": 0}]:
+            assert change(body | {"edits": [first | invalid, second]}).status_code == 400
+        review = change(body)
+        assert review.is_success, review.text
+        assert client.get(base + "/1").json() == run
+        body.update(signature=review.json()["signature"], confirm=True)
+        assert client.post(base.replace("/3/", "/4/") + "/1/save", headers=headers, json=body).status_code == 403
+        assert change(body | {"confirm": False}, "save").status_code == 409
+        assert change(body | {"edits": [{"id": 1, "remove": True}]}, "save").status_code == 409
+        saved = change(body, "save")
+        assert saved.is_success, saved.text
+        assert saved.json() == {"updated": 2, "removed": 0, "snapshots": 1}
+        assert change(body, "save").status_code == 409
+        result = client.get(base + "/1").json()
+        updated = next(row for row in result["rows"] if row["schedule_item_id"] == 1)
+        assert (updated["schedule_date"], updated["sequence_number"], updated["notes"]) == ("2027-01-14", 2, "Moved")
+        delete = {"version": result["version"], "edits": [{"id": 2, "remove": True},
+                  first | {"status": "Completed", "notes": "Completed on 2027-01-14"}]}
+        delete.update(signature=change(delete).json()["signature"], confirm=True)
+        assert change(delete, "save").json() == {"updated": 1, "removed": 1, "snapshots": 1}
+        final = client.get(base + "/1").json()
+        assert final["counts"]["manual"] == 1 and final["counts"]["active"] == 1
+        assert change({"version": final["version"], "edits": [{"id": 1, "remove": True}]}).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=2")) == 1
+            assert conn.scalar(text("select original_schedule_date from fp_member.schedule_items where id=1")) == date(2027,1,10)
+            assert conn.scalar(text("select store_count from fp_member.pmt_schedule_runs where id=1")) == 2
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where work_type='Brand Enhancement'")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.audit_log where record_id=1 and table_name='pmt_schedule_runs'")) == 2
+        assert client.get(base + "/3").status_code == 409
+
+
 def test_pmt_month_range_and_draft_downloads(api_environment):
     import csv
     from openpyxl import load_workbook

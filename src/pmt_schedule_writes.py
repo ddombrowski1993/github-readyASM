@@ -320,6 +320,56 @@ def scalar_date(value):
     return parsed.date()
 
 
+def save_manual_pmt_schedule_edits_in_session(session, edited_df):
+    updated = 0
+    for _, row in edited_df.iterrows():
+        item_id = scalar_int(row.get("schedule_item_id"), 0)
+        if not item_id:
+            continue
+        item = session.get(ScheduleItem, int(item_id))
+        if not item:
+            continue
+        new_date = scalar_date(row.get("schedule_date")) or item.schedule_date
+        new_sequence = max(1, scalar_int(row.get("sequence_number"), item.sequence_number or 1))
+        if item.original_schedule_date is None and item.schedule_date != new_date:
+            item.original_schedule_date = item.schedule_date
+        item.schedule_date = new_date
+        item.sequence_number = new_sequence
+        item.status = clean(row.get("status", "")) or item.status
+        item.cycle_label = month_label(month_start(new_date))
+        item.completion_notes = clean(row.get("notes", "")) or item.completion_notes
+        updated += 1
+    return updated
+
+
+def delete_pmt_schedule_items_in_session(session, item_ids):
+    deleted = 0
+    deleted_by_run = {}
+    schedule_ids = set()
+    items = session.scalars(select(ScheduleItem).where(ScheduleItem.id.in_(item_ids))).all()
+    for item in items:
+        if item.work_type != "PMT":
+            continue
+        if item.pmt_schedule_run_id:
+            run_id = int(item.pmt_schedule_run_id)
+            deleted_by_run[run_id] = deleted_by_run.get(run_id, 0) + 1
+        if item.schedule_id:
+            schedule_ids.add(int(item.schedule_id))
+        session.delete(item)
+        deleted += 1
+    for run_id, run_deleted in deleted_by_run.items():
+        run = session.get(PMTScheduleRun, int(run_id))
+        if run:
+            run.store_count = max(0, int(run.store_count or 0) - int(run_deleted))
+    for schedule_id in schedule_ids:
+        remaining = session.scalar(select(ScheduleItem.id).where(ScheduleItem.schedule_id == int(schedule_id)))
+        if remaining is None:
+            schedule = session.get(Schedule, int(schedule_id))
+            if schedule:
+                session.delete(schedule)
+    return deleted
+
+
 def resequence_pmt_month(session, run_id, employee_id, month_start_value):
     if run_id is None or employee_id is None or month_start_value is None:
         return 0

@@ -5,6 +5,7 @@ import { Pending, post, useResource } from './live'
 import { Button, Panel, Select } from './ui'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
+const PmtManage = lazy(() => import('./PmtManage'))
 const publications = {
   'new-cycle': {
     label: 'Start a New Cycle', review: 'Review new cycle', save: 'Publish new cycle',
@@ -31,11 +32,14 @@ const upcomingMonth = () => {
 export default function PmtPlanning({ workspace, navigate, onExpired }) {
   const endpoint = 'workspaces/' + workspace + '/pmt-planning'
   const [revision, setRevision] = useState(0)
+  const [manage, setManage] = useState(false)
   const { data, error } = useResource(endpoint + '?rev=' + revision, onExpired, true)
   return <><h1>PMT Monthly Scheduler</h1>
     <Panel title="Planning workspace" subtitle="Generate a draft or review a carryover-priority route using current PMT assignments."
-      action={<><Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>
+      action={<><Button variant="primary" onClick={() => setManage(!manage)}>{manage ? 'Close schedule manager' : 'Manage published routes'}</Button>
+        <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>
         <Button onClick={() => navigate('Published schedules')}>Published schedules</Button></>} />
+    {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate} onExpired={onExpired} /></Suspense>}
     {error && data && <p role="alert">{error}</p>}
     {!data ? <Pending error={error} /> : data.technicians.length ? <>
       <DraftBuilder data={data} endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />
@@ -102,6 +106,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
       })
       if (save) {
         invalidate()
+        refresh()
         setNotice('Published PMT run #' + result.run_id + ' · ' + result.created + ' created · ' + result.skipped +
           ' duplicates skipped · ' + result.archived + ' archived · ' + result.completed_kept + ' completed stops preserved from the cycle.')
       } else {

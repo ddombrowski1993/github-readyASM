@@ -34,7 +34,7 @@ from src.auth import (
 from src.database import dashboard_counts, provision_react_workspace
 from src import react_workflows as workflows
 from src import react_territories as territories
-from src import react_brand_schedule, react_calibration_schedule, react_attendance, react_carryover, react_carryover_import, react_pmt_planning
+from src import react_brand_schedule, react_calibration_schedule, react_attendance, react_carryover, react_carryover_import, react_pmt_planning, react_pmt_manage
 from src.shared_web_session import COOKIE, revoke_session, user_for_session
 
 SESSION_SECONDS = 8 * 60 * 60
@@ -2054,6 +2054,37 @@ def process_service_planning(request, data, adapter, prefix):
     )
 
 
+def pmt_manage_read(request):
+    schema = workspace_schema(request)
+    run = request.path_params.get("run")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            return JSONResponse(react_pmt_manage.published(session) if run is None else react_pmt_manage.route(session, run))
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+
+
+async def pmt_manage_write(request):
+    require_origin(request)
+    return await run_in_threadpool(process_pmt_change, request, await json_payload(request, limit=512 * 1024))
+
+
+def process_pmt_change(request, data):
+    actor, _, schema = workspace_context(request)
+    action = request.path_params["action"]
+    if action not in ("review", "save"):
+        raise ApiError(404, "Unknown schedule action.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            return JSONResponse(react_pmt_manage.change(
+                session, request.path_params["run"], data, actor["email"] or actor["username"], save=action == "save",
+            ))
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+
+
 def pmt_planning_properties(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -3546,6 +3577,9 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/bet-published/{run:int}/delete", bet_published_delete, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}/stops/{stop:int}", bet_published_stop, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-manage", pmt_manage_read),
+        Route("/api/workspaces/{workspace}/pmt-manage/{run:int}", pmt_manage_read),
+        Route("/api/workspaces/{workspace}/pmt-manage/{run:int}/{action}", pmt_manage_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),
         Route("/api/workspaces/{workspace}/pmt-planning/{operation}", pmt_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover", pmt_carryover_view),

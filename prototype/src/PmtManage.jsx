@@ -1,0 +1,165 @@
+import React, { lazy, Suspense, useState } from 'react'
+import { CalendarDays, CheckCircle, ClipboardList, MapPin, Store, Users } from 'lucide-react'
+import { Button, Panel, Select, Stat } from './ui'
+import { Pending, post, useResource } from './live'
+import { Grid, Pager } from './workflows'
+
+const GeographicMap = lazy(() => import('./GeographicMap'))
+const key = row => String(row.schedule_item_id)
+const month = row => row.schedule_date.slice(0, 7)
+const choice = row => ({ value: key(row), label: '#' + row.sequence_number + ' · Store ' + row.store_number })
+
+export default function PmtManage({ workspace, navigate, onExpired }) {
+  const endpoint = 'workspaces/' + workspace + '/pmt-manage'
+  const [revision, setRevision] = useState(0)
+  const [selection, setSelection] = useState('')
+  const [message, setMessage] = useState('')
+  const runs = useResource(endpoint, onExpired)
+  const selected = selection || String(runs.data?.[0]?.id || '')
+  const path = selected ? endpoint + '/' + selected : null
+  const detail = useResource(path && path + '?rev=' + revision, onExpired)
+  function saved(result) {
+    setMessage(result.updated + ' stops updated · ' + result.removed + ' removed. The previous plan is available under Published schedules.')
+    setRevision(value => value + 1)
+  }
+  return <Panel title="Manage published PMT schedules" subtitle="Edit active routes without changing store assignments."
+    action={<Button onClick={() => navigate('Schedule reconciliation')}>Reconcile assignments</Button>}>
+    {!runs.data ? <Pending error={runs.error} /> : !selected ? <p>No published schedules yet.</p> : <>
+      <div className="filterbar">
+        <Select label="Published PMT plan" value={selected}
+          options={runs.data.map(run => ({ value: String(run.id), label: run.run_name + ' · #' + run.id }))}
+          onChange={id => { setMessage(''); setSelection(id) }} />
+        <Button onClick={() => { setMessage(''); setRevision(value => value + 1) }}>Reload plan</Button>
+      </div>
+      {message && <p role="status">{message}</p>}
+      {!detail.data ? <Pending error={detail.error} /> :
+        <Plan key={selected + ':' + revision} plan={detail.data} path={path} onExpired={onExpired} onSaved={saved} />}
+    </>}
+  </Panel>
+}
+
+function Plan({ plan, ...actions }) {
+  const { counts, rows } = plan
+  const people = new Map(rows.filter(row => row.employee_id != null).map(row => [String(row.employee_id), row.technician]))
+  const [technician, setTechnician] = useState(String(rows.find(row => row.editable)?.employee_id ?? people.keys().next().value ?? ''))
+  const [period, setPeriod] = useState('')
+  const route = rows.filter(row => String(row.employee_id) === technician)
+  const months = [...new Set(route.map(month))].sort()
+  const date = period || months[0]
+  const matches = route.filter(row => month(row) === date)
+  const editable = matches.filter(row => row.editable).sort((a, b) => a.sequence_number - b.sequence_number)
+  const protectedRows = matches.filter(row => !row.editable)
+  return <>
+    <p>{plan.start} to {plan.end}</p>
+    <div className="stats-grid">
+      <Stat label="Active PMTs" value={counts.technicians} icon={Users} tone="teal" />
+      <Stat label="Active stores" value={counts.stores} detail={counts.active + ' active stops'} icon={Store} tone="blue" />
+      <Stat label="Assigned without active stops" value={counts.missing} detail="Includes assigned stores already completed" icon={ClipboardList} tone="orange" />
+      <Stat label="Manual completions" value={counts.manual} detail={counts.other_completed + ' other completed statuses'} icon={CheckCircle} tone="green" />
+    </div>
+    {people.size ? <>
+      <div className="filterbar">
+        <Select label="Scheduled PMT" value={technician} options={Array.from(people, ([value, label]) => ({ value, label }))}
+          onChange={value => { setTechnician(value); setPeriod('') }} />
+        <Select label="Scheduled month" value={date} options={months} onChange={setPeriod} />
+      </div>
+      {!!protectedRows.length && <details><summary>{protectedRows.length} completed or no longer assigned stops · Read only</summary>
+        <Grid id="schedule_item_id" rows={protectedRows} columns={{ store_number: 'Store', schedule_date: 'Date', status: 'Status', notes: 'Notes' }} />
+      </details>}
+      {editable.length ? <RouteEditor key={technician + ':' + date} rows={editable} plan={plan} {...actions} />
+        : <p>No editable stops for this technician in this month.</p>}
+    </> : <p>This plan has no active or completed routes.</p>}
+  </>
+}
+
+function RouteEditor({ rows, plan, path, onExpired, onSaved }) {
+  const [edits, setEdits] = useState({})
+  const [review, setReview] = useState(null)
+  const [confirmed, setConfirmed] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [page, setPage] = useState(1)
+  const [show, setShow] = useState(false)
+  const [from, setFrom] = useState(key(rows[0]))
+  const [after, setAfter] = useState('')
+  const values = row => edits[key(row)] || { id: row.schedule_item_id, date: row.schedule_date,
+    sequence: row.sequence_number, status: row.status || 'Scheduled', notes: row.notes || '', remove: false }
+  const ordered = [...rows].sort((a, b) => values(a).sequence - values(b).sequence)
+  const visible = ordered.filter(row => !values(row).remove)
+  function stage(next) {
+    setReview(null); setConfirmed(false); setProblem(''); setEdits(next)
+  }
+  function edit(row, updates) {
+    stage({ ...edits, [key(row)]: { ...values(row), ...updates } })
+  }
+  function move() {
+    const source = ordered.find(row => key(row) === from)
+    const next = ordered.filter(row => key(row) !== from)
+    const at = after ? next.findIndex(row => key(row) === after) + 1 : 0
+    next.splice(at, 0, source)
+    stage(Object.fromEntries(next.map((row, index) => [key(row), { ...values(row), sequence: index + 1 }])))
+    setPage(Math.floor(at / 25) + 1)
+  }
+  async function submit(save) {
+    setBusy(true); setProblem('')
+    try {
+      const result = await post(path + (save ? '/save' : '/review'), {
+        version: plan.version, edits: Object.values(edits),
+        ...(save ? { signature: review.signature, confirm: confirmed } : {}),
+      })
+      if (save) onSaved(result)
+      else { setReview(result); setConfirmed(false) }
+    } catch (error) {
+      setReview(null); setConfirmed(false)
+      if (error.status === 401) onExpired()
+      else setProblem(error.message)
+    } finally { setBusy(false) }
+  }
+  return <>
+    <div className="filterbar">
+      <Button icon={MapPin} onClick={() => setShow(!show)}>{show ? 'Hide route' : 'Show active route'}</Button>
+      {rows.length > 1 && <>
+        <Select label="Move store" value={from} options={ordered.map(choice)} onChange={id => { setFrom(id); setAfter('') }} />
+        <Select label="Place after" value={after} options={[{ value: '', label: 'First stop' }, ...ordered.filter(row => key(row) !== from).map(choice)]}
+          onChange={setAfter} />
+        <Button disabled={busy} onClick={move}>Preview move</Button>
+      </>}
+    </div>
+    {show && <Suspense fallback={<Pending />}>
+      <p>Dashed lines show the proposed order. Removed stops are excluded.</p>
+      <GeographicMap title="Published PMT route" stores={visible.map(row => ({ ...row, id: row.schedule_item_id }))}
+        routes={[visible.filter(row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude)).map(row => [row.longitude, row.latitude])]}
+        describe={row => [values(row).date, 'Stop ' + values(row).sequence, row.city]} />
+    </Suspense>}
+    <p className="thresholds">Review changes before saving. Removing a stop leaves its store assignment intact. Reloading or switching plans, technicians or months discards pending edits.</p>
+    <Grid id="id" columns={{ store: 'Store', date: 'Date', sequence: 'Stop', status: 'Status', notes: 'Notes', remove: 'Remove' }}
+      rows={ordered.slice((page - 1) * 25, page * 25).map(row => {
+        const item = values(row)
+        const label = ' for store ' + row.store_number
+        return { id: key(row), store: <><strong>{row.store_number}</strong> · {row.city}</>,
+          date: <input type="date" aria-label={'Published date' + label} min={plan.start} max={plan.end}
+            value={item.date} disabled={busy || item.remove} onChange={e => edit(row, { date: e.target.value })} />,
+          sequence: <input type="number" min="1" style={{width: '5rem'}} aria-label={'Published stop' + label}
+            value={item.sequence} disabled={busy || item.remove} onChange={e => edit(row, { sequence: Number(e.target.value) })} />,
+          status: <select aria-label={'Published status' + label} value={item.status} disabled={busy || item.remove}
+            onChange={e => edit(row, { status: e.target.value })}>{plan.statuses.map(value => <option key={value}>{value}</option>)}</select>,
+          notes: <input aria-label={'Published notes' + label} value={item.notes} maxLength={8000} disabled={busy || item.remove}
+            onChange={e => edit(row, { notes: e.target.value })} />,
+          remove: <input type="checkbox" aria-label={'Remove scheduled stop' + label} checked={item.remove} disabled={busy}
+            onChange={e => edit(row, { remove: e.target.checked })} /> }
+      })} />
+    {rows.length > 25 && <Pager page={page} setPage={setPage} total={rows.length} />}
+    <div className="filterbar">
+      <Button disabled={busy || !Object.keys(edits).length} icon={CalendarDays} onClick={() => submit(false)}>Review schedule changes</Button>
+      <Button disabled={busy || !Object.keys(edits).length} onClick={() => stage({})}>Discard changes</Button>
+    </div>
+    {problem && <p role="alert">{problem}</p>}
+    {review && <>
+      <h3>Confirm changes to {plan.name}</h3>
+      <Grid id="id" rows={review.rows} columns={{ store: 'Store', technician: 'PMT', before: 'Current', after: 'Proposed', notes: 'Notes' }} />
+      <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+        Confirm these edits and any listed removals. Save a read-only snapshot first.</label>
+      <Button variant="primary" disabled={busy || !confirmed} onClick={() => submit(true)}>Save published changes</Button>
+    </>}
+  </>
+}
