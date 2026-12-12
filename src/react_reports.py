@@ -56,6 +56,11 @@ def generate(query, body, *, actor, label, rollup=False, manager_data=None):
         raise ValueError("Choose valid report filters.")
     if kind == "Individual Performance" and filters["employee"] == "All":
         raise ValueError("Select an employee for the Individual Performance report.")
+    if kind == "PM Completion" and body.get("report_week"):
+        try:
+            filters["report_week"] = date.fromisoformat(body["report_week"])
+        except (ValueError, TypeError):
+            raise ValueError("Choose a valid PM upload week.") from None
     return report_builder.build_report(
         kind, start, end, filters=filters, query=query, rollup=rollup, generated_by=actor, scope=label, manager_data=manager_data,
     )

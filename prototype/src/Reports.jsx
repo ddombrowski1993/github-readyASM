@@ -13,10 +13,10 @@ const initial = {
 }
 const readable = value => value.replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase())
 
-export default function Reports({ workspace, role, navigate, onExpired }) {
+export default function Reports({ workspace, role, navigate, onExpired, preset }) {
   const path = 'workspaces/' + workspace + '/reports'
   const [template, setTemplate] = useState('Custom')
-  const [form, setForm] = useState(initial)
+  const [form, setForm] = useState({ ...initial, ...preset })
   const { data, error } = useResource(path + '?' + new URLSearchParams({ scope: form.scope }), onExpired, true)
   const [report, setReport] = useState(null)
   const [recipe, setRecipe] = useState(null)
@@ -27,7 +27,7 @@ export default function Reports({ workspace, role, navigate, onExpired }) {
 
   function change(key, value) {
     setForm(previous => ({ ...previous, [key]: value, ...(key === 'type'
-      ? { exceptions_only: ['Exception / Problem Report', 'Data Quality'].includes(value) } : {}) }))
+      ? { exceptions_only: ['Exception / Problem Report', 'Data Quality'].includes(value), report_week: '' } : {}) }))
     setReport(null)
     setProblem('')
   }
@@ -122,12 +122,16 @@ export default function Reports({ workspace, role, navigate, onExpired }) {
             setTemplate('Custom'); change('type', value)
           }} />
           <Select label="Date range" value={form.range} options={data.ranges} onChange={value => change('range', value)} />
+          {form.type === 'PM Completion' && <label className="select-control">PM upload week
+            <input type="date" aria-label="PM upload week" value={form.report_week || ''} onChange={e => change('report_week', e.target.value)} />
+          </label>}
           {form.range === 'Custom Date Range' && ['start', 'end'].map(key => <label className="select-control" key={key}>
             {readable(key)} <input aria-label={readable(key)} type="date" required value={form[key] ?? ''}
               onChange={event => change(key, event.target.value)} />
           </label>)}
         </div>
         {guide && <p className="thresholds">{guide.answers} {guide.includes}</p>}
+        {form.type === 'PM Completion' && <p className="thresholds">PM work orders use the selected upload week independently of the schedule date range. Leave it blank to include every upload.</p>}
         <div className="filterbar">
           <Select label="Work group" value={form.work_group} options={data.groups} onChange={value => change('work_group', value)} />
           {Object.entries(data.choices).map(([key, choices]) => <Select key={key} label={readable(key)} value={form[key]}

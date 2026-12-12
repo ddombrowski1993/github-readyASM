@@ -13,7 +13,10 @@ st.set_page_config(
 import plotly.express as px
 
 from src.pmt_carryover_ui import render_dashboard_carryover
-from src.dashboard_schedule import as_date, scheduled_on_allowed_workday
+from src.dashboard_schedule import (
+    LATEST_UNSCHEDULED_SQL, PMT_READINESS_SQL, PM_SUMMARY_SQL, PM_TECH_SQL,
+    as_date, scheduled_on_allowed_workday,
+)
 from src.database import apply_automatic_schedule_completion, dashboard_counts, get_database_status, init_db, log_action, safe_query, session_scope, show_database_setup, teams
 from src.exports import download_table
 from src.maps import render_plain_table
@@ -362,26 +365,7 @@ pmt_backlog_row = pmt_backlog.iloc[0] if not pmt_backlog.empty else {}
 pmt_not_scheduled = int(pmt_backlog_row.get("not_scheduled_stores", 0) or 0)
 pmt_overdue = int(pmt_backlog_row.get("overdue_stores", 0) or 0)
 pmt_latest_not_scheduled = safe_query(
-    """
-    select count(*) as not_scheduled_stores
-    from (
-        select id, cycle_start, cycle_end
-        from pmt_schedule_runs
-        order by created_at desc, id desc
-        limit 1
-    ) r
-    join stores s on s.active = true
-    join employees e on e.id = s.assigned_pmt_employee_id and e.active = true
-    where not exists (
-        select 1
-        from schedule_items si
-        where si.work_type = 'PMT'
-          and si.employee_id = e.id
-          and si.store_id = s.id
-          and date(si.schedule_date) >= date(r.cycle_start)
-          and date(si.schedule_date) <= date(r.cycle_end)
-    )
-    """
+    LATEST_UNSCHEDULED_SQL
 )
 if not pmt_latest_not_scheduled.empty:
     pmt_not_scheduled = max(pmt_not_scheduled, int(pmt_latest_not_scheduled.iloc[0].get("not_scheduled_stores", 0) or 0))
@@ -579,31 +563,7 @@ else:
     st.dataframe(weather_risk.head(20), use_container_width=True, hide_index=True)
 
 pmt_status = safe_query(
-    """
-    select
-        (select count(*) from pmt_schedule_runs where status = 'Published') as active_runs,
-        (select count(*) from employees
-         where active = true
-           and (home_latitude is null or home_longitude is null)
-           and exists (
-               select 1 from stores
-               where stores.assigned_pmt_employee_id = employees.id
-                 and stores.active = true
-           )) as pmts_missing_home,
-        (select count(*) from stores
-         where active = true
-           and assigned_pmt_employee_id is not null
-           and (latitude is null or longitude is null)) as pmt_stores_missing_coordinates,
-        (select count(*) from stores
-         where active = true
-           and assigned_pmt_employee_id is not null
-           and not exists (
-               select 1 from schedule_items si
-               where si.store_id = stores.id
-                 and si.work_type = 'PMT'
-                 and si.status in ('Scheduled','Completed','Needs Rescheduled','Rescheduled','Rain Delay')
-           )) as unscheduled_pmt_stores
-    """,
+    PMT_READINESS_SQL,
     {"month_start": current_month_start, "next_month": next_month_start},
 )
 if not pmt_status.empty:
@@ -624,28 +584,11 @@ latest_pm_week = safe_query("select max(report_week) as report_week from pm_comp
 if not latest_pm_week.empty and latest_pm_week.iloc[0]["report_week"]:
     pm_week = latest_pm_week.iloc[0]["report_week"]
     pm_summary = safe_query(
-        """
-        select
-            count(*) as assigned,
-            sum(case when status = 'Completed' then 1 else 0 end) as completed,
-            sum(case when status <> 'Completed' then 1 else 0 end) as open_wos,
-            avg(case when status <> 'Completed' then days_open else null end) as avg_days_open
-        from pm_completion_report_rows
-        where report_week = :report_week
-        """,
+        PM_SUMMARY_SQL,
         {"report_week": pm_week},
     )
     pm_tech = safe_query(
-        """
-        select technician_name,
-               count(*) as assigned,
-               sum(case when status = 'Completed' then 1 else 0 end) as completed,
-               sum(case when status <> 'Completed' then 1 else 0 end) as open_wos
-        from pm_completion_report_rows
-        where report_week = :report_week
-        group by technician_name
-        order by open_wos desc, completed asc
-        """,
+        PM_TECH_SQL,
         {"report_week": pm_week},
     )
     if not pm_summary.empty:

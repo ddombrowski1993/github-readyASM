@@ -1451,6 +1451,25 @@ def save_equipment_import(session, actor, filename, prepared, params):
     return {"id": snapshot_id, "created": created}
 
 
+def dashboard_readiness(session):
+    from src.dashboard_schedule import LATEST_UNSCHEDULED_SQL, PMT_READINESS_SQL, PM_SUMMARY_SQL, PM_TECH_SQL
+
+    readiness = dict(session.execute(text(PMT_READINESS_SQL)).mappings().one())
+    latest = session.execute(text(LATEST_UNSCHEDULED_SQL)).scalar_one()
+    backlog = session.execute(text("select count(*) from pmt_schedule_backlog where status='Not Scheduled'")).scalar_one()
+    readiness.update(latest_gap=latest, backlog=backlog, not_scheduled=max(latest, backlog))
+    week = session.execute(text("select max(report_week) from pm_completion_report_rows")).scalar_one()
+    weekly = None
+    if week:
+        params = {"report_week": week}
+        weekly = dict(session.execute(text(PM_SUMMARY_SQL), params).mappings().one())
+        days = weekly["avg_days_open"]
+        weekly.update(week=week.isoformat(), avg_days_open=None if days is None else round(float(days), 1),
+                      completion=round(weekly["completed"] / weekly["assigned"] * 100, 1) if weekly["assigned"] else None,
+                      technicians=records(session.execute(text(PM_TECH_SQL), params)))
+    return {"readiness": readiness, "weekly": weekly}
+
+
 def pmt_dashboard_summary(session, month, scope="original"):
     from src.schedule_views import CURRENT_SCHEDULE
 

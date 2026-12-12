@@ -1171,6 +1171,67 @@ def test_dashboard_equipment_workload_and_order_links(api_environment):
                 assert client.get(report.replace("/3/", "/4/"), params=who).status_code == 403
 
 
+def test_dashboard_readiness_and_weekly_pm_report(api_environment, monkeypatch):
+    from openpyxl import load_workbook
+    from reportlab import rl_config
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    monkeypatch.setattr(rl_config, "pageCompression", 0)
+    origin = "https://field-planner.example.test"
+    endpoint = "/api/workspaces/3/dashboard/readiness"
+    reports = "/api/workspaces/3/reports/"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(endpoint).status_code == 401
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(endpoint).json()["weekly"] is None
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                INSERT INTO fp_member.stores (store_number, assigned_pmt_employee_id, active, created_at, updated_at)
+                VALUES ('999',2,true,now(),now()), ('998',1,true,now(),now()), ('997',2,false,now(),now());
+                INSERT INTO fp_member.schedule_items
+                    (schedule_id,schedule_date,sequence_number,store_id,employee_id,pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+                SELECT 1,'2027-02-01',1,id,1,1,'PMT','Scheduled',false,now(),now() FROM fp_member.stores WHERE store_number='999';
+                INSERT INTO fp_member.pm_completion_report_rows
+                    (report_week,employee_id,technician_name,work_order_number,status,days_open,created_at,updated_at)
+                VALUES ('2027-02-01',1,'Field Technician','OLD111','Open',51,now(),now()),
+                       ('2027-02-08',1,'Field Technician','NEW001','Completed',21,now(),now()),
+                       ('2027-02-08',1,'Field Technician','NEW002','Open',3,now(),now()),
+                       ('2027-02-08',2,'Second PMT','NEW003','Open',7,now(),now()),
+                       ('2027-02-08',2,'Second PMT','NEW004','Open',NULL,now(),now());
+            """)
+        for user in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
+            result = client.get(endpoint).json()
+            assert result["readiness"] == {
+                "active_runs": 1, "pmts_missing_home": 2, "pmt_stores_missing_coordinates": 2,
+                "unscheduled_pmt_stores": 1, "latest_gap": 2, "backlog": 0, "not_scheduled": 2,
+            }
+            weekly = result["weekly"]
+            assert weekly["week"] == "2027-02-08" and weekly["avg_days_open"] == 5
+            assert weekly["completion"] == 25 and weekly["open_wos"] == 3 and weekly["assigned"] == 4
+            assert weekly["technicians"][0]["technician_name"] == "Second PMT"
+            recipe = {"type": "PM Completion", "report_week": weekly["week"]}
+            summary = client.post(reports + "preview", json=recipe).json()["summary"]
+            assert summary["PM Rows"] == 4 and summary["PM Open"] == 3 and summary["PM Completed"] == 1
+            assert client.post(reports + "preview", json={"type": "PM Completion"}).json()["summary"]["PM Rows"] == 5
+            assert client.post(reports + "preview", json={**recipe, "report_week": "invalid"}).status_code == 400
+            if user != "admin":
+                assert client.get(endpoint.replace("/3/", "/4/")).status_code == 403
+        workbook = load_workbook(BytesIO(client.post(reports + "xlsx", json=recipe).content), read_only=True)
+        values = {str(value) for row in workbook["PM Detail"].values for value in row}
+        assert "OLD111" not in values and {"NEW001", "NEW002", "NEW003", "NEW004"} <= values
+        pdf = client.post(reports + "pdf", json=recipe).content
+        assert pdf.startswith(b"%PDF") and b"NEW001" in pdf and b"OLD111" not in pdf
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                INSERT INTO fp_member.pmt_schedule_backlog
+                    (employee_id, store_id, cycle_start, status, created_at, updated_at)
+                SELECT assigned_pmt_employee_id,id,'2027-01-01','Not Scheduled',now(),now() FROM fp_member.stores WHERE active;
+            """)
+        assert client.get(endpoint).json()["readiness"]["not_scheduled"] == 3
+
+
 def test_pmt_dashboard_trend_and_target_scope(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

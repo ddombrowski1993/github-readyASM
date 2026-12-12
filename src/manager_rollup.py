@@ -5,6 +5,7 @@ import pandas as pd
 from sqlalchemy import inspect, text
 
 from src.auth import account_db_path, accessible_accounts_for_current_user, list_app_users
+from src.dashboard_schedule import LATEST_UNSCHEDULED_SQL
 
 
 def _account_label(account):
@@ -162,29 +163,7 @@ def _operational_counts(account, scalar, rows, table_exists):
     counts["PMT Remaining This Month"] = max(counts["PMT Scheduled This Month"] - counts["PMT Completed This Month"] - pmt_exceptions, 0)
     counts["PMT Carryover Stores"] = scalar("pmt_schedule_backlog", "select count(*) from pmt_schedule_backlog where status in ('Carryover','Not Completed','Skipped')")
     counts["PMT Stores Not Scheduled"] = scalar("pmt_schedule_backlog", "select count(*) from pmt_schedule_backlog where status = 'Not Scheduled'")
-    latest_not_scheduled = scalar(
-        "pmt_schedule_runs",
-        """
-        select count(*)
-        from (
-            select id, cycle_start, cycle_end
-            from pmt_schedule_runs
-            order by created_at desc, id desc
-            limit 1
-        ) r
-        join stores s on s.active is true
-        join employees e on e.id = s.assigned_pmt_employee_id and e.active is true
-        where not exists (
-            select 1
-            from schedule_items si
-            where si.work_type = 'PMT'
-              and si.employee_id = e.id
-              and si.store_id = s.id
-              and date(si.schedule_date) >= date(r.cycle_start)
-              and date(si.schedule_date) <= date(r.cycle_end)
-        )
-        """,
-    )
+    latest_not_scheduled = scalar("pmt_schedule_runs", LATEST_UNSCHEDULED_SQL)
     counts["PMT Stores Not Scheduled"] = max(counts["PMT Stores Not Scheduled"], latest_not_scheduled)
     counts["PMT Overdue Stores"] = scalar("pmt_schedule_backlog", "select count(*) from pmt_schedule_backlog where status = 'Overdue' or coalesce(cycles_missed, 0) >= 2")
     counts["PMT Expected By Today"] = min(counts["PMT Scheduled This Month"], round(counts["PMT Scheduled This Month"] * days_elapsed / days_in_month)) if counts["PMT Scheduled This Month"] else 0

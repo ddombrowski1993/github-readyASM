@@ -1137,6 +1137,12 @@ def edit_record(request, data):
     return JSONResponse({"ok": True})
 
 
+def dashboard_readiness(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return JSONResponse(workflows.dashboard_readiness(session))
+
+
 def pmt_dashboard(request):
     schema = workspace_schema(request)
     scope = request.query_params.get("scope", "original")
@@ -3741,6 +3747,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/settings/restore-preview", settings_restore_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/restore-apply", settings_restore_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
+        Route("/api/workspaces/{workspace}/dashboard/readiness", dashboard_readiness),
         Route("/api/workspaces/{workspace}/dashboard/equipment", dashboard_equipment),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/employee-register", employee_list),

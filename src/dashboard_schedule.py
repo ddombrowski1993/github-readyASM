@@ -5,6 +5,75 @@ DEFAULT_DASHBOARD_WORKDAYS = {"Monday", "Tuesday", "Wednesday", "Thursday", "Fri
 VALID_WEEKDAYS = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}
 
 
+LATEST_UNSCHEDULED_SQL = """
+select count(*) as not_scheduled_stores
+from (
+    select id, cycle_start, cycle_end
+    from pmt_schedule_runs
+    order by created_at desc, id desc
+    limit 1
+) r
+join stores s on s.active = true
+join employees e on e.id = s.assigned_pmt_employee_id and e.active = true
+where not exists (
+    select 1
+    from schedule_items si
+    where si.work_type = 'PMT'
+      and si.employee_id = e.id
+      and si.store_id = s.id
+      and date(si.schedule_date) >= date(r.cycle_start)
+      and date(si.schedule_date) <= date(r.cycle_end)
+)
+"""
+
+PMT_READINESS_SQL = """
+select
+    (select count(*) from pmt_schedule_runs where status = 'Published') as active_runs,
+    (select count(*) from employees
+     where active = true
+       and (home_latitude is null or home_longitude is null)
+       and exists (
+           select 1 from stores
+           where stores.assigned_pmt_employee_id = employees.id
+             and stores.active = true
+       )) as pmts_missing_home,
+    (select count(*) from stores
+     where active = true
+       and assigned_pmt_employee_id is not null
+       and (latitude is null or longitude is null)) as pmt_stores_missing_coordinates,
+    (select count(*) from stores
+     where active = true
+       and assigned_pmt_employee_id is not null
+       and not exists (
+           select 1 from schedule_items si
+           where si.store_id = stores.id
+             and si.work_type = 'PMT'
+             and si.status in ('Scheduled','Completed','Needs Rescheduled','Rescheduled','Rain Delay')
+       )) as unscheduled_pmt_stores
+"""
+
+PM_SUMMARY_SQL = """
+select
+    count(*) as assigned,
+    sum(case when status = 'Completed' then 1 else 0 end) as completed,
+    sum(case when status <> 'Completed' then 1 else 0 end) as open_wos,
+    avg(case when status <> 'Completed' then days_open else null end) as avg_days_open
+from pm_completion_report_rows
+where report_week = :report_week
+"""
+
+PM_TECH_SQL = """
+select technician_name,
+       count(*) as assigned,
+       sum(case when status = 'Completed' then 1 else 0 end) as completed,
+       sum(case when status <> 'Completed' then 1 else 0 end) as open_wos
+from pm_completion_report_rows
+where report_week = :report_week
+group by technician_name
+order by open_wos desc, completed asc
+"""
+
+
 def as_date(value):
     if isinstance(value, datetime):
         return value.date()

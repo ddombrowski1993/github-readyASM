@@ -69,6 +69,7 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
       <WeeklyWork activity={data.activity} navigate={navigate} />
       <Suspense fallback={<Pending />}><DashboardWeather workspace={workspace} role={role} navigate={navigate} onExpired={onExpired} /></Suspense>
       <PmtProgress workspace={workspace} onExpired={onExpired} navigate={navigate} />
+      <PmtReadiness workspace={workspace} onExpired={onExpired} navigate={navigate} />
       <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>
       <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
     </> : <Pending error={error} />}
@@ -163,6 +164,54 @@ function PmtTrend({ month, trend, onMonth }) {
   </>
 }
 
+function PmtReadiness({ workspace, onExpired, navigate }) {
+  const { data, error } = useResource('workspaces/' + workspace + '/dashboard/readiness', onExpired)
+  if (!data) return <Pending error={error} />
+  const { readiness, weekly } = data
+  const report = () => navigate('Report generation', '', {
+    filters: { type: 'PM Completion', report_week: weekly?.week || '' },
+  })
+  return <>
+    <Panel title="PMT readiness" subtitle="Workspace-wide assignment and routing checks across all months."
+      action={<Button onClick={() => navigate('PMT Monthly Scheduler')}>Plan routes</Button>}>
+      <div className="stats">
+        <Stat icon={CalendarDays} tone="blue" label="Active PMT runs" value={readiness.active_runs}
+          detail="Published schedules" onClick={() => navigate('Published schedules')} />
+        <Stat icon={Users} tone="violet" label="Missing home base" value={readiness.pmts_missing_home}
+          detail="Active employees with PMT stores" onClick={() => navigate('Employees')} />
+        <Stat icon={Store} tone="orange" label="Missing coordinates" value={readiness.pmt_stores_missing_coordinates}
+          detail="Active PMT stores" onClick={() => navigate('Stores')} />
+        <Stat icon={ClipboardList} tone="blue" label="No qualifying PMT stop" value={readiness.unscheduled_pmt_stores}
+          detail="Assigned stores across all dates" onClick={() => navigate('Areas & Maps')} />
+      </div>
+      <details><summary>Stores not scheduled · {readiness.not_scheduled}</summary>
+        <p>The original dashboard uses the higher of two counts. The latest run’s date range has {readiness.latest_gap} assignments without a matching stop, and the backlog has {readiness.backlog} marked Not Scheduled. The latest run can be a draft.</p>
+        <p>The all-dates check looks for any PMT stop marked Scheduled, Completed, Needs Rescheduled, Rescheduled or Rain Delay.</p>
+      </details>
+    </Panel>
+    <Panel title="Weekly PM completion" subtitle={weekly ? 'Work orders from the report dated ' + weekly.week : 'No weekly PM upload available.'}
+      action={<Button onClick={report}>{weekly ? 'Open weekly PM report' : 'Upload weekly PM data'}</Button>}>
+      {weekly && <>
+        <div className="import-counts equipment-counts">
+          <span><b>{weekly.assigned}</b>Assigned work orders</span>
+          <span><b>{weekly.completed}</b>Completed</span>
+          <span><b>{weekly.open_wos}</b>Open</span>
+          <span><b>{weekly.avg_days_open ?? 'Unavailable'}</b>Average days open</span>
+          <span><b>{weekly.completion == null ? 'Unavailable' : weekly.completion + '%'}</b>Completion</span>
+        </div>
+        <details><summary>Work orders by technician · Most open first</summary>
+          <div className="rankings">{weekly.technicians.map(row =>
+            <div className="rank-row" key={row.technician_name}>
+              <b>{row.technician_name}</b><Progress value={Math.round(row.completed * 100 / row.assigned)} />
+              <span>{row.completed}/{row.assigned}</span><small>{row.open_wos} open</small>
+            </div>)}</div>
+        </details>
+      </>}
+    </Panel>
+  </>
+}
+
+
 function PmtProgress({ workspace, onExpired, navigate }) {
   const [month, setMonth] = useState('')
   const [employee, setEmployee] = useState('')
@@ -212,7 +261,7 @@ function PmtProgress({ workspace, onExpired, navigate }) {
       {trend.length > 0 && <PmtTrend month={data.month} trend={trend} onMonth={setMonth} />}
       <div className="filterbar"><Button onClick={() => navigate('PMT Monthly Scheduler')}>Monthly scheduler</Button>
         <Button onClick={() => navigate('Carryover & Backlog')}>Workspace backlog</Button>
-        <span>{data.backlog.carryover} carryover · {data.backlog.not_scheduled} not scheduled · {data.backlog.overdue} overdue</span>
+        <span>{data.backlog.carryover} carryover · {data.backlog.not_scheduled} marked not scheduled in backlog · {data.backlog.overdue} overdue</span>
       </div>
     </>}
   </Panel>

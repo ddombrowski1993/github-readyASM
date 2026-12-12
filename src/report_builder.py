@@ -247,14 +247,17 @@ def pdf_report_bytes(report):
     return buffer.getvalue()
 
 
-def pm_rows(rollup=False, *, query):
+def pm_rows(rollup=False, *, query, report_week=None):
+    clause = "where report_week = :report_week" if report_week else ""
     return query(
-        """
+        f"""
         select report_week, technician_name, employee_id, work_order_number, store_number,
                category, status, raw_status, date_opened, completed_date, days_open, notes
         from pm_completion_report_rows
+        {clause}
         order by report_week desc, technician_name, work_order_number
         """,
+        params={"report_week": report_week} if report_week else None,
         rollup=rollup,
     )
 
@@ -405,7 +408,7 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
     fups = followups_df(start, end, rollup=rollup, query=query)
     dwos = deferred_df(start, end, rollup=rollup, query=query)
     pto = pto_df(start, end, rollup=rollup, query=query)
-    pm = pm_rows(rollup=rollup, query=query)
+    pm = pm_rows(rollup=rollup, query=query, report_week=filters.get("report_week"))
     pmt_backlog = pmt_backlog_df(rollup=rollup, query=query)
     today = date.today()
 
@@ -560,6 +563,8 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
     elif report_type == "Schedule Completion":
         tables = {"Schedule By Work Group": schedule_by_work_group, "Schedule By Owner": schedule_by_owner, "Schedule Detail": sched, "Exceptions": exceptions["Needs Rescheduled"]}
     elif report_type == "PM Completion":
+        if filters.get("report_week"):
+            summary["PM upload week"] = filters["report_week"].isoformat()
         tables = {"PM Technician Summary": pm_summary, "PM Detail": pm, "PMT Backlog Summary": pmt_backlog_summary, "PMT Carryover / Not Scheduled": pmt_backlog}
         if not pm.empty:
             summary.update({"PM Rows": len(pm), "PM Open": int((pm["status"] != "Completed").sum()), "PM Completed": int((pm["status"] == "Completed").sum())})
