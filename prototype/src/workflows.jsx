@@ -285,7 +285,7 @@ function AssignmentEditor({ workspace, onExpired }) {
   {showUnassigned && <UnassignedStores key={service + ':' + revision}
     path={path + '/export?scope=unassigned&layer=' + service + '&rev=' + revision} service={service} onExpired={onExpired} />}
   {showRebalance && service !== 'bet' && <Suspense fallback={<Pending />}>
-    <TerritoryRebalance key={service} path={path} layer={service} onExpired={onExpired} onSaved={refresh}
+    <TerritoryRebalance key={service} path={path} layer={service} revision={revision} onExpired={onExpired} onSaved={refresh}
       stores={data.stores.filter(store => store.service_type === 'Standard')} technicianColor={technicianColor} bases={bases}
       sourceTechnicians={technicians.filter(option => !option.value.startsWith('team:'))} />
   </Suspense>}

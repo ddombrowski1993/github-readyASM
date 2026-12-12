@@ -710,12 +710,19 @@ def history_report(session, params):
             "columns": list(frame.columns), "rows": json_records(frame)}
 
 
-def technician_roster(session, layer):
+def technician_roster(session, layer, *, staffing=False):
     group = LAYERS[layer]
     config = GROUPS[group]
     summary = territory_rebalance.technician_assignment_summary(
         group, config["employee_field"], config["team_field"], group, query=partial(read_query, session=session))
     summary["unscheduled"] = (summary["assigned_stores"] - summary["scheduled_this_cycle"]).clip(lower=0)
+    if staffing:
+        result = options(session)
+        average = round(int(summary.assigned_stores.sum()) / len(summary)) if len(summary) else 0
+        result["average"] = average
+        result["staff"] = json_records(summary[["employee_id", "technician", "active", "home_city", "home_state",
+                                               "base_city", "base_state", "home_latitude", "home_longitude", "assigned_stores"]])
+        return result
     return json_records(summary[["employee_id", "technician", "active", "home_city", "home_state", "base_city",
                                  "base_state", "assigned_stores", "scheduled_this_cycle", "unscheduled"]])
 
@@ -818,7 +825,7 @@ def rebalance_preview(session, data):
 
     locate = partial(territory_rebalance.technician_start_location, city_center=center, geocode_city=geocode_city)
     shared = dict(source_employee_ids=sources, target_store_count=count, distance_limit=distance, locate=locate)
-    if len(targets) == 1:
+    if len(targets) == 1 and data.get("spread") is not True:
         preview, issue = territory_rebalance.rebalance_candidate_preview(
             stores, summary, employee_field, f"{layer}_person", targets[0], source_mode,
             balance_source_counts=data.get("initial") is not True, **shared,

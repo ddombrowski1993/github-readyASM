@@ -2035,7 +2035,7 @@ def workspace_map(request):
             layer = request.query_params["roster"]
             if layer not in ("pmt", "calibration"):
                 raise ApiError(400, "Choose PMT or Calibration.")
-            return JSONResponse(territories.technician_roster(session, layer))
+            return JSONResponse(territories.technician_roster(session, layer, staffing=request.query_params.get("staffing") == "1"))
         if "bases" in request.query_params:
             try:
                 return safe_json(territories.technician_bases(session, request.query_params["bases"]))

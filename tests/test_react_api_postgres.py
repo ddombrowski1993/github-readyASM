@@ -4676,6 +4676,13 @@ def test_territory_rebalance_preserves_existing_assignment_layers(api_environmen
         proposal = {"layer": "pmt", "targets": [2], "sources": [1], "source_mode": "Pull from selected technicians",
                     "count": 1, "distance": 50, "initial": True}
         multi = proposal | {"targets": [1, 2], "sources": [], "source_mode": "Unassigned stores only"}
+        roster = endpoint.replace("/rebalance", "?roster=pmt&staffing=1")
+        assert client.get(roster.replace("/3/", "/4/")).status_code == 403
+        staffing = client.get(roster).json()
+        assert staffing["average"] == 0
+        assert [row["technician"] for row in staffing["staff"] if row["assigned_stores"] == 0] == ["Second PMT"]
+        spread = client.post(endpoint, headers=headers, json=multi | {"targets": [2], "spread": True})
+        assert [(row["store_number"], row["proposed_employee_id"]) for row in spread.json()["rows"]] == [("202", 2)]
         response = client.post(endpoint, headers=headers, json=multi)
         assert response.is_success, response.text
         assert [(row["store_number"], row["proposed_employee_id"]) for row in response.json()["rows"]] == [("202", 2)]

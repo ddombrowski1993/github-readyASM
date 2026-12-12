@@ -51,8 +51,9 @@ async function downloadMoves(path, payload) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export default function TerritoryRebalance({ path, layer, sourceTechnicians, stores, technicianColor, bases, onExpired, onSaved }) {
-  const { data, error } = useResource(path + '/options', onExpired)
+export default function TerritoryRebalance({ path, layer, revision, sourceTechnicians, stores, technicianColor, bases, onExpired, onSaved }) {
+  const { data, error } = useResource(path + '?roster=' + layer + '&staffing=1&rev=' + revision, onExpired)
+  const [spread, setSpread] = useState(false)
   const [mode, setMode] = useState(sourceModes[0])
   const [targets, setTargets] = useState([])
   const [sources, setSources] = useState([])
@@ -75,6 +76,8 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
 
   function update(setter, value) {
     setter(value)
+    resetDrawing()
+    setProblem('')
     setPreview(null)
     setConfirm(false)
     setNotice('')
@@ -136,7 +139,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
     try {
       const payload = {
         layer, targets, sources: selectedSource, source_mode: mode, count: Number(count),
-        distance: distance ? Number(distance) : null, initial, refresh,
+        distance: distance ? Number(distance) : null, initial, refresh, spread,
       }
       if (action === 'apply' || action === 'all' || action === 'selected') {
         Object.assign(payload, { overrides, selected, signature: preview.signature })
@@ -168,15 +171,42 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
   }
 
   if (!data) return <Pending error={error} />
+  const eligible = new Set(data[layer].map(row => row.id))
+  const empty = data.staff.filter(row => !row.assigned_stores && eligible.has(row.employee_id))
+  const overloaded = data.staff.filter(row => row.assigned_stores > data.average &&
+    sourceTechnicians.some(option => Number(option.value) === row.employee_id))
+  const receiving = data.staff.filter(row => row.assigned_stores < data.average && eligible.has(row.employee_id))
+  function suggest(isInitial) {
+    update(setMode, isInitial ? sourceModes[0] : sourceModes[1])
+    setSpread(true)
+    setInitial(isInitial)
+    setSources(isInitial ? [] : overloaded.map(row => row.employee_id))
+    setTargets((receiving.length ? receiving : empty).map(row => row.employee_id))
+  }
   return <Panel title="Automatic territory rebalance" subtitle="Preview one or more proposed receiving technicians and review the store moves before applying them.">
     <fieldset className="rebalance-plan" disabled={busy}>
+    <p>{data.average} stores on average · {overloaded.length} above average · {empty.length} active technicians without stores</p>
+    {!!empty.length && <details><summary>Technicians without stores</summary>
+      <Grid id="employee_id" rows={empty} columns={{ technician: 'Technician', home_city: 'Home city', home_state: 'Home state',
+        base_city: 'Base city', base_state: 'Base state', home_latitude: 'Home latitude', home_longitude: 'Home longitude' }} />
+    </details>}
+    <div className="filterbar">
+      <Button onClick={() => suggest(true)}>Suggest initial recipients</Button>
+      <Button onClick={() => suggest(false)}>Suggest realignment teams</Button>
+    </div>
     <form onSubmit={event => { event.preventDefault(); submit() }}>
       <div className="filterbar">
-        <Select label="Source stores" value={mode} options={sourceModes} onChange={value => update(setMode, value)} />
+        <Select label="Source stores" value={mode} options={sourceModes} onChange={value => {
+          update(setMode, value); setSources(sources.filter(id => !targets.includes(id)))
+        }} />
+        <Select label="Rebalance result" value={spread ? 'spread' : 'automatic'} onChange={value => update(setSpread, value === 'spread')}
+          options={[{ value: 'automatic', label: 'Single recipient or spread when multiple' },
+            { value: 'spread', label: 'Spread across nearby technicians' }]} />
         <label className="select-control">Maximum moves <input required min={1} type="number" value={count}
           onChange={event => update(setCount, event.target.value)} /></label>
         <label className="select-control">Distance limit in miles <input min={1} max={10000} type="number"
-          value={distance} placeholder="No limit" onChange={event => update(setDistance, event.target.value)} /></label>
+          list="rebalance-miles" value={distance} placeholder="No limit" onChange={event => update(setDistance, event.target.value)} /></label>
+        <datalist id="rebalance-miles">{[25, 50, 75].map(miles => <option key={miles} value={miles} />)}</datalist>
         <label className="checkbox-row"><input type="checkbox" checked={initial}
           onChange={event => update(setInitial, event.target.checked)} /> Initial assignment</label>
         <label className="checkbox-row"><input type="checkbox" checked={refresh}
@@ -193,6 +223,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
     </form>
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
+    {preview && <Button onClick={() => update(setPreview, null)}>Cancel preview</Button>}
     {savedWorkbook && <Button onClick={() => {
       const link = document.createElement('a')
       const bytes = Uint8Array.from(atob(savedWorkbook), c => c.charCodeAt(0))
