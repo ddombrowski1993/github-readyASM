@@ -1734,6 +1734,8 @@ def pmt_workbook_payload(extension, data):
             workbook.active.append(row)
         source = BytesIO()
         workbook.save(source)
+        if extension == "xlsx":
+            return source
         with ZipFile(source) as original, ZipFile(payload, "w") as target:
             for name in original.namelist():
                 entry = original.read(name)
@@ -2503,6 +2505,71 @@ def test_pmt_home_and_daily_routes(api_environment):
         assert preview.is_success, preview.text
         assert [(row["store"], row["date"]) for row in preview.json()["rows"]] == [
             (row["store_number"], row["schedule_date"][:10]) for row in route["draft"]]
+
+
+def test_prior_cycle_review_formats_and_paging(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.pmt_carryover import parse_cancelled_import, import_review
+    from src.react_workflows import workspace_session
+
+    origin = "https://field-planner.example.test"
+    endpoint = "/api/workspaces/3/pmt-carryover/imports"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.stores(store_number,active,created_at,updated_at,assigned_pmt_employee_id)
+            values ('45555',true,now(),now(),1),('46666',true,now(),now(),null)
+        """)
+    header = ["Number", "Site Number", "State", "Work type", "PM Technician", "Location", "PM Classification"]
+    first = ["WO100", "45555", "Cancelled", "Planned Maintenance", "Old PMT", "First", ""]
+    rows = [header, first, first,
+            ["WO200", "46666", "Canceled", "", "Old PMT", "North", "PM"],
+            ["IGNORE", "45555", "Cancelled", "Corrective", "", "Ignored", "PM"]]
+    rows += [[f"WO-{i}", str(50000+i), "Cancelled", "PM", "", "West", ""] for i in range(249)]
+    rows.append(["LAST", "Unknown", "Cancelled", "PM", "Old PMT", "Last location", ""])
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        for user, ext in (("member", "csv"), ("manager", "xlsx"), ("admin", "xls")):
+            assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
+            name = "prior." + ext
+            payload = pmt_workbook_payload(ext, rows).getvalue()
+            dates = dict(name=name, start="2025-02-01", end="2025-04-30")
+            def send(**options):
+                return client.post(endpoint, params=dates | options, content=payload,
+                                   headers={"Content-Type": "application/octet-stream"})
+
+            result = send()
+            assert result.is_success, result.text
+            start = result.json()
+            assert start["needs_review"] == 251 and start["row_count"] == 252
+            assert start["counts"]["Currently unassigned stores"] == 1
+            assert start["counts"]["Duplicate work orders"] == 1
+            assert start["filters"][0]["fallback"] == ["PM Classification"]
+            with workspace_session(api_environment, "fp_member") as session:
+                expected = import_review(session, parse_cancelled_import(name, payload))
+            review = start["review"]
+            assert send(page=2, review="stale").status_code == 409
+            assert send(page=0).status_code == 400
+            assert send(page=3, review=review).status_code == 400
+            assert start["rows"] + send(page=2, review=review).json()["rows"] == expected
+            flagged = [row for page in [1, 2] for row in send(scope="review", page=page, review=review).json()["rows"]]
+            assert flagged == [row for row in expected if row["Reason"]]
+            assert flagged[-1]["Location"] == "Last location"
+            assert send(confirm="true", scope="review", review=review).status_code == 400
+            if user == "member":
+                assert client.post(endpoint.replace("/3/", "/4/"), params=dates, content=payload).status_code == 403
+            assert send(confirm="true", review=review).json()["created"]
+            assert not send(confirm="true", review=review).json()["created"]
+            history = client.get(endpoint).json()["history"][0]
+            assert (history["file"], history["uploaded"], history["matched"]) == (name, 254, 2)
+            with api_environment.connect() as conn:
+                # The same evidence uploaded in another file format retains the initial
+                # import_id and appends the later batches without duplicating WOs.
+                records = conn.exec_driver_sql("""
+                    select cancelled_wo_count, source_detail from fp_member.pmt_carryover_stores
+                    where source_start='2025-02-01' and source_end='2025-04-30'
+                """).all()
+                assert len(records) == 252
+                assert all(count == 1 and history["id"] in detail["import_ids"] for count, detail in records)
 
 
 def test_pmt_receiver_without_stores(api_environment):

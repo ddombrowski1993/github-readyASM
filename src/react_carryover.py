@@ -35,7 +35,8 @@ def overview(session, technician=None, scope="all", search=""):
 def review_options(session):
     return [
         {
-            "id": record.id, "version": record.updated_at, "store": record.store_number,
+            "id": record.id, "version": record.updated_at,
+            "store": record.store_number or next(iter((record.source_detail or {}).get("raw_values") or []), ""),
             "cycle": carryover.source_cycle(record.source_start, record.source_end), "status": record.status,
             "priority": record.routing_priority, "reason": record.review_reason, "reviewer": record.reviewed_by,
         }

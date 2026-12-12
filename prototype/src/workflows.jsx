@@ -2595,12 +2595,15 @@ function CarryoverImport({ endpoint, onExpired, revision, onSave }) {
     setDates({ start: run?.start ?? '', end: run?.end ?? '' })
     resetReview()
   }
-  async function run(save) {
+  async function run(save, scope, page = 1) {
+    if (busy) return
     setBusy(true)
+    if (!save) setConfirmed(false)
     setMessage(null)
     try {
       const params = new URLSearchParams({
-        name: file.name, ...dates, ...(save ? { confirm: 'true', review: preview.review } : {}),
+        name: file.name, ...dates, ...(save ? { confirm: 'true', review: preview.review }
+          : scope ? { scope, page, review: preview.review } : {}),
       })
       const result = await api(endpoint + '?' + params, {
         method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
@@ -2608,9 +2611,12 @@ function CarryoverImport({ endpoint, onExpired, revision, onSave }) {
       if (save) {
         setConfirmed(false)
         onSave()
-        setMessage({ text: result.created ? 'Cancelled work order import saved.' : 'This workbook was already imported for this cycle.' })
+        setMessage({ text: result.created ? 'Cancelled work order import saved. Import #' + result.id
+          : 'This workbook was already imported for this cycle. Import #' + result.id })
       } else setPreview(result)
     } catch (error) {
+      setConfirmed(false)
+      if (error.status === 409) setPreview(null)
       if (error.status === 401) onExpired()
       else setMessage({ text: error.message, error: true })
     } finally { setBusy(false) }
@@ -2620,7 +2626,7 @@ function CarryoverImport({ endpoint, onExpired, revision, onSave }) {
     {error && data && <p role="alert">{error}</p>}
     {!data ? <Pending error={error} /> : <>
       <div className="inline-edit">
-        <Select label="Source cycle" value={cycle} onChange={chooseCycle}
+        <Select label="Source cycle" value={cycle} onChange={chooseCycle} disabled={busy}
           options={[{ value: '', label: 'Enter prior cycle dates' }, ...data.cycles.map(run => ({
             value: String(run.id), label: run.name + ' · ' + run.start + ' to ' + run.end,
           }))]} />
@@ -2632,20 +2638,36 @@ function CarryoverImport({ endpoint, onExpired, revision, onSave }) {
           onChange={event => { setFile(event.target.files[0] ?? null); resetReview() }} /></label>
         <Button variant="primary" disabled={!valid || busy} onClick={() => run(false)}>Preview cancelled work orders</Button>
       </div>
+      {busy && <p role="status">Checking the workbook against current assignments…</p>}
       {preview && <>
         <div className="import-counts">{Object.entries(preview.counts).map(([label,value]) => <span key={label}><b>{value}</b>{label}</span>)}</div>
-        <Grid rows={preview.filters} columns={{ sheet: 'Worksheet', state: 'Status column', work_type: 'Work type column' }} />
-        {preview.row_count > preview.rows.length && <p className="thresholds">Showing the first {preview.rows.length} of {preview.row_count} matching identifiers.</p>}
-        <Grid rows={preview.rows} id="key" columns={{ Store: 'Store', 'Cancelled WOs': 'Cancelled WOs', 'Current PMT': 'Current PMT',
-          'Previous PM Tech': 'Previous PMT', Match: 'Match', Priority: 'Priority', Reason: 'Review reason' }} />
+        <p className="thresholds">Cancelled or canceled PM work only. A populated work type takes precedence over the fallback classifications.</p>
+        <Grid rows={preview.filters.map(row => ({ ...row, fallback: row.fallback.join(', ') || '—' }))}
+          columns={{ sheet: 'Worksheet', state: 'Status column', work_type: 'Work type column', fallback: 'Fallback classification columns' }} />
+        <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
+          <div className="filterbar">
+            <Button aria-pressed={preview.scope === 'all'} disabled={preview.scope === 'all'}
+              onClick={() => run(false, 'all')}>All identifiers ({preview.row_count})</Button>
+            <Button aria-pressed={preview.scope === 'review'} disabled={preview.scope === 'review' || !preview.needs_review}
+              onClick={() => run(false, 'review')}>Unmatched or assignment review ({preview.needs_review})</Button>
+          </div>
+          <Grid rows={preview.rows} id="key" columns={preview.scope === 'review'
+            ? { 'Raw Store Value': 'Original value', Store: 'Store', Location: 'Location', 'Previous PM Tech': 'Previous PMT',
+              'Cancelled WOs': 'Cancelled WOs', Reason: 'Review reason' }
+            : { Store: 'Store', 'Cancelled WOs': 'Cancelled WOs', 'Current PMT': 'Current PMT',
+              'Previous PM Tech': 'Previous PMT', Match: 'Match', Priority: 'Priority', Reason: 'Review reason' }} />
+          {preview.total > 250 && <Pager page={preview.page} size={250} total={preview.total}
+            setPage={page => run(false, preview.scope, page)} allowJump />}
+        </fieldset>
+        <p>Saving imports the complete workbook for {dates.start} through {dates.end}, including all {preview.needs_review} records flagged for review.</p>
         <div className="inline-edit">
-          <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />Confirm import for this source cycle</label>
+          <label className="checkbox-row"><input type="checkbox" disabled={busy} checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />Confirm import for this source cycle</label>
           <Button variant="primary" disabled={!confirmed || !preview.row_count || busy} onClick={() => run(true)}>Save cancelled work order import</Button>
         </div>
       </>}
       {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
       {!!data.history.length && <><h3>Import history</h3><Grid rows={data.history} id="id" columns={{ file: 'File', cycle: 'Source cycle',
-        cancelled: 'Cancelled PM rows', matched: 'Matched', unmatched: 'Unmatched', imported: 'Imported', actor: 'Imported by' }} /></>}
+        uploaded: 'Uploaded rows', cancelled: 'Cancelled PM rows', stores: 'Unique stores', matched: 'Matched', unmatched: 'Unmatched', imported: 'Imported', actor: 'Imported by' }} /></>}
     </>}
   </Panel>
 }

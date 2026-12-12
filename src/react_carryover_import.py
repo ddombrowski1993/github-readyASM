@@ -54,14 +54,19 @@ def review_or_save(session, preview, params, actor, today):
     if end < start or end >= today:
         raise ValueError("Choose a source cycle that ended before today.")
     save = params.get("confirm") == "true"
+    page = params.get("page", "1")
+    scope = params.get("scope", "all")
+    if (not page.isascii() or not page.isdecimal() or len(page) > 7 or int(page) < 1
+            or scope not in ("all", "review") or (save and ("page" in params or "scope" in params))):
+        raise ValueError("Select a valid import preview page. Saving always uses the full workbook.")
     if save:
         pmt_carryover.lock_import_writes(session)
     rows = pmt_carryover.import_review(session, preview)
     review = sha256(json.dumps([preview.fingerprint, start.isoformat(), end.isoformat(), rows],
                                sort_keys=True).encode()).hexdigest()
+    if (save or "review" in params or int(page) > 1) and params.get("review") != review:
+        raise TerritoryConflict("The workbook, cycle, or store matching changed. Preview it again.")
     if save:
-        if params.get("review") != review:
-            raise TerritoryConflict("The workbook, cycle, or store matching changed. Preview it again.")
         if not preview.cancelled_count:
             raise ValueError("The file contains no cancelled PM rows.")
         duplicate = session.scalar(select(PMTCarryoverImport.id).where(
@@ -76,8 +81,14 @@ def review_or_save(session, preview, params, actor, today):
         session.commit()
         return {"id": identifier, "created": created}
     matched = sum(row["store_id"] is not None for row in rows)
+    exceptions = [row for row in rows if row["Reason"]]
+    visible = exceptions if scope == "review" else rows
+    offset = (int(page) - 1) * 250
+    if offset and offset >= len(visible):
+        raise ValueError("This preview page does not exist.")
     return {
-        "review": review, "rows": rows[:250], "row_count": len(rows), "filters": preview.filters,
+        "review": review, "rows": visible[offset:offset + 250], "row_count": len(rows), "filters": preview.filters,
+        "scope": scope, "page": int(page), "total": len(visible), "needs_review": len(exceptions),
         "counts": {
             "Uploaded rows": preview.raw_count, "Cancelled PM rows": preview.cancelled_count,
             "Unique cancelled stores": sum(bool(row["Store"]) for row in rows),
