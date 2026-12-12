@@ -277,7 +277,7 @@ def _equipment_orders(frame, cycle, release_months, release_month, technician, o
         frame = frame[matches.any(axis=1)]
     start = (page - 1) * 25
     lookup = frame.sort_values(["store", "wo"]).iloc[start:start + 25]
-    return {"orders_total": len(frame), "orders": json_records(lookup[["wo", "store", "technician", "asm", "equipment", "status"]])}
+    return {"orders_total": len(frame), "orders": json_records(lookup[metrics.DETAIL_COLUMNS])}
 
 
 def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None,
@@ -362,6 +362,7 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         "benchmarks": json_records(pd.DataFrame([benchmark]))[0],
         "criteria": {"heavy": thresholds.heavy, "low": thresholds.low, "gap": thresholds.gap},
         "release_months": release_months,
+        "reported_people": _options(filtered[filtered["is_person"]], "technician"),
         "released_progress": json_records(equipment_schedule.released_monthly_progress(filtered, cycle)) if release_months else [],
         **_equipment_orders(filtered, cycle, release_months, release_month, technician, order_technician, open_only, query, page),
     }
@@ -918,6 +919,10 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     regional_plan = plan
     frame, config = equipment_reporting_data(session, snapshot)
     team, stores, plan = equipment_schedule_scope(session, cycle, frame, filters, plan)
+    aliases = config.get("aliases") or {}
+    if overview_technician:
+        target = metrics.person_key(overview_technician)
+        plan = plan[plan["scheduled_technician"].map(metrics.person_key).map(lambda key: aliases.get(key, key)).eq(target)]
     start = (page - 1) * 25
     if detail_kind in {"reported", "unscheduled"}:
         for key in ("status", "equipment"):
@@ -938,11 +943,16 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
                 "mismatches": int(rows["assignment_mismatch"].sum()),
                 "states": rows["completion_status"].value_counts().to_dict()}
     reporting_stores = set(team["store"])
-    aliases = config.get("aliases") or {}
     scheduled_stores = set(plan["store"])
     scheduled_people = {aliases.get(key, key) for key in plan["scheduled_technician"].map(metrics.person_key)}
     reporting_people = {aliases.get(key, key) for key in team.loc[team["is_person"], "technician_key"]}
     operational = equipment_schedule.operational_stores(session, stores)
+    people = (set(plan["scheduled_technician"].dropna()) | (set(operational["current_pmt"].dropna()) - {""})
+              | set(team.loc[team["staffing_contributor"], "technician"].dropna()))
+    if overview_technician:
+        people = {name for name in people if aliases.get(metrics.person_key(name), metrics.person_key(name)) == target}
+        if not people:
+            people = {overview_technician}
     reconciliation = equipment_schedule.technician_reconciliation(plan, team, operational, stores, aliases)
     for key in ("equipment", "status"):
         if key in filters:
@@ -1000,7 +1010,7 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
         detail = detail[detail["completion_status"].eq(store_status)]
     return {
         "sources": sources, "source": source, "months": months, "monthly": json_records(monthly),
-        "earlier": json_records(earlier), "states": states,
+        "earlier": json_records(earlier), "states": states, "applicable_pmts": sorted(people, key=str.casefold),
         "priorities": {label: int(mask.sum()) for label, mask in priorities.items()},
         "frequently_unfinished": trends.groupby("equipment")["open"].sum().nlargest(3).index.tolist() if not trends.empty else [],
         detail_kind: json_records(detail[fields].iloc[start:start + 25]), "total": len(detail),

@@ -1422,7 +1422,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   </div> : <Pending error={error} />}</Panel>
     {data && <><p aria-live="polite">{pending ? 'Updating reporting scope…' :
       ['All reporting teams', filters.director, filters.rsm, filters.asm, overviewTech, snapshot.cycle, snapshot.date].filter(Boolean).join(' › ')}</p>
-    {overviewTech && <p>Technician selection narrows overview metrics, release months and work orders. Team comparisons and scheduled-store coverage retain the full team.</p>}
+    {overviewTech && <p>Technician selection narrows overview metrics, release months, the PMT schedule and work orders. Team comparisons retain the full team.</p>}
     <div className="stats">
       <Stat icon={ClipboardList} tone="blue" label="Total work orders" value={data.totals.total} />
       <Stat icon={ClipboardList} tone="mint" label="Completion" value={data.totals.completion == null ? '—' : Math.round(data.totals.completion * 1000) / 10 + '%'} />
@@ -1493,7 +1493,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
     </details>
     <details className="panel">
       <summary>PMT schedule and store progress</summary>
-      <EquipmentPlannedProgress key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/planned'} onStore={lookup} overviewTech={overviewTech}
+      <EquipmentPlannedProgress key={JSON.stringify([filters, overviewTech])} path={base + '/' + snapshot.id + '/planned'} onStore={lookup} overviewTech={overviewTech}
         filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
     <Panel title="Equipment work orders" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" />}>
@@ -1506,7 +1506,8 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
       </div>
       {release && <p>Released work for {release.technician} in {formatReleaseMonth(release.month)}. <Button onClick={() => { setRelease(null); setPage(1) }}>Show all release months</Button></p>}
       {!orders ? <Pending error={register.error} /> : <>
-        <Grid rows={orders.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', asm: 'ASM', equipment: 'Equipment', status: 'Status' }}
+        <Grid rows={orders.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', asm: 'ASM', equipment: 'Equipment', status: 'Status',
+          description: 'Description', raw_status: 'Source status', priority: 'Priority', vendor: 'Vendor', dispatched: 'Month dispatched' }}
           action={row => <Button onClick={() => setStoreLookup({ number: row.store })}>View store {row.store}</Button>} />
         <Pager page={page} total={orders.orders_total} setPage={setPage} />
       </>}
@@ -2294,6 +2295,7 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
   const [priority, setPriority] = useState('')
   const [earliest, setEarliest] = useState(false)
   const params = new URLSearchParams({ ...filters, page, rev: referenceRevision, detail: detailKind, ...(source && { source }),
+    ...(overviewTech && { overview_technician: overviewTech }),
     ...(earliest && { earliest: 1 }),
     ...(priority && { priority }),
     ...(storeStatus && detailKind === 'stores' && { store_status: storeStatus }),
@@ -2304,7 +2306,7 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
   if (!data) return <Pending error={error} />
   const completionField = mode === 'Work orders' ? 'completion' : 'store_completion'
   const run = data.sources.find(row => row.value === data.source)
-  const technicians = new Map()
+  const technicians = new Map(data.applicable_pmts.map(name => [name, new Map()]))
   for (const row of data.monthly) {
     if (!technicians.has(row.scheduled_technician)) technicians.set(row.scheduled_technician, new Map())
     technicians.get(row.scheduled_technician).set(row.scheduled_month.slice(0, 10), row)
@@ -2332,10 +2334,10 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
         return <td key={month}>{row ? <button type="button" className="equipment-heatmap-cell" aria-pressed={selected}
           aria-label={`${technician}, ${formatReleaseMonth(month)} scheduled, ${value == null ? 'No reporting data' : value + '% complete'}`}
           onClick={() => { reset(); if (!selected) setSelection({ month, technician }) }}>
-          <strong>{value == null ? 'N/A' : value + '%'}</strong>
+          <strong>{value == null ? 'Missing data' : value + '%'}</strong>
           <Progress value={value} tone={completionTone(completion, thresholds)} />
           <small>{row.scheduled_stores} scheduled · {row.no_data} without data</small>
-        </button> : '—'}</td>
+        </button> : months.size ? '—' : 'No schedule found'}</td>
       })}</tr>)}</tbody>
     </table></div>
     {!!data.monthly.length && <EquipmentMonthlyStores key={data.source} monthly={data.monthly} />}
@@ -2452,13 +2454,25 @@ function EquipmentReferenceImport({ path, cycle, onExpired, onSaved }) {
 }
 
 function EquipmentReleaseHeatmap({ data, release, onSelect }) {
-  const technicians = new Map()
+  const technicians = new Map(data.reported_people.map(name => [name, new Map()]))
   for (const row of data.released_progress) {
     if (!technicians.has(row.technician)) technicians.set(row.technician, new Map())
     technicians.get(row.technician).set(row.release_month.slice(0, 10), row)
   }
+  const selectedRow = release && technicians.get(release.technician)?.get(release.month)
   return <Panel title="Work order completion by release month">
     <p>Uses the workbook’s Month Dispatched field. Select a cell to inspect the underlying stores and work orders.</p>
+    {!!technicians.size && <div className="filterbar">
+      <Select label="Reported technician for release" value={release?.technician ?? ''}
+        options={[{ value: '', label: 'All technicians' }, ...Array.from(technicians.keys()).filter(Boolean)]}
+        onChange={technician => onSelect(technician ? { technician, month: [...technicians.get(technician).keys()].sort()[0] || data.release_months[0] } : null)} />
+      {release && <Select label="Release month" value={release.month}
+        options={data.release_months.map(value => ({ value, label: formatReleaseMonth(value) }))}
+        onChange={month => onSelect({ ...release, month })} />}
+    </div>}
+    {release && (selectedRow ? <p role="status">{selectedRow.total} assigned · {selectedRow.closed} completed · {selectedRow.open} open · {selectedRow.stores} stores
+      {' · '}{selectedRow.completion == null ? 'No eligible work orders' : storeRate(selectedRow.completion) + ' complete'}</p>
+      : <p>No release-month data for this selection.</p>)}
     {!technicians.size ? <p className="empty">No work orders have a release month in this cycle for the selected scope.</p> :
       <div className="table-wrap"><table><thead><tr><th scope="col">Reported technician</th>{data.release_months.map(month =>
         <th scope="col" key={month}>{formatReleaseMonth(month)}</th>)}</tr></thead>
@@ -2469,9 +2483,9 @@ function EquipmentReleaseHeatmap({ data, release, onSelect }) {
             return <td key={month}>{row ? <button type="button" className="equipment-heatmap-cell" aria-pressed={selected}
               aria-label={`${technician || 'Unassigned'}, ${formatReleaseMonth(month)}, ${row.closed} of ${row.eligible} eligible complete, ${row.open} open`}
               onClick={() => onSelect(selected ? null : { technician, month })}>
-              <strong>{row.completion == null ? 'N/A' : Math.round(row.completion * 100) + '%'}</strong>
+              <strong>{row.completion == null ? 'No eligible WOs' : Math.round(row.completion * 100) + '%'}</strong>
               <Progress value={row.completion == null ? null : Math.round(row.completion * 100)} tone={completionTone(row.completion, data.thresholds)} />
-              <small>{row.open} open · {row.stores} stores</small></button> : '—'}</td>
+              <small>{row.open} open · {row.stores} stores</small></button> : months.size ? '—' : 'No release-month data'}</td>
           })}</tr>)}</tbody>
       </table></div>}
   </Panel>

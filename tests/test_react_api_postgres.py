@@ -6378,10 +6378,12 @@ def test_equipment_release_heatmap_and_drilldown(api_environment):
         overview = client.get(path).json()
         assert overview["release_months"] == [f"2027-{month:02d}-01" for month in range(1, 7)]
         january, february = overview["released_progress"]
+        assert overview["reported_people"] == ["Field Technician"]
         assert (january["closed"], january["completion"], february["open"], february["completion"]) == (1, 1, 1, 0)
         response = client.get(path, params={"release_month": "2027-02-01", "reported_technician": "Field Technician"})
         assert response.status_code == 200
         assert [row["wo"] for row in response.json()["orders"]] == ["WO-open"]
+        assert response.json()["orders"][0]["dispatched"] == "2027-02"
         assert response.json()["totals"]["completion"] == 0.5
         for params in [{"release_month": "2027-02-01", "reported_technician": "Field Technician"},
                        {"status": "Accepted", "order_scope": "open", "q": "wo"},
@@ -6441,6 +6443,9 @@ def test_equipment_planned_progress_and_earlier_unfinished(api_environment):
         assert result["reconciliation"][0]["reconciliation"] == "Matched"
         history = client.get(path, params={"source": "3"}).json()
         assert history["stores"][0]["scheduled_technician"] == "Second PMT"
+        assert history["applicable_pmts"] == ["Field Technician", "Second PMT"]
+        narrowed = client.get(path, params={"source": "3", "overview_technician": "Field Technician"}).json()
+        assert narrowed["applicable_pmts"] == ["Field Technician"] and narrowed["stores"] == []
         assert history["coverage"]["matched_technicians"] == 0
         assert history["coverage"]["matched_stores"] == 1
         reference = client.get(path, params={"source": "reference"}).json()
@@ -6658,6 +6663,8 @@ def test_equipment_settings_persist_and_affect_report_calculations(api_environme
         assert client.post(path, headers=headers, json=payload).status_code == 409
         after = client.get(path).json()
         assert after["values"]["aliases"] == "field technician = second pmt"
+        selected = client.get(root + "/1/planned", params={"overview_technician": "Second PMT"}).json()
+        assert selected["applicable_pmts"] == ["Field Technician"] and selected["total"] == 1
         assert after["values"]["vendors"] == "Vendor A\nVendor B"
         report = client.get(root + "/1").json()
         assert report["thresholds"] == [.85, .75, .65]
