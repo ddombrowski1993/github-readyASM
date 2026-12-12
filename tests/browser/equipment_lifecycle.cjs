@@ -1,0 +1,52 @@
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+const port = Number(process.argv[2])
+assert.ok(Number.isInteger(port) && port > 0 && port <= 65535)
+const origin = 'http://127.0.0.1:' + port
+;(async()=>{
+ const b=await chromium.launch()
+ try{
+ for(const [width,user] of [[390,'member'],[1440,'manager'],[1280,'admin']]){
+ const p=await b.newPage({viewport:{width,height:850},isMobile:width<500,hasTouch:width<500})
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ p.setDefaultTimeout(20000)
+ const label=s=>p.getByLabel(s,{exact:true}), button=name=>p.getByRole('button',{name,exact:true})
+ await p.route('https://tile.openstreetmap.org/**',r=>r.abort())
+ await p.goto(origin + '/?page=equipment&workspace=3')
+ await p.locator('[name=identifier]').fill(user)
+ await p.locator('[name=password]').fill('test-password')
+ await button('Sign in').click()
+
+ const panel=name=>p.locator('section.panel').filter({has:p.getByRole('heading',{name,exact:true})}).last()
+ const upload=panel('Import equipment workbook')
+ await upload.locator('summary').first().click()
+ const base={member:5000,manager:6000,admin:7000}[user]
+ for(const i of [1,2]){
+   const csv='7-11 ID,Work Order,WO Description,Assigned Tech,ASM,RSM,Director,Functional Status\n101,'+(base+i)+',2027 1st half bean-to-cup PM,Field Technician,Area '+user+',Regional Manager,Director,Accepted\n'
+   await upload.locator('input[type=file]').setInputFiles({name:'schedule.csv',mimeType:'text/csv',buffer:Buffer.from(csv)})
+   await button('Validate workbook').click()
+   await upload.getByText(/Detected cycle 2027 H1/).waitFor()
+   await upload.getByRole('columnheader',{name:'Directors'}).waitFor()
+   await label('As-of date').fill('2027-02-0'+i)
+   await button('Import snapshot').click()
+   await p.getByRole('cell',{name:String(base+i),exact:true}).waitFor()
+ }
+ await button('Import snapshot').click()
+ await p.getByText(/This snapshot was already imported/).waitFor()
+ await label('Snapshot').selectOption({index:1})
+ await p.getByRole('cell',{name:String(base+1),exact:true}).waitFor()
+ await button('Return to active snapshot').click()
+ await p.getByRole('cell',{name:String(base+2),exact:true}).waitFor()
+ await label('Reporting cycle').selectOption('2027-H1')
+ await p.getByText('WO-open',{exact:true}).waitFor()
+ await p.reload()
+ await p.getByRole('cell',{name:String(base+2),exact:true}).waitFor()
+ assert.equal(await label('Dataset scope').inputValue(),JSON.stringify(['ASM-only report','area '+user]))
+ assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+ assert.deepEqual(errors,[])
+ console.log(user,width,'import passed')
+ await p.close()
+ }
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

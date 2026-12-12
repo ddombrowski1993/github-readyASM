@@ -1222,6 +1222,31 @@ function WorkOrderHistory({ path, onExpired, onReview }) {
   </>
 }
 
+function EquipmentDataset({ snapshots, selected, onSelect }) {
+  const recent = [...snapshots].sort((a, b) => b.id - a.id)
+  const cycles = [...new Set(recent.map(row => row.cycle))].sort().reverse()
+  const series = row => JSON.stringify([row.scope, row.label])
+  const candidates = recent.filter(row => row.cycle === selected.cycle)
+  const scopes = new Map(candidates.map(row => [series(row), row.scope + ' · ' + row.label]))
+  const comparable = snapshots.filter(row => row.cycle === selected.cycle && series(row) === series(selected))
+  function activate(cycle, dataset) {
+    const key = dataset || series(recent.find(row => row.cycle === cycle))
+    onSelect(String(snapshots.find(row => row.cycle === cycle && series(row) === key).id))
+  }
+  return <Panel title="Reporting snapshot">
+    <div className="filterbar">
+      <Select label="Reporting cycle" value={selected.cycle} options={cycles} onChange={cycle => activate(cycle)} />
+      <Select label="Dataset scope" value={series(selected)} options={[...scopes].map(([value, label]) => ({ value, label }))}
+        onChange={key => activate(selected.cycle, key)} />
+      <Select label="Snapshot" value={String(selected.id)} onChange={onSelect} options={comparable.map((row, index) => ({
+        value: String(row.id), label: row.date + ' · #' + row.id + (index === 0 ? ' · Active' : ' · Historical'),
+      }))} />
+    </div>
+    <p>{selected.work_orders.toLocaleString()} work orders · {selected.file} · Imported by {selected.imported_by || 'unknown'}</p>
+    {selected.id !== comparable[0].id && <Button onClick={() => onSelect(String(comparable[0].id))}>Return to active snapshot</Button>}
+  </Panel>
+}
+
 export function EquipmentReporting({ workspace, onExpired, initial }) {
   const base = 'workspaces/' + workspace + '/equipment'
   const [revision, setRevision] = useState(0)
@@ -1233,14 +1258,16 @@ export function EquipmentReporting({ workspace, onExpired, initial }) {
     setPreset(null)
     setSelected(id)
   }
-  const snapshot = selected ? data?.find(row => String(row.id) === selected) : data?.[0]
+  const recent = data?.reduce((latest, row) => !latest || row.id > latest.id ? row : latest, null)
+  const snapshot = selected ? data?.find(row => String(row.id) === String(selected))
+    : data?.find(row => row.cycle === recent.cycle && row.scope === recent.scope && row.label === recent.label)
   return <><div className="page-title"><div><p className="eyebrow">REPORTING & ANALYTICS</p><h1>Equipment Reporting</h1></div></div>
     <EquipmentImport path={base + "/import"} onExpired={onExpired} onImported={id => { selectSnapshot(String(id)); setRevision(value => value + 1) }} />
     <details className="panel"><summary>Equipment reporting settings</summary>
       <EquipmentSettings path={base + '/settings'} onExpired={onExpired} onSaved={() => setSettingsRevision(value => value + 1)} />
     </details>
     {!data ? <Pending error={error} /> : snapshot ? <>
-      <Panel title="Reporting snapshot"><Select label="Snapshot" value={String(snapshot.id)} onChange={selectSnapshot} options={data.map(row => ({ value: String(row.id), label: `${row.cycle} · ${row.date} · ${row.label}` }))} /></Panel>
+      <EquipmentDataset snapshots={data} selected={snapshot} onSelect={selectSnapshot} />
       <EquipmentSnapshot key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data} onExpired={onExpired} initial={preset} />
     </> : selected && data.length ? <>
       <p role="alert">The selected reporting snapshot is no longer available.</p>
@@ -3141,7 +3168,7 @@ function EquipmentImport({ path, onImported, onExpired }) {
         method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
       })
       if (confirm) {
-        setMessage({ error: false, text: result.created ? 'Reporting snapshot saved.' : 'This snapshot was already imported.' })
+        setMessage({ error: false, text: (result.created ? 'Reporting snapshot saved.' : 'This snapshot was already imported.') + ' Snapshot #' + result.id })
         onImported(result.id)
       } else {
         setPreview(result)
@@ -3162,15 +3189,25 @@ function EquipmentImport({ path, onImported, onExpired }) {
       <div className="inline-edit"><label>Workbook<input type="file" accept=".xlsx,.xlsm,.csv" disabled={busy} onChange={event => {
         setFile(event.target.files[0] ?? null); setSheet(''); setPreview(null); setMessage(null); setFullRegion(false); setRegion('')
       }} /></label>
-      {preview?.sheets?.length > 1 && <Select label="Worksheet" value={sheet} onChange={value => { setSheet(value); setPreview({ sheets: preview.sheets }) }} options={[{ label: 'Choose worksheet', value: '' }, ...preview.sheets]} />}
+      {preview?.sheets?.length > 1 && <Select label="Worksheet" value={sheet} onChange={value => {
+        setSheet(value); setFullRegion(false); setRegion(''); setMessage(null); setPreview({ sheets: preview.sheets })
+      }} options={[{ label: 'Choose worksheet', value: '' }, ...preview.sheets]} />}
       <Button variant="primary" disabled={!file || busy} onClick={() => run()}>{busy ? 'Processing…' : 'Validate workbook'}</Button></div>
       {preview && !preview.digest && <p>Choose the worksheet and validate it.</p>}
       {preview?.digest && <>
+        <p>{file.name} · {preview.sheet} · Detected cycle {preview.detected_cycles.join(', ') || 'not found'}</p>
+        <p>As of {preview.date} · {preview.date_source} · {preview.scope} · {preview.label}</p>
+        <Grid rows={[preview.counts]} columns={{ total_rows: 'Source rows', assignees: 'Assignees', named_asms: 'ASMs',
+          rsms: 'RSMs', directors: 'Directors', 'Closed Complete': 'Completed', Accepted: 'Accepted',
+          'Work In Progress': 'In progress', Other: 'Unmapped', Cancelled: 'Cancelled' }} />
         <div className="import-counts">{[['Work orders', 'unique_work_orders'], ['Stores', 'unique_stores'], ['Invalid rows', 'invalid_rows'], ['Identical duplicates', 'identical_duplicates'], ['Conflicting duplicates', 'conflicting_duplicates']].map(([label,key]) =>
           <span key={key}><b>{preview.counts[key]}</b>{label}</span>)}</div>
-        {preview.issues.length > 0 && <details><summary>Validation details</summary><ul>{preview.issues.map((issue, index) => <li key={index}>{issue.join(' · ')}</li>)}</ul></details>}
+        {preview.issues.length > 0 && <details><summary>Validation details</summary>
+          <p>Up to 100 source rows shown. Identical duplicates count once. Correct invalid or conflicting rows before importing.</p>
+          <Grid rows={preview.issues.map(([row, wo, issue]) => ({ row, wo, issue }))} columns={{ row: 'Source row', wo: 'Work order', issue: 'Issue' }} />
+        </details>}
         {preview.valid ? <form className="inline-edit" onSubmit={event => { event.preventDefault(); run(true) }}>
-          <label>Reporting cycle<input value={cycle} onChange={event => setCycle(event.target.value)} pattern="20[0-9]{2} H[12]" placeholder="2027 H1" required /></label>
+          <label>Workbook reporting cycle<input value={cycle} readOnly={Boolean(preview.cycle)} onChange={event => setCycle(event.target.value)} pattern="20[0-9]{2} H[12]" placeholder="2027 H1" required /></label>
           <label>As-of date<input type="date" value={date} onChange={event => setDate(event.target.value)} required /></label>
           {preview.scope !== 'ASM-only report' && <label className="checkbox-row"><input type="checkbox" checked={fullRegion} onChange={event => setFullRegion(event.target.checked)} /> Covers the full named region</label>}
           {fullRegion && <label>Regional series<input value={region} onChange={event => setRegion(event.target.value)} required maxLength={120} /></label>}

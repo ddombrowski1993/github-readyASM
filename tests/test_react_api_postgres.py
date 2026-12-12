@@ -3962,6 +3962,14 @@ def test_pmt_published_manual_review_and_removal(api_environment):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_equipment_browser_lifecycle(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "equipment_lifecycle.cjs")
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select count(*) from fp_member.equipment_reporting_snapshots")) == 7
+        assert connection.scalar(text("select count(*) from fp_member.equipment_reporting_work_orders")) == 8
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_employee_browser_lifecycle(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "employee_lifecycle.cjs")
 
