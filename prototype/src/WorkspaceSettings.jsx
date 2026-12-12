@@ -356,7 +356,10 @@ function RestorePreview({ workspace, onExpired }) {
       </>}
     </form>
     {error && <p role="alert">{error}</p>}
-    {preview && <RestoreTable rows={preview.rows} />}
+    {preview && <>
+      <p>Existing audit entries are preserved. Undo keeps the audit history. Attachment sheets contain file information only, without the original file contents.</p>
+      <RestoreTable rows={preview.rows} />
+    </>}
     {summary && <><p role="status">Restore saved. {summary.completed} eligible past stops marked completed.</p>
       <RestoreTable rows={summary.summary} /></>}
   </Panel>

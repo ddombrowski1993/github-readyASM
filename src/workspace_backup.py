@@ -99,6 +99,7 @@ def merge_workspace_backup(connection, upload, schema, names):
     for name in names:
         Table(name, metadata, schema=schema, autoload_with=connection, resolve_fks=False)
     summary = []
+    pending_drop_ships = {}
     quote = connection.dialect.identifier_preparer.quote
     with pd.ExcelFile(upload, engine="openpyxl") as workbook:
         for name in RESTORE_TABLES:
@@ -117,15 +118,30 @@ def merge_workspace_backup(connection, upload, schema, names):
                     continue
                 criteria = [table.c[key] == row[key] for key in keys]
                 existing = connection.scalar(select(table.c.id).where(*criteria).limit(1))
+                # The employee can point to a store that in turn references this
+                # employee. Bind the optional store link after importing both.
+                drop_ship = row.pop("drop_ship_store_id", None) if name == "employees" else None
                 if existing is not None:
+                    if name == "audit_log":
+                        skipped += 1
+                        continue
+                    if name == "uploaded_files":
+                        metadata_row = connection.execute(select(table).where(table.c.id == existing)).mappings().one()
+                        if any(row.get(key) is not None and row[key] != metadata_row[key] for key in (
+                            "related_table", "related_id", "file_name", "file_type", "file_path_or_url"
+                        )):
+                            raise AttachmentConflict("The workbook would relink or rename an existing attachment. Check the uploaded_files sheet.")
                     changes = {key: value for key, value in row.items() if key not in keys and key != "id" and value is not None}
                     if changes:
                         connection.execute(table.update().where(table.c.id == existing).values(**changes))
                     updated += 1
                 else:
-                    connection.execute(table.insert().values(**{key: value for key, value in row.items() if value is not None}))
+                    inserted = connection.execute(table.insert().values(**{key: value for key, value in row.items() if value is not None}))
+                    existing = inserted.inserted_primary_key[0]
                     explicit_ids |= row.get("id") is not None
                     created += 1
+                if drop_ship is not None:
+                    pending_drop_ships[existing] = drop_ship
             if explicit_ids:
                 qualified = f"{quote(schema)}.{quote(name)}"
                 connection.execute(text(f"""
@@ -134,7 +150,15 @@ def merge_workspace_backup(connection, upload, schema, names):
                     where seq is not null
                 """), {"table": qualified})
             summary.append({"Table": name, "Created": created, "Updated": updated, "Skipped": skipped})
+    if pending_drop_ships:
+        employees = metadata.tables[f"{schema}.employees"]
+        for employee, store in pending_drop_ships.items():
+            connection.execute(employees.update().where(employees.c.id == employee).values(drop_ship_store_id=store))
     return summary
+
+
+class AttachmentConflict(ValueError):
+    """The uploaded workbook disagrees with a retained file identity."""
 
 
 def workspace_restore_preview(upload, columns_for, ids_for):

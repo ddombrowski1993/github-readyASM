@@ -717,8 +717,85 @@ def test_workspace_backup_exports_only_selected_schema(api_environment):
         assert client.post(apply, params={**params, "preview": reviewed["preview"], "confirm": "true"},
                            headers=upload_headers, content=conflict).status_code == 409
         assert client.get("/api/workspaces/3/stores/1").json()["store_name"] == "Restored fixture"
+        undo = "/api/workspaces/3/undo"
+        review = client.get(undo).json()
+        assert review["label"] == "Workspace workbook restored"
+        saved = client.post(undo, headers=headers, json={"version":review["version"], "confirmation":"UNDO"})
+        assert saved.is_success, saved.text
+        assert client.get("/api/workspaces/3/stores/1").json()["store_name"] == "Member store"
+        assert client.get("/api/workspaces/3/stores/50").status_code == 404
+        assert client.get("/api/workspaces/4/stores/1").json()["store_name"] == "Outside store"
     with api_environment.connect() as connection:
         assert connection.scalar(text("select last_value from fp_member.stores_id_seq")) == 50
+
+
+def test_restore_linked_records_and_protected_metadata(api_environment):
+    from openpyxl import Workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/"
+    book = Workbook()
+    book.remove(book.active)
+    stamp = "2026-12-01T00:00:00"
+
+    def sheet(name, **row):
+        page = book.create_sheet(name)
+        page.append(list(row))
+        page.append(list(row.values()))
+
+    sheet("employees", id=52, full_name="Linked", drop_ship_store_id=53, active=True, created_at=stamp, updated_at=stamp)
+    sheet("stores", id=53, store_number="40601", assigned_pmt_employee_id=52, active=True, created_at=stamp, updated_at=stamp)
+    sheet("reports", id=57, report_name="Linked report", created_at=stamp)
+    sheet("custom_city_anchors", id=51, city="Fixture", state="OH", latitude=40, longitude=-82,
+          active=True, created_at=stamp, updated_at=stamp)
+    sheet("audit_log", id=59, action_type="Imported activity", created_at=stamp)
+    sheet("uploaded_files", id=55, related_table="stores", related_id=53, file_name="Fixture.pdf",
+          file_path_or_url="database:attachment_content", uploaded_at=stamp)
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"admin","password":"test-password"}).is_success
+
+        def restore(token=None):
+            content = BytesIO()
+            book.save(content)
+            params = {"name":"linked.xlsx"}
+            if token:
+                params.update(confirm="true", preview=token)
+            return client.post(base + "settings/restore-" + ("apply" if token else "preview"),
+                               params=params, headers={"Content-Type":"application/octet-stream"}, content=content.getvalue())
+
+        token = restore().json()["preview"]
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.stores set notes='Later edit' where id=1")
+        assert restore(token).status_code == 409
+        restored = restore(restore().json()["preview"])
+        assert restored.is_success, restored.text
+        with api_environment.connect() as c:
+            assert c.scalar(text("select drop_ship_store_id from fp_member.employees where id=52")) == 53
+            assert c.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=53")) == 52
+        book["uploaded_files"]["C2"] = 1
+        conflict = restore(restore().json()["preview"])
+        assert conflict.status_code == 409 and "attachment" in conflict.text
+        undo = base + "undo"
+        preview = client.get(undo).json()
+        result = client.post(undo, json={"version":preview["version"], "confirmation":"UNDO"})
+        assert result.is_success, result.text
+        with api_environment.connect() as c:
+            assert c.scalar(text("select count(*) from fp_member.audit_log where action_type='Imported activity'")) == 1
+            assert c.scalar(text("select notes from fp_member.stores where id=1")) == "Later edit"
+            for table in ("employees","stores","reports","custom_city_anchors","uploaded_files"):
+                assert c.scalar(text(f"select count(*) from fp_member.{table} where id between 51 and 57")) == 0
+        book["uploaded_files"]["C2"] = 53
+        assert restore(restore().json()["preview"]).is_success
+        with api_environment.begin() as c:
+            c.exec_driver_sql("insert into fp_member.attachment_content values (55, decode('25504446', 'hex'))")
+        preview = client.get(undo).json()
+        guarded = client.post(undo, json={"version":preview["version"], "confirmation":"UNDO"})
+        assert guarded.status_code == 409 and "attachment" in guarded.text
+        with api_environment.connect() as c:
+            assert c.scalar(text("select count(*) from fp_member.attachment_content where attachment_id=55")) == 1
+            assert c.scalar(text("select count(*) from fp_member.uploaded_files where id=55 and related_id=53")) == 1
 
 
 def test_settings_city_anchor_override_lookup_and_deactivation(api_environment):
@@ -1042,6 +1119,18 @@ def test_employee_pmt_transfer_preview_export_and_apply(api_environment):
         assert connection.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 2
         assert connection.scalar(text("select employee_id from fp_member.pmt_schedule_backlog where store_id=1")) == 2
         assert connection.scalar(text("select active from fp_member.employees where id=1")) is False
+    with TestClient(create_app(), base_url=origin, headers=headers) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        undo = "/api/workspaces/3/undo"
+        review = client.get(undo).json()
+        assert review["label"] == "PMT territory redistributed"
+        saved = client.post(undo, json={"version":review["version"], "confirmation":"UNDO"})
+        assert saved.is_success, saved.text
+    with api_environment.connect() as connection:
+        assert tuple(connection.exec_driver_sql("select assigned_pmt_employee_id,assigned_brand_team_id from fp_member.stores where id=1").one()) == (1,1)
+        assert connection.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 1
+        assert connection.scalar(text("select employee_id from fp_member.pmt_schedule_backlog where store_id=1")) == 1
+        assert connection.scalar(text("select active from fp_member.employees where id=1")) is True
 
 
 def test_employee_workbook_review_apply_and_patterns(api_environment, monkeypatch, tmp_path):
@@ -1396,6 +1485,37 @@ def test_calibration_scheduler_team_and_area(api_environment):
         with api_environment.connect() as c:
             assert c.execute(text("select home_base, color, team_members from fp_member.map_areas where team_id=:id"),
                              dict(id=team_id)).one() == ("Dallas, TX", "#FF3300", "[2]")
+
+
+def test_undo_circular_store_and_employee_references(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.database import write_undo_snapshot
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/undo"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        with api_environment.begin() as c:
+            c.exec_driver_sql("set local search_path to fp_member")
+            write_undo_snapshot(c, ["employees","stores"], "Before pair")
+            c.exec_driver_sql("""
+                insert into employees(id,full_name,active,created_at,updated_at) values(50,'Circular',true,now(),now());
+                insert into stores(id,store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+                values(50,'45001',50,true,now(),now());
+                update employees set drop_ship_store_id=50 where id=50;
+            """)
+            write_undo_snapshot(c, ["employees","stores"], "With pair")
+            c.exec_driver_sql("update employees set drop_ship_store_id=null where id=50; delete from stores where id=50; delete from employees where id=50")
+        for expected in (1,0):
+            review = client.get(path).json()
+            response = client.post(path, json={"version":review["version"], "confirmation":"UNDO"})
+            assert response.is_success, response.text
+            with api_environment.connect() as c:
+                assert c.scalar(text("""select count(*) from fp_member.employees e join fp_member.stores s
+                    on e.drop_ship_store_id=s.id and s.assigned_pmt_employee_id=e.id where e.id=50""")) == expected
+                assert c.scalar(text("select count(*) from fp_member.employees where id=50")) == expected
+                assert c.scalar(text("select count(*) from fp_member.stores where id=50")) == expected
 
 
 def test_workspace_undo_review_and_protection(api_environment):

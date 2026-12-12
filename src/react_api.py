@@ -625,7 +625,7 @@ def inspect_settings_restore(engine, schema, payload, confirmation, actor):
     from openpyxl.utils.exceptions import InvalidFileException
     from src.database import auto_complete_schedule_items, write_undo_snapshot
     from src.models import AuditLog
-    from src.workspace_backup import RESTORE_TABLES, merge_workspace_backup, workspace_restore_preview
+    from src.workspace_backup import AttachmentConflict, RESTORE_TABLES, merge_workspace_backup, workspace_restore_preview
 
     try:
         with ZipFile(BytesIO(payload)) as archive:
@@ -648,20 +648,29 @@ def inspect_settings_restore(engine, schema, payload, confirmation, actor):
             preview = workspace_restore_preview(BytesIO(payload), columns_for, ids_for)
             if preview.empty:
                 raise ApiError(400, "The workbook has no recognized backup sheets.")
-            key = sha256(payload + schema.encode() + preview.to_json().encode()).hexdigest()
+            names = set(preview["Table"])
+            affected = names | ({"schedule_items"} & tables)
+            digest = sha256(payload + schema.encode() + preview.to_json().encode())
+            # The same IDs and row counts can hide edits between review and confirmation.
+            for name in sorted(affected & tables & set(RESTORE_TABLES)):
+                digest.update(name.encode())
+                for identifier, version in session.execute(text(f'select id, xmin::text from "{name}" order by id')):
+                    digest.update(f"{identifier}:{version};".encode())
+            key = digest.hexdigest()
             if not confirmation:
                 return JSONResponse({"rows": workflows.json_records(preview), "preview": key})
             if confirmation != key:
                 raise ApiError(409, "The workbook or destination changed. Preview it again before restoring.")
             if not preview["Ready"].all():
                 raise ApiError(400, "Correct the flagged workbook sheets before restoring.")
-            names = set(preview["Table"])
-            write_undo_snapshot(session.connection(), sorted(names | ({"schedule_items"} & tables)), "Workspace workbook restored")
+            write_undo_snapshot(session.connection(), sorted(affected - {"audit_log"}), "Workspace workbook restored")
             summary = merge_workspace_backup(session.connection(), BytesIO(payload), schema, names)
             completed = auto_complete_schedule_items(session, date.today()) if "schedule_items" in tables else 0
             session.add(AuditLog(action_type="workspace restore imported", table_name="settings",
                                  description=f"Restored {len(summary)} workbook sheets by {actor}; {completed} stops auto-completed."))
             session.commit()
+    except AttachmentConflict as error:
+        raise ApiError(409, str(error)) from None
     except (IntegrityError, DataError):
         raise ApiError(409, "The workbook conflicts with workspace records. The merge was rolled back.") from None
     except (ValueError, BadZipFile, InvalidFileException, KeyError, SyntaxError, TypeError):
