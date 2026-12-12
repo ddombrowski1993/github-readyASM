@@ -185,6 +185,14 @@ function WorkspaceSchedule({ workspace, onExpired }) {
           <Stat key={key} label={label} value={data.totals[key]} icon={Activity} tone={['blue', 'orange', 'teal'][index]} />)}
       </div>
       {!groupIsAll && <ScheduleProgress key={group} rows={rows} service={group} />}
+      {data.projection && <Panel title="Year-end projection" subtitle="Workspace-wide for the selected service. Agenda filters do not change these figures.">
+        <div className="stats-grid">
+          <Stat label="Active assigned stores" value={data.projection.active_stores} icon={Activity} tone="green" />
+          <Stat label="Scheduled by year end" value={data.projection.scheduled_by_year_end} icon={CalendarDays} tone="blue" />
+          <Stat label="Unscheduled projection" value={data.projection.unscheduled} icon={Activity} tone="orange" />
+          <Stat label="Current finish date" value={data.projection.current_finish_date?.slice(0, 10) ?? 'Unavailable'} icon={CalendarDays} tone="teal" />
+        </div>
+      </Panel>}
       {map && <Panel title="Store locations"><Suspense fallback={<Pending />}>
         <GeographicMap title="Schedule store locations" stores={mapStores}
           fitKey={group + ':' + range.start + ':' + range.end}

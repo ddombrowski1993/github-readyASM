@@ -1742,10 +1742,17 @@ def test_pmt_run_register_preview_and_exports(api_environment):
         assert client.get(endpoint.replace("/3/", "/4/") + "/3", params=params).status_code == 403
 
 
-def test_combined_schedule_lists_services_and_filters_owner(api_environment):
+def test_combined_schedule_lists_services_and_filters_owner(api_environment, monkeypatch):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
-    from src.react_api import create_app
+    from src import react_api
+
+    class FixtureDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2027, 1, 1)
+
+    monkeypatch.setattr(react_api, "date", FixtureDate)
 
     with api_environment.begin() as conn:
         conn.execute(text("""
@@ -1762,7 +1769,7 @@ def test_combined_schedule_lists_services_and_filters_owner(api_environment):
     headers = {"Origin": origin}
     endpoint = "/api/workspaces/3/schedule-view"
     period = {"start": "2027-01-01", "end": "2027-01-31"}
-    with TestClient(create_app(), base_url=origin) as client:
+    with TestClient(react_api.create_app(), base_url=origin) as client:
         assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
         overall = client.get(endpoint, params=period)
         assert overall.is_success, overall.text
@@ -1772,6 +1779,11 @@ def test_combined_schedule_lists_services_and_filters_owner(api_environment):
         assert row["Calibration Technician"] == "Second PMT"
         assert row["Same-Day Overlap"] == "01/10/2027: Brand Enhancement, Calibration, PMT"
         assert overall.json()["totals"] == {"pmt": 1, "bet": 1, "calibration": 1}
+        projection = client.get(endpoint, params=period | {"group": "pmt", "status": "Completed"}).json()["projection"]
+        assert projection["active_stores"] == 1
+        assert projection["scheduled_by_year_end"] == 1
+        assert projection["completed_stores"] == projection["unscheduled"] == 0
+        assert projection["current_finish_date"][:10] == "2027-01-10"
         assert len(client.get(endpoint, params=period | {"active": "true"}).json()["rows"]) == 2
         bet = client.get(endpoint, params=period | {"group": "bet", "team": 1, "problems": "true"})
         assert bet.is_success, bet.text

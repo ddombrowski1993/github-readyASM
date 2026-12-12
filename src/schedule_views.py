@@ -262,6 +262,36 @@ def build_all_in_one_schedule(start_date, end_date, row_mode, *, query, current_
 WORK_GROUPS = {"pmt": "PMT", "bet": "Brand Enhancement", "calibration": "Calibration"}
 
 
+def year_end_projection(query, work_type, today, *, current_only=False):
+    assignment = {
+        "PMT": "assigned_pmt_employee_id",
+        "Brand Enhancement": "assigned_brand_team_id",
+        "Calibration": "assigned_calibration_employee_id",
+    }[work_type]
+    scope = "and si.work_type = :work_type"
+    finish_status = "in ('Scheduled','Needs Rescheduled','Rescheduled')"
+    if work_type == "PMT":
+        finish_status = "= 'Scheduled'"
+        scope += " and si.status in ('Scheduled','Completed','Not Completed','Skipped','Cancelled')"
+        if current_only:
+            scope += """ and (si.pmt_schedule_run_id is null or exists (
+                select 1 from pmt_schedule_runs r where r.id = si.pmt_schedule_run_id
+                and lower(trim(r.status)) = 'published'))"""
+    return query(
+        f"""
+        select
+            (select count(*) from stores s where s.active = true and s.{assignment} is not null) as active_stores,
+            (select count(distinct si.store_id) from schedule_items si
+             where si.schedule_date between :today and :year_end {scope}) as scheduled_by_year_end,
+            (select count(distinct si.store_id) from schedule_items si
+             where si.status = 'Completed' {scope}) as completed_stores,
+            (select max(si.schedule_date) from schedule_items si
+             where si.status {finish_status} {scope}) as current_finish_date
+        """,
+        {"today": today, "year_end": date(today.year, 12, 31), "work_type": work_type},
+    )
+
+
 def agenda(query, group, start, end):
     return add_schedule_day(query("""
         select si.id, si.schedule_date, si.sequence_number, si.employee_id, si.team_id, si.store_id,

@@ -8,6 +8,7 @@ st.set_page_config(page_title="View Schedule", layout="wide")
 from src.database import safe_query, teams, using_sqlite
 from src.schedule_views import (
     _format_date, add_schedule_day, build_all_in_one_schedule as shared_all_in_one_schedule,
+    year_end_projection,
 )
 from src.exports import download_table, excel_bytes
 from src.manager_rollup import manager_rollup_query
@@ -110,12 +111,12 @@ def pmt_run_export(run_id):
 
 def scope_for(view):
     if view == "Brand Enhancement":
-        return "and si.work_type = 'Brand Enhancement'", "and s.assigned_brand_team_id is not null"
+        return "and si.work_type = 'Brand Enhancement'"
     if view == "PMT":
-        return "and si.work_type = 'PMT' and si.status in ('Scheduled','Completed','Not Completed','Skipped','Cancelled')", "and s.assigned_pmt_employee_id is not null"
+        return "and si.work_type = 'PMT' and si.status in ('Scheduled','Completed','Not Completed','Skipped','Cancelled')"
     if view == "Calibration":
-        return "and si.work_type = 'Calibration'", "and s.assigned_calibration_employee_id is not null"
-    return "", ""
+        return "and si.work_type = 'Calibration'"
+    return ""
 
 
 section_header("Section 1: Schedule View Selector", "Choose the work group schedule you want to review.", "blue")
@@ -144,7 +145,7 @@ if view == "All-in-One":
     st.dataframe(all_in_one, use_container_width=True, hide_index=True)
     download_table(all_in_one, "all_in_one_store_schedule")
     st.stop()
-schedule_where, store_where = scope_for(view)
+schedule_where = scope_for(view)
 pmt_view = view == "PMT"
 calibration_view = view == "Calibration"
 technician_view = pmt_view or calibration_view
@@ -186,17 +187,7 @@ summary = safe_query(
     """,
     {"today": today},
 )
-finish_status_sql = "in ('Scheduled','Needs Rescheduled','Rescheduled')" if calibration_view else "= 'Scheduled'" if pmt_view else "in ('Scheduled','Needs Rescheduled','Rescheduled')"
-projection = safe_query(
-    f"""
-    select
-        (select count(*) from stores s where s.active = true {store_where}) as active_stores,
-        (select count(distinct si.store_id) from schedule_items si where si.schedule_date between :today and :year_end {schedule_where}) as scheduled_by_year_end,
-        (select count(distinct si.store_id) from schedule_items si where si.status = 'Completed' {schedule_where}) as completed_stores,
-        (select max(si.schedule_date) from schedule_items si where si.status {finish_status_sql} {schedule_where}) as current_finish_date
-    """,
-    {"today": today, "year_end": year_end},
-)
+projection = year_end_projection(safe_query, view, today)
 if not summary.empty:
     row = summary.iloc[0]
     total = int(row["total_scheduled"] or 0)

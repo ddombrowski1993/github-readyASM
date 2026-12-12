@@ -1361,6 +1361,14 @@ def combined_schedule(request):
             if params.get("problems") == "true":
                 frame = frame[frame["problem"].notna()]
             totals = {"completed": int(frame["status"].eq("Completed").sum()), "problems": int(frame["problem"].notna().sum())}
+        projection = None
+        if view != "all" and not format_name:
+            result = schedule_views.year_end_projection(query, schedule_views.WORK_GROUPS[view], today, current_only=True)
+            if not result.empty:
+                projection = workflows.json_records(result)[0]
+                projection["unscheduled"] = max(
+                    projection["active_stores"] - projection["scheduled_by_year_end"] - projection["completed_stores"], 0
+                )
     if format_name:
         if view != "all":
             frame = frame.reindex(columns=[
@@ -1372,7 +1380,7 @@ def combined_schedule(request):
         return Response(schedule_views.report_bytes(frame, format_name, "Schedule agenda"), media_type=mime, headers={
             "Content-Disposition": f'attachment; filename="schedule-{view}.{format_name}"',
         })
-    return JSONResponse({"rows": workflows.json_records(frame), "totals": totals, "filters": filters})
+    return JSONResponse({"rows": workflows.json_records(frame), "totals": totals, "filters": filters, "projection": projection})
 
 
 def schedule_runs(request):
