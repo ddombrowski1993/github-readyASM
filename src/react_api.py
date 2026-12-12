@@ -1864,6 +1864,32 @@ def delete_calibration_published(request, data):
     return JSONResponse(result)
 
 
+async def calibration_published_push(request):
+    require_origin(request)
+    return await run_in_threadpool(push_calibration_published, request, await json_payload(request, limit=48 * 1024))
+
+
+def push_calibration_published(request, data):
+    actor, _, schema = workspace_context(request)
+    preview = data.get("preview") is True
+    if not preview and data.get("confirm") is not True:
+        raise ApiError(400, "Confirm the reviewed pushback before applying it.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = react_calibration_schedule.push_published(
+                session, request.path_params["run"], data, actor["username"], preview=preview,
+            )
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        if result is None:
+            raise ApiError(404, "Calibration schedule not found.")
+        if not preview:
+            session.commit()
+    return JSONResponse(result)
+
+
 def calibration_planning_options(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -3380,6 +3406,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}", calibration_published_items),
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}/{item:int}", calibration_published_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}/delete", calibration_published_delete, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/calibration-published/{run:int}/push", calibration_published_push, methods=["POST"]),
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}/{item:int}/delete", calibration_published_delete, methods=["POST"]),
         Route("/api/workspaces/{workspace}/calibration-planning/{operation}", calibration_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning", bet_planning_options),

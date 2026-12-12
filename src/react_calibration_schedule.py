@@ -19,6 +19,8 @@ GROUP = "Calibration"
 DIRECTIONS = ("closest to start", *[direction for direction in EDGE_DIRECTIONS if direction != "start center"])
 BASES = ("Technician Home Address", "Assigned Base City", "Manual Start Location")
 STATUSES = ("Scheduled", "Completed", "Not Completed", "Skipped", "Cancelled", "Needs Rescheduled", "Rescheduled", "Rain Delay")
+PUSH_STATUSES = ("Scheduled", "Needs Rescheduled", "Rescheduled", "Not Completed")
+PUSH_REASONS = ("Weather / Freezing", "Call Off", "Could Not Complete", "Truck Issue", "Other")
 
 
 def options(session):
@@ -100,6 +102,48 @@ def delete_published(session, run, item_id, actor):
                          record_id=run if item_id is None else item_id,
                          description=f"{actor} deleted {result['items']} Calibration stop(s) from schedule #{run}."))
     return result
+
+
+def push_published(session, run, data, actor, *, preview=False):
+    affected = date.fromisoformat(str(data.get("affected", "")))
+    resume = date.fromisoformat(str(data.get("resume", "")))
+    ids, days = data.get("ids"), data.get("weekdays")
+    capacity, reason = data.get("capacity"), data.get("reason")
+    notes = data.get("notes", "")
+    if resume <= affected or resume.year >= 9999:
+        raise ValueError("Choose a resume date after the affected date.")
+    if not isinstance(ids, list) or not ids or len(ids) > 1000 or any(type(value) is not int or value < 1 for value in ids):
+        raise ValueError("Choose at least one eligible stop.")
+    if not isinstance(days, list) or not days or any(day not in DAYS for day in days):
+        raise ValueError("Choose at least one valid work day.")
+    if type(capacity) is not int or not 1 <= capacity <= 10 or reason not in PUSH_REASONS:
+        raise ValueError("Choose a pushback reason and a capacity from 1 to 10.")
+    if not isinstance(notes, str) or len(notes) > 8000:
+        raise ValueError("Enter notes of at most 8,000 characters.")
+    schedule = session.scalar(select(Schedule).where(
+        Schedule.id == run, Schedule.schedule_type == "Calibration Scheduler",
+    ).with_for_update())
+    if schedule is None:
+        return None
+    eligible = set(session.scalars(select(ScheduleItem.id).where(
+        ScheduleItem.schedule_id == run, ScheduleItem.id.in_(ids), ScheduleItem.work_type == GROUP,
+        ScheduleItem.schedule_date == affected, ScheduleItem.status.in_(PUSH_STATUSES),
+    ).with_for_update()))
+    if eligible != set(ids):
+        raise TerritoryConflict("The selected stops changed. Refresh the run and review them again.")
+    if preview:
+        needed = (len(eligible) + capacity - 1) // capacity
+        projected = scheduler.next_or_same_work_date(resume, days)
+        for _ in range(needed - 1):
+            projected = scheduler.next_work_date(projected, days)
+        return {"stops": len(eligible), "workdays": needed, "selected_finish": projected.isoformat()}
+    count = scheduler.cascade_schedule_items_in_session(
+        session, ids, resume, capacity, days, status="Needs Rescheduled" if reason in PUSH_REASONS[:3] else "Scheduled",
+        notes=notes or f"{reason} pushback from {affected}.", reason=reason, work_type=GROUP, schedule_id=run,
+    )
+    session.add(AuditLog(action_type="Calibration schedule pushed", table_name="schedule_items", record_id=run,
+                         description=f"{actor} pushed {count} Calibration stop(s) from {affected} to {resume}: {reason}."))
+    return {"moved": count}
 
 
 def apply_edits(draft, edits, start, end):

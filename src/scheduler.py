@@ -2,7 +2,7 @@ from datetime import date, timedelta
 from math import asin, cos, radians, sin, sqrt
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from src.database import log_action, session_scope
 from src.models import DeferredWorkOrder, Schedule, ScheduleItem, Store
@@ -441,81 +441,91 @@ def next_or_same_work_date(current_date, enabled_weekdays):
     return current_date
 
 
-def cascade_schedule_items(item_ids, target_date, stores_per_day, weekdays, team_id=None, status="Scheduled", notes="", reason="moved", work_type=None, schedule_id=None):
+def cascade_schedule_items_in_session(session, item_ids, target_date, stores_per_day, weekdays, team_id=None, status="Scheduled", notes="", reason="moved", work_type=None, schedule_id=None):
     if not item_ids or not weekdays:
         return 0
     selected_ids = {int(item_id) for item_id in item_ids}
     target_date = next_or_same_work_date(target_date, weekdays)
-    with session_scope() as session:
-        selected_items = session.scalars(select(ScheduleItem).where(ScheduleItem.id.in_(selected_ids))).all()
-        if not selected_items:
-            return 0
-        team_ids = {item.team_id for item in selected_items}
-        if team_id is not None:
-            team_ids = {team_id}
-        for item in selected_items:
-            item.original_schedule_date = item.original_schedule_date or item.schedule_date
-            item.schedule_date = target_date
+    selected_items = session.scalars(select(ScheduleItem).where(ScheduleItem.id.in_(selected_ids))).all()
+    if not selected_items:
+        return 0
+    team_ids = {item.team_id for item in selected_items}
+    if team_id is not None:
+        team_ids = {team_id}
+    for item in selected_items:
+        item.original_schedule_date = item.original_schedule_date or item.schedule_date
+        item.schedule_date = target_date
+        item.status = status
+        if notes:
+            item.completion_notes = notes
+        if reason in ("Rain Delay", "Truck Issue", "Call Off", "Could Not Complete", "Large Site"):
+            item.weather_notes = notes
+
+    stmt = select(ScheduleItem).where(
+        ScheduleItem.schedule_date >= target_date,
+        ScheduleItem.status.in_(["Scheduled", "Needs Rescheduled", "Rain Delay", "Rescheduled", "Not Completed"]),
+    )
+    if work_type:
+        stmt = stmt.where(ScheduleItem.work_type == work_type)
+    if schedule_id is not None:
+        stmt = stmt.where(ScheduleItem.schedule_id == int(schedule_id))
+    if team_id is not None:
+        stmt = stmt.where(ScheduleItem.team_id == team_id)
+    elif None in team_ids:
+        stmt = stmt.where(or_(ScheduleItem.team_id.in_(team_ids - {None}), ScheduleItem.team_id.is_(None)))
+    elif team_ids:
+        stmt = stmt.where(ScheduleItem.team_id.in_(team_ids))
+    items = session.scalars(stmt.order_by(ScheduleItem.schedule_date, ScheduleItem.sequence_number, ScheduleItem.id)).all()
+    items = sorted(
+        items,
+        key=lambda item: (
+            item.schedule_date,
+            0 if item.id in selected_ids else 1,
+            item.sequence_number or 9999,
+            item.id,
+        ),
+    )
+
+    current_date = target_date
+    seq = 1
+    for item in items:
+        while current_date.strftime("%A") not in weekdays or is_company_holiday(current_date):
+            current_date = next_work_date(current_date, weekdays)
+        item.schedule_date = current_date
+        item.sequence_number = seq
+        if item.id in selected_ids:
             item.status = status
-            if notes:
-                item.completion_notes = notes
-            if reason in ("Rain Delay", "Truck Issue", "Call Off", "Could Not Complete", "Large Site"):
-                item.weather_notes = notes
+        seq += 1
+        if seq > stores_per_day:
+            current_date = next_work_date(current_date, weekdays)
+            seq = 1
+    affected_schedule_ids = {item.schedule_id for item in items if item.schedule_id}
+    for affected_schedule_id in affected_schedule_ids:
+        schedule = session.get(Schedule, int(affected_schedule_id))
+        latest_date = session.scalars(
+            select(ScheduleItem.schedule_date)
+            .where(ScheduleItem.schedule_id == int(affected_schedule_id))
+            .order_by(ScheduleItem.schedule_date.desc())
+        ).first()
+        if schedule and latest_date:
+            schedule.end_date = latest_date
+    return len(selected_ids)
 
-        stmt = select(ScheduleItem).where(
-            ScheduleItem.schedule_date >= target_date,
-            ScheduleItem.status.in_(["Scheduled", "Needs Rescheduled", "Rain Delay", "Rescheduled", "Not Completed"]),
-        )
-        if work_type:
-            stmt = stmt.where(ScheduleItem.work_type == work_type)
-        if schedule_id is not None:
-            stmt = stmt.where(ScheduleItem.schedule_id == int(schedule_id))
-        if team_id is not None:
-            stmt = stmt.where(ScheduleItem.team_id == team_id)
-        elif team_ids:
-            stmt = stmt.where(ScheduleItem.team_id.in_(team_ids))
-        items = session.scalars(stmt.order_by(ScheduleItem.schedule_date, ScheduleItem.sequence_number, ScheduleItem.id)).all()
-        items = sorted(
-            items,
-            key=lambda item: (
-                item.schedule_date,
-                0 if item.id in selected_ids else 1,
-                item.sequence_number or 9999,
-                item.id,
-            ),
-        )
 
-        current_date = target_date
-        seq = 1
-        for item in items:
-            while current_date.strftime("%A") not in weekdays or is_company_holiday(current_date):
-                current_date = next_work_date(current_date, weekdays)
-            item.schedule_date = current_date
-            item.sequence_number = seq
-            if item.id in selected_ids:
-                item.status = status
-            seq += 1
-            if seq > stores_per_day:
-                current_date = next_work_date(current_date, weekdays)
-                seq = 1
-        affected_schedule_ids = {item.schedule_id for item in items if item.schedule_id}
-        for affected_schedule_id in affected_schedule_ids:
-            schedule = session.get(Schedule, int(affected_schedule_id))
-            latest_date = session.scalars(
-                select(ScheduleItem.schedule_date)
-                .where(ScheduleItem.schedule_id == int(affected_schedule_id))
-                .order_by(ScheduleItem.schedule_date.desc())
-            ).first()
-            if schedule and latest_date:
-                schedule.end_date = latest_date
-    log_parts = [f"{len(selected_ids)} items moved to {target_date} with {stores_per_day}/day capacity: {reason}"]
+def cascade_schedule_items(item_ids, target_date, stores_per_day, weekdays, team_id=None, status="Scheduled", notes="", reason="moved", work_type=None, schedule_id=None):
+    with session_scope() as session:
+        moved = cascade_schedule_items_in_session(session, item_ids, target_date, stores_per_day, weekdays, team_id,
+                                                  status, notes, reason, work_type, schedule_id)
+    if not moved:
+        return 0
+    log_parts = [f"{moved} items moved to {next_or_same_work_date(target_date, weekdays)} with {stores_per_day}/day capacity: {reason}"]
     if schedule_id is not None:
         log_parts.append(f"schedule_id={int(schedule_id)}")
     if team_id is not None:
         log_parts.append(f"team_id={int(team_id)}")
-    log_parts.append(f"selected_items={len(selected_ids)}")
+    log_parts.append(f"selected_items={moved}")
     log_action("schedule cascade moved", "schedule_items", description="; ".join(log_parts))
-    return len(selected_ids)
+    return moved
 
 
 def update_schedule_items_status(item_ids, status, notes=""):

@@ -6,6 +6,8 @@ import { Grid } from './workflows'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const defaultDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
+const pushStatuses = ['Scheduled', 'Needs Rescheduled', 'Rescheduled', 'Not Completed']
+const pushReasons = ['Weather / Freezing', 'Call Off', 'Could Not Complete', 'Truck Issue', 'Other']
 const home = 'Technician Home Address'
 const base = 'Assigned Base City'
 const manual = 'Manual Start Location'
@@ -98,7 +100,68 @@ function CalibrationDelete({ path, label, message, onDeleted, onExpired }) {
   </details>
 }
 
-function PublishedCalibration({ workspace, revision, statuses, onExpired }) {
+function CalibrationPushback({ path, rows, workdays, onSaved, onExpired }) {
+  const [form, setForm] = useState({ affected: '', resume: '', reason: pushReasons[0], capacity: 2,
+    weekdays: defaultDays, notes: '' })
+  const [excluded, setExcluded] = useState([])
+  const [preview, setPreview] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const eligible = rows.filter(row => row.schedule_date?.slice(0, 10) === form.affected && pushStatuses.includes(row.status))
+  const ids = eligible.filter(row => !excluded.includes(row.id)).map(row => row.id)
+  function change(key, value) {
+    setForm(current => ({ ...current, [key]: value }))
+    setPreview(null)
+    if (key === 'affected') setExcluded([])
+  }
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      const result = await post(path + '/push', { ...form, ids, preview: !preview, confirm: Boolean(preview) })
+      if (preview) { setPreview(null); setExcluded([]); onSaved(result.moved) }
+      else setPreview(result)
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally { setBusy(false) }
+  }
+  return <details>
+    <summary>Weather or call-off pushback</summary>
+    <form onSubmit={submit}>
+      <div className="filterbar">
+        <Field label="Affected date" type="date" required value={form.affected} onChange={e => change('affected', e.target.value)} />
+        <Field label="Resume date" type="date" required value={form.resume} onChange={e => change('resume', e.target.value)} />
+        <Select label="Pushback reason" value={form.reason} options={pushReasons} onChange={value => change('reason', value)} />
+        <Field label="Stores per day after push" type="number" min={1} max={10} required value={form.capacity}
+          onChange={e => change('capacity', Number(e.target.value))} />
+      </div>
+      <fieldset><legend>Work days after push</legend><div className="filterbar">
+        {workdays.map(day => <label className="checkbox-row" key={day}><input type="checkbox" checked={form.weekdays.includes(day)}
+          onChange={e => change('weekdays', e.target.checked ? [...form.weekdays, day] : form.weekdays.filter(value => value !== day))} /> {day}</label>)}
+      </div></fieldset>
+      <fieldset><legend>Stops to push</legend>
+        {eligible.length ? eligible.map(row => <label className="checkbox-row" key={row.id}>
+          <input type="checkbox" checked={!excluded.includes(row.id)} onChange={e => {
+            setExcluded(current => e.target.checked ? current.filter(id => id !== row.id) : [...current, row.id]); setPreview(null)
+          }} /> Store {row.store_number} · {row.status}
+        </label>) : <p>No eligible unfinished stops on the selected date.</p>}
+      </fieldset>
+      <label className="select-control">Pushback notes
+        <textarea value={form.notes} maxLength={8000} onChange={e => change('notes', e.target.value)} />
+      </label>
+      {preview && <p role="status">{preview.stops} selected stops · {preview.workdays} workdays · projected finish for selected stops {preview.selected_finish}.
+        Later unfinished stops may also move to preserve capacity.</p>}
+      <Button variant="primary" type="submit" disabled={busy || !ids.length || !form.weekdays.length}>
+        {preview ? 'Confirm Calibration pushback' : 'Preview Calibration pushback'}
+      </Button>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  </details>
+}
+
+function PublishedCalibration({ workspace, revision, statuses, workdays, onExpired }) {
   const basePath = 'workspaces/' + workspace + '/calibration-published'
   const [runRevision, setRunRevision] = useState(0)
   const runs = useResource(basePath + '?revision=' + revision + ':' + runRevision, onExpired)
@@ -107,12 +170,14 @@ function PublishedCalibration({ workspace, revision, statuses, onExpired }) {
   const [stopRevision, setStopRevision] = useState(0)
   const [saved, setSaved] = useState(false)
   const [deleted, setDeleted] = useState('')
+  const [pushed, setPushed] = useState('')
   const run = runs.data?.find(row => String(row.id) === selection) ?? runs.data?.[0]
   const path = run ? basePath + '/' + run.id : null
   const stops = useResource(path ? path + '?revision=' + stopRevision : null, onExpired)
   const stop = stops.data?.find(row => String(row.id) === item)
   return <Panel title="Published Calibration schedules">
     {deleted && <p role="status">{deleted}</p>}
+    {pushed && <p role="status">{pushed}</p>}
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No Calibration schedules have been published yet.</p> : <>
       <div className="filterbar">
         <Select label="Calibration schedule run" value={String(run.id)} onChange={value => { setSelection(value); setItem(''); setSaved(false) }}
@@ -126,6 +191,9 @@ function PublishedCalibration({ workspace, revision, statuses, onExpired }) {
         schedule_date: 'Date', sequence_number: 'Stop', technician: 'Technician', store_number: 'Store',
         address: 'Address', city: 'City', state: 'State', status: 'Status', completion_notes: 'Notes',
       }} rows={stops.data.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))} />}
+      {stops.data && <CalibrationPushback key={run.id} path={path} rows={stops.data} workdays={workdays} onExpired={onExpired}
+        onSaved={count => { setPushed('Pushed ' + count + ' Calibration stop(s).'); setStopRevision(value => value + 1)
+          setRunRevision(value => value + 1) }} />}
       {!!stops.data?.length && <Select label="Edit published Calibration stop" value={item}
         options={[{ value: '', label: 'Choose a stop' }, ...stops.data.map(row => ({
           value: String(row.id), label: 'Store ' + row.store_number + ' · ' + row.schedule_date?.slice(0, 10),
@@ -282,6 +350,7 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
         </div>
       </>}
     </Panel>}
-    <PublishedCalibration workspace={workspace} revision={revision} statuses={options.data.statuses} onExpired={onExpired} />
+    <PublishedCalibration workspace={workspace} revision={revision} statuses={options.data.statuses}
+      workdays={options.data.days} onExpired={onExpired} />
   </>
 }

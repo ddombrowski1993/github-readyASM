@@ -1959,8 +1959,23 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
             assert rows == [(2, date(2027, 1, 11), "Scheduled"), (1, date(2027, 1, 12), "Rescheduled")]
             assert conn.execute(text("select count(*) from fp_member.schedule_items where work_type='PMT'")).scalar_one() == 1
 
+        first = client.get(detail).json()[0]
+        push = {"ids": [first["id"]], "affected": "2027-01-11", "resume": "2027-01-12",
+                "capacity": 1, "weekdays": ["Tuesday", "Wednesday"], "reason": "Call Off"}
+        assert client.post(detail + "/push", headers=headers, json=push).status_code == 400
+        assert client.post(detail.replace("/3/", "/4/") + "/push", headers=headers,
+                           json=push | {"confirm": True}).status_code == 403
+        preview = client.post(detail + "/push", headers=headers, json=push | {"preview": True})
+        assert preview.json() == {"stops": 1, "workdays": 1, "selected_finish": "2027-01-12"}
+        assert client.get(detail).json()[0]["schedule_date"][:10] == "2027-01-11"
+        assert client.post(detail + "/push", headers=headers, json=push | {"confirm": True}).json() == {"moved": 1}
+        after_push = client.get(detail).json()
+        assert [(row["schedule_date"][:10], row["sequence_number"], row["status"]) for row in after_push] == [
+            ("2027-01-12", 1, "Needs Rescheduled"), ("2027-01-13", 1, "Rescheduled")]
+        assert client.get(published).json()[0]["end_date"][:10] == "2027-01-13"
+        assert client.post(detail + "/push", headers=headers, json=push | {"confirm": True}).status_code == 409
 
-        item = next(row for row in client.get(detail).json() if row["store_number"] == "101")
+        item = next(row for row in after_push if row["store_number"] == "101")
         edit = {"date": "2027-01-19", "status": "Completed", "sequence": 3, "notes": "Calibration verified"}
         stop_path = detail + "/" + str(item["id"])
         assert client.post(stop_path.replace("/3/", "/4/"), headers=headers, json=edit).status_code == 403
