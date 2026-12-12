@@ -2941,6 +2941,7 @@ def equipment_snapshot(request):
         return JSONResponse(workflows.equipment_overview(
             session, snapshot, filters, query, page, release_month, technician,
             order_technician=assignee, open_only=scope == "open",
+            orders_only=request.query_params.get("orders_only") == "1",
             profile=" ".join(str(actor.get(key) or "") for key in ("first_name", "last_name")),
         ))
 

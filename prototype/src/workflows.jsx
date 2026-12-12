@@ -1368,8 +1368,15 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   const [rank, setRank] = useState('Highest completion')
   const releaseFilters = release ? { release_month: release.month, reported_technician: release.technician } : {}
   const orderFilters = { order_technician: assignee, order_scope: openOnly ? 'open' : 'all' }
-  const { data, error, pending } = useResource(base + '/' + snapshot.id + '?' + new URLSearchParams({ ...filters,
-    ...(overviewTech && { technician: overviewTech }), ...releaseFilters, ...orderFilters, q: query, page }), onExpired, true)
+  const scope = { ...filters, ...(overviewTech && { technician: overviewTech }) }
+  const root = base + '/' + snapshot.id + '?'
+  const [defaults, setDefaults] = useState({ order_technician: initial?.technician || '', order_scope: initial?.openOnly ? 'open' : 'all' })
+  const { data, error, pending } = useResource(root + new URLSearchParams({ ...scope, ...defaults }), onExpired, true)
+  const separateOrders = release || query || page !== 1 || defaults.order_technician !== assignee || defaults.order_scope !== orderFilters.order_scope
+  const register = useResource(separateOrders && !pending && !error ? root + new URLSearchParams({
+    ...scope, ...releaseFilters, ...orderFilters, q: query, page, orders_only: 1,
+  }) : null, onExpired)
+  const orders = pending ? null : separateOrders ? register.data : data
   useEffect(() => {
     if (data && !pending && focusOrders.current && ordersPanel.current) {
       focusOrders.current = false
@@ -1380,6 +1387,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   const fields = { director: 'Director', rsm: 'RSM', asm: 'ASM', equipment: 'Equipment' }
   function selectScope(scope, technician = '') {
     resetOrders()
+    setDefaults({ order_technician: '', order_scope: 'all' })
     setOverviewTech(technician)
     setRelease(null)
     setReportPreset(null)
@@ -1493,8 +1501,11 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
         <Button onClick={() => { resetOrders(); setText(''); setRelease(null) }}>Reset work orders</Button>
       </div>
       {release && <p>Released work for {release.technician} in {formatReleaseMonth(release.month)}. <Button onClick={() => { setRelease(null); setPage(1) }}>Show all release months</Button></p>}
-      <Grid rows={data.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', asm: 'ASM', equipment: 'Equipment', status: 'Status' }}
-        action={row => <Button onClick={() => setStoreLookup({ number: row.store })}>View store {row.store}</Button>} /><Pager page={page} total={data.orders_total} setPage={setPage} />
+      {!orders ? <Pending error={register.error} /> : <>
+        <Grid rows={orders.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', asm: 'ASM', equipment: 'Equipment', status: 'Status' }}
+          action={row => <Button onClick={() => setStoreLookup({ number: row.store })}>View store {row.store}</Button>} />
+        <Pager page={page} total={orders.orders_total} setPage={setPage} />
+      </>}
     </Panel></>}
   </>
 }

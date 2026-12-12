@@ -6383,6 +6383,14 @@ def test_equipment_release_heatmap_and_drilldown(api_environment):
         assert response.status_code == 200
         assert [row["wo"] for row in response.json()["orders"]] == ["WO-open"]
         assert response.json()["totals"]["completion"] == 0.5
+        for params in [{"release_month": "2027-02-01", "reported_technician": "Field Technician"},
+                       {"status": "Accepted", "order_scope": "open", "q": "wo"},
+                       {"asm": "Area Manager", "technician": "Field Technician", "equipment": "Bean-to-Cup"},
+                       {"order_technician": "Missing"}, {"page": 2}, {"q": "%"}]:
+            overview = client.get(path, params=params).json()
+            orders = client.get(path, params={**params, "orders_only": 1}).json()
+            assert orders == {key: overview[key] for key in ("orders_total", "orders")}
+        assert client.get("/api/workspaces/4/equipment/1?orders_only=1").status_code == 403
         assert client.get(path, params={"release_month": "2027-02-01"}).status_code == 400
         assert client.get("/api/workspaces/4/equipment/1").status_code == 403
 

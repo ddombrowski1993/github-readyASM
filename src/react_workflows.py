@@ -259,14 +259,40 @@ def dashboard_equipment(session, snapshot, filters, detailed):
     }
 
 
+def _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, open_only, query, page):
+    if release_month in release_months:
+        frame = frame[frame["technician"].eq(technician)]
+        dispatched_month = frame["dispatched"].map(lambda value: equipment_schedule.release_month(value, cycle))
+        frame = frame[dispatched_month.astype(str).eq(release_month)]
+    elif release_month is not None:
+        frame = frame.iloc[:0]
+    # Register-only filters must leave the organizational totals and heatmap intact.
+    if order_technician:
+        frame = frame[frame["technician"].eq(order_technician)]
+    if open_only:
+        frame = frame[frame["open"]]
+    if query:
+        keys = ["wo", "store", "technician", "equipment"]
+        matches = frame[keys].fillna("").apply(lambda column: column.str.contains(query, case=False, regex=False))
+        frame = frame[matches.any(axis=1)]
+    start = (page - 1) * 25
+    lookup = frame.sort_values(["store", "wo"]).iloc[start:start + 25]
+    return {"orders_total": len(frame), "orders": json_records(lookup[["wo", "store", "technician", "asm", "equipment", "status"]])}
+
+
 def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None,
-                       *, order_technician=None, open_only=False, profile=""):
+                       *, order_technician=None, open_only=False, profile="", orders_only=False):
     cycle = snapshot["cycle"].replace("-H", " H")
     try:
         release_months = [month.isoformat() for month in metrics.cycle_months(cycle)]
     except ValueError:
         release_months = []
     frame, configuration = equipment_reporting_data(session, snapshot)
+    if orders_only:
+        for key in (*ORG_FILTERS, "status", "technician"):
+            if key in filters:
+                frame = frame[frame[key].eq(filters[key])]
+        return _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, open_only, query, page)
     profile_key = metrics.person_key(profile)
     matches = frame.loc[frame["asm_key"].eq(profile_key), "asm"].dropna().unique()
     my_team = matches[0] if profile_key and len(matches) == 1 else None
@@ -321,26 +347,9 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     summaries = {key: json_records(metrics.aggregate(frame, [key]).sort_values("completion", ascending=False))
                  for key in (*ORG_FILTERS, "technician")}
     filtered = frame
-    if release_month in release_months:
-        frame = frame[frame["technician"].eq(technician)]
-        dispatched_month = frame["dispatched"].map(lambda value: equipment_schedule.release_month(value, cycle))
-        frame = frame[dispatched_month.astype(str).eq(release_month)]
-    elif release_month is not None:
-        frame = frame.iloc[:0]
-    # Register-only filters must leave the organizational totals and heatmap intact.
-    if order_technician:
-        frame = frame[frame["technician"].eq(order_technician)]
-    if open_only:
-        frame = frame[frame["open"]]
-    if query:
-        keys = ["wo", "store", "technician", "equipment"]
-        matches = frame[keys].fillna("").apply(lambda column: column.str.contains(query, case=False, regex=False))
-        frame = frame[matches.any(axis=1)]
-    start = (page - 1) * 25
-    lookup = frame.sort_values(["store", "wo"]).iloc[start:start + 25]
     return {
         "thresholds": metrics.configured_completion_thresholds(configuration), "totals": json_records(pd.DataFrame([totals]))[0],
-        "filters": choices, "summary": summaries, "orders_total": len(frame),
+        "filters": choices, "summary": summaries,
         "population": {"technician_key": int(filtered["technician_key"].nunique()),
                        **{key: int(filtered[key].replace("", pd.NA).nunique()) for key in ("director", "rsm")}},
         "comparisons": json_records(pd.DataFrame([
@@ -354,7 +363,7 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         "criteria": {"heavy": thresholds.heavy, "low": thresholds.low, "gap": thresholds.gap},
         "release_months": release_months,
         "released_progress": json_records(equipment_schedule.released_monthly_progress(filtered, cycle)) if release_months else [],
-        "orders": json_records(lookup[["wo", "store", "technician", "asm", "equipment", "status"]]),
+        **_equipment_orders(filtered, cycle, release_months, release_month, technician, order_technician, open_only, query, page),
     }
 
 
