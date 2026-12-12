@@ -103,56 +103,9 @@ def pmt_schedule_runs():
 
 
 def pmt_run_export(run_id):
-    df = safe_query(
-        """
-        select si.schedule_date, si.sequence_number, e.full_name as technician,
-               s.store_number, s.address, s.city, s.state, s.zip,
-               si.status, si.cycle_label, coalesce(si.completion_notes, '') as notes
-        from schedule_items si
-        left join employees e on e.id = si.employee_id
-        left join stores s on s.id = si.store_id
-        where si.pmt_schedule_run_id = :run_id
-          and si.work_type = 'PMT'
-        order by si.schedule_date, e.full_name, si.sequence_number, s.store_number
-        """,
-        {"run_id": int(run_id)},
-    )
-    if df.empty:
-        return df
-    df = add_schedule_day(df)
-    df["service_month"] = pd.to_datetime(df["schedule_date"], errors="coerce").dt.strftime("%B %Y").fillna("")
-    display_cols = [
-        "service_month",
-        "schedule_date",
-        "day_of_week",
-        "sequence_number",
-        "technician",
-        "store_number",
-        "address",
-        "city",
-        "state",
-        "zip",
-        "status",
-        "cycle_label",
-        "notes",
-    ]
-    return df[[col for col in display_cols if col in df.columns]].rename(
-        columns={
-            "service_month": "Service Month",
-            "schedule_date": "Schedule Date",
-            "day_of_week": "Day",
-            "sequence_number": "Stop Number",
-            "technician": "Technician",
-            "store_number": "Store",
-            "address": "Address",
-            "city": "City",
-            "state": "State",
-            "zip": "ZIP",
-            "status": "Status",
-            "cycle_label": "Cycle",
-            "notes": "Notes",
-        }
-    )
+    from src.schedule_views import pmt_run_export as run_export
+
+    return run_export(run_id, query=safe_query)
 
 
 def scope_for(view):

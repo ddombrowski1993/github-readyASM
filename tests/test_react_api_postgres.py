@@ -1701,6 +1701,47 @@ def test_territory_rebalance_preserves_existing_assignment_layers(api_environmen
         assert client.post(endpoint, headers=headers, json=apply).status_code == 409
 
 
+def test_pmt_run_register_preview_and_exports(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO fp_member.pmt_schedule_runs
+                (run_name, cycle_start, cycle_end, months, default_monthly_target, status, created_at, updated_at)
+            VALUES ('Prior cycle', '2026-07-01', '2026-12-31', 6, 8, 'Historical', now(), now());
+            INSERT INTO fp_member.schedule_items
+                (schedule_id, schedule_date, sequence_number, store_id, employee_id, pmt_schedule_run_id,
+                 work_type, status, rain_delay, completion_notes, created_at, updated_at)
+            VALUES (1, '2026-12-15', 2, 1, 2, 3, 'PMT', 'Completed', false, 'Prior stop', now(), now());
+        """))
+    origin = "https://field-planner.example.test"
+    endpoint = "/api/workspaces/3/published-schedules"
+    params = {"variant": "run-register"}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        assert [row["id"] for row in client.get(endpoint).json()] == [1, 3]
+        preview = client.get(endpoint + "/3", params=params)
+        assert preview.is_success, preview.text
+        assert preview.json()["total"] == 1
+        row, = preview.json()["rows"]
+        assert (row["Service Month"], row["Day"], row["Technician"], row["Notes"]) == (
+            "December 2026", "Tuesday", "Second PMT", "Prior stop")
+        csv = client.get(endpoint + "/3", params={**params, "format": "csv"})
+        assert csv.text.splitlines()[0] == "Service Month,Schedule Date,Day,Stop Number,Technician,Store,Address,City,State,ZIP,Status,Cycle,Notes"
+        assert "Second PMT,101" in csv.text
+        xlsx = client.get(endpoint + "/3", params={**params, "format": "xlsx"})
+        workbook = load_workbook(BytesIO(xlsx.content), read_only=True)
+        try:
+            assert list(workbook.active.values)[1][4:6] == ("Second PMT", "101")
+        finally:
+            workbook.close()
+        assert client.get(endpoint + "/2", params=params).status_code == 404
+        assert client.get(endpoint.replace("/3/", "/4/") + "/3", params=params).status_code == 403
+
+
 def test_combined_schedule_lists_services_and_filters_owner(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

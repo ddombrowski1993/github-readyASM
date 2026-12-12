@@ -1389,10 +1389,10 @@ def schedule_stops(request):
     except ValueError:
         raise ApiError(400, "Enter a valid start and end date in order.") from None
     download = params.get("format")
-    if download not in {None, "xlsx", "pdf"}:
-        raise ApiError(400, "Choose Excel or PDF.")
     variant = params.get("variant", "table")
-    if variant not in {"table", "route-report"} or (variant == "route-report" and not download):
+    formats = {"table": {None, "xlsx", "pdf"}, "route-report": {"xlsx", "pdf"},
+               "run-register": {None, "xlsx", "csv"}}
+    if variant not in formats or download not in formats[variant]:
         raise ApiError(400, "Choose a supported schedule export.")
     employee = params.get("employee", "")
     if employee and (not employee.isascii() or not employee.isdecimal() or len(employee) > 9):
@@ -1401,6 +1401,16 @@ def schedule_stops(request):
         run = next((row for row in workflows.published_runs(session) if row["id"] == request.path_params["run"]), None)
         if run is None:
             raise ApiError(404, "Published schedule not found.")
+        if variant == "run-register":
+            from src.pmt_schedule_reader import read_query
+            from src.schedule_views import pmt_run_export
+
+            frame = pmt_run_export(run["id"], query=partial(read_query, session=session))
+            if download:
+                if download == "xlsx":
+                    frame = frame.map(lambda value: "'" + value if isinstance(value, str) and value.startswith("=") else value)
+                return register_export(frame, download, f"pmt_schedule_run_{run['id']}")
+            return JSONResponse({"rows": workflows.json_records(frame.head(25)), "total": len(frame)})
         if variant == "route-report":
             content = workflows.saved_schedule_report(session, run, download, start, end, int(employee) if employee else None)
         else:

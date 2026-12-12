@@ -47,6 +47,34 @@ function ScheduleProgress({ rows, service }) {
   </Panel>
 }
 
+function PMTRunRegister({ workspace, onExpired }) {
+  const base = 'workspaces/' + workspace + '/published-schedules'
+  const runs = useResource(base, onExpired)
+  const [selection, setSelection] = useState('')
+  const run = runs.data?.find(item => String(item.id) === selection) ?? runs.data?.[0]
+  const path = run ? base + '/' + run.id + '?variant=run-register' : null
+  const preview = useResource(path, onExpired)
+  const columns = Object.fromEntries(['Service Month', 'Schedule Date', 'Day', 'Stop Number', 'Technician',
+    'Store', 'Address', 'City', 'State', 'ZIP', 'Status', 'Cycle', 'Notes'].map(column => [column, column]))
+  return <Panel title="Published PMT runs" subtitle="Review and export a complete saved run, including historical runs.">
+    {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No published runs are available.</p> : <>
+      <div className="filterbar">
+        <Select label="PMT run" value={String(run.id)}
+          options={runs.data.map(item => ({ value: String(item.id), label: item.run_name + ' · ' + item.status }))}
+          onChange={setSelection} />
+        <div className="download-row">{[['xlsx', 'Excel'], ['csv', 'CSV']].map(([format, label]) =>
+          <a key={format} className="button" href={'/api/' + path + '&format=' + format}>
+            <Download size={16} /> Export PMT run {label}
+          </a>)}</div>
+      </div>
+      {!preview.data ? <Pending error={preview.error} /> : <>
+        <p>{preview.data.rows.length} of {preview.data.total} saved stops shown</p>
+        <Grid id="previewId" columns={columns} rows={preview.data.rows.map((row, index) => ({ ...row, previewId: index }))} />
+      </>}
+    </>}
+  </Panel>
+}
+
 export default function ViewSchedule({ workspace, role, onExpired }) {
   const [managed, setManaged] = useState(false)
   return <>
@@ -174,5 +202,6 @@ function WorkspaceSchedule({ workspace, onExpired }) {
         </div></div>
       </Panel>
     </>}
+    {group === 'pmt' && <PMTRunRegister key={workspace} workspace={workspace} onExpired={onExpired} />}
   </>
 }
