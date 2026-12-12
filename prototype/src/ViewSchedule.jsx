@@ -6,6 +6,7 @@ import { Grid } from './workflows'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const groups = { all: 'All-in-One', pmt: 'PMT', bet: 'Brand Enhancement', calibration: 'Calibration' }
+const schedulerPages = { pmt: 'PMT Monthly Scheduler', bet: 'BET Scheduler', calibration: 'Calibration' }
 const agendaColumns = { schedule_date: 'Date', day_of_week: 'Day', sequence_number: 'Stop', store_number: 'Store',
   technician: 'Technician', team_name: 'Team', city: 'City', status: 'Status', problem: 'Issue', completion_notes: 'Notes' }
 const combinedColumns = { 'Store Number': 'Store', City: 'City', 'PMT Service Month': 'PMT month', 'PMT Service Date': 'PMT date',
@@ -75,14 +76,15 @@ function PMTRunRegister({ workspace, onExpired }) {
   </Panel>
 }
 
-export default function ViewSchedule({ workspace, role, onExpired }) {
+export default function ViewSchedule({ workspace, role, navigate, onExpired }) {
   const [managed, setManaged] = useState(false)
   return <>
     {['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Schedule scope">
       <Button aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace schedule</Button>
       <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
     </div>}
-    {managed ? <ManagedSchedule onExpired={onExpired} /> : <WorkspaceSchedule workspace={workspace} onExpired={onExpired} />}
+    {managed ? <ManagedSchedule onExpired={onExpired} /> :
+      <WorkspaceSchedule workspace={workspace} navigate={navigate} onExpired={onExpired} />}
   </>
 }
 
@@ -128,7 +130,7 @@ function ManagedSchedule({ onExpired }) {
   </Panel>
 }
 
-function WorkspaceSchedule({ workspace, onExpired }) {
+function WorkspaceSchedule({ workspace, navigate, onExpired }) {
   const today = new Date()
   const monday = new Date(today)
   monday.setDate(today.getDate() - (today.getDay() + 6) % 7)
@@ -175,6 +177,12 @@ function WorkspaceSchedule({ workspace, onExpired }) {
             onChange={e => setFilter('problems', e.target.checked)} /> Schedule problems only</label>
         </>}
         <Button onClick={() => setMap(!map)}>{map ? 'Hide schedule map' : 'Show schedule map'}</Button>
+      </div>
+      <div className="filterbar" role="group" aria-label="Related workflows">
+        {schedulerPages[group] && <Button variant="secondary" onClick={() => navigate(schedulerPages[group])}>
+          Open {group === 'calibration' ? 'Calibration Scheduler' : schedulerPages[group]}
+        </Button>}
+        <Button variant="secondary" onClick={() => navigate('Areas & Maps')}>Open Areas &amp; Maps</Button>
       </div>
     </Panel>
     {!data ? <Pending error={error} /> : <>
