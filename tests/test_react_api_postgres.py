@@ -1921,6 +1921,10 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
         base = client.post(path + "/draft", headers=headers, json=payload)
         assert base.is_success, base.text
         assert [row["store_number"] for row in base.json()["rows"]] == ["202", "101"]
+        assert base.json()["capacity"] == {"stores_per_week": 4, "workdays": 2, "days_needed": 1,
+                                           "estimated_finish": "2027-01-11", "exceeds_range": False}
+        assert base.json()["first_leg_miles"] == 0
+        assert base.json()["route_miles"] == base.json()["total_miles"]
         home = client.post(path + "/draft", headers=headers, json=payload | {"basis": "Technician Home Address"})
         assert [row["store_number"] for row in home.json()["rows"]] == ["101", "202"]
         proposal = payload | {"edits": [{"store_id": 1, "schedule_date": "2027-01-12", "sequence_number": 1, "status": "Rescheduled"}]}

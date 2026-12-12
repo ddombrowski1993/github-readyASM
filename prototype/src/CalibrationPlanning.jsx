@@ -8,6 +8,18 @@ const GeographicMap = lazy(() => import('./GeographicMap'))
 const defaultDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
 const pushStatuses = ['Scheduled', 'Needs Rescheduled', 'Rescheduled', 'Not Completed']
 const pushReasons = ['Weather / Freezing', 'Call Off', 'Could Not Complete', 'Truck Issue', 'Other']
+const periods = [{ value: 'months', label: 'Number of months' }, { value: 'year', label: 'Through end of year' },
+  { value: 'custom', label: 'Custom end date' }]
+const dateText = value => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+
+function periodEnd(start, period, months, customEnd) {
+  if (period === 'custom') return customEnd
+  if (!start || (period === 'months' && (!Number.isInteger(months) || months < 1 || months > 12))) return ''
+  const date = new Date(start + 'T12:00:00')
+  if (period === 'year') date.setMonth(11, 31)
+  else { date.setDate(1); date.setMonth(date.getMonth() + months, 0) }
+  return dateText(date)
+}
 const home = 'Technician Home Address'
 const base = 'Assigned Base City'
 const manual = 'Manual Start Location'
@@ -216,7 +228,8 @@ function PublishedCalibration({ workspace, revision, statuses, workdays, onExpir
 
 export default function CalibrationPlanning({ workspace, navigate, onExpired }) {
   const now = new Date()
-  const dateText = value => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+  const [period, setPeriod] = useState('months')
+  const [months, setMonths] = useState(1)
   const [settings, setSettings] = useState({
     start: dateText(now), end: dateText(new Date(now.getFullYear(), now.getMonth() + 1, 0)), basis: home,
     capacity: 2, weekdays: defaultDays, direction: 'closest to start', base_city: '', base_state: '', location: '',
@@ -236,6 +249,7 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
   const path = 'workspaces/' + workspace + '/calibration-planning'
   const options = useResource(path, onExpired)
   const selected = options.data?.technicians.find(row => String(row.id) === technician) ?? options.data?.technicians[0]
+  const end = periodEnd(settings.start, period, months, settings.end)
 
   function reset() {
     setDraft(null); setEdits([]); setEditing(false); setConfirmed(false); setProblem(''); setNotice('')
@@ -247,7 +261,7 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
   async function run(action, changes = edits) {
     setBusy(true); setProblem(''); setNotice('')
     const recipe = {
-      ...settings, employee: selected?.id, capacity: Number(settings.capacity), edits: changes,
+      ...settings, end, employee: selected?.id, capacity: Number(settings.capacity), edits: changes,
       latitude: settings.latitude === '' ? null : Number(settings.latitude),
       longitude: settings.longitude === '' ? null : Number(settings.longitude),
     }
@@ -292,7 +306,11 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
           <Select label="Calibration technician" value={String(selected.id)} onChange={value => { setTechnician(value); reset() }}
             options={options.data.technicians.map(row => ({ value: String(row.id), label: row.full_name }))} />
           <Field label="Start date" type="date" required value={settings.start} onChange={e => set('start', e.target.value)} />
-          <Field label="End date" type="date" required value={settings.end} onChange={e => set('end', e.target.value)} />
+          <Select label="Schedule period" value={period} options={periods} onChange={value => { setPeriod(value); reset() }} />
+          {period === 'months' && <Field label="Months to schedule" type="number" min={1} max={12} required
+            value={months} onChange={e => { setMonths(Number(e.target.value)); reset() }} />}
+          {period === 'custom' ? <Field label="End date" type="date" required value={settings.end} onChange={e => set('end', e.target.value)} />
+            : <p>End date <strong>{end || '—'}</strong></p>}
           <Field label="Stores per day" type="number" required min={1} max={10} value={settings.capacity} onChange={e => set('capacity', e.target.value)} />
         </div>
         <div className="filterbar">
@@ -315,7 +333,7 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
             checked={settings.weekdays.includes(day)} onChange={e => set('weekdays', e.target.checked
               ? [...settings.weekdays, day] : settings.weekdays.filter(value => value !== day))} /> {day}</label>)}
         </div></fieldset>
-        <Button type="submit" variant="primary" disabled={busy || !settings.weekdays.length}>Generate Calibration draft</Button>
+        <Button type="submit" variant="primary" disabled={busy || !settings.weekdays.length || !end}>Generate Calibration draft</Button>
       </form>}
     </Panel>
     {problem && <p role="alert">{problem}</p>}
@@ -326,7 +344,15 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
         <Stat label="Assigned stores with coordinates" value={draft.eligible} icon={CalendarDays} tone="blue" />
         <Stat label="Draft stops" value={draft.rows.length} icon={CalendarDays} tone="green" />
         <Stat label="Estimated route miles" value={draft.total_miles} icon={CalendarDays} tone="orange" />
+        <Stat label="Start to first store miles" value={draft.first_leg_miles} icon={CalendarDays} tone="blue" />
+        <Stat label="Between-stop miles" value={draft.route_miles} icon={CalendarDays} tone="teal" />
+        <Stat label="Scheduled workdays" value={new Set(draft.rows.map(row => row.schedule_date)).size} icon={CalendarDays} tone="green" />
+        <Stat label="Stores per week" value={draft.capacity.stores_per_week} icon={CalendarDays} tone="blue" />
+        <Stat label="Workdays in range" value={draft.capacity.workdays} icon={CalendarDays} tone="blue" />
+        <Stat label="Workdays needed" value={draft.capacity.days_needed} icon={CalendarDays} tone="orange" />
+        <Stat label="Estimated finish" value={draft.capacity.estimated_finish || 'Unavailable'} icon={CalendarDays} tone="teal" />
       </div>
+      {draft.capacity.exceeds_range && <p role="status">At the selected capacity, the estimated finish is after the schedule end date.</p>}
       {!!draft.conflicts.length && <Grid rows={draft.conflicts} columns={{ store_number: 'Conflicting store', schedule_name: 'Saved schedule',
         schedule_date: 'Date', status: 'Status' }} />}
       <Grid rows={draft.rows.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10) }))} columns={draftColumns} />

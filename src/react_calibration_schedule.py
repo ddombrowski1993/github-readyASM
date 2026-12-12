@@ -214,8 +214,19 @@ def prepare(session, data, *, actor=None):
     first = draft.iloc[0] if not draft.empty else {}
     first_miles = scheduler.haversine_miles(lat, lon, first.get("latitude"), first.get("longitude")) if first is not None else 0
     route_miles = float(pd.to_numeric(draft.get("distance_from_previous", pd.Series(dtype="float64")), errors="coerce").sum())
+    needed = (len(stores) + capacity - 1) // capacity
+    workdays = len(scheduler.work_dates(start, end, weekdays))
+    estimated = None
+    if needed:
+        estimated = scheduler.next_or_same_work_date(start, weekdays)
+        for _ in range(needed - 1):
+            estimated = scheduler.next_work_date(estimated, weekdays)
     payload = {"rows": rows, "conflicts": json_records(conflicts), "eligible": len(stores), "start_label": label,
-               "warning": warning, "total_miles": round(float(first_miles) + route_miles, 1)}
+               "warning": warning, "total_miles": round(float(first_miles) + route_miles, 1),
+               "first_leg_miles": round(float(first_miles), 1), "route_miles": round(route_miles, 1),
+               "capacity": {"stores_per_week": len(weekdays) * capacity, "workdays": workdays,
+                            "days_needed": needed, "estimated_finish": estimated.isoformat() if estimated else None,
+                            "exceeds_range": bool(estimated and estimated > end)}}
     signature = sha256(json.dumps([employee, str(start), str(end), weekdays, payload], sort_keys=True).encode()).hexdigest()
     if actor is None:
         return {**payload, "signature": signature}
