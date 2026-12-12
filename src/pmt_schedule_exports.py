@@ -81,6 +81,19 @@ def saved_route_rows(draft, *, preserve_stop_numbers=False):
     return pd.DataFrame(rows)
 
 
+def draft_route_for_month_range(draft, employee_id, start_month, end_month):
+    months = pd.to_datetime(draft["month_start"], errors="coerce")
+    selected = draft[
+        draft["employee_id"].eq(employee_id)
+        & months.between(pd.Timestamp(start_month), pd.Timestamp(end_month))
+    ]
+    route = saved_route_rows(selected)
+    if not route.empty:
+        route = route.rename(columns={"route_order": "monthly_stop"})
+        route["route_order"] = range(1, len(route) + 1)
+    return route
+
+
 def route_table_view(routes):
     if routes.empty:
         return pd.DataFrame()

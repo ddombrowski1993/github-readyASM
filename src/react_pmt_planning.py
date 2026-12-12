@@ -21,6 +21,13 @@ from src.scheduler import TERRITORY_DIRECTIONS
 MODES = ("Monthly store list only", "Monthly schedule with dates", "Monthly schedule with daily stops")
 DIRECTIONS = (planning.PMT_RECOMMENDED_ROUTE, *TERRITORY_DIRECTIONS)
 PUBLISH_ACTIONS = ("new-cycle", "add-missing", "replace-unfinished")
+DRAFT_EXPORTS = {"xlsx": "xlsx", "pdf": "pdf", "full": "xlsx", "routes": "xlsx",
+                 "unscheduled": "xlsx", "map": "html", "route-csv": "csv"}
+DRAFT_FIELDS = [
+    "technician", "month", "schedule_date", "sequence_number", "store_number", "address", "city", "state",
+    "distance_from_home", "miles_from_previous_stop", "estimated_drive_time", "status", "notes", "employee_id",
+    "store_id", "month_start", "zip", "home_latitude", "home_longitude", "latitude", "longitude", "work_type",
+]
 
 
 def calendar_month(value):
@@ -83,6 +90,42 @@ def publication_review(session, draft, current, targets, start, end, action, *, 
             saved = saved.loc[duplicates | supersede | (completed & replace)].drop(columns="month_start")
     result["overlaps"] = json_records(saved)
     return result
+
+
+def export_draft(draft, overflow, data, variant):
+    from src import pmt_schedule_exports as exports
+    from src.schedule_views import draft_map, report_bytes
+
+    if variant == "unscheduled":
+        if overflow.empty:
+            raise ValueError("There are no unscheduled stores to export.")
+        frame = overflow
+    elif draft.empty:
+        raise ValueError("Generate at least one draft stop before exporting.")
+    elif variant == "xlsx":
+        return exports.pmt_schedule_workbook_bytes(draft)
+    elif variant == "pdf":
+        output = BytesIO()
+        exports.render_pmt_schedule_pdf(draft, output, "PMT draft schedule")
+        return output.getvalue()
+    elif variant == "full":
+        frame = draft[DRAFT_FIELDS]
+    elif variant == "routes":
+        frame = exports.route_table_view(exports.saved_route_rows(draft))
+    elif variant in {"map", "route-csv"}:
+        employee = data.get("map_employee")
+        if type(employee) is not int:
+            raise ValueError("Choose one technician to download a route.")
+        start, end = calendar_month(data.get("map_start")), calendar_month(data.get("map_end"))
+        route = exports.draft_route_for_month_range(draft, employee, start, end)
+        if route.empty:
+            raise ValueError("No draft stops for this technician and month range.")
+        if variant == "map":
+            return draft_map(json_records(route), preserve_order=True)
+        frame = route
+    else:
+        raise ValueError("Unsupported draft export.")
+    return report_bytes(exports.pmt_excel_output_rows(frame), DRAFT_EXPORTS[variant], "PMT draft")
 
 
 def draft_preview(session, data, *, actor=None, review=False, export_format=None):
@@ -148,23 +191,30 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     )
     if "edits" in data:
         draft = apply_draft_edits(draft, data["edits"])
-    if export_format:
-        from src.pmt_schedule_exports import pmt_schedule_workbook_bytes, render_pmt_schedule_pdf
-
-        if draft.empty:
-            raise ValueError("Generate at least one draft stop before exporting.")
-        if export_format == "xlsx":
-            return pmt_schedule_workbook_bytes(draft)
-        output = BytesIO()
-        render_pmt_schedule_pdf(draft, output, "PMT draft schedule")
-        return output.getvalue()
     payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow)}
+    draft_version = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    if "draft_version" in data and data["draft_version"] != draft_version:
+        raise TerritoryConflict("The draft changed. Generate a fresh draft and review the stops.")
+    if export_format:
+        return export_draft(draft, overflow, data, export_format)
     if not review and actor is None:
+        payload["draft_version"] = draft_version
+        payload["months"] = []
         payload["routes"] = []
         if not draft.empty:
             for employee, stops in draft.groupby("employee_id"):
+                stops = stops.sort_values(["month_start", "sequence_number"])
+                linked = stops.assign(link_miles=planning.pmt_stop_miles(stops))
+                for month, group in linked.groupby("month_start"):
+                    payload["months"].append({
+                        "employee_id": int(employee), "technician": group.iloc[0]["technician"],
+                        "month": month.isoformat()[:7], "stops": len(group),
+                        "stores": " → ".join(group["store_number"].astype(str)),
+                        "within": float(group["miles_from_previous_stop"].sum()),
+                        "bridge": float(group["link_miles"].fillna(0).iloc[0]),
+                    })
                 chosen = directions[employee]
-                miles = planning.pmt_full_route_miles(stops.sort_values(["month_start", "sequence_number"]))
+                miles = planning.pmt_full_route_miles(stops)
                 recommended = miles
                 if chosen != planning.PMT_RECOMMENDED_ROUTE or data.get("edits"):
                     routes, _ = planning.pmt_monthly_routes(
@@ -214,6 +264,7 @@ def apply_draft_edits(draft, edits):
     if not edits:
         return draft
     edited = draft.copy()
+    sizes = draft.groupby(["employee_id", "month_start"]).size().to_dict()
     keys = {(int(row.employee_id), int(row.store_id)): index for index, row in draft.iterrows()}
     seen = set()
     for edit in edits:
@@ -230,9 +281,18 @@ def apply_draft_edits(draft, edits):
         if scheduled.replace(day=1) != month:
             raise ValueError("Choose a date within the stop’s planned month.")
         sequence = edit.get("sequence_number")
-        group = (draft["employee_id"] == key[0]) & (draft["month_start"] == month)
-        if type(sequence) is not int or not 1 <= sequence <= int(group.sum()):
+        if type(sequence) is not int or not 1 <= sequence <= sizes[key[0], month]:
             raise ValueError("Stop order must be within the number of stops in the technician’s planned month.")
+        for field, maximum in (("notes", 8000), ("estimated_drive_time", 100)):
+            if field in edit:
+                value = edit[field]
+                if not isinstance(value, str) or len(value) > maximum:
+                    raise ValueError(f"Enter up to {maximum} characters for {field.replace('_', ' ')}.")
+                edited.at[index, field] = value
+        if "status" in edit:
+            if edit["status"] not in ("Scheduled", "Needs Rescheduled", "Rescheduled", "Rain Delay", "Not Completed", "Completed"):
+                raise ValueError("Choose a supported PMT stop status.")
+            edited.at[index, "status"] = edit["status"]
         edited.at[index, "sequence_number"] = sequence
         edited.at[index, "schedule_date"] = scheduled
     if edited.duplicated(["employee_id", "month_start", "sequence_number"]).any():

@@ -1533,6 +1533,74 @@ def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, 
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_pmt_month_range_and_draft_downloads(api_environment):
+    import csv
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.scheduler import haversine_miles
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO fp_member.stores (store_number, store_name, latitude, longitude, assigned_pmt_employee_id,
+                                          active, created_at, updated_at)
+            VALUES ('202','South',39.1,-82.5,1,true,now(),now()), ('303','West',40,-83,2,true,now(),now())
+        """))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-planning/"
+    params = {"start": "2027-01", "end": "2027-02", "default_target": 1,
+              "mode": "Monthly schedule with dates", "direction": "North to South",
+              "technicians": [{"id": 1}, {"id": 2}], "map_employee": 1,
+              "map_start": "2027-01", "map_end": "2027-02"}
+    with TestClient(create_app(), base_url=origin) as client:
+        def post(action, data):
+            return client.post(base + action, headers=headers, json=data)
+
+        def workbook(action, data):
+            response = post(action, data)
+            assert response.is_success, response.text[:300] if not response.is_success else ""
+            book = load_workbook(BytesIO(response.content), read_only=True)
+            try:
+                fields, *rows = book.active.values
+                return [dict(zip(fields, row)) for row in rows]
+            finally:
+                book.close()
+
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        preview = post("draft", params).json()
+        monthly = [row for row in preview["months"] if row["employee_id"] == 1]
+        assert [row["within"] for row in monthly] == [0, 0]
+        assert monthly[1]["bridge"] == pytest.approx(haversine_miles(40.1, -82.4, 39.1, -82.5))
+        first, second = [row for row in preview["draft"] if row["employee_id"] == 1]
+        edit = {"employee_id": 1, "store_id": first["store_id"], "schedule_date": "2027-01-28",
+                "sequence_number": 1, "status": "Needs Rescheduled", "notes": "Review access", "estimated_drive_time": "45 min"}
+        assert post("draft", params | {"edits": [edit | {"status": "Archived"}]}).status_code == 400
+        params["edits"] = [edit]
+        assert post("draft-full", params | {"draft_version": preview["draft_version"]}).status_code == 409
+        params["draft_version"] = post("draft", params).json()["draft_version"]
+        full = workbook("draft-full", params)
+        row = next(row for row in full if row["store_id"] == first["store_id"])
+        assert row["notes"] == "Review access" and row["status"] == "Needs Rescheduled"
+        assert row["estimated_drive_time"] == "45 min" and row["schedule_date"].day == 28
+        routes = workbook("draft-routes", params)
+        assert len(routes) == 3 and "Store Address" in routes[0] and "Route Order" in routes[0]
+        overflow = workbook("draft-unscheduled", {
+            key: value for key, value in (params | {"end": "2027-01"}).items() if key != "draft_version"
+        })
+        assert len(overflow) == 1 and "Priority Score" not in overflow[0]
+        html = post("draft-map", params)
+        assert html.is_success and "Store 303" not in html.text
+        assert html.text.index("Store " + first["store_number"]) < html.text.index("Store " + second["store_number"])
+        csv_rows = list(csv.DictReader(post("draft-route-csv", params).content.decode("utf-8-sig").splitlines()))
+        assert [(r["monthly_stop"], r["route_order"]) for r in csv_rows] == [("1", "1"), ("1", "2")]
+        february = post("draft-map", params | {"map_start": "2027-02"}).text
+        assert "Store " + first["store_number"] not in february and "Store " + second["store_number"] in february
+        assert post("draft-map", params | {"map_employee": 9999}).status_code == 400
+        assert client.post(base.replace("/3/", "/4/") + "draft-full", headers=headers, json=params).status_code == 403
+        assert client.post(base.replace("/3/", "/4/") + "draft-map", headers=headers, json=params).status_code == 403
+
+
 def test_pmt_append_and_replace_with_individual_routes(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

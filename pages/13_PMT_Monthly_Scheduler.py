@@ -35,7 +35,7 @@ from src.pmt_carryover import (
 from src.pmt_schedule_exports import (
     SAVED_ROUTE, canonicalize_pmt_export_draft, pmt_excel_output_rows, pmt_export_views,
     pmt_route_map_png, pmt_schedule_workbook_bytes, render_pmt_schedule_pdf, route_source_columns,
-    route_table_view, safe_sheet_name, saved_route_rows,
+    draft_route_for_month_range, route_table_view, safe_sheet_name, saved_route_rows,
 )
 from src.pmt_reconciliation import (
     RECONCILIATION_COLOR_RULES, pmt_reconciliation_package_bytes, reconciliation_row_color, reconciliation_row_color_name,
@@ -699,19 +699,6 @@ def validation_summary(assignments):
 
 
 PMT_RECOMMENDED_ROUTE = "Recommended Route"
-
-
-def draft_route_for_month_range(draft, employee_id, start_month, end_month):
-    months = pd.to_datetime(draft["month_start"], errors="coerce")
-    selected = draft[
-        draft["employee_id"].eq(employee_id)
-        & months.between(pd.Timestamp(start_month), pd.Timestamp(end_month))
-    ]
-    route = saved_route_rows(selected)
-    if not route.empty:
-        route = route.rename(columns={"route_order": "monthly_stop"})
-        route["route_order"] = range(1, len(route) + 1)
-    return route
 
 
 def schedule_month_counts(df, technician_column="technician", month_column="month", store_column="store_id", technician=None):

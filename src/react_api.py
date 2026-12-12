@@ -2062,7 +2062,7 @@ def pmt_planning_properties(request):
 
 async def pmt_planning_action(request):
     require_origin(request)
-    data = await json_payload(request, limit=64 * 1024)
+    data = await json_payload(request, limit=512 * 1024)
     return await run_in_threadpool(process_pmt_planning, request, data)
 
 
@@ -2073,12 +2073,15 @@ def process_pmt_planning(request, data):
         try:
             if operation == "draft":
                 return JSONResponse(react_pmt_planning.draft_preview(session, data))
-            if operation in {"draft-xlsx", "draft-pdf"}:
-                extension = operation.removeprefix("draft-")
-                content = react_pmt_planning.draft_preview(session, data, export_format=extension)
-                mime = "application/pdf" if extension == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            variant = operation.removeprefix("draft-")
+            if operation.startswith("draft-") and variant in react_pmt_planning.DRAFT_EXPORTS:
+                extension = react_pmt_planning.DRAFT_EXPORTS[variant]
+                content = react_pmt_planning.draft_preview(session, data, export_format=variant)
+                mime = {"pdf": "application/pdf", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "csv": "text/csv", "html": "text/html"}[extension]
+                name = "pmt-draft" if variant == extension else "pmt-draft-" + variant
                 return Response(content, media_type=mime, headers={
-                    "Content-Disposition": f"attachment; filename=pmt-draft.{extension}",
+                    "Content-Disposition": f"attachment; filename={name}.{extension}",
                 })
             if operation == "publish-review":
                 return JSONResponse(react_pmt_planning.draft_preview(session, data, review=True))
