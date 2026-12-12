@@ -71,6 +71,9 @@ US_STATES = set(US_STATE_NAMES.values())
 
 FIELD_ALIASES = {
     "store_name": ["store name", "location name", "site name", "branch name"],
+    "pmt_team": ["pmt team", "assigned pmt team"],
+    "brand_team": ["brand team", "brand enhancement team", "assigned brand team", "bet team"],
+    "calibration_team": ["calibration team", "assigned calibration team"],
     "district": ["district"],
     "priority": ["priority", "store priority"],
     "notes": ["notes", "store notes", "employee notes"],
@@ -117,7 +120,8 @@ FIELD_ALIASES = {
 
 TARGET_FIELDS = {
     "stores": ["store_number", "store_name", "address", "city", "state", "zip", "latitude", "longitude", "market",
-               "zone", "district", "service_type", "active", "assigned_pmt", "assigned_brand", "assigned_calibration",
+               "zone", "district", "service_type", "active", "pmt_team", "brand_team", "calibration_team",
+               "assigned_pmt", "assigned_brand", "assigned_calibration",
                "area", "priority", "notes"],
     "employees": ["full_name", "first_name", "last_name", "employee_number", "role", "team", "phone", "email",
                   "drop_ship_store", "home_address", "home_city", "home_state", "home_zip", "home_latitude",
@@ -211,7 +215,8 @@ def header_score(column_name, field):
     aliases = {key(alias) for alias in FIELD_ALIASES.get(field, [])}
     if column_key in aliases:
         return 100
-    if field in {"store_name", "district", "priority", "notes", "hire_date", "truck_number", "monthly_pmt_store_target"}:
+    if field in {"store_name", "district", "priority", "notes", "hire_date", "truck_number", "monthly_pmt_store_target",
+                 "pmt_team", "brand_team", "calibration_team"}:
         return 0
     if any(alias and alias in column_key for alias in aliases):
         return 82

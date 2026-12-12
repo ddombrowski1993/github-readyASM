@@ -9,7 +9,7 @@ from tempfile import NamedTemporaryFile
 
 from sqlalchemy import inspect, text
 
-from src.smart_import import TARGET_FIELDS, mapped_dataframe, preview_summary, review_table, scan_workbook
+from src.smart_import import FIELD_ALIASES, TARGET_FIELDS, mapped_dataframe, preview_summary, review_table, scan_workbook
 
 STORE_UPLOAD_LIMIT = 10 * 1024 * 1024
 PATTERN_DIRECTORY = Path(__file__).resolve().parents[1] / "data" / "workspace_import_mappings"
@@ -91,8 +91,9 @@ def save_local_store_pattern(schema, name, mapping, kind):
 
 
 EXACT_ASSIGNMENT_HEADERS = {
+    **{key: FIELD_ALIASES[key] for key in ("pmt_team", "brand_team", "calibration_team")},
     "assigned_pmt": ["pmt", "assigned pmt", "pmt technician", "assigned pmt technician"],
-    "assigned_brand": ["assigned brand", "brand enhancement", "brand team", "brand technician"],
+    "assigned_brand": ["assigned brand", "brand enhancement", "brand technician"],
     "assigned_calibration": ["calibration", "assigned calibration", "calibration technician"],
 }
 
@@ -108,6 +109,15 @@ def find_exact_upload_column(columns, candidates):
         if column:
             return column
     return ""
+
+
+def protect_team_headers(mapping):
+    # Old saved patterns could bind a team header to an employee field.
+    team_headers = {normalized_upload_header(alias) for field, aliases in EXACT_ASSIGNMENT_HEADERS.items()
+                    if field.endswith("_team") for alias in aliases}
+    for field in ("assigned_pmt", "assigned_brand", "assigned_calibration"):
+        if normalized_upload_header(mapping.get(field)) in team_headers:
+            mapping.pop(field)
 
 
 def force_exact_assignment_columns(mapped, incoming):
@@ -156,6 +166,8 @@ def inspect_workbook(filename, content, selected_sheet, selected_mapping, kind):
         if kind != "stores" or field not in EXACT_ASSIGNMENT_HEADERS or match.reason != "data pattern"
     }
     mapping.update(selected_mapping)
+    if kind == "stores":
+        protect_team_headers(mapping)
     mapped = mapped_dataframe(incoming, mapping)
     forced = {}
     if kind == "stores":

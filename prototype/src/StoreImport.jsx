@@ -4,6 +4,7 @@ import { api, post, useResource } from './live'
 import { Button, Panel, Select, Stat } from './ui'
 
 const labels = { zip: 'ZIP', assigned_pmt: 'Assigned PMT', assigned_brand: 'Assigned Brand Enhancement',
+  pmt_team: 'PMT team', brand_team: 'Brand Enhancement team', calibration_team: 'Calibration team',
   assigned_calibration: 'Assigned Calibration' }
 const label = key => labels[key] || key.replace(/^./, char => char.toUpperCase()).replaceAll('_', ' ')
 
@@ -58,6 +59,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const [mode, setMode] = useState('fill_missing')
   const [replace, setReplace] = useState(false)
   const [confirmReplace, setConfirmReplace] = useState(false)
+  const [clearBlanks, setClearBlanks] = useState(false)
   const [geocode, setGeocode] = useState(false)
   const [defaultRole, setDefaultRole] = useState('')
   const [pattern, setPattern] = useState('')
@@ -68,6 +70,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const mappingChanged = preview && preview.fields.some(field => (mapping[field] || '') !== (preview.mapping[field] || ''))
 
   function selectFile(next) {
+    setClearBlanks(false)
     setFile(next); setPreview(null); setMapping({}); setError(''); setResult(null); setConfirmReplace(false)
     setPattern(''); setPatternNotice('')
   }
@@ -130,6 +133,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       params.set('confirm_replace', confirmReplace)
       params.set('geocode', geocode)
       if (employees) params.set('default_role', defaultRole)
+      else params.set('confirm_clear_blanks', clearBlanks)
     }
     const path = base + (apply ? '/apply?' : '/preview?') + params
     const options = { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }
@@ -153,6 +157,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       } else {
         const result = await api(path, options)
         setPreview(result)
+        setClearBlanks(false)
         setMapping(result.mapping)
       }
     } catch (failure) {
@@ -213,6 +218,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         <PreviewTable rows={preview.review} />
       </>}
       <h3>Import settings</h3>
+      {!employees && preview.locked.length > 0 && <p>Assignment columns · {preview.locked.map(label).join(', ')}</p>}
       <div className="filterbar">
         <Select label="Update mode" value={mode} onChange={setMode} disabled={busy} options={[
           { label: 'Fill missing fields only', value: 'fill_missing' }, { label: 'Update existing fields with uploaded values', value: 'overwrite' },
@@ -220,6 +226,9 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         {employees && <Select label="Default role when blank" value={defaultRole} onChange={setDefaultRole} disabled={busy}
           options={[{ label: 'Leave blank', value: '' }, 'Brand Enhancement', 'PMT', 'Calibration']} />}
         <label><input type="checkbox" checked={geocode} disabled={busy} onChange={event => setGeocode(event.target.checked)} /> Fill missing coordinates and addresses</label>
+        {!employees && Object.keys(mapping).some(key => mapping[key] && (key.startsWith('assigned_') || key.endsWith('_team'))) &&
+          <label><input type="checkbox" checked={clearBlanks} disabled={busy || mappingChanged}
+            onChange={event => setClearBlanks(event.target.checked)} /> Clear existing assignments where mapped assignment cells are blank</label>}
         {!employees && <label><input type="checkbox" checked={replace} disabled={busy} onChange={event => { setReplace(event.target.checked); setConfirmReplace(false) }} /> Replace active store list</label>}
         {!employees && replace && <label><input type="checkbox" checked={confirmReplace} disabled={busy} onChange={event => setConfirmReplace(event.target.checked)} />
           Confirm deactivating active stores absent from this workbook and clearing their assignments</label>}

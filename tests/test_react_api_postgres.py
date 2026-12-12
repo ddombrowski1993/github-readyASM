@@ -190,6 +190,57 @@ def test_store_workbook_preview_preserves_detection_and_remapping(api_environmen
         assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
 
 
+def test_store_workbook_team_isolation(api_environment):
+    import json
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin, "Content-Type": "application/octet-stream"}
+    base = "/api/workspaces/3/store-import"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+
+        def upload(content, *, clear=False, expected=200):
+            params = {"name": "team.csv", "mapping": json.dumps({"assigned_brand": "Brand Team"})}
+            preview = client.post(base + "/preview", params=params, headers=headers, content=content)
+            assert preview.is_success, preview.text
+            data = preview.json()
+            assert data["mapping"]["brand_team"] == "Brand Team"
+            assert not data["mapping"].get("assigned_brand")
+            params.update(fingerprint=data["fingerprint"], mapping=json.dumps(data["mapping"]),
+                          confirm_clear_blanks=str(clear).lower())
+            assert client.post(base.replace("/3/", "/4/") + "/apply", params=params, headers=headers,
+                               content=content).status_code == 403
+            response = client.post(base + "/apply", params=params, headers=headers, content=content)
+            assert response.status_code == expected, response.text
+
+        upload(b"Store Number,Brand Team,PMT Team,Assigned PMT,Calibration Team,Assigned Calibration\n"
+               b"45205,Existing BET team,Field PMT,Field Technician,North Cal,Sam Calibration\n")
+        row = client.get("/api/workspaces/3/store-register?q=45205").json()["rows"][0]
+
+        def assignments():
+            return client.get(f'/api/workspaces/3/stores/{row["id"]}').json()["assignments"]
+
+        initial = assignments()
+        assert initial == dict(brand_team="Existing BET team", assigned_brand=None, pmt_team="Field PMT",
+                               assigned_pmt="Field Technician", calibration_team="North Cal",
+                               assigned_calibration="Sam Calibration")
+        upload(b"Store Number,Brand Team,PMT Team\n45205,Wrong,North Cal\n", expected=400)
+        assert assignments() == initial
+        changes = b"Store Number,Brand Team,Assigned PMT,PMT Team,Calibration Team\n45205,New BET,,,\n"
+        upload(changes)
+        assert assignments() == {**initial, "brand_team": "New BET"}
+        upload(changes, clear=True)
+        assert assignments() == {**initial, "brand_team": "New BET", "assigned_pmt": None,
+                                 "pmt_team": None, "calibration_team": None}
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select count(*) from fp_member.employees")) == 3
+        assert not connection.scalar(text("select count(*) from fp_member.teams where team_name='Wrong'"))
+        assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+
+
 def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, monkeypatch):
     from pathlib import Path
     from starlette.testclient import TestClient

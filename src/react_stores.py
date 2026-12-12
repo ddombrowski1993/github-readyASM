@@ -190,7 +190,7 @@ def lookup_coordinates(session, data):
     return {field: found[field] for field in ("latitude", "longitude")}
 
 
-def import_workbook(session, schema, actor, mapped, mode, replace, geocode):
+def import_workbook(session, schema, actor, mapped, mode, replace, geocode, *, clear_blanks=False):
     if "store_number" not in mapped or not any(mapped["store_number"].map(clean_store_number)):
         raise ValueError("Map a store number column containing at least one valid store number.")
     if replace and not all(mapped["store_number"].map(clean_store_number)):
@@ -205,6 +205,7 @@ def import_workbook(session, schema, actor, mapped, mode, replace, geocode):
                           for column in ("assigned_pmt", "assigned_brand", "assigned_calibration"))
     result = import_stores(mapped, replace_active=replace, update_mode=mode, geocode_missing=geocode,
                            create_missing_assignment_employees=has_assignments, workspace_session=session,
+                           preserve_blank_assignments=not clear_blanks,
                            locate=workspace_geocoder(session) if geocode else None)
     session.add(AuditLog(action_type="store import completed", table_name="stores",
                          description=f'{actor}: {result["created"]} created, {result["updated"]} updated, '

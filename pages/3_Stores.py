@@ -9,7 +9,7 @@ from src.geocoding import build_address, geocode_address
 from src.imports import clean_store_number, import_stores, sample_store_template
 from src.manager_rollup import manager_rollup_query
 from src.models import Store
-from src.store_import_mapping import EXACT_ASSIGNMENT_HEADERS, find_exact_upload_column, force_exact_assignment_columns
+from src.store_import_mapping import EXACT_ASSIGNMENT_HEADERS, find_exact_upload_column, force_exact_assignment_columns, protect_team_headers
 from src.store_service_rules import NON_FIELD_SERVICE_TYPES, STORE_SERVICE_TYPES, clear_field_service_for_store
 from src.smart_import import (
     REQUIRED_FIELDS,
@@ -316,6 +316,7 @@ Avoid merged title rows, blank header rows, pivot tables, hidden-only sheets, an
             if pattern_choice != "Auto-detect":
                 saved_pattern_applied = True
                 auto_mapping.update({field: column for field, column in saved_patterns[pattern_choice].items() if column in incoming.columns})
+        protect_team_headers(auto_mapping)
         assignment_fields = ["assigned_pmt", "assigned_brand", "assigned_calibration"]
         for field in assignment_fields:
             match = best["mapping"].get(field)
@@ -352,6 +353,9 @@ Avoid merged title rows, blank header rows, pivot tables, hidden-only sheets, an
                 "assigned_pmt",
                 "assigned_brand",
                 "assigned_calibration",
+                "pmt_team",
+                "brand_team",
+                "calibration_team",
                 "market",
                 "zone",
                 "area",
@@ -369,6 +373,7 @@ Avoid merged title rows, blank header rows, pivot tables, hidden-only sheets, an
                         key=f"store_smart_map_{field}",
                     )
         try:
+            protect_team_headers(selected_mapping)
             mapped = mapped_dataframe(incoming, selected_mapping)
             mapped, forced_assignment_columns = force_exact_assignment_columns(mapped, incoming)
             for field, details in forced_assignment_columns.items():
@@ -446,6 +451,7 @@ Avoid merged title rows, blank header rows, pivot tables, hidden-only sheets, an
         )
         if assignment_employee_creation_required and not create_missing_assignment_employees:
             st.warning("This file has assignment names. Leave employee creation enabled unless you already imported every matching employee name.")
+        clear_blanks = st.checkbox("Clear existing assignments where mapped assignment cells are blank", value=False)
         save_pattern = st.checkbox("Save this mapping pattern for future uploads", value=False)
         pattern_name = st.text_input("Mapping pattern name", value=f"{upload.name} store format", disabled=not save_pattern)
         if st.button("Import Stores", disabled="store_number" not in selected_mapping or not selected_mapping.get("store_number")):
@@ -457,6 +463,7 @@ Avoid merged title rows, blank header rows, pivot tables, hidden-only sheets, an
                     update_mode=update_mode,
                     geocode_missing=geocode_missing,
                     create_missing_assignment_employees=create_missing_assignment_employees or assignment_employee_creation_required,
+                    preserve_blank_assignments=not clear_blanks,
                 )
                 if save_pattern:
                     save_mapping_pattern("stores", pattern_name, selected_mapping)

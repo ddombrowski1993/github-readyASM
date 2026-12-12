@@ -768,7 +768,8 @@ def commit_store_import(request, actor, schema, mapped, kind):
                 result = import_employee_workbook(session, schema, actor["username"], mapped, mode, geocode,
                                                   params.get("default_role", ""))
             else:
-                result = import_workbook(session, schema, actor["username"], mapped, mode, replace, geocode)
+                result = import_workbook(session, schema, actor["username"], mapped, mode, replace, geocode,
+                                         clear_blanks=params.get("confirm_clear_blanks") == "true")
             session.commit()
     except territories.TerritoryConflict as error:
         raise ApiError(409, str(error)) from None

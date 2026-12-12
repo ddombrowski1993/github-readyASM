@@ -378,7 +378,8 @@ def chunks(values, size=800):
 
 
 def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_missing=False,
-                  create_missing_assignment_employees=False, *, workspace_session=None, locate=None):
+                  create_missing_assignment_employees=False, *, workspace_session=None, locate=None,
+                  preserve_blank_assignments=False):
     locate = locate or geocode_address
     df = normalize_columns(df)
     if "store_number" not in df.columns and len(df.columns) > 0:
@@ -459,6 +460,10 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
             key = clean_name.lower()
             team = team_cache.get(key)
             if team:
+                if workspace_session is not None and (
+                    not team.active or team.team_type not in (None, "", "Other", team_type)
+                ):
+                    raise ValueError(f"Choose an active {team_type} team. {clean_name} is inactive or belongs to another service.")
                 return team
             team = Team(team_name=clean_name, team_type=team_type, active=True)
             session.add(team)
@@ -579,23 +584,23 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
                         or normalized_uploaded_service_type in NON_FIELD_SERVICE_TYPES
                     ):
                         store.service_type = normalized_uploaded_service_type
-                if has_pmt_team:
+                if has_pmt_team and (pmt_team or not preserve_blank_assignments):
                     store.assigned_pmt_team_id = pmt_team.id if pmt_team else None
-                if has_brand_team:
+                if has_brand_team and (brand_team or not preserve_blank_assignments):
                     store.assigned_brand_team_id = brand_team.id if brand_team else None
-                if has_calibration_team:
+                if has_calibration_team and (calibration_team or not preserve_blank_assignments):
                     store.assigned_calibration_team_id = calibration_team.id if calibration_team else None
-                if has_pmt_employee:
+                if has_pmt_employee and (pmt_employee or not preserve_blank_assignments):
                     store.assigned_pmt_employee_id = pmt_employee.id if pmt_employee else None
-                    if not has_pmt_team:
+                    if not has_pmt_team or (preserve_blank_assignments and not pmt_team and not store.assigned_pmt_team_id):
                         store.assigned_pmt_team_id = get_team_cached(pmt_employee.full_name, "PMT").id if pmt_employee else None
                     if pmt_employee:
                         summary["pmt_assignments"][pmt_employee.full_name] = summary["pmt_assignments"].get(pmt_employee.full_name, 0) + 1
-                if has_brand_employee:
+                if has_brand_employee and (brand_employee or not preserve_blank_assignments):
                     store.assigned_brand_employee_id = brand_employee.id if brand_employee else None
-                if has_calibration_employee:
+                if has_calibration_employee and (calibration_employee or not preserve_blank_assignments):
                     store.assigned_calibration_employee_id = calibration_employee.id if calibration_employee else None
-                    if not has_calibration_team:
+                    if not has_calibration_team or (preserve_blank_assignments and not calibration_team and not store.assigned_calibration_team_id):
                         store.assigned_calibration_team_id = get_team_cached(calibration_employee.full_name, "Calibration").id if calibration_employee else None
                 assign_if_allowed(store, "store_status", first_value(row, "store_status", "status", "active"), update_mode)
                 assign_if_allowed(store, "priority", first_value(row, "priority"), update_mode)
