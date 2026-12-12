@@ -114,6 +114,35 @@ def route(session, run_id, *, lock=False):
     return {**result, "version": _version(result)}
 
 
+def export_trace(session, run_id, employee, query):
+    from src.pmt_export_trace import pmt_phase2_validator_self_test, trace_schedule
+
+    matches = query("select id as employee_id, full_name from employees where id = :id", {"id": employee})
+    if matches.empty:
+        raise ValueError("Choose a technician in this workspace.")
+    result = trace_schedule(matches, run_id, safe_query=query, pmt_manage_run_items=partial(pmt_manage_run_items, query=query),
+                            published_pmt_run_export_draft=partial(reader.get_current_active_pmt_schedule_rows, session=session))
+    canonical = reader.get_current_active_pmt_schedule_rows(run_id, employee_id=employee, session=session)
+
+    def identifiers(frame):
+        return set(frame.store_id.dropna().astype(int)) if not frame.empty else set()
+
+    overview = identifiers(result["saved_active"])
+    exported = identifiers(result["export_rows"])
+    mapped = identifiers(canonical)
+    comparisons = [{"comparison": label, "missing": len(right - left), "extra": len(left - right)}
+                   for label, left, right in (("Overview vs map", overview, mapped),
+                                              ("Overview vs export", overview, exported),
+                                              ("Map vs export", mapped, exported))]
+    if any("read failed" in str(month).lower() for month in result["workbook_counts"].get("Month", [])):
+        raise ValueError("Unable to read the generated workbook. Check the schedule export.")
+    return {"checks": comparisons, "validator": json_records(pmt_phase2_validator_self_test()),
+            "stages": json_records(result["stage_counts"]), "name": matches.iloc[0]["full_name"],
+            **{key: json_records(result[key]) for key in (
+                "pipeline_counts", "workbook_counts", "assigned", "store_trace", "saved_active", "export_rows",
+                "full_team_schedule_view", "individual_schedule_view")}}
+
+
 def health(session, run_id, params):
     """Published cycle health and optional technician export diagnostics."""
     from src.react_pmt_planning import calendar_month
@@ -131,6 +160,8 @@ def health(session, run_id, params):
     employee = writes.scalar_int(params["employee"])
     if employee not in people["employee_id"].values:
         raise ValueError("Choose a technician on this schedule or an active PMT.")
+    if params.get("trace") == "1":
+        return export_trace(session, run_id, employee, query)
     month = calendar_month(params["month"]) if params.get("month") else "All months"
     if month != "All months" and not planning.month_start(run.cycle_start) <= month <= run.cycle_end:
         raise ValueError("Choose a month within this schedule.")

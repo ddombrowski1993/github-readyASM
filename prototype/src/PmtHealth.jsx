@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { AlertTriangle, ArrowRight, CheckCircle, Wrench } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
 import { Pending, useResource } from './live'
-import { Grid } from './workflows'
+import { Grid, Pager } from './workflows'
 
 const action = 'Recommended Action'
 const levels = {
@@ -20,6 +20,52 @@ const scheduledColumns = {
   assigned_technician: 'Current owner', schedule_date: 'Date', sequence_number: 'Stop',
   status: 'Status', schedule_source: 'Source',
 }
+
+function TraceTable({ rows }) {
+  const [page, setPage] = useState(1)
+  if (!rows.length) return <p>No rows at this stage.</p>
+  const columns = Object.fromEntries(Object.keys(rows[0]).map(key => [key,
+    key.replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase())]))
+  return <>
+    <Grid columns={columns} rows={rows.slice((page - 1) * 25, page * 25).map(row =>
+      Object.fromEntries(Object.entries(row).map(([key, value]) =>
+        [key, typeof value === 'boolean' ? value ? 'Yes' : 'No' : value])))} />
+    {rows.length > 25 && <Pager page={page} setPage={setPage} total={rows.length} allowJump />}
+  </>
+}
+
+function ExportTrace({ path, employee, onExpired }) {
+  const [revision, setRevision] = useState(0)
+  const { data, error, pending } = useResource(revision
+    ? path + '?health=1&trace=1&employee=' + employee + '&rev=' + revision : null, onExpired)
+  if (!data) return <>
+    <p>Compare the full cycle with current assignments, active stops, the map, individual and team exports, and a freshly generated Excel file. No schedule changes are saved.</p>
+    {pending ? <Pending /> : <Button onClick={() => setRevision(value => value + 1)}>Trace full cycle through Excel</Button>}
+    {error && <p role="alert">{error}</p>}
+  </>
+  const missing = data.store_trace.filter(row => row['Missing Stage'])
+  const mismatch = new Set(data.stages.map(row => row.Stores).filter(Number.isFinite)).size > 1 ||
+    data.checks.some(row => row.missing || row.extra)
+  const sections = [
+    ['Validation self-test', data.validator], ['Store trace', data.store_trace], ['Missing stores', missing],
+    ['Assigned stores', data.assigned], ['Saved active rows', data.saved_active], ['Export query rows', data.export_rows],
+    ['Generated Excel counts', data.workbook_counts], ['Full team export source', data.full_team_schedule_view],
+    ['Individual export source', data.individual_schedule_view],
+  ]
+  return <Panel title={'Full cycle export trace · ' + data.name}>
+    <Button onClick={() => setRevision(value => value + 1)}>Refresh trace</Button>
+    {data.validator.some(row => !row.Pass) && <p role="alert">The schedule validator failed its self-test. Review the failures before changing schedules.</p>}
+    {mismatch ? <p role="alert">Store counts or identities differ between stages. Check completed stops and ownership changes before making repairs.</p>
+      : <p role="status">Numeric stage counts and active store comparisons agree.</p>}
+    <TraceTable rows={data.checks} />
+    <h3>Unique stores by stage</h3><TraceTable rows={data.stages} />
+    <h3>Monthly store counts</h3><TraceTable rows={data.pipeline_counts} />
+    {sections.map(([title, rows]) => <details key={title}><summary>{title} · {rows.length}</summary>
+      <TraceTable rows={rows} />
+    </details>)}
+  </Panel>
+}
+
 
 function ExportCheck({ path, plan, employee, onExpired }) {
   const [month, setMonth] = useState('')
@@ -46,6 +92,7 @@ function ExportCheck({ path, plan, employee, onExpired }) {
           : scheduledColumns} />
       </details>)}
     </>}
+    <ExportTrace path={path} employee={employee} onExpired={onExpired} />
   </>
 }
 

@@ -3338,6 +3338,15 @@ def test_pmt_health(api_environment):
         assert first["Recommended Action"] == second["Recommended Action"] == "Protected - No Changes Needed"
         assert first["Monthly Target"] == 8 and first["months"] == {"January 2027": 1}
         assert second["Current Assigned Stores"] == 0 and second["months"] == {}
+        trace_path = url + "&trace=1&employee="
+        assert client.get(trace_path.replace("/3/", "/4/") + "1").status_code == 403
+        assert client.get(trace_path + "999").status_code == 400
+        trace = client.get(trace_path + "1").json()
+        assert all(row["Pass"] for row in trace["validator"])
+        assert all(row["missing"] == row["extra"] == 0 for row in trace["checks"])
+        assert trace["store_trace"][0]["In Export Query"]
+        assert trace["workbook_counts"][0]["Stores"] == 1
+        assert client.get(trace_path + "2").json()["store_trace"] == []
         with api_environment.begin() as conn:
             conn.execute(text("""
                 update fp_member.pmt_schedule_runs set default_monthly_target=1 where id=1;
@@ -3362,6 +3371,8 @@ def test_pmt_health(api_environment):
         assert first["Recommended Action"] == second["Recommended Action"] == "Territory Reconciliation Required"
         assert first["Future Scheduled Stores"] == 1 and first["Scheduled Not Assigned"] == 1
         assert first["gaps"]["scheduled_no_longer_assigned"] == second["gaps"]["assigned_scheduled_elsewhere"] == ["202"]
+        changed = client.get(trace_path + "2").json()
+        assert any(row["store_number"] == "202" and row["Missing Stage"] for row in changed["store_trace"])
         check = client.get(url + "&employee=1").json()
         assert [r["Count"] for r in check["summary"]] == [2, 2, 1, 1, 1, 1, 0]
         assert check["assigned_missing_export"][0]["store_number"] == "303"

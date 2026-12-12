@@ -141,6 +141,41 @@ def persist(factory, preview):
         return save_cancelled_import(session, preview, SOURCE_START, SOURCE_END, "test", TODAY)
 
 
+def test_trace_counts_full_team_rows_per_month():
+    from src.pmt_export_trace import generated_workbook_month_counts
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Full Team"
+    sheet.append(["Month", "Technician", "Store/Site Number"])
+    for month, tech, store in [("January", "A", "101"), ("January", "A", "102"), ("January", "A", "102"),
+                               ("February", "A", "103"), ("February", "B", "104")]:
+        sheet.append([month, tech, store])
+    output = io.BytesIO()
+    book.save(output)
+    result = generated_workbook_month_counts(output.getvalue(), "A")
+    assert result.set_index("Month").Stores.to_dict() == {"January": 2, "February": 1}
+    assert generated_workbook_month_counts(b"", "A").empty
+
+
+def test_export_trace_matches_original_page(database, scheduler, monkeypatch):
+    from functools import partial
+    from src import react_pmt_manage
+    from src.pmt_schedule_reader import read_query
+
+    factory, _ = database
+    with factory() as session:
+        monkeypatch.setitem(scheduler, "get_current_active_pmt_schedule_rows",
+                            partial(get_current_active_pmt_schedule_rows, session=session))
+        original = scheduler["pmt_employee_pipeline_diagnostic"]("Jason", 1)
+        result = react_pmt_manage.export_trace(session, 1, 1, partial(read_query, session=session))
+        assert original["stage_counts"]["Stores"].tolist() == [row["Stores"] for row in result["stages"]]
+        for key in ("workbook_counts", "pipeline_counts", "store_trace", "individual_schedule_view", "full_team_schedule_view"):
+            assert result[key] == react_pmt_manage.json_records(original[key])
+        assert len(result["store_trace"]) == 40
+        assert sum(bool(row["Missing Stage"]) for row in result["store_trace"]) == 39
+
+
 def test_rotation_gaps_use_inclusive_date_parameters(database, scheduler, monkeypatch):
     from src import database as db
 

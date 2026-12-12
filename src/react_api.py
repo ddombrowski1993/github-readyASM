@@ -2592,6 +2592,14 @@ def pmt_manage_read(request):
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
             if run is not None and "health" in request.query_params:
+                if request.query_params.get("trace") == "1":
+                    lock = request.app.state.pmt_trace_lock
+                    if not lock.acquire(blocking=False):
+                        raise ApiError(429, "Another workbook check is running. Try again shortly.")
+                    try:
+                        return JSONResponse(react_pmt_manage.health(session, run, request.query_params))
+                    finally:
+                        lock.release()
                 return JSONResponse(react_pmt_manage.health(session, run, request.query_params))
             if run is not None and "employee" in request.query_params:
                 return JSONResponse(workflows.json_records(react_pmt_manage.candidates(
@@ -4151,6 +4159,7 @@ async def lifespan(app):
         app.state.secure_cookie = parsed.scheme == "https"
         app.state.attempt_lock = Lock()
         app.state.equipment_import_lock = Lock()
+        app.state.pmt_trace_lock = Lock()
         app.state.attempts = {}
         yield
     except SQLAlchemyError:
