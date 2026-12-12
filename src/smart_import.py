@@ -70,6 +70,13 @@ US_STATE_NAMES = {
 US_STATES = set(US_STATE_NAMES.values())
 
 FIELD_ALIASES = {
+    "store_name": ["store name", "location name", "site name", "branch name"],
+    "district": ["district"],
+    "priority": ["priority", "store priority"],
+    "notes": ["notes", "store notes", "employee notes"],
+    "hire_date": ["hire date", "date hired"],
+    "truck_number": ["truck number", "truck", "truck #"],
+    "monthly_pmt_store_target": ["monthly pmt store target", "monthly store target"],
     "store_number": [
         "store number", "store #", "store no", "store id", "site number", "site #", "site no",
         "location number", "location id", "unit number", "unit #", "number", "store", "site", "str", "str #",
@@ -109,8 +116,12 @@ FIELD_ALIASES = {
 }
 
 TARGET_FIELDS = {
-    "stores": ["store_number", "address", "city", "state", "zip", "latitude", "longitude", "market", "zone", "service_type", "active", "assigned_pmt", "assigned_brand", "assigned_calibration", "area"],
-    "employees": ["full_name", "first_name", "last_name", "employee_number", "role", "team", "phone", "email", "drop_ship_store", "home_address", "home_city", "home_state", "home_zip", "home_latitude", "home_longitude", "active"],
+    "stores": ["store_number", "store_name", "address", "city", "state", "zip", "latitude", "longitude", "market",
+               "zone", "district", "service_type", "active", "assigned_pmt", "assigned_brand", "assigned_calibration",
+               "area", "priority", "notes"],
+    "employees": ["full_name", "first_name", "last_name", "employee_number", "role", "team", "phone", "email",
+                  "drop_ship_store", "home_address", "home_city", "home_state", "home_zip", "home_latitude",
+                  "home_longitude", "active", "hire_date", "truck_number", "monthly_pmt_store_target", "notes"],
     "assignments": ["store_number", "full_name", "employee_number", "email", "phone", "assigned_pmt", "assigned_brand", "assigned_calibration", "team", "area", "address", "city", "state", "zip", "latitude", "longitude", "home_address", "home_city", "home_state", "home_zip", "home_latitude", "home_longitude"],
 }
 
@@ -200,6 +211,8 @@ def header_score(column_name, field):
     aliases = {key(alias) for alias in FIELD_ALIASES.get(field, [])}
     if column_key in aliases:
         return 100
+    if field in {"store_name", "district", "priority", "notes", "hire_date", "truck_number", "monthly_pmt_store_target"}:
+        return 0
     if any(alias and alias in column_key for alias in aliases):
         return 82
     return 0

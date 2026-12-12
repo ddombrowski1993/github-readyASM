@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react'
+import { CirclePlus, Copy, FilePenLine, SkipForward } from 'lucide-react'
 import { api, post, useResource } from './live'
-import { Button, Panel, Select } from './ui'
+import { Button, Panel, Select, Stat } from './ui'
 
 const labels = { zip: 'ZIP', assigned_pmt: 'Assigned PMT', assigned_brand: 'Assigned Brand Enhancement',
   assigned_calibration: 'Assigned Calibration' }
@@ -14,6 +15,33 @@ function PreviewTable({ rows }) {
   </tr></thead><tbody>{rows.map((row, index) => <tr key={index}>
     {columns.map(column => <td key={column}>{row[column]}</td>)}
   </tr>)}</tbody></table></div>
+}
+
+function ImportResults({ result, employees }) {
+  const messages = [...result.errors, ...result.review]
+  const prefix = employees ? 'home_' : ''
+  const metrics = [
+    ['coordinates_from_upload', 'Coordinates from file'], ['coordinates_geocoded', 'Coordinates found'],
+    ['coordinates_still_missing', 'Missing coordinates'], ['addresses_from_coordinates', 'Addresses found'],
+    ['addresses_still_missing', 'Addresses unresolved'],
+  ]
+  return <section aria-label="Import results">
+    <p role="status">{result.created} created, {result.updated} updated, {employees ? result.inactive + ' inactive, ' :
+      result.deactivated + ' deactivated, '}{result.skipped} skipped. {result.errors.length} errors · {result.review.length} review notes</p>
+    <div className="stats">
+      <Stat icon={CirclePlus} tone="mint" label="Created" value={result.created} />
+      <Stat icon={FilePenLine} tone="violet" label="Updated" value={result.updated} />
+      <Stat icon={SkipForward} tone="orange" label="Skipped" value={result.skipped} />
+      <Stat icon={Copy} tone="orange" label="Duplicates" value={result.duplicates ?? 'Unavailable'} />
+    </div>
+    <details><summary>Import details</summary>
+      <div className="filterbar">
+        {employees && <span>Active employees in file · {result.active}</span>}
+        {metrics.map(([key, name]) => <span key={key}>{name} · {result[prefix + key] ?? 'Unavailable'}</span>)}
+      </div>
+      {messages.length > 0 && <ul>{messages.map((message, index) => <li key={index}>{message}</li>)}</ul>}
+    </details>
+  </section>
 }
 
 export default function StoreImport({ workspace, onExpired, onClose, onImported, employees = false }) {
@@ -91,6 +119,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
 
   async function scan(sheet = '', columns = {}, format, apply = false) {
     if (!file || busy) return
+    if (!format) setResult(null)
     setBusy(true)
     setError('')
     const params = new URLSearchParams({ name: file.name, sheet, mapping: JSON.stringify(columns), ...(format && { format }) })
@@ -197,12 +226,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         <Button variant="primary" disabled={busy || !preview.identity_mapped || mappingChanged || (replace && !confirmReplace)}
           onClick={() => scan(preview.sheet, mapping, undefined, true)}>Import {record}s</Button>
       </div>
-      {result && <div role="status">
-        {result.created} created, {result.updated} updated, {employees ? result.inactive + ' inactive, ' : result.deactivated + ' deactivated, '}{result.skipped} skipped.
-        {[...result.errors, ...result.review].length > 0 && <details><summary>Import details</summary>
-          <ul>{[...result.errors, ...result.review].map((message, index) => <li key={index}>{message}</li>)}</ul>
-        </details>}
-      </div>}
+      {result && <ImportResults result={result} employees={employees} />}
     </>}
   </Panel>
 }

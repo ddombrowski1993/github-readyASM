@@ -213,7 +213,7 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert client.get(base.replace("/3/", "/4/") + "/bundled").status_code == 403
 
         def upload(city, *, mode="fill_missing", replace=False, geocode=False):
-            payload = f"Site Number,City,State\n45205,{city},OH\n".encode()
+            payload = f"Site Number,Store Name,City,State,District,Priority,Notes\n45205,South,{city},OH,West,High,Fixture\n".encode()
             params = {"name": "fixture.csv"}
             preview = client.post(base + "/preview", params=params, headers=headers, content=payload)
             assert preview.is_success, preview.text
@@ -233,6 +233,8 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert upload("Columbus", mode="overwrite", replace=True)["deactivated"] == 1
         details = client.get(f'/api/workspaces/3/stores/{store["id"]}').json()
         assert details["city"] == "Columbus" and details["latitude"] == 39.76
+        assert (details["store_name"], details["district"], details["priority"], details["notes"]) == (
+            "South", "West", "High", "Fixture")
         assert client.get(index).json()["total"] == 1
         assert client.get(index, params={"activity": "inactive"}).json()["rows"][0]["store_name"] == "Member store"
     with api_environment.connect() as connection:
@@ -877,6 +879,56 @@ def test_employee_workbook_review_apply_and_patterns(api_environment, monkeypatc
         assert saved.json()["created"] == saved.json()["duplicates"] == 1
         registered = client.get("/api/workspaces/3/employee-register", params={"q": "555-0141"}).json()
         assert registered["total"] == 1 and registered["rows"][0]["role"] == "PMT"
+
+
+def test_employee_workbook_geocoding_and_overwrite(api_environment, monkeypatch):
+    import json
+    from openpyxl import Workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin, "Content-Type": "application/octet-stream"}
+    path = "/api/workspaces/3/employee-import"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.employees set employee_number='E410', phone='original' where id=1;
+            insert into fp_member.custom_city_anchors(city,state,latitude,longitude,active,created_at,updated_at)
+            values ('dallas','TX',32.91,-96.81,true,now(),now());
+        """)
+    # No external geocoding. Exercise the real workspace anchor and isolate reverse lookups.
+    monkeypatch.setattr("src.geocoding.urlopen", lambda *a, **kw: pytest.fail("Unexpected network request"))
+    monkeypatch.setattr("src.imports.reverse_geocode_coordinates", lambda lat, lon: {
+        "address": "Fixture address", "zip": "75001", "city": "Dallas", "state": "TX"})
+    workbook = Workbook()
+    workbook.active.append(["Employee Name","Employee Number","Phone","Home City","Home State","Home Latitude","Home Longitude",
+                            "Truck Number","Hire Date","Monthly PMT Store Target","Notes"])
+    workbook.active.append(["Field Technician","E410","replacement","Dallas","TX",None,None,"T11","2024-05-01","8","Sample"])
+    workbook.active.append(["Another Tech","E420","other","Dallas","TX",32.1,-96.9])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin":origin}, json={"identifier":"member","password":"test-password"}).is_success
+        params = {"name":"employees.xlsx"}
+        content = buffer.getvalue()
+        review = client.post(path + "/preview", params=params, headers=headers, content=content).json()
+        params.update(sheet=review["sheet"], mapping=json.dumps(review["mapping"]), fingerprint=review["fingerprint"],
+                      default_role="PMT", geocode="true")
+        for mode, phone in [("fill_missing","original"),("overwrite","replacement")]:
+            result = client.post(path + "/apply", params=params | {"mode":mode}, headers=headers, content=content)
+            assert result.is_success, result.text
+            counts = result.json()
+            assert counts["home_coordinates_geocoded"] == int(mode == "fill_missing")
+            assert counts["home_addresses_from_coordinates"] == (2 if mode == "fill_missing" else 0)
+            with api_environment.connect() as conn:
+                assert conn.exec_driver_sql("""
+                    select phone, home_latitude, home_longitude, home_zip, role from fp_member.employees
+                    where employee_number in ('E410','E420') order by employee_number
+                """).all() == [(phone,32.91,-96.81,"75001","PMT"), ("other",32.1,-96.9,"75001","PMT")]
+                assert conn.scalar(text("select count(*) from fp_member.undo_snapshots where action_label='Employee workbook import'")) == (1 if mode == "fill_missing" else 2)
+                if mode == "overwrite":
+                    assert conn.exec_driver_sql("select truck_number,hire_date,monthly_pmt_store_target,notes from fp_member.employees where id=1").one() == (
+                        "T11", date(2024,5,1), 8, "Sample")
 
 
 def test_employee_register_and_managed_exports_match_filters(api_environment):
