@@ -8,7 +8,7 @@ from sqlalchemy import and_, or_, select, text
 from src.database import write_undo_snapshot
 from src.employee_deactivation import assigned_store_count_for_role, deactivate_employee, technician_assignment_config
 from src.models import AuditLog, Employee, Store, Team
-from src.record_dependencies import related_record_count
+from src.record_dependencies import employee_dependency_counts, related_record_count
 from src.pmt_redistribution import PMT_TRANSFER_MODES, apply_pmt_removal_plan, build_pmt_removal_preview
 from src.react_stores import coordinates, workspace_geocoder
 from src.react_territories import TerritoryConflict
@@ -25,7 +25,7 @@ EMPLOYEE_EXPORT_COLUMNS = """full_name, employee_number, role, team_name, phone,
 EMPLOYEE_LIST = """
     select e.id, e.full_name, e.employee_number, e.role, t.team_name, e.phone, e.email,
            e.truck_number, e.home_city, e.home_state, e.home_latitude, e.home_longitude,
-           e.active, ds.store_number as drop_ship_store
+           e.active, ds.store_number as drop_ship_store, e.inactive_reason, e.updated_at
     from employees e left join teams t on t.id = e.team_id
     left join stores ds on ds.id = e.drop_ship_store_id
 """
@@ -77,7 +77,7 @@ def repair_home(session, actor, identifier, payload):
     return {"saved": True, "quality": quality, "latitude": point[0], "longitude": point[1]}
 
 
-def employee_register(session, filters, page):
+def employee_register(session, filters, page, order="active desc, full_name, id"):
     source = f"""
         from ({EMPLOYEE_LIST}) as employee_list
         where (:activity <> 'inactive' or active is false)
@@ -85,15 +85,15 @@ def employee_register(session, filters, page):
           and (:team = '' or team_name = :team)
           and (:query = '' or strpos(lower(concat_ws(' ', id, full_name, employee_number, role, team_name,
                 phone, email, truck_number, home_city, home_state, home_latitude, home_longitude, active,
-                drop_ship_store)), lower(:query)) > 0)
+                drop_ship_store, inactive_reason)), lower(:query)) > 0)
     """
-    order = "order by active desc, full_name, id"
+    order = "order by " + order
     if page is None:
         return pd.read_sql_query(text(f"select id, {EMPLOYEE_EXPORT_COLUMNS}, drop_ship_store {source} {order}"),
                                  session.connection(), params=filters)
     total = session.scalar(text(f"select count(*) {source}"), filters)
     rows = session.execute(text(f"""
-        select id, full_name, employee_number, role, team_name, home_city, home_state, active
+        select *
         {source} {order} limit 25 offset :offset
     """), {**filters, "offset": (page - 1) * 25}).mappings()
     choices = session.execute(text("""
@@ -102,7 +102,12 @@ def employee_register(session, filters, page):
         from employees e left join teams t on t.id = e.team_id
         where (:activity <> 'inactive' or e.active is false)
     """), filters).mappings().one()
-    return {"rows": [dict(row) for row in rows], "total": total, "page_size": 25,
+    records = [dict(row) for row in rows]
+    inactive = [row for row in records if not row["active"]]
+    counts = employee_dependency_counts(session, [row["id"] for row in inactive])
+    for row in inactive:
+        row["related_records_count"] = counts.get(row["id"], 0)
+    return {"rows": records, "total": total, "page_size": 25,
             "options": {key: [item for item in (values or []) if item] for key, values in choices.items()}}
 
 

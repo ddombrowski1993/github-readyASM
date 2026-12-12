@@ -982,6 +982,46 @@ def test_employee_workbook_geocoding_and_overwrite(api_environment, monkeypatch)
                         "T11", date(2024,5,1), 8, "Sample")
 
 
+def test_directory_fields_filters_and_sort(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.record_dependencies import related_record_count
+    from src.react_workflows import workspace_session
+    from openpyxl import load_workbook
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.employees set active=false, inactive_reason='Retired', phone='555-1234',
+                truck_number='Unit 1', drop_ship_store_id=1 where id=1;
+            update fp_member.stores set area='South', assigned_calibration_employee_id=1, notes='Inspect';
+            insert into fp_member.stores (store_number,store_name,active,created_at,updated_at)
+            select (50000+i)::text,'Example '||i,true,now(),now() from generate_series(1,35) i;
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        staff = path + "employee-register"
+        stores = path + "store-register"
+        assert client.get(staff, params={"sort": "role,phone"}).status_code == 400
+        assert client.get(stores, params={"sort": "address", "direction": "invalid"}).status_code == 400
+        row, = client.get(staff, params={"activity": "inactive", "q": "Retired"}).json()["rows"]
+        with workspace_session(api_environment, "fp_member") as session:
+            assert row["related_records_count"] == related_record_count(session, "employees", 1) > 0
+        assert (row["phone"], row["truck_number"], row["drop_ship_store"]) == ("555-1234", "Unit 1", "101")
+        item, = client.get(stores, params={"q": "South"}).json()["rows"]
+        assert item["notes"] == "Inspect" and item["brand_team"] == "Existing BET team"
+        assert item["assigned_calibration"] == "Field Technician"
+        order = {"sort": "store_number", "direction": "desc"}
+        first = client.get(stores, params=order).json()["rows"]
+        second = client.get(stores, params={**order, "page": 2}).json()["rows"]
+        numbers = [r["store_number"] for r in first + second]
+        assert len(first) == 25 and numbers == sorted(set(numbers), reverse=True)
+        workbook = client.get(stores, params={**order, "format": "xlsx"})
+        assert [row[1] for row in list(load_workbook(BytesIO(workbook.content)).active.values)[1:]] == numbers
+
+
 def test_employee_register_and_managed_exports_match_filters(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

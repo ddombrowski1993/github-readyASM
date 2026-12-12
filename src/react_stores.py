@@ -115,7 +115,7 @@ def managed_store_queue(engine, accounts, user_id, query, params):
     return frame[matches], totals, choices
 
 
-def store_list(session, filters, page):
+def store_list(session, filters, page, order="store_number, id"):
     criteria = """
         where (:activity = 'all' or active = (:activity = 'active'))
           and (:city = '' or trim(coalesce(city, '')) = :city
@@ -124,17 +124,16 @@ def store_list(session, filters, page):
           and (:service = '' or service_type = :service)
           and (:query = '' or strpos(lower(concat_ws(' ', id, store_number, store_name, address,
               city, state, zip, latitude, longitude, assigned_pmt, assigned_brand, assigned_calibration,
-              pmt_team, brand_team, calibration_team, service_type, store_status, priority, notes)),
+              pmt_team, brand_team, calibration_team, service_type, store_status, priority, notes, area)),
               lower(:query)) > 0)
     """
     source = f"from ({STORE_LIST}) as store_list {criteria}"
     if page is None:
-        return pd.read_sql_query(text(f"select {EXPORT_COLUMNS} {source} order by store_number, id"),
+        return pd.read_sql_query(text(f"select {EXPORT_COLUMNS} {source} order by {order}"),
                                  session.connection(), params=filters)
     total = session.scalar(text(f"select count(*) {source}"), filters)
     rows = session.execute(text(f"""
-        select id, store_number, store_name, city, state, area, active, service_type, store_status
-        {source} order by store_number, id limit 25 offset :offset
+        select * {source} order by {order} limit 25 offset :offset
     """), {**filters, "offset": (page - 1) * 25}).mappings()
     return {"rows": [dict(row) for row in rows], "total": total, "page_size": 25}
 

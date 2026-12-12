@@ -825,8 +825,18 @@ def store_import_bundled(request):
                     headers={"Content-Disposition": 'attachment; filename="stores.csv"'})
 
 
+def directory_order(params, fields, default):
+    field = params.get("sort", "")
+    direction = params.get("direction", "asc")
+    if not field:
+        return default
+    if field not in {key.strip() for key in fields.split(",")} or direction not in {"asc", "desc"}:
+        raise ApiError(400, "Choose a valid directory sort.")
+    return f"{field} {direction} nulls last, id"
+
+
 def store_register(request):
-    from src.react_stores import store_filter_options, store_list
+    from src.react_stores import EXPORT_COLUMNS, store_filter_options, store_list
     from src.store_service_rules import STORE_SERVICE_TYPES
 
     schema = workspace_schema(request)
@@ -840,7 +850,8 @@ def store_register(request):
     if output not in {"", "csv", "xlsx"}:
         raise ApiError(400, "Choose Excel or CSV.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        data = store_list(session, filters, None if output else page)
+        order = directory_order(params, EXPORT_COLUMNS + ", area, active", "store_number, id")
+        data = store_list(session, filters, None if output else page, order)
         if not output:
             options = store_filter_options(session)
             options["services"] = sorted(set(options["services"]).union(STORE_SERVICE_TYPES))
@@ -849,7 +860,7 @@ def store_register(request):
 
 
 def employee_list(request):
-    from src.react_employees import employee_register
+    from src.react_employees import EMPLOYEE_EXPORT_COLUMNS, employee_register
 
     schema = workspace_schema(request)
     query, page = search_params(request)
@@ -862,7 +873,9 @@ def employee_list(request):
     if output not in {"", "csv", "xlsx"}:
         raise ApiError(400, "Choose Excel or CSV.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        data = employee_register(session, filters, None if output else page)
+        order = directory_order(params, EMPLOYEE_EXPORT_COLUMNS + ", drop_ship_store, inactive_reason, updated_at",
+                                "active desc, full_name, id")
+        data = employee_register(session, filters, None if output else page, order)
     return register_export(data, output, "employees") if output else safe_json(data)
 
 

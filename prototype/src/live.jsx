@@ -279,6 +279,52 @@ function PmtProgress({ workspace, onExpired, navigate }) {
   </Panel>
 }
 
+const employeeColumns = {
+  full_name: 'Employee', employee_number: 'Employee number', role: 'Role', home_city: 'Home city',
+  home_state: 'Home state', team_name: 'Team', active: 'Status', phone: 'Phone', email: 'Email',
+  truck_number: 'Truck', drop_ship_store: 'Drop ship store', home_latitude: 'Home latitude',
+  home_longitude: 'Home longitude', inactive_reason: 'Inactive reason', updated_at: 'Updated',
+  related_records_count: 'Linked records',
+}
+const storeColumns = {
+  store_number: 'Store', store_name: 'Name', city: 'City', state: 'State', area: 'Area', active: 'Status',
+  address: 'Address', zip: 'ZIP', latitude: 'Latitude', longitude: 'Longitude', assigned_pmt: 'PMT technician',
+  pmt_team: 'PMT team', assigned_brand: 'BET technician', brand_team: 'BET team',
+  assigned_calibration: 'Calibration technician', calibration_team: 'Calibration team',
+  service_type: 'Service type', store_status: 'Store status', priority: 'Priority', notes: 'Notes',
+}
+
+function DirectoryTable({ rows, employees, inactive, order, onSort, onEdit }) {
+  const fields = employees ? employeeColumns : storeColumns
+  const [showAll, setShowAll] = useState(false)
+  const keys = showAll ? Object.keys(fields) : !employees ? ['store_number', 'store_name', 'city', 'state', 'area', 'active']
+    : inactive ? ['full_name', 'role', 'team_name', 'inactive_reason', 'updated_at', 'related_records_count']
+      : ['full_name', 'employee_number', 'role', 'home_city', 'home_state', 'team_name', 'active']
+  function cell(row, key) {
+    if (key === 'active') return <span className={'badge ' + (row.active ? 'mint' : 'gray')}>{row.active ? 'Active' : 'Inactive'}</span>
+    if (key === 'updated_at' && row[key]) return new Date(row[key] + 'Z').toLocaleString()
+    if (key === keys[0]) return <b>{row[key]}</b>
+    return row[key] === '' ? '—' : row[key] ?? '—'
+  }
+  return <>
+    <div className="filterbar">
+      <Button aria-pressed={showAll} onClick={() => setShowAll(value => !value)}>{showAll ? 'Compact columns' : 'Show all columns'}</Button>
+      {order.sort && <Button onClick={() => onSort('')}>Reset sort · {fields[order.sort]}</Button>}
+    </div>
+    <div className="table-wrap"><table><thead><tr>{keys.map(key =>
+      <th key={key} scope="col" aria-sort={order.sort === key ? (order.direction === 'desc' ? 'descending' : 'ascending') : undefined}>
+        {key === 'related_records_count' ? fields[key] :
+          <button onClick={() => onSort(key)}>{fields[key]} <span aria-hidden="true">{order.sort !== key ? '↕' : order.direction === 'asc' ? '↑' : '↓'}</span></button>}
+      </th>)}
+      <th scope="col">Actions</th></tr></thead>
+      <tbody>{rows.map(row => <tr key={row.id}>
+        {keys.map(key => <td key={key}>{cell(row, key)}</td>)}
+        <td><Button onClick={() => onEdit(row)}>Edit</Button></td>
+      </tr>)}</tbody></table>{!rows.length && <p className="empty">No matching records.</p>}</div>
+  </>
+}
+
+
 export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaimsChanged, initial }) {
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
@@ -290,6 +336,7 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   const [showClaims, setShowClaims] = useState(Boolean(initial?.claims))
   const [inactiveEmployees, setInactiveEmployees] = useState(false)
   const [showHomes, setShowHomes] = useState(false)
+  const [order, setOrder] = useState({ sort: '', direction: 'asc' })
   const [request, setRequest] = useState({ query: '', page: 1 })
   const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active', role: '', team: '' })
   useEffect(() => {
@@ -298,7 +345,7 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   }, [query])
   const employees = kind === 'employees'
   const scope = employees ? { activity: inactiveEmployees ? 'inactive' : 'all', team: filters.team, role: filters.role } : filters
-  const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...scope })
+  const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...scope, ...order })
   const path = 'workspaces/' + workspace + (employees ? '/employee-register' : '/store-register')
   const browsing = !managed && !showTeams && !showClaims
   const { data, error } = useResource(browsing ? path + '?' + params : null, onExpired, browsing)
@@ -306,7 +353,7 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
     setFilters(current => ({ ...current, [key]: value }))
     setRequest(current => ({ ...current, page: 1 }))
   }
-  const exportUrl = format => '/api/' + path + '?' + new URLSearchParams({ ...scope, q: query, format })
+  const exportUrl = format => '/api/' + path + '?' + new URLSearchParams({ ...scope, ...order, q: query, format })
   const title = employees ? 'Employees' : 'Stores'
   const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
   const switcher = !employees && ['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Store scope">
@@ -386,15 +433,11 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
       </div>}
       {error && data && <p role="alert">{error}</p>}
       {data ? <>
-      <div className="table-wrap"><table><thead><tr>{(employees ? ['Employee', 'Employee number', 'Role', 'Home location', 'Team', 'Status', 'Actions'] : ['Store', 'Name', 'City', 'Area', 'Status', 'Actions']).map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
-      <tbody>{data.rows.map(row => <tr key={row.id}>
-        <td><b>{employees ? row.full_name : row.store_number}</b></td><td>{(employees ? row.employee_number : row.store_name) || '—'}</td>
-        <td>{(employees ? row.role : [row.city, row.state].filter(Boolean).join(', ')) || '—'}</td>
-        <td>{(employees ? [row.home_city, row.home_state].filter(Boolean).join(', ') : row.area) || '—'}</td>
-        {employees && <td>{row.team_name || '—'}</td>}
-        <td><span className={'badge ' + (row.active ? 'mint' : 'gray')}>{row.active ? 'Active' : 'Inactive'}</span></td>
-        <td><Button onClick={() => setEdit(row)}>Edit</Button></td>
-      </tr>)}</tbody></table>{!data.rows.length && <p className="empty">No matching records.</p>}</div>
+      <DirectoryTable rows={data.rows} employees={employees} inactive={inactiveEmployees} order={order} onEdit={setEdit}
+        onSort={sort => {
+          setOrder({ sort, direction: sort === order.sort && order.direction === 'asc' ? 'desc' : 'asc' })
+          setRequest(current => ({ ...current, page: 1 }))
+        }} />
       <div className="pagination"><span>{data.total} results</span><div><Button icon={ChevronLeft} disabled={request.page === 1} onClick={() => setRequest({ ...request, page: request.page - 1 })}>Previous</Button><span>{request.page} / {pageCount}</span><Button icon={ChevronRight} disabled={request.page >= pageCount} onClick={() => setRequest({ ...request, page: request.page + 1 })}>Next</Button></div></div>
       </> : <Pending error={error} />}
     </Panel>
