@@ -530,6 +530,20 @@ def cascade_schedule_items(item_ids, target_date, stores_per_day, weekdays, team
     return moved
 
 
+def sync_deferred_stop_completion(order, item, status, notes=""):
+    if status == "Completed":
+        note = f"Completed note: {notes}"
+        if notes and (order.status != "Completed" or not (order.notes or "").endswith(note)):
+            order.notes = f"{order.notes or ''}\n{note}".strip()
+        order.status = "Completed"
+        order.completed_date = item.schedule_date
+        order.completed_team_id = item.team_id or order.assigned_team_id
+    elif order.status == "Completed":
+        order.status = "Assigned"
+        order.completed_date = None
+        order.completed_team_id = None
+
+
 def update_schedule_items_status(item_ids, status, notes=""):
     if not item_ids:
         return 0
@@ -542,16 +556,7 @@ def update_schedule_items_status(item_ids, status, notes=""):
             if item.deferred_work_order_id:
                 dwo = session.get(DeferredWorkOrder, item.deferred_work_order_id)
                 if dwo:
-                    if status == "Completed":
-                        dwo.status = "Completed"
-                        dwo.completed_date = item.schedule_date
-                        dwo.completed_team_id = item.team_id or dwo.assigned_team_id
-                        if notes:
-                            dwo.notes = f"{dwo.notes or ''}\nCompleted note: {notes}".strip()
-                    elif dwo.status == "Completed" and status != "Completed":
-                        dwo.status = "Assigned"
-                        dwo.completed_date = None
-                        dwo.completed_team_id = None
+                    sync_deferred_stop_completion(dwo, item, status, notes)
             if status in ("Rain Delay", "Needs Rescheduled"):
                 item.original_schedule_date = item.original_schedule_date or item.schedule_date
                 item.rain_delay = status == "Rain Delay"

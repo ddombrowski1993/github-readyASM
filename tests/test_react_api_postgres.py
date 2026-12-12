@@ -1979,6 +1979,21 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         assert (stop["schedule_date"][:10], stop["stop"], stop["status"], stop["notes"]) == (
             "2027-01-27", 3, "Completed", "BET fixture completed")
         assert edited["history"][0]["adjustment_type"] == "BET schedule stop edited"
+        deferred_stop = detail + "/stops/" + str(edited["stops"][0]["id"])
+        completion = {"date": "2027-01-19", "sequence": 1, "status": "Completed", "notes": "Indoor repair done"}
+        for _ in range(2):
+            assert client.post(deferred_stop, headers=headers, json=completion).is_success
+        with api_environment.connect() as conn:
+            order = conn.execute(text("""
+                select status, completed_date, completed_team_id, notes from fp_member.deferred_work_orders where id=:id
+            """), {"id": dwo_id}).one()
+            assert order == ("Completed", date(2027, 1, 19), 1, "Completed note: Indoor repair done")
+        assert client.post(deferred_stop, headers=headers, json=completion | {"status": "Scheduled"}).is_success
+        with api_environment.connect() as conn:
+            order = conn.execute(text("""
+                select status, completed_date, completed_team_id from fp_member.deferred_work_orders where id=:id
+            """), {"id": dwo_id}).one()
+            assert order == ("Assigned", None, None)
         with api_environment.begin() as conn:
             assert conn.scalar(text("select rain_delay from fp_member.schedule_items where id=:id"),
                                {"id": adjust["ids"][0]}) is True

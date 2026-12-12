@@ -198,10 +198,14 @@ def edit_published_stop(session, run, stop, data, actor):
     ).with_for_update())
     if schedule is None:
         return False
-    item = session.scalar(select(ScheduleItem).where(
+    item_query = select(ScheduleItem).where(
         ScheduleItem.id == stop, ScheduleItem.schedule_id == run,
         ScheduleItem.work_type.in_((GROUP, "Deferred Work Order")),
-    ).with_for_update())
+    )
+    linked_order = session.scalar(item_query.with_only_columns(ScheduleItem.deferred_work_order_id)
+                                  .where(ScheduleItem.work_type == "Deferred Work Order"))
+    order = session.get(DeferredWorkOrder, linked_order, with_for_update=True) if linked_order else None
+    item = session.scalar(item_query.with_for_update())
     if item is None:
         return False
     if status in ("Rain Delay", "Needs Rescheduled"):
@@ -211,6 +215,8 @@ def edit_published_stop(session, run, stop, data, actor):
     item.sequence_number = sequence
     item.status = status
     item.completion_notes = notes
+    if order is not None:
+        scheduler.sync_deferred_stop_completion(order, item, status, notes)
     session.add(AuditLog(action_type="BET schedule stop edited", table_name="schedules", record_id=run,
                          description=f"{actor} updated stop #{stop}: {scheduled}, sequence {sequence}, {status}."))
     return True
