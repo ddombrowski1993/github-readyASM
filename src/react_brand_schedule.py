@@ -4,10 +4,10 @@ from functools import partial
 from hashlib import sha256
 import json
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from src import brand_schedule, scheduler
-from src.models import AuditLog
+from src.models import AuditLog, Schedule, ScheduleItem
 from src.pmt_schedule_reader import read_query
 from src.react_territories import TerritoryConflict
 from src.react_workflows import json_records
@@ -58,6 +58,41 @@ def published_items(query, schedule_id):
         """,
         {"schedule_id": int(schedule_id)},
     )
+
+
+def change_run_state(session, run, data, actor):
+    action, notes = data.get("action"), data.get("notes", "")
+    if action not in ("pause", "resume") or not isinstance(notes, str) or len(notes) > 8000:
+        raise ValueError("Choose pause or resume and enter notes of at most 8,000 characters.")
+    affected = date.fromisoformat(str(data.get("affected", "")))
+    schedule = session.scalar(select(Schedule).where(Schedule.id == run).with_for_update())
+    if schedule is None or not session.scalar(select(ScheduleItem.id).where(
+        ScheduleItem.schedule_id == run, ScheduleItem.work_type == GROUP,
+    ).limit(1)):
+        return None
+    if schedule.status != ("Published" if action == "pause" else "Paused"):
+        raise TerritoryConflict("The schedule status changed. Refresh it before continuing.")
+    if action == "pause":
+        schedule.status = "Paused"
+        schedule.notes = notes or f"Paused starting {affected}"
+        result = {"status": "Paused", "items": 0}
+    else:
+        resume = date.fromisoformat(str(data.get("resume", "")))
+        capacity, weekdays = data.get("capacity"), data.get("weekdays")
+        if resume < affected or resume.year > 9995:
+            raise ValueError("Choose a resume date on or after the pause date.")
+        if type(capacity) is not int or not 1 <= capacity <= 50 or not isinstance(weekdays, list) or not weekdays or any(day not in DAYS for day in weekdays):
+            raise ValueError("Choose work days and a daily capacity from 1 to 50.")
+        if session.scalar(select(ScheduleItem.id).where(
+            ScheduleItem.schedule_id == run, ~ScheduleItem.work_type.in_((GROUP, "Deferred Work Order")),
+        ).limit(1)):
+            raise TerritoryConflict("This schedule contains stops from another service.")
+        moved = scheduler.resume_schedule_in_session(session, run, affected, resume, capacity, weekdays, notes)
+        result = {"status": "Published", "items": moved["items"], "end_date": moved["end_date"].isoformat()}
+    session.add(AuditLog(action_type="schedule paused" if action == "pause" else "schedule resumed",
+                         table_name="schedules", record_id=run,
+                         description=f"{actor}: {action} for {affected}. {result['items']} stops moved. {notes}".strip()))
+    return result
 
 
 def published_log(query, run):

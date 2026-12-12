@@ -316,56 +316,58 @@ def pause_schedule(schedule_id, pause_date, notes=""):
     return {"paused": True, "name": schedule_name}
 
 
-def resume_schedule_from_date(schedule_id, pause_date, resume_date, stores_per_day, weekdays, notes=""):
+def resume_schedule_in_session(session, schedule_id, pause_date, resume_date, stores_per_day, weekdays, notes=""):
     if not weekdays:
         return {"resumed": False, "items": 0, "name": "", "end_date": None}
-    with session_scope() as session:
-        schedule = session.get(Schedule, int(schedule_id))
-        if not schedule:
-            return {"resumed": False, "items": 0, "name": "", "end_date": None}
-        items = session.scalars(
-            select(ScheduleItem).where(
-                ScheduleItem.schedule_id == schedule.id,
-                ScheduleItem.schedule_date >= pause_date,
-                ScheduleItem.status.in_(["Scheduled", "Needs Rescheduled", "Rain Delay", "Rescheduled", "Not Completed"]),
-            ).order_by(ScheduleItem.schedule_date, ScheduleItem.sequence_number, ScheduleItem.id)
-        ).all()
-        if not items:
-            schedule.status = "Published"
-            schedule.notes = notes or f"Resumed on {resume_date}; no unfinished stops to move."
-            return {"resumed": True, "items": 0, "name": schedule.schedule_name, "end_date": schedule.end_date}
-
-        dates = work_dates(resume_date, date(resume_date.year + 3, 12, 31), weekdays)
-        current_index = 0
-        seq = 1
-        last_date = resume_date
-        for item in items:
-            if current_index >= len(dates):
-                break
-            item.original_schedule_date = item.original_schedule_date or item.schedule_date
-            item.schedule_date = dates[current_index]
-            item.sequence_number = seq
-            item.status = "Scheduled"
-            if notes:
-                item.completion_notes = notes
-            last_date = dates[current_index]
-            seq += 1
-            if seq > stores_per_day:
-                current_index += 1
-                seq = 1
-
+    schedule = session.get(Schedule, int(schedule_id))
+    if not schedule:
+        return {"resumed": False, "items": 0, "name": "", "end_date": None}
+    items = session.scalars(
+        select(ScheduleItem).where(
+            ScheduleItem.schedule_id == schedule.id,
+            ScheduleItem.schedule_date >= pause_date,
+            ScheduleItem.status.in_(["Scheduled", "Needs Rescheduled", "Rain Delay", "Rescheduled", "Not Completed"]),
+        ).order_by(ScheduleItem.schedule_date, ScheduleItem.sequence_number, ScheduleItem.id)
+    ).all()
+    if not items:
         schedule.status = "Published"
-        schedule.end_date = last_date
-        schedule.notes = notes or f"Resumed on {resume_date} after pause starting {pause_date}."
-        schedule_name = schedule.schedule_name
-        item_count = len(items)
-    log_action(
-        "schedule resumed",
-        "schedules",
-        int(schedule_id),
-        f"{schedule_name}: {item_count} unfinished items moved from {pause_date} to resume {resume_date}",
-    )
+        schedule.notes = notes or f"Resumed on {resume_date}; no unfinished stops to move."
+        return {"resumed": True, "items": 0, "name": schedule.schedule_name, "end_date": schedule.end_date}
+
+    dates = work_dates(resume_date, date(resume_date.year + 3, 12, 31), weekdays)
+    current_index = 0
+    seq = 1
+    last_date = resume_date
+    for item in items:
+        if current_index >= len(dates):
+            break
+        item.original_schedule_date = item.original_schedule_date or item.schedule_date
+        item.schedule_date = dates[current_index]
+        item.sequence_number = seq
+        item.status = "Scheduled"
+        if notes:
+            item.completion_notes = notes
+        last_date = dates[current_index]
+        seq += 1
+        if seq > stores_per_day:
+            current_index += 1
+            seq = 1
+
+    schedule.status = "Published"
+    schedule.end_date = last_date
+    schedule.notes = notes or f"Resumed on {resume_date} after pause starting {pause_date}."
+    schedule_name = schedule.schedule_name
+    item_count = len(items)
     return {"resumed": True, "items": item_count, "name": schedule_name, "end_date": last_date}
+
+
+def resume_schedule_from_date(schedule_id, pause_date, resume_date, stores_per_day, weekdays, notes=""):
+    with session_scope() as session:
+        result = resume_schedule_in_session(session, schedule_id, pause_date, resume_date, stores_per_day, weekdays, notes)
+    if result["resumed"] and result["items"]:
+        log_action("schedule resumed", "schedules", int(schedule_id),
+                   f"{result['name']}: {result['items']} unfinished items moved from {pause_date} to resume {resume_date}")
+    return result
 
 
 def mark_weather_delay(team_id, event_date, notes, work_type=None, schedule_id=None):

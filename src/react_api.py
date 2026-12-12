@@ -1794,6 +1794,28 @@ async def bet_planning_action(request):
     )
 
 
+async def bet_published_state(request):
+    require_origin(request)
+    return await run_in_threadpool(apply_bet_published_state, request, await json_payload(request, limit=40 * 1024))
+
+
+def apply_bet_published_state(request, data):
+    actor, _, schema = workspace_context(request)
+    if data.get("confirm") is not True:
+        raise ApiError(400, "Confirm the schedule change.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = react_brand_schedule.change_run_state(session, request.path_params["run"], data, actor["username"])
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        if result is None:
+            raise ApiError(404, "BET schedule not found.")
+        session.commit()
+    return JSONResponse(result)
+
+
 def bet_published(request):
     from src.pmt_schedule_reader import read_query
     from src.schedule_views import report_bytes
@@ -3452,6 +3474,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/bet-planning", bet_planning_options),
         Route("/api/workspaces/{workspace}/bet-published", bet_published),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}", bet_published),
+        Route("/api/workspaces/{workspace}/bet-published/{run:int}/state", bet_published_state, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),
         Route("/api/workspaces/{workspace}/pmt-planning/{operation}", pmt_planning_action, methods=["POST"]),

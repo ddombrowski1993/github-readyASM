@@ -1931,6 +1931,19 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
                 book.close()
         assert client.get(endpoint + "/1").status_code == 404
         assert client.get(detail.replace("/3/", "/4/"), params={"export": "history"}).status_code == 403
+        pause = {"action": "pause", "affected": "2027-01-11", "notes": "Crew unavailable", "confirm": True}
+        assert client.post(detail + "/state", headers=headers, json=pause | {"confirm": False}).status_code == 400
+        assert client.post(detail.replace("/3/", "/4/") + "/state", headers=headers, json=pause).status_code == 403
+        assert client.post(detail + "/state", headers=headers, json=pause).json()["status"] == "Paused"
+        assert client.get(endpoint).json()[0]["status"] == "Paused"
+        assert client.post(detail + "/state", headers=headers, json=pause).status_code == 409
+        resume = pause | {"action": "resume", "resume": "2027-01-19", "capacity": 1, "weekdays": ["Tuesday", "Wednesday"]}
+        assert client.post(detail + "/state", headers=headers, json=resume).json() == {
+            "status": "Published", "items": 2, "end_date": "2027-01-20",
+        }
+        resumed = client.get(detail).json()
+        assert [row["schedule_date"][:10] for row in resumed["stops"]] == ["2027-01-19", "2027-01-20"]
+        assert [row["adjustment_type"] for row in resumed["history"][:2]] == ["schedule resumed", "schedule paused"]
 
 
 def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_environment):

@@ -9,18 +9,75 @@ const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
 const localDay = value => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
 const directionName = value => 'Start ' + value.slice(6) + ', then closest store'
 
+function BetRunState({ run, path, onSaved, onExpired }) {
+  const paused = run.status === 'Paused'
+  const action = paused ? 'resume' : 'pause'
+  const [form, setForm] = useState({ affected: localDay(new Date()), resume: localDay(new Date()),
+    capacity: 2, weekdays, notes: '', confirm: false })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const set = (key, value) => setForm(previous => ({ ...previous, [key]: value }))
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      onSaved(await post(path + '/state', { ...form, action }))
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally { setBusy(false) }
+  }
+  return <details>
+    <summary>{paused ? 'Resume BET schedule' : 'Pause BET schedule'}</summary>
+    <form onSubmit={submit}>
+      <div className="filterbar">
+        <label className="select-control">Pause start date<input type="date" required value={form.affected}
+          onChange={e => set('affected', e.target.value)} /></label>
+        {paused && <>
+          <label className="select-control">Resume date<input type="date" required min={form.affected} value={form.resume}
+            onChange={e => set('resume', e.target.value)} /></label>
+          <label className="select-control">Stops per day<input type="number" required min={1} max={50} value={form.capacity}
+            onChange={e => set('capacity', Number(e.target.value))} /></label>
+        </>}
+      </div>
+      {paused && <fieldset><legend>Work days after resume</legend>
+        <div className="filterbar">{['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(day =>
+          <label className="checkbox-row" key={day}><input type="checkbox" checked={form.weekdays.includes(day)}
+            onChange={e => set('weekdays', e.target.checked ? [...form.weekdays, day] : form.weekdays.filter(value => value !== day))} />{day}</label>)}</div>
+      </fieldset>}
+      <label className="select-control">Schedule adjustment notes<textarea maxLength={8000} value={form.notes}
+        onChange={e => set('notes', e.target.value)} /></label>
+      <label className="checkbox-row"><input type="checkbox" checked={form.confirm} onChange={e => set('confirm', e.target.checked)} />
+        Confirm {action} for {run.schedule_name}</label>
+      <Button variant="primary" type="submit" disabled={busy || !form.confirm || (paused && !form.weekdays.length)}>
+        {paused ? 'Apply resume' : 'Apply pause'}
+      </Button>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  </details>
+}
+
 function PublishedBet({ workspace, revision, onExpired }) {
   const base = 'workspaces/' + workspace + '/bet-published'
-  const runs = useResource(base + '?revision=' + revision, onExpired)
+  const [updates, setUpdates] = useState(0)
+  const [notice, setNotice] = useState('')
+  const runs = useResource(base + '?revision=' + revision + ':' + updates, onExpired)
   const [selected, setSelected] = useState('')
   const run = runs.data?.find(row => String(row.id) === selected) ?? runs.data?.[0]
   const path = run ? base + '/' + run.id : null
-  const details = useResource(path, onExpired)
+  const details = useResource(path ? path + '?revision=' + updates : null, onExpired)
   return <Panel title="Saved BET schedules">
+    {notice && <p role="status">{notice}</p>}
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No BET schedules found.</p> : <>
       <Select label="BET schedule run" value={String(run.id)} onChange={setSelected}
         options={runs.data.map(row => ({ value: String(row.id), label: row.schedule_name + ' · ' + row.status }))} />
       <p>{run.owner} · {run.start_date?.slice(0, 10)} to {run.end_date?.slice(0, 10)} · {run.unfinished} unfinished BET stops</p>
+      {['Published', 'Paused'].includes(run.status) && <BetRunState key={run.id + ':' + run.status} run={run} path={path}
+        onExpired={onExpired} onSaved={result => {
+          setNotice(result.status === 'Paused' ? 'BET schedule paused.' : 'BET schedule resumed. ' + result.items + ' stops moved.')
+          setUpdates(value => value + 1)
+        }} />}
       {!details.data ? <Pending error={details.error} /> : <>
         <div className="download-row">
           {[['schedule', 'Schedule Excel', details.data.stops.length], ['history', 'Change Log Excel', details.data.history.length],
