@@ -190,6 +190,81 @@ def test_store_workbook_preview_preserves_detection_and_remapping(api_environmen
         assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
 
 
+def test_store_template_matches_streamlit(api_environment, monkeypatch):
+    from contextlib import contextmanager
+    import pandas as pd
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+    from starlette.testclient import TestClient
+    from src import database, imports, smart_import, utils
+    from src.react_api import create_app
+    from src.react_workflows import workspace_session
+
+    @contextmanager
+    def legacy_session():
+        with workspace_session(api_environment, "fp_outside") as session:
+            yield session
+            session.commit()
+
+    def legacy_query(sql, params=None, **kwargs):
+        with legacy_session() as session:
+            return pd.read_sql_query(text(sql), session.connection(), params=params)
+
+    def uploader(*args, **kwargs):
+        stream = BytesIO(workbook)
+        stream.name = "template.xlsx"
+        return stream
+
+    monkeypatch.setattr(database, "safe_query", legacy_query)
+    monkeypatch.setattr(imports, "session_scope", legacy_session)
+    monkeypatch.setattr(imports, "log_action", lambda *args, **kwargs: None)
+    monkeypatch.setattr(smart_import, "load_saved_mappings", lambda: {})
+    monkeypatch.setattr(st, "file_uploader", uploader)
+    monkeypatch.setattr(utils, "is_all_managed_view", lambda: False)
+    for name in ("apply_theme", "sidebar_nav", "page_header", "ensure_database_or_stop"):
+        monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin, "Content-Type": "application/octet-stream"}
+    base = "/api/workspaces/3/store-import"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        workbook = client.get(base + "/template").content
+        params = {"name": "template.xlsx"}
+        response = client.post(base + "/preview", params=params, content=workbook, headers=headers)
+        assert response.is_success, response.text
+        preview = response.json()
+        assert preview["assignments"]["brand_team"]["sample"] == ["Dallas Brand Enhancement Team"]
+        assert preview["assignments"]["assigned_brand"]["sample"] == ["Angelo"]
+        assert preview["active_stores"] == 1
+        params.update(fingerprint=preview["fingerprint"], create_employees="false")
+        refused = client.post(base + "/apply", params=params, headers=headers, content=workbook)
+        assert refused.status_code == 400 and "No employee matches" in refused.text
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.stores")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.teams")) == 1
+        result = client.post(base + "/apply", params={**params, "create_employees": "true"},
+                             headers=headers, content=workbook)
+        assert result.is_success, result.text
+
+    legacy = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "pages/3_Stores.py"), default_timeout=30)
+    legacy.session_state["stores_section"] = "Upload Stores"
+    legacy.run()
+    assert not legacy.exception
+    next(box for box in legacy.checkbox if box.label.startswith("Replace active")).uncheck()
+    next(button for button in legacy.button if button.label == "Import Stores").click().run()
+    assert not legacy.exception
+    from src.react_stores import STORE_LIST
+    with legacy_session() as original, workspace_session(api_environment, "fp_member") as modern:
+        sql = text(STORE_LIST + " where s.store_number='45200'")
+        actual = modern.execute(sql).mappings().one()
+        # The refused transaction consumes a PostgreSQL sequence value in the React fixture.
+        expected = original.execute(sql).mappings().one()
+        assert all(actual[key] == expected[key] for key in expected if key != "id")
+        assert actual["assigned_brand"] == "Angelo" and actual["brand_team"] == "Dallas Brand Enhancement Team"
+        assert actual["assigned_pmt"] == "Brandon Keller" and actual["pmt_team"] == "Dallas PMT Team"
+
+
 def test_store_workbook_team_isolation(api_environment):
     import json
     from starlette.testclient import TestClient

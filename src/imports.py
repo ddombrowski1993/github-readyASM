@@ -480,6 +480,8 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
         def find_or_create_employee_cached(name, role):
             employee = find_employee_cached(name)
             clean_name = first_value({"name": name}, "name")
+            if workspace_session is not None and clean_name and not employee and not create_missing_assignment_employees:
+                raise ValueError(f"No employee matches {clean_name}. Check the assignment or enable employee creation.")
             if employee or not clean_name or not create_missing_assignment_employees:
                 return employee
             employee = Employee(full_name=clean_name, role=role, active=True)

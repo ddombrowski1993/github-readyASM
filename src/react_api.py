@@ -744,6 +744,9 @@ def preview_store_upload(request, actor, schema, filename, content, kind):
             raise ApiError(409, "Review the current workbook and mapping before importing.")
         return commit_store_import(request, actor, schema, mapped, kind)
     preview["fingerprint"] = fingerprint
+    if kind == "stores" and not params.get("format"):
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            preview["active_stores"] = session.scalar(text("select count(*) from stores where active"))
     output = params.get("format")
     if output in {"csv", "xlsx"}:
         return register_export(review, output, f"{kind[:-1]}_import_review")
@@ -769,7 +772,8 @@ def commit_store_import(request, actor, schema, mapped, kind):
                                                   params.get("default_role", ""))
             else:
                 result = import_workbook(session, schema, actor["username"], mapped, mode, replace, geocode,
-                                         clear_blanks=params.get("confirm_clear_blanks") == "true")
+                                         clear_blanks=params.get("confirm_clear_blanks") == "true",
+                                         create_employees=params.get("create_employees", "true") == "true")
             session.commit()
     except territories.TerritoryConflict as error:
         raise ApiError(409, str(error)) from None

@@ -60,6 +60,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const [replace, setReplace] = useState(false)
   const [confirmReplace, setConfirmReplace] = useState(false)
   const [clearBlanks, setClearBlanks] = useState(false)
+  const [createEmployees, setCreateEmployees] = useState(true)
   const [geocode, setGeocode] = useState(false)
   const [defaultRole, setDefaultRole] = useState('')
   const [pattern, setPattern] = useState('')
@@ -133,7 +134,10 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       params.set('confirm_replace', confirmReplace)
       params.set('geocode', geocode)
       if (employees) params.set('default_role', defaultRole)
-      else params.set('confirm_clear_blanks', clearBlanks)
+      else {
+        params.set('confirm_clear_blanks', clearBlanks)
+        params.set('create_employees', createEmployees)
+      }
     }
     const path = base + (apply ? '/apply?' : '/preview?') + params
     const options = { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }
@@ -209,7 +213,14 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         <span><b>{preview.summary.rows}</b>Workbook rows</span>
         <span><b>{preview.summary.ready}</b>Ready for import</span>
         <span><b>{preview.summary.needs_review}</b>Validation findings</span>
+        {!employees && <span><b>{preview.active_stores}</b>Active stores now</span>}
       </div>
+      {!employees && Object.entries(preview.assignments).map(([key, values]) =>
+        <details key={key}><summary>{label(key)} · {values.unique} distinct · {values.blank} blank</summary>
+          <p>{values.sample.join(', ')}{values.unique > 20 && ' …'}</p>
+        </details>)}
+      {!employees && preview.summary.rows > 10 && preview.assignments.assigned_pmt?.unique === 1 &&
+        <p role="alert">Only one PMT technician appears in this workbook. Check the assignment before importing.</p>}
       <PreviewTable rows={preview.rows} />
       {preview.review.length > 0 && <>
         <h3>Rows needing review</h3>
@@ -226,6 +237,9 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         {employees && <Select label="Default role when blank" value={defaultRole} onChange={setDefaultRole} disabled={busy}
           options={[{ label: 'Leave blank', value: '' }, 'Brand Enhancement', 'PMT', 'Calibration']} />}
         <label><input type="checkbox" checked={geocode} disabled={busy} onChange={event => setGeocode(event.target.checked)} /> Fill missing coordinates and addresses</label>
+        {!employees && Object.keys(preview.assignments).some(key => key.startsWith('assigned_')) &&
+          <label><input type="checkbox" checked={createEmployees} disabled={busy}
+            onChange={event => setCreateEmployees(event.target.checked)} /> Create employees for unmatched assignment names</label>}
         {!employees && Object.keys(mapping).some(key => mapping[key] && (key.startsWith('assigned_') || key.endsWith('_team'))) &&
           <label><input type="checkbox" checked={clearBlanks} disabled={busy || mappingChanged}
             onChange={event => setClearBlanks(event.target.checked)} /> Clear existing assignments where mapped assignment cells are blank</label>}

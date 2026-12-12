@@ -174,7 +174,16 @@ def inspect_workbook(filename, content, selected_sheet, selected_mapping, kind):
         mapped, forced = force_exact_assignment_columns(mapped, incoming)
     mapping.update({field: details["column"] for field, details in forced.items()})
     review = review_table(mapped, kind)
+    assignments = {}
+    if kind == "stores":
+        for field in EXACT_ASSIGNMENT_HEADERS:
+            if field in mapped:
+                values = mapped[field].fillna("").astype(str).str.strip()
+                names = sorted(values[values.ne("")].unique())
+                assignments[field] = {"unique": len(names), "sample": names[:20],
+                                      "blank": int(values.eq("").sum())}
     preview = {
+        "assignments": assignments,
         "sheets": [{"name": scan["sheet"], "usable": not scan["df"].empty,
                     "warning": scan["warning"] or scan["error"]} for scan in scans],
         "sheet": selected["sheet"], "header_row": selected["header_row"] + 1,
