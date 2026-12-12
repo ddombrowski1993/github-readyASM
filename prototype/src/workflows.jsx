@@ -422,6 +422,10 @@ function AreaRefresh({ layer, path, onSaved, onExpired }) {
 
 function AssignmentReview({ path, service, rows, onExpired, onSave }) {
   const [page, setPage] = useState(1)
+  const [allLayers, setAllLayers] = useState(false)
+  const [targets, setTargets] = useState({})
+  const affected = allLayers ? Object.keys(targets) : [service]
+  const canRefresh = affected.some(layer => layer !== 'bet')
   const [refresh, setRefresh] = useState(false)
   const [areaPlan, setAreaPlan] = useState(null)
   const { data, error } = useResource(path + '/options', onExpired)
@@ -434,14 +438,14 @@ function AssignmentReview({ path, service, rows, onExpired, onSave }) {
     setProblem('')
     try {
       const result = await post(path + (save ? '/assign' : '/preview'), {
-        layer: service, target: target === 'none' ? null : Number(target), confirm: save,
-        refresh, signature: save && refresh ? areaPlan.signature : undefined,
+        ...(allLayers ? { targets } : { layer: service, target: target === 'none' ? null : Number(target) }),
+        confirm: save, refresh: canRefresh && refresh, signature: save ? areaPlan?.signature : undefined,
         stores: rows.map(row => ({ id: row.id, version: row.updated_at })),
       })
       if (save) onSave()
       else {
-        setPreview(refresh ? result.changes : result)
-        setAreaPlan(refresh ? result : null)
+        setPreview(result.changes || result)
+        setAreaPlan(result.changes ? result : null)
         setPage(1)
       }
     } catch (error) {
@@ -449,29 +453,47 @@ function AssignmentReview({ path, service, rows, onExpired, onSave }) {
       else setProblem(error.message)
     } finally { setBusy(false) }
   }
-  return <Panel title={'Reassign ' + serviceLabels[service] + ' stores'} subtitle="Review current and proposed assignments before saving.">
-    {!data ? <Pending error={error} /> : <div className="map-selection"><Select label="New assignment" value={target}
+  const rebuilding = canRefresh && refresh
+  return <Panel title={allLayers ? 'Store ' + rows[0].store_number + ' assignments' : 'Reassign ' + serviceLabels[service] + ' stores'} subtitle="Review current and proposed assignments before saving.">
+    {rows.length === 1 && <Button disabled={busy} aria-pressed={allLayers} onClick={() => {
+      setAllLayers(!allLayers); setPreview(null); setAreaPlan(null); setProblem(''); setRefresh(false)
+    }}>{allLayers ? 'Edit selected layer only' : 'Edit all service assignments'}</Button>}
+    {!data ? <Pending error={error} /> : <div className="map-selection">
+      {allLayers ? Object.entries(serviceLabels).map(([layer, title]) => {
+        const row = rows[0]
+        const current = layer === 'bet' ? row.bet_team || row.bet : row[layer] || row[layer + '_team']
+        return <Select key={layer} label={title + (layer === 'bet' ? ' team' : ' technician')}
+          value={Object.hasOwn(targets, layer) ? String(targets[layer] ?? 'none') : ''} disabled={busy}
+          options={[{ label: 'Keep · ' + (current || 'Unassigned'), value: '' }, { label: 'Unassigned', value: 'none' },
+            ...data[layer].map(item => ({ label: item.name, value: String(item.id) }))]}
+          onChange={value => {
+            const next = { ...targets }
+            if (value) next[layer] = value === 'none' ? null : Number(value)
+            else delete next[layer]
+            setTargets(next); setPreview(null); setAreaPlan(null); setProblem('')
+          }} />
+      }) : <Select label="New assignment" value={target}
       options={[{ label: 'Choose recipient', value: '' }, { label: 'Unassigned', value: 'none' }, ...data[service].map(item => ({ label: item.name, value: String(item.id) }))]}
-      disabled={busy} onChange={value => { setTarget(value); setPreview(null); setPage(1) }} />
-      {service !== 'bet' && <label className="checkbox-row">
+      disabled={busy} onChange={value => { setTarget(value); setPreview(null); setPage(1) }} />}
+      {canRefresh && <label className="checkbox-row">
         <input type="checkbox" checked={refresh} disabled={busy}
           onChange={event => { setRefresh(event.target.checked); setPreview(null); setAreaPlan(null); setProblem('') }} />
         Rebuild technician boundaries with this assignment
       </label>}
-      <Button disabled={busy || !target} onClick={() => submit(false)}>Preview assignment changes</Button></div>}
+      <Button disabled={busy || (allLayers ? !affected.length : !target)} onClick={() => submit(false)}>Preview assignment changes</Button></div>}
     {preview && <><p role="status">{preview.length} changes across {rows.length} selected stores</p>
-      <Grid rows={preview.slice((page - 1) * 50, page * 50)} id="id" columns={{ store: 'Store', from: 'Current assignment', to: 'Proposed assignment' }} />
+      <Grid rows={preview.slice((page - 1) * 50, page * 50)} id={allLayers ? 'service' : 'id'} columns={{ store: 'Store', ...(allLayers && { service: 'Service' }), from: 'Current assignment', to: 'Proposed assignment' }} />
       {preview.length > 50 && <Pager page={page} setPage={setPage} total={preview.length} size={50} allowJump />}
-      {areaPlan && <section>
-        <h3>{serviceLabels[service]} territory changes</h3>
+      {areaPlan && rebuilding && <section>
+        <h3>Territory changes</h3>
         <p>Rebuild covers all technicians with assigned stores in this service. Replacement overwrites manually drawn boundaries. Empty territories keep their shapes.</p>
-        <Grid rows={areaPlan.areas} id="id" columns={{ area_name: 'Technician', stores: 'Stores after move',
+        <Grid rows={areaPlan.areas} id="id" columns={{ ...(allLayers && { service: 'Service' }), area_name: 'Technician', stores: 'Stores after move',
           mapped: 'With coordinates', action: 'Area', boundary: 'Boundary' }} />
       </section>}
       <Button className="button primary confirm-map-changes" disabled={!preview.length || busy} onClick={() => submit(true)}>
-        {areaPlan ? 'Confirm assignments and rebuild boundaries' : 'Confirm and save assignments'}
+        {rebuilding ? 'Confirm assignments and rebuild boundaries' : 'Confirm and save assignments'}
       </Button>
-      {service === 'pmt' && <p className="thresholds">Review published schedules in PMT reconciliation after assignment changes.</p>}</>}
+      {affected.includes('pmt') && <p className="thresholds">Review published schedules in PMT reconciliation after assignment changes.</p>}</>}
     {problem && <p role="alert">{problem}</p>}
   </Panel>
 }

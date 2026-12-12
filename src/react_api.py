@@ -2198,7 +2198,8 @@ def map_edit_transaction(request, data):
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
             if operation in {"preview", "assign"}:
-                result = territories.manual_assignment(session, data, actor_label, save=operation == "assign")
+                edit = territories.store_layers if "targets" in data else territories.manual_assignment
+                result = edit(session, data, actor_label, save=operation == "assign")
             elif operation == "refresh" and not request.path_params.get("territory"):
                 result = territories.refresh_areas(session, data, actor_label)
             elif operation == "split" and not request.path_params.get("territory"):

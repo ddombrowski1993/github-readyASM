@@ -163,6 +163,54 @@ def manual_assignment(session, data, actor, *, save):
     return {"changes": saved, "areas": refreshed["updated"]}
 
 
+def store_layers(session, data, actor, *, save):
+    """Review each changed layer against one store version, then apply as one undoable change."""
+    targets = data.get("targets")
+    stores = data.get("stores")
+    if not isinstance(targets, dict) or not targets or set(targets) - LAYERS.keys():
+        raise ValueError("Select a change for at least one service.")
+    if not isinstance(stores, list) or len(stores) != 1:
+        raise ValueError("Choose exactly one store.")
+    if save:
+        if data.get("confirm") is not True:
+            raise ValueError("Confirm all selected service changes before saving.")
+        session.execute(text("lock table employees, stores, teams, map_areas in share row exclusive mode"))
+    plans, changes, areas, signatures = {}, [], [], []
+    for layer in sorted(targets):
+        plan = {"layer": layer, "target": targets[layer], "stores": stores,
+                "refresh": layer != "bet" and data.get("refresh") is True}
+        result = manual_assignment(session, plan, actor, save=False)
+        rows = result["changes"] if plan["refresh"] else result
+        if not rows:
+            continue
+        plans[layer] = plan
+        changes.append({**rows[0], "service": LAYERS[layer]})
+        if plan["refresh"]:
+            areas.extend({**row, "service": LAYERS[layer]} for row in result["areas"])
+            signatures.append(result["signature"])
+    signature = sha256(json.dumps([targets, stores, changes, signatures], sort_keys=True).encode()).hexdigest()
+    if not save:
+        return {"changes": changes, "areas": areas, "signature": signature}
+    if not plans or data.get("signature") != signature:
+        raise TerritoryConflict("Review the current service assignments and boundaries again.")
+    tables = ["stores", "map_areas"]
+    if set(plans) - {"bet"}:
+        tables.append("teams")
+    if "pmt" in plans:
+        tables.append("pmt_assignment_changes")
+    write_undo_snapshot(session.connection(), tables, "Store map service assignments")
+    store = session.get(Store, stores[0]["id"])
+    for layer, plan in plans.items():
+        # All versions were checked before writing. Earlier layers can advance updated_at.
+        plan.update(confirm=True, stores=[{"id": store.id, "version": store.updated_at.isoformat()}])
+        assignment_changes(session, plan, actor, save=True, snapshot=False, change_source="Store Dot Assignment Editor")
+        session.flush()
+        if plan["refresh"]:
+            refresh_areas(session, {"layer": layer, "apply": True, "confirm": True}, actor, reviewed_rebalance=True)
+            session.flush()
+    return {"changes": changes}
+
+
 def polygon_geometry(vertices):
     if not isinstance(vertices, list) or not 3 <= len(vertices) <= 100:
         raise ValueError("Draw a polygon with 3 to 100 points.")

@@ -4811,6 +4811,55 @@ def test_manual_boundary_refresh(api_environment, layer, target):
             assert c.scalar(text("select count(*) from fp_member.map_areas where employee_id=:id"), {"id":target}) == 0
 
 
+def test_map_store_layer_editor(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/map"
+    with api_environment.begin() as c:
+        c.exec_driver_sql("""
+            insert into fp_member.employees(full_name,role,active,created_at,updated_at)
+              values ('East','Calibration',true,now(),now());
+            update fp_member.stores set latitude=40,longitude=-82;
+        """)
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+
+        def payload(**targets):
+            row = client.get(path).json()["stores"][0]
+            return dict(stores=[{"id":row["id"], "version":row["updated_at"]}], targets=targets, refresh=True)
+
+        def assignment():
+            with api_environment.connect() as c:
+                return tuple(c.exec_driver_sql("select assigned_pmt_employee_id, assigned_calibration_employee_id, assigned_brand_team_id from fp_member.stores").one())
+
+        request = payload(pmt=2, calibration=3)
+        assert client.post(path.replace("/3/", "/4/") + "/preview", json=request).status_code == 403
+        assert client.post(path + "/preview", json=payload(pmt=2, calibration=1)).status_code == 400
+        response = client.post(path + "/preview", json=request)
+        assert response.is_success, response.text
+        preview = response.json()
+        assert len(preview["changes"]) == len(preview["areas"]) == 2
+        assert client.post(path + "/assign", json=request).status_code == 400
+        request.update(confirm=True, signature=preview["signature"])
+        assert client.post(path + "/assign", json=request | {"targets":{"pmt":2,"bet":None}}).status_code == 409
+        assert assignment() == (1,None,1)
+        saved = client.post(path + "/assign", json=request)
+        assert saved.is_success, saved.text
+        assert assignment() == (2,3,1)
+        assert client.post(path + "/assign", json=request).status_code == 409
+        undo = "/api/workspaces/3/undo"
+        check = client.get(undo).json()
+        assert client.post(undo, json={"version":check["version"], "confirmation":"UNDO"}).is_success
+        assert assignment() == (1,None,1)
+        change = payload(bet=None, calibration=3, pmt=None)
+        response = client.post(path + "/preview", json=change).json()
+        change.update(confirm=True, signature=response["signature"])
+        assert client.post(path + "/assign", json=change).is_success
+        assert assignment() == (None,3,None)
+
+
 def test_large_territory_batch(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
