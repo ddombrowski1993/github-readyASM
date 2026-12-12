@@ -3376,6 +3376,17 @@ def test_pmt_health(api_environment):
         outside = client.get(overview.replace("employee=1", "employee=2")).json()
         assert not outside["details"]["visible"] and "2027-07" not in outside["months"]
         assert len(client.get(overview + "&status=All").json()["details"]["visible"]) == 3
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from src.react_pmt_manage import PLAN_COLUMNS
+        records_path = url.split("?")[0] + "?records=xlsx"
+        assert client.get(records_path.replace("/3/", "/4/")).status_code == 403
+        assert client.get(records_path.replace("/1?", "/2?")).status_code == 409
+        report = client.get(records_path)
+        assert "pmt_schedule_plan_1.xlsx" in report.headers["content-disposition"]
+        header, *stops = load_workbook(BytesIO(report.content))["Report"].values
+        assert list(header) == PLAN_COLUMNS
+        assert [row[4] for row in stops] == ["101", "202"]
         with api_environment.begin() as conn:
             conn.execute(text("update fp_member.stores set assigned_pmt_employee_id=2 where id=2"))
         first, second = client.get(url).json()
@@ -3384,6 +3395,7 @@ def test_pmt_health(api_environment):
         assert first["gaps"]["scheduled_no_longer_assigned"] == second["gaps"]["assigned_scheduled_elsewhere"] == ["202"]
         changed = client.get(trace_path + "2").json()
         stale = client.get(overview).json()
+        assert load_workbook(BytesIO(client.get(records_path).content))["Report"].max_row == 2
         assert stale["counts"]["scheduled_no_longer_assigned_count"] == 1
         assert stale["details"]["stale_scheduled"][0]["store_number"] == "202"
         assert client.get(overview.replace("employee=1","employee=2")).json()["counts"]["assigned_scheduled_elsewhere_count"] == 1

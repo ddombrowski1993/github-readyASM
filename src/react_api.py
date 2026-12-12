@@ -2591,6 +2591,8 @@ def pmt_manage_read(request):
     run = request.path_params.get("run")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if run is not None and request.query_params.get("records") == "xlsx":
+                return register_export(react_pmt_manage.plan_export(session, run), "xlsx", f"pmt_schedule_plan_{run}")
             if run is not None and "overview" in request.query_params:
                 return JSONResponse(react_pmt_manage.overview(session, run, request.query_params))
             if run is not None and "health" in request.query_params:

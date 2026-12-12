@@ -77,6 +77,24 @@ def cleanup_review(session, run):
             "conflicts": conflicts}
 
 
+PLAN_COLUMNS = ["schedule_date", "sequence_number", "technician", "assigned_technician", "store_number",
+                "address", "city", "state", "zip", "status", "cycle_label", "notes"]
+
+
+def plan_export(session, run_id):
+    from src.pmt_schedule_exports import canonicalize_pmt_export_draft, pmt_excel_output_rows
+
+    run = session.get(PMTScheduleRun, run_id)
+    if not run or writes.normalize_run_status(run.status) != "published":
+        raise TerritoryConflict("Choose a published plan.")
+    frame = reader.get_current_active_pmt_schedule_rows(run_id, include_completed=True, session=session)
+    view = canonicalize_pmt_export_draft(frame).reindex(columns=PLAN_COLUMNS)
+    output = pmt_excel_output_rows(view)
+    for key in output.select_dtypes(include=["object", "string"]):
+        output[key] = output[key].map(lambda v: "'" + v if isinstance(v, str) and v.startswith("=") else v)
+    return output
+
+
 def route(session, run_id, *, lock=False):
     run = session.get(PMTScheduleRun, run_id, with_for_update=lock)
     if not run or writes.normalize_run_status(run.status) != "published":
@@ -91,8 +109,7 @@ def route(session, run_id, *, lock=False):
     assignments = reader.current_assignments_from_database(session)
     owner = dict(assignments[["store_id", "employee_id"]].itertuples(index=False, name=None))
     ids = set(active["store_id"].dropna())
-    fields = ["schedule_item_id", "employee_id", "technician", "schedule_date", "sequence_number",
-              "store_id", "store_number", "city", "state", "latitude", "longitude", "status", "notes"]
+    fields = ["schedule_item_id", "employee_id", "store_id", "latitude", "longitude", *PLAN_COLUMNS]
     rows = json_records(frame.reindex(columns=fields).sort_values(
         ["employee_id", "schedule_date", "sequence_number", "schedule_item_id"]
     ))

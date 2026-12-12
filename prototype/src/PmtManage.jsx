@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useState } from 'react'
 import { CalendarDays, CheckCircle, ClipboardList, MapPin, Store, Users } from 'lucide-react'
-import { Button, Panel, Select, Stat } from './ui'
+import { Button, Panel, SearchBox, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
 import { Grid, Pager } from './workflows'
 
@@ -73,6 +73,52 @@ export default function PmtManage({ workspace, navigate, initialRun = '', onExpi
   </Panel>
 }
 
+const recordFields = { schedule_date: 'Date', sequence_number: 'Stop', technician: 'Scheduled PMT',
+  assigned_technician: 'Current owner', store_number: 'Store', address: 'Address', city: 'City', state: 'State',
+  zip: 'ZIP', status: 'Status', cycle_label: 'Cycle', notes: 'Completion notes' }
+
+function PlanRecords({ plan, path, onExpired }) {
+  const [term, search] = useState('')
+  const [status, setStatus] = useState('')
+  const [period, setPeriod] = useState('')
+  const [page, setPage] = useState(1)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const options = (name, values) => [{ label: name, value: '' }, ...[...new Set(values.filter(Boolean))].sort()]
+  const query = term.trim().toLowerCase()
+  const rows = plan.rows.filter(row => (!status || row.status === status) && (!period || month(row) === period)
+    && (!query || Object.keys(recordFields).some(k => String(row[k] ?? '').toLowerCase().includes(query))))
+    .sort((a,b) => a.schedule_date.localeCompare(b.schedule_date) || (a.technician || '').localeCompare(b.technician || '')
+      || a.sequence_number - b.sequence_number)
+  async function download() {
+    setBusy(true); setError('')
+    try {
+      const response = await fetch('/api/' + path + '?records=xlsx')
+      if (response.status === 401) return onExpired()
+      if (!response.ok) throw Error('Unable to export this schedule. Refresh and try again.')
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(await response.blob())
+      link.download = 'pmt_schedule_plan_' + plan.id + '.xlsx'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+  return <section aria-label="Full schedule records">
+    <p>The table shows active and completed stops in this cycle. Excel includes all eligible active stops across the plan, regardless of table filters.</p>
+    <div className="filterbar">
+      <SearchBox value={term} placeholder="Search schedule records…" onChange={v => { search(v); setPage(1) }} />
+      <Select label="Record month" value={period} options={options('All months', plan.rows.map(month))}
+        onChange={v => { setPeriod(v); setPage(1) }} />
+      <Select label="Record status" value={status} options={options('All statuses', plan.rows.map(row => row.status))}
+        onChange={v => { setStatus(v); setPage(1) }} />
+      <Button disabled={busy} onClick={download}>{busy ? 'Preparing workbook…' : 'Export Full Schedule'}</Button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <Grid columns={recordFields} rows={rows.slice((page-1)*25,page*25)} id="schedule_item_id" />
+    <Pager page={page} total={rows.length} setPage={setPage} allowJump />
+  </section>
+}
+
 function Plan({ plan, layers, navigate, ...actions }) {
   const [tool, setTool] = useState('')
   const [rebuildId, setRebuildId] = useState('')
@@ -102,6 +148,7 @@ function Plan({ plan, layers, navigate, ...actions }) {
     {!!plan.cleanup.outside.length && <Cleanup plan={plan} {...actions} />}
     {!!plan.cleanup.conflicts.length && <Conflicts plan={plan} {...actions} />}
     <div className="filterbar">
+      <Button onClick={() => setTool(tool === 'records' ? '' : 'records')}>{tool === 'records' ? 'Close schedule rows' : 'View all schedule rows'}</Button>
       <Button onClick={() => setTool(tool === 'health' ? '' : 'health')}>{tool === 'health' ? 'Close health review' : 'Schedule health'}</Button>
       <Button onClick={() => setTool(tool === 'overview' ? '' : 'overview')}>{tool === 'overview' ? 'Close overview' : 'Technician overview'}</Button>
       {!!plan.people.length && <Button variant="primary" onClick={() => setTool(tool === 'map' ? '' : 'map')}>
@@ -112,6 +159,7 @@ function Plan({ plan, layers, navigate, ...actions }) {
         {tool === 'rebuild' ? 'Close rebuild' : 'Rebuild / Balance'}
       </Button>}
     </div>
+    {tool === 'records' && <PlanRecords plan={plan} {...actions} />}
     {tool === 'overview' && <Suspense fallback={<Pending />}><PmtOverview initial={technician} {...actions}
       rebuild={id => { setRebuildId(id); setTool('rebuild') }} /></Suspense>}
     {tool === 'add' && <Suspense fallback={<Pending />}><PmtAddStops plan={plan} {...actions} /></Suspense>}
