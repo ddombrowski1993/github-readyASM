@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useState } from 'react'
 import PlanningScope from './PlanningScope'
+import PmtExportReview from './PmtExportReview'
 import { ArrowDown, ArrowUp, CalendarDays, GripVertical, MapPin } from 'lucide-react'
 import { Grid, Pager } from './workflows'
 import { api, Pending, post, useResource } from './live'
@@ -242,7 +243,8 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
       const link = document.createElement('a')
       link.href = url
       const extension = ({ pdf: 'pdf', map: 'html', 'route-csv': 'csv' })[format] || 'xlsx'
-      link.download = 'pmt-draft' + (extension === format ? '' : '-' + format) + '.' + extension
+      link.download = 'pmt-draft' + (extension === format ? '' : '-' + format) +
+        (filters.report_employee ? '-tech-' + filters.report_employee : '') + '.' + extension
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (error) {
@@ -375,9 +377,8 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
         <p>Only a new cycle can save these changes. Publishing changes current PMT ownership immediately, even for a future cycle. BET and Calibration stay unchanged.</p>
         <Grid id="id" rows={draft.owner_changes} columns={{ store: 'Store', from: 'Current technician', to: 'Proposed technician' }} />
       </>}
+      {draft.export_review && !editorOpen && <PmtExportReview review={draft.export_review} download={downloadDraft} busy={busy} />}
       {!!draft.draft.length && !editorOpen && <div className="download-row">
-        <Button disabled={busy} onClick={() => downloadDraft('xlsx')}>Draft route workbook</Button>
-        <Button disabled={busy} onClick={() => downloadDraft('pdf')}>Draft route report PDF</Button>
         <Button disabled={busy} onClick={() => downloadDraft('routes')}>Draft routes Excel</Button>
         <Button disabled={busy} onClick={() => downloadDraft('options')}>Compare home and next-closest Excel</Button>
         <Button disabled={busy} onClick={() => downloadDraft('full')}>Full draft Excel</Button>

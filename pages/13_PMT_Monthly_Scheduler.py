@@ -81,7 +81,10 @@ from src.pmt_planning import (
 )
 from src.smart_import import scan_issue_rows, scan_workbook
 from src.schedule_views import MANAGED_PMT_RUNS
-from src.pmt_run_reports import historical_route, schedule_history
+from src.pmt_run_reports import (
+    historical_route, schedule_history, pmt_export_integrity, pmt_full_team_run_index,
+    selected_full_team_rows, published_export_options,
+)
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, section_header, sidebar_nav, step_flow
 
 
@@ -384,55 +387,6 @@ def build_pmt_schedule_pdf(draft, filename, title, technician=None):
     return path
 
 
-def pmt_export_integrity(export_draft, canonical_draft=None):
-    canonical = canonical_draft.copy() if canonical_draft is not None else export_draft.copy()
-    export = export_draft.copy()
-    result = {
-        "canonical_rows": len(canonical),
-        "export_rows": len(export),
-        "canonical_unique_stores": 0,
-        "export_unique_stores": 0,
-        "duplicate_store_count": 0,
-        "missing_store_count": 0,
-        "extra_store_count": 0,
-        "valid": True,
-        "duplicates": pd.DataFrame(),
-        "missing_store_ids": [],
-        "extra_store_ids": [],
-    }
-    if export.empty:
-        return result
-    if "store_id" not in export.columns:
-        result["valid"] = False
-        return result
-    export_ids = pd.to_numeric(export["store_id"], errors="coerce").dropna().astype(int)
-    canonical_ids = pd.to_numeric(canonical.get("store_id", pd.Series(dtype=int)), errors="coerce").dropna().astype(int)
-    export_set = set(export_ids.tolist())
-    canonical_set = set(canonical_ids.tolist())
-    duplicate_ids = (
-        export_ids.value_counts()
-        .loc[lambda series: series > 1]
-        .index.astype(int)
-        .tolist()
-    )
-    missing_ids = sorted(canonical_set - export_set)
-    extra_ids = sorted(export_set - canonical_set)
-    result.update(
-        {
-            "canonical_unique_stores": len(canonical_set),
-            "export_unique_stores": len(export_set),
-            "duplicate_store_count": len(duplicate_ids),
-            "missing_store_count": len(missing_ids),
-            "extra_store_count": len(extra_ids),
-            "missing_store_ids": missing_ids,
-            "extra_store_ids": extra_ids,
-            "valid": len(export) == len(canonical) and not duplicate_ids and not missing_ids and not extra_ids,
-        }
-    )
-    if duplicate_ids:
-        duplicate_mask = pd.to_numeric(export["store_id"], errors="coerce").astype("Int64").isin(duplicate_ids)
-        result["duplicates"] = export[duplicate_mask].copy()
-    return result
 
 
 def render_pmt_export_controls(export_draft, key_prefix, canonical_draft=None, *, saved_run=None, full_team_rows=None):
@@ -565,52 +519,11 @@ def published_pmt_run_export_draft(run_id):
 
 
 def pmt_selected_full_team_rows(run, session=None):
-    start, end = scalar_date(run["cycle_start"]), scalar_date(run["cycle_end"])
-    if not start or not end or end < start:
-        raise ValueError("The selected saved run has an invalid cycle date range.")
-    run_id = int(run["id"])
-    rows = get_current_active_pmt_schedule_rows(
-        run_id, start_date=start, end_date=end, include_completed=True, deduplicate=False, session=session
-    )
-    if rows.empty:
-        return rows
-    dates = pd.to_datetime(rows["schedule_date"], errors="coerce")
-    if not pd.to_numeric(rows["pmt_schedule_run_id"], errors="coerce").eq(run_id).all() or not dates.between(
-        pd.Timestamp(start), pd.Timestamp(end),
-    ).all():
-        raise ValueError("The export rows do not belong to the selected run and cycle. Reopen Export and select the run again.")
-    return rows.assign(
-        month_start=dates.dt.to_period("M").dt.to_timestamp().dt.date,
-        month=dates.dt.strftime("%B %Y"),
-    )
+    return selected_full_team_rows(run, session, get_current_active_pmt_schedule_rows)
 
 
 def pmt_published_export_options(runs):
-    """Keep the newest copy of an identical active route for the same named cycle."""
-    listed_runs = []
-    active_routes = {}
-    seen_routes = set()
-    route_columns = ["employee_id", "store_id", "schedule_date", "sequence_number"]
-    if runs.empty:
-        return runs, active_routes
-    for run in runs.sort_values(["created_at", "id"], ascending=False, na_position="last").to_dict("records"):
-        if not is_editable_pmt_run_status(run["status"]):
-            continue
-        active = published_pmt_run_export_draft(run["id"])
-        if active.empty:
-            continue
-        stops = frozenset(
-            active[route_columns].astype("string").fillna("").itertuples(index=False, name=None)
-        )
-        signature = (clean(run["run_name"]).casefold(), run["cycle_start"], run["cycle_end"], stops)
-        if signature in seen_routes:
-            continue
-        seen_routes.add(signature)
-        run["technician_count"] = active["employee_id"].nunique()
-        run["store_count"] = active["store_id"].nunique()
-        listed_runs.append(run)
-        active_routes[run["id"]] = active
-    return pd.DataFrame(listed_runs, columns=runs.columns), active_routes
+    return published_export_options(runs, published_pmt_run_export_draft)
 
 
 
@@ -627,22 +540,6 @@ def pmt_shared_run_index(run_ids):
     return run_ids.index(preferred) if preferred in run_ids else 0
 
 
-def pmt_full_team_run_index(runs_df):
-    if runs_df.empty or "id" not in runs_df.columns:
-        return 0
-    ranked = runs_df.copy().reset_index(drop=True)
-    ranked["_technician_count"] = pd.to_numeric(ranked.get("technician_count"), errors="coerce").fillna(0)
-    ranked["_store_count"] = pd.to_numeric(ranked.get("store_count"), errors="coerce").fillna(0)
-    ranked["_created_sort"] = pd.to_datetime(ranked.get("created_at"), errors="coerce")
-    ranked["_id_sort"] = pd.to_numeric(ranked.get("id"), errors="coerce").fillna(0)
-    ranked = ranked.sort_values(
-        ["_technician_count", "_store_count", "_created_sort", "_id_sort"],
-        ascending=[False, False, False, False],
-        na_position="last",
-    )
-    selected_id = int(ranked.iloc[0]["id"])
-    run_ids = [int(value) for value in runs_df["id"].tolist()]
-    return run_ids.index(selected_id) if selected_id in run_ids else 0
 
 
 def pmt_shared_employee_index(employee_ids):

@@ -89,6 +89,10 @@ small{font-size:12px}
 .weekly-service details{margin-top:auto;color:var(--muted)}
 .weekly-service summary{cursor:pointer;font-weight:650}
 .weekly-service p{color:var(--muted)}
+.pmt-export{align-items:stretch;margin-block:16px}
+.pmt-export>*{min-width:0;max-width:100%}
+.pmt-export .button{white-space:normal;overflow-wrap:anywhere;max-width:100%;padding-block:8px}
+.pmt-export .filterbar{margin-top:4px}
 .dashboard-bars{display:grid;gap:10px}
 .dashboard-bars .filterbar i{width:10px;height:10px;border-radius:50%}
 .dashboard-bars .filterbar .button{margin-left:0}

@@ -402,23 +402,24 @@ function AssignmentHistory({ path, options, onExpired }) {
 }
 
 const PmtHistory = lazy(() => import('./PmtHistory'))
+const PmtExportReview = lazy(() => import('./PmtExportReview'))
 
-export function PublishedSchedules({ workspace, initialRun = '', onExpired }) {
+export function PublishedSchedules({ workspace, initialRun = '', navigate, onExpired }) {
   const [history, setHistory] = useState(false)
+  const [selected, setSelected] = useState(String(initialRun))
   return <><h1>Published schedules</h1>
     <div className="filterbar">
       <Button aria-pressed={!history} onClick={() => setHistory(false)}>Published routes</Button>
       <Button aria-pressed={history} onClick={() => setHistory(true)}>Schedule history and revisions</Button>
     </div>
-    {history ? <Suspense fallback={<Pending />}><PmtHistory workspace={workspace} initialRun={initialRun} onExpired={onExpired} /></Suspense> :
-      <PublishedRoutes workspace={workspace} initialRun={initialRun} onExpired={onExpired} />}
+    {history ? <Suspense fallback={<Pending />}><PmtHistory workspace={workspace} initialRun={selected} onExpired={onExpired} /></Suspense> :
+      <PublishedRoutes workspace={workspace} initialRun={initialRun} selected={selected} setSelected={setSelected} navigate={navigate} onExpired={onExpired} />}
   </>
 }
 
-function PublishedRoutes({ workspace, initialRun, onExpired }) {
+function PublishedRoutes({ workspace, initialRun, selected, setSelected, navigate, onExpired }) {
   const base = 'workspaces/' + workspace + '/published-schedules'
-  const { data, error } = useResource(base, onExpired)
-  const [selected, setSelected] = useState(initialRun)
+  const { data, error } = useResource(base + '?' + new URLSearchParams({ catalog: 'exports', selected: initialRun }), onExpired)
   const run = selected ? data?.find(row => String(row.id) === selected) : data?.[0]
   return <>
     {!data ? <Pending error={error} /> : !run && selected ? <Panel title="Schedule unavailable">
@@ -426,19 +427,24 @@ function PublishedRoutes({ workspace, initialRun, onExpired }) {
       <Button onClick={() => setSelected('')}>Browse available schedules</Button>
     </Panel> : run ? <>
       <Panel title="PMT schedule runs"><Select label="Schedule run" value={String(run.id)} options={data.map(row => ({ value: String(row.id),
-        label: '#' + row.id + ' · ' + row.run_name + ' · ' + row.cycle_start + ' to ' + row.cycle_end + ' · ' + row.status }))}
-        onChange={setSelected} /></Panel><ScheduleRun key={run.id} run={run} base={base} onExpired={onExpired} />
+        label: '#' + row.id + ' · ' + row.run_name + ' · ' + row.cycle_start + ' to ' + row.cycle_end + ' · ' + row.status +
+          (row.active_people != null ? ' · ' + row.active_people + ' PMTs · ' + row.active_stores + ' active stores' : '') }))}
+        onChange={setSelected} /></Panel><ScheduleRun key={run.id} run={run} base={base} navigate={navigate} onExpired={onExpired} />
     </> : <Panel title="PMT schedule runs"><p className="empty">No published or historical PMT schedules are available.</p></Panel>}
   </>
 }
 
-function ScheduleRun({ run, base, onExpired }) {
+function ScheduleRun({ run, base, navigate, onExpired }) {
   const [range, setRange] = useState({ start: run.cycle_start, end: run.cycle_end })
   const [technician, setTechnician] = useState('')
   const [showMap, setShowMap] = useState(false)
   const valid = !range.start || !range.end || range.start <= range.end
   const params = new URLSearchParams(valid ? range : {})
   const path = base + '/' + run.id
+  const published = run.status.trim().toLowerCase() === 'published'
+  const review = useResource(published ? path + '?variant=active' : null, onExpired)
+  const canExport = !published || review.data?.valid
+  const fullCycle = !technician && range.start === run.cycle_start && range.end === run.cycle_end
   const { data, error } = useResource(path + '?' + params, onExpired)
   const visible = valid && data ? data.filter(row => !technician || String(row.employee_id) === technician) : []
   const routes = useMemo(() => {
@@ -452,17 +458,25 @@ function ScheduleRun({ run, base, onExpired }) {
     return [...groups.values()].map(rows => rows.sort((a, b) => a.schedule_date.localeCompare(b.schedule_date) || a.sequence_number - b.sequence_number)
       .map(row => [row.longitude, row.latitude]))
   }, [visible])
-  return <Panel title={run.run_name} subtitle={run.status + ' · ' + run.cycle_start + ' to ' + run.cycle_end}>
+  return <Panel title={run.run_name} subtitle={'Run #' + run.id + ' · ' + run.status + ' · ' + run.cycle_start + ' to ' + run.cycle_end}>
+    {published && (review.data ? <Suspense fallback={<Pending />}>
+      <PmtExportReview review={review.data} path={path} manage={() => navigate('PMT Monthly Scheduler', String(run.id))} />
+    </Suspense> : <Pending error={review.error} />)}
+    <h3>Saved stops including completed visits</h3>
+    {published && canExport && review.data.saved > 0 && <div className="download-row">
+      <a className="button primary" href={'/api/' + path + '?variant=route-report&format=xlsx'}>Full team Excel · Run #{run.id}</a>
+      <span>Entire saved cycle · {review.data.saved} stops</span>
+    </div>}
     <div className="filterbar"><label className="select-control">Start date <input type="date" value={range.start} onChange={event => setRange({ ...range, start: event.target.value })} /></label>
       <label className="select-control">End date <input type="date" value={range.end} onChange={event => setRange({ ...range, end: event.target.value })} /></label>
       <Select label="Technician" value={technician} onChange={setTechnician} options={[{ value: '', label: 'All' }, ...new Map((data ?? []).filter(row => row.technician).map(row => [row.employee_id, { value: String(row.employee_id), label: row.technician }])).values()]} />
       <Button onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide route map' : 'Show route map'}</Button>
     </div>
     {!valid ? <p role="alert">Choose an end date on or after the start date.</p> : !data ? <Pending error={error} /> : <>
-      <div className="download-row">{['xlsx', 'pdf'].map(format => <a className="button" key={format} href={'/api/' + path + '?' + new URLSearchParams({ ...range, format })}><Download size={16} />{format === 'xlsx' ? 'Team table Excel' : 'Team table PDF'}</a>)}</div>
-      <div className="download-row">{['xlsx', 'pdf'].map(format => <a className="button" key={format}
+      {canExport && data.length > 0 && <div className="download-row">{['xlsx', 'pdf'].map(format => <a className="button" key={format} href={'/api/' + path + '?' + new URLSearchParams({ ...range, format })}><Download size={16} />{format === 'xlsx' ? 'Team table Excel' : 'Team table PDF'}</a>)}</div>}
+      {canExport && visible.length > 0 && <div className="download-row">{(published && fullCycle ? ['pdf'] : ['xlsx', 'pdf']).map(format => <a className="button" key={format}
         href={'/api/' + path + '?' + new URLSearchParams({ ...range, format, variant: 'route-report', employee: technician })}>
-        <Download size={16} />{format === 'xlsx' ? 'Route workbook' : 'Route report PDF'}</a>)}</div>
+        <Download size={16} />{format === 'xlsx' ? 'Route workbook' : 'Route report PDF'}</a>)}</div>}
       {showMap && <Suspense fallback={<Pending />}>
         <p className="thresholds">Dashed lines connect stops in schedule order. They do not show driving directions.</p>
         <GeographicMap title="PMT schedule route map" stores={visible} routes={routes} fitKey={technician + ":" + range.start + ":" + range.end}

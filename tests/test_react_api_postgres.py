@@ -3938,6 +3938,72 @@ def test_edited_rebalance_and_filtered_exports(api_environment):
             ]
 
 
+def test_pmt_export_catalog_integrity_and_individual_downloads(api_environment, monkeypatch):
+    from openpyxl import load_workbook
+    from reportlab import rl_config
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    monkeypatch.setattr(rl_config, "pageCompression", 0)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.pmt_schedule_runs
+                (run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('January cycle','2027-01-01','2027-06-30',6,8,'Published',now()+interval '1 second',now()),
+                   ('Two technicians','2027-01-01','2027-06-30',6,8,'Published',now(),now()),
+                   ('Conflicting plan','2027-01-01','2027-06-30',6,8,'Published',now(),now());
+            insert into fp_member.stores (store_number,city,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('303','Review',40,-83,2,true,now(),now()), ('404','Review',40.1,-82.9,1,true,now(),now());
+            insert into fp_member.schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,employee_id,pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-10',1,1,1,3,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-01-10',1,1,1,4,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-01-12',2,(select id from fp_member.stores where store_number='404'),1,4,'PMT','Completed',false,now(),now()),
+                   (1,'2027-02-11',1,(select id from fp_member.stores where store_number='303'),2,4,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-03-10',1,1,1,5,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-04-10',2,1,2,5,'PMT','Scheduled',false,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/published-schedules"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        for user in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
+            catalog = client.get(base + "?catalog=exports").json()
+            assert catalog[0]["id"] == 4 and catalog[0]["active_people"] == 2
+            assert {row["id"] for row in catalog} == {3, 4, 5}
+            assert 1 in [row["id"] for row in client.get(base + "?catalog=exports&selected=1").json()]
+            info = client.get(base + "/4?variant=active").json()
+            assert info["valid"] and info["saved"] == 3 and info["export_rows"] == 2
+            assert [row["stores"] for row in info["monthly"]] == [1, 1]
+            assert client.get(base + "/4?variant=active&employee=999&format=xlsx").status_code == 400
+            if user != "admin":
+                assert client.get(base.replace("/3/", "/4/") + "/4?variant=raw&format=xlsx").status_code == 403
+            def book(query):
+                response = client.get(base + "/4?" + query + "&format=xlsx")
+                assert response.is_success, response.text[:150] if not response.is_success else ""
+                return load_workbook(BytesIO(response.content))
+
+            saved = book("variant=route-report")
+            assert dict(list(saved["Schedule Details"].values)[1:])["Run ID"] == 4
+            assert {row[3] for row in list(saved["Full Team"].values)[1:]} == {"101", "303", "404"}
+            individual = book("variant=active&employee=2")
+            assert list(individual["Full Team"].values)[1:] == [
+                ("Second PMT", "February 2027", 1, "303", None, "Review", None, None)]
+            headers, *rows = book("variant=raw").active.values
+            assert [row[headers.index("store_number")] for row in rows] == ["101", "303"]
+            pdf = client.get(base + "/4?variant=active&employee=2&format=pdf").content
+            assert pdf.startswith(b"%PDF") and b"Second PMT" in pdf and b"Field Technician" not in pdf
+            problem = client.get(base + "/5?variant=active").json()
+            assert not problem["valid"] and len(problem["conflicts"]) == 2
+            assert problem["duplicate_store_count"] == 1
+            assert "previous technician" in problem["conflicts"][1]["conflict_type"]
+            for variant in ("route-report", "active", "raw", "table"):
+                assert client.get(base + "/5?variant=" + variant + "&format=xlsx").status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=2 where id=1")
+        assert client.get(base + "/4?variant=route-report&format=xlsx&employee=2").status_code == 409
+
+
 def test_pmt_saved_history_preserves_inactive_stops_and_workbook(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

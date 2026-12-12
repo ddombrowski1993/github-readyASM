@@ -1611,7 +1611,14 @@ def pmt_history(request):
 def schedule_runs(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        return safe_json(workflows.published_runs(session))
+        runs = workflows.published_runs(session)
+        if request.query_params.get("catalog") == "exports":
+            from src.pmt_run_reports import export_catalog
+
+            selected = request.query_params.get("selected", "")
+            requested = int(selected) if selected.isascii() and selected.isdecimal() and len(selected) <= 9 else None
+            runs = export_catalog(session, runs, requested)
+        return safe_json(runs)
 
 
 def schedule_stops(request):
@@ -1624,11 +1631,12 @@ def schedule_stops(request):
     download = params.get("format")
     variant = params.get("variant", "table")
     formats = {"table": {None, "xlsx", "pdf"}, "route-report": {"xlsx", "pdf"},
+               "active": {None, "xlsx", "pdf"}, "raw": {"xlsx"},
                "run-register": {None, "xlsx", "csv"}}
     if variant not in formats or download not in formats[variant]:
         raise ApiError(400, "Choose a supported schedule export.")
     employee = params.get("employee", "")
-    if employee and (not employee.isascii() or not employee.isdecimal() or len(employee) > 9):
+    if employee and (not employee.isascii() or not employee.isdecimal() or len(employee) > 9 or not int(employee)):
         raise ApiError(400, "Choose a valid technician.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         run = next((row for row in workflows.published_runs(session) if row["id"] == request.path_params["run"]), None)
@@ -1644,16 +1652,41 @@ def schedule_stops(request):
                     frame = frame.map(lambda value: "'" + value if isinstance(value, str) and value.startswith("=") else value)
                 return register_export(frame, download, f"pmt_schedule_run_{run['id']}")
             return JSONResponse({"rows": workflows.json_records(frame.head(25)), "total": len(frame)})
+        checked = None
+        published = run["status"].strip().lower() == "published"
+        if variant in {"active", "raw"} and not published:
+            raise ApiError(400, "Active exports require a published plan.")
+        if published and (variant in {"active", "raw", "route-report"} or download):
+            from src.pmt_run_reports import active_download, review_active_export, selected_full_team_rows
+
+            try:
+                checked = selected_full_team_rows(run, session)
+                active, review = review_active_export(checked)
+            except ValueError as error:
+                raise ApiError(400, str(error)) from None
+            if not download:
+                return JSONResponse(review)
+            if not review["valid"]:
+                raise ApiError(409, "Resolve duplicate or incorrectly assigned stops in this run before exporting.")
+            if variant in {"active", "raw"}:
+                if start or end:
+                    raise ApiError(400, "Active schedule reports cover the whole cycle.")
+                try:
+                    content = active_download(active, "raw" if variant == "raw" else download,
+                                              int(employee) if employee else None)
+                except ValueError as error:
+                    raise ApiError(400, str(error)) from None
         if variant == "route-report":
-            content = workflows.saved_schedule_report(session, run, download, start, end, int(employee) if employee else None)
-        else:
+            content = workflows.saved_schedule_report(session, run, download, start, end,
+                                                      int(employee) if employee else None, checked=checked)
+        elif variant == "table":
             frame = workflows.published_stops(session, run, start, end)
             if download:
                 content = workflows.schedule_download(frame, run, download)
     if download:
         mime = "application/pdf" if download == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         return Response(content, media_type=mime, headers={
-            "Content-Disposition": f"attachment; filename=pmt-schedule-{run['id']}.{download}",
+            "Content-Disposition": f"attachment; filename=pmt-{variant}-{run['id']}{'-tech-' + employee if employee else ''}.{download}",
         })
     return JSONResponse(workflows.json_records(frame))
 

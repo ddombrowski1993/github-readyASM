@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from functools import lru_cache, partial
 from hashlib import sha256
-from io import BytesIO
 import json
 
 import pandas as pd
@@ -23,7 +22,7 @@ MODES = ("Monthly store list only", "Monthly schedule with dates", "Monthly sche
 DIRECTIONS = (planning.PMT_RECOMMENDED_ROUTE, *TERRITORY_DIRECTIONS, *planning.HOME_OPTIONS)
 PUBLISH_ACTIONS = ("new-cycle", "add-missing", "replace-unfinished")
 DRAFT_EXPORTS = {"xlsx": "xlsx", "pdf": "pdf", "full": "xlsx", "routes": "xlsx", "options": "xlsx",
-                 "unscheduled": "xlsx", "map": "html", "route-csv": "csv"}
+                 "unscheduled": "xlsx", "map": "html", "route-csv": "csv", "raw": "xlsx"}
 DRAFT_FIELDS = [
     "technician", "month", "schedule_date", "sequence_number", "store_number", "address", "city", "state",
     "distance_from_home", "miles_from_previous_stop", "estimated_drive_time", "status", "notes", "employee_id",
@@ -119,12 +118,13 @@ def export_draft(draft, overflow, data, variant):
         frame = overflow
     elif draft.empty:
         raise ValueError("Generate at least one draft stop before exporting.")
-    elif variant == "xlsx":
-        return exports.pmt_schedule_workbook_bytes(draft)
-    elif variant == "pdf":
-        output = BytesIO()
-        exports.render_pmt_schedule_pdf(draft, output, "PMT draft schedule")
-        return output.getvalue()
+    elif variant in {"xlsx", "pdf", "raw"}:
+        from src.pmt_run_reports import active_download, review_active_export
+
+        active, review = review_active_export(draft)
+        if not review["valid"]:
+            raise ValueError("Review the duplicate or incorrectly assigned stops in this draft.")
+        return active_download(active, variant, data.get("report_employee"))
     elif variant == "full":
         frame = draft[DRAFT_FIELDS]
     elif variant == "routes":
@@ -282,6 +282,9 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         payload["months"] = []
         payload["routes"] = []
         if not draft.empty:
+            from src.pmt_run_reports import review_active_export
+
+            _, payload["export_review"] = review_active_export(draft)
             for employee, stops in draft.groupby("employee_id"):
                 stops = stops.sort_values(["month_start", "sequence_number"])
                 linked = stops.assign(link_miles=planning.pmt_stop_miles(stops))

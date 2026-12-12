@@ -71,7 +71,7 @@ def records(result):
 
 def published_runs(session):
     return records(session.execute(text("""
-        select id, run_name, cycle_start, cycle_end, status, store_count, technician_count
+        select id, run_name, cycle_start, cycle_end, status, store_count, technician_count, created_at
         from pmt_schedule_runs
         where lower(trim(status)) in ('published', 'snapshot', 'archived', 'historical')
         order by cycle_start desc, id desc
@@ -93,14 +93,23 @@ def published_stops(session, run, start=None, end=None):
     return result.reindex(columns=[*SCHEDULE_FIELDS, "schedule_item_id", "employee_id", "latitude", "longitude"])
 
 
-def saved_schedule_report(session, run, format_name, start=None, end=None, employee=None):
+def saved_schedule_report(session, run, format_name, start=None, end=None, employee=None, checked=None):
     from src.pmt_schedule_exports import pmt_schedule_workbook_bytes, render_pmt_schedule_pdf
 
-    stops = get_current_active_pmt_schedule_rows(
-        run["id"], employee_id=employee, start_date=start, end_date=end, include_completed=True,
-        session=session, deduplicate=False,
-        include_snapshot=run["status"].strip().lower() in {"snapshot", "archived", "historical"},
-    )
+    if checked is None:
+        stops = get_current_active_pmt_schedule_rows(
+            run["id"], employee_id=employee, start_date=start, end_date=end, include_completed=True,
+            session=session, deduplicate=False,
+            include_snapshot=run["status"].strip().lower() in {"snapshot", "archived", "historical"},
+        )
+    else:
+        stops = checked
+        if start:
+            stops = stops[stops["schedule_date"] >= start]
+        if end:
+            stops = stops[stops["schedule_date"] <= end]
+        if employee:
+            stops = stops[stops["employee_id"] == employee]
     if format_name == "xlsx":
         return pmt_schedule_workbook_bytes(stops, saved_run=run)
     output = BytesIO()
