@@ -292,6 +292,42 @@ def year_end_projection(query, work_type, today, *, current_only=False):
     )
 
 
+CURRENT_SCHEDULE = """
+    and lower(trim(coalesce(si.status, ''))) not in ('archived','superseded','transferred','deleted')
+    and not exists (
+        select 1 from pmt_schedule_runs r where r.id = si.pmt_schedule_run_id
+        and lower(trim(coalesce(r.status, ''))) in ('snapshot','archived','historical','deleted','draft')
+    )
+"""
+
+
+def service_progress(query, group, today):
+    bet = group == "Brand Enhancement"
+    owner = "t.team_name" if bet else "e.full_name"
+    scope = "and si.status in ('Scheduled','Completed','Not Completed','Skipped','Cancelled')" if group == "PMT" else ""
+    exception = "si.status in ('Not Completed','Needs Rescheduled','Skipped','Cancelled')"
+    if bet:
+        exception += " or si.status = 'Rain Delay' or si.rain_delay = true"
+    return query(f"""
+        select coalesce({owner}, 'Unassigned') as owner, count(*) as stops,
+               count(*) filter (where si.status = 'Completed') as completed,
+               count(*) filter (where si.status = 'Not Completed') as not_completed,
+               count(*) filter (where {exception}) as exceptions,
+               count(*) filter (where si.status = 'Rain Delay' or si.rain_delay = true) as rain_delays,
+               count(*) filter (where si.status = 'Needs Rescheduled') as needs_rescheduled,
+               count(*) filter (where si.status = 'Rescheduled') as rescheduled,
+               count(*) filter (where si.schedule_date < :today and si.status in ('Scheduled','Rescheduled')
+                                  and si.rain_delay is not true) as overdue_scheduled
+        from schedule_items si
+        left join teams t on t.id = si.team_id
+        left join employees e on e.id = si.employee_id
+        where si.work_type = :group {scope} {CURRENT_SCHEDULE}
+        group by coalesce({owner}, 'Unassigned')
+        order by (count(*) filter (where si.status = 'Completed'))::numeric / count(*) desc,
+                 count(*) desc, coalesce({owner}, 'Unassigned')
+    """, {"group": group, "today": today})
+
+
 def agenda(query, group, start=None, end=None, *, exception_register=False):
     problem_statuses = (
         "'Needs Rescheduled','Rain Delay','Not Completed'" if group == "Brand Enhancement"
@@ -325,11 +361,7 @@ def agenda(query, group, start=None, end=None, *, exception_register=False):
         left join teams t on t.id = si.team_id
         left join employees e on e.id = si.employee_id
         where si.work_type = :group {scope}
-          and lower(trim(coalesce(si.status, ''))) not in ('archived','superseded','transferred','deleted')
-          and not exists (
-              select 1 from pmt_schedule_runs r where r.id = si.pmt_schedule_run_id
-              and lower(trim(coalesce(r.status, ''))) in ('snapshot','archived','historical','deleted','draft')
-          )
+          {CURRENT_SCHEDULE}
         order by {order}
     """, {"start": start, "end": end, "group": group}))
 

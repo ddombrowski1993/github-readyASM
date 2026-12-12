@@ -48,6 +48,28 @@ function ScheduleProgress({ rows, service }) {
   </Panel>
 }
 
+function ServiceProgress({ rows, service }) {
+  const bet = service === 'bet'
+  const columns = { owner: bet ? 'Team' : 'Technician', stops: 'Stops', completed: 'Completed',
+    not_completed: 'Not completed', exceptions: 'Exceptions',
+    ...(bet ? { rain_delays: 'Rain delays', needs_rescheduled: 'Needs rescheduling',
+      rescheduled: 'Rescheduled', overdue_scheduled: 'Past scheduled without completion' } : {}),
+    completion: 'Recorded completion' }
+  const totals = rows.reduce((sum, row) => ({
+    stops: sum.stops + row.stops, completed: sum.completed + row.completed, exceptions: sum.exceptions + row.exceptions,
+  }), { stops: 0, completed: 0, exceptions: 0 })
+  return <Panel title="Workspace service progress" subtitle="Current schedules across all dates. Completion uses recorded results.">
+    <div className="stats-grid">
+      <Stat label="Scheduled stops" value={totals.stops} icon={CalendarDays} tone="blue" />
+      <Stat label="Recorded completions" value={totals.completed} icon={Activity} tone="green" />
+      <Stat label="Schedule exceptions" value={totals.exceptions} icon={Activity} tone="orange" />
+    </div>
+    <Grid id="owner" columns={columns} rows={rows.map(row => ({
+      ...row, completion: (row.completed * 100 / row.stops).toFixed(1) + '%',
+    }))} />
+  </Panel>
+}
+
 function PMTRunRegister({ workspace, onExpired }) {
   const base = 'workspaces/' + workspace + '/published-schedules'
   const runs = useResource(base, onExpired)
@@ -193,6 +215,7 @@ function WorkspaceSchedule({ workspace, navigate, onExpired }) {
           <Stat key={key} label={label} value={data.totals[key]} icon={Activity} tone={['blue', 'orange', 'teal'][index]} />)}
       </div>
       {!groupIsAll && <ScheduleProgress key={group} rows={rows} service={group} />}
+      {data.progress && <ServiceProgress rows={data.progress} service={group} />}
       {data.projection && <Panel title="Year-end projection" subtitle="Workspace-wide for the selected service. Agenda filters do not change these figures.">
         <div className="stats-grid">
           <Stat label="Active assigned stores" value={data.projection.active_stores} icon={Activity} tone="green" />
