@@ -1979,6 +1979,11 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         assert (stop["schedule_date"][:10], stop["stop"], stop["status"], stop["notes"]) == (
             "2027-01-27", 3, "Completed", "BET fixture completed")
         assert edited["history"][0]["adjustment_type"] == "BET schedule stop edited"
+        assert edited["summary"]["total"] == 2
+        assert edited["summary"]["completed"] == edited["summary"]["remaining"] == 1
+        assert edited["summary"]["original_finish"][:10] == "2027-01-12"
+        assert edited["summary"]["current_finish"][:10] == "2027-01-20"
+        assert sum(row["Count"] for row in edited["daily"]) == 3
         deferred_stop = detail + "/stops/" + str(edited["stops"][0]["id"])
         completion = {"date": "2027-01-19", "sequence": 1, "status": "Completed", "notes": "Indoor repair done"}
         for _ in range(2):

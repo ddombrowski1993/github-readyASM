@@ -193,6 +193,16 @@ function PublishedBet({ workspace, revision, onExpired }) {
           setUpdates(value => value + 1)
         }} />}
       {!details.data ? <Pending error={details.error} /> : <>
+        <div className="stats-grid" aria-label="BET run summary">
+          {[['total', 'BET stops', 'blue'], ['completed', 'Completed', 'green'], ['remaining', 'Remaining', 'orange'],
+            ['original_finish', 'Original stop finish', 'teal'], ['current_finish', 'Current finish', 'blue'],
+            ['revision', 'Revision entries', 'teal']].map(([key, label, tone]) => {
+              const value = details.data.summary[key]
+              return <Stat key={key} label={label} value={typeof value === 'string' ? value.slice(0, 10) : value ?? 'Unavailable'}
+                icon={CalendarDays} tone={tone} />
+            })}
+        </div>
+        {details.data.summary.last_adjustment_date && <p>Latest revision {details.data.summary.last_adjustment_date.slice(0, 10)} · {details.data.summary.last_adjustment_reason}</p>}
         <BetRunDelete key={run.id + ':delete:' + updates} run={run} path={path} stops={details.data.stops} onExpired={onExpired}
           onDeleted={result => {
             setNotice('Deleted ' + result.name + ' and ' + result.items + ' stops.')
@@ -217,6 +227,10 @@ function PublishedBet({ workspace, revision, onExpired }) {
         <Grid id="id" columns={{ schedule_date: 'Date', stop: 'Stop', store_number: 'Store', address: 'Address',
           city: 'City', team_name: 'Team', work_type: 'Work type', status: 'Status', notes: 'Notes' }}
           rows={details.data.stops.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))} />
+        <details><summary>Daily BET schedule status</summary>
+          <Grid id="key" columns={{ schedule_date: 'Date', team_name: 'Team', work_type: 'Work type', status: 'Status', Count: 'Stops' }}
+            rows={details.data.daily.map((row, key) => ({ ...row, key, schedule_date: row.schedule_date?.slice(0, 10) }))} />
+        </details>
         {!!details.data.history.length && <>
           <h3>Revision history</h3>
           <Grid id="revision" columns={{ revision: 'Revision', change_date: 'Date', adjustment_type: 'Adjustment', notes: 'Notes' }}

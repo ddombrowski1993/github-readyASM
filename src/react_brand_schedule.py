@@ -48,7 +48,8 @@ def published_items(query, schedule_id):
     return query(
         """
         select si.id, si.team_id, si.schedule_date, si.sequence_number as stop, s.store_number, s.address, s.city,
-               t.team_name, si.work_type, si.status, coalesce(si.completion_notes, si.weather_notes, '') as notes
+               t.team_name, si.work_type, si.status, coalesce(si.completion_notes, si.weather_notes, '') as notes,
+               si.original_schedule_date
         from schedule_items si
         left join stores s on s.id = si.store_id
         left join teams t on t.id = si.team_id
@@ -208,8 +209,9 @@ def edit_published_stop(session, run, stop, data, actor):
     item = session.scalar(item_query.with_for_update())
     if item is None:
         return False
-    if status in ("Rain Delay", "Needs Rescheduled"):
+    if scheduled != item.schedule_date or status in ("Rain Delay", "Needs Rescheduled"):
         item.original_schedule_date = item.original_schedule_date or item.schedule_date
+    if status in ("Rain Delay", "Needs Rescheduled"):
         item.rain_delay = status == "Rain Delay"
     item.schedule_date = scheduled
     item.sequence_number = sequence
@@ -249,6 +251,26 @@ def published_log(query, run):
            or (table_name in ('schedule_items','deferred_work_orders') and description ~ :run_reference)
         order by created_at desc, id desc
     """, {"run": run, "run_reference": rf"\mschedule_id={run}\M"})
+
+
+def published_summary(stops, run, history):
+    brand = stops[stops["work_type"].eq(GROUP)]
+    unfinished = brand[brand["status"].isin(("Scheduled", "Needs Rescheduled", "Rain Delay", "Rescheduled", "Not Completed"))]
+    finish_rows = unfinished if not unfinished.empty else brand
+    completed = int(brand["status"].eq("Completed").sum())
+    original = brand["original_schedule_date"].fillna(brand["schedule_date"]).max()
+    last = history.iloc[0] if not history.empty else {}
+    return {
+        "total": len(brand), "completed": completed, "remaining": len(brand) - completed,
+        "original_finish": original if not brand.empty else run["end_date"],
+        "current_finish": finish_rows["schedule_date"].max() if not finish_rows.empty else run["end_date"],
+        "revision": len(history), "last_adjustment_date": last.get("change_date"),
+        "last_adjustment_reason": last.get("adjustment_type"),
+    }
+
+
+def published_daily(stops):
+    return stops.groupby(["schedule_date", "team_name", "work_type", "status"], dropna=False).size().reset_index(name="Count")
 
 
 def options(session, *, manual=False, exclude_completed=True):

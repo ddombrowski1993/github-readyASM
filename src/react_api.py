@@ -1878,16 +1878,20 @@ def bet_published(request):
         runs = react_brand_schedule.published_runs(query)
         if run is None:
             return JSONResponse(workflows.json_records(runs))
-        if run not in set(runs["id"]):
+        selected = runs[runs["id"].eq(run)]
+        if selected.empty:
             raise ApiError(404, "BET schedule not found.")
         stops = react_brand_schedule.published_items(query, run)
         history = react_brand_schedule.published_log(query, run)
         choices = react_brand_schedule.deferred_choices(query) if not export else None
     if not export:
-        return JSONResponse({"stops": workflows.json_records(stops), "history": workflows.json_records(history),
+        summary = react_brand_schedule.published_summary(stops, selected.iloc[0], history)
+        return safe_json({"stops": workflows.json_records(stops), "history": workflows.json_records(history),
+                             "summary": summary, "daily": workflows.json_records(react_brand_schedule.published_daily(stops)),
                              "deferred_choices": workflows.json_records(choices)})
+    stops = stops.drop(columns="original_schedule_date")
     if export == "daily":
-        frame = stops.groupby(["schedule_date", "team_name", "work_type", "status"], dropna=False).size().reset_index(name="Count")
+        frame = react_brand_schedule.published_daily(stops)
     elif export == "deferred":
         frame = stops[stops["work_type"].eq("Deferred Work Order")]
     else:
