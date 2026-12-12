@@ -4,17 +4,112 @@ import { Button, Panel, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
 import { Grid } from './workflows'
 
-const conflictColumns = {
-  store_number: 'Store', schedule_date: 'Scheduled date', schedule_name: 'Run',
-  scheduled_technician: 'Scheduled technician', assigned_technician: 'Assigned technician',
-  conflict_type: 'Conflict', recommended_action: 'Recommended action',
+const initialFilters = { technician: '', type: '', month: '', timing: '', transferable: false }
+const choices = values => [{ value: '', label: 'All' }, ...new Set(values.filter(Boolean).sort())]
+const techColumns = { technician: 'Technician', assigned_stores: 'Assigned stores',
+  future_schedule_items: 'Unfinished stops', reconciliation_status: 'Status' }
+
+function issueLabel({ color, conflict_type }) {
+  const tone = color === 'Purple' ? 'violet' : color.toLowerCase() || 'gray'
+  return <span className={'health-status ' + tone}>{conflict_type}</span>
 }
 
-export default function PmtReconciliation({ workspace, onExpired }) {
+function ScanSummary({ data }) {
+  const info = data.diagnostics
+  return <>
+    <p>{info.assignments_loaded} assignments · {info.schedule_runs_scanned} runs · {info.schedule_items_loaded} unfinished stops · Refreshed {new Date(info.scan_timestamp).toLocaleString()}</p>
+    {info.assignment_source && <details>
+      <summary>Reconciliation scan diagnostics</summary>
+      <Grid id="name" columns={{ name: 'Diagnostic', value: 'Scan result' }} rows={Object.entries(info).map(([key, value]) => ({
+        name: key.replaceAll('_', ' '), value: Array.isArray(value) ? value.join(', ') : String(value),
+      }))} />
+    </details>}
+  </>
+}
+
+function MonthReview({ label, rows, proposed = false }) {
+  const groups = new Map()
+  for (const row of rows) {
+    if (!groups.has(row.month)) groups.set(row.month, [])
+    groups.get(row.month).push({ ...row, schedule_date: row.schedule_date?.slice(0, 10) })
+  }
+  return <details>
+    <summary>{label} · {rows.length} stops</summary>
+    {[...groups].sort((a, b) => a[1][0].schedule_date.localeCompare(b[1][0].schedule_date)).map(([name, stops]) =>
+      <details className="help-section" key={name}>
+        <summary>{name} · {stops.length} stops</summary>
+        <Grid rows={stops} columns={{ schedule_date: 'Date', sequence_number: 'Stop', technician: 'Technician',
+          store_number: 'Store', city: 'City', state: 'State', status: 'Status', schedule_name: 'Run',
+          ...(proposed ? { proposed_change: 'Proposed change' } : {}) }} />
+      </details>)}
+  </details>
+}
+
+function Conflicts({ data, selection, choose, filters, filter, busy }) {
+  const { conflicts } = data
+  const published = new Set(data.runs.map(row => row.id))
+  const eligible = row => published.has(row.pmt_schedule_run_id) && row.assigned_employee_id &&
+    row.scheduled_employee_id && row.assigned_employee_id !== row.scheduled_employee_id
+  const shown = conflicts.filter(row =>
+    (!filters.technician || [row.assigned_technician, row.scheduled_technician].includes(filters.technician)) &&
+    (!filters.type || row.conflict_type === filters.type) &&
+    (!filters.month || row.month === filters.month) &&
+    (!filters.timing || row.work_timing === filters.timing) &&
+    (!filters.transferable || eligible(row)))
+  const ids = shown.filter(eligible).map(row => row.schedule_item_id)
+  const selected = new Set(selection)
+  const select = (key, value) => filter({ ...filters, [key]: value })
+  return <>
+    <details>
+      <summary>Conflict color guide</summary>
+      {data.legend.map(row => <p key={row.color}>{issueLabel({ color: row.color, conflict_type: row.color })} {row.meaning}</p>)}
+    </details>
+    <div className="filterbar">
+      <Select label="Technician filter" value={filters.technician} disabled={busy} onChange={value => select('technician', value)}
+        options={choices(conflicts.flatMap(row => [row.assigned_technician, row.scheduled_technician]))} />
+      <Select label="Conflict type" value={filters.type} disabled={busy} onChange={value => select('type', value)}
+        options={choices(conflicts.map(row => row.conflict_type))} />
+      <Select label="Conflict month" value={filters.month} disabled={busy} onChange={value => select('month', value)}
+        options={choices(conflicts.map(row => row.month))} />
+      <Select label="Work timing" value={filters.timing} disabled={busy} onChange={value => select('timing', value)}
+        options={[{ value: '', label: 'All' }, 'Earlier unfinished work', 'Effective-date/future work']} />
+      <label className="checkbox-row"><input type="checkbox" disabled={busy} checked={filters.transferable}
+        onChange={event => select('transferable', event.target.checked)} /> Show transferable only</label>
+      <Button disabled={busy} onClick={() => filter(initialFilters)}>Reset conflict filters</Button>
+    </div>
+    <div className="filterbar">
+      <label className="checkbox-row"><input type="checkbox" disabled={busy || !ids.length || ids.length > 500}
+        checked={!!ids.length && ids.every(id => selected.has(id))}
+        onChange={event => choose(event.target.checked ? ids : [])} /> Select all visible transfers</label>
+      <strong>{selection.length} selected · {shown.length} conflicts shown</strong>
+    </div>
+    {ids.length > 500 && <p>Filter to 500 or fewer transfers per review.</p>}
+    <Grid id="schedule_item_id" rows={shown.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10),
+      assignment_effective_date: row.assignment_effective_date?.slice(0, 10), conflict_type: issueLabel(row) }))}
+      columns={conflictColumns} action={row => eligible(row) ? <input type="checkbox"
+        disabled={busy || (!selected.has(row.schedule_item_id) && selection.length >= 500)}
+        aria-label={'Compare reassignment for store ' + row.store_number} checked={selected.has(row.schedule_item_id)}
+        onChange={event => choose(event.target.checked ? [...selection, row.schedule_item_id] : selection.filter(id => id !== row.schedule_item_id))} />
+        : 'Manual review'} />
+  </>
+}
+
+
+const conflictColumns = {
+  store_number: 'Store', work_timing: 'Timing', schedule_date: 'Scheduled date', schedule_name: 'Run',
+  scheduled_technician: 'Scheduled technician', assigned_technician: 'Assigned technician',
+  conflict_type: 'Conflict', recommended_action: 'Recommended action',
+  city: 'City', state: 'State', status: 'Status', assignment_effective_date: 'Effective date',
+  resolution: 'Resolution', schedule_item_id: 'Item ID',
+}
+
+export default function PmtReconciliation({ workspace, initialRun = '', navigate, onExpired }) {
   const local = new Date()
   const today = new Date(local.getTime() - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
   const [date, setDate] = useState(today)
-  const [run, setRun] = useState('')
+  const [run, setRun] = useState(initialRun)
+  const [preset, setPreset] = useState('today')
+  const [filters, setFilters] = useState(initialFilters)
   const [snapshot, setSnapshot] = useState('')
   const [reason, setReason] = useState('')
   const [target, setTarget] = useState(10)
@@ -25,13 +120,18 @@ export default function PmtReconciliation({ workspace, onExpired }) {
   const [result, setResult] = useState('')
   const [busy, setBusy] = useState(false)
   const [exportError, setExportError] = useState('')
-  const [allDates, setAllDates] = useState(false)
-  const params = new URLSearchParams({ date, run, 'all-dates': allDates, revision })
+  const [allDates, setAllDates] = useState(true)
+  const params = new URLSearchParams({ date, preset, run, 'all-dates': allDates, revision })
   const endpoint = 'workspaces/' + workspace + '/pmt-reconciliation?' + params
-  const { data, error } = useResource(endpoint, onExpired, true)
+  const { data, error } = useResource(endpoint, onExpired)
 
   function resetComparison() {
-    setSelection([])
+    setFilters(initialFilters)
+    setResult('')
+    choose([])
+  }
+  function choose(values) {
+    setSelection(values)
     setComparison(null)
     setConfirmed(false)
     setExportError('')
@@ -48,7 +148,8 @@ export default function PmtReconciliation({ workspace, onExpired }) {
       setConfirmed(false)
       if (apply) {
         resetComparison()
-        setResult(response.transferred + ' stops transferred. ' + response.snapshots_created + ' schedule snapshots saved.')
+        setResult(response.transferred + ' stops transferred. ' + response.snapshots_created + ' snapshots saved · ' +
+          response.superseded + ' superseded · ' + response.rebuilt_rows + ' rebuilt · ' + response.rebuild_overflow + ' in overflow.')
         setRevision(value => value + 1)
       } else {
         setComparison(response)
@@ -60,13 +161,14 @@ export default function PmtReconciliation({ workspace, onExpired }) {
     } finally { setBusy(false) }
   }
 
-  async function download(compareWorkbook = false) {
+  async function download(compareWorkbook = false, history = '') {
     setBusy(true)
     setExportError('')
     try {
       const path = compareWorkbook ? ('workspaces/' + workspace + '/pmt-reconciliation/compare?' + params) : endpoint
       const payload = compareWorkbook ? { stops: selection, target: Number(target), export: true, signature: comparison.signature } : { reason }
-      const response = await fetch('/api/' + path, {
+      const response = history ? await fetch('/api/workspaces/' + workspace + '/pmt-reconciliation/' + run + '/history?' +
+        new URLSearchParams(history === 'updated' ? { format: history } : { snapshot })) : await fetch('/api/' + path, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       })
       if (response.status === 401) { onExpired(); return }
@@ -77,7 +179,7 @@ export default function PmtReconciliation({ workspace, onExpired }) {
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement('a')
       link.href = url
-      link.download = compareWorkbook ? 'pmt-reconciliation-comparison.xlsx' : 'pmt-reconciliation.xlsx'
+      link.download = history ? 'pmt-' + history + '-' + run + '.xlsx' : compareWorkbook ? 'pmt-reconciliation-comparison.xlsx' : 'pmt-reconciliation.xlsx'
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (problem) {
@@ -87,24 +189,33 @@ export default function PmtReconciliation({ workspace, onExpired }) {
   return <>
     <Panel title="Review schedule discrepancies" subtitle="Compare saved PMT stops with current store assignments and identify work that needs attention.">
       <div className="filterbar">
-        <label className="select-control">Effective date <input type="date" value={date}
+        <Select label="Assignment effective date" value={preset} disabled={busy} onChange={value => {
+          setDate(data?.diagnostics.effective_date || today); setPreset(value); resetComparison()
+        }} options={[{ value: 'today', label: 'Immediately' }, { value: 'workday', label: 'Beginning of next workday' },
+          { value: 'month', label: 'Beginning of next month' }, { value: '', label: 'Custom' }]} />
+        <label className="select-control">Effective date <input type="date" disabled={busy} value={preset ? data?.diagnostics.effective_date || '' : date}
           onChange={event => {
-            if (event.target.value) { setDate(event.target.value); resetComparison() }
+            if (event.target.value) { setPreset(''); setDate(event.target.value); resetComparison() }
           }} /></label>
-        <Select label="Published schedule" value={run} onChange={value => { setRun(value); resetComparison() }}
+        <Select label="Published schedule" value={run} disabled={busy} onChange={value => { setRun(value); setSnapshot(''); resetComparison() }}
           options={[{ value: '', label: 'All saved schedules' }, ...(data?.runs ?? []).map(row => ({
             value: String(row.id), label: '#' + row.id + ' · ' + row.run_name,
           }))]} />
-        <label className="checkbox-row"><input type="checkbox" checked={allDates}
+        <label className="checkbox-row"><input type="checkbox" disabled={busy} checked={allDates}
           onChange={event => { setAllDates(event.target.checked); resetComparison() }} /> Scan all dates</label>
+        <Button disabled={busy} onClick={() => { resetComparison(); setRevision(value => value + 1) }}>Refresh assignments and rescan</Button>
+      </div>
+      {data && <ScanSummary data={data} />}
+      <div className="filterbar">
+        <small>Scanning all dates includes earlier unfinished work. Only eligible transfers on published plans can be applied.</small>
       </div>
     </Panel>
     {result && <p role="status">{result}</p>}
     {error || !data ? <Pending error={error} /> : <>
       <Panel title="Reconciliation workbook" subtitle="Download conflicts, schedule gaps, affected technicians, and the original color legend.">
         <div className="filterbar">
-          <label className="select-control">Report reason <input maxLength={250} value={reason}
-            onChange={event => setReason(event.target.value)} /></label>
+          <label className="select-control">Report reason <input maxLength={250} value={reason} disabled={busy}
+            onChange={event => { setReason(event.target.value); setConfirmed(false) }} /></label>
           <Button icon={Download} onClick={() => download()} disabled={busy}>Download reconciliation workbook</Button>
         </div>
         {exportError && <p role="alert">{exportError}</p>}
@@ -112,6 +223,7 @@ export default function PmtReconciliation({ workspace, onExpired }) {
       <div className="stats-grid">
         <Stat label="Schedule conflicts" value={data.conflicts.length} icon={ClipboardList} tone="orange" />
         <Stat label="Assigned stores missing a schedule" value={data.assigned_not_scheduled.length} icon={CalendarDays} tone="blue" />
+        <Stat label="Affected technicians" value={data.affected.length} icon={ClipboardList} tone="red" />
         <Stat label="Protected technicians" value={data.protected.length} icon={Shield} tone="green" />
       </div>
       {!!run && <Panel title="Reconciled schedule history" subtitle="Download remaining stops, the optional older snapshot, and changes by month.">
@@ -120,30 +232,34 @@ export default function PmtReconciliation({ workspace, onExpired }) {
             options={[{ value: '', label: 'No snapshot' }, ...data.snapshots.map(row => ({
               value: String(row.id), label: '#' + row.id + ' · ' + row.run_name,
             }))]} />
-          <a className="button" href={'/api/workspaces/' + workspace + '/pmt-reconciliation/' + run + '/history?' +
-            new URLSearchParams({ snapshot })}><Download size={16} /> Reconciled schedule package</a>
+          <Button icon={Download} disabled={busy} onClick={() => download(false, 'history')}>Reconciled schedule package</Button>
+          <Button icon={Download} disabled={busy} onClick={() => download(false, 'updated')}>Export updated schedule</Button>
+          <Button disabled={busy} onClick={() => navigate('PMT Monthly Scheduler', run)}>Manage this schedule</Button>
+          <Button disabled={busy} onClick={() => navigate('Published schedules', run)}>Full schedule exports</Button>
         </div>
       </Panel>}
       <Panel title="Schedule conflicts">
-        <Grid rows={data.conflicts.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))}
-          id="schedule_item_id" columns={conflictColumns} action={row => row.assigned_employee_id &&
-            row.assigned_employee_id !== row.scheduled_employee_id ? <input type="checkbox"
-              aria-label={'Compare reassignment for store ' + row.store_number} checked={selection.includes(row.schedule_item_id)}
-              onChange={event => {
-                setSelection(event.target.checked ? [...selection, row.schedule_item_id] : selection.filter(id => id !== row.schedule_item_id))
-                setComparison(null)
-              }} /> : null} />
+        <Conflicts data={data} selection={selection} choose={choose} filters={filters}
+          filter={value => { setFilters(value); choose([]) }} busy={busy} />
         <div className="filterbar">
-          <label className="select-control">Monthly target <input type="number" min={1} max={60} value={target}
-            onChange={event => { setTarget(event.target.value); setComparison(null) }} /></label>
-          <Button onClick={() => compare()} disabled={busy || !selection.length}>Preview selected changes</Button>
+          <label className="select-control">Monthly target <input type="number" min={1} max={50} value={target} disabled={busy}
+            onChange={event => { setTarget(event.target.value); choose(selection) }} /></label>
+          <Button onClick={() => compare()} disabled={busy || !selection.length || !Number.isInteger(Number(target)) || target < 1 || target > 50}>Preview selected changes</Button>
         </div>
         {comparison && <Panel title="Proposed schedule changes">
+          <p>{selection.length} selected · {comparison.compare.filter(row => row.change_status !== 'No change').length} changed or resequenced · {comparison.protected.length} protected PMTs · {comparison.compare.length} rows compared</p>
+          <p>Current month onward. Applying transfers rebuilds affected schedules from current assignments and the monthly target. Additional assigned stores may be included.</p>
           <Grid rows={comparison.compare.map(row => ({
             ...row, old_schedule_date: row.old_schedule_date?.slice(0, 10), new_schedule_date: row.new_schedule_date?.slice(0, 10),
           }))} columns={{ store_number: 'Store', change_status: 'Change', old_technician: 'Current technician',
             new_technician: 'Proposed technician', old_schedule_date: 'Current date', new_schedule_date: 'Proposed date',
-            old_sequence_number: 'Current stop', new_sequence_number: 'Proposed stop' }} />
+            old_sequence_number: 'Current stop', new_sequence_number: 'Proposed stop', city: 'City', state: 'State',
+            old_month: 'Current month', new_month: 'Proposed month', status: 'Status', schedule_name: 'Run', conflict_type: 'Conflict' }} />
+          <MonthReview rows={comparison.old_schedule} label="Old schedule" />
+          <MonthReview rows={comparison.new_schedule} label="New schedule preview" proposed />
+          <details><summary>Protected PMTs · {comparison.protected.length}</summary>
+            <Grid id="employee_id" columns={techColumns} rows={comparison.protected} />
+          </details>
           <Button icon={Download} onClick={() => download(true)} disabled={busy}>Download comparison workbook</Button>
           {!!comparison.compare.length && <>
             <label className="checkbox-row"><input type="checkbox" checked={confirmed}
@@ -153,12 +269,14 @@ export default function PmtReconciliation({ workspace, onExpired }) {
         </Panel>}
       </Panel>
       <Panel title="Assigned stores missing a schedule">
-        <Grid rows={data.assigned_not_scheduled} id="store_id"
-          columns={{ store_number: 'Store', assigned_technician: 'Assigned technician', conflict_type: 'Schedule gap', recommended_action: 'Recommended action' }} />
+        <Grid rows={data.assigned_not_scheduled.map(row => ({ ...row, conflict_type: issueLabel(row) }))} id="store_id"
+          columns={{ store_number: 'Store', assigned_technician: 'Assigned technician', city: 'City', state: 'State', work_timing: 'Timing', conflict_type: 'Schedule gap', recommended_action: 'Recommended action' }} />
+      </Panel>
+      <Panel title="Affected technicians">
+        <Grid rows={data.affected} id="employee_id" columns={techColumns} />
       </Panel>
       <Panel title="Protected technicians">
-        <Grid rows={data.protected} id="employee_id" columns={{ technician: 'Technician', assigned_stores: 'Assigned stores',
-          future_schedule_items: 'Upcoming stops', reconciliation_status: 'Status' }} />
+        <Grid rows={data.protected} id="employee_id" columns={techColumns} />
       </Panel>
     </>}
   </>

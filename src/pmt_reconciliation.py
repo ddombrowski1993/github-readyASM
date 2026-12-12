@@ -1489,6 +1489,27 @@ def prepare_schedule_export_view(df, is_snapshot=False, old_lookup=None):
     return view[[col for col in export_columns if col in view.columns]]
 
 
+def updated_schedule_export(rows):
+    """Keep the original updated-schedule columns and literal text on the Report sheet."""
+    rows = current_month_forward_schedule_rows(rows)
+    columns = [
+        "schedule_date", "sequence_number", "technician", "assigned_technician", "store_number",
+        "address", "city", "state", "zip", "status", "cycle_label", "schedule_source", "notes",
+    ]
+    output = pmt_excel_output_rows(rows[[col for col in columns if col in rows.columns]])
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        output.to_excel(writer, index=False, sheet_name="Report")
+        sheet = writer.book["Report"]
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        for row in sheet.iter_rows():
+            for cell in row:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
+    return buffer.getvalue()
+
+
 def current_month_forward_schedule_rows(df, cycle_start=None, cycle_end=None):
     if df.empty or "schedule_date" not in df.columns:
         return df.copy()

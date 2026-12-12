@@ -2409,6 +2409,15 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         scanned = client.get(reconciliation, params=selection)
         assert scanned.is_success, scanned.text[:500]
         changed, = scanned.json()["conflicts"]
+        assert changed["color"] == "Blue"
+        assert "scheduled_home_latitude" not in changed
+        assert "assignment_source" not in scanned.json()["diagnostics"]
+        assert len(scanned.json()["legend"]) == 6
+        assert scanned.json()["assigned_not_scheduled"][0]["color"] == "Yellow"
+        assert client.get(reconciliation, params={"preset": "invalid"}).status_code == 400
+        for key, expected in scanned.json()["presets"].items():
+            scope = selection | {"preset": key, "all-dates": "true"}
+            assert client.get(reconciliation, params=scope).json()["diagnostics"]["effective_date"] == expected
         assert (changed["store_number"], changed["scheduled_technician"], changed["assigned_technician"]) == (
             "101", "Field Technician", "Second PMT",
         )
@@ -2423,6 +2432,8 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         assert workbook["Schedule Conflicts"]["A2"].value == "Blue"
         assert client.post(reconciliation, params=selection, json={"reason": "Example"}).status_code == 403
         request_data = {"stops": [changed["schedule_item_id"]], "target": 2}
+        assert client.post(reconciliation + "/compare", params=selection, headers=headers,
+                           json=request_data | {"target": 51}).status_code == 400
         compare = client.post(reconciliation + "/compare", params=selection, headers=headers, json=request_data)
         assert compare.is_success, compare.text
         comparison, = [row for row in compare.json()["compare"] if row["store_number"] == "101"]
@@ -2461,6 +2472,22 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         assert {"New Schedule Changes", "Old Schedule Snapshot"}.issubset(package_book.sheetnames)
         assert client.get(recon_history, params={"snapshot": published["run_id"]}).status_code == 404
         assert client.get(recon_history.replace("/3/", "/4/")).status_code == 403
+        updated = client.get(recon_history, params={"format": "updated"})
+        assert updated.is_success
+        content = list(load_workbook(BytesIO(updated.content), read_only=True)["Report"].values)
+        assert content[0] == ("schedule_date", "sequence_number", "technician", "assigned_technician",
+                              "store_number", "address", "city", "state", "zip", "status", "cycle_label",
+                              "schedule_source", "notes")
+        assert any(row[2:5] == ("Second PMT", "Second PMT", "101") for row in content[1:])
+        assert client.get(recon_history.replace("/3/", "/4/"), params={"format": "updated"}).status_code == 403
+    for role in ("admin", "manager"):
+        with TestClient(create_app(), base_url=origin) as client:
+            assert client.post("/api/login", headers=headers, json={
+                "identifier": role, "password": "test-password",
+            }).is_success
+            diagnostics = client.get(reconciliation, params=selection).json()["diagnostics"]
+            assert ("assignment_source" in diagnostics) == (role == "admin")
+            assert diagnostics["assignments_loaded"] == 2
 
 
 def test_territory_rebalance_preserves_existing_assignment_layers(api_environment):

@@ -250,13 +250,16 @@ function TerritoryHistory({ path, onExpired }) {
   </> : <Pending error={error} />}</Panel>
 }
 
-export function PublishedSchedules({ workspace, onExpired }) {
+export function PublishedSchedules({ workspace, initialRun = '', onExpired }) {
   const base = 'workspaces/' + workspace + '/published-schedules'
   const { data, error } = useResource(base, onExpired)
-  const [selected, setSelected] = useState('')
-  const run = data?.find(row => String(row.id) === selected) ?? data?.[0]
+  const [selected, setSelected] = useState(initialRun)
+  const run = selected ? data?.find(row => String(row.id) === selected) : data?.[0]
   return <><h1>Published schedules</h1>
-    {!data ? <Pending error={error} /> : run ? <>
+    {!data ? <Pending error={error} /> : !run && selected ? <Panel title="Schedule unavailable">
+      <p role="alert">The selected schedule is no longer available in this workspace.</p>
+      <Button onClick={() => setSelected('')}>Browse available schedules</Button>
+    </Panel> : run ? <>
       <Panel title="PMT schedule runs"><Select label="Schedule run" value={String(run.id)} options={data.map(row => ({ value: String(row.id), label: row.run_name + ' · ' + row.status }))}
         onChange={setSelected} /></Panel><ScheduleRun key={run.id} run={run} base={base} onExpired={onExpired} />
     </> : <Panel title="PMT schedule runs"><p className="empty">No published or historical PMT schedules are available.</p></Panel>}

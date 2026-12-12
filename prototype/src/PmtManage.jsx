@@ -13,10 +13,10 @@ const key = row => String(row.schedule_item_id)
 const month = row => row.schedule_date.slice(0, 7)
 const choice = row => ({ value: key(row), label: '#' + row.sequence_number + ' · Store ' + row.store_number })
 
-export default function PmtManage({ workspace, navigate, onExpired, layers }) {
+export default function PmtManage({ workspace, navigate, initialRun = '', onExpired, layers }) {
   const endpoint = 'workspaces/' + workspace + '/pmt-manage'
   const [revision, setRevision] = useState(0)
-  const [selection, setSelection] = useState('')
+  const [selection, setSelection] = useState(initialRun)
   const [message, setMessage] = useState('')
   const [receipt, setReceipt] = useState(null)
   const runs = useResource(endpoint + '?rev=' + revision, onExpired)
@@ -50,7 +50,7 @@ export default function PmtManage({ workspace, navigate, onExpired, layers }) {
     setRevision(value => value + 1)
   }
   return <Panel title="Manage published PMT schedules" subtitle="Edit active routes without changing store assignments."
-    action={<Button onClick={() => navigate('Schedule reconciliation')}>Reconcile assignments</Button>}>
+    action={<Button onClick={() => navigate('Schedule reconciliation', selected)}>Reconcile assignments</Button>}>
     {message && <p role="status">{message}</p>}
     {receipt && <details open>
       <summary>Saved route verification · {receipt.technician}</summary>

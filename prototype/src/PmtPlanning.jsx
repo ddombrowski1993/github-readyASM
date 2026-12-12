@@ -31,10 +31,10 @@ const upcomingMonth = () => {
   return new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1)).toISOString().slice(0, 7)
 }
 
-export default function PmtPlanning({ workspace, navigate, onExpired }) {
+export default function PmtPlanning({ workspace, navigate, initialRun = '', onExpired }) {
   const endpoint = 'workspaces/' + workspace + '/pmt-planning'
   const [revision, setRevision] = useState(0)
-  const [manage, setManage] = useState(false)
+  const [manage, setManage] = useState(Boolean(initialRun))
   const [importing, setImporting] = useState(false)
   const [assigning, setAssigning] = useState(false)
   const [assignmentRevision, setAssignmentRevision] = useState(0)
@@ -54,7 +54,7 @@ export default function PmtPlanning({ workspace, navigate, onExpired }) {
       initialFile={scheduleFile} workspace={workspace} onExpired={onExpired}
       onSaved={() => { setRevision(value => value + 1); setManage(true) }} /></Suspense>}
     {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate}
-      layers={data?.technicians || []} onExpired={onExpired} /></Suspense>}
+      layers={data?.technicians || []} initialRun={revision ? '' : initialRun} onExpired={onExpired} /></Suspense>}
     {error && data && <p role="alert">{error}</p>}
     {!data ? <Pending error={error} /> : data.technicians.length ? <>
       <DraftBuilder key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />

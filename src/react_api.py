@@ -1462,6 +1462,7 @@ def schedule_stops(request):
 def pmt_reconciled_schedule_report(request):
     from src.pmt_reconciliation import (
         current_month_forward_schedule_rows, pmt_manage_run_items, reconciliation_schedule_export_workbook_bytes,
+        updated_schedule_export,
     )
     from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows, read_query
 
@@ -1487,6 +1488,12 @@ def pmt_reconciled_schedule_report(request):
         ) if snapshot else None
     if new.empty:
         raise ApiError(400, "This schedule has no remaining stops from the current month onward.")
+    if request.query_params.get("format") == "updated":
+        return Response(
+            updated_schedule_export(new),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="pmt_updated_schedule_run_{run_id}.xlsx"'},
+        )
     return Response(
         reconciliation_schedule_export_workbook_bytes(
             new, old, run_name=run["run_name"], snapshot_name=snapshot["run_name"] if snapshot else "",
@@ -1516,8 +1523,8 @@ async def pmt_reconciliation_compare(request):
     if (not isinstance(selected, list) or not 1 <= len(selected) <= 500
             or any(type(item) is not int or item < 1 for item in selected)):
         raise ApiError(400, "Select up to 500 affected stops.")
-    if type(target) is not int or not 1 <= target <= 60:
-        raise ApiError(400, "Select a monthly target from 1 to 60.")
+    if type(target) is not int or not 1 <= target <= 50:
+        raise ApiError(400, "Select a monthly target from 1 to 50.")
     apply = data.get("apply") is True
     export = data.get("export") is True
     signature = data.get("signature")
@@ -1534,8 +1541,9 @@ async def pmt_reconciliation_compare(request):
 
 
 def pmt_reconciliation_response(request, *, reason=None, comparison=None, transfer=None, export_signature=None):
-    from src.pmt_planning import first_workday
+    from src.pmt_planning import add_months, first_workday, month_start
     from src.pmt_reconciliation import (
+        RECONCILIATION_COLOR_RULES, reconciliation_row_color_name,
         apply_transfers, compare_preview, pmt_reconciliation_compare_workbook_bytes, pmt_reconciliation_package_bytes, scan,
     )
     from src.pmt_carryover import lock_import_writes
@@ -1564,6 +1572,13 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
         if identifier is not None and not any(row["id"] == identifier for row in runs):
             raise ApiError(404, "Published schedule not found.")
         query = partial(read_query, session=session)
+        today = date.today()
+        presets = {"today": today, "workday": first_workday(today + timedelta(days=1), query=query),
+                   "month": add_months(month_start(today), 1)}
+        if params.get("preset"):
+            if params["preset"] not in presets:
+                raise ApiError(400, "Choose a valid effective date.")
+            start = presets[params["preset"]]
         result = scan(start, identifier, params.get("all-dates") == "true", query=query, workspace=schema)
         if comparison is not None:
             selected, target = comparison
@@ -1612,10 +1627,28 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": 'attachment; filename="pmt-reconciliation.xlsx"'},
         )
-    frames = ("conflicts", "assigned_not_scheduled", "affected", "protected")
+    def issues(key, columns):
+        rows = workflows.json_records(result[key].reindex(columns=columns))
+        for row in rows:
+            row["color"] = reconciliation_row_color_name(row)
+        return rows
+
+    common = ["store_id", "store_number", "city", "state", "work_timing", "assigned_employee_id",
+              "assigned_technician", "conflict_type", "recommended_action", "assignment_effective_date"]
+    diagnostics = result["diagnostics"]
+    if actor["account_role"] != "Admin":
+        diagnostics = {key: diagnostics[key] for key in (
+            "assignments_loaded", "schedule_runs_scanned", "schedule_items_loaded", "scan_timestamp", "effective_date",
+        )}
     return safe_json({
-        "runs": runs, "snapshots": snapshots, "diagnostics": result["diagnostics"],
-        **{key: workflows.json_records(result[key]) for key in frames},
+        "runs": runs, "snapshots": snapshots, "diagnostics": diagnostics, "presets": presets,
+        "legend": [{"color": name, "meaning": meaning} for _, name, meaning in RECONCILIATION_COLOR_RULES],
+        "conflicts": issues("conflicts", common + [
+            "schedule_item_id", "pmt_schedule_run_id", "month", "schedule_name", "scheduled_employee_id",
+            "scheduled_technician", "schedule_date", "status", "resolution",
+        ]),
+        "assigned_not_scheduled": issues("assigned_not_scheduled", common),
+        **{key: workflows.json_records(result[key]) for key in ("affected", "protected")},
     })
 
 

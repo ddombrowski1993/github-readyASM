@@ -107,7 +107,10 @@ function App() {
   const [expanded, setExpanded] = useState({ Analytics: true })
   const [workspace, setWorkspace] = useState(null)
   const [profile, setProfile] = useState(false)
-  const navigate = target => {
+  const [scheduleLink, setScheduleLink] = useState(null)
+  const initialRun = scheduleLink?.workspace === workspace ? scheduleLink.run : ''
+  const navigate = (target, run = '') => {
+    setScheduleLink(run ? { workspace, run: String(run) } : null)
     setPage(target)
     setMobile(false)
     window.scrollTo({ top: 0 })
@@ -117,7 +120,7 @@ function App() {
     const parameters = new URLSearchParams({ page, workspace })
     window.history.replaceState(null, '', '/?' + parameters)
   }, [page, workspace, session])
-  const expire = useCallback(() => { setSession(null); setWorkspace(null); setProfile(false) }, [])
+  const expire = useCallback(() => { setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null) }, [])
   const loadSession = useCallback(async () => {
     const current = await api('session')
     const requested = browserSelection()
@@ -180,10 +183,10 @@ function App() {
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace}
           kind={page.toLowerCase()} role={session.user.role} actor={session.user.id} onExpired={expire} onClaimsChanged={loadSession} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
-          <PmtPlanning key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />
+          <PmtPlanning key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} onExpired={expire} />
         </Suspense>}
         {page === 'Schedule reconciliation' && <Suspense fallback={<p role="status">Loading reconciliation…</p>}>
-          <PmtReconciliation key={workspace} workspace={workspace} onExpired={expire} />
+          <PmtReconciliation key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} onExpired={expire} />
         </Suspense>}
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Report generation' && <Suspense fallback={<p role="status">Loading report generation…</p>}>
@@ -201,7 +204,7 @@ function App() {
         {page === 'View Schedule' && <Suspense fallback={<p role="status">Loading schedule views…</p>}>
           <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
-        {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} onExpired={expire} />}
+        {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}

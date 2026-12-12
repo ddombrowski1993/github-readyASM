@@ -89,10 +89,10 @@ export default function PmtHealth({ plan, path, onExpired, navigate, onRebuild }
     {rank(current) === 0 && <p>Reconcile ownership first. For a single duplicate or wrong owner, check schedule conflicts above.</p>}
     {rank(current) === 1 && <p>Check assignments in Areas &amp; Maps before rebuilding the remaining route.</p>}
     <div className="filterbar">
-      <Button variant={rank(current) === 0 ? 'primary' : 'secondary'} onClick={() => navigate('Schedule reconciliation')}>Review territory changes</Button>
+      <Button variant={rank(current) === 0 ? 'primary' : 'secondary'} onClick={() => navigate('Schedule reconciliation', plan.id)}>Review territory changes</Button>
       {canRebuild && <Button variant={rank(current) === 1 ? 'primary' : 'secondary'} onClick={() => onRebuild(id)}>Review this PMT for rebuild</Button>}
       <Button onClick={() => setCheck(!check)}>{check ? 'Close export check' : 'Compare export counts'}</Button>
-      <Button icon={ArrowRight} onClick={() => navigate('Published schedules')}>Published exports</Button>
+      <Button icon={ArrowRight} onClick={() => navigate('Published schedules', plan.id)}>Published exports</Button>
     </div>
     {check && <ExportCheck key={id} path={path} plan={plan} employee={id} onExpired={onExpired} />}
   </Panel>
