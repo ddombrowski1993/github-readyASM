@@ -82,7 +82,7 @@ function monthIndex(value) {
   return year >= 1900 && year <= 9997 && month >= 1 && month <= 12 ? year * 12 + month : NaN
 }
 
-function CycleCapacity({ months, rows }) {
+function CycleCapacity({ months, rows, missingRelease }) {
   if (!rows.length) return <p role="status">Include at least one technician to check capacity.</p>
   if (!(months >= 1 && months <= 12)) return <p role="alert">Choose a start and end month covering 1 to 12 months.</p>
   if (rows.some(row => !validTarget(row.monthly_target))) return <p role="alert">Enter whole monthly targets from 1 to 60.</p>
@@ -94,7 +94,7 @@ function CycleCapacity({ months, rows }) {
     <Grid id="employee_id" rows={rows} columns={{ technician_name: 'Technician', assigned_stores: 'Released',
       monthly_target: 'Monthly target', total_cycle_capacity: 'Cycle capacity', leftover_stores: 'Over capacity' }} />
     {overflow > 0 && <p role="status">{overflow} released {overflow === 1 ? 'store exceeds' : 'stores exceed'} technician capacity. Increase the target or extend the cycle to include more stops.</p>}
-    {rows.some(row => !row.assigned_stores) && <p role="alert">Release at least one store for each included technician.</p>}
+    {missingRelease && <p role="alert">Release at least one store for each included technician.</p>}
   </section>
 }
 
@@ -113,6 +113,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   const [target, setTarget] = useState(10)
   const [useSaved, setUseSaved] = useState(false)
   const [disabled, setDisabled] = useState([])
+  const [receiverIds, setReceiverIds] = useState([])
   const [stores, setStores] = useState({})
   const [overrides, setOverrides] = useState({})
   const [options, setOptions] = useState({ avoid_weekends: true, avoid_holidays: true, avoid_pto: true })
@@ -129,6 +130,9 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   const [notice, setNotice] = useState('')
   const [confirm, setConfirm] = useState(false)
   const selected = data.technicians.filter(row => !disabled.includes(row.id))
+  const eligible = temporary ? [] : (data.receivers || [])
+  const receivers = eligible.filter(row => receiverIds.includes(row.id))
+  const canTransfer = !temporary && selected.length + receivers.length > 1
   function request(values) {
     if (!temporary) return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) }
     const body = new FormData()
@@ -139,21 +143,26 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   const activeTarget = row => Number(overrides[row.id] ?? (useSaved ? row.saved_target ?? target : target))
   const months = monthIndex(end) - monthIndex(start) + 1
   // Match pmt_monthly_target_summary until the server returns the authoritative draft.
-  const capacity = draft?.targets ?? selected.map(row => {
-    const released = (stores[row.id] ?? row.stores).length
+  const capacity = draft?.targets ?? [...selected, ...receivers].map(row => {
+    const released = (stores[row.id] ?? row.stores ?? []).length
     const monthly = activeTarget(row)
     return { employee_id: row.id, technician_name: row.name, assigned_stores: released,
       monthly_target: monthly, total_cycle_capacity: months * monthly, leftover_stores: Math.max(0, released - months * monthly) }
   })
   const targetsValid = selected.length > 0 && capacity.every(row => validTarget(row.monthly_target))
-  const homeBased = selected.filter(row => data.home_routes.includes(directions[row.id] || direction))
+  const homeBased = [...selected, ...receivers].filter(row => data.home_routes.includes(directions[row.id] || direction))
   const missingHome = homeBased.filter(row => !row.has_home)
-  const ready = !missingHome.length && targetsValid && validTarget(Number(target)) && months >= 1 && months <= 12 && capacity.every(row => row.assigned_stores)
+  const missingRelease = selected.some(row => !(stores[row.id] ?? row.stores).length)
+  const ready = !missingHome.length && targetsValid && validTarget(Number(target)) && months >= 1 && months <= 12 && !missingRelease
   function invalidate() { setDraft(null); setEdits([]); setEditorOpen(false); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
   function draftParameters() {
     return {
       start, end, mode, direction, default_target: Number(target), use_saved: useSaved, ...options,
       daily_limit: Number(dailyLimit),
+      receivers: receivers.map(row => ({
+        id: row.id, direction: directions[row.id] || direction,
+        ...(overrides[row.id] == null ? {} : { target: Number(overrides[row.id]) }),
+      })),
       technicians: selected.map(row => ({
         id: row.id, direction: directions[row.id] || direction,
         ...(overrides[row.id] == null ? {} : { target: Number(overrides[row.id]) }),
@@ -182,7 +191,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
       }))
       if (save) {
         invalidate()
-        if (review.owner_changes.length) setStores({})
+        if (review.owner_changes.length) { setStores({}); setReceiverIds([]) }
         refresh()
         setNotice('Published PMT run #' + result.run_id + ' · ' + result.created + ' created · ' + result.skipped +
           ' duplicates skipped · ' + result.archived + ' archived · ' + result.completed_kept + ' completed stops preserved from the cycle.')
@@ -297,7 +306,28 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
         </label>)}</div>
       </details>)}
       </div>
-      <CycleCapacity months={months} rows={capacity} />
+      {!!eligible.length && <details className="help-section">
+        <summary>Receive draft stops · {receivers.length} of {eligible.length} unassigned PMT technicians selected</summary>
+        <p>Include a technician here, then generate the draft and choose Reassign draft stops.
+          Targets here apply to this draft only. For home-based routes, set the technician’s coordinates in Employees first.</p>
+        {eligible.map(row => <div className="inline-edit" key={row.id}>
+          <label className="checkbox-row"><input type="checkbox" checked={receiverIds.includes(row.id)}
+            onChange={event => {
+              setReceiverIds(event.target.checked ? [...receiverIds, row.id] : receiverIds.filter(id => id !== row.id))
+              invalidate()
+            }} />Allow transfers to {row.name}</label>
+          {receiverIds.includes(row.id) && <>
+            <Select label={'Route for ' + row.name} value={directions[row.id] || ''}
+              options={[{ value: '', label: 'Use default · ' + direction }, ...data.directions]}
+              onChange={value => { setDirections({ ...directions, [row.id]: value }); invalidate() }} />
+            <label>Monthly override for {row.name}<input type="number" min="1" max="60" placeholder={String(activeTarget(row))}
+              value={overrides[row.id] ?? ''} onChange={event => {
+                setOverrides({ ...overrides, [row.id]: event.target.value || null }); invalidate()
+              }} /></label>
+          </>}
+        </div>)}
+      </details>}
+      <CycleCapacity months={months} rows={capacity} missingRelease={missingRelease} />
       <div className="inline-edit">
         <Button type="submit" variant="primary" icon={CalendarDays} disabled={busy || !ready}>Generate draft</Button>
         {!temporary && <>
@@ -326,7 +356,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
       {!!draft.draft.length && <Button disabled={busy} onClick={() => { setEditorOpen(!editorOpen); setReview(null); setPublishConfirmed(false) }}>
         {editorOpen ? 'Close draft editor' : 'Edit draft dates and stop order'}
       </Button>}
-      {!editorOpen && !temporary && selected.length > 1 && !!draft.draft.length &&
+      {!editorOpen && canTransfer && !!draft.draft.length &&
         <Button disabled={busy} onClick={() => { setEditorOpen(true); setReview(null); setPublishConfirmed(false) }}>Reassign draft stops</Button>}
       {!!draft.owner_changes.length && !editorOpen && <>
         <h3>Proposed PMT assignment changes</h3>
@@ -343,7 +373,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
       {!!draft.unscheduled.length && <Button disabled={busy || editorOpen} onClick={() => downloadDraft('unscheduled')}>Unscheduled stores Excel</Button>}
       <Button disabled={busy} onClick={invalidate}>Clear draft</Button>
       {editorOpen && <DraftEditor rows={draft.draft} busy={busy} apply={applyEdits} start={start} months={months} targets={draft.targets}
-        allowTransfer={!temporary && selected.length > 1} />}
+        allowTransfer={canTransfer} />}
       {temporary?.changed && <p className="help-notice">To publish changed assignments, save them in Import PMT assignments and rebuild from the saved roster first.</p>}
       {!!draft.draft.length && !editorOpen && !temporary?.changed && <><div className="inline-edit">
         <label>Schedule name <input disabled={busy} maxLength={220} value={effectiveName} onChange={event => {

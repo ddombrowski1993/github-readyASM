@@ -2505,6 +2505,68 @@ def test_pmt_home_and_daily_routes(api_environment):
             (row["store_number"], row["schedule_date"][:10]) for row in route["draft"]]
 
 
+def test_pmt_receiver_without_stores(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.pmt_planning import HOME_ROUTE
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            UPDATE fp_member.employees SET monthly_pmt_store_target=1,home_latitude=40,home_longitude=-82.4 WHERE id=2;
+            INSERT INTO fp_member.employees(full_name,role,active,created_at,updated_at)
+            VALUES ('Inactive PMT','PMT',false,now(),now()), ('Unassigned BET','BET',true,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    endpoint = "/api/workspaces/3/pmt-planning"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        properties = client.get(endpoint).json()
+        assert properties["receivers"] == [{"id": 2, "name": "Second PMT", "saved_target": 1, "has_home": True}]
+        transfer = dict(employee_id=1, target_employee_id=2, store_id=1, sequence_number=1, schedule_date="2031-03-05")
+        params = dict(start="2031-03", end="2031-03", direction="North to South", default_target=3, use_saved=True,
+                      technicians=[{"id": 1}], receivers=[{"id": 2, "direction": HOME_ROUTE}],
+                      mode="Monthly store list only", name="First PMT route")
+
+        def post(action="draft", **extra):
+            return client.post(endpoint + "/" + action, json=params | extra)
+
+        for identifier in (1, 3, 4, 999):
+            assert post(receivers=[{"id": identifier}]).status_code == 409
+        assert post(receivers=[{"id": 2, "target": 0}]).status_code == 400
+        assert post(receivers=[{"id": 2}, {"id": 2}]).status_code == 400
+        assert post(receivers=[], edits=[transfer]).status_code == 400
+        unchanged = post().json()
+        assert [(row["assigned_stores"], row["monthly_target"]) for row in unchanged["targets"]] == [(1, 10), (0, 1)]
+        assert unchanged["draft"] == post(receivers=[]).json()["draft"]
+        params["edits"] = [transfer]
+        result = post()
+        assert result.is_success, result.text
+        draft = result.json()
+        assert [(row["assigned_stores"], row["monthly_target"]) for row in draft["targets"]] == [(0, 10), (1, 1)]
+        stop, = draft["draft"]
+        assert (stop["employee_id"], stop["distance_from_home"], stop["route_direction"]) == (2, 6.9, HOME_ROUTE)
+        params["draft_version"] = draft["draft_version"]
+        workbook = load_workbook(BytesIO(post("draft-xlsx").content))
+        assert any(cell.value == "Second PMT" for sheet in workbook for row in sheet for cell in row)
+        reviewed = post("publish-review").json()
+        assert not reviewed["issues"] and reviewed["owner_changes"][0]["to"] == "Second PMT"
+        params.update(confirm=True, signature=reviewed["signature"])
+        assert post("publish-new-cycle").status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set active=false where id=2")
+        assert post("publish-new-cycle", confirm_assignments=True).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set active=true where id=2")
+        saved = post("publish-new-cycle", confirm_assignments=True)
+        assert saved.is_success, saved.text
+        assert post("publish-new-cycle", confirm_assignments=True).status_code == 409
+        assert client.get(endpoint).json()["receivers"][0]["id"] == 1
+        with api_environment.connect() as conn:
+            assert conn.exec_driver_sql("select assigned_pmt_employee_id,assigned_brand_team_id from fp_member.stores").one() == (2, 1)
+            assert conn.exec_driver_sql("select employee_id from fp_member.schedule_items where schedule_date='2031-03-05'").scalar_one() == 2
+
+
 def test_pmt_draft_ownership(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app

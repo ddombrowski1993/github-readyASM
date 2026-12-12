@@ -17,6 +17,7 @@ from src.pmt_schedule_reader import current_assignments_from_database, read_quer
 from src.react_territories import TerritoryConflict, assignment_changes
 from src.react_workflows import json_records
 from src.scheduler import TERRITORY_DIRECTIONS
+from src.territory_assignments import employee_role_matches
 
 MODES = ("Monthly store list only", "Monthly schedule with dates", "Monthly schedule with daily stops", planning.DAILY_LIMIT)
 DIRECTIONS = (planning.PMT_RECOMMENDED_ROUTE, *TERRITORY_DIRECTIONS, *planning.HOME_OPTIONS)
@@ -42,8 +43,18 @@ def calendar_month(value):
 
 def properties(session):
     assignments = current_assignments_from_database(session)
-    versions = dict(session.execute(select(Employee.id, Employee.updated_at)).all())
-    return planning_options(assignments, versions)
+    profiles = session.execute(select(
+        Employee.id, Employee.full_name, Employee.updated_at, Employee.role, Employee.monthly_pmt_store_target,
+        Employee.home_latitude, Employee.home_longitude,
+    ).where(Employee.active.is_(True)).order_by(Employee.full_name, Employee.id)).all()
+    assigned = set(assignments.employee_id)
+    result = planning_options(assignments, {row.id: row.updated_at for row in profiles})
+    result["receivers"] = [
+        {"id": row.id, "name": row.full_name, "saved_target": row.monthly_pmt_store_target or 10,
+         "has_home": row.home_latitude is not None and row.home_longitude is not None}
+        for row in profiles if row.id not in assigned and employee_role_matches(row.role, "PMT")
+    ]
+    return result
 
 
 def planning_options(assignments, versions):
@@ -175,6 +186,14 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         raise ValueError("Each technician can only be selected once.")
     current = current_assignments_from_database(session) if temporary is None else temporary
     by_tech = {int(identifier): rows for identifier, rows in current.groupby("employee_id", sort=False)}
+    receivers = data.get("receivers", [])
+    if (not isinstance(receivers, list) or len(receivers) > 50 or (temporary is not None and receivers)
+            or any(not isinstance(item, dict) or type(item.get("id")) is not int for item in receivers)
+            or len({item["id"] for item in receivers}) != len(receivers)):
+        raise ValueError("Choose distinct receiving technicians from the saved roster.")
+    receiver_ids = {item["id"] for item in receivers}
+    if receiver_ids.intersection(by_tech):
+        raise TerritoryConflict("A receiving technician now has assignments. Reload and review the roster.")
     selected = []
     targets = []
     directions = {}
@@ -202,6 +221,28 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         })
         selected.append(rows)
     assignments = pd.concat(selected)
+    if receivers:
+        query = select(Employee).where(Employee.active.is_(True), Employee.id.in_(receiver_ids)).order_by(Employee.id)
+        profiles = {row.id: row for row in session.scalars(query.with_for_update() if actor is not None else query)
+                    if employee_role_matches(row.role, "PMT")}
+        if receiver_ids != profiles.keys():
+            raise TerritoryConflict("A receiving technician is unavailable. Review active PMT technicians.")
+        for item in receivers:
+            identifier = item["id"]
+            profile = profiles[identifier]
+            override = item.get("target")
+            chosen = item.get("direction", direction)
+            if chosen not in DIRECTIONS or (override is not None and (type(override) is not int or not 1 <= override <= 60)):
+                raise ValueError("Check the receiving technician’s direction and monthly target.")
+            directions[identifier] = chosen
+            targets.append({
+                "employee_id": identifier, "technician_name": profile.full_name, "assigned_stores": 0,
+                "saved_target": profile.monthly_pmt_store_target or 10, "target_override": override,
+            })
+            by_tech[identifier] = pd.DataFrame([{
+                "technician_name": profile.full_name, "home_latitude": profile.home_latitude,
+                "home_longitude": profile.home_longitude,
+            }])
     summary = planning.pmt_monthly_target_summary(pd.DataFrame(targets), default, months, data.get("use_saved") is True)
     target_values = summary.set_index("employee_id")["monthly_target"].to_dict()
     query = partial(read_query, session=session)
@@ -210,7 +251,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     priority_owners = dict(current.loc[current["store_id"].isin(imported), ["store_id", "employee_id"]]
                            .itertuples(index=False, name=None))
     territories = planning.prioritize_territories(assignments, start, history, backlog, priority_owners)
-    if any("direction" in release for release in releases):
+    if receivers or any("direction" in release for release in releases):
         direction = directions
     workday = lru_cache(maxsize=None)(partial(planning.first_workday, query=query))
     draft, overflow = planning.build_pmt_draft(
@@ -256,10 +297,8 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
                 miles = planning.pmt_full_route_miles(stops)
                 recommended = miles
                 if chosen != planning.PMT_RECOMMENDED_ROUTE or data.get("edits"):
-                    candidates = territories[employee][0]
-                    if owner_changes:
-                        candidates = stops
-                    elif chosen in planning.HOME_OPTIONS:
+                    candidates = stops if owner_changes else territories[employee][0]
+                    if not owner_changes and chosen in planning.HOME_OPTIONS:
                         candidates = candidates[candidates["store_id"].isin(stops["store_id"])]
                     routes, _ = planning.pmt_monthly_routes(candidates, target_values[employee], months,
                                                            planning.PMT_RECOMMENDED_ROUTE)
