@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useState } from 'react'
 import { Activity, CalendarDays, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
 import { Pending, useResource } from './live'
-import { Grid } from './workflows'
+import { Grid, Pager } from './workflows'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const groups = { all: 'All-in-One', pmt: 'PMT', bet: 'Brand Enhancement', calibration: 'Calibration' }
@@ -71,28 +71,39 @@ function ServiceProgress({ rows, service }) {
 }
 
 function PMTRunRegister({ workspace, onExpired }) {
+  const [page, setPage] = useState(1)
+  const [search, setSearch] = useState('')
+  const [term, setTerm] = useState('')
   const base = 'workspaces/' + workspace + '/published-schedules'
   const runs = useResource(base, onExpired)
   const [selection, setSelection] = useState('')
   const run = runs.data?.find(item => String(item.id) === selection) ?? runs.data?.[0]
   const path = run ? base + '/' + run.id + '?variant=run-register' : null
-  const preview = useResource(path, onExpired)
+  const preview = useResource(path && path + '&' + new URLSearchParams({ page, search }), onExpired)
   const columns = Object.fromEntries(['Service Month', 'Schedule Date', 'Day', 'Stop Number', 'Technician',
     'Store', 'Address', 'City', 'State', 'ZIP', 'Status', 'Cycle', 'Notes'].map(column => [column, column]))
   return <Panel title="Published PMT runs" subtitle="Review and export a complete saved run, including historical runs.">
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No published runs are available.</p> : <>
       <div className="filterbar">
         <Select label="PMT run" value={String(run.id)}
-          options={runs.data.map(item => ({ value: String(item.id), label: item.run_name + ' · ' + item.status }))}
-          onChange={setSelection} />
+          options={runs.data.map(item => ({ value: String(item.id), label: '#' + item.id + ' · ' + item.run_name + ' · ' + item.status }))}
+          onChange={id => { setSelection(id); setPage(1); setTerm(''); setSearch('') }} />
         <div className="download-row">{[['xlsx', 'Excel'], ['csv', 'CSV']].map(([format, label]) =>
           <a key={format} className="button" href={'/api/' + path + '&format=' + format}>
             <Download size={16} /> Export PMT run {label}
           </a>)}</div>
       </div>
+      <p>{run.cycle_start} – {run.cycle_end} · Saved totals · {run.store_count ?? '—'} stores · {run.technician_count ?? '—'} technicians</p>
+      <form className="filterbar" onSubmit={e => { e.preventDefault(); setSearch(term.trim()); setPage(1) }}>
+        <label className="select-control">Find saved stops<input value={term} maxLength={120} placeholder="Store, PMT, address or notes"
+          onChange={e => setTerm(e.target.value)} /></label>
+        <Button type="submit">Search run</Button>
+        <Button type="button" onClick={() => { setTerm(''); setSearch(''); setPage(1) }}>Reset run preview</Button>
+      </form>
       {!preview.data ? <Pending error={preview.error} /> : <>
-        <p>{preview.data.rows.length} of {preview.data.total} saved stops shown</p>
+        <p>{preview.data.rows.length} of {preview.data.total} {search ? 'matching' : 'saved'} stops shown. Downloads include the entire selected run.</p>
         <Grid id="previewId" columns={columns} rows={preview.data.rows.map((row, index) => ({ ...row, previewId: index }))} />
+        {preview.data.total > 25 && <Pager page={page} total={preview.data.total} setPage={setPage} allowJump />}
       </>}
     </>}
   </Panel>

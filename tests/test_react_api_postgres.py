@@ -5164,6 +5164,18 @@ def test_pmt_run_register_preview_and_exports(api_environment):
         finally:
             workbook.close()
         assert client.get(endpoint + "/2", params=params).status_code == 404
+        with api_environment.begin() as c:
+            c.exec_driver_sql("""insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,
+                store_id,employee_id,pmt_schedule_run_id,work_type,status,rain_delay,completion_notes,created_at,updated_at)
+                select 1,'2026-12-16',i,1,2,3,'PMT','Completed',false,'Visit '||i,now(),now()
+                from generate_series(1,27) i""")
+        second = client.get(endpoint + "/3", params=dict(params, page=2)).json()
+        assert second["total"] == 28 and [r["Notes"] for r in second["rows"]] == ["Visit 25","Visit 26","Visit 27"]
+        assert client.get(endpoint + "/3", params=dict(params, search="VISIT 27")).json()["total"] == 1
+        assert client.get(endpoint + "/3", params=dict(params, search="%")).json()["total"] == 0
+        assert client.get(endpoint + "/3", params=dict(params, page=0)).status_code == 400
+        assert client.get(endpoint + "/3", params=dict(params, page=3)).status_code == 400
+        assert len(client.get(endpoint + "/3", params=dict(params, format="csv")).text.splitlines()) == 29
         assert client.get(endpoint.replace("/3/", "/4/") + "/3", params=params).status_code == 403
 
 

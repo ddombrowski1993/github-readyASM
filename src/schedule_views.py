@@ -409,10 +409,21 @@ def agenda(query, group, start=None, end=None, *, exception_register=False):
     """, {"start": start, "end": end, "group": group}))
 
 
-def pmt_run_export(run_id, *, query):
+def pmt_run_export(run_id, *, query, page=None, search=""):
+    params = {"run_id": int(run_id)}
+    condition = ""
+    pagination = ""
+    if page is not None:
+        params["offset"] = (page - 1) * 25
+        pagination = "limit 25 offset :offset"
+        if search:
+            condition = """and strpos(lower(concat_ws(' ', s.store_number, e.full_name, s.address, s.city,
+                         s.state, s.zip, si.status, si.cycle_label, si.completion_notes)), lower(:search)) > 0"""
+            params["search"] = search
     df = query(
-        """
-        select si.schedule_date, si.sequence_number, e.full_name as technician,
+        f"""
+        select {"count(*) over() as match_count," if page is not None else ""}
+               si.schedule_date, si.sequence_number, e.full_name as technician,
                s.store_number, s.address, s.city, s.state, s.zip,
                si.status, si.cycle_label, coalesce(si.completion_notes, '') as notes
         from schedule_items si
@@ -420,12 +431,14 @@ def pmt_run_export(run_id, *, query):
         left join stores s on s.id = si.store_id
         where si.pmt_schedule_run_id = :run_id
           and si.work_type = 'PMT'
-        order by si.schedule_date, e.full_name, si.sequence_number, s.store_number
+          {condition}
+        order by si.schedule_date, e.full_name, si.sequence_number, s.store_number, si.id
+        {pagination}
         """,
-        {"run_id": int(run_id)},
+        params,
     )
     if df.empty:
-        return df
+        return df if page is None else (df, 0)
     df = add_schedule_day(df)
     df["service_month"] = pd.to_datetime(df["schedule_date"], errors="coerce").dt.strftime("%B %Y").fillna("")
     display_cols = [
@@ -443,7 +456,7 @@ def pmt_run_export(run_id, *, query):
         "cycle_label",
         "notes",
     ]
-    return df[[col for col in display_cols if col in df.columns]].rename(
+    display = df[[col for col in display_cols if col in df.columns]].rename(
         columns={
             "service_month": "Service Month",
             "schedule_date": "Schedule Date",
@@ -460,6 +473,7 @@ def pmt_run_export(run_id, *, query):
             "notes": "Notes",
         }
     )
+    return display if page is None else (display, int(df["match_count"].iloc[0]))
 
 
 def report_bytes(frame, format_name, title, *, notes="", max_columns=9):

@@ -1753,12 +1753,20 @@ def schedule_stops(request):
             from src.pmt_schedule_reader import read_query
             from src.schedule_views import pmt_run_export
 
-            frame = pmt_run_export(run["id"], query=partial(read_query, session=session))
+            query = partial(read_query, session=session)
             if download:
-                if download == "xlsx":
-                    frame = frame.map(lambda value: "'" + value if isinstance(value, str) and value.startswith("=") else value)
+                frame = pmt_run_export(run["id"], query=query)
+                frame = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(
+                    ("=", "+", "-", "@")) else value)
                 return register_export(frame, download, f"pmt_schedule_run_{run['id']}")
-            return JSONResponse({"rows": workflows.json_records(frame.head(25)), "total": len(frame)})
+            page = params.get("page", "1")
+            search = params.get("search", "").strip()
+            if not page.isascii() or not page.isdecimal() or len(page) > 7 or not int(page) or len(search) > 120:
+                raise ApiError(400, "Choose a valid page and search up to 120 characters.")
+            frame, total = pmt_run_export(run["id"], query=query, page=int(page), search=search)
+            if int(page) > 1 and not total:
+                raise ApiError(400, "This page is no longer available. Return to the first page.")
+            return JSONResponse({"rows": workflows.json_records(frame), "total": total})
         checked = None
         published = run["status"].strip().lower() == "published"
         if variant in {"active", "raw"} and not published:
