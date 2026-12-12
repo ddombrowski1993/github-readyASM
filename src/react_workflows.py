@@ -1061,6 +1061,35 @@ def work_order_export_version(session, slug):
 WORK_ORDER_SEARCH = ("store_number", "work_order_id", "category", "short_description")
 
 
+def _work_order_frame_types(session, slug, source):
+    """Use real typed rows for pandas inference without loading the full snapshot.
+
+    Each database field has a single native type. Include both null and non-null
+    examples when present, plus a timestamp pair that supplies a derived duration.
+    """
+    from src.work_order_detail import prepare_snapshot
+
+    selectors = [
+        f"min(id) filter (where {_quote_identifier(field)} is {test} null)"
+        for field in source.values() for test in ("", "not")
+    ]
+    selectors.append("""min(id) filter (where actual_work_end - actual_work_start
+                       between interval '0 seconds' and interval '24 hours')""")
+    keys = session.execute(text(f"""
+        select {', '.join(selectors)} from pm_work_order_snapshots where workspace_key = :slug
+    """), {"slug": slug}).one()
+    ids = sorted(set(keys) - {None})
+    if not ids:
+        return {}
+    fields = ", ".join(f"{_quote_identifier(field)} as {_quote_identifier(name)}" for name, field in source.items())
+    rows = records(session.execute(text(f"""
+        select {fields} from pm_work_order_snapshots where workspace_key = :slug and id = any(:ids)
+    """), {"slug": slug, "ids": ids}))
+    if not rows:
+        return {}
+    return prepare_snapshot(pd.DataFrame(rows)).dtypes.astype(str).to_dict()
+
+
 def work_order_schema_diagnostic(session, slug):
     from src.models import PMWorkOrderSnapshot
     from src.pm_work_order_analytics import snapshot_to_dict
@@ -1072,8 +1101,8 @@ def work_order_schema_diagnostic(session, slug):
     actual = ({column["name"]: str(column["type"]) for column in inspector.get_columns(table, schema=schema)}
               if inspector.has_table(table, schema=schema) else {})
     aliases = {"status": "original_status", "created_at": "created_at_source"}
-    columns = [(name, actual[aliases.get(name, name)]) for name in snapshot_to_dict(PMWorkOrderSnapshot())
-               if aliases.get(name, name) in actual]
+    source = {name: aliases.get(name, name) for name in snapshot_to_dict(PMWorkOrderSnapshot())}
+    columns = [(name, actual[field]) for name, field in source.items() if field in actual]
     if "work_type" in actual:
         columns.append(("work_type_group", "Derived text"))
     if {"actual_work_duration_minutes", "actual_work_start", "actual_work_end"} <= actual.keys():
@@ -1082,7 +1111,11 @@ def work_order_schema_diagnostic(session, slug):
     count = session.scalar(text("select count(*) from pm_work_order_snapshots where workspace_key = :slug"),
                            {"slug": slug}) if "workspace_key" in actual else None
     names = pd.Index([name for name, _ in columns])
-    return {"total": count, "columns": [{"column": name, "type": dtype} for name, dtype in columns],
+    frame_types = {}
+    if count and {"id", *source.values()} <= actual.keys():
+        frame_types = _work_order_frame_types(session, slug, source)
+    return {"total": count, "columns": [{"column": name, "type": dtype, "report_type": frame_types.get(name)}
+                                        for name, dtype in columns],
             "duplicate_columns": names[names.duplicated()].tolist(),
             "missing_required": sorted(required - set(names)),
             "missing_optional": [name for name in DETAIL_COLUMNS if name not in required and name not in names]}

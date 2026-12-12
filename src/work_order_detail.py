@@ -56,6 +56,30 @@ def format_duration(value):
     return f"{mins} min"
 
 
+def work_type_group(value):
+    text = str(value or "").strip().lower()
+    if "corrective" in text:
+        return "Corrective"
+    if "planned" in text or "maintenance" in text or text == "pm":
+        return "Planned Maintenance"
+    return "Other"
+
+
+def prepare_snapshot(df):
+    from src.pm_work_order_analytics import normalize_status
+
+    prepared = df.copy()
+    for col in ["store_number", "work_order_id", "record_number", "pm_technician", "work_type", "category", "subcategory", "line_of_service", "priority", "status"]:
+        if col in prepared.columns:
+            prepared[col] = prepared[col].fillna("").astype(str).str.strip()
+    prepared["normalized_status"] = prepared["status"].map(normalize_status)
+    prepared["store_number"] = prepared["store_number"].astype(str).str.replace(r"\.0$", "", regex=True)
+    prepared["work_type_group"] = prepared["work_type"].map(work_type_group)
+    prepared["duration_minutes_display"] = prepared.apply(inferred_duration_minutes, axis=1)
+    prepared["duration_display"] = prepared["duration_minutes_display"].map(format_duration)
+    return prepared
+
+
 def technician_summary(tech):
     tech_summary = tech.groupby("pm_technician").agg(
         total=("work_order_id", "count"),

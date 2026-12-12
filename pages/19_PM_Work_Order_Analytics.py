@@ -20,7 +20,6 @@ from src.pm_work_order_analytics import (
     import_and_compare,
     load_duration_rules,
     normalize_records,
-    normalize_status,
     query_events_df,
     query_snapshot_df,
     read_upload_dataframe,
@@ -34,7 +33,7 @@ from src.utils import (
     apply_theme, ensure_database_or_stop, hybrid_return_link, hybrid_session_active,
     metric_help_card, page_header, require_login, section_header, sidebar_nav,
 )
-from src.work_order_detail import DETAIL_COLUMNS, format_duration, inferred_duration_minutes, technician_summary
+from src.work_order_detail import DETAIL_COLUMNS, prepare_snapshot, technician_summary
 
 
 apply_theme()
@@ -108,15 +107,6 @@ def stable_validation_result(validation):
 REQUIRED_DETAIL_COLUMNS = ["work_order_id", "store_number", "status", "normalized_status"]
 
 
-def work_type_group(value):
-    text = str(value or "").strip().lower()
-    if "corrective" in text:
-        return "Corrective"
-    if "planned" in text or "maintenance" in text or text == "pm":
-        return "Planned Maintenance"
-    return "Other"
-
-
 def safe_detail_df(df, required_columns=None):
     required_columns = required_columns or REQUIRED_DETAIL_COLUMNS
     missing_required = [col for col in required_columns if col not in df.columns]
@@ -124,19 +114,6 @@ def safe_detail_df(df, required_columns=None):
         st.error("The filtered work-order data is missing required fields: " + ", ".join(missing_required))
         return pd.DataFrame(columns=DETAIL_COLUMNS), missing_required
     return df.reindex(columns=DETAIL_COLUMNS).copy(), []
-
-
-def prepare_snapshot(df):
-    prepared = df.copy()
-    for col in ["store_number", "work_order_id", "record_number", "pm_technician", "work_type", "category", "subcategory", "line_of_service", "priority", "status"]:
-        if col in prepared.columns:
-            prepared[col] = prepared[col].fillna("").astype(str).str.strip()
-    prepared["normalized_status"] = prepared["status"].map(normalize_status)
-    prepared["store_number"] = prepared["store_number"].astype(str).str.replace(r"\.0$", "", regex=True)
-    prepared["work_type_group"] = prepared["work_type"].map(work_type_group)
-    prepared["duration_minutes_display"] = prepared.apply(inferred_duration_minutes, axis=1)
-    prepared["duration_display"] = prepared["duration_minutes_display"].map(format_duration)
-    return prepared
 
 
 def set_filter(**updates):

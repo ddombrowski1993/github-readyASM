@@ -7192,6 +7192,7 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
             assert diagnostic["duplicate_columns"] == []
             legacy_schema = next(item.value for item in legacy_page.dataframe if "dtype" in item.value.columns)
             assert [row["column"] for row in diagnostic["columns"]] == legacy_schema["column"].tolist()
+            assert [row["report_type"] for row in diagnostic["columns"]] == legacy_schema["dtype"].tolist()
             assert {row["column"] for row in diagnostic["columns"]} >= {"status", "created_at", "duration_display"}
             assert react["overview"]["total"] == legacy_metrics["Total Work Orders"]
             assert react["overview"]["duration_flags"] == legacy_metrics["Duration Flags"]

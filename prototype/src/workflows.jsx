@@ -870,7 +870,7 @@ function WorkOrderSchema({ path, onExpired }) {
     <p>Duplicate column names · {data.duplicate_columns.join(', ') || 'None'}</p>
     <p>Missing required detail fields · {data.missing_required.join(', ') || 'None'}</p>
     <p>Missing optional detail fields · {data.missing_optional.join(', ') || 'None'}</p>
-    <Grid id="column" rows={data.columns} columns={{ column: 'Snapshot field', type: 'Data type' }} />
+    <Grid id="column" rows={data.columns} columns={{ column: 'Snapshot field', report_type: 'Report data type', type: 'Storage type' }} />
   </>
 }
 
