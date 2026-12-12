@@ -1821,6 +1821,26 @@ def apply_bet_published_state(request, data):
     return JSONResponse(result)
 
 
+async def bet_published_stop(request):
+    require_origin(request)
+    return await run_in_threadpool(update_bet_published_stop, request, await json_payload(request, limit=40 * 1024))
+
+
+def update_bet_published_stop(request, data):
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            updated = react_brand_schedule.edit_published_stop(
+                session, request.path_params["run"], request.path_params["stop"], data, actor["username"],
+            )
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        if not updated:
+            raise ApiError(404, "BET stop not found.")
+        session.commit()
+    return JSONResponse({"updated": True})
+
+
 def bet_published(request):
     from src.pmt_schedule_reader import read_query
     from src.schedule_views import report_bytes
@@ -3482,6 +3502,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/bet-published", bet_published),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}", bet_published),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}/state", bet_published_state, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/bet-published/{run:int}/stops/{stop:int}", bet_published_stop, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),
         Route("/api/workspaces/{workspace}/pmt-planning/{operation}", pmt_planning_action, methods=["POST"]),

@@ -181,6 +181,41 @@ def adjust_published_run(session, run, data, actor):
     return result
 
 
+BET_STOP_STATUSES = ("Scheduled", "Completed", "Not Completed", "Rain Delay", "Needs Rescheduled",
+                     "Rescheduled", "Skipped", "Cancelled")
+
+
+def edit_published_stop(session, run, stop, data, actor):
+    scheduled = date.fromisoformat(str(data.get("date", "")))
+    status, sequence, notes = data.get("status"), data.get("sequence"), data.get("notes", "")
+    if status not in BET_STOP_STATUSES or type(sequence) is not int or not 1 <= sequence <= 2147483647:
+        raise ValueError("Choose a supported status and positive sequence number.")
+    if not isinstance(notes, str) or len(notes) > 8000:
+        raise ValueError("Enter notes of at most 8,000 characters.")
+    schedule = session.scalar(select(Schedule).where(
+        Schedule.id == run, Schedule.status.in_(("Published", "Draft", "Paused")),
+        select(ScheduleItem.id).where(ScheduleItem.schedule_id == Schedule.id, ScheduleItem.work_type == GROUP).exists(),
+    ).with_for_update())
+    if schedule is None:
+        return False
+    item = session.scalar(select(ScheduleItem).where(
+        ScheduleItem.id == stop, ScheduleItem.schedule_id == run,
+        ScheduleItem.work_type.in_((GROUP, "Deferred Work Order")),
+    ).with_for_update())
+    if item is None:
+        return False
+    if status in ("Rain Delay", "Needs Rescheduled"):
+        item.original_schedule_date = item.original_schedule_date or item.schedule_date
+        item.rain_delay = status == "Rain Delay"
+    item.schedule_date = scheduled
+    item.sequence_number = sequence
+    item.status = status
+    item.completion_notes = notes
+    session.add(AuditLog(action_type="BET schedule stop edited", table_name="schedules", record_id=run,
+                         description=f"{actor} updated stop #{stop}: {scheduled}, sequence {sequence}, {status}."))
+    return True
+
+
 def published_log(query, run):
     return query(r"""
         select id as revision, created_at as change_date, action_type as adjustment_type, description as notes

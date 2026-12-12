@@ -1968,6 +1968,17 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         assert client.get(detail).json()["stops"][-1]["schedule_date"][:10] == "2027-01-26"
         assert client.post(detail + "/state", headers=headers, json=pull).json()["end_date"] == "2027-01-25"
         assert client.get(detail).json()["stops"][-1]["schedule_date"][:10] == "2027-01-25"
+        stop_path = detail + "/stops/" + str(pull["ids"][0])
+        edit = {"date": "2027-01-27", "sequence": 3, "status": "Completed", "notes": "BET fixture completed"}
+        assert client.post(stop_path.replace("/3/", "/4/"), headers=headers, json=edit).status_code == 403
+        assert client.post(detail + "/stops/1", headers=headers, json=edit).status_code == 404
+        assert client.post(stop_path, headers=headers, json=edit | {"sequence": 0}).status_code == 400
+        assert client.post(stop_path, headers=headers, json=edit).is_success
+        edited = client.get(detail).json()
+        stop = edited["stops"][-1]
+        assert (stop["schedule_date"][:10], stop["stop"], stop["status"], stop["notes"]) == (
+            "2027-01-27", 3, "Completed", "BET fixture completed")
+        assert edited["history"][0]["adjustment_type"] == "BET schedule stop edited"
         with api_environment.connect() as conn:
             assert conn.scalar(text("select rain_delay from fp_member.schedule_items where id=:id"),
                                {"id": adjust["ids"][0]}) is True

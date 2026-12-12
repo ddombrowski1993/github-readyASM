@@ -91,6 +91,55 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
   </details>
 }
 
+const betStopStatuses = ['Scheduled', 'Completed', 'Not Completed', 'Rain Delay', 'Needs Rescheduled', 'Rescheduled', 'Skipped', 'Cancelled']
+
+function BetStopEditor({ path, rows, onSaved, onExpired }) {
+  const [id, setId] = useState('')
+  const [form, setForm] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const change = (key, value) => setForm(previous => ({ ...previous, [key]: value }))
+  function choose(value) {
+    setId(value)
+    setError('')
+    const row = rows.find(stop => String(stop.id) === value)
+    setForm(row ? { date: row.schedule_date?.slice(0, 10), status: row.status,
+      sequence: row.stop ?? 1, notes: row.notes || '' } : null)
+  }
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      await post(path + '/stops/' + id, form)
+      onSaved()
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally { setBusy(false) }
+  }
+  return <details>
+    <summary>Edit a saved BET stop</summary>
+    <Select label="BET stop to edit" value={id} onChange={choose} options={[
+      { value: '', label: 'Choose a stop' }, ...rows.map(row => ({ value: String(row.id),
+        label: row.schedule_date?.slice(0, 10) + ' · Store ' + row.store_number + ' · ' + row.work_type })),
+    ]} />
+    {form && <form onSubmit={submit}>
+      <div className="filterbar">
+        <label className="select-control">BET stop date<input type="date" required value={form.date}
+          onChange={e => change('date', e.target.value)} /></label>
+        <label className="select-control">BET stop sequence<input type="number" required min={1} max={2147483647}
+          value={form.sequence} onChange={e => change('sequence', Number(e.target.value))} /></label>
+        <Select label="BET stop status" value={form.status} options={betStopStatuses} onChange={value => change('status', value)} />
+      </div>
+      <label className="select-control">BET stop notes<textarea maxLength={8000} value={form.notes}
+        onChange={e => change('notes', e.target.value)} /></label>
+      <Button variant="primary" type="submit" disabled={busy}>Save BET stop</Button>
+      {error && <p role="alert">{error}</p>}
+    </form>}
+  </details>
+}
+
 function PublishedBet({ workspace, revision, onExpired }) {
   const base = 'workspaces/' + workspace + '/bet-published'
   const [updates, setUpdates] = useState(0)
@@ -112,6 +161,8 @@ function PublishedBet({ workspace, revision, onExpired }) {
           setUpdates(value => value + 1)
         }} />}
       {!details.data ? <Pending error={details.error} /> : <>
+        <BetStopEditor key={run.id + ':' + updates} path={path} rows={details.data.stops} onExpired={onExpired}
+          onSaved={() => { setNotice('BET stop saved.'); setUpdates(value => value + 1) }} />
         {run.status === 'Published' && <BetRunState key={run.id + ':adjust:' + updates} run={run} path={path}
           stops={details.data.stops} deferred={details.data.deferred_choices} onExpired={onExpired} onSaved={result => {
             setNotice('BET schedule adjusted. ' + result.items + ' selected stops moved.' +
