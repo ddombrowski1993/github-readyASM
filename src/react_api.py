@@ -1430,6 +1430,15 @@ def pmt_dashboard(request):
     if not 1900 <= start.year <= 9998:
         raise ApiError(400, "Choose a valid month.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if "stops" in request.query_params:
+            search, page = search_params(request)
+            try:
+                return safe_json(workflows.pmt_dashboard_stops(
+                    session, start, scope, request.query_params.get("employee", ""),
+                    request.query_params["stops"], search, page,
+                ))
+            except ValueError as error:
+                raise ApiError(400, str(error)) from None
         return JSONResponse(workflows.pmt_dashboard_summary(session, start, scope))
 
 

@@ -1518,6 +1518,50 @@ def dashboard_readiness(session):
     return {"readiness": readiness, "weekly": weekly}
 
 
+def pmt_dashboard_stops(session, month, scope, employee, status, search, page):
+    from src.schedule_views import CURRENT_SCHEDULE
+
+    filters = {
+        "scheduled": "",
+        "completed": "and si.status='Completed'",
+        "remaining": "and si.status is distinct from 'Completed'",
+        "exceptions": "and si.status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped')",
+        "overdue": "and si.schedule_date < :today and si.status in ('Scheduled','Rescheduled') and si.rain_delay is not true",
+    }
+    if status not in filters:
+        raise ValueError("Choose a valid stop filter.")
+    employee_clause = ""
+    employee_id = None
+    if employee == "null":
+        employee_clause = "and si.employee_id is null"
+    elif employee:
+        if not employee.isdecimal() or len(employee) > 10 or not 0 < int(employee) <= 2147483647:
+            raise ValueError("Choose a valid technician.")
+        employee_id = int(employee)
+        employee_clause = "and si.employee_id = :employee"
+    source = f"""
+        from schedule_items si
+        left join employees e on si.employee_id=e.id
+        left join stores s on si.store_id=s.id
+        left join pmt_schedule_runs r on r.id=si.pmt_schedule_run_id
+        where si.work_type='PMT' and si.schedule_date >= :start and si.schedule_date < :end
+        {CURRENT_SCHEDULE if scope == "current" else ""}
+        {filters[status]} {employee_clause}
+        and (:q='' or strpos(lower(concat_ws(' ', s.store_number, s.store_name, s.city, s.state,
+             e.full_name, r.run_name, si.status)), lower(:q)) > 0)
+    """
+    params = {"start": month, "end": date(month.year + (month.month == 12), month.month % 12 + 1, 1),
+              "today": date.today(), "q": search, "offset": (page - 1) * 25,
+              "employee": employee_id}
+    totals = session.execute(text("select count(*) as total, count(distinct si.store_id) as stores " + source), params).mappings().one()
+    stops = records(session.execute(text("""
+        select si.id, si.schedule_date, si.sequence_number, si.status, si.completion_notes,
+               coalesce(e.full_name,'Unassigned') as technician, s.store_number, s.store_name, s.city, s.state,
+               r.id as run_id, r.run_name, r.status as run_status, r.default_monthly_target
+    """ + source + " order by si.schedule_date, technician, si.sequence_number, si.id limit 25 offset :offset"), params))
+    return {**totals, "rows": stops}
+
+
 def pmt_dashboard_summary(session, month, scope="original"):
     from src.schedule_views import CURRENT_SCHEDULE
 

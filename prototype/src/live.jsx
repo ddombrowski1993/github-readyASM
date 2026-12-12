@@ -6,6 +6,7 @@ const DashboardCharts = lazy(() => import('./dashboardCharts'))
 const DashboardEquipment = lazy(() => import('./DashboardEquipment'))
 const DashboardDetails = lazy(() => import('./DashboardDetails'))
 const DashboardWeather = lazy(() => import('./DashboardWeather'))
+const DashboardStops = lazy(() => import('./DashboardStops'))
 const StoreImport = lazy(() => import('./StoreImport'))
 const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
 const EmployeeHomes = lazy(() => import('./EmployeeHomes'))
@@ -225,6 +226,7 @@ function PmtReadiness({ workspace, onExpired, navigate }) {
 
 
 function PmtProgress({ workspace, onExpired, navigate }) {
+  const [detail, setDetail] = useState('')
   const [month, setMonth] = useState('')
   const [employee, setEmployee] = useState('')
   const [order, setOrder] = useState('Highest completion')
@@ -253,13 +255,21 @@ function PmtProgress({ workspace, onExpired, navigate }) {
     {error ? <Pending error={error} /> : !data ? <Pending /> : <>
       <p className="thresholds">{scope === 'current' ? 'Uses View Schedule exclusions for drafts, historical copies and removed stops.'
         : 'Includes draft, archived and snapshot rows for comparison with Streamlit. A stop may appear more than once.'}</p>
-      <div className="import-counts">
-        <span><b>{scheduled || 'Unavailable'}</b>Scheduled stops</span><span><b>{scheduled ? completed : 'Unavailable'}</b>Completed stops</span>
-        <span><b>{scheduled ? scheduled - completed : 'Unavailable'}</b>Stops without completion</span>
+      <div className="import-counts pmt-stop-counts">
+        {Object.entries({
+          scheduled: ['Scheduled stops', scheduled], completed: ['Completed stops', completed],
+          remaining: ['Stops without completion', scheduled - completed],
+          exceptions: ['Carryover statuses', visible.reduce((n, r) => n + r.exceptions, 0)],
+          overdue: ['Past due scheduled stops', visible.reduce((n, r) => n + r.overdue, 0)],
+        }).map(([key, [label, count]]) => <button key={key} disabled={!scheduled} aria-pressed={detail === key}
+          onClick={() => setDetail(detail === key ? '' : key)}><b>{scheduled ? count : 'Unavailable'}</b>{label}</button>)}
         <span><b>{percent == null ? 'Unavailable' : percent + '%'}</b>Completion</span>
-        <span><b>{scheduled ? visible.reduce((n, r) => n + r.exceptions, 0) : 'Unavailable'}</b>Carryover statuses</span>
-        <span><b>{scheduled ? visible.reduce((n, r) => n + r.overdue, 0) : 'Unavailable'}</b>Past due scheduled stops</span>
       </div>
+      {!!scheduled && detail && <Suspense fallback={<Pending />}>
+        <DashboardStops key={[data.month, employee, scope, detail].join('/')} workspace={workspace}
+          month={data.month} employee={employee} scope={scope} stops={detail} onExpired={onExpired}
+          close={() => setDetail('')} navigate={navigate} />
+      </Suspense>}
       <div className="rankings">{visible.map(row => <button className="rank-row pmt-rank" key={String(row.employee_id)}
         onClick={() => setEmployee(employee ? '' : String(row.employee_id))} aria-pressed={!!employee}>
         <b>{row.technician}</b><Progress value={Math.round(completion(row) * 100)} />

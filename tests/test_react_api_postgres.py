@@ -2580,6 +2580,21 @@ def test_pmt_dashboard_trend_and_target_scope(api_environment):
             assert second["profile_target"] is None
             assert [row["month"] for row in current["trend"]] == ["2026-04", "2027-01", "2027-02", "2027-03", "2027-03"]
             assert current["trend"][2]["exceptions"] == 1
+            def details(status, suffix="", scope="current"):
+                return client.get(endpoint + "&scope=" + scope + "&stops=" + status + suffix)
+            assert details("scheduled").json()["total"] == current["scheduled"]
+            assert details("remaining").json()["total"] == current["scheduled"] - current["completed"]
+            assert details("exceptions").json()["total"] == current["exceptions"]
+            assert details("completed", scope="original").json()["total"] == original["completed"]
+            completed = details("completed", "&employee=1&q=101").json()
+            assert completed["stores"] == 1 and completed["total"] == 2
+            assert {r["default_monthly_target"] for r in completed["rows"]} == {8}
+            assert details("completed", "&employee=2").json()["total"] == 0
+            assert details("scheduled", "&q=Service%20copy").json()["total"] == 0
+            assert details("scheduled", "&employee=-1").status_code == 400
+            assert details("invalid").status_code == 400
+            if user == "member":
+                assert client.get(endpoint.replace("/3/", "/4/") + "&stops=scheduled").status_code == 403
             assert client.get(endpoint + "&scope=other").status_code == 400
             if user == "member":
                 assert client.get(endpoint.replace("/3/", "/4/") + "&scope=current").status_code == 403

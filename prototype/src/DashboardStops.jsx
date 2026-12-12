@@ -1,0 +1,33 @@
+import React, { useEffect, useState } from 'react'
+import { Button, SearchBox } from './ui'
+import { Grid, Pager } from './workflows'
+import { Pending, useResource } from './live'
+
+export default function DashboardStops({ workspace, month, scope, employee, stops, onExpired, close, navigate }) {
+  const [page, setPage] = useState(1)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => { setPage(1); setFilter(query.trim()) }, 250)
+    return () => clearTimeout(timer)
+  }, [query])
+  const params = new URLSearchParams({ month, scope, employee, stops, q: filter, page })
+  const { data, error } = useResource('workspaces/' + workspace + '/dashboard/pmt?' + params, onExpired)
+  return <section aria-label="PMT stop detail">
+    <div className="filterbar">
+      <SearchBox value={query} onChange={setQuery} placeholder="Search PMT stops…" />
+      <Button onClick={close}>Close stop detail</Button>
+    </div>
+    {!data ? <Pending error={error} /> : <>
+      <h3>{month} · {data.total} stops · {data.stores} distinct linked stores</h3>
+      <p className="thresholds">Run default is the saved plan’s monthly target before individual overrides. Historical technician overrides are unavailable.</p>
+      <Grid id="id" rows={data.rows} columns={{
+        schedule_date: 'Date', sequence_number: 'Order', technician: 'Technician', store_number: 'Store',
+        store_name: 'Location', city: 'City', state: 'State', status: 'Stop status', completion_notes: 'Notes',
+        run_name: 'Plan', run_status: 'Plan status', default_monthly_target: 'Run default',
+      }} action={row => row.run_status?.trim().toLowerCase() === 'published' &&
+        <Button onClick={() => navigate('PMT Monthly Scheduler', row.run_id)}>Manage plan</Button>} />
+      {data.total > 25 && <Pager page={page} total={data.total} setPage={setPage} allowJump />}
+    </>}
+  </section>
+}
