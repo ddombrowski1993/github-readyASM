@@ -2431,6 +2431,8 @@ def update_bet_published_stop(request, data):
             updated = react_brand_schedule.edit_published_stop(
                 session, request.path_params["run"], request.path_params["stop"], data, actor["username"],
             )
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
         except ValueError as error:
             raise ApiError(400, str(error)) from None
         if not updated:
@@ -2489,10 +2491,12 @@ def bet_published(request):
         choices = react_brand_schedule.deferred_choices(query) if not export else None
     if not export:
         summary = react_brand_schedule.published_summary(stops, selected.iloc[0], history)
-        return safe_json({"stops": workflows.json_records(stops), "history": workflows.json_records(history),
+        versions = dict(zip(stops["id"].map(str), stops["version"]))
+        return safe_json({"stops": workflows.json_records(stops.drop(columns="version")), "versions": versions,
+                             "history": workflows.json_records(history),
                              "summary": summary, "daily": workflows.json_records(react_brand_schedule.published_daily(stops)),
                              "deferred_choices": workflows.json_records(choices)})
-    stops = stops.drop(columns="original_schedule_date")
+    stops = stops.drop(columns=["original_schedule_date", "version"])
     if export == "daily":
         frame = react_brand_schedule.published_daily(stops)
     elif export == "deferred":

@@ -53,7 +53,7 @@ def published_items(query, schedule_id):
         """
         select si.id, si.team_id, si.schedule_date, si.sequence_number as stop, s.store_number, s.address, s.city,
                t.team_name, si.work_type, si.status, coalesce(si.completion_notes, si.weather_notes, '') as notes,
-               si.original_schedule_date
+               si.original_schedule_date, si.updated_at::text as version
         from schedule_items si
         left join stores s on s.id = si.store_id
         left join teams t on t.id = si.team_id
@@ -118,7 +118,11 @@ def deferred_choices(query):
     """)
 
 
-def _mark_unfinished(session, run, affected, ids, expected, notes, actor):
+def _team_tag(teams):
+    return "[BET teams " + ",".join(str(team) for team in sorted(set(teams) - {None})) + "] "
+
+
+def _mark_unfinished(session, run, affected, ids, expected, notes, actor, area):
     selected = select(ScheduleItem).where(
         ScheduleItem.schedule_id == run, ScheduleItem.schedule_date == affected,
         ScheduleItem.work_type.in_((GROUP, "Deferred Work Order")), ScheduleItem.id.in_(ids),
@@ -132,9 +136,12 @@ def _mark_unfinished(session, run, affected, ids, expected, notes, actor):
     if (len(items) != len(ids) or expected != {str(item.id): item.status for item in items}
             or {item.deferred_work_order_id for item in items if item.deferred_work_order_id} != {o.id for o in orders}):
         raise TerritoryConflict("The selected stops changed. Refresh and review their statuses before saving.")
+    if area is not None and (type(area) is not int or any(item.team_id != area for item in items)):
+        raise TerritoryConflict("The selected team does not match these stops.")
     scheduler.apply_schedule_item_status(session, items, "Not Completed", notes)
     session.add(AuditLog(action_type="BET stops marked Not Completed", table_name="schedules", record_id=run,
-                         description=f"{actor} marked {len(items)} stops on {affected} Not Completed. Stops {ids}. {notes}".strip()))
+                         description=_team_tag(item.team_id for item in items) +
+                         f"{actor} marked {len(items)} stops on {affected} Not Completed. Stops {ids}. {notes}".strip()))
     return {"status": "Published", "items": len(items), "marked": "Not Completed"}
 
 
@@ -175,7 +182,7 @@ def adjust_published_run(session, run, data, actor):
     ).limit(1)):
         return None
     if marking:
-        return _mark_unfinished(session, run, affected, ids, data.get("expected"), notes, actor)
+        return _mark_unfinished(session, run, affected, ids, data.get("expected"), notes, actor, data.get("area"))
     items = session.scalars(select(ScheduleItem).where(
         ScheduleItem.schedule_id == run, ScheduleItem.id.in_(ids), ScheduleItem.work_type == GROUP,
         ScheduleItem.schedule_date == affected,
@@ -219,7 +226,8 @@ def adjust_published_run(session, run, data, actor):
         session, list(dict.fromkeys(deferred)), affected, team_id=team, notes=notes, schedule_id=run,
     )
     session.add(AuditLog(action_type=reason, table_name="schedules", record_id=run,
-                         description=f"{actor} moved {count} BET stops from {affected} to {target} and assigned {added} deferred orders. {notes}"))
+                         description=_team_tag([team]) +
+                         f"{actor} moved {count} BET stops from {affected} to {target} and assigned {added} deferred orders. {notes}"))
     result = {"status": "Published", "items": count, "deferred_added": added}
     if reviewing:
         session.flush()
@@ -275,6 +283,12 @@ def edit_published_stop(session, run, stop, data, actor):
     item = session.scalar(item_query.with_for_update())
     if item is None:
         return False
+    area = data.get("area")
+    if area is not None and (type(area) is not int or item.team_id != area):
+        raise TerritoryConflict("The selected team does not match this stop.")
+    if "version" in data and data["version"] != session.scalar(
+            text("select updated_at::text from schedule_items where id=:id"), {"id":stop}):
+        raise TerritoryConflict("This stop changed. Refresh the schedule before editing.")
     if scheduled != item.schedule_date or status in ("Rain Delay", "Needs Rescheduled"):
         item.original_schedule_date = item.original_schedule_date or item.schedule_date
     if status in ("Rain Delay", "Needs Rescheduled"):
@@ -286,7 +300,8 @@ def edit_published_stop(session, run, stop, data, actor):
     if order is not None:
         scheduler.sync_deferred_stop_completion(order, item, status, notes)
     session.add(AuditLog(action_type="BET schedule stop edited", table_name="schedules", record_id=run,
-                         description=f"{actor} updated stop #{stop}: {scheduled}, sequence {sequence}, {status}."))
+                         description=_team_tag([item.team_id]) +
+                         f"{actor} updated stop #{stop}: {scheduled}, sequence {sequence}, {status}."))
     return True
 
 
@@ -314,13 +329,16 @@ def published_log(query, run, team=None):
         select id as revision, created_at as change_date, action_type as adjustment_type, description as notes
         from audit_log
         where (table_name = 'schedules' and record_id = :run and
-               (cast(:team as integer) is null or exists (
-                   select 1 from schedules where id = :run and team_id = :team)))
+               (cast(:team as integer) is null or case
+                    when description like '[BET teams %' then description ~ :area_pattern
+                    else exists (select 1 from schedules where id = :run and team_id = :team)
+                    end))
            or (table_name in ('schedule_items','deferred_work_orders') and description ~ :run_reference
                and (cast(:team as integer) is null or description ~ :team_reference))
         order by created_at desc, id desc
     """, {"run": run, "team": team, "team_reference": rf"\mteam_id={team}\M",
-          "run_reference": rf"\mschedule_id={run}\M"})
+          "run_reference": rf"\mschedule_id={run}\M",
+          "area_pattern": rf"^\[BET teams ([0-9]+,)*{team}(,|\])"})
 
 
 def published_summary(stops, run, history):

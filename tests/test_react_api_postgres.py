@@ -5652,6 +5652,49 @@ def test_bet_city_radius_and_fallback(api_environment, monkeypatch):
         assert not failed["label"] and failed["orders"] == distant["orders"]
 
 
+def test_bet_mixed_team_revision_scope(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/bet-published/98"
+    with api_environment.begin() as c:
+        c.exec_driver_sql("""
+            insert into fp_member.teams (id, team_name,team_type,active,created_at,updated_at)
+            values (11,'Mixed crew','Brand Enhancement',true,now(),now());
+            insert into fp_member.schedules(id,schedule_name,start_date,end_date,team_id,status,created_at,updated_at)
+            values (98,'Mixed route','2027-01-01','2027-05-31',1,'Published',now(),now());
+            insert into fp_member.schedule_items(schedule_id,team_id,schedule_date,sequence_number,store_id,work_type,status,rain_delay,created_at,updated_at)
+            select 98,t,date '2027-01-18',1,1,'Brand Enhancement','Scheduled',false,now(),now() from (values(1),(11)) as teams(t);
+        """)
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        details = client.get(path + "?team=11").json()
+        stop = details["stops"][0]
+        endpoint = path + "/stops/" + str(stop["id"])
+        edit = dict(status="Completed", date="2027-01-18", sequence=2, version=details["versions"][str(stop["id"])], area=11)
+        assert client.post(endpoint, json=edit | {"area":1}).status_code == 409
+        assert client.post(endpoint.replace("/3/", "/4/"), json=edit).status_code == 403
+        assert client.post(endpoint, json=edit).is_success
+        assert client.post(endpoint, json=edit).status_code == 409
+        first = client.get(path + "?team=1").json()
+        second = client.get(path + "?team=11").json()
+        assert first["history"] == [] and first["summary"]["completed"] == 0
+        assert second["summary"]["completed"] == 1 and second["summary"]["revision"] == 1
+        assert second["history"] == client.get(path).json()["history"]
+        content = client.get(path + "?team=11&export=schedule").content
+        header, row = list(load_workbook(BytesIO(content)).active.values)
+        assert "version" not in header and dict(zip(header,row))["team_name"] == "Mixed crew"
+        status = dict(action="adjust", reason="Mark selected stops Not Completed", ids=[stop["id"]],
+                      affected="2027-01-18", expected={str(stop["id"]):"Completed"}, confirm=True)
+        assert client.post(path + "/state", json=status | {"area":1}).status_code == 409
+        assert client.get(path + "?team=11").json()["summary"]["completed"] == 1
+        assert client.post(path + "/state", json=status | {"area":11}).is_success
+        assert client.get(path + "?team=1").json()["history"] == []
+        assert client.get(path + "?team=11").json()["summary"]["revision"] == 2
+
+
 def test_bet_route_drafts_and_publication_use_original_algorithms(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

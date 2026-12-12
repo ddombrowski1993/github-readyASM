@@ -127,7 +127,7 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [], area
 
 const betStopStatuses = ['Scheduled', 'Completed', 'Not Completed', 'Rain Delay', 'Needs Rescheduled', 'Rescheduled', 'Skipped', 'Cancelled']
 
-function BetStopEditor({ path, rows, onSaved, onExpired }) {
+function BetStopEditor({ path, rows, versions, area, onSaved, onExpired }) {
   const [day, setDay] = useState('')
   const [status, setStatus] = useState('All')
   const matches = rows.filter(row => (!day || row.schedule_date?.slice(0, 10) === day)
@@ -141,7 +141,8 @@ function BetStopEditor({ path, rows, onSaved, onExpired }) {
     setId(value)
     setError('')
     const row = rows.find(stop => String(stop.id) === value)
-    setForm(row ? { date: row.schedule_date?.slice(0, 10), status: row.status,
+    setForm(row ? { date: row.schedule_date?.slice(0, 10), status: row.status, version: versions[row.id],
+      area: area ? Number(area) : undefined,
       sequence: row.stop ?? 1, notes: row.notes || '' } : null)
   }
   async function submit(event) {
@@ -168,7 +169,7 @@ function BetStopEditor({ path, rows, onSaved, onExpired }) {
     <p>{matches.length} of {rows.length} stops</p>
     <Select label="BET stop to edit" value={id} onChange={choose} options={[
       { value: '', label: 'Choose a stop' }, ...matches.map(row => ({ value: String(row.id),
-        label: [row.schedule_date?.slice(0, 10), 'Stop ' + row.stop, 'Store ' + (row.store_number || 'Unavailable'), row.work_type, row.status].join(' · ') })),
+        label: [row.schedule_date?.slice(0, 10), row.team_name || 'Unassigned', 'Stop ' + row.stop, 'Store ' + (row.store_number || 'Unavailable'), row.work_type, row.status].join(' · ') })),
     ]} />
     {form && <form onSubmit={submit}>
       <div className="filterbar">
@@ -238,7 +239,7 @@ function PublishedBet({ workspace, revision, onExpired }) {
     {notice && <p role="status">{notice}</p>}
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No BET schedules found.</p> : <>
       <Select label="BET schedule run" value={String(run.id)} onChange={setSelected}
-        options={filtered.map(row => ({ value: String(row.id), label: row.schedule_name + ' · ' + row.status }))} />
+        options={filtered.map(row => ({ value: String(row.id), label: '#' + row.id + ' · ' + row.schedule_name + ' · ' + row.status }))} />
       <p>{run.owner} · {run.start_date?.slice(0, 10)} to {run.end_date?.slice(0, 10)} · {run.unfinished} unfinished BET stops across this run</p>
       {!area && ['Published', 'Paused'].includes(run.status) && <BetRunState key={run.id + ':' + run.status} run={run} path={path}
         onExpired={onExpired} onSaved={result => {
@@ -262,7 +263,7 @@ function PublishedBet({ workspace, revision, onExpired }) {
             setSelected('')
             setUpdates(value => value + 1)
           }} />}
-        <BetStopEditor key={run.id + ':' + updates + scope} path={path} rows={details.data.stops} onExpired={onExpired}
+        <BetStopEditor key={run.id + ':' + updates + scope} path={path} area={area} versions={details.data.versions} rows={details.data.stops} onExpired={onExpired}
           onSaved={() => { setNotice('BET stop saved.'); setUpdates(value => value + 1) }} />
         {run.status === 'Published' && <BetRunState key={run.id + ':adjust:' + updates + scope} run={run} path={path}
           stops={details.data.stops} area={area} deferred={details.data.deferred_choices} onExpired={onExpired} onSaved={result => {
