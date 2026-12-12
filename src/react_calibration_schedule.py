@@ -74,6 +74,34 @@ def update_published_item(session, run, item_id, data, actor):
     return True
 
 
+def delete_published(session, run, item_id, actor):
+    schedule = session.scalar(select(Schedule).where(
+        Schedule.id == run, Schedule.schedule_type == "Calibration Scheduler",
+    ).with_for_update())
+    if schedule is None:
+        return None
+    if item_id is None:
+        mixed = session.scalar(select(ScheduleItem.id).where(
+            ScheduleItem.schedule_id == run, ScheduleItem.work_type.is_distinct_from(GROUP),
+        ).limit(1))
+        if mixed is not None:
+            raise ValueError("This schedule contains stops outside Calibration.")
+        result = scheduler.delete_schedule_in_session(session, run)
+    else:
+        item = session.scalar(select(ScheduleItem).where(
+            ScheduleItem.id == item_id, ScheduleItem.schedule_id == run, ScheduleItem.work_type == GROUP,
+        ).with_for_update())
+        if item is None:
+            return None
+        session.delete(item)
+        result = {"deleted": True, "items": 1}
+    session.add(AuditLog(action_type="Calibration schedule deleted" if item_id is None else "Calibration stop deleted",
+                         table_name="schedules" if item_id is None else "schedule_items",
+                         record_id=run if item_id is None else item_id,
+                         description=f"{actor} deleted {result['items']} Calibration stop(s) from schedule #{run}."))
+    return result
+
+
 def apply_edits(draft, edits, start, end):
     if not isinstance(edits, list) or len(edits) > len(draft):
         raise ValueError("Provide one edit per drafted store.")

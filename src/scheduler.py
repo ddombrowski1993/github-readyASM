@@ -260,48 +260,48 @@ def schedule_publish_conflicts(preview_df, work_type, employee_id=None, team_id=
     return existing.merge(checks, on=["store_id", "schedule_date"], how="inner")
 
 
+def delete_schedule_in_session(session, schedule_id, reset_completed_stores=False):
+    schedule = session.get(Schedule, int(schedule_id))
+    if not schedule:
+        return {"deleted": False, "items": 0, "name": ""}
+
+    items = session.scalars(select(ScheduleItem).where(ScheduleItem.schedule_id == schedule.id)).all()
+    released_dwo_count = 0
+    reset_store_count = 0
+    for item in items:
+        if reset_completed_stores and item.status == "Completed" and item.store_id:
+            store = session.get(Store, int(item.store_id))
+            if store and store.store_status == "Completed":
+                store.store_status = "Not Started"
+                reset_store_count += 1
+        if item.deferred_work_order_id:
+            dwo = session.get(DeferredWorkOrder, item.deferred_work_order_id)
+            if dwo and dwo.status != "Completed":
+                dwo.status = "Available"
+                dwo.assigned_employee_id = None
+                dwo.assigned_team_id = None
+                dwo.assigned_date = None
+                released_dwo_count += 1
+        session.delete(item)
+
+    schedule_name = schedule.schedule_name
+    item_count = len(items)
+    session.flush()
+    session.delete(schedule)
+    return {"deleted": True, "items": item_count, "name": schedule_name,
+            "released_dwo": released_dwo_count, "reset_stores": reset_store_count}
+
+
 def delete_schedule(schedule_id, reset_completed_stores=False):
     with session_scope() as session:
-        schedule = session.get(Schedule, int(schedule_id))
-        if not schedule:
-            return {"deleted": False, "items": 0, "name": ""}
-
-        items = session.scalars(select(ScheduleItem).where(ScheduleItem.schedule_id == schedule.id)).all()
-        released_dwo_count = 0
-        reset_store_count = 0
-        for item in items:
-            if reset_completed_stores and item.status == "Completed" and item.store_id:
-                store = session.get(Store, int(item.store_id))
-                if store and store.store_status == "Completed":
-                    store.store_status = "Not Started"
-                    reset_store_count += 1
-            if item.deferred_work_order_id:
-                dwo = session.get(DeferredWorkOrder, item.deferred_work_order_id)
-                if dwo and dwo.status != "Completed":
-                    dwo.status = "Available"
-                    dwo.assigned_employee_id = None
-                    dwo.assigned_team_id = None
-                    dwo.assigned_date = None
-                    released_dwo_count += 1
-            session.delete(item)
-
-        schedule_name = schedule.schedule_name
-        item_count = len(items)
-        session.delete(schedule)
-
-    log_action(
-        "schedule deleted",
-        "schedules",
-            int(schedule_id),
-            f"{schedule_name}: {item_count} items deleted, {released_dwo_count} deferred WOs released, {reset_store_count} stores reset",
+        result = delete_schedule_in_session(session, schedule_id, reset_completed_stores)
+    if result["deleted"]:
+        log_action(
+            "schedule deleted", "schedules", int(schedule_id),
+            f"{result['name']}: {result['items']} items deleted, {result['released_dwo']} deferred WOs released, "
+            f"{result['reset_stores']} stores reset",
         )
-    return {
-        "deleted": True,
-        "items": item_count,
-        "name": schedule_name,
-        "released_dwo": released_dwo_count,
-        "reset_stores": reset_store_count,
-    }
+    return result
 
 
 def pause_schedule(schedule_id, pause_date, notes=""):

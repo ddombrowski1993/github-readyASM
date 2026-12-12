@@ -70,18 +70,49 @@ function PublishedStopEditor({ stop, statuses, path, onSaved, onExpired }) {
   </form>
 }
 
+function CalibrationDelete({ path, label, message, onDeleted, onExpired }) {
+  const [confirmation, setConfirmation] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function remove(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const result = await post(path + '/delete', { confirmation })
+      setConfirmation('')
+      onDeleted(result)
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally { setBusy(false) }
+  }
+  return <details>
+    <summary>{label}</summary>
+    <form onSubmit={remove}>
+      <p>{message}</p>
+      <Field label={'Type DELETE to confirm ' + label.toLowerCase()} value={confirmation} onChange={e => setConfirmation(e.target.value)} />
+      <Button type="submit" disabled={busy || confirmation !== 'DELETE'}>{label}</Button>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  </details>
+}
+
 function PublishedCalibration({ workspace, revision, statuses, onExpired }) {
   const basePath = 'workspaces/' + workspace + '/calibration-published'
-  const runs = useResource(basePath + '?revision=' + revision, onExpired)
+  const [runRevision, setRunRevision] = useState(0)
+  const runs = useResource(basePath + '?revision=' + revision + ':' + runRevision, onExpired)
   const [selection, setSelection] = useState('')
   const [item, setItem] = useState('')
   const [stopRevision, setStopRevision] = useState(0)
   const [saved, setSaved] = useState(false)
+  const [deleted, setDeleted] = useState('')
   const run = runs.data?.find(row => String(row.id) === selection) ?? runs.data?.[0]
   const path = run ? basePath + '/' + run.id : null
   const stops = useResource(path ? path + '?revision=' + stopRevision : null, onExpired)
   const stop = stops.data?.find(row => String(row.id) === item)
   return <Panel title="Published Calibration schedules">
+    {deleted && <p role="status">{deleted}</p>}
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No Calibration schedules have been published yet.</p> : <>
       <div className="filterbar">
         <Select label="Calibration schedule run" value={String(run.id)} onChange={value => { setSelection(value); setItem(''); setSaved(false) }}
@@ -99,9 +130,18 @@ function PublishedCalibration({ workspace, revision, statuses, onExpired }) {
         options={[{ value: '', label: 'Choose a stop' }, ...stops.data.map(row => ({
           value: String(row.id), label: 'Store ' + row.store_number + ' · ' + row.schedule_date?.slice(0, 10),
         }))]} onChange={value => { setItem(value); setSaved(false) }} />}
-      {stop && <PublishedStopEditor key={stop.id + ':' + stopRevision} stop={stop} statuses={statuses}
-        path={path} onExpired={onExpired} onSaved={() => { setStopRevision(value => value + 1); setSaved(true) }} />}
+      {stop && <>
+        <PublishedStopEditor key={stop.id + ':' + stopRevision} stop={stop} statuses={statuses}
+          path={path} onExpired={onExpired} onSaved={() => { setStopRevision(value => value + 1); setSaved(true) }} />
+        <CalibrationDelete key={stop.id} path={path + '/' + stop.id} label="Delete Calibration stop"
+          message={'Permanently remove the stop for store ' + stop.store_number + '.'} onExpired={onExpired}
+          onDeleted={() => { setItem(''); setSaved(false); setStopRevision(value => value + 1); setDeleted('Calibration stop deleted.') }} />
+      </>}
       {saved && <p role="status">Published Calibration stop saved.</p>}
+      <CalibrationDelete key={'run-' + run.id} path={path} label="Delete Calibration schedule"
+        message={'Permanently remove ' + run.schedule_name + ' and all its stops.'} onExpired={onExpired}
+        onDeleted={result => { setSelection(''); setItem(''); setSaved(false); setRunRevision(value => value + 1)
+          setDeleted('Calibration schedule deleted with ' + result.items + ' stop(s).') }} />
     </>}
   </Panel>
 }

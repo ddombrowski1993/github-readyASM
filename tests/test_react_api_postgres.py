@@ -1975,6 +1975,20 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
             assert book.active["J3"].value == "Calibration verified"
         finally:
             book.close()
+        confirmation = {"confirmation": "DELETE"}
+        assert client.post(stop_path + "/delete", headers=headers, json={}).status_code == 400
+        assert client.post(stop_path.replace("/3/", "/4/") + "/delete", headers=headers, json=confirmation).status_code == 403
+        assert client.post(published + "/1/delete", headers=headers, json=confirmation).status_code == 404
+        assert client.post(stop_path + "/delete", headers=headers, json=confirmation).json()["items"] == 1
+        assert [row["store_number"] for row in client.get(detail).json()] == ["202"]
+        removed = client.post(detail + "/delete", headers=headers, json=confirmation)
+        assert removed.is_success, removed.text
+        assert removed.json()["items"] == 1
+        assert client.get(detail).status_code == 404
+        assert client.get(published).json() == []
+        with api_environment.connect() as conn:
+            assert conn.execute(text("select count(*) from fp_member.schedule_items where work_type='PMT'")).scalar_one() == 1
+            assert conn.execute(text("select count(*) from fp_member.audit_log where action_type like 'Calibration % deleted'")).scalar_one() == 2
 
 
 def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, monkeypatch):

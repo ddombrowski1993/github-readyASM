@@ -1842,6 +1842,28 @@ def update_calibration_published_item(request, data):
     return JSONResponse({"updated": True})
 
 
+async def calibration_published_delete(request):
+    require_origin(request)
+    return await run_in_threadpool(delete_calibration_published, request, await json_payload(request, limit=1024))
+
+
+def delete_calibration_published(request, data):
+    actor, _, schema = workspace_context(request)
+    if data.get("confirmation") != "DELETE":
+        raise ApiError(400, "Type DELETE to confirm.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = react_calibration_schedule.delete_published(
+                session, request.path_params["run"], request.path_params.get("item"), actor["username"],
+            )
+        except ValueError as error:
+            raise ApiError(409, str(error)) from None
+        if result is None:
+            raise ApiError(404, "Calibration schedule or stop not found.")
+        session.commit()
+    return JSONResponse(result)
+
+
 def calibration_planning_options(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -3357,6 +3379,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/calibration-published", calibration_published_runs),
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}", calibration_published_items),
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}/{item:int}", calibration_published_edit, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/calibration-published/{run:int}/delete", calibration_published_delete, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/calibration-published/{run:int}/{item:int}/delete", calibration_published_delete, methods=["POST"]),
         Route("/api/workspaces/{workspace}/calibration-planning/{operation}", calibration_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning", bet_planning_options),
         Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),
