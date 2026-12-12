@@ -76,6 +76,29 @@ export default function PmtPlanning({ workspace, navigate, initialRun = '', onEx
   </>
 }
 
+function monthIndex(value) {
+  const [year, month] = value.split('-').map(Number)
+  return year >= 1900 && year <= 9997 && month >= 1 && month <= 12 ? year * 12 + month : NaN
+}
+
+function CycleCapacity({ months, rows }) {
+  if (!rows.length) return <p role="status">Include at least one technician to check capacity.</p>
+  if (!(months >= 1 && months <= 12)) return <p role="alert">Choose a start and end month covering 1 to 12 months.</p>
+  if (rows.some(row => !validTarget(row.monthly_target))) return <p role="alert">Enter whole monthly targets from 1 to 60.</p>
+  const overflow = rows.reduce((sum, row) => sum + row.leftover_stores, 0)
+  const released = rows.reduce((sum, row) => sum + row.assigned_stores, 0)
+  return <section aria-label="Cycle capacity">
+    <h3>Monthly targets</h3>
+    <p className="thresholds">{months} {months === 1 ? 'month' : 'months'} · {released} released · {released - overflow} fit within technician targets</p>
+    <Grid id="employee_id" rows={rows} columns={{ technician_name: 'Technician', assigned_stores: 'Released',
+      monthly_target: 'Monthly target', total_cycle_capacity: 'Cycle capacity', leftover_stores: 'Over capacity' }} />
+    {overflow > 0 && <p role="status">{overflow} released {overflow === 1 ? 'store exceeds' : 'stores exceed'} technician capacity. Increase the target or extend the cycle to include more stops.</p>}
+    {rows.some(row => !row.assigned_stores) && <p role="alert">Release at least one store for each included technician.</p>}
+  </section>
+}
+
+const validTarget = value => Number.isInteger(value) && value >= 1 && value <= 60
+
 function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   const [start, setStart] = useState(currentMonth)
   const [end, setEnd] = useState(currentMonth)
@@ -109,7 +132,17 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
     body.append('workbook', temporary.file, 'assignments.' + temporary.file.name.split('.').pop())
     return { method: 'POST', body }
   }
-  const activeTarget = row => overrides[row.id] == null ? (useSaved ? row.saved_target : Number(target)) : Number(overrides[row.id])
+  const activeTarget = row => Number(overrides[row.id] ?? (useSaved ? row.saved_target ?? target : target))
+  const months = monthIndex(end) - monthIndex(start) + 1
+  // Match pmt_monthly_target_summary until the server returns the authoritative draft.
+  const capacity = draft?.targets ?? selected.map(row => {
+    const released = (stores[row.id] ?? row.stores).length
+    const monthly = activeTarget(row)
+    return { employee_id: row.id, technician_name: row.name, assigned_stores: released,
+      monthly_target: monthly, total_cycle_capacity: months * monthly, leftover_stores: Math.max(0, released - months * monthly) }
+  })
+  const targetsValid = selected.length > 0 && capacity.every(row => validTarget(row.monthly_target))
+  const ready = targetsValid && validTarget(Number(target)) && months >= 1 && months <= 12 && capacity.every(row => row.assigned_stores)
   function invalidate() { setDraft(null); setEdits([]); setEditorOpen(false); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
   function draftParameters() {
     return {
@@ -123,6 +156,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   }
   async function submit(event) {
     event.preventDefault()
+    if (busy || !ready) return
     invalidate()
     setBusy(true)
     try {
@@ -205,6 +239,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   }
   return <Panel title="Build draft" subtitle="Choose the cycle, release stores, and review the generated stops and overflow.">
     <form onSubmit={submit}>
+      <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <div className="inline-edit">
         <label>Start month<input type="month" value={start} required onChange={event => { setStart(event.target.value); invalidate() }} /></label>
         <label>End month<input type="month" value={end} required onChange={event => { setEnd(event.target.value); invalidate() }} /></label>
@@ -243,20 +278,20 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
         </label>)}</div>
       </details>)}
       </div>
+      <CycleCapacity months={months} rows={capacity} />
       <div className="inline-edit">
-        <Button type="submit" variant="primary" icon={CalendarDays} disabled={busy || !selected.length}>Generate draft</Button>
+        <Button type="submit" variant="primary" icon={CalendarDays} disabled={busy || !ready}>Generate draft</Button>
         {!temporary && <>
           <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />Confirm saving targets to employee profiles</label>
-          <Button type="button" disabled={busy || !selected.length || !confirm} onClick={saveTargets}>Save monthly targets</Button>
+          <Button type="button" disabled={busy || !targetsValid || !confirm} onClick={saveTargets}>Save monthly targets</Button>
         </>}
       </div>
+      </fieldset>
     </form>
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
     {draft && <>
       <p className="thresholds">Draft preview · {draft.draft.length} stops proposed · {draft.unscheduled.length} unscheduled</p>
-      <Grid id="employee_id" rows={draft.targets} columns={{ technician_name: 'Technician', assigned_stores: 'Released',
-        monthly_target: 'Monthly target', total_cycle_capacity: 'Cycle capacity', leftover_stores: 'Over capacity' }} />
       {!!draft.routes.length && <>
         <h3>Route comparison</h3>
         <p className="thresholds">Estimated straight-line miles between stores, including links between months. Home travel is excluded. A single stop has no mileage to compare.</p>
