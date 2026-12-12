@@ -758,7 +758,9 @@ def test_admin_account_access_status_and_password_are_protected(api_environment)
         connection.exec_driver_sql("""
             alter table public.app_users add column updated_at timestamp, add column secret_question text;
             update public.app_users set secret_question='Private fixture question' where id=3;
-            alter table public.app_users add column street_address text, add column zip_code text;
+            alter table public.app_users add column street_address text, add column zip_code text,
+                add column position_title text, add column s_number text, add column city text, add column state text;
+            update public.app_users set s_number='S111' where id=2;
             update public.app_users set street_address='Admin-only fixture', zip_code='01001' where id=3;
         """)
     app = create_app()
@@ -777,6 +779,17 @@ def test_admin_account_access_status_and_password_are_protected(api_environment)
         assert admin.post(path + "/3", headers=headers, json={**status, "confirmation": ""}).status_code == 400
         assert admin.post(path + "/3", headers=headers, json=status).is_success
         assert member.get("/api/session").status_code == 401
+        profile = dict(action="profile", first_name="Updated", last_name="Sample", position_title="Planner",
+                       s_number="S222", street_address="1 Main", city="Columbus", state="oh", zip_code="43201",
+                       active=True, account_role="Admin", manager_user_id=None)
+        assert manager.post(path + "/3", headers=headers, json=profile).status_code == 403
+        assert admin.post(path + "/3", headers=headers, json={**profile, "s_number": "s111"}).status_code == 400
+        assert admin.post(path + "/3", headers=headers, json=profile).is_success
+        edited = next(row for row in admin.get(path).json() if row["id"] == 3)
+        assert edited["first_name"] == "Updated" and edited["state"] == "OH"
+        for key in ("username", "email", "account_role", "manager_user_id"):
+            assert edited[key] == record[key]
+        assert not edited["active"]
         assert admin.post(path + "/3", headers=headers, json={"action": "status", "active": True}).is_success
         assert member.get("/api/session").status_code == 401
         role = {"action": "access", "role": "Manager", "manager_id": 2}

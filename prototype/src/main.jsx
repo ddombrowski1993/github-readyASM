@@ -194,8 +194,7 @@ function App() {
             openWorkspace={identifier => { setWorkspace(identifier); navigate('dashboard') }} />
         </Suspense>}
         {page === 'Admin controls' && <Suspense fallback={<p role="status">Loading account access…</p>}>
-          <AdminAccounts onExpired={expire} onSaved={loadSession}
-            openProfile={identifier => { setWorkspace(identifier); navigate('My profile') }} />
+          <AdminAccounts onExpired={expire} onSaved={loadSession} />
         </Suspense>}
         {page === 'My profile' && <Suspense fallback={<p role="status">Loading profile…</p>}>
           <AccountProfile key={workspace} workspace={workspace} name={workspaceName} onExpired={expire} onSaved={loadSession} />

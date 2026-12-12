@@ -1,3 +1,4 @@
+import { ProfileFields } from './AccountProfile'
 import React, { useState } from 'react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
@@ -5,7 +6,7 @@ import { Grid, Pager } from './workflows'
 
 const name = row => [row.first_name, row.last_name].filter(Boolean).join(' ') || row.username
 
-export default function AdminAccounts({ onExpired, onSaved, openProfile }) {
+export default function AdminAccounts({ onExpired, onSaved }) {
   const [revision, setRevision] = useState(0)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(null)
@@ -51,7 +52,7 @@ export default function AdminAccounts({ onExpired, onSaved, openProfile }) {
       {visible.length > 25 && <Pager page={current} total={visible.length} setPage={setPage} allowJump />}
     </Panel>
     {row && <AccountActions key={row.id + ':' + row.updated_at} row={row} accounts={data} onExpired={onExpired}
-      onClose={() => setSelected(null)} openProfile={openProfile} onSaved={async message => {
+      onClose={() => setSelected(null)} onSaved={async message => {
         setMessage(message)
         setRevision(value => value + 1)
         await onSaved()
@@ -92,7 +93,7 @@ function AccountDiagnostics({ onExpired }) {
   </Panel>
 }
 
-function AccountActions({ row, accounts, onExpired, onClose, onSaved, openProfile }) {
+function AccountActions({ row, accounts, onExpired, onClose, onSaved }) {
   const [role, setRole] = useState(row.account_role)
   const [manager, setManager] = useState(String(row.manager_user_id || ''))
   const [assignment, setAssignment] = useState('')
@@ -101,6 +102,7 @@ function AccountActions({ row, accounts, onExpired, onClose, onSaved, openProfil
   const [error, setError] = useState('')
   const managers = accounts.filter(account => account.active && account.id !== row.id &&
     ['Admin', 'Manager'].includes(account.account_role))
+  const selectedManager = role !== 'Admin' && managers.some(account => String(account.id) === manager) ? manager : ''
   async function update(fields) {
     setError('')
     setBusy(true)
@@ -117,11 +119,20 @@ function AccountActions({ row, accounts, onExpired, onClose, onSaved, openProfil
   return <Panel title={'Manage ' + name(row)} action={<Button disabled={busy} onClick={onClose}>Close account controls</Button>}>
     <div className="filterbar">
       <Select label="New role" value={role} onChange={setRole} options={['User', 'Manager', 'Admin']} disabled={busy} />
-      <Select label="Manager for this user" value={role === 'Admin' ? '' : manager} onChange={setManager} disabled={busy || role === 'Admin'}
-        options={[{ value: '', label: 'No manager' }, ...managers.map(account => ({ value: String(account.id), label: name(account) }))]} />
-      <Button variant="primary" disabled={busy} onClick={() => update({ action: 'access', role, manager_id: manager ? Number(manager) : null })}>Update role</Button>
-      <Button disabled={busy} onClick={() => openProfile(String(row.id))}>Edit user profile</Button>
+      <Select label="Manager for this user" value={selectedManager} onChange={setManager} disabled={busy || role === 'Admin'}
+        options={[{ value: '', label: 'No manager' }, ...managers.map(account => ({ value: String(account.id), label: name(account) + " · " + account.email }))]} />
+      <Button variant="primary" disabled={busy} onClick={() => update({ action: 'access', role, manager_id: selectedManager ? Number(selectedManager) : null })}>Update role</Button>
     </div>
+    <details><summary>Edit user profile</summary>
+      <form onSubmit={event => {
+        event.preventDefault()
+        update({ action: 'profile', ...Object.fromEntries(new FormData(event.currentTarget)) })
+      }}>
+        <p>{row.email} · {row.active ? 'Active' : 'Inactive'} · Login and access settings stay unchanged.</p>
+        <ProfileFields data={row} />
+        <Button type="submit" variant="primary" disabled={busy}>Save user profile</Button>
+      </form>
+    </details>
     <details><summary>Temporary password</summary><form className="filterbar" onSubmit={event => {
       event.preventDefault()
       update({ action: 'password', ...Object.fromEntries(new FormData(event.currentTarget)) })
@@ -131,13 +142,14 @@ function AccountActions({ row, accounts, onExpired, onClose, onSaved, openProfil
       <Button type="submit" disabled={busy}>Set temporary password</Button>
     </form></details>
     <details><summary>Account status</summary><div className="filterbar">
+      <p>Disabling access preserves the account and workspace history. Permanent deletion is unavailable.</p>
       {row.active ? <><label className="select-control">Type DISABLE to confirm<input value={confirm} onChange={event => setConfirm(event.target.value)} /></label>
         <Button disabled={busy || confirm !== 'DISABLE'} onClick={() => update({ action: 'status', active: false, confirmation: confirm })}>Disable user</Button></>
         : <Button variant="primary" disabled={busy} onClick={() => update({ action: 'status', active: true })}>Reactivate user</Button>}
     </div></details>
     <details><summary>Manager assignment</summary><div className="filterbar">
       <Select label="Assign to manager" value={assignment} onChange={setAssignment} disabled={busy || !row.active || !!row.manager_user_id}
-        options={[{ value: '', label: 'Choose a manager' }, ...managers.map(account => ({ value: String(account.id), label: name(account) }))]} />
+        options={[{ value: '', label: 'Choose a manager' }, ...managers.map(account => ({ value: String(account.id), label: name(account) + " · " + account.email }))]} />
       <Button variant="primary" disabled={busy || !row.active || !assignment || !!row.manager_user_id}
         onClick={() => update({ action: 'assign_manager', manager_id: Number(assignment) })}>Assign manager</Button>
       <Button disabled={busy || !row.manager_user_id} onClick={() => update({ action: 'remove_manager' })}>Remove manager assignment</Button>

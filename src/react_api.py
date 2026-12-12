@@ -710,11 +710,16 @@ async def workspace_profile_write(request):
     return await run_in_threadpool(commit_workspace_profile, request, await json_payload(request, limit=8192))
 
 
-def commit_workspace_profile(request, payload):
-    actor, _, _ = workspace_context(request)
+def profile_values(payload):
     values = {field: payload.get(field) for field in PROFILE_FIELDS}
     if any(not isinstance(value, str) or len(value.strip()) > PROFILE_FIELDS[field] for field, value in values.items()):
         raise ApiError(400, "Check the profile fields and enter a two-letter state.")
+    return values
+
+
+def commit_workspace_profile(request, payload):
+    actor, _, _ = workspace_context(request)
+    values = profile_values(payload)
     identifier = int(request.path_params["workspace"])
     with request.app.state.engine.begin() as connection:
         connection.execute(text("lock table public.app_users in share row exclusive mode"))
@@ -3430,6 +3435,12 @@ def commit_admin_account(request, payload):
             raise ApiError(403, "Only active administrators can manage account access.")
         if not target:
             raise ApiError(404, "Account not found.")
+        if action == "profile":
+            saved, message = update_user_profile(identifier, **profile_values(payload), connection=connection)
+            if not saved:
+                raise ApiError(400, message)
+            audit_account_action(connection, actor, identifier, "account profile updated")
+            return JSONResponse({"message": message})
         if action in ("assign_manager", "remove_manager"):
             assign = action == "assign_manager"
             manager = payload.get("manager_id") if assign else actor["id"]

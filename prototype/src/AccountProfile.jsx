@@ -35,12 +35,7 @@ export default function AccountProfile({ workspace, name, onExpired, onSaved }) 
     {notice && <p role="status">{notice}</p>}
     {failure && <p role="alert">{failure}</p>}
     {!data ? <Pending error={error} /> : <form key={revision} onSubmit={save}>
-      {Object.entries(groups).map(([heading, fields]) => <section key={heading}>
-        <h3>{heading}</h3>
-        <div className="filterbar">{Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>
-          {label}<input name={key} defaultValue={data[key] || ''} maxLength={key === 'state' ? 2 : undefined} required />
-        </label>)}</div>
-      </section>)}
+      <ProfileFields data={data} />
       <h3>Login information</h3>
       <div className="filterbar">
         <label className="select-control">Email<input value={data.email || ''} readOnly /></label>
@@ -49,4 +44,13 @@ export default function AccountProfile({ workspace, name, onExpired, onSaved }) 
       <Button variant="primary" type="submit" disabled={busy}>Save profile</Button>
     </form>}
   </Panel>
+}
+
+export function ProfileFields({ data }) {
+  return (Object.entries(groups).map(([heading, fields]) => <section key={heading}>
+        <h3>{heading}</h3>
+        <div className="filterbar">{Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>
+          {label}<input name={key} defaultValue={data[key] || ''} maxLength={key === 'state' ? 2 : undefined} required />
+        </label>)}</div>
+      </section>))
 }
