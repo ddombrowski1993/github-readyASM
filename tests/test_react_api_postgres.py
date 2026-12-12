@@ -1504,6 +1504,74 @@ def test_team_auto_assignment_and_clear(api_environment):
             assert c.scalar(text("select count(*) from fp_member.map_areas where active")) == 1
 
 
+def test_calibration_prepare_matches_legacy(api_environment):
+    import ast
+    from contextlib import contextmanager
+    import json
+    import re
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.react_workflows import workspace_session
+    from src.maps import stable_color
+    from src.models import Employee, MapArea, Team
+    from src.territory_assignments import GROUPS
+
+    with api_environment.begin() as c:
+        for schema in ("fp_member", "fp_outside"):
+            c.exec_driver_sql(f"""
+                set local search_path to {schema};
+                insert into employees(full_name,role,base_city,base_state,home_city,home_state,active,created_at,updated_at)
+                values ('North','Calibration','New   Town','tx','Houston','TX',true,now(),now()),
+                       ('South','Calibration',null,null,null,null,true,now(),now());
+            """)
+
+    @contextmanager
+    def legacy_session():
+        with workspace_session(api_environment, "fp_outside") as session:
+            yield session
+            session.commit()
+
+    path = Path(__file__).resolve().parents[1] / "pages/4_Map_Center.py"
+    module = ast.parse(path.read_text(encoding="utf-8-sig"))
+    module.body = [node for node in module.body if isinstance(node, ast.FunctionDef)
+                   and node.name in {"clean_person_name", "sync_calibration_technician_areas"}]
+    context = dict(session_scope=legacy_session, Employee=Employee, Team=Team, MapArea=MapArea,
+                   stable_color=stable_color, GROUPS=GROUPS, json=json, re=re)
+    exec(compile(module, str(path), "exec"), context)
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    endpoint = "/api/workspaces/3/map/split"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier":"member","password":"test-password"}).is_success
+        for expected in (1, 2):
+            if expected == 2:
+                with api_environment.begin() as c:
+                    for schema in ("fp_member", "fp_outside"):
+                        c.exec_driver_sql(f"""
+                            update {schema}.map_areas set color='#AABBCC', assigned_store_ids='[1]',
+                                geometry_json='{{"type":"Polygon","coordinates":[[[1,2],[1,3],[4,3],[1,2]]]}}';
+                            update {schema}.employees set home_city='Houston',home_state='tx' where full_name='South';
+                        """)
+            assert context["sync_calibration_technician_areas"]() == expected
+            preview = client.post(endpoint, headers=headers, json={"scope": "prepare"}).json()
+            assert len(preview["rows"]) == expected
+            assert preview["excluded"] == (["South"] if expected == 1 else [])
+            request = dict(scope="prepare", apply=True, signature=preview["signature"])
+            assert client.post(endpoint, headers=headers, json=request).status_code == 400
+            request["confirm"] = True
+            assert client.post(endpoint.replace("/3/", "/4/"), headers=headers, json=request).status_code == 403
+            assert client.post(endpoint, headers=headers, json=dict(request, signature="stale")).status_code == 409
+            assert client.post(endpoint, headers=headers, json=request).json() == {"updated": expected}
+            query = text("""select e.full_name, t.team_name, t.city, t.state, t.active, a.area_name, a.assignment_type,
+                a.home_base, a.color, a.geometry_json, a.assigned_store_ids, a.team_members::jsonb = jsonb_build_array(e.id)
+                from map_areas a join employees e on a.employee_id=e.id join teams t on a.team_id=t.id
+                where a.area_type='Calibration' order by e.full_name""")
+            with legacy_session() as original, workspace_session(api_environment, "fp_member") as modern:
+                assert modern.execute(query).all() == original.execute(query).all()
+                assert modern.execute(text("""select assigned_pmt_employee_id, assigned_brand_team_id,
+                    assigned_calibration_employee_id from stores where id=1""")).one() == (1, 1, None)
+
+
 def test_calibration_split(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

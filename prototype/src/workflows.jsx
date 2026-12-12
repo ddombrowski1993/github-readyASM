@@ -287,6 +287,7 @@ function AssignmentEditor({ workspace, onExpired }) {
 }
 
 function AreaRefresh({ layer, path, onSaved, onExpired }) {
+  const [prepare, setPrepare] = useState(false)
   const [review, setReview] = useState(null)
   const [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -298,7 +299,9 @@ function AreaRefresh({ layer, path, onSaved, onExpired }) {
     setProblem('')
     setNotice('')
     try {
-      const result = await post(path + '/refresh', { layer, apply, confirm: confirmed, signature: review?.signature })
+      const result = await post(path + (prepare ? '/split' : '/refresh'), {
+        layer, scope: prepare ? 'prepare' : undefined, apply, confirm: confirmed, signature: review?.signature,
+      })
       if (apply) {
         setReview(null)
         setNotice(result.updated + ' ' + label + ' areas refreshed.')
@@ -310,19 +313,31 @@ function AreaRefresh({ layer, path, onSaved, onExpired }) {
       else setProblem(failure.message)
     } finally { setConfirmed(false); setBusy(false) }
   }
-  return <Panel title={'Refresh ' + label + ' boundaries'} subtitle="Uses all active assigned stores across this workspace, including stores outside the current filters. Technician assignments stay the same.">
-    <Button disabled={busy} onClick={() => run(false)}>Preview generated areas</Button>
+  return <Panel title={'Refresh ' + label + ' areas'} subtitle={prepare
+    ? 'Prepare teams from each active Calibration technician’s nearby city or home city, even before assigning stores. Existing boundaries, colors and assignments stay intact.'
+    : 'Uses all active assigned stores across this workspace, including stores outside the current filters. Technician assignments stay the same.'}>
+    <div className="filterbar">
+      {layer === 'calibration' && <Select label="Refresh method" value={prepare ? 'prepare' : 'boundary'} disabled={busy}
+        options={[{ value: 'boundary', label: 'Rebuild boundaries from assigned stores' },
+          { value: 'prepare', label: 'Prepare areas from technician cities' }]}
+        onChange={value => { setPrepare(value === 'prepare'); setReview(null); setConfirmed(false); setProblem(''); setNotice('') }} />}
+      <Button disabled={busy} onClick={() => run(false)}>{prepare ? 'Preview technician areas' : 'Preview generated areas'}</Button>
+    </div>
     {busy && <p role="status">Preparing map areas…</p>}
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
-    {review && (!review.rows.length ? <p>No active technicians with assignments to refresh.</p> : <>
+    {!!review?.excluded?.length && <p role="alert">Missing city or state · {review.excluded.join(', ')}</p>}
+    {review && (!review.rows.length ? <p>No eligible technicians to refresh.</p> : <>
+      {prepare ? <Grid id="id" rows={review.rows} columns={{ team_name: 'Technician', city: 'Base city', state: 'State', action: 'Team area' }} /> : <>
       <Grid id="id" rows={review.rows} columns={{ area_name: 'Technician', stores: 'Stores', mapped: 'Mapped', action: 'Team area', boundary: 'Boundary' }} />
       {review.rows.some(row => row.geometry) && <Suspense fallback={<Pending />}>
         <GeographicMap key={review.signature} title="Generated boundary preview" stores={[]} areas={review.rows} />
       </Suspense>}
       <p>Stores without coordinates count toward membership. Only mapped stores contribute to a generated boundary.</p>
+      </>}
       <label className="checkbox-row"><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />
-        I reviewed the team updates and replacement of existing boundaries, including manual edits.</label>
+        {prepare ? 'I reviewed the Calibration teams and technician cities.' :
+          'I reviewed the team updates and replacement of existing boundaries, including manual edits.'}</label>
       <Button disabled={!confirmed || busy} variant="primary" onClick={() => run(true)}>Save refreshed areas</Button>
     </>)}
   </Panel>

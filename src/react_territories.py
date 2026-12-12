@@ -352,7 +352,7 @@ def calibration_split(session, data, actor):
 
     scope = data.get("scope")
     save = data.get("apply") is True
-    if scope not in ("all", "unassigned") or (save and data.get("confirm") is not True):
+    if scope not in ("all", "unassigned", "prepare") or (save and data.get("confirm") is not True):
         raise ValueError("Choose a Calibration scope and confirm before applying.")
 
     def records(model, condition):
@@ -369,7 +369,7 @@ def calibration_split(session, data, actor):
         areas[area.team_id] = area
     anchors, recipients, versions, excluded = [], {}, [], []
     for person in sorted(people, key=lambda p: p.full_name):
-        city = (person.base_city or "").strip() or (person.home_city or "").strip()
+        city = " ".join(((person.base_city or "").strip() or (person.home_city or "").strip()).split())
         state = ((person.base_state or "").strip() or (person.home_state or "").strip()).upper()[:2]
         name = person.full_name
         if not city or len(state) != 2:
@@ -384,6 +384,33 @@ def calibration_split(session, data, actor):
         anchors.append(dict(id=person.id, team_name=name, city=city, state=state, color=color))
         recipients[name] = (person, area)
         versions.extend((obj.id, str(obj.updated_at)) for obj in (person, team, area) if obj is not None)
+    if scope == "prepare":
+        rows = [{**item, "action": "Refresh" if recipients[item["team_name"]][1] else "Create"}
+                for item in anchors]
+        signature = sha256(json.dumps([scope, rows, versions, excluded], sort_keys=True).encode()).hexdigest()
+        if not save:
+            return {"rows": rows, "signature": signature, "excluded": excluded}
+        if not rows or signature != data.get("signature"):
+            raise TerritoryConflict("Calibration technicians or areas changed. Review the team list again.")
+        write_undo_snapshot(session.connection(), ["teams", "map_areas"], "Prepare Calibration areas")
+        for anchor in anchors:
+            person, area = recipients[anchor["team_name"]]
+            team = ensure_technician_team(session, person, "Calibration")
+            team.city, team.state = anchor["city"], anchor["state"]
+            if not area:
+                area = MapArea(area_type="Calibration", team_id=team.id, active=True,
+                               geometry_json=json.dumps({"type": "Polygon", "coordinates": [[]]}),
+                               assigned_store_ids="[]")
+                session.add(area)
+            area.area_name = person.full_name
+            area.employee_id = person.id
+            area.assignment_type = GROUPS["Calibration"]["default_assignment"]
+            area.team_members = json.dumps([person.id])
+            area.home_base = f"{team.city}, {team.state}"
+            area.color = anchor["color"]
+        session.add(AuditLog(action_type="Calibration teams prepared", table_name="map_areas",
+                             description=f"{len(rows)} areas prepared without moving stores by {actor}."))
+        return {"updated": len(rows)}
     if len(anchors) < 2:
         raise ValueError("At least two active Calibration technicians need a nearby or home city and state.")
 
