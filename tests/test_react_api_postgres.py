@@ -1502,6 +1502,26 @@ def test_brand_area_team_management(api_environment):
         with api_environment.connect() as conn:
             assert conn.execute(query).one() == (1,3,1,2)
             assert conn.scalar(text("select active from fp_member.map_areas"))
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.teams(team_name,team_type,active,created_at,updated_at)
+                values ('North','PMT',true,now(),now()),('North (Brand Enhancement)','Calibration',true,now(),now());
+            """)
+        created = client.post(base, headers=headers, json=dict(action, name="North"))
+        assert created.is_success, created.text
+        label = "North (Brand Enhancement 2)"
+        target = next(row for row in roster() if row["name"] == label)
+        endpoint = base + "/" + str(target["id"])
+        assert client.post(endpoint, headers=headers, json={"action":"retire","version":target["version"],
+                                                            "confirmation":"DELETE"}).is_success
+        inactive, = client.get(base).json()["inactive"]
+        restore = dict(action, name=label, action="reactivate", version=inactive["version"])
+        assert client.post(endpoint, headers=headers, json=restore).is_success
+        assert client.post(endpoint, headers=headers, json=restore).status_code == 409
+        assert next(row for row in roster() if row["name"] == label)["total"] == 0
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select team_type from fp_member.teams where team_name='North'")) == "PMT"
+            assert conn.execute(query).one() == (1,3,1,2)
 
 
 def test_team_auto_assignment_and_clear(api_environment):

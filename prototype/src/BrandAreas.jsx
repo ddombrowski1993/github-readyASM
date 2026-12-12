@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Pending, post, useResource } from './live'
-import { Button, Panel, SearchBox } from './ui'
+import { Button, Panel, SearchBox, Select } from './ui'
 
 export default function BrandAreas({ path, revision, onExpired, onSaved, view, edit }) {
   const base = path + '/brand-team'
@@ -37,7 +37,13 @@ export default function BrandAreas({ path, revision, onExpired, onSaved, view, e
     {notice && <p role="status">{notice}</p>}
     {data ? <>
       <SearchBox value={search} onChange={setSearch} placeholder="Find a team or city…" />
+      {!!data.inactive.length && <Select label="Reactivate an inactive BET team" disabled={busy}
+        value={action === 'reactivate' ? String(team.id) : ''}
+        options={[{ value: '', label: 'Choose inactive team' }, ...data.inactive.map(row => ({ value: String(row.id), label: row.name }))]}
+        onChange={id => open(id ? 'reactivate' : null, data.inactive.find(row => String(row.id) === id))} />}
       {form && <form key={action + team?.id} onSubmit={save}>
+        {action === 'reactivate' && <p>Reactivating creates a new empty area. Previously cleared store assignments stay unassigned.</p>}
+        {action === 'create' && !team && <p>If another service uses this name, the team name will include Brand Enhancement.</p>}
         {action === 'retire' ? <>
           <p role="alert">Retire {team.name} and its {team.areas.length} saved areas. This clears BET team and technician assignments on {team.active} active and {team.total - team.active} inactive stores. Schedule history stays intact.</p>
           <label className="select-control">Type DELETE to retire this team<input value={confirmation} onChange={event => setConfirmation(event.target.value)} /></label>
@@ -45,7 +51,7 @@ export default function BrandAreas({ path, revision, onExpired, onSaved, view, e
           <label className="select-control">Team name<input name="name" defaultValue={team?.name} maxLength={120} required /></label>
           <label className="select-control">Area city<input name="city" defaultValue={team?.city} maxLength={120} required /></label>
           <label className="select-control">Area state<input name="state" defaultValue={team?.state} maxLength={2} required /></label>
-          {action === 'create' && <>
+          {action !== 'rename' && <>
             {['first', 'second'].map((field, index) => <label className="select-control" key={field}>Technician {index + 1}
               <select name={field}><option value="">None</option>{data.technicians.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
             </label>)}
@@ -56,7 +62,7 @@ export default function BrandAreas({ path, revision, onExpired, onSaved, view, e
         {failure && <p role="alert">{failure}</p>}
         <div className="filterbar">
           <Button variant="primary" disabled={busy || (action === 'retire' && confirmation !== 'DELETE')} type="submit">
-            {action === 'retire' ? 'Retire and clear BET assignments' : 'Save team area'}
+            {action === 'retire' ? 'Retire and clear BET assignments' : action === 'reactivate' ? 'Reactivate team area' : 'Save team area'}
           </Button>
           <Button type="button" disabled={busy} onClick={() => open(null)}>Cancel</Button>
         </div>

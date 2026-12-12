@@ -37,18 +37,39 @@ def roster(session):
         rows.append({"id": team.id, "name": team.team_name, "city": team.city, "state": team.state,
                      "active": sum(bool(row.active) for row in assigned), "total": len(assigned),
                      "areas": [{"id": row.id, "name": row.area_name} for row in boundaries], "version": version})
-    return {"rows": rows, "technicians": [{"value": str(key), "label": name}
-                                         for key, name in technicians(session).items()]}
+    inactive = session.scalars(select(Team).where(Team.active.is_(False), Team.team_type == GROUP)
+                               .order_by(Team.team_name)).all()
+    return {"rows": rows, "inactive": [{"id": t.id, "name": t.team_name, "city": t.city,
+            "state": t.state, "version": t.updated_at.isoformat()} for t in inactive],
+            "technicians": [{"value": str(key), "label": name} for key, name in technicians(session).items()]}
+
+
+def available_name(session, requested, identifier, allow_suffix):
+    conflict = session.scalar(select(Team).where(Team.team_name == requested, Team.id != identifier))
+    if not conflict:
+        return requested
+    if not allow_suffix or conflict.team_type in (GROUP, "Other", "", None):
+        raise TerritoryConflict("That team name is in use. Select the existing team or choose a different name.")
+    existing = set(session.scalars(select(Team.team_name).where(Team.team_name.startswith(requested, autoescape=True))))
+    number = 1
+    while True:
+        suffix = f" ({GROUP})" if number == 1 else f" ({GROUP} {number})"
+        if len(requested) + len(suffix) > 120:
+            raise ValueError("Shorten the name to leave room for the service label.")
+        if requested + suffix not in existing:
+            return requested + suffix
+        number += 1
 
 
 def change(session, data, actor, identifier):
     action = data.get("action")
-    if action not in ("create", "rename", "retire") or (not identifier and action != "create"):
+    if action not in ("create", "rename", "retire", "reactivate") or (not identifier and action != "create"):
         raise ValueError("Choose a Brand Enhancement team action.")
     session.execute(text("lock table teams, stores, map_areas in share row exclusive mode nowait"))
     team = None
     if identifier:
-        current = next((row for row in roster(session)["rows"] if row["id"] == identifier), None)
+        group = "inactive" if action == "reactivate" else "rows"
+        current = next((row for row in roster(session)[group] if row["id"] == identifier), None)
         if not current or current["version"] != data.get("version"):
             raise TerritoryConflict("Team or assignments changed. Refresh the map before saving.")
         team = session.get(Team, identifier)
@@ -77,15 +98,15 @@ def change(session, data, actor, identifier):
         name, city, state = field("name", 120), field("city", 120), field("state", 2).upper()
         if not name or not city or not re.fullmatch("[A-Z]{2}", state):
             raise ValueError("Enter the area name, city and two-letter state.")
-        if session.scalar(select(Team.id).where(Team.team_name == name, Team.id != identifier)):
-            raise TerritoryConflict("A team already uses that name. Choose the existing team or a different name.")
+        team_name = available_name(session, name, identifier, not identifier)
         write_undo_snapshot(session.connection(), ["teams", "map_areas"], "Save BET area")
         if not team:
             team = Team(team_type=GROUP, active=True)
             session.add(team)
-        team.team_name, team.city, team.state = name, city, state
+        team.team_name, team.city, team.state = team_name, city, state
+        team.active = True
         session.flush()
-        if action == "create":
+        if action in ("create", "reactivate"):
             members = data.get("members", [])
             eligible = technicians(session)
             if (not isinstance(members, list) or len(members) > 2 or any(
@@ -99,7 +120,7 @@ def change(session, data, actor, identifier):
                                 assignment_type=GROUPS[GROUP]["default_assignment"], home_base=field("base", 255),
                                 color=color, active=True, assigned_store_ids="[]",
                                 geometry_json=json.dumps({"type": "Polygon", "coordinates": [[]]})))
-            message = f"{name} created. Edit its boundary or assign stores on the map."
+            message = f"{team_name} {'reactivated' if action == 'reactivate' else 'created'}. Edit its boundary or assign stores on the map."
         else:
             message = f"Saved team details for {name}."
     session.add(AuditLog(action_type="BET area " + action, table_name="teams", record_id=team.id,
