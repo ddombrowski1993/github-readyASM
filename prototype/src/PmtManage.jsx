@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState } from 'react'
+import React, { lazy, Suspense, useRef, useState } from 'react'
 import { CalendarDays, CheckCircle, ClipboardList, MapPin, Store, Users } from 'lucide-react'
 import { Button, Panel, SearchBox, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
@@ -120,6 +120,7 @@ function PlanRecords({ plan, path, onExpired }) {
 }
 
 function Plan({ plan, layers, navigate, ...actions }) {
+  const conflictPanel = useRef(null)
   const [tool, setTool] = useState('')
   const [rebuildId, setRebuildId] = useState('')
   const { counts, rows } = plan
@@ -146,7 +147,9 @@ function Plan({ plan, layers, navigate, ...actions }) {
         rows={Object.entries(plan.cleanup.breakdown).map(([status, count]) => ({ status, count }))} />
     </details>
     {!!plan.cleanup.outside.length && <Cleanup plan={plan} {...actions} />}
-    {!!plan.cleanup.conflicts.length && <Conflicts plan={plan} {...actions} />}
+    {!!plan.cleanup.conflicts.length && <div ref={conflictPanel} tabIndex={-1} aria-label="Plan conflicts" role="region">
+      <Conflicts plan={plan} {...actions} />
+    </div>}
     <div className="filterbar">
       <Button onClick={() => setTool(tool === 'records' ? '' : 'records')}>{tool === 'records' ? 'Close schedule rows' : 'View all schedule rows'}</Button>
       <Button onClick={() => setTool(tool === 'health' ? '' : 'health')}>{tool === 'health' ? 'Close health review' : 'Schedule health'}</Button>
@@ -164,6 +167,7 @@ function Plan({ plan, layers, navigate, ...actions }) {
       rebuild={id => { setRebuildId(id); setTool('rebuild') }} /></Suspense>}
     {tool === 'add' && <Suspense fallback={<Pending />}><PmtAddStops plan={plan} {...actions} /></Suspense>}
     {tool === 'health' && <Suspense fallback={<Pending />}><PmtHealth plan={plan} navigate={navigate}
+      reviewConflicts={() => { conflictPanel.current?.focus(); conflictPanel.current?.scrollIntoView({ block: 'center' }) }}
       onRebuild={id => { setRebuildId(id); setTool('rebuild') }} {...actions} /></Suspense>}
     {tool === 'rebuild' && <Suspense fallback={<Pending />}><PmtRebuild plan={plan} initial={rebuildId} {...actions} /></Suspense>}
     {tool === 'map' && <Suspense fallback={<Pending />}><PmtMapRoute plan={plan} layers={layers} initial={technician} {...actions} /></Suspense>}

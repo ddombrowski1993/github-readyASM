@@ -96,7 +96,15 @@ function ExportCheck({ path, plan, employee, onExpired }) {
   </>
 }
 
-export default function PmtHealth({ plan, path, onExpired, navigate, onRebuild }) {
+const problems = [
+  { value: 'balance', label: 'Too few stops or uneven months' },
+  { value: 'territory', label: 'Territories changed' },
+  { value: 'duplicate', label: 'Wrong technician or duplicate stop' },
+  { value: 'export', label: 'Corrected Excel or PDF' },
+]
+
+export default function PmtHealth({ plan, path, onExpired, navigate, onRebuild, reviewConflicts }) {
+  const [problem, setProblem] = useState('')
   const { data, error } = useResource(path + '?health=1', onExpired)
   const [employee, select] = useState('')
   const [check, setCheck] = useState(false)
@@ -109,6 +117,8 @@ export default function PmtHealth({ plan, path, onExpired, navigate, onRebuild }
   const canRebuild = [...plan.people, ...plan.rows].some(row => String(row.employee_id) === id)
   const count = value => team.filter(row => rank(row) === value).length
   const months = Object.entries(current.months)
+  const diagnosis = problem || (plan.cleanup.conflicts.length ? 'duplicate' : ['territory','balance','export'][rank(current)])
+  const conflicts = plan.cleanup.conflicts
   return <Panel title="PMT schedule health" subtitle={plan.name + ' · Counts distinct stores in this cycle. Completed assignments count toward coverage.'}>
     <div className="stats-grid">
       <Stat label="Reconcile territory" value={count(0)} icon={AlertTriangle} tone="red" detail="Technicians with ownership changes" />
@@ -133,8 +143,26 @@ export default function PmtHealth({ plan, path, onExpired, navigate, onRebuild }
       : <p>No active stops in this cycle.</p>}
     {Object.entries(gapLabels).map(([key, label]) => current.gaps[key].length > 0 &&
       <p key={key}><strong>{label} · </strong>{current.gaps[key].join(', ')}</p>)}
-    {rank(current) === 0 && <p>Reconcile ownership first. For a single duplicate or wrong owner, check schedule conflicts above.</p>}
-    {rank(current) === 1 && <p>Check assignments in Areas &amp; Maps before rebuilding the remaining route.</p>}
+    <div className="filterbar">
+      <Select label="What looks wrong?" value={diagnosis} onChange={setProblem} options={problems} />
+      <strong className={'health-status ' + levels[team[0][action]].color}>
+        {count(0) ? count(0) + ' need territory reconciliation' : count(1) ? count(1) + ' need balance review' : 'All reviewed PMTs protected'}
+      </strong>
+    </div>
+    <div aria-live="polite">
+      {diagnosis === 'balance' && <>
+        <p>{current['Missing From Schedule']} missing · {current['Scheduled Not Assigned']} scheduled under the wrong owner · {current['Assigned Elsewhere']} assigned here but scheduled elsewhere.</p>
+        {rank(current) === 0 ? <p>Review territory changes before rebuilding this route.</p> :
+          rank(current) === 2 ? <p>No changes recommended for this technician.</p> :
+          <p>Verify assignments in Areas &amp; Maps, then review the start month and monthly target before rebuilding this PMT’s route.</p>}
+      </>}
+      {diagnosis === 'territory' && <p>Choose the effective date and monthly target in reconciliation. Review the proposed transfers and both routes before applying them. If ownership is already correct, review balance for the affected technician.</p>}
+      {diagnosis === 'duplicate' && (conflicts.length ? <>
+        <p>{conflicts.length} stores with conflicts in this plan. Review the stop to keep for each store before confirming.</p>
+        <Button onClick={reviewConflicts}>Review schedule conflicts</Button>
+      </> : <p>No duplicate or wrong-owner active stops found in this cycle.</p>)}
+      {diagnosis === 'export' && <p>Compare assigned stores with export counts first. Use Published exports for the full team Excel or PDF for this plan.</p>}
+    </div>
     <div className="filterbar">
       <Button variant={rank(current) === 0 ? 'primary' : 'secondary'} onClick={() => navigate('Schedule reconciliation', plan.id)}>Review territory changes</Button>
       {canRebuild && <Button variant={rank(current) === 1 ? 'primary' : 'secondary'} onClick={() => onRebuild(id)}>Review this PMT for rebuild</Button>}
