@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { api, Pending, post, useResource } from './live'
 import { Button, Panel, Select } from './ui'
+import ManagedAccountSummary from './ManagedAccountSummary'
 
 const fields = { city: 'City', state: 'State code', latitude: 'Latitude', longitude: 'Longitude', notes: 'Notes' }
 const blank = { city: '', state: '', latitude: '', longitude: '', notes: '' }
@@ -134,26 +135,6 @@ function HardDelete({ workspace, onExpired }) {
     </div>}
     {notice && <p role="status">{notice}</p>}
     {failure && <p role="alert">{failure}</p>}
-  </Panel>
-}
-
-const summaryFields = { email: 'Email', role: 'Role', position_title: 'Position', s_number: 'S Number',
-  city: 'City', state: 'State', zip: 'ZIP', account_slug: 'Workspace', stores: 'Active stores',
-  employees: 'Active employees', open_stops: 'Open schedule items', open_followups: 'Open follow-ups',
-  deferred_orders: 'Deferred work orders' }
-
-function ManagedAccountSummary({ onExpired, openWorkspace }) {
-  const { data, error } = useResource('settings/managed-summary', onExpired)
-  return <Panel title="Managed account summary" subtitle="Review operational counts and open an individual workspace.">
-    {!data ? <Pending error={error} /> : <div className="table-wrap"><table><thead><tr>
-      <th scope="col">Name</th>{Object.values(summaryFields).map(label => <th key={label} scope="col">{label}</th>)}
-      <th scope="col">Actions</th></tr></thead>
-      <tbody>{data.rows.map(row => <tr key={row.id}>
-        <th scope="row">{[row.first_name, row.last_name].filter(Boolean).join(' ') || row.email}</th>
-        {Object.keys(summaryFields).map(field => <td key={field}>{row[field] == null ? 'Unavailable' : row[field] === '' ? '—' : row[field]}</td>)}
-        <td><Button disabled={!row.account_slug || row.stores == null} onClick={() => openWorkspace(String(row.id))}>Open workspace dashboard</Button></td>
-      </tr>)}</tbody>
-    </table></div>}
   </Panel>
 }
 

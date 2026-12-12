@@ -20,7 +20,7 @@ export default function AdminAccounts({ onExpired, onSaved }) {
     .map(row => ({ ...row, name: name(row), manager: managers.get(row.manager_user_id)?.email,
       status: row.active ? 'Active' : 'Inactive', created: row.created_at?.slice(0, 19),
       updated: row.updated_at?.slice(0, 19), login: row.last_login?.slice(0, 19) }))
-    .filter(row => [row.name, row.email, row.username, row.account_role, row.manager, row.s_number, row.city,
+    .filter(row => String(row.id) === query.trim() || [row.name, row.email, row.username, row.account_slug, row.account_role, row.manager, row.s_number, row.city,
       row.state, row.street_address, row.zip_code, row.position_title, row.status]
       .some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
   const current = Math.min(page, Math.max(1, Math.ceil(visible.length / 25)))
@@ -36,7 +36,7 @@ export default function AdminAccounts({ onExpired, onSaved }) {
       {error || !data ? <Pending error={error} /> : view !== 'Access' ?
         <Grid id="id" rows={rows} action={manage} columns={{ name: 'Name', email: 'Email', account_role: 'Role',
           manager: 'Manager email', position_title: 'Position', s_number: 'S number', city: 'City', state: 'State', zip_code: 'ZIP',
-          ...(view === 'Account details' ? { street_address: 'Street address', username: 'Username', status: 'Status',
+          ...(view === 'Account details' ? { id: 'Account ID', account_slug: 'Workspace', street_address: 'Street address', username: 'Username', status: 'Status',
             created: 'Created', login: 'Last sign-in', updated: 'Last updated' } : {}) }} /> : <div className="table-wrap"><table>
         <thead><tr>{['Name', 'Email', 'Username', 'Role', 'Status', 'Manager', 'Last sign-in', 'Actions'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{rows.map(account => {

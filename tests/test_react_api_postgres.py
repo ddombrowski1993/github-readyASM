@@ -849,6 +849,7 @@ def test_admin_account_access_status_and_password_are_protected(api_environment)
             assert client.post("/api/login", headers=headers, json={"identifier": user, "password": "test-password"}).is_success
         assert "password_hash" not in admin.get(path).text
         record = next(row for row in admin.get(path).json() if row["id"] == 3)
+        assert record["account_slug"] == "member"
         assert record["street_address"] == "Admin-only fixture" and record["zip_code"] == "01001"
         assert member.get(path).status_code == 403
         assert manager.get(path).status_code == 403

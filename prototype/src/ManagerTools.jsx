@@ -3,6 +3,7 @@ import { Building2, CalendarDays, ClipboardList, Store, Users } from 'lucide-rea
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 import { Pending, useResource } from './live'
 import { Grid, Pager } from './workflows'
+import ManagedAccountSummary from './ManagedAccountSummary'
 
 const sections = {
   Operations: ['Active Stores', 'Active Employees', 'Employees Off Today', 'Deferred WOs Available',
@@ -180,6 +181,7 @@ function ManagedEquipment({ manager, onExpired, openEquipment }) {
 
 
 export default function ManagerTools({ navigate, onExpired, openArea, openEquipment }) {
+  const [accounts, setAccounts] = useState(false)
   const [manager, setManager] = useState('')
   const [revision, setRevision] = useState(0)
   const { data, error } = useResource('managed-dashboard?' + new URLSearchParams({ manager, revision }), onExpired)
@@ -190,16 +192,18 @@ export default function ManagerTools({ navigate, onExpired, openArea, openEquipm
     </div></div>
     <Panel title="Management scope" subtitle="Combined figures exclude the selected manager’s own workspace.">
       <div className="filterbar">
-        {data && <Select label="Reporting manager" value={manager} onChange={setManager}
+        {data && <Select label="Reporting manager" value={manager} onChange={value => { setManager(value); setAccounts(false) }}
           options={[{ value: '', label: 'All managed areas' }, ...Object.entries(data.managers).map(([value,label]) => ({value,label}))]} />}
         <Button onClick={() => setRevision(revision + 1)}>Refresh totals</Button>
         {manager ? <Button onClick={() => setManager('')}>All managed areas</Button> : <>
           <Button onClick={() => navigate('Report generation', '', { filters: { scope: 'managed', type: 'Manager Roll-Up' } })}>Manager roll-up report</Button>
           <Button onClick={() => navigate('Weather', '', { filters: { scope: 'managed' } })}>Managed weather</Button>
+          <Button aria-expanded={accounts} onClick={() => setAccounts(!accounts)}>Managed accounts</Button>
         </>}
       </div>
       {manager && <p>Choose an individual area below for details. Return to all managed areas for organization-wide reports.</p>}
     </Panel>
+    {accounts && !manager && <ManagedAccountSummary key={revision} onExpired={onExpired} openWorkspace={openArea} />}
     {data ? <Overview key={manager} data={data} navigate={navigate} openArea={openArea} nested={!!manager} /> : <Pending error={error} />}
     {data && <ManagedEquipment key={manager + ':' + revision} manager={manager} onExpired={onExpired} openEquipment={openEquipment} />}
   </>
