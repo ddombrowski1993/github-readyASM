@@ -3963,6 +3963,32 @@ def test_pmt_published_manual_review_and_removal(api_environment):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_work_order_browser_lifecycle(api_environment, monkeypatch, tmp_path):
+    from openpyxl import Workbook, load_workbook
+
+    monkeypatch.setenv("FIELD_PLANNER_ORDER_FIXTURE", str(tmp_path))
+    for name, status in [("first", "Open"), ("second", "Closed Complete")]:
+        book = Workbook()
+        book.active.append(["Work Order", "Status", "Store Number", "Line of Service", "Closed By", "Actual Work Duration"])
+        book.active.append(["WO-member", status, "101", "Maintenance", "Fixture operator", 75])
+        if name == "first":
+            book.active.append(["WO-member", status, "101", "Maintenance", "Fixture operator", 75])
+        book.save(tmp_path / f"{name}.xlsx")
+    run_browser_workflow(monkeypatch, "work_order_lifecycle.cjs")
+    for name, count, expected in [
+        ("duplicates", 2, "WO-member"), ("history", 2, "second.xlsx"),
+        ("changes", 1, "NEWLY_COMPLETED"), ("filtered", 1, "Completed"),
+    ]:
+        workbook = load_workbook(tmp_path / f"{name}.xlsx", read_only=True)
+        rows = list(workbook["Report"].values)
+        assert len(rows) == count + 1 and expected in rows[1]
+        workbook.close()
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select count(*) from fp_member.pm_work_order_upload_runs")) == 2
+        assert connection.scalar(text("select count(*) from fp_outside.pm_work_order_upload_runs")) == 0
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_admin_browser_lifecycle(api_environment, monkeypatch):
     with api_environment.begin() as connection:
         connection.exec_driver_sql("""
@@ -6964,6 +6990,7 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         assert result["rows"][0]["present_in_latest_upload"] is True
         assert result["rows"][0]["first_seen_at"] and result["rows"][0]["last_seen_at"]
         assert result["rows"][0]["duration_display"] == "1 hr 15 min"
+        assert result["rows"][0]["duration_minutes_display"] == 75
         assert result["work_types"] == [{"pm_technician": "Field Technician", "work_type_group": "Planned Maintenance", "total": 1}]
         assert result["overview"] == {"total": 1, "closed_latest": 0, "duration_flags": 0}
         technician_filters = {"analysis": "technician", "analysis_technician": "Field Technician"}
@@ -8156,10 +8183,13 @@ def test_work_order_import_persists_baseline_and_changes(api_environment, monkey
         assert preview.status_code == 200
         assert preview.json()["validation"]["can_import"]
         assert preview.json()["rows"][0]["store_number"] == "101"
+        assert {"line_of_service", "actual_work_duration_minutes", "closed_by"} <= preview.json()["rows"][0].keys()
         assert preview.json()["validation"]["ambiguous"]["work_order_id"]["other_candidates"] == ["WO ID"]
         duplicate_body = workbook("Open", duplicates=True)
         duplicate = client.post(path, params=params, headers=headers, content=duplicate_body).json()
         assert len(duplicate["duplicates"]) == 100 and duplicate["duplicate_preview_count"] == 101
+        assert duplicate["validation"]["duplicate_unique_work_order_ids"] == 1
+        assert duplicate["validation"]["duplicate_row_count"] == 100
         duplicate_params = {**params, "format": "duplicates", "digest": duplicate["digest"]}
         download = client.post(path, params=duplicate_params, headers=headers, content=duplicate_body)
         assert download.status_code == 200

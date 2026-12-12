@@ -1101,9 +1101,10 @@ def work_order_import(session, slug, actor, filename, payload, params):
         if (not isinstance(mapping, dict) or not mapping.keys() <= set(orders.NORMALIZED_FIELDS)
                 or any(not isinstance(value, str) or (value and value not in columns) for value in mapping.values())):
             raise ValueError("Choose valid worksheet columns for the import mapping.")
-    normalized = orders.apply_duration_rules(orders.normalize_records(incoming, mapping), orders.duration_rules(session, slug))
+    rules = orders.duration_rules(session, slug)
+    normalized = orders.apply_duration_rules(orders.normalize_records(incoming, mapping), rules)
     validation = orders.validate_normalized(normalized, mapping, ambiguous)
-    metadata = json.dumps([slug, filename, sheet, mapping], sort_keys=True).encode()
+    metadata = json.dumps([slug, filename, sheet, mapping, rules], sort_keys=True).encode()
     digest = sha256(metadata + b"\0" + payload).hexdigest()
     ids = normalized["work_order_id"]
     duplicates = normalized[ids.ne("") & ids.duplicated(keep=False)]
@@ -1119,7 +1120,8 @@ def work_order_import(session, slug, actor, filename, payload, params):
             raise ValueError("Validate this workbook, worksheet, and mapping before importing.")
         return orders.import_work_order_snapshot(session, slug, actor, normalized, filename, payload, sheet)
     preview_fields = ["work_order_id", "record_number", "store_number", "created_at", "status", "normalized_status",
-                      "category", "subcategory", "work_type", "pm_technician", "duration_status"]
+                      "category", "subcategory", "line_of_service", "work_type", "pm_technician", "closed_by",
+                      "actual_work_duration_minutes", "duration_status"]
     return {"sheets": sheets, "sheet": sheet, "columns": columns, "mapping": mapping,
             "fields": [{"key": key, "label": orders.FIELD_LABELS.get(key, key)} for key in orders.NORMALIZED_FIELDS],
             "validation": validation, "digest": digest, "rows": json_records(normalized[preview_fields].head(50)),
@@ -1132,7 +1134,8 @@ def work_order_page(session, ordered, params):
 
     rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
     for row in rows:
-        row["duration_display"] = format_duration(inferred_duration_minutes(row))
+        row["duration_minutes_display"] = inferred_duration_minutes(row)
+        row["duration_display"] = format_duration(row["duration_minutes_display"])
     return rows
 
 

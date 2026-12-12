@@ -731,7 +731,8 @@ export function WorkOrderRegister({ workspace, onExpired }) {
     line_of_service: 'Line of service', short_description: 'Description', work_type: 'Source work type',
     work_type_group: 'Work type group', created_at_source: 'Created',
     actual_work_start: 'Actual work started', actual_work_end: 'Actual work ended',
-    actual_work_duration_minutes: 'Recorded duration (minutes)', duration_display: 'Calculated duration',
+    actual_work_duration_minutes: 'Recorded duration (minutes)', duration_minutes_display: 'Calculated minutes',
+    duration_display: 'Calculated duration',
     expected_min_minutes: 'Expected minimum (minutes)', expected_max_minutes: 'Expected maximum (minutes)',
     duration_status: 'Duration status', closed_by: 'Closed by',
     present_in_latest_upload: 'Present in latest upload', first_seen_at: 'First seen in an upload', last_seen_at: 'Last seen in an upload',
@@ -1072,7 +1073,9 @@ function WorkOrderImport({ path, onExpired, onImported }) {
       const result = await api(path + '?' + params, options)
       if (action === 'import') {
         setDigest('')
-        setNotice({ text: `Imported ${result.work_order_count} work orders. ${result.baseline ? 'Baseline created.' : `${result.changed_count} changes recorded.`}` })
+        const outcome = result.baseline ? 'Baseline created. The next upload will show changes.'
+          : `${result.changed_count} changes recorded. ${result.newly_closed_count} newly completed · ${result.newly_canceled_count} newly canceled.`
+        setNotice({ text: `Imported ${result.work_order_count} work orders. ${outcome}` })
         onImported()
       } else {
         setPreview(result)
@@ -1087,8 +1090,11 @@ function WorkOrderImport({ path, onExpired, onImported }) {
   }
   const validation = preview?.validation
   const fieldLabel = key => preview.fields.find(field => field.key === key)?.label ?? key
-  const tableColumns = { work_order_id: 'Work order', store_number: 'Store', category: 'Category', normalized_status: 'Status',
-    pm_technician: 'PM technician', duration_status: 'Duration status' }
+  const tableColumns = { work_order_id: 'Work order', record_number: 'Record number', store_number: 'Store',
+    created_at: 'Created', status: 'Source status', normalized_status: 'Status', category: 'Category',
+    subcategory: 'Subcategory', line_of_service: 'Line of service', work_type: 'Work type',
+    pm_technician: 'PM technician', closed_by: 'Closed by', actual_work_duration_minutes: 'Duration (minutes)',
+    duration_status: 'Duration status' }
   return <details className="panel"><summary>Upload work-order workbook</summary>
     <div className="filterbar">
       <label className="select-control">Work-order Excel file<input type="file" accept=".xlsx" disabled={busy}
@@ -1109,7 +1115,12 @@ function WorkOrderImport({ path, onExpired, onImported }) {
       </details>}
     </details>}
     {digest && <Panel title="Work-order validation preview">
-      <p>{validation.rows} rows · {validation.unique_work_orders} unique work orders · {validation.duplicate_row_count} duplicate rows · {validation.missing_work_order_ids} missing IDs · {validation.missing_or_invalid_durations} missing or invalid durations</p>
+      <div className="import-counts">{[
+        ['Rows', validation.rows], ['Unique work orders', validation.unique_work_orders],
+        ['Duplicate rows', validation.duplicate_row_count], ['Repeated work order IDs', validation.duplicate_unique_work_order_ids],
+        ['Missing IDs', validation.missing_work_order_ids], ['Missing or invalid durations', validation.missing_or_invalid_durations],
+      ].map(([label, count]) => <span key={label}><b>{count.toLocaleString()}</b>{label}</span>)}</div>
+      <p>Previewing {preview.rows.length} of {validation.rows.toLocaleString()} rows</p>
       {validation.missing_required.length > 0 && <p role="alert">Required mappings: {validation.missing_required.map(fieldLabel).join(', ')}</p>}
       {validation.mapping_errors.map(error => <p role="alert" key={error}>{error}</p>)}
       {validation.unrecognized_statuses.length > 0 && <p>Grouped as Other: {validation.unrecognized_statuses.join(', ')}</p>}
@@ -1154,7 +1165,7 @@ function WorkOrderDurationRules({ path, onExpired }) {
   }
   return <>
     {error && <p role="alert">{error}</p>}
-    <Panel title="Active duration rules"><Grid id="id" rows={data} columns={fields} /></Panel>
+    <Panel title="Active duration rules"><Grid id="id" rows={data} columns={{ id: 'Rule ID', ...fields }} /></Panel>
     <form onSubmit={save}>
       <h3>Add a duration rule</h3>
       <div className="filterbar">{Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
