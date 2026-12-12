@@ -1302,6 +1302,42 @@ def test_employee_teams_create_edit_and_scope(api_environment):
         assert connection.scalar(text("select assigned_brand_team_id from fp_member.stores where id=1")) == 1
 
 
+def test_calibration_scheduler_team_and_area(api_environment):
+    from starlette.testclient import TestClient
+    from src.maps import stable_color
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/employee-teams"
+    fields = dict(calibration_area=True, team_type="Calibration", team_name="South",
+                  city="Austin", state="tx", notes="Preserve")
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier":"member","password":"test-password"}).is_success
+        assert client.post(path.replace("/3/", "/4/"), headers=headers, json=fields).status_code == 403
+        for invalid in (dict(city=""), dict(state="22"), dict(team_type="PMT")):
+            assert client.post(path, headers=headers, json={**fields, **invalid}).status_code == 400
+        team_id = client.post(path, headers=headers, json=fields).json()["id"]
+        def team(key):
+            return next(row for row in client.get(path).json()["rows"] if row["id"] == key)
+        assert client.patch(path + "/1", headers=headers, json=dict(fields, version=team(1)["updated_at"])).status_code == 400
+        with api_environment.begin() as c:
+            area = c.execute(text("select color, home_base from fp_member.map_areas where team_id=:id"), dict(id=team_id)).one()
+            assert area == (stable_color("South"), "Austin, TX")
+            c.execute(text("update fp_member.teams set active=false where id=:id"),dict(id=team_id))
+            c.execute(text("update fp_member.map_areas set color='#FF3300', team_members='[2]' where team_id=:id"),dict(id=team_id))
+        changes = dict(fields, city="Dallas", notes="", version=team(team_id)["updated_at"])
+        url = f"{path}/{team_id}"
+        assert client.patch(url, headers=headers, json=changes).status_code == 400
+        changes["reactivate"] = True
+        assert client.patch(url, headers=headers, json=changes).is_success
+        assert client.patch(url, headers=headers, json=changes).status_code == 409
+        assert team(team_id)["active"] and team(team_id)["notes"] == "Preserve"
+        with api_environment.connect() as c:
+            assert c.execute(text("select home_base, color, team_members from fp_member.map_areas where team_id=:id"),
+                             dict(id=team_id)).one() == ("Dallas, TX", "#FF3300", "[2]")
+
+
 def test_workspace_undo_review_and_protection(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

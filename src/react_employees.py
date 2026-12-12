@@ -388,6 +388,7 @@ def list_teams(session):
 
 
 def save_team(session, identifier, payload, actor):
+    calibration_area = payload.get("calibration_area") is True
     team = session.scalar(select(Team).where(Team.id == identifier).with_for_update()) if identifier is not None else None
     if identifier is not None and team is None:
         return None
@@ -404,7 +405,18 @@ def save_team(session, identifier, payload, actor):
     if not values["team_name"] or (team_type not in TEAM_TYPES and not (team and team_type == team.team_type)):
         raise ValueError("Enter a team name and choose a team type.")
     values["team_type"] = team_type
-    write_undo_snapshot(session.connection(), ["teams"], "Team saved")
+    if calibration_area:
+        if team_type != "Calibration" or (team and team.team_type != "Calibration"):
+            raise ValueError("Choose a Calibration team. Other service teams cannot be converted here.")
+        state = values["state"]
+        if not values["city"] or len(state) != 2 or not state.isascii() or not state.isalpha():
+            raise ValueError("Enter a city and two-letter state for the Calibration area.")
+        values["state"] = state.upper()
+        if team and not team.active and payload.get("reactivate") is not True:
+            raise ValueError("Confirm reactivation before saving this team.")
+        if team and not values["notes"]:
+            values["notes"] = team.notes
+    write_undo_snapshot(session.connection(), ["teams", "map_areas"] if calibration_area else ["teams"], "Team saved")
     if team is None:
         team = Team(**values, active=True)
         session.add(team)
@@ -412,6 +424,21 @@ def save_team(session, identifier, payload, actor):
         for field, value in values.items():
             setattr(team, field, value)
     session.flush()
+    if calibration_area:
+        from src.maps import stable_color
+
+        team.active = True
+        area = session.scalar(select(MapArea).where(
+            MapArea.team_id == team.id, MapArea.area_type == "Calibration", MapArea.active.is_(True)
+        ).order_by(MapArea.id).with_for_update())
+        if area is None:
+            area = MapArea(team_id=team.id, area_type="Calibration", active=True, team_members="[]",
+                           geometry_json='{"type":"Polygon","coordinates":[[]]}', assigned_store_ids="[]",
+                           color=stable_color(team.team_name))
+            session.add(area)
+        area.area_name = team.team_name
+        area.home_base = f"{team.city}, {team.state}"
+        area.assignment_type = "Calibration area"
     session.add(AuditLog(action_type="team updated" if identifier is not None else "team added",
                          table_name="teams", record_id=team.id, description=f"{team.team_name}; saved by {actor}."))
     return {"id": team.id}

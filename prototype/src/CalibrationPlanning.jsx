@@ -6,6 +6,7 @@ import { Grid } from './workflows'
 import { ManagedSchedule } from './ViewSchedule'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
+const EmployeeTeams = lazy(() => import('./EmployeeTeams'))
 const defaultDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
 const pushStatuses = ['Scheduled', 'Needs Rescheduled', 'Rescheduled', 'Not Completed']
 const pushReasons = ['Weather / Freezing', 'Call Off', 'Could Not Complete', 'Truck Issue', 'Other']
@@ -240,6 +241,7 @@ export default function CalibrationPlanning({ workspace, role, navigate, onExpir
 }
 
 function WorkspaceCalibration({ workspace, navigate, onExpired }) {
+  const [teams, setTeams] = useState(false)
   const now = new Date()
   const [period, setPeriod] = useState('months')
   const [months, setMonths] = useState(1)
@@ -313,6 +315,8 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
 
   if (!options.data) return <Pending error={options.error} />
   return <>
+    <Button aria-expanded={teams} onClick={() => setTeams(!teams)}>{teams ? 'Close Calibration teams' : 'Manage Calibration teams'}</Button>
+    {teams && <Suspense fallback={<Pending />}><EmployeeTeams calibration workspace={workspace} onExpired={onExpired} /></Suspense>}
     <Panel title="Build Calibration schedule" action={<Button onClick={() => navigate('View Schedule')}>View schedules</Button>}>
       {!selected ? <p>No active Calibration technicians are available.</p> : <form onSubmit={e => { e.preventDefault(); run('draft', []) }}>
         <div className="filterbar">
