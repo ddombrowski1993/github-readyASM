@@ -1759,6 +1759,8 @@ def map_edit_transaction(request, data):
         try:
             if operation in {"preview", "assign"}:
                 result = territories.assignment_changes(session, data, actor_label, save=operation == "assign")
+            elif operation == "refresh" and not request.path_params.get("territory"):
+                result = territories.refresh_areas(session, data, actor_label)
             elif operation == "territory":
                 result = {"id": territories.edit_territory(session, data, request.path_params.get("territory"), actor_label)}
             else:

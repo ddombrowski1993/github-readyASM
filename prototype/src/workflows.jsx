@@ -103,6 +103,7 @@ export function WorkspaceMap({ workspace, onExpired }) {
   const { data, error } = useResource(path + '?rev=' + revision, onExpired, true)
   const [editor, setEditor] = useState(null)
   const [showRebalance, setShowRebalance] = useState(false)
+  const [showRefresh, setShowRefresh] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [showUnassigned, setShowUnassigned] = useState(false)
   const [showBases, setShowBases] = useState(false)
@@ -181,12 +182,17 @@ export function WorkspaceMap({ workspace, onExpired }) {
         options={[{ label: 'Choose territory', value: '' }, ...data.areas.map(area => ({ label: area.area_name, value: String(area.id) }))]}
         onChange={value => setEditor(data.areas.find(area => String(area.id) === value) ?? null)} />
       {service !== 'bet' && <Button onClick={() => setShowRebalance(value => !value)}>Suggest territory rebalance</Button>}
+      {service !== 'bet' && <Button aria-expanded={showRefresh} onClick={() => setShowRefresh(value => !value)}>
+        {showRefresh ? 'Close area refresh' : 'Refresh ' + serviceLabels[service] + ' map areas'}
+      </Button>}
       <Button onClick={() => setShowHistory(value => !value)}>Territory and assignment history</Button>
     </div>
     {!!selectedStores.length && <div className="map-selection"><strong>{selectedStores.length} stores selected</strong>
       <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
       <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
   </Panel>
+  {showRefresh && service !== 'bet' && <AreaRefresh key={service} path={path} layer={service}
+    onSaved={() => { setEditor(null); setAreaType(serviceLabels[service]); setEmployee(''); refresh() }} onExpired={onExpired} />}
   <Panel title="Assignment workbooks" subtitle="Includes active stores without coordinates.">
     <div className="download-row">
       <a className="button" href={assignmentExport('all', 'all')}><Download size={16} /> All assignment layers</a>
@@ -212,6 +218,48 @@ export function WorkspaceMap({ workspace, onExpired }) {
     onExpired={onExpired} onClose={() => setEditor(null)} onSave={() => { setEditor(null); refresh() }} />}
   {showHistory && <TerritoryHistory path={path + '/history?rev=' + revision} onExpired={onExpired} />}
   </>
+}
+
+function AreaRefresh({ layer, path, onSaved, onExpired }) {
+  const [review, setReview] = useState(null)
+  const [confirmed, setConfirmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [notice, setNotice] = useState('')
+  const label = serviceLabels[layer]
+  async function run(apply) {
+    setBusy(true)
+    setProblem('')
+    setNotice('')
+    try {
+      const result = await post(path + '/refresh', { layer, apply, confirm: confirmed, signature: review?.signature })
+      if (apply) {
+        setReview(null)
+        setNotice(result.updated + ' ' + label + ' areas refreshed.')
+        onSaved()
+      } else setReview(result)
+    } catch (failure) {
+      setReview(null)
+      if (failure.status === 401) onExpired()
+      else setProblem(failure.message)
+    } finally { setConfirmed(false); setBusy(false) }
+  }
+  return <Panel title={'Refresh ' + label + ' boundaries'} subtitle="Uses all active assigned stores across this workspace, including stores outside the current filters. Technician assignments stay the same.">
+    <Button disabled={busy} onClick={() => run(false)}>Preview generated areas</Button>
+    {busy && <p role="status">Preparing map areas…</p>}
+    {problem && <p role="alert">{problem}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {review && (!review.rows.length ? <p>No active technicians with assignments to refresh.</p> : <>
+      <Grid id="id" rows={review.rows} columns={{ area_name: 'Technician', stores: 'Stores', mapped: 'Mapped', action: 'Team area', boundary: 'Boundary' }} />
+      {review.rows.some(row => row.geometry) && <Suspense fallback={<Pending />}>
+        <GeographicMap key={review.signature} title="Generated boundary preview" stores={[]} areas={review.rows} />
+      </Suspense>}
+      <p>Stores without coordinates count toward membership. Only mapped stores contribute to a generated boundary.</p>
+      <label className="checkbox-row"><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />
+        I reviewed the team updates and replacement of existing boundaries, including manual edits.</label>
+      <Button disabled={!confirmed || busy} variant="primary" onClick={() => run(true)}>Save refreshed areas</Button>
+    </>)}
+  </Panel>
 }
 
 function AssignmentReview({ path, service, rows, onExpired, onSave }) {

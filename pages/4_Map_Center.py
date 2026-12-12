@@ -3,7 +3,6 @@ import re
 import uuid
 from datetime import date, datetime, timedelta
 from html import escape
-from math import atan2
 from math import ceil
 from math import cos, radians
 
@@ -2209,28 +2208,7 @@ def sync_technician_areas(role, employee_field, team_field, save_undo=True):
                 store_ids = sorted(int(store.id) for store in stores)
                 area = session.query(MapArea).filter(MapArea.team_id == team.id, MapArea.area_type == role, MapArea.active == True).first()
                 geometry = polygon_from_points(pd.DataFrame([{"latitude": store.latitude, "longitude": store.longitude} for store in stores]))
-                if area:
-                    area.area_name = employee.full_name
-                    area.employee_id = employee.id
-                    area.assigned_store_ids = json.dumps(store_ids)
-                    area.geometry_json = geometry or area.geometry_json
-                    area.color = area.color or employee.color or stable_color(employee.full_name)
-                else:
-                    session.add(
-                        MapArea(
-                            area_name=employee.full_name,
-                            area_type=role,
-                            team_id=team.id,
-                            employee_id=employee.id,
-                            assignment_type=GROUPS[role]["default_assignment"],
-                            team_members=json.dumps([employee.id]),
-                            home_base=", ".join([value for value in [employee.home_city, employee.home_state] if value]),
-                            geometry_json=geometry or json.dumps({"type": "Polygon", "coordinates": [[]]}),
-                            assigned_store_ids=json.dumps(store_ids),
-                            color=employee.color or stable_color(employee.full_name),
-                            active=True,
-                        )
-                    )
+                territory_rebalance.save_technician_area(session, role, team, employee, area, geometry, store_ids)
                 touched += 1
     finally:
         if not save_undo:
@@ -2450,29 +2428,7 @@ def multi_technician_rebalance_preview(*args, **kwargs):
     return territory_rebalance.multi_technician_rebalance_preview(*args, locate=technician_start_location, **kwargs)
 
 
-def polygon_from_points(df):
-    valid = df.dropna(subset=["latitude", "longitude"])
-    if valid.empty:
-        return None
-    center_lat = float(valid["latitude"].mean())
-    center_lon = float(valid["longitude"].mean())
-    points = valid[["latitude", "longitude"]].drop_duplicates().to_dict("records")
-    if len(points) < 3:
-        lat_min, lat_max = float(valid["latitude"].min()), float(valid["latitude"].max())
-        lon_min, lon_max = float(valid["longitude"].min()), float(valid["longitude"].max())
-        pad = 0.05
-        coords = [
-            [lon_min - pad, lat_min - pad],
-            [lon_max + pad, lat_min - pad],
-            [lon_max + pad, lat_max + pad],
-            [lon_min - pad, lat_max + pad],
-            [lon_min - pad, lat_min - pad],
-        ]
-    else:
-        ordered = sorted(points, key=lambda p: atan2(float(p["latitude"]) - center_lat, float(p["longitude"]) - center_lon))
-        coords = [[float(p["longitude"]), float(p["latitude"])] for p in ordered]
-        coords.append(coords[0])
-    return json.dumps({"type": "Polygon", "coordinates": [coords]})
+polygon_from_points = territory_rebalance.polygon_from_points
 
 
 def team_store_counts(stores_df, group):

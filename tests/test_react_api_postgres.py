@@ -3068,6 +3068,76 @@ def test_territory_rebalance_preserves_existing_assignment_layers(api_environmen
         assert client.post(endpoint, headers=headers, json=apply).status_code == 409
 
 
+def test_technician_area_refresh(api_environment, monkeypatch):
+    import json
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src import territory_rebalance
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            UPDATE fp_member.stores SET latitude=40, longitude=-82;
+            INSERT INTO fp_member.employees (full_name, role, active, created_at, updated_at)
+            VALUES ('Calibration A', 'Calibration', true, now(), now());
+            INSERT INTO fp_member.stores (store_number, latitude, longitude, assigned_pmt_employee_id,
+                assigned_calibration_employee_id, active, created_at, updated_at)
+            VALUES ('202', 41, -82, 1, 3, true, now(), now()), ('303', 41, -83, 1, 3, true, now(), now()),
+                   ('404', null, null, 2, null, true, now(), now()), ('505', 42, -84, 2, 3, false, now(), now());
+        """)
+    origin = "https://field-planner.example.test"
+    endpoint = "/api/workspaces/3/map/refresh"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.post(endpoint, json={"layer": "bet"}).status_code == 400
+        assert client.post(endpoint.replace("/3/", "/4/"), json={"layer": "pmt"}).status_code == 403
+        review = client.post(endpoint, json={"layer": "pmt"}).json()
+        first, second = review["rows"]
+        assert (first["stores"], first["mapped"], second["stores"], second["mapped"]) == (3, 3, 1, 0)
+        assert first["geometry"]["coordinates"] == [[[-82, 40], [-82, 41], [-83, 41], [-82, 40]]]
+        assert second["geometry"] is None
+        save = dict(layer="pmt", apply=True, signature=review["signature"])
+        assert client.post(endpoint, json=save).status_code == 400
+        save["confirm"] = True
+        with api_environment.begin() as conn:
+            assert conn.exec_driver_sql("select count(*) from fp_member.map_areas").scalar_one() == 0
+            conn.exec_driver_sql("update fp_member.stores set latitude=39 where id=1")
+        assert client.post(endpoint, json=save).status_code == 409
+        save["signature"] = client.post(endpoint, json={"layer": "pmt"}).json()["signature"]
+        with monkeypatch.context() as patch:
+            original = territory_rebalance.save_technician_area
+
+            def fail_after_write(*args):
+                original(*args)
+                raise ValueError("Test interrupted area save")
+
+            patch.setattr(territory_rebalance, "save_technician_area", fail_after_write)
+            assert client.post(endpoint, json=save).status_code == 400
+        with api_environment.connect() as conn:
+            assert conn.exec_driver_sql("select count(*) from fp_member.teams").scalar_one() == 1
+            assert conn.exec_driver_sql("select count(*) from fp_member.undo_snapshots").scalar_one() == 0
+        assert client.post(endpoint, json=save).json() == {"updated": 2}
+        assert client.post(endpoint, json=save).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.map_areas set color='#123456' where employee_id=1")
+        for layer in ("pmt", "calibration"):
+            review = client.post(endpoint, json={"layer": layer}).json()
+            if layer == "pmt":
+                assert review["rows"][0]["color"] == "#123456"
+                assert review["rows"][1]["boundary"] == "Keep current"
+            else:
+                assert review["rows"][0]["geometry"]["coordinates"][0][0] == [-83.05, 40.95]
+            assert client.post(endpoint, json=save | {"layer": layer, "signature": review["signature"]}).is_success
+        with api_environment.connect() as conn:
+            assert conn.exec_driver_sql("select count(*) from fp_member.undo_snapshots").scalar_one() == 3
+            rows = conn.exec_driver_sql("select employee_id, assigned_store_ids from fp_member.map_areas order by employee_id")
+            assert [(owner, json.loads(ids)) for owner, ids in rows] == [(1, [1, 2, 3]), (2, [4]), (3, [2, 3])]
+            assert conn.exec_driver_sql("""
+               select assigned_pmt_employee_id, assigned_brand_team_id, assigned_calibration_employee_id
+               from fp_member.stores order by id
+            """).all() == [(1, 1, None), (1, None, 3), (1, None, 3), (2, None, None), (2, None, 3)]
+            assert conn.exec_driver_sql("select count(*) from fp_member.pmt_assignment_changes").scalar_one() == 0
+
+
 def test_assignment_bases_and_unassigned_preview(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

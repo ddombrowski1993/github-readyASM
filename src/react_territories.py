@@ -179,6 +179,78 @@ def edit_territory(session, data, identifier, actor):
     return area.id
 
 
+def refresh_areas(session, data, actor):
+    """Preview and confirm the original team/area synchronization in this workspace."""
+    from src.maps import stable_color
+
+    layer = data.get("layer")
+    if layer not in ("pmt", "calibration"):
+        raise ValueError("Refresh PMT or Calibration areas separately.")
+    save = data.get("apply") is True
+    if save and data.get("confirm") is not True:
+        raise ValueError("Confirm the boundary replacements before saving.")
+    group = LAYERS[layer]
+    owner = GROUPS[group]["employee_field"]
+    team_field = GROUPS[group]["team_field"]
+
+    def records(model, condition):
+        query = select(model).where(condition).order_by(model.id)
+        return session.scalars(query.with_for_update() if save else query).all()
+
+    employees = records(Employee, Employee.active.is_(True) & (Employee.role == group))
+    by_owner = {}
+    for store in records(Store, Store.active.is_(True) & getattr(Store, owner).in_([e.id for e in employees])):
+        by_owner.setdefault(getattr(store, owner), []).append(store)
+    employees = [e for e in employees if e.id in by_owner]
+    names = [e.full_name for e in employees]
+    if len(set(names)) != len(names) or any(not name or len(name) > 120 for name in names):
+        raise ValueError("Technician team names must be unique and no longer than 120 characters.")
+    teams = {t.team_name: t for t in records(Team, Team.team_name.in_(names))}
+    areas = {}
+    for area in records(MapArea, (MapArea.area_type == group) & MapArea.active.is_(True)
+                        & MapArea.team_id.in_([t.id for t in teams.values()])):
+        if area.team_id in areas:
+            raise ValueError("Multiple saved areas share a team. Review those boundaries before refreshing.")
+        areas[area.team_id] = area
+
+    rows, versions, updates = [], [], []
+    for employee in employees:
+        assigned = by_owner[employee.id]
+        team = teams.get(employee.full_name)
+        if team and team.team_type not in (None, "", "Other", group):
+            raise ValueError(f"{employee.full_name} matches a team in another service. Resolve the name before refreshing.")
+        area = areas.get(team.id) if team else None
+        if area and area.employee_id not in (None, employee.id):
+            raise ValueError("A matching team area belongs to a different technician. Review the saved areas.")
+        points = pd.DataFrame([{"latitude": store.latitude, "longitude": store.longitude} for store in assigned])
+        geometry = territory_rebalance.polygon_from_points(points)
+        color = (area.color if area else None) or employee.color or stable_color(employee.full_name)
+        rows.append({
+            "id": employee.id, "area_name": employee.full_name, "color": color, "stores": len(assigned),
+            "mapped": int(len(points.dropna())), "action": "Update" if area else "Create",
+            "boundary": ("Replace" if area else "Generate") if geometry else ("Keep current" if area else "No coordinates"),
+            "geometry": json.loads(geometry) if geometry else None,
+        })
+        versions.append([(obj.id, str(obj.updated_at)) if obj else None for obj in (employee, team, area, *assigned)])
+        updates.append((employee, area, geometry, assigned))
+    signature = sha256(json.dumps([layer, rows, versions], sort_keys=True).encode()).hexdigest()
+    if not save:
+        return {"rows": rows, "signature": signature}
+    if not rows or data.get("signature") != signature:
+        raise TerritoryConflict("Assignments or boundaries changed. Review the refresh again.")
+    write_undo_snapshot(session.connection(), ["teams", "stores", "map_areas"], f"{group} areas synced")
+    for employee, area, geometry, assigned in updates:
+        team = ensure_technician_team(session, employee, group)
+        for store in assigned:
+            setattr(store, team_field, team.id)
+        territory_rebalance.save_technician_area(
+            session, group, team, employee, area, geometry, [store.id for store in assigned],
+        )
+    session.add(AuditLog(action_type=f"{group.lower()} areas synced", table_name="map_areas",
+                         description=f"{len(rows)} {group} technician areas synced. Actor: {actor}"))
+    return {"updated": len(rows)}
+
+
 def history(session):
     from datetime import date, timedelta
     assignment = session.execute(text("""

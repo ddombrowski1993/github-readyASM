@@ -1,9 +1,62 @@
 """Shared territory rebalance scoring and source selection."""
-from math import ceil
+import json
+from math import atan2, ceil
 
 import pandas as pd
 
-from src.maps import haversine_miles
+from src.maps import haversine_miles, stable_color
+from src.models import MapArea
+from src.territory_assignments import GROUPS
+
+
+def polygon_from_points(df):
+    valid = df.dropna(subset=["latitude", "longitude"])
+    if valid.empty:
+        return None
+    center_lat = float(valid["latitude"].mean())
+    center_lon = float(valid["longitude"].mean())
+    points = valid[["latitude", "longitude"]].drop_duplicates().to_dict("records")
+    if len(points) < 3:
+        lat_min, lat_max = float(valid["latitude"].min()), float(valid["latitude"].max())
+        lon_min, lon_max = float(valid["longitude"].min()), float(valid["longitude"].max())
+        pad = 0.05
+        coords = [
+            [lon_min - pad, lat_min - pad],
+            [lon_max + pad, lat_min - pad],
+            [lon_max + pad, lat_max + pad],
+            [lon_min - pad, lat_max + pad],
+            [lon_min - pad, lat_min - pad],
+        ]
+    else:
+        ordered = sorted(points, key=lambda p: atan2(float(p["latitude"]) - center_lat, float(p["longitude"]) - center_lon))
+        coords = [[float(p["longitude"]), float(p["latitude"])] for p in ordered]
+        coords.append(coords[0])
+    return json.dumps({"type": "Polygon", "coordinates": [coords]})
+
+
+def save_technician_area(session, role, team, employee, area, geometry, store_ids):
+    if area:
+        area.area_name = employee.full_name
+        area.employee_id = employee.id
+        area.assigned_store_ids = json.dumps(store_ids)
+        area.geometry_json = geometry or area.geometry_json
+        area.color = area.color or employee.color or stable_color(employee.full_name)
+    else:
+        session.add(
+            MapArea(
+                area_name=employee.full_name,
+                area_type=role,
+                team_id=team.id,
+                employee_id=employee.id,
+                assignment_type=GROUPS[role]["default_assignment"],
+                team_members=json.dumps([employee.id]),
+                home_base=", ".join([value for value in [employee.home_city, employee.home_state] if value]),
+                geometry_json=geometry or json.dumps({"type": "Polygon", "coordinates": [[]]}),
+                assigned_store_ids=json.dumps(store_ids),
+                color=employee.color or stable_color(employee.full_name),
+                active=True,
+            )
+        )
 
 
 def technician_assignment_summary(role, employee_field, team_field, work_type, *, query):
