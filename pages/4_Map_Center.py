@@ -2427,74 +2427,10 @@ def add_drawn_stores_to_rebalance_preview(preview_df, stores_df, tech_summary, e
 
 
 def set_drawn_stores_rebalance_target(preview_df, stores_df, tech_summary, employee_field, person_column, drawn_ids, target_employee_id=None, reason="Set from preview map drawing"):
-    if preview_df.empty or stores_df.empty or not drawn_ids:
-        return preview_df
-    updated = preview_df.copy()
-    updated["store_id"] = pd.to_numeric(updated["store_id"], errors="coerce").astype("Int64")
-    if target_employee_id is None:
-        updated["include"] = updated.apply(lambda row: False if int(row["store_id"]) in drawn_ids else bool(row["include"]), axis=1)
-        updated["reason"] = updated.apply(lambda row: "Kept with current technician from preview map" if int(row["store_id"]) in drawn_ids else row.get("reason", ""), axis=1)
-        return updated
-
-    target_employee_id = int(target_employee_id)
-    target_rows = tech_summary[tech_summary["employee_id"] == target_employee_id]
-    if target_rows.empty:
-        return updated
-    target = target_rows.iloc[0]
-    target_name = str(target["technician"])
-    target_start = technician_start_location(target)
-    target_lat = target_start[0] if target_start else None
-    target_lon = target_start[1] if target_start else None
-    locations = technician_location_map(tech_summary)
-    store_rows = stores_df[stores_df["id"].isin(drawn_ids)].dropna(subset=["latitude", "longitude"]).copy()
-    rows_by_store_id = {int(row["store_id"]): index for index, row in updated.iterrows() if pd.notna(row.get("store_id"))}
-
-    for _, store in store_rows.iterrows():
-        current_employee_id = None
-        if pd.notna(store.get(employee_field)):
-            try:
-                current_employee_id = int(store[employee_field])
-            except Exception:
-                current_employee_id = None
-        store_id = int(store["id"])
-        if current_employee_id == target_employee_id:
-            if store_id in rows_by_store_id:
-                updated.loc[rows_by_store_id[store_id], "include"] = False
-                updated.loc[rows_by_store_id[store_id], "reason"] = "Already assigned to selected technician"
-            continue
-        store_lat = float(store["latitude"])
-        store_lon = float(store["longitude"])
-        target_distance = haversine_miles(store_lat, store_lon, target_lat, target_lon) if target_lat is not None and target_lon is not None else None
-        current_distance = None
-        if current_employee_id in locations:
-            current_location = locations[current_employee_id]
-            current_distance = haversine_miles(store_lat, store_lon, current_location["latitude"], current_location["longitude"])
-        row_values = {
-            "include": True,
-            "store_id": store_id,
-            "store_number": store.get("store_number"),
-            "address": store.get("address"),
-            "city": store.get("city"),
-            "state": store.get("state"),
-            "latitude": store_lat,
-            "longitude": store_lon,
-            "current_employee_id": current_employee_id,
-            "current_technician": store.get(person_column) or "Unassigned",
-            "proposed_employee_id": target_employee_id,
-            "proposed_technician": target_name,
-            "distance_from_target_home": round(target_distance, 1) if target_distance is not None else "",
-            "distance_from_current_home": round(current_distance, 1) if current_distance is not None else "",
-            "distance_improvement": round(current_distance - target_distance, 1) if current_distance is not None and target_distance is not None else "",
-            "reason": reason,
-            "review_flag": "",
-        }
-        if store_id in rows_by_store_id:
-            for column, value in row_values.items():
-                updated.loc[rows_by_store_id[store_id], column] = value
-        else:
-            updated = pd.concat([updated, pd.DataFrame([row_values])], ignore_index=True)
-            rows_by_store_id[store_id] = len(updated) - 1
-    return updated
+    return territory_rebalance.set_drawn_stores_rebalance_target(
+        preview_df, stores_df, tech_summary, employee_field, person_column, drawn_ids,
+        target_employee_id, reason, locate=technician_start_location,
+    )
 
 
 def drawing_store_id_sets(stores_df, drawings):

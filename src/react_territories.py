@@ -316,7 +316,8 @@ def rebalance_preview(session, data):
     employee_field, team_field = (GROUPS[group][field] for field in ("employee_field", "team_field"))
     query = partial(read_query, session=session)
     summary = territory_rebalance.technician_assignment_summary(group, employee_field, team_field, group, query=query)
-    if summary.empty or not set(targets).issubset(summary.loc[summary["active"].eq(True), "employee_id"]):
+    eligible = {row["id"] for row in options(session)[layer]}
+    if summary.empty or not set(targets).issubset(eligible):
         raise ValueError("Choose active receiving technicians.")
     if not set(sources).issubset(summary["employee_id"]):
         raise ValueError("Choose source technicians in this workspace.")
@@ -340,31 +341,83 @@ def rebalance_preview(session, data):
         preview, issue = territory_rebalance.multi_technician_rebalance_preview(
             stores, summary, employee_field, f"{layer}_person", source_mode, target_employee_ids=targets, **shared,
         )
+    overrides = data.get("overrides", [])
+    if (not isinstance(overrides, list) or len(overrides) > 60
+            or any(not isinstance(item, dict) or type(item.get("id")) is not int
+                   or type(item.get("target")) is not int or item["target"] not in eligible
+                   for item in overrides)
+            or len({item["id"] for item in overrides}) != len(overrides)):
+        raise ValueError("Choose distinct stores and active recipients for this assignment layer.")
     if preview.empty:
         return {"rows": [], "impact": [], "issue": issue}
+    if overrides:
+        by_target = {}
+        located = stores[stores.latitude.between(-90, 90) & stores.longitude.between(-180, 180)]
+        owners = located.set_index("id")[employee_field].to_dict()
+        for item in overrides:
+            identifier, target = item["id"], item["target"]
+            if identifier not in owners or owners[identifier] == target:
+                raise ValueError("Choose active, mapped field-service stores and a different technician.")
+            by_target.setdefault(target, set()).add(identifier)
+        for target, identifiers in sorted(by_target.items()):
+            preview = territory_rebalance.set_drawn_stores_rebalance_target(
+                preview, located, summary, employee_field, f"{layer}_person", identifiers,
+                target, locate=locate,
+            )
+        if not {item["id"]: item["target"] for item in overrides}.items() <= set(
+                zip(preview["store_id"], preview["proposed_employee_id"])):
+            raise TerritoryConflict("A manual move could not be reviewed. Generate the preview again.")
+        for index, row in preview[preview["store_id"].isin(item["id"] for item in overrides)].iterrows():
+            miles = row["distance_from_target_home"]
+            if miles == "":
+                preview.at[index, "review_flag"] = "Receiving technician missing location"
+            elif distance is not None and miles > distance:
+                preview.at[index, "review_flag"] = "Manual move exceeds distance limit"
+    preview["current_technician"] = preview["current_technician"].fillna("Unassigned")
     versions = dict(session.execute(select(Store.id, Store.updated_at).where(Store.id.in_(preview["store_id"].tolist()))).all())
     if any(not versions.get(identifier) for identifier in preview["store_id"]):
         raise TerritoryConflict("Some suggested stores changed. Generate the preview again.")
     preview["version"] = preview["store_id"].map(lambda identifier: versions[identifier].isoformat())
     rows = json_records(preview)
-    signature = sha256(json.dumps([layer, rows], sort_keys=True).encode()).hexdigest()
-    return {"rows": rows, "impact": json_records(territory_rebalance.rebalance_impact_summary(summary, preview)),
+    counts = {int(row.employee_id): int(row.assigned_stores) for row in summary.itertuples()}
+    signature = sha256(json.dumps([layer, rows, counts], sort_keys=True).encode()).hexdigest()
+    return {"rows": rows, "counts": counts, "impact": json_records(territory_rebalance.rebalance_impact_summary(summary, preview)),
             "signature": signature, "issue": issue}
+
+
+def reviewed_rebalance(session, data):
+    reviewed = rebalance_preview(session, data)
+    if not reviewed.get("signature") or reviewed["signature"] != data.get("signature"):
+        raise TerritoryConflict("The suggested assignments changed. Generate and review them again.")
+    selected = data.get("selected")
+    if (not isinstance(selected, list) or any(type(value) is not int for value in selected)
+            or len(set(selected)) != len(selected)):
+        raise ValueError("Choose which suggested stores to move.")
+    selected_ids = set(selected)
+    if not selected_ids.issubset(row["store_id"] for row in reviewed["rows"]):
+        raise ValueError("Choose valid stores from the reviewed suggestions.")
+    return [dict(row, include=row["store_id"] in selected_ids) for row in reviewed["rows"]]
+
+
+def export_rebalance(session, data):
+    from src.schedule_views import report_bytes
+
+    if data.get("apply") or data.get("export") not in ("all", "selected"):
+        raise ValueError("Choose a preview export separately from saving changes.")
+    frame = pd.DataFrame(reviewed_rebalance(session, data))
+    if data["export"] == "selected":
+        frame = frame[frame["include"]]
+    if frame.empty:
+        raise ValueError("Choose at least one move to export.")
+    return report_bytes(territory_reports.rebalance_store_change_export(frame), "xlsx", "Store changes")
 
 
 def apply_rebalance(session, data, actor):
     if data.get("confirm") is not True:
         raise ValueError("Confirm the suggested assignments before applying them.")
-    reviewed = rebalance_preview(session, data)
-    if not reviewed.get("signature") or reviewed["signature"] != data.get("signature"):
-        raise TerritoryConflict("The suggested assignments changed. Generate and review them again.")
-    selected = data.get("selected")
-    if not isinstance(selected, list) or any(type(value) is not int for value in selected):
-        raise ValueError("Choose which suggested stores to move.")
-    selected_ids = set(selected)
-    rows = [row for row in reviewed["rows"] if row["store_id"] in selected_ids]
-    if not rows or len(rows) != len(selected_ids):
-        raise ValueError("Choose valid stores from the reviewed suggestions.")
+    rows = [row for row in reviewed_rebalance(session, data) if row["include"]]
+    if not 1 <= len(rows) <= 60:
+        raise ValueError("Choose between 1 and 60 stores to move.")
     layer = data["layer"]
     tables = ["stores", "teams", "map_areas"]
     if layer == "pmt":
@@ -378,7 +431,7 @@ def apply_rebalance(session, data, actor):
     for target, stores in sorted(grouped.items()):
         changed.extend(assignment_changes(
             session, {"layer": layer, "target": target, "stores": stores, "confirm": True},
-            actor, save=True, snapshot=False, batch=batch,
+            actor, save=True, snapshot=False, batch=batch, change_source="Territory Rebalance",
         ))
     session.commit()
     return {"changes": changed}

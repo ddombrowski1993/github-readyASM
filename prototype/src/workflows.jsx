@@ -152,6 +152,7 @@ export function WorkspaceMap({ workspace, onExpired }) {
   </Panel>
   {showRebalance && service !== 'bet' && <Suspense fallback={<Pending />}>
     <TerritoryRebalance key={service} path={path} layer={service} onExpired={onExpired} onSaved={refresh}
+      stores={data.stores.filter(store => store.service_type === 'Standard')} technicianColor={technicianColor}
       sourceTechnicians={technicians.filter(option => !option.value.startsWith('team:'))} />
   </Suspense>}
   {!!selectedStores.length && <AssignmentReview key={service + ':' + selected.join(',') + ':' + revision} path={path} service={service}

@@ -1677,6 +1677,10 @@ def process_map_rebalance(request, data):
     actor, _, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if "export" in data:
+                content = territories.export_rebalance(session, data)
+                return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                headers={"Content-Disposition": f'attachment; filename="{data["layer"]}_store_change_preview.xlsx"'})
             if data.get("apply") is True:
                 result = territories.apply_rebalance(session, data, actor["username"])
             else:

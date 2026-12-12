@@ -16,7 +16,42 @@ function TechnicianSelection({ legend, values, selected, setSelected }) {
   </div></fieldset>
 }
 
-export default function TerritoryRebalance({ path, layer, sourceTechnicians, onExpired, onSaved }) {
+// Project only checked moves, keeping technicians with identical names separate.
+function impactFor(preview, included) {
+  const impact = new Map()
+  function adjust(id, name, change) {
+    if (id == null) return
+    const before = preview.counts[id] ?? 0
+    const entry = impact.get(id) || { id, name, before, after: before, change: 0 }
+    entry.after += change
+    entry.change += change
+    impact.set(id, entry)
+  }
+  for (const row of preview.rows) {
+    if (!included.has(row.store_id)) continue
+    adjust(row.current_employee_id, row.current_technician, -1)
+    adjust(row.proposed_employee_id, row.proposed_technician, 1)
+  }
+  return [...impact.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+async function downloadMoves(path, payload) {
+  const response = await fetch('/api/' + path + '/rebalance', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    throw Object.assign(new Error(body.error || 'Unable to download the preview.'), { status: response.status })
+  }
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = payload.layer + '_store_change_' + payload.export + '.xlsx'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export default function TerritoryRebalance({ path, layer, sourceTechnicians, stores, technicianColor, onExpired, onSaved }) {
   const { data, error } = useResource(path + '/options', onExpired)
   const [mode, setMode] = useState(sourceModes[0])
   const [targets, setTargets] = useState([])
@@ -26,6 +61,9 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, onE
   const [initial, setInitial] = useState(false)
   const [preview, setPreview] = useState(null)
   const [selected, setSelected] = useState([])
+  const [overrides, setOverrides] = useState([])
+  const [marked, setMarked] = useState([])
+  const [groups, setGroups] = useState([])
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -39,24 +77,73 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, onE
     setNotice('')
   }
 
-  async function submit(apply = false) {
+  const included = new Set(selected)
+  const moves = new Map(preview?.rows.map(row => [row.store_id, row]))
+  const byId = new Map(stores.map(store => [store.id, store]))
+  const pending = groups.length > 0 || marked.length > 0
+  const valid = selected.length > 0 && selected.length <= 60
+  const current = store => store[layer] || store[layer + '_team'] || 'Unassigned'
+
+  function select(ids) {
+    setSelected(ids)
+    setConfirm(false)
+    setNotice('')
+  }
+
+  function resetDrawing() {
+    setMarked([])
+    setGroups([])
+  }
+
+  function editGroups(next) {
+    setGroups(next)
+    setConfirm(false)
+  }
+
+  function revise(choices) {
+    const changes = new Map(overrides.map(item => [item.id, item.target]))
+    const next = new Set(selected)
+    for (const { ids, target } of choices) {
+      for (const id of ids) {
+        if (!target || byId.get(id)?.[layer + '_id'] === Number(target)) {
+          next.delete(id)
+        } else {
+          changes.set(id, Number(target))
+          next.add(id)
+        }
+      }
+    }
+    const edits = [...changes].map(([id, target]) => ({ id, target }))
+    submit('edit', edits, next)
+  }
+
+  async function submit(action = 'preview', edits = [], next = null) {
     setBusy(true); setProblem(''); setNotice('')
     try {
-      const result = await post(path + '/rebalance', {
+      const payload = {
         layer, targets, sources: selectedSource, source_mode: mode, count: Number(count),
         distance: distance ? Number(distance) : null, initial,
-        ...(apply ? { apply: true, confirm, selected, signature: preview.signature } : {}),
-      })
-      if (apply) {
+      }
+      if (action === 'apply' || action === 'all' || action === 'selected') {
+        Object.assign(payload, { overrides, selected, signature: preview.signature })
+        if (action !== 'apply') {
+          await downloadMoves(path, { ...payload, export: action })
+          setNotice('Excel preview downloaded.')
+          return
+        }
+        const result = await post(path + '/rebalance', { ...payload, apply: true, confirm })
         setPreview(null)
         setConfirm(false)
         setNotice(result.changes.length + ' store assignments updated.')
         onSaved()
       } else {
+        const result = await post(path + '/rebalance', { ...payload, overrides: edits })
         setPreview(result)
-        setSelected(result.rows.map(row => row.store_id))
-        setConfirm(false)
+        setOverrides(edits)
+        select(result.rows.filter(row => !next || next.has(row.store_id)).map(row => row.store_id))
+        if (next) setNotice('Updated preview. Review the selected moves before saving.')
       }
+      resetDrawing()
     } catch (failure) {
       if (failure.status === 401) onExpired()
       else setProblem(failure.message)
@@ -65,6 +152,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, onE
 
   if (!data) return <Pending error={error} />
   return <Panel title="Automatic territory rebalance" subtitle="Preview one or more proposed receiving technicians and review the store moves before applying them.">
+    <fieldset className="rebalance-plan" disabled={busy}>
     <form onSubmit={event => { event.preventDefault(); submit() }}>
       <div className="filterbar">
         <Select label="Source stores" value={mode} options={sourceModes} onChange={value => update(setMode, value)} />
@@ -88,20 +176,70 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, onE
     {notice && <p role="status">{notice}</p>}
     {preview && (preview.rows.length ? <>
       <Panel title="Suggested store moves">
+        <div className="filterbar">
+          <strong aria-live="polite">{selected.length} of {preview.rows.length} moves selected</strong>
+          <Button onClick={() => select([...moves.keys()])}>Include all</Button>
+          <Button onClick={() => select([])}>Exclude all</Button>
+          <Button disabled={pending} onClick={() => submit('all')}>Full preview Excel</Button>
+          <Button disabled={pending || !selected.length} onClick={() => submit('selected')}>Selected moves Excel</Button>
+        </div>
         <Grid id="store_id" rows={preview.rows} columns={{ store_number: 'Store', city: 'City', current_technician: 'Current technician',
-          proposed_technician: 'Receiving technician', distance_from_target_home: 'Miles from base', reason: 'Reason', review_flag: 'Review' }}
-          action={row => <input type="checkbox" aria-label={'Include store ' + row.store_number} checked={selected.includes(row.store_id)}
-            onChange={event => { setSelected(event.target.checked ? [...selected, row.store_id] : selected.filter(id => id !== row.store_id)); setConfirm(false) }} />} />
-        <Grid rows={preview.impact} columns={{ Technician: 'Technician', 'Before Stores': 'Before', 'After Stores': 'After all suggestions', Change: 'Change' }} />
+          distance_from_current_home: 'Current miles', distance_from_target_home: 'New miles', distance_improvement: 'Miles saved',
+          reason: 'Reason', review_flag: 'Review' }}
+          action={row => <div className="filterbar">
+            <label className="checkbox-row"><input type="checkbox" aria-label={'Include store ' + row.store_number}
+              checked={included.has(row.store_id)} onChange={event => select(event.target.checked
+                ? [...selected, row.store_id] : selected.filter(id => id !== row.store_id))} />Include</label>
+            <Select label={'Recipient for ' + row.store_number} disabled={pending} value={row.proposed_employee_id}
+              options={data[layer].filter(item => item.id !== row.current_employee_id).map(item => ({ value: item.id, label: item.name }))}
+              onChange={target => revise([{ ids: [row.store_id], target }])} />
+          </div>} />
+        {selected.length > 0 && <Grid id="id" rows={impactFor(preview, included)}
+          columns={{ name: 'Technician', before: 'Before', after: 'After selected moves', change: 'Change' }} />}
+        <p className="thresholds">Green marks selected moves. Orange marks exclusions. Other colors show current territories.
+          Draw areas or select individual markers to add or adjust stores. Manual choices can exceed the automatic distance and source limits.</p>
         <Suspense fallback={<Pending />}><GeographicMap title="Proposed territory moves"
-          stores={preview.rows.map(row => ({ ...row, id: row.store_id }))}
-          selected={selected} onSelection={ids => { setSelected(ids); setConfirm(false) }}
-          onStore={id => { setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]); setConfirm(false) }}
-          describe={row => [row.current_technician + ' → ' + row.proposed_technician, row.reason]} /></Suspense>
-        <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />
+          stores={stores} selected={marked}
+          onSelection={ids => {
+            if (busy) return
+            if (!ids.length) { setProblem('No mapped field-service stores in that area.'); return }
+            setProblem('')
+            editGroups([...groups, { ids, target: '' }])
+          }}
+          onStore={id => {
+            if (busy) return
+            setMarked(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
+            setConfirm(false)
+          }}
+          colorFor={row => included.has(row.id) ? '#00a86b' : moves.has(row.id) ? '#ff7a00' : technicianColor(row[layer + '_id'])}
+          describe={row => [current(row) + ' → ' + (included.has(row.id) ? moves.get(row.id).proposed_technician : 'Keep current'),
+            moves.get(row.id)?.reason || row.address]} /></Suspense>
+        {marked.length > 0 && <Button onClick={() => {
+          editGroups([...groups, { ids: marked, target: '' }])
+          setMarked([])
+        }}>Review {marked.length} marked stores</Button>}
+        {groups.map((group, index) => <div key={index}>
+          <div className="filterbar">
+            <Select label={'Area ' + (index + 1) + ' · ' + group.ids.length + ' stores'} value={group.target}
+              options={[{ value: '', label: 'Keep current technician' }, ...data[layer].map(item => ({ value: item.id, label: item.name }))]}
+              onChange={target => editGroups(groups.map((entry, i) => i === index ? { ...entry, target } : entry))} />
+            <Button onClick={() => editGroups(groups.filter((_, i) => i !== index))}>Remove area {index + 1}</Button>
+          </div>
+          <Grid id="id" rows={group.ids.map(id => byId.get(id)).filter(Boolean).map(store => ({ ...store,
+            original: current(store), proposal: included.has(store.id) ? moves.get(store.id).proposed_technician : 'Keep current' }))}
+            columns={{ store_number: 'Store', city: 'City', original: 'Current technician', proposal: 'Before area edits' }} />
+        </div>)}
+        {pending && <div className="filterbar">
+          <p>Later areas take precedence where they overlap.</p>
+          <Button variant="primary" disabled={!!marked.length} onClick={() => revise(groups)}>Update move preview</Button>
+          <Button onClick={resetDrawing}>Discard area edits</Button>
+        </div>}
+        {selected.length > 60 && <p role="alert">Include up to 60 moves per save.</p>}
+        <label className="checkbox-row"><input type="checkbox" disabled={pending || !valid} checked={confirm} onChange={event => setConfirm(event.target.checked)} />
           Confirm changing {selected.length} store assignments</label>
-        <Button variant="primary" disabled={busy || !confirm || !selected.length} onClick={() => submit(true)}>Apply selected moves</Button>
+        <Button variant="primary" disabled={busy || pending || !confirm || !valid} onClick={() => submit('apply')}>Apply selected moves</Button>
       </Panel>
     </> : <p role="status">{preview.issue}</p>)}
+    </fieldset>
   </Panel>
 }

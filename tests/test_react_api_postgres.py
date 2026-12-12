@@ -3068,6 +3068,78 @@ def test_territory_rebalance_preserves_existing_assignment_layers(api_environmen
         assert client.post(endpoint, headers=headers, json=apply).status_code == 409
 
 
+def test_edited_rebalance_and_filtered_exports(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.maps import haversine_miles
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            UPDATE fp_member.employees SET home_latitude=40+id*0.1, home_longitude=-82.4;
+            INSERT INTO fp_member.employees (full_name, role, active, home_latitude, home_longitude, created_at, updated_at)
+            VALUES ('Calibration A', 'Calibration', true, 40, -82.4, now(), now()),
+                   ('Calibration B', 'Calibration', true, 41, -82.4, now(), now());
+            INSERT INTO fp_member.stores (store_number, address, latitude, longitude, active, created_at, updated_at)
+            VALUES ('202','=1+1',40.2,-82.4,true,now(),now()), ('303','Other',40.35,-82.4,true,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    endpoint = "/api/workspaces/3/map/rebalance"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        def request(**fields):
+            return client.post(endpoint, json=proposal | fields)
+
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        proposal = {"layer": "pmt", "targets": [2], "sources": [], "source_mode": "Unassigned stores only",
+                    "count": 1, "distance": 1, "initial": True}
+        original = request().json()
+        assert [row["store_number"] for row in original["rows"]] == ["202"]
+        for changes in [[(1, 1)], [(999, 1)], [(2, 3)], [(2, 1), (2, 2)], [(2, True)]]:
+            assert request(overrides=[dict(id=i, target=t) for i, t in changes]).status_code == 400
+        proposal["overrides"] = [dict(id=2, target=1), dict(id=1, target=2)]
+        result = request()
+        assert result.is_success, result.text
+        reviewed = result.json()
+        assert reviewed["counts"] == {"1": 1, "2": 0}
+        added, moved = reviewed["rows"]
+        assert (added["proposed_employee_id"], moved["proposed_employee_id"]) == (1, 2)
+        assert moved["distance_from_target_home"] == round(haversine_miles(40.1, -82.4, 40.2, -82.4), 1)
+        assert moved["review_flag"] == "Manual move exceeds distance limit"
+        assert moved["distance_from_current_home"] == 0
+        proposal.update(signature=reviewed["signature"], selected=[2])
+        assert request(export="selected", signature=original["signature"]).status_code == 409
+        assert request(export="all", apply=True, confirm=True).status_code == 400
+        assert request(export="all", selected=[3]).status_code == 400
+        assert request(export="selected", selected=[]).status_code == 400
+        assert client.post(endpoint.replace("/3/", "/4/"), json=proposal | {"export": "all"}).status_code == 403
+        for mode, expected in [("all", [True, False]), ("selected", [True])]:
+            response = request(export=mode)
+            assert response.is_success
+            sheet = load_workbook(BytesIO(response.content))["Report"]
+            assert [row[0] for row in list(sheet.values)[1:]] == expected
+            assert sheet["D2"].data_type == "s" and sheet["D2"].value.endswith("=1+1")
+            assert sheet["G2"].value == "Unassigned" and sheet["H2"].value == "Field Technician"
+            assert sheet["K1"].value == "Mileage Difference"
+        assert request(apply=True, confirm=True, overrides=[]).status_code == 409
+        saved = request(apply=True, confirm=True)
+        assert saved.is_success, saved.text
+        assert [change["store"] for change in saved.json()["changes"]] == ["202"]
+        assert request(export="all").status_code == 409
+        proposal = {"layer": "calibration", "targets": [3], "sources": [], "source_mode": "Unassigned stores only",
+                    "count": 1, "initial": True, "overrides": [dict(id=1, target=4)]}
+        assert request(overrides=[dict(id=1, target=2)]).status_code == 400
+        calibration = request().json()
+        assert request(apply=True, confirm=True, selected=[1], signature=calibration["signature"]).is_success
+        with api_environment.connect() as conn:
+            assert conn.exec_driver_sql("""
+                select assigned_pmt_employee_id, assigned_brand_team_id, assigned_calibration_employee_id
+                from fp_member.stores order by id
+            """).all() == [(1, 1, 4), (1, None, None), (None, None, None)]
+            assert conn.exec_driver_sql("select store_id, change_source from fp_member.pmt_assignment_changes").all() == [
+                (2, "Territory Rebalance")
+            ]
+
+
 def test_pmt_run_register_preview_and_exports(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

@@ -131,6 +131,7 @@ def map_overlays(session):
             area["geometry"] = None
     stores = records(session.execute(text("""
         select s.id, s.store_number, s.store_name, s.address, s.city, s.state, s.zip, s.latitude, s.longitude, s.updated_at,
+               coalesce(s.service_type, 'Standard') as service_type,
                p.id as pmt_id, b.id as bet_id, c.id as calibration_id,
                p.full_name as pmt, b.full_name as bet, c.full_name as calibration,
                pt.id as pmt_team_id, pt.team_name as pmt_team,
