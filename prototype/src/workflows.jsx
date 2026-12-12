@@ -665,9 +665,21 @@ export function WorkOrderRegister({ workspace, onExpired }) {
   const changePanel = useRef(null)
   const base = 'workspaces/' + workspace + '/work-orders'
   const path = base + '?' + params + '&rev=' + revision
-  const { data, error } = useResource(path, onExpired, true)
+  const { data, error, pending } = useResource(path, onExpired, true)
   const update = (key, value) => setDraft(previous => ({ ...previous, [key]: value }))
   const resetPage = value => { setPage(value); setSelected(null) }
+  const statusNames = ['Open', 'In Progress', 'Completed', 'Canceled', 'Other']
+  const snapshot = new Map((data?.snapshot_statuses ?? []).map(row => [row.status, row.total]))
+  const counted = statusNames.reduce((total, name) => total + (snapshot.get(name) ?? 0), 0)
+  const active = query || Object.values(filters).some(value => value.length > 0)
+  function drill(changes) {
+    if (pending || error) return
+    const next = { ...filters, ...changes }
+    setDraft(next); setFilters(next); resetPage(1)
+  }
+  function clearFilters() {
+    setDraft({}); setFilters({}); setText(''); resetPage(1)
+  }
   const fields = { normalized_status: 'Normalized status', pm_technician: 'PM technician', work_type_group: 'Work type', priority: 'Priority' }
   const searches = { store_number: 'Store search', work_order_id: 'Work-order search', category: 'Category search',
     short_description: 'Description or notes', created_start: 'Created from', created_end: 'Created to' }
@@ -715,25 +727,38 @@ export function WorkOrderRegister({ workspace, onExpired }) {
     </details>
     {error && data && <p role="alert">{error}</p>}
     {data ? <>
+      {active && <Panel title="Active filter drill-down" subtitle="Matching work orders across the selected filters"
+        action={<Button onClick={clearFilters}>Clear all filters</Button>}>
+        {pending || error ? <Pending error={error} /> : <>
+          <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns} />
+          <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} allowJump />
+          {data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=active'}>
+            <Download size={16} />Download matching work orders</a>}
+        </>}
+      </Panel>}
       <Panel title="Work order overview">
+        {!data.overview.total && <p role="status">No work orders are available. Upload a baseline workbook to start tracking changes.</p>}
+        {counted !== data.overview.total && <p role="alert">Snapshot status groups account for {counted} of {data.overview.total} orders. Review status diagnostics below.</p>}
         <div className="stats">
           <Stat icon={ClipboardList} tone="blue" label="Snapshot work orders" value={data.overview.total} />
           <Stat icon={ClipboardList} tone="mint" label="Closed since last upload" value={data.overview.closed_latest} />
           <Stat icon={ClipboardList} tone="orange" label="Duration flags" value={data.overview.duration_flags} />
-          {data.snapshot_statuses.map(row => <Stat key={row.status} icon={ClipboardList} tone="blue" label={row.status} value={row.total}
-            onClick={() => { const next = { ...filters, normalized_status: [row.status] }; setDraft(next); setFilters(next); resetPage(1) }} />)}
+          {[...new Set([...statusNames, ...snapshot.keys()])].map(name => <Stat key={name} icon={ClipboardList}
+            tone={({ Open: 'orange', Completed: 'mint', Canceled: 'red', 'In Progress': 'blue' })[name] || 'teal'}
+            label={name} value={snapshot.get(name) ?? 0} onClick={() => drill({ normalized_status: [name] })} />)}
         </div>
-        <div className="filterbar">{['Corrective', 'Planned Maintenance'].map(type => <Button key={type} onClick={() => {
-          const next = { ...filters, work_type_group: [type] }; setDraft(next); setFilters(next); resetPage(1)
-        }}>View {type} work orders</Button>)}</div>
-        {data.total > 0 && <Suspense fallback={<Pending />}><WorkOrderOverviewCharts statuses={data.statuses} workTypes={data.work_types} /></Suspense>}
+        <p>Cards show the full snapshot. Select a status or chart segment to narrow the filtered results.</p>
+        <div className="filterbar">{['Corrective', 'Planned Maintenance'].map(type => <Button key={type} disabled={pending || !!error}
+          onClick={() => drill({ work_type_group: [type] })}>View {type} work orders</Button>)}</div>
+        {pending ? <Pending /> : !error && data.total > 0 && <Suspense fallback={<Pending />}>
+          <WorkOrderOverviewCharts statuses={data.statuses} workTypes={data.work_types} drill={drill} /></Suspense>}
         <details onToggle={event => setOverviewDetailOpen(event.currentTarget.open)}>
           <summary>Filtered work order detail</summary>
-          {overviewDetailOpen && <>
+          {overviewDetailOpen && !pending && !error && <>
             <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns} />
             <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} />
           </>}
-          {!error && data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=overview'}>
+          {!pending && !error && data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=overview'}>
             <Download size={16} />Export filtered work orders from overview</a>}
         </details>
         <details><summary>Status diagnostics</summary>
@@ -757,19 +782,21 @@ export function WorkOrderRegister({ workspace, onExpired }) {
             <input type={key.startsWith('created_') ? 'date' : 'text'} maxLength={250} value={draft[key] ?? ''}
               onChange={event => update(key, event.target.value)} /></label>)}</div>
           <div className="filterbar"><Button type="submit" variant="primary">Apply filters</Button>
-            <Button type="button" onClick={() => { setDraft({}); setFilters({}); setText(''); resetPage(1) }}>Clear filters</Button>
+            <Button type="button" onClick={clearFilters}>Clear filters</Button>
             <Select label="Rows per page" options={['50', '100', '250']} value={size} onChange={value => { setSize(value); resetPage(1) }} />
-            {!error && data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=xlsx'}>
+            {!pending && !error && data.total > 0 && data.total <= 125000 && <a className="button secondary" href={'/api/' + path + '&format=xlsx'}>
               <Download size={16} />Export filtered Excel detail</a>}
-            {!error && data.total > 0 && data.total <= 125000 && (query || Object.values(filters).some(value => value.length > 0)) &&
+            {!pending && !error && data.total > 0 && data.total <= 125000 && active &&
               <a className="button secondary" href={'/api/' + path + '&format=active'}>
                 <Download size={16} />Export active filter detail</a>}
             {data.total > 125000 && <span>Narrow the filters to export up to 125,000 work orders.</span>}
           </div>
         </form>
-        <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns}
-          action={row => <Button onClick={() => setSelected(row)}>View {row.work_order_id}</Button>} />
-        <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} allowJump />
+        {pending || error ? <Pending error={error} /> : <>
+          <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns}
+            action={row => <Button onClick={() => setSelected(row)}>View {row.work_order_id}</Button>} />
+          <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} allowJump />
+        </>}
       </Panel>
       {selected && <Panel title={'Work order ' + selected.work_order_id} action={<Button onClick={() => setSelected(null)}>Close work order</Button>}>
         <Grid rows={Object.entries(detailColumns).map(([key, field]) => {

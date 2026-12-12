@@ -14,7 +14,7 @@ function group(rows, key) {
   return [...data.values()]
 }
 
-export function WorkOrderOverviewCharts({ statuses, workTypes }) {
+export function WorkOrderOverviewCharts({ statuses, workTypes, drill }) {
   const totals = new Map()
   for (const row of workTypes) totals.set(row.work_type_group, (totals.get(row.work_type_group) ?? 0) + row.total)
   const counts = [...totals].map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total)
@@ -22,13 +22,15 @@ export function WorkOrderOverviewCharts({ statuses, workTypes }) {
   return <>
     <div className="dashboard-grid">
       <Panel title="Status breakdown"><ResponsiveContainer width="100%" height={250}>
-        <PieChart><Pie data={statuses} dataKey="total" nameKey="status" innerRadius="42%" outerRadius="75%">
+        <PieChart><Pie data={statuses} dataKey="total" nameKey="status" innerRadius="42%" outerRadius="75%"
+          cursor="pointer" onClick={(_, index) => drill({ normalized_status: [statuses[index].status] })}>
           {statuses.map((row, index) => <Cell key={row.status} fill={colors[index % colors.length]} />)}
         </Pie><Tooltip /><Legend /></PieChart>
       </ResponsiveContainer></Panel>
       <Panel title="Work type breakdown"><ResponsiveContainer width="100%" height={250}>
         <BarChart data={counts}><XAxis dataKey="name" /><YAxis allowDecimals={false} /><Tooltip />
-          <Bar dataKey="total" name="Work orders" fill={colors[1]} radius={[4, 4, 0, 0]} />
+          <Bar dataKey="total" name="Work orders" fill={colors[1]} radius={[4, 4, 0, 0]}
+            cursor="pointer" onClick={(_, index) => drill({ work_type_group: [counts[index].name] })} />
         </BarChart>
       </ResponsiveContainer></Panel>
     </div>
@@ -36,7 +38,8 @@ export function WorkOrderOverviewCharts({ statuses, workTypes }) {
       <div className="table-wrap"><div style={{ minWidth: Math.max(320, technicians.length * 90) }}>
         <ResponsiveContainer width="100%" height={280}>
           <BarChart data={technicians}><XAxis dataKey="label" /><YAxis allowDecimals={false} /><Tooltip /><Legend />
-            {counts.map(({ name }, index) => <Bar key={name} dataKey={name} stackId="types" fill={colors[index % colors.length]} />)}
+            {counts.map(({ name }, index) => <Bar key={name} dataKey={name} stackId="types" fill={colors[index % colors.length]}
+              cursor="pointer" onClick={(_, i) => drill({ pm_technician: [technicians[i].label], work_type_group: [name] })} />)}
           </BarChart>
         </ResponsiveContainer>
       </div></div>
