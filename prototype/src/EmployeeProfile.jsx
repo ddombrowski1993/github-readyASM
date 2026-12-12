@@ -108,9 +108,10 @@ function EmployeeStatus({ row, path, onExpired, onSaved }) {
           body: JSON.stringify({ confirmation: deleteConfirmation, version: row.updated_at }) })
       } else {
         await post(path + '/status', { active: !row.active, reason, unassign, confirm_unassign: confirm,
-          assignment_count: row.assignment_count, version: row.updated_at })
+          assignment_count: row.assignment_count, assignment_version: row.assignment_version, version: row.updated_at })
       }
-      onSaved()
+      onSaved([row.first_name, row.last_name].filter(Boolean).join(' ') +
+        (deleting ? ' permanently deleted.' : row.active ? ' marked inactive.' : ' reactivated.'))
     } catch (failure) {
       if (failure.status === 401) onExpired()
       else setError(failure.message)
@@ -123,11 +124,11 @@ function EmployeeStatus({ row, path, onExpired, onSaved }) {
       {row.active ? <div className="filterbar">
         <label className="select-control">Reason for deactivation<input value={reason} maxLength={8000}
           onChange={event => setReason(event.target.value)} /></label>
-        {eligible && <><span>{row.assignment_count} assigned active stores</span>
+        {eligible && <><span>{row.assignment_count} active stores · {row.inactive_store_count} inactive stores · {row.area_count} map areas</span>
           <label><input type="checkbox" checked={unassign} onChange={event => { setUnassign(event.target.checked); setConfirm(false) }} />
             Unassign this employee’s {row.role} stores</label>
           {unassign && <label><input type="checkbox" required checked={confirm} onChange={event => setConfirm(event.target.checked)} />
-            Confirm clearing {row.role} assignments and retiring the employee’s {row.role} map areas</label>}
+            Confirm clearing {row.role} assignments on active and inactive stores and retiring the employee’s {row.role} map areas</label>}
         </>}
       </div> : <p>Inactive reason {row.inactive_reason || 'Unavailable'}</p>}
       {error && <p role="alert">{error}</p>}

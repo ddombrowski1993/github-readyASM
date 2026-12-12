@@ -1095,6 +1095,8 @@ def commit_employee_status(request, payload, delete=False):
             raise ApiError(409, str(error)) from None
         except IntegrityError:
             raise ApiError(409, "Related records prevent this employee change.") from None
+        except SQLAlchemyError:
+            raise ApiError(409, "The workspace could not be updated. Refresh and retry the employee change.") from None
         except ValueError as error:
             raise ApiError(400, str(error)) from None
     return JSONResponse(result)

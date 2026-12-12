@@ -1146,12 +1146,19 @@ def test_employee_status_preserves_history_and_independent_assignments(api_envir
         employee = client.get(path).json()["employee"]
         assert employee["assignment_count"] == 1
         request = {"active": False, "version": employee["updated_at"], "reason": "Fixture turnover",
-                   "unassign": True, "assignment_count": 1}
+                   "unassign": True, "assignment_count": 1, "assignment_version": employee["assignment_version"]}
         assert client.post(path.replace("/3/", "/4/") + "/status", headers=headers, json=request).status_code == 403
         assert client.post(path + "/status", headers=headers, json=request).status_code == 400
         assert client.post(path + "/status", headers=headers, json={**request, "confirm_unassign": True, "assignment_count": 0}).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""insert into fp_member.stores (store_number,active,assigned_pmt_employee_id,created_at,updated_at)
+                                    values ('4700',false,1,now(),now())""")
+        assert client.post(path + "/status", headers=headers, json={**request, "confirm_unassign": True}).status_code == 409
+        profile = client.get(path).json()["employee"]
+        assert profile["assignment_count"] == profile["inactive_store_count"] == 1
+        request["assignment_version"] = profile["assignment_version"]
         changed = client.post(path + "/status", headers=headers, json={**request, "confirm_unassign": True})
-        assert changed.is_success and changed.json()["cleared"] == 1
+        assert changed.is_success and changed.json()["cleared"] == 2
         inactive = client.get("/api/workspaces/3/directory/employees", params={"activity": "inactive"}).json()
         assert [row["full_name"] for row in inactive["rows"]] == ["Field Technician"]
         employee = client.get(path).json()["employee"]
@@ -1178,6 +1185,74 @@ def test_employee_status_preserves_history_and_independent_assignments(api_envir
         record = connection.execute(text("select assigned_pmt_employee_id, assigned_brand_team_id from fp_member.stores where id=1")).one()
         assert tuple(record) == (None, 1)
         assert connection.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 1
+
+
+def test_employee_inactivation_matches_streamlit(api_environment, monkeypatch):
+    from contextlib import contextmanager
+    import pandas as pd
+    from starlette.testclient import TestClient
+    from streamlit.testing.v1 import AppTest
+    from src import database, exports, utils
+    from src.react_api import create_app
+    from src.react_workflows import workspace_session
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_outside.teams(team_name,team_type,active,created_at,updated_at)
+            values ('Existing BET team','Brand Enhancement',true,now(),now());
+            insert into fp_outside.employees(full_name,role,active,created_at,updated_at)
+            values ('Field Technician','PMT',true,now(),now());
+            update fp_outside.stores set assigned_brand_team_id=1, assigned_pmt_employee_id=1;
+        """)
+
+    @contextmanager
+    def legacy_session(*args, **kwargs):
+        with workspace_session(api_environment, "fp_outside") as session:
+            yield session
+            session.commit()
+
+    def legacy_query(sql, params=None, **kwargs):
+        with legacy_session() as session:
+            return pd.read_sql_query(text(sql), session.connection(), params=params)
+
+    monkeypatch.setattr(database, "safe_query", legacy_query)
+    monkeypatch.setattr(database, "session_scope", legacy_session)
+    monkeypatch.setattr(database, "log_action", lambda *args, **kwargs: None)
+    monkeypatch.setattr(exports, "download_table", lambda *args, **kwargs: None)
+    monkeypatch.setattr(utils, "is_all_managed_view", lambda: False)
+    for name in ("apply_theme", "sidebar_nav", "page_header", "section_header", "ensure_database_or_stop"):
+        monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)
+    legacy = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "pages/2_Employees.py"), default_timeout=30).run()
+    assert not legacy.exception
+    legacy.radio(key="employee_deactivation_unassign_stores").set_value("Yes")
+    next(field for field in legacy.text_input if field.label == "Inactive reason" and not field.key).input("Fixture exit")
+    next(button for button in legacy.button if button.label == "Mark Selected Employee Inactive").click().run()
+    assert not legacy.exception
+
+    def check(active):
+        sql = text("""select e.active, e.inactive_reason, s.assigned_pmt_employee_id, s.assigned_brand_team_id
+                      from employees e cross join stores s where e.id=1 and s.id=1""")
+        with legacy_session() as original, workspace_session(api_environment, "fp_member") as modern:
+            assert original.execute(sql).one() == modern.execute(sql).one() == (
+                active, "" if active else "Fixture exit", None, 1)
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/employee-profile/1"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        profile = client.get(path).json()["employee"]
+        request = {"active": False, "version": profile["updated_at"], "reason": "Fixture exit",
+                   "unassign": True, "confirm_unassign": True, "assignment_count": 1,
+                   "assignment_version": profile["assignment_version"]}
+        assert client.post(path + "/status", headers=headers, json=request).is_success
+        check(False)
+        next(button for button in legacy.button if button.label == "Reactivate Employee").click().run()
+        assert not legacy.exception
+        version = client.get(path).json()["employee"]["updated_at"]
+        assert client.post(path + "/status", headers=headers, json={"active": True, "version": version}).is_success
+        check(True)
 
 
 def test_employee_teams_create_edit_and_scope(api_environment):
@@ -3409,14 +3484,12 @@ def test_pmt_published_manual_review_and_removal(api_environment):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
-def test_pmt_browser_lifecycle(api_environment, monkeypatch):
-    import socket
-    import subprocess
-    import threading
-    import time
-    import uvicorn
-    from src.react_api import create_app
+def test_employee_browser_lifecycle(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "employee_lifecycle.cjs")
 
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_pmt_browser_lifecycle(api_environment, monkeypatch):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
             insert into fp_member.stores (store_number, latitude, longitude, assigned_pmt_employee_id,
@@ -3424,6 +3497,17 @@ def test_pmt_browser_lifecycle(api_environment, monkeypatch):
             values ('202',40.5,-82.6,1,true,now(),now()), ('321',40.3,-82.3,2,true,now(),now()),
                    ('322',40.3,-82.3,2,true,now(),now())
         """)
+
+    run_browser_workflow(monkeypatch, "pmt_lifecycle.cjs")
+
+
+def run_browser_workflow(monkeypatch, filename):
+    import socket
+    import subprocess
+    import threading
+    import time
+    import uvicorn
+    from src.react_api import create_app
 
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -3438,7 +3522,7 @@ def test_pmt_browser_lifecycle(api_environment, monkeypatch):
             while not server.started and thread.is_alive() and time.monotonic() < deadline:
                 time.sleep(0.05)
             assert server.started
-            script = Path(__file__).parent / "browser" / "pmt_lifecycle.cjs"
+            script = Path(__file__).parent / "browser" / filename
             subprocess.run(["node", str(script), str(port)], check=True, timeout=300)
         finally:
             server.should_exit = True

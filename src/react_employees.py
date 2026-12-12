@@ -6,8 +6,8 @@ import pandas as pd
 from sqlalchemy import and_, or_, select, text
 
 from src.database import write_undo_snapshot
-from src.employee_deactivation import assigned_store_count_for_role, deactivate_employee, technician_assignment_config
-from src.models import AuditLog, Employee, Store, Team
+from src.employee_deactivation import deactivate_employee, technician_assignment_config
+from src.models import AuditLog, Employee, MapArea, Store, Team
 from src.record_dependencies import employee_dependency_counts, related_record_count
 from src.pmt_redistribution import PMT_TRANSFER_MODES, apply_pmt_removal_plan, build_pmt_removal_preview
 from src.react_stores import coordinates, workspace_geocoder
@@ -155,6 +155,23 @@ def managed_employee_queue(engine, accounts, user_id, query, params):
     return frame, totals, {"roles": roles}
 
 
+def clearing_impact(session, employee):
+    config = technician_assignment_config(employee.role)
+    if not config:
+        return {"assignment_count": 0}
+    stores = session.execute(select(Store.id, Store.active, getattr(Store, config["team_field"]), Store.updated_at)
+                             .where(getattr(Store, config["employee_field"]) == employee.id)
+                             .order_by(Store.id)).all()
+    areas = session.execute(select(MapArea.id, MapArea.active, MapArea.updated_at).where(
+        MapArea.area_type == employee.role, MapArea.employee_id == employee.id).order_by(MapArea.id)).all()
+    teams = session.execute(select(Team.id, Team.active, Team.updated_at).where(
+        Team.team_name == employee.full_name, Team.team_type == employee.role).order_by(Team.id)).all()
+    active = sum(bool(row.active) for row in stores)
+    return {"assignment_count": active, "inactive_store_count": len(stores) - active,
+            "area_count": len(areas), "assignment_version": sha256(
+                repr((employee.id, employee.role, stores, areas, teams)).encode()).hexdigest()}
+
+
 def employee_form(session, identifier):
     employee = session.get(Employee, identifier) if identifier is not None else None
     if identifier is not None and employee is None:
@@ -172,7 +189,7 @@ def employee_form(session, identifier):
         names = employee.full_name.split(maxsplit=1)
         for index, field in enumerate(("first_name", "last_name")):
             profile[field] = profile[field] or (names[index] if len(names) > index else "")
-        profile["assignment_count"] = assigned_store_count_for_role(session, employee.id, employee.role)
+        profile.update(clearing_impact(session, employee))
         if not employee.active:
             profile["related_records_count"] = related_employee_count(session, employee.id)
     return {
@@ -291,8 +308,11 @@ def change_employee_status(session, identifier, payload, actor):
     if unassign:
         if activate or not technician_assignment_config(employee.role) or payload.get("confirm_unassign") is not True:
             raise ValueError("Confirm clearing the employee’s eligible store assignments.")
-        if assigned_store_count_for_role(session, identifier, employee.role) != payload.get("assignment_count"):
-            raise TerritoryConflict("The number of assigned stores changed. Reload before continuing.")
+        session.execute(text("lock table stores, map_areas, teams in share row exclusive mode nowait"))
+        impact = clearing_impact(session, employee)
+        if (impact["assignment_count"] != payload.get("assignment_count")
+                or impact["assignment_version"] != payload.get("assignment_version")):
+            raise TerritoryConflict("Store assignments or areas changed. Reload before continuing.")
     tables = ["employees", "stores", "map_areas", "teams"] if unassign else ["employees"]
     write_undo_snapshot(session.connection(), tables, "Employee status changed")
     cleared = 0
