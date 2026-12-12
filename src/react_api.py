@@ -2040,7 +2040,7 @@ def map_assignment_export(request):
     schema = workspace_schema(request)
     params = request.query_params
     layer, scope, raw_recipient = (params.get(key, "") for key in ("layer", "scope", "recipient"))
-    if layer not in {"all", *territories.LAYERS} or scope not in {"all", "unassigned", "recipient", "coverage"}:
+    if layer not in {"all", *territories.LAYERS} or scope not in {"all", "unassigned", "recipient", "coverage", "team"}:
         raise ApiError(400, "Choose a valid assignment export.")
     if raw_recipient and (not raw_recipient.isascii() or not raw_recipient.isdecimal() or len(raw_recipient) > 9):
         raise ApiError(400, "Choose a valid recipient.")
@@ -2061,6 +2061,14 @@ def map_assignment_export(request):
     return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={
         "Content-Disposition": f'attachment; filename="assignments-{layer}-{scope}.xlsx"',
     })
+
+
+def brand_area_roster(request):
+    from src.react_brand_areas import roster
+
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(roster(session))
 
 
 def map_assignment_options(request):
@@ -2109,8 +2117,14 @@ def map_edit_transaction(request, data):
                 result = territories.technician_replacement(session, data, actor_label)
             elif operation == "territory":
                 result = {"id": territories.edit_territory(session, data, request.path_params.get("territory"), actor_label)}
+            elif operation == "brand-team":
+                from src.react_brand_areas import change
+                result = change(session, data, actor_label, request.path_params.get("territory"))
+                session.flush()
             else:
                 raise ApiError(404, "Map operation not found.")
+        except SQLAlchemyError:
+            raise ApiError(409, "Map records could not be updated. Refresh and check for conflicts.") from None
         except territories.TerritoryConflict as error:
             raise ApiError(409, str(error)) from None
         except ValueError as error:
@@ -4169,6 +4183,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/map/rebalance", map_rebalance, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/export", map_assignment_export),
         Route("/api/workspaces/{workspace}/map/options", map_assignment_options),
+        Route("/api/workspaces/{workspace}/map/brand-team", brand_area_roster),
         Route("/api/workspaces/{workspace}/map/history", map_history),
         Route("/api/workspaces/{workspace}/map/{operation}/{territory:int}", map_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/{operation}", map_edit, methods=["POST"]),

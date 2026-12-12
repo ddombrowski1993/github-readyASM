@@ -100,6 +100,7 @@ function UnassignedStores({ path, service, onExpired }) {
 const ManagedMap = lazy(() => import('./ManagedMap'))
 const CalibrationSplit = lazy(() => import('./CalibrationSplit'))
 const TeamAutoAssign = lazy(() => import('./TeamAutoAssign'))
+const BrandAreas = lazy(() => import('./BrandAreas'))
 const TechnicianReplacement = lazy(() => import('./TechnicianReplacement'))
 const MapTechnicians = lazy(() => import('./MapTechnicians'))
 
@@ -127,6 +128,7 @@ function AssignmentEditor({ workspace, onExpired }) {
   const [showAuto, setShowAuto] = useState(false)
   const [showReplacement, setShowReplacement] = useState(false)
   const [showTechs, setShowTechs] = useState(false)
+  const [showBrand, setShowBrand] = useState(false)
   const [hideUnassigned, setHideUnassigned] = useState(false)
   const mapStart = useRef(null)
   const [showHistory, setShowHistory] = useState(false)
@@ -212,6 +214,9 @@ function AssignmentEditor({ workspace, onExpired }) {
     <div className="map-selection">
       <Button disabled={!visible.length} onClick={() => setSelected(visible.map(row => row.id))}>Select visible stores</Button>
       <Button onClick={() => setEditor({})}>New territory</Button>
+      {service === 'bet' && <Button aria-expanded={showBrand} onClick={() => setShowBrand(value => !value)}>
+        {showBrand ? 'Close team areas' : 'Manage team areas'}
+      </Button>}
       <Select label="Edit saved territory" value={editor?.id ? String(editor.id) : ''}
         options={[{ label: 'Choose territory', value: '' }, ...data.areas.map(area => ({ label: area.area_name, value: String(area.id) }))]}
         onChange={value => setEditor(data.areas.find(area => String(area.id) === value) ?? null)} />
@@ -237,6 +242,12 @@ function AssignmentEditor({ workspace, onExpired }) {
       <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
       <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
   </Panel>
+  {showBrand && service === 'bet' && <Suspense fallback={<Pending />}>
+    <BrandAreas path={path} revision={revision} onExpired={onExpired}
+      onSaved={() => { setEmployee(''); setSelected([]); setEditor(null); setShowAuto(false); refresh() }}
+      view={row => { setEmployee('team:' + row.id); setAreaType(serviceLabels.bet); setQuery(''); setSelected([]); mapStart.current.scrollIntoView() }}
+      edit={id => setEditor(data.areas.find(area => area.id === id))} />
+  </Suspense>}
   {showTechs && service !== 'bet' && <Suspense fallback={<Pending />}>
     <MapTechnicians key={service} workspace={workspace} layer={service} group={serviceLabels[service]} revision={revision}
       onExpired={onExpired} onSaved={() => { setShowRebalance(false); setShowReplacement(false); refresh() }}

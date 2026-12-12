@@ -1451,6 +1451,59 @@ def test_map_technician_profiles(api_environment):
             assert c.scalar(text("select count(*) from fp_member.teams where team_name='New PMT' and team_type='PMT'")) == 1
 
 
+def test_brand_area_team_management(api_environment):
+    import json
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/map/brand-team"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.employees(full_name,role,active,created_at,updated_at)
+            values ('BET One','Brand Enhancement',true,now(),now()),('BET Two','AFM',true,now(),now());
+            update fp_member.stores set assigned_brand_employee_id=3, assigned_calibration_employee_id=2;
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier":"member","password":"test-password"}).is_success
+        def roster():
+            return client.get(base).json()["rows"]
+        team, = roster()
+        assert team["total"] == 1
+        action = {"action": "create", "name": team["name"], "city": "Austin", "state": "tx",
+                  "members": [3, 4], "base": "Austin", "color": "#DD3311", "version": team["version"]}
+        assert client.post(base + "/1", json=action).status_code == 403
+        assert client.get(base.replace("/3/", "/4/")).status_code == 403
+        assert client.post(base.replace("/3/", "/4/") + "/1", headers=headers, json=action).status_code == 403
+        assert client.post(base + "/1", headers=headers, json=dict(action, members=[1])).status_code == 400
+        assert client.post(base + "/1", headers=headers, json=action).is_success
+        assert client.post(base + "/1", headers=headers, json=action).status_code == 409
+        with api_environment.connect() as conn:
+            area = conn.execute(text("select team_members,home_base,color from fp_member.map_areas")).one()
+            assert (json.loads(area[0]),area[1],area[2]) == ([3,4], "Austin", "#DD3311")
+        document = client.get("/api/workspaces/3/map/export?scope=team&layer=bet&recipient=1")
+        header, values = list(load_workbook(BytesIO(document.content)).active.values)
+        record = dict(zip(header, values))
+        assert record["brand_person"] == "BET One" and record["brand_area"] == "Existing BET team"
+        request = {"action":"retire","version":roster()[0]["version"]}
+        assert client.post(base + "/1", headers=headers, json=request).status_code == 400
+        assert client.post(base + "/1", headers=headers, json=dict(request, confirmation="DELETE")).is_success
+        assert not roster()
+        query = text("""select assigned_brand_team_id, assigned_brand_employee_id, assigned_pmt_employee_id,
+                         assigned_calibration_employee_id from fp_member.stores where id=1""")
+        with api_environment.connect() as conn:
+            assert conn.execute(query).one() == (None,None,1,2)
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+        undo = "/api/workspaces/3/undo"
+        assert client.post(undo, headers=headers, json={"version":client.get(undo).json()["version"],
+                                                      "confirmation":"UNDO"}).is_success
+        with api_environment.connect() as conn:
+            assert conn.execute(query).one() == (1,3,1,2)
+            assert conn.scalar(text("select active from fp_member.map_areas"))
+
+
 def test_team_auto_assignment_and_clear(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

@@ -739,6 +739,8 @@ def assignment_frame(session, layer, scope, recipient):
         frame = geographic_coverage_summary(stores, group or "All Work Groups")
     elif layer == "all" and scope == "all":
         frame = territory_reports.all_assignment_export(stores)
+    elif scope == "team" and layer == "bet" and recipient:
+        frame = stores[stores["assigned_brand_team_id"] == recipient].copy()
     elif group and compatible_scope(scope, recipient):
         if layer == "bet":
             frame = territory_reports.group_assignment_export(stores, group, recipient, scope == "unassigned")
