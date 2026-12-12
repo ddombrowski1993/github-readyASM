@@ -1791,6 +1791,10 @@ def test_combined_schedule_lists_services_and_filters_owner(api_environment, mon
         team_progress, = bet.json()["progress"]
         assert (team_progress["owner"], team_progress["completed"], team_progress["needs_rescheduled"]) == (
             "Existing BET team", 0, 1)
+        status = client.get(endpoint, params={"group": "bet", "start": "2027-02-01", "end": "2027-02-28"}).json()
+        assert status["rows"] == []
+        assert status["bet_status"] == {"week_start": "2026-12-28", "scheduled": 0, "completed": 0,
+                                        "not_completed": 0, "rain_delays": 0, "needs_rescheduled": 1, "rescheduled": 0}
         pmt_progress, = client.get(endpoint, params=period | {"group": "pmt", "status": "Completed"}).json()["progress"]
         assert (pmt_progress["owner"], pmt_progress["stops"], pmt_progress["completed"]) == ("Field Technician", 1, 0)
         exceptions = client.get(endpoint, params={"group": "bet", "exceptions": "true",

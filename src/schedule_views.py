@@ -301,6 +301,20 @@ CURRENT_SCHEDULE = """
 """
 
 
+def bet_week_status(query, week_start):
+    return query(f"""
+        select count(*) filter (where si.status = 'Scheduled') as scheduled,
+               count(*) filter (where si.status = 'Completed') as completed,
+               count(*) filter (where si.status = 'Not Completed') as not_completed,
+               count(*) filter (where si.status = 'Rain Delay' or si.rain_delay = true) as rain_delays,
+               count(*) filter (where si.status = 'Needs Rescheduled') as needs_rescheduled,
+               count(*) filter (where si.status = 'Rescheduled') as rescheduled
+        from schedule_items si
+        where si.work_type = 'Brand Enhancement' and si.schedule_date >= :week_start
+        {CURRENT_SCHEDULE}
+    """, {"week_start": week_start})
+
+
 def service_progress(query, group, today):
     bet = group == "Brand Enhancement"
     owner = "t.team_name" if bet else "e.full_name"

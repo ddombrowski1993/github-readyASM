@@ -1371,6 +1371,11 @@ def combined_schedule(request):
             totals = {"completed": int(frame["status"].eq("Completed").sum()), "problems": int(frame["problem"].notna().sum())}
         projection = None
         progress = None
+        bet_status = None
+        if view == "bet" and not format_name:
+            week_start = today - timedelta(days=today.weekday())
+            bet_status = workflows.json_records(schedule_views.bet_week_status(query, week_start))[0]
+            bet_status["week_start"] = week_start.isoformat()
         if view != "all" and not format_name:
             progress = workflows.json_records(schedule_views.service_progress(query, schedule_views.WORK_GROUPS[view], today))
             result = schedule_views.year_end_projection(query, schedule_views.WORK_GROUPS[view], today, current_only=True)
@@ -1391,7 +1396,7 @@ def combined_schedule(request):
             "Content-Disposition": f'attachment; filename="schedule-{view}.{format_name}"',
         })
     return JSONResponse({"rows": workflows.json_records(frame), "totals": totals, "filters": filters,
-                         "projection": projection, "progress": progress})
+                         "projection": projection, "progress": progress, "bet_status": bet_status})
 
 
 def schedule_runs(request):

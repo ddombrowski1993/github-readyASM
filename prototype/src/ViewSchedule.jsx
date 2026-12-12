@@ -216,6 +216,14 @@ function WorkspaceSchedule({ workspace, navigate, onExpired }) {
       </div>
       {!groupIsAll && <ScheduleProgress key={group} rows={rows} service={group} />}
       {data.progress && <ServiceProgress rows={data.progress} service={group} />}
+      {data.bet_status && <Panel title="BET status outlook" subtitle={'Current stops from ' + data.bet_status.week_start + ' onward.'}>
+        <div className="stats-grid">
+          {[['scheduled', 'Scheduled', 'blue'], ['completed', 'Completed', 'green'],
+            ['not_completed', 'Not completed', 'orange'], ['rain_delays', 'Rain delays', 'teal'],
+            ['needs_rescheduled', 'Needs rescheduling', 'orange'], ['rescheduled', 'Rescheduled', 'blue']]
+            .map(([key, label, tone]) => <Stat key={key} label={label} value={data.bet_status[key]} icon={CalendarDays} tone={tone} />)}
+        </div>
+      </Panel>}
       {data.projection && <Panel title="Year-end projection" subtitle="Workspace-wide for the selected service. Agenda filters do not change these figures.">
         <div className="stats-grid">
           <Stat label="Active assigned stores" value={data.projection.active_stores} icon={Activity} tone="green" />
