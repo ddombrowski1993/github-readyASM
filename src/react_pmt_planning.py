@@ -312,6 +312,103 @@ def apply_draft_edits(draft, edits):
     return planning.refresh_pmt_draft_miles(edited).sort_values(["month_start", "employee_id", "sequence_number"])
 
 
+HOME_FIELDS = ("address", "city", "state", "zip")
+
+
+def missing_locations(session):
+    """Fetch private profile fields only when the location editor is explicitly opened."""
+    from sqlalchemy import func, or_
+    from src.models import Store
+
+    assigned = select(Store.id).where(
+        Store.assigned_pmt_employee_id == Employee.id, Store.active.is_(True),
+        func.coalesce(Store.service_type, "Standard") == "Standard",
+    ).exists()
+    employees = session.scalars(select(Employee).where(
+        Employee.active.is_(True), assigned,
+        or_(Employee.home_latitude.is_(None), Employee.home_longitude.is_(None)),
+    ).order_by(Employee.full_name, Employee.id))
+    return {"missing": [
+        {"id": employee.id, "name": employee.full_name, "version": employee.updated_at,
+         **{field: getattr(employee, "home_" + field) or "" for field in HOME_FIELDS},
+         "latitude": employee.home_latitude, "longitude": employee.home_longitude}
+        for employee in employees
+    ]}
+
+
+def locate(session, data):
+    from src.geocoding import local_coordinate_estimate
+    from src.react_stores import coordinates, text_fields, workspace_geocoder
+
+    if data.get("method") == "local":
+        area = text_fields(data, ("city", "state", "zip"))
+        if not (area["city"] or area["zip"]):
+            raise ValueError("Enter a city or ZIP for a local estimate.")
+        found = local_coordinate_estimate(area["city"], area["state"], area["zip"],
+                                          query=partial(read_query, session=session))
+        if not found:
+            raise ValueError("No saved stores match this city or ZIP. Check the state or enter coordinates manually.")
+    elif data.get("method") == "public" and data.get("confirm") is True:
+        # Never use the employee profile as an input to an external request.
+        base = data.get("base")
+        if not isinstance(base, dict):
+            raise ValueError("Enter a public starting point.")
+        address = text_fields(base, HOME_FIELDS)
+        if not any(address.values()):
+            raise ValueError("Enter a public address, city and state, or ZIP.")
+        found = workspace_geocoder(session)(**{key: address[key] for key in ("address", "city", "state")},
+                                            zip_code=address["zip"])
+        if not found:
+            raise ValueError("No match found. Check the public starting point or enter coordinates manually.")
+    else:
+        raise ValueError("Select a local estimate or confirm the public address lookup.")
+    lat, lon = coordinates(found, required=True)
+    return {"latitude": lat, "longitude": lon, "quality": found.get("match_quality") or "Address match",
+            "match": found.get("display_name") or ""}
+
+
+def save_locations(session, data, actor):
+    from src.react_stores import coordinates, text_fields
+
+    items = data.get("locations")
+    if (data.get("confirm") is not True or not isinstance(items, list) or not 1 <= len(items) <= 50
+            or any(not isinstance(item, dict) or type(item.get("id")) is not int for item in items)):
+        raise ValueError("Confirm up to 50 technician locations at a time.")
+    values = {}
+    for item in items:
+        if item["id"] in values:
+            raise ValueError("Choose each technician only once.")
+        lat, lon = coordinates(item, required=True)
+        fields = text_fields(item, HOME_FIELDS)
+        values[item["id"]] = {"home_latitude": lat, "home_longitude": lon,
+                              **{"home_" + key: value for key, value in fields.items() if value}}
+    lock_import_writes(session)
+    employees = checked_profiles(session, items)
+    if any(e.home_latitude is not None and e.home_longitude is not None for e in employees):
+        raise TerritoryConflict("A home location is already saved. Reload before reviewing missing locations.")
+    write_undo_snapshot(session.connection(), ["employees"], "PMT home coordinates saved")
+    for employee in employees:
+        for field, value in values[employee.id].items():
+            setattr(employee, field, value)
+    session.add(AuditLog(action_type="PMT home coordinates saved", table_name="employees",
+                         description=f"{len(employees)} locations saved by {actor}."))
+    session.commit()
+    return {"saved": len(employees)}
+
+
+def checked_profiles(session, items):
+    proposed = {item["id"]: item for item in items}
+    employees = session.scalars(select(Employee).where(Employee.id.in_(proposed)).order_by(Employee.id)
+                                .with_for_update()).all()
+    eligible = set(current_assignments_from_database(session)["employee_id"])
+    if len(employees) != len(items) or not proposed.keys() <= eligible:
+        raise TerritoryConflict("One or more selected technicians no longer have PMT assignments.")
+    if any(not employee.active or employee.updated_at is None or
+           employee.updated_at.isoformat() != proposed[employee.id].get("version") for employee in employees):
+        raise TerritoryConflict("An employee profile changed. Reload the planning inputs before saving.")
+    return employees
+
+
 def save_targets(session, data, actor):
     items = data.get("targets")
     if (data.get("confirm") is not True or not isinstance(items, list) or not 1 <= len(items) <= 50
@@ -319,14 +416,7 @@ def save_targets(session, data, actor):
                    or type(item.get("target")) is not int or not 1 <= item["target"] <= 60 for item in items)):
         raise ValueError("Confirm the monthly targets, each from 1 to 60 stores.")
     proposed = {item["id"]: item for item in items}
-    eligible = set(current_assignments_from_database(session)["employee_id"])
-    employees = session.scalars(select(Employee).where(Employee.id.in_(proposed)).order_by(Employee.id)
-                                .with_for_update()).all()
-    if len(employees) != len(items) or not proposed.keys() <= eligible:
-        raise TerritoryConflict("One or more selected technicians no longer have PMT assignments.")
-    if any(not employee.active or employee.updated_at is None or
-           employee.updated_at.isoformat() != proposed[employee.id].get("version") for employee in employees):
-        raise TerritoryConflict("An employee profile changed. Reload the planning inputs before saving.")
+    employees = checked_profiles(session, items)
     write_undo_snapshot(session.connection(), ["employees"], "PMT Monthly targets saved")
     for employee in employees:
         employee.monthly_pmt_store_target = proposed[employee.id]["target"]

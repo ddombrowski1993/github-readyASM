@@ -9,6 +9,7 @@ const PmtManage = lazy(() => import('./PmtManage'))
 const PmtRotation = lazy(() => import('./PmtRotation'))
 const PmtScheduleImport = lazy(() => import('./PmtScheduleImport'))
 const PmtAssignmentImport = lazy(() => import('./PmtAssignmentImport'))
+const PmtLocations = lazy(() => import('./PmtLocations'))
 const publications = {
   'new-cycle': {
     label: 'Start a New Cycle', review: 'Review new cycle', save: 'Publish new cycle',
@@ -100,6 +101,7 @@ function CycleCapacity({ months, rows }) {
 const validTarget = value => Number.isInteger(value) && value >= 1 && value <= 60
 
 function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
+  const [locations, setLocations] = useState(false)
   const [start, setStart] = useState(currentMonth)
   const [end, setEnd] = useState(currentMonth)
   const [mode, setMode] = useState(data.modes[0])
@@ -238,6 +240,11 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
     } finally { setBusy(false) }
   }
   return <Panel title="Build draft" subtitle="Choose the cycle, release stores, and review the generated stops and overflow.">
+    {!temporary && <Button icon={MapPin} disabled={busy} onClick={() => setLocations(!locations)}>
+      {locations ? 'Close home locations' : 'Missing home locations'}
+    </Button>}
+    {locations && <Suspense fallback={<Pending />}><PmtLocations endpoint={endpoint} onExpired={onExpired}
+      onSaved={() => { invalidate(); refresh() }} busy={busy} setBusy={setBusy} /></Suspense>}
     <form onSubmit={submit}>
       <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <div className="inline-edit">

@@ -2341,6 +2341,77 @@ def test_pmt_published_manual_review_and_removal(api_environment):
         assert client.get(base + "/3").status_code == 409
 
 
+def test_pmt_locations(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.scheduler import haversine_miles
+    from src import react_stores
+
+    with api_environment.begin() as conn:
+        conn.execute(text("update fp_member.stores set zip='43000', city='Fixture', state='OH'"))
+        conn.execute(text("update fp_member.employees set home_address='Private location' where id=1"))
+        conn.execute(text("""insert into fp_member.stores (store_number, latitude, longitude, assigned_pmt_employee_id,
+                              active, created_at, updated_at, zip, city, state)
+                             values ('202',40.5,-82.6,2,true,now(),now(),'43000','Fixture','OH')"""))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-planning"
+    peer = base.replace("/3/", "/4/")
+    calls = []
+
+    def geocode(**address):
+        calls.append(address)
+        return {"latitude": 42, "longitude": -82, "match_quality": "Fixture match"}
+
+    monkeypatch.setattr(react_stores, "workspace_geocoder", lambda session: geocode)
+    with TestClient(create_app(), base_url=origin) as client:
+        def save(*rows, confirm=True, path=base):
+            return client.post(path + "/save-locations", headers=headers, json={"confirm": confirm, "locations": rows})
+
+        def locate(**data):
+            return client.post(base + "/locate", headers=headers, json=data)
+
+        assert client.get(base + "?locations=1").status_code == 401
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        assert "Private location" not in client.get(base).text
+        assert client.get(peer + "?locations=1").status_code == 403
+        first, second = client.get(base + "?locations=1").json()["missing"]
+        assert first["address"] == "Private location"
+        assert locate(method="local", zip="43000", state="IN").status_code == 400
+        estimate = locate(method="local", zip="43000", state="OH").json()
+        assert estimate["quality"] == "Local ZIP estimate"
+        assert estimate["latitude"] == pytest.approx(40.3) and estimate["longitude"] == pytest.approx(-82.5)
+        assert locate(method="local", city="fixture").json()["quality"] == "Local city estimate"
+        public = {"method": "public", "base": {"city": "Public", "state": "OH"}}
+        assert locate(**public).status_code == 400
+        assert not calls
+        match = locate(**public, confirm=True, **first).json()
+        assert calls == [{"city": "Public", "state": "OH", "address": "", "zip_code": ""}]
+        assert match["quality"] == "Fixture match"
+        first.update(estimate, address="", city="Fixture", state="OH")
+        second.update(match)
+        assert save(first, path=peer).status_code == 403
+        assert save(first, confirm=False).status_code == 400
+        assert save(first, first).status_code == 400
+        assert save(first, second | {"latitude": 91}).status_code == 400
+        assert save(first, second | {"version": "stale"}).status_code == 409
+        assert len(client.get(base + "?locations=1").json()["missing"]) == 2
+        assert save(first, second).json() == {"saved": 2}
+        assert save(first).status_code == 409
+        assert client.get(base + "?locations=1").json() == {"missing": []}
+        draft = client.post(base + "/draft", headers=headers, json={
+            "start": "2027-02", "end": "2027-03", "mode": "Monthly store list only", "direction": "North to South",
+            "technicians": [{"id": 1}], "default_target": 5,
+        }).json()
+        assert draft["draft"][0]["distance_from_home"] == round(haversine_miles(40.3, -82.5, 40.1, -82.4), 1)
+    with api_environment.connect() as conn:
+        assert conn.execute(text("select home_address, home_city from fp_member.employees where id=1")).one() == (
+            "Private location", "Fixture")
+        assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
+        audit = conn.scalar(text("select description from fp_member.audit_log where action_type='PMT home coordinates saved'"))
+        assert audit and "Private" not in audit and "Fixture" not in audit
+
+
 def test_pmt_month_range_and_draft_downloads(api_environment):
     import csv
     from openpyxl import load_workbook

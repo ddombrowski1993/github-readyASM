@@ -2173,6 +2173,8 @@ def process_pmt_change(request, data):
 def pmt_planning_properties(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if request.query_params.get("locations") == "1":
+            return safe_json(react_pmt_planning.missing_locations(session))
         return safe_json(react_pmt_planning.properties(session))
 
 
@@ -2265,6 +2267,10 @@ def process_pmt_planning(request, data, upload=None, context=None):
                 if operation != "publish-" + str(data.get("publication", "new-cycle")):
                     raise ApiError(400, "Review the chosen publication option before saving.")
                 return JSONResponse(preview(actor=actor["email"] or actor["username"]))
+            if operation == "locate":
+                return JSONResponse(react_pmt_planning.locate(session, data))
+            if operation == "save-locations":
+                return JSONResponse(react_pmt_planning.save_locations(session, data, actor["email"] or actor["username"]))
             if operation == "targets":
                 return JSONResponse(react_pmt_planning.save_targets(session, data, actor["email"] or actor["username"]))
             if operation == "priority":
