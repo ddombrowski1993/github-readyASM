@@ -1,0 +1,84 @@
+import React, { useEffect, useState } from 'react'
+import { MapPin, Store, Users, Wrench } from 'lucide-react'
+import { Pending, useResource } from './live'
+import { Button, Panel, SearchBox, Select, Stat } from './ui'
+import GeographicMap, { located } from './GeographicMap'
+import { Grid, MapDownload, Pager } from './workflows'
+
+const services = {
+  bet: ['Brand Enhancement', 'brand_team'],
+  pmt: ['PMT', 'pmt_technician'],
+  calibration: ['Calibration', 'calibration_technician'],
+}
+const initial = { service: 'bet', city: '', owner: '', status: '' }
+const owner = row => row['Managed Area']
+const describe = row => [owner(row), row.address, [row.city, row.state].filter(Boolean).join(', '),
+  ...Object.values(services).map(([name, key]) => name + ' · ' + (row[key] || 'Unassigned'))]
+
+export default function ManagedMap({ onExpired }) {
+  const [filters, setFilters] = useState(initial)
+  const [page, setPage] = useState(1)
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search), 250)
+    return () => clearTimeout(timer)
+  }, [search])
+  const params = new URLSearchParams({ ...filters, q: query })
+  const result = useResource(query === search ? 'managed-map?' + params : null, onExpired)
+  const { data, error } = result
+  const change = key => value => {
+    setPage(1)
+    setFilters(previous => ({ ...previous, [key]: value }))
+  }
+  const [service, field] = services[filters.service]
+  const columns = { 'Roll-Up Manager': 'Manager', 'Managed Area': 'Area', store_number: 'Store',
+    city: 'City', state: 'State', [field]: service, latitude: 'Latitude', longitude: 'Longitude' }
+  const mapped = data?.rows.filter(located) || []
+  const colors = data?.choices.colors || {}
+  const counts = new Map()
+  for (const row of mapped) counts.set(owner(row), (counts.get(owner(row)) || 0) + 1)
+  const color = row => colors[owner(row)]
+  return <Panel title="Managed area assignments" subtitle="Read-only comparison. Return to the workspace map to edit assignments.">
+    <div className="filterbar">
+      <Select label="Work group" value={filters.service} onChange={change('service')}
+        options={Object.entries(services).map(([value, [label]]) => ({ value, label }))} />
+      {Object.entries({ owner: 'Managed area', city: 'City' }).map(([key, label]) =>
+        <Select key={key} label={label} value={filters[key]} onChange={change(key)}
+          options={[{ label: 'All', value: '' }, ...(data?.choices[key] || [])]} />)}
+      <Select label="Assignment status" value={filters.status} onChange={change('status')} options={[
+        { value: '', label: 'All' }, { value: 'assigned', label: 'Assigned' },
+        { value: 'unassigned', label: 'Unassigned' }, { value: 'missing', label: 'Missing coordinates' }]} />
+      <SearchBox placeholder="Find managed stores" value={search} onChange={value => { setPage(1); setSearch(value) }} />
+      <Button onClick={() => { setFilters(initial); setSearch(''); setPage(1) }}>Reset filters</Button>
+    </div>
+    {error || !data ? <Pending error={error} /> : <>
+      {data.totals.unavailable.length > 0 && <p role="status">Unavailable areas · {data.totals.unavailable.join(', ')}</p>}
+      <div className="stats">
+        <Stat icon={Users} tone="violet" label="Managed areas" value={data.totals.areas} />
+        <Stat icon={Store} tone="mint" label="Active stores" value={data.totals.stores} />
+        <Stat icon={Wrench} tone="orange" label="PMT assigned" value={data.totals.pmt} />
+        <Stat icon={MapPin} tone="mint" label="Calibration assigned" value={data.totals.calibration} />
+      </div>
+      <p role="status">{mapped.length} of {data.total} matching stores mapped · {data.total - mapped.length} without usable coordinates</p>
+      {mapped.length > 0 && <>
+        <GeographicMap title="Managed stores by area" stores={mapped} describe={describe} colorFor={color}
+          clusterStores={mapped.length >= 75} fitKey={params.toString()} />
+        <div className="map-legend" aria-label="Managed area legend">
+          {[...counts].map(([name, count]) => <Button key={name} aria-pressed={filters.owner === name}
+            onClick={() => change('owner')(filters.owner === name ? '' : name)}>
+            <i style={{ background: colors[name] }} />{name} · {count}
+          </Button>)}
+        </div>
+      </>}
+      <div className="filterbar">
+        <MapDownload title="Managed store assignments" filename="manager_rollup_store_map.html"
+          stores={mapped} color={color} label={owner} details={describe}>Export managed map</MapDownload>
+        {data.total > 0 && ['xlsx', 'csv'].map(format => <a className="button secondary" key={format}
+          href={'/api/managed-map?' + params + '&format=' + format}>Assignments {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
+      </div>
+      <Grid columns={columns} rows={data.rows.slice((page - 1) * 25, page * 25)} />
+      <Pager page={page} total={data.total} setPage={setPage} allowJump />
+    </>}
+  </Panel>
+}

@@ -97,7 +97,22 @@ function UnassignedStores({ path, service, onExpired }) {
   </Panel>
 }
 
-export function WorkspaceMap({ workspace, onExpired }) {
+const ManagedMap = lazy(() => import('./ManagedMap'))
+
+export function WorkspaceMap({ role, ...props }) {
+  const [managed, setManaged] = useState(false)
+  if (!['Manager', 'Admin'].includes(role)) return <AssignmentEditor {...props} />
+  return <>
+    <div className="filterbar" role="group" aria-label="Map scope">
+      <Button aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace map</Button>
+      <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
+    </div>
+    {managed && <Suspense fallback={<Pending />}><ManagedMap onExpired={props.onExpired} /></Suspense>}
+    <div style={{ display: managed ? 'none' : 'contents' }}><AssignmentEditor {...props} /></div>
+  </>
+}
+
+function AssignmentEditor({ workspace, onExpired }) {
   const [revision, setRevision] = useState(0)
   const path = 'workspaces/' + workspace + '/map'
   const { data, error } = useResource(path + '?rev=' + revision, onExpired, true)

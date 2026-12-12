@@ -36,6 +36,50 @@ EXPORT_COLUMNS = """id, store_number, store_name, address, city, state, zip, lat
     service_type, store_status, priority, notes"""
 
 
+MAP_GROUPS = {"bet": "brand_team", "pmt": "pmt_technician", "calibration": "calibration_technician"}
+
+
+def managed_assignment_map(engine, accounts, user_id, query, params):
+    from src.maps import stable_color
+    from src.react_workflows import managed_workspace_frame
+
+    assignment = MAP_GROUPS[params.get("service", "bet")]
+    columns = ["Roll-Up Manager", "Managed Area", "store_number", "city", "state", assignment,
+               "latitude", "longitude"]
+    frame, unavailable = managed_workspace_frame(engine, accounts, user_id, """
+        select s.store_number, s.address, s.city, s.state, s.latitude, s.longitude,
+               bt.team_name as brand_team, p.full_name as pmt_technician, c.full_name as calibration_technician
+        from stores s
+        left join teams bt on bt.id=s.assigned_brand_team_id
+        left join employees p on p.id=s.assigned_pmt_employee_id
+        left join employees c on c.id=s.assigned_calibration_employee_id
+        where s.active order by s.store_number
+    """, {"stores", "employees", "teams"})
+    frame = frame.reindex(columns=list(dict.fromkeys(columns + ["address", *MAP_GROUPS.values()])))
+    assigned = frame[list(MAP_GROUPS.values())].fillna("").apply(lambda col: col.astype(str).str.strip().ne(""))
+    totals = {"areas": frame["Managed Area"].nunique(), "stores": len(frame), "unavailable": unavailable,
+              "pmt": int(assigned.pmt_technician.sum()), "calibration": int(assigned.calibration_technician.sum())}
+    choices = {}
+    matches = pd.Series(True, index=frame.index)
+    for key, column in (("owner", "Managed Area"), ("city", "city")):
+        values = frame[column].fillna("").astype(str)
+        choices[key] = sorted(value for value in values.unique() if value.strip())
+        if params.get(key):
+            matches &= values.eq(params[key])
+    choices["colors"] = {owner: stable_color(owner) for owner in choices["owner"]}
+    status = params.get("status")
+    if status == "missing":
+        matches &= frame[["latitude", "longitude"]].isna().any(axis=1)
+    elif status in ("assigned", "unassigned"):
+        matches &= assigned[assignment].eq(status == "assigned")
+    if query and not frame.empty:
+        matches &= frame.fillna("").astype(str).apply(
+            lambda col: col.str.contains(query, case=False, regex=False)
+        ).any(axis=1)
+    result = frame.loc[matches]
+    return (result[columns] if params.get("format") else result), totals, choices
+
+
 def managed_store_queue(engine, accounts, user_id, query, params):
     from src.react_workflows import managed_workspace_frame
 

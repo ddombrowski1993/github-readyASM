@@ -1043,12 +1043,34 @@ def test_managed_store_rollup_filters_exports_and_scope(api_environment):
             assert client.post("/api/login", headers={"Origin": origin},
                                json={"identifier": user, "password": "test-password"}).is_success
             response = client.get(route)
+            assignment_map = "/api/managed-map"
+            points = client.get(assignment_map)
             if user == "member":
+                assert points.status_code == client.get(assignment_map + "?format=csv").status_code == 403
                 assert response.status_code == client.get(route, params={"format": "xlsx"}).status_code == 403
                 continue
             assert response.is_success, response.text
             data = response.json()
             assert data["totals"]["stores"] == (2 if user == "manager" else 3)
+            assert points.json()["total"] == data["totals"]["stores"]
+            assert points.json()["totals"]["pmt"] == 1
+            assert "Managed Email" not in points.text and "Managed S Number" not in points.text
+            assert client.get(assignment_map + "?service=other").status_code == 400
+            for service, field, name in [("bet", "brand_team", "Existing BET team"),
+                                         ("pmt", "pmt_technician", "Field Technician"),
+                                         ("calibration", "calibration_technician", None)]:
+                params = {"city": "Dayton", "service": service, "status": "assigned" if name else "unassigned"}
+                hit, = client.get(assignment_map, params=params).json()["rows"]
+                assert hit[field] == name
+                params["owner"] = hit["Managed Area"]
+                book = load_workbook(BytesIO(client.get(assignment_map, params={**params, "format": "xlsx"}).content))
+                titles, details = list(book.active.values)
+                assert titles == ("Roll-Up Manager", "Managed Area", "store_number", "city", "state", field,
+                                  "latitude", "longitude")
+                assert details[2] == "101" and details[5] == name
+                book.close()
+            missing = client.get(assignment_map + "?status=missing&format=csv")
+            assert "4077" in missing.text and "Dayton" not in missing.text
             if user == "manager":
                 assert data["totals"]["missing_coordinates"] == 1
                 assert set(data["choices"]["city"]) == {"Dayton", "Toledo"}

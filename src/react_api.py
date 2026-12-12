@@ -3097,6 +3097,16 @@ def managed_site_visits(request):
     return managed_operation_response(request, react_site_visits.managed_queue, "manager_rollup_site_visits")
 
 
+def managed_map(request):
+    from src.react_stores import MAP_GROUPS, managed_assignment_map
+
+    if request.query_params.get("service", "bet") not in MAP_GROUPS or request.query_params.get("status", "") not in (
+        "", "assigned", "unassigned", "missing"
+    ):
+        raise ApiError(400, "Choose a valid work group and assignment status.")
+    return managed_operation_response(request, managed_assignment_map, "manager_rollup_assignments", map_points=True)
+
+
 def managed_stores(request):
     from src.react_stores import managed_store_queue
 
@@ -3314,7 +3324,7 @@ def managed_equipment_dashboard(request):
     return managed_dashboard(request, equipment=True)
 
 
-def managed_operation_response(request, queue, filename):
+def managed_operation_response(request, queue, filename, *, map_points=False):
     user = auth_required(request)
     if user["account_role"] not in {"Admin", "Manager"}:
         raise ApiError(403, "Only managers and administrators can view managed operations.")
@@ -3331,7 +3341,8 @@ def managed_operation_response(request, queue, filename):
         return Response(react_attendance.managed_download(frame, kind), media_type=mime, headers={
             "Content-Disposition": f"attachment; filename={filename}.{kind}",
         })
-    return JSONResponse({"rows": workflows.json_records(frame.iloc[(page - 1) * 25:page * 25]),
+    rows = frame if map_points else frame.iloc[(page - 1) * 25:page * 25]
+    return JSONResponse({"rows": workflows.json_records(rows),
                          "total": len(frame), "totals": totals, "choices": choices})
 
 
@@ -4130,6 +4141,7 @@ def create_app(frontend=None):
         Route("/api/managed-deferred", managed_deferred),
         Route("/api/managed-site-visits", managed_site_visits),
         Route("/api/managed-stores", managed_stores),
+        Route("/api/managed-map", managed_map),
         Route("/api/managed-employees", managed_employees),
         Route("/api/managed-schedules", managed_schedules),
         Route("/api/managed-pmt-runs", managed_pmt_history),

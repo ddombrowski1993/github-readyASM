@@ -50,7 +50,7 @@ function validColor(value) {
 export default function GeographicMap({
   stores, areas = [], routes = [], describe, colorFor = () => '#2563eb', haloFor, title,
   onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, showMarkers = true,
-  onLine, numberFor, bases = [],
+  onLine, numberFor, bases = [], clusterStores = false,
 }) {
   const container = useRef(null)
   const mapRef = useRef(null)
@@ -61,6 +61,7 @@ export default function GeographicMap({
   const [tileError, setTileError] = useState(false)
   const [full, setFull] = useState(false)
   const [vertices, setVertices] = useState(null)
+  const [zoom, setZoom] = useState(5)
   const lineActive = !!onLine && vertices !== null
 
   useEffect(() => {
@@ -86,6 +87,15 @@ export default function GeographicMap({
       groups.current = null
     }
   }, [])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!clusterStores || !map) return
+    const update = () => setZoom(map.getZoom())
+    update()
+    map.on('zoomend', update)
+    return () => { map.off('zoomend', update) }
+  }, [clusterStores])
 
   function fit(bounds) {
     if (bounds?.isValid()) mapRef.current?.fitBounds(bounds, { padding: [32, 32], maxZoom: 16 })
@@ -137,7 +147,31 @@ export default function GeographicMap({
         .bindPopup(details).addTo(layers.markers)
     }
     const selectedIds = new Set(selected)
-    for (const row of showMarkers ? stores.filter(located) : []) {
+    let points = showMarkers ? stores.filter(located) : []
+    if (clusterStores && zoom < (points.length >= 500 ? 16 : 8)) {
+      const buckets = new Map()
+      for (const row of points) {
+        const { x, y } = map.project([row.latitude, row.longitude], zoom)
+        const key = Math.floor(x / 48) + ',' + Math.floor(y / 48)
+        if (!buckets.has(key)) buckets.set(key, [])
+        buckets.get(key).push(row)
+      }
+      points = []
+      for (const rows of buckets.values()) {
+        if (rows.length === 1) { points.push(rows[0]); continue }
+        const bounds = L.latLngBounds(rows.map(row => [row.latitude, row.longitude]))
+        const dot = document.createElement('span')
+        dot.className = 'field-map-dot route-number'
+        dot.textContent = String(rows.length)
+        const color = colorFor(rows[0])
+        dot.style.setProperty('--map-marker', rows.every(row => colorFor(row) === color) ? validColor(color) : '#101828')
+        const title = 'Zoom to ' + rows.length + ' stores'
+        L.marker(bounds.getCenter(), { title, alt: title,
+          icon: L.divIcon({ className: 'field-map-marker', html: dot, iconSize: [28, 28] }) })
+          .on('click', () => fit(bounds)).addTo(layers.markers)
+      }
+    }
+    for (const row of points) {
       const highlighted = selectedIds.has(row.id)
       const button = document.createElement('span')
       button.className = 'field-map-dot' + (highlighted ? ' is-selected' : '')
@@ -176,7 +210,7 @@ export default function GeographicMap({
       }
       activeFit.current = fitKey
     }
-  }, [stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers, lineActive, numberFor, bases])
+  }, [stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers, lineActive, numberFor, bases, clusterStores, zoom])
 
   useEffect(() => {
     const map = mapRef.current
