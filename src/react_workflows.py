@@ -365,6 +365,10 @@ EQUIPMENT_COMPARISON_SORTS = {
 
 
 def equipment_team(session, snapshot, filters, params, page):
+    ranking_page = int(params.get("ranking_page", 1 if params.get("technician") else page))
+    if not 1 <= ranking_page <= 10000:
+        raise ValueError("Choose a valid ranking page.")
+    ranking_start = (ranking_page - 1) * 25
     cycle = snapshot["cycle"].replace("-H", " H")
     regional, config = equipment_reporting_data(session, snapshot)
     sources, source, plan = equipment_schedule_source(session, cycle, params.get("source"))
@@ -438,8 +442,8 @@ def equipment_team(session, snapshot, filters, params, page):
         "sources": sources, "source": source, "populations": populations, "views": views, "ranks": list(ranks),
         "technicians": names, "classification": json_records(classified), "workload": json_records(workload),
         "scheduled": json_records(counts), "detail": detail, "total": len(table),
-        "leaderboard": json_records(table[table["completion"].notna()]),
-        "ranked": json_records(table.head(25) if selected else table.iloc[start:start + 25]),
+        "leaderboard": json_records(table.loc[table["completion"].notna(), ["technician_key", "technician", "completion", "open"]]),
+        "ranked": json_records(table.iloc[ranking_start:ranking_start + 25]),
     }
 
 

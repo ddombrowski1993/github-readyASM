@@ -1390,6 +1390,28 @@ function TechnicianChart({ title, height, children }) {
 }
 
 
+const comparisonFields = {
+  technician: 'Technician', primary_asm: 'Primary ASM', rsm: 'RSM', director: 'Director', primary_tie: 'Tied primary ASM',
+  total: 'Work orders', eligible: 'Eligible', closed: 'Completed', accepted: 'Accepted', wip: 'In progress', open: 'Open',
+  cancelled: 'Cancelled', unknown: 'Unknown status', other: 'Other', stores: 'Stores', technicians: 'Contributors',
+  technician_wos: 'Staffing orders', technician_open: 'Open staffing orders', named_asms: 'Named ASMs',
+  completion: 'Completion', workload: 'Workload', open_per_tech: 'Open per technician', workload_vs_region: 'Workload vs. region',
+  completion_difference_pp: 'Completion difference (points)', benchmark_closed: 'Benchmark closed', closed_gap: 'Closed gap',
+  completion_rank: 'Completion rank', workload_rank: 'Workload rank', regional_total: 'Regional total',
+  other_asm_workload: 'Other ASM workload', share_under_selection: 'Share in selection', team_average: 'Team average',
+  workload_vs_team: 'Workload vs. team', regional_average: 'Regional average', asm_relationships: 'ASM relationships',
+  identity_review: 'Identity review', insight: 'Benchmark context',
+}
+const monthlyFields = {
+  scheduled_technician: 'Scheduled technician', scheduled_month: 'Scheduled month', scheduled_stores: 'Scheduled stores',
+  assigned_wos: 'Assigned orders', eligible_assigned: 'Eligible assigned', completed_assigned: 'Completed assigned',
+  open_assigned: 'Open assigned', cancelled_assigned: 'Cancelled assigned', unknown_assigned: 'Unknown assigned',
+  total: 'All orders', eligible: 'Eligible', closed: 'Closed orders', open: 'Open orders', cancelled: 'Cancelled',
+  unknown: 'Unknown status', fully_complete: 'Fully complete', partial: 'Partially complete', not_started: 'Not started',
+  in_progress: 'In progress', no_data: 'Missing data', mismatches: 'Assignment mismatches',
+  completion: 'Work-order completion', store_completion: 'Store completion',
+}
+
 function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport }) {
   const [opened, setOpened] = useState(false)
   const [settings, setSettings] = useState({ source: '', population: '', view: 'All', rank: 'Highest completion',
@@ -1399,14 +1421,15 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
   const [chartRows, setChartRows] = useState('10')
   const [height, setHeight] = useState(850)
   const [chartStart, setChartStart] = useState(0)
+  const [rankingPage, setRankingPage] = useState(1)
   const detailPanel = useRef(null)
   const focusDetail = useRef(false)
   const update = (key, value, other = {}) => {
     setSettings(current => ({ ...current, ...other, [key]: value }))
     setPage(1)
-    if (['source', 'population', 'view', 'rank'].includes(key)) setChartStart(0)
+    if (['source', 'population', 'view', 'rank'].includes(key)) { setChartStart(0); setRankingPage(1) }
   }
-  const query = new URLSearchParams({ ...filters, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value)), page })
+  const query = new URLSearchParams({ ...filters, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value)), page, ranking_page: rankingPage })
   const { data, error } = useResource(opened ? path + '?' + query : null, onExpired)
   useEffect(() => {
     if (data?.detail && focusDetail.current) {
@@ -1416,9 +1439,16 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
     }
   }, [data])
   if (!opened) return <Button onClick={() => setOpened(true)}>Load technician analysis</Button>
+  if (error) return <><Pending error={error} /><Button onClick={() => {
+    setStore(''); setRankingPage(1); setChartStart(0)
+    update('technician', '', { store: '', mode: 'All', source: '', population: '', view: 'All', rank: 'Highest completion' })
+    setOpened(false)
+  }}>Reset technician analysis</Button></>
   if (!data) return <Pending error={error} />
   const percent = value => value == null ? '—' : Math.round(value * 1000) / 10 + '%'
-  const ranked = data.ranked.map(row => ({ ...row, completion: percent(row.completion), workload_vs_region: percent(row.workload_vs_region) }))
+  const ranked = data.ranked.map(row => ({ ...row, completion: percent(row.completion), workload_vs_region: percent(row.workload_vs_region),
+    workload_vs_team: percent(row.workload_vs_team), share_under_selection: percent(row.share_under_selection),
+    primary_tie: row.primary_tie == null ? null : row.primary_tie ? 'Yes' : 'No' }))
   const visible = Number(chartRows)
   const chartCount = Math.max(data.leaderboard.length, data.workload.length, data.scheduled.length)
   const chartWindow = rows => rows.slice(chartStart, chartStart + visible)
@@ -1478,7 +1508,11 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
       closed: 'Completed', accepted: 'Accepted', wip: 'In progress', open: 'Open', completion: 'Completion', stores: 'Stores',
       workload_vs_region: 'Workload vs. benchmark', completion_difference_pp: 'Completion difference (points)',
       completion_rank: 'Completion rank', asm_relationships: 'ASM relationships', identity_review: 'Identity review', insight: 'Benchmark context' }} />
-    {!settings.technician && <Pager page={page} total={data.total} setPage={setPage} />}
+    <details><summary>Advanced workload and benchmark details</summary>
+      <p>Workload counts eligible orders. It does not estimate hours worked.</p>
+      <Grid id="technician_key" rows={ranked} columns={comparisonFields} />
+    </details>
+    <Pager page={rankingPage} total={data.total} setPage={setRankingPage} allowJump />
     <Panel title="Technician drill-down">
       <div ref={detailPanel} tabIndex={-1} role="group" aria-label="Selected technician details">
       <div className="filterbar">
@@ -1493,14 +1527,20 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
       </div>
       {data.detail && <>
         <p>{data.detail.totals.total} work orders · {data.detail.totals.open} open · {percent(data.detail.totals.completion)} complete</p>
+        <div className="stats-grid">
+          <Stat label="Closed complete" value={data.detail.totals.closed} detail={data.detail.totals.eligible + ' eligible orders'} icon={ClipboardList} tone="mint" />
+          <Stat label="In progress" value={data.detail.totals.wip} detail={data.detail.totals.other + ' other statuses outside eligibility'} icon={ClipboardList} tone="orange" />
+          <Stat label="Stores" value={data.detail.totals.stores} detail={data.detail.totals.technicians + ' contributing technicians'} icon={ClipboardList} tone="blue" />
+          <Stat label="Workload" value={data.detail.totals.workload ?? '—'} detail="Eligible orders per contributor" icon={ClipboardList} tone="teal" />
+        </div>
         <Button onClick={() => onReport(settings.technician, data.source)}>Open technician report options</Button>
         <Grid id="scheduled_month" rows={data.detail.monthly.map(row => ({ ...row, scheduled_month: formatReleaseMonth(row.scheduled_month),
           completion: percent(row.completion), store_completion: percent(row.store_completion) }))}
-          columns={{ scheduled_month: 'Scheduled month', scheduled_stores: 'Scheduled stores', fully_complete: 'Fully complete',
-            no_data: 'Missing data', closed: 'Closed orders', open: 'Open orders', completion: 'Work-order completion',
-            store_completion: 'Store completion' }} />
+          columns={monthlyFields} />
+        <p>Store completion excludes stores without reporting data. Work-order completion uses eligible orders. The status and store filters apply to the order list below.</p>
         <Grid id="wo" rows={data.detail.rows} columns={{ wo: 'Work order', store: 'Store', description: 'Description',
-          equipment: 'Equipment', status: 'Status', priority: 'Priority', vendor: 'Vendor' }}
+          equipment: 'Equipment', technician: 'Technician', status: 'Status', raw_status: 'Source status', priority: 'Priority',
+          asm: 'ASM', vendor: 'Vendor', dispatched: 'Dispatched' }}
           action={row => <Button onClick={() => onStore(row.store)}>View technician store {row.store}</Button>} />
         <Pager page={page} total={data.detail.total} setPage={setPage} />
       </>}

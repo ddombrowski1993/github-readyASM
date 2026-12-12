@@ -7792,7 +7792,12 @@ def test_equipment_team_rankings_and_technician_drilldown(api_environment):
         assert ordered["leaderboard"][0]["completion"] == 0
         assert ordered["leaderboard"][-1]["technician"] == "Field Technician"
         assert ordered["workload"][0]["technician"] == "Field Technician"
-        assert ordered["ranked"] == ordered["leaderboard"]
+        assert [r["technician"] for r in ordered["ranked"]] == [r["technician"] for r in ordered["leaderboard"]]
+        assert client.get(path, params={"ranking_page":0}).status_code == 400
+        assert client.get(path, params={"technician":"Field Technician", "ranking_page":2}).json()["ranked"] == []
+        from src.equipment_report_tables import MONTH_COLUMNS
+        assert set(MONTH_COLUMNS) <= detail["monthly"][0].keys()
+        assert detail["monthly"][0]["completion"] == .5 and detail["monthly"][0]["store_completion"] == 0
 
 
 def test_equipment_incomplete_stores_and_reference_review(api_environment):
