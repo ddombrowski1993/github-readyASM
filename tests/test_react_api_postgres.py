@@ -3365,6 +3365,17 @@ def test_pmt_health(api_environment):
         assert first["Recommended Action"] == second["Recommended Action"] == "Rebuild / Balance Required"
         assert first["Accounted For"] == 3 and first["Completed"] == 1 and first["Missing From Schedule"] == 0
         assert second["Monthly Target"] == 3 and second["gaps"]["assigned_not_scheduled"] == ["404"]
+        overview = url.replace("health=1", "overview=1&employee=1")
+        assert client.get(overview.replace("/3/", "/4/")).status_code == 403
+        assert client.get(overview + "&status=bad").status_code == 400
+        completed = client.get(overview + "&status=Completed").json()
+        assert completed["counts"]["completed_count"] == 1
+        assert [row["store_number"] for row in completed["details"]["visible"]] == ["303"]
+        january = client.get(overview + "&month=2027-01&future=1").json()
+        assert january["counts"]["completed_count"] == 0 and len(january["future"]) == 2
+        outside = client.get(overview.replace("employee=1", "employee=2")).json()
+        assert not outside["details"]["visible"] and "2027-07" not in outside["months"]
+        assert len(client.get(overview + "&status=All").json()["details"]["visible"]) == 3
         with api_environment.begin() as conn:
             conn.execute(text("update fp_member.stores set assigned_pmt_employee_id=2 where id=2"))
         first, second = client.get(url).json()
@@ -3372,6 +3383,10 @@ def test_pmt_health(api_environment):
         assert first["Future Scheduled Stores"] == 1 and first["Scheduled Not Assigned"] == 1
         assert first["gaps"]["scheduled_no_longer_assigned"] == second["gaps"]["assigned_scheduled_elsewhere"] == ["202"]
         changed = client.get(trace_path + "2").json()
+        stale = client.get(overview).json()
+        assert stale["counts"]["scheduled_no_longer_assigned_count"] == 1
+        assert stale["details"]["stale_scheduled"][0]["store_number"] == "202"
+        assert client.get(overview.replace("employee=1","employee=2")).json()["counts"]["assigned_scheduled_elsewhere_count"] == 1
         assert any(row["store_number"] == "202" and row["Missing Stage"] for row in changed["store_trace"])
         check = client.get(url + "&employee=1").json()
         assert [r["Count"] for r in check["summary"]] == [2, 2, 1, 1, 1, 1, 0]

@@ -214,8 +214,9 @@ def schedule_health(repair_run_items, repair_tech_options, repair_run_row, *, qu
     return team_health_rows
 
 
-def pmt_export_alignment_diagnostic(run_items, employee_id, selected_month="All months", *, query):
-    rec = technician_schedule_reconciliation(run_items, employee_id, selected_month, query=query)
+def pmt_export_alignment_diagnostic(run_items, employee_id, selected_month="All months", *, query, reconciliation=None):
+    rec = reconciliation if reconciliation is not None else technician_schedule_reconciliation(
+        run_items, employee_id, selected_month, query=query)
     assigned = rec.get("assigned_df", pd.DataFrame()).copy()
     raw_active = rec.get("tech_active", pd.DataFrame()).copy()
     current_active = rec.get("tech_current_active", pd.DataFrame()).copy()

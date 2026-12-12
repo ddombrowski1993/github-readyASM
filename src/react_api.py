@@ -2591,6 +2591,8 @@ def pmt_manage_read(request):
     run = request.path_params.get("run")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if run is not None and "overview" in request.query_params:
+                return JSONResponse(react_pmt_manage.overview(session, run, request.query_params))
             if run is not None and "health" in request.query_params:
                 if request.query_params.get("trace") == "1":
                     lock = request.app.state.pmt_trace_lock

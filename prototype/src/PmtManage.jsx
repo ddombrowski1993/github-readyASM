@@ -9,6 +9,7 @@ const PmtAddStops = lazy(() => import('./PmtAddStops'))
 const PmtRebuild = lazy(() => import('./PmtRebuild'))
 const PmtMapRoute = lazy(() => import('./PmtMapRoute'))
 const PmtHealth = lazy(() => import('./PmtHealth'))
+const PmtOverview = lazy(() => import('./PmtOverview'))
 const key = row => String(row.schedule_item_id)
 const month = row => row.schedule_date.slice(0, 7)
 const choice = row => ({ value: key(row), label: '#' + row.sequence_number + ' · Store ' + row.store_number })
@@ -102,6 +103,7 @@ function Plan({ plan, layers, navigate, ...actions }) {
     {!!plan.cleanup.conflicts.length && <Conflicts plan={plan} {...actions} />}
     <div className="filterbar">
       <Button onClick={() => setTool(tool === 'health' ? '' : 'health')}>{tool === 'health' ? 'Close health review' : 'Schedule health'}</Button>
+      <Button onClick={() => setTool(tool === 'overview' ? '' : 'overview')}>{tool === 'overview' ? 'Close overview' : 'Technician overview'}</Button>
       {!!plan.people.length && <Button variant="primary" onClick={() => setTool(tool === 'map' ? '' : 'map')}>
         {tool === 'map' ? 'Close map builder' : 'Map Route Builder'}
       </Button>}
@@ -110,6 +112,8 @@ function Plan({ plan, layers, navigate, ...actions }) {
         {tool === 'rebuild' ? 'Close rebuild' : 'Rebuild / Balance'}
       </Button>}
     </div>
+    {tool === 'overview' && <Suspense fallback={<Pending />}><PmtOverview initial={technician} {...actions}
+      rebuild={id => { setRebuildId(id); setTool('rebuild') }} /></Suspense>}
     {tool === 'add' && <Suspense fallback={<Pending />}><PmtAddStops plan={plan} {...actions} /></Suspense>}
     {tool === 'health' && <Suspense fallback={<Pending />}><PmtHealth plan={plan} navigate={navigate}
       onRebuild={id => { setRebuildId(id); setTool('rebuild') }} {...actions} /></Suspense>}

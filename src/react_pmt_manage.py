@@ -114,6 +114,55 @@ def route(session, run_id, *, lock=False):
     return {**result, "version": _version(result)}
 
 
+def overview(session, run_id, params):
+    from src.pmt_reconciliation import filter_manage_scope, technician_schedule_reconciliation
+    from src.react_pmt_planning import calendar_month
+
+    run = session.get(PMTScheduleRun, run_id)
+    if not run or writes.normalize_run_status(run.status) != "published":
+        raise TerritoryConflict("Choose a published plan.")
+    query = partial(reader.read_query, session=session)
+    rows = reader.get_current_active_pmt_schedule_rows(run_id, include_completed=True, session=session)
+    # Keep canceled/skipped stops available for review without counting superseded or out-of-cycle stops.
+    raw = pmt_manage_run_items(run_id, query=query)
+    if not raw.empty:
+        canceled = raw[raw.schedule_date.between(run.cycle_start, run.cycle_end)
+                       & raw.status.map(reader.normalize_schedule_status).isin({"cancelled", "canceled", "skipped"})]
+        if not canceled.empty:
+            rows = pd.concat([rows, canceled], ignore_index=True).sort_values(["schedule_date", "sequence_number"])
+    people = health_technicians(rows, query=query)
+    result = {"people": json_records(people[["employee_id", "technician"]]),
+              "months": sorted({month.isoformat()[:7] for month in rows.month_start.dropna()}) if not rows.empty else []}
+    if people.empty:
+        return result
+    employee = writes.scalar_int(params.get("employee") or people.iloc[0]["employee_id"])
+    if employee not in people.employee_id.values:
+        raise ValueError("Choose a PMT on this schedule or an active technician.")
+    month = calendar_month(params["month"]) if params.get("month") else "All months"
+    status = params.get("status", "Active")
+    if status not in ("Active", "All", "Completed", "Canceled / Skipped"):
+        raise ValueError("Choose a supported schedule status.")
+    rec = technician_schedule_reconciliation(rows, employee, month, query=query)
+    alignment = pmt_export_alignment_diagnostic(rows, employee, month, query=query, reconciliation=rec)
+    selected = rec["tech_current_active"] if status == "Active" else filter_manage_scope(rows, employee, month, status)
+    fields = ["schedule_item_id", "store_number", "address", "city", "state", "schedule_date", "sequence_number",
+              "technician", "assigned_technician", "assigned_pmt", "status", "schedule_source", "scheduled_technician",
+              "scheduled_date", "distance_from_home", "notes", "latitude", "longitude"]
+
+    def records(frame):
+        return json_records(frame[[key for key in fields if key in frame]])
+
+    details = {key: records(rec[key]) for key in ("assigned_not_scheduled", "scheduled_no_longer_assigned",
+               "assigned_scheduled_elsewhere", "tech_completed", "tech_canceled")}
+    details.update({key: records(alignment[key]) for key in ("assigned_missing_export", "stale_scheduled", "export_extra")})
+    if month != "All months" and params.get("future") == "1":
+        future = technician_schedule_reconciliation(rows, employee, query=query, assigned_df=rec["assigned_df"])
+        active = future["tech_current_active"]
+        result["future"] = records(active[active.month_start >= month]) if not active.empty else []
+    return {**result, "employee": employee, "counts": {k: int(v) for k, v in rec.items() if k.endswith("_count")},
+            "alignment": json_records(alignment["summary"]), "details": {"visible": records(selected), **details}}
+
+
 def export_trace(session, run_id, employee, query):
     from src.pmt_export_trace import pmt_phase2_validator_self_test, trace_schedule
 
