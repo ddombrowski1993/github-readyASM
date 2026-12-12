@@ -1533,6 +1533,53 @@ def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, 
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_pmt_selected_conflicts(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            insert into fp_member.stores (store_number, active, assigned_pmt_employee_id, created_at, updated_at)
+            values ('202', true, 2, now(), now()), ('303', true, 1, now(), now());
+            insert into fp_member.schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                 pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-04',1,1,2,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-01-05',2,1,1,1,'PMT','Completed',false,now(),now()),
+                   (1,'2027-01-06',5,2,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-02-01',5,3,2,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-07-01',5,3,2,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-01-04',6,1,2,1,'Calibration','Scheduled',false,now(),now())
+        """))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-manage/1"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        plan = client.get(base).json()
+        duplicate, mismatch, blocked = plan["cleanup"]["conflicts"]
+        assert duplicate["keep"] == 1 and duplicate["owner"] == 1 and len(duplicate["rows"]) == 2
+        assert mismatch["keep"] == 4 and mismatch["owner"] == 2 and blocked["issue"]
+        endpoint = base + "/resolve-conflicts"
+        body = {"confirm": True, "version": plan["version"], "stores": [1, 2], "notes": "Verified owners"}
+        assert client.post(endpoint.replace("/3/", "/4/"), headers=headers, json=body).status_code == 403
+        for invalid in ({"confirm": False}, {"stores": [1, 1]}, {"stores": []}):
+            assert client.post(endpoint, headers=headers, json=body | invalid).status_code == 400
+        for invalid in ({"version": "stale"}, {"stores": [1, 3]}, {"stores": [88]}):
+            assert client.post(endpoint, headers=headers, json=body | invalid).status_code == 409
+        response = client.post(endpoint, headers=headers, json=body)
+        assert response.is_success, response.text
+        assert response.json() == {"stores": 2, "moved": 1, "superseded": 1, "resequenced_rows": 2}
+        assert client.post(endpoint, headers=headers, json=body).status_code == 409
+        assert client.get(base).json()["cleanup"]["conflicts"] == [blocked]
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""
+                select id,employee_id,sequence_number,status from fp_member.schedule_items
+                where pmt_schedule_run_id=1 order by id
+            """)).all() == [(1, 1, 1, "Scheduled"), (2, 2, 1, "Transferred"), (3, 1, 2, "Completed"),
+                            (4, 2, 1, "Scheduled"), (5, 2, 5, "Scheduled"), (6, 2, 5, "Scheduled"), (7, 2, 6, "Scheduled")]
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+
+
 def test_pmt_rebuild_balance(api_environment):
     from datetime import date
     from functools import partial

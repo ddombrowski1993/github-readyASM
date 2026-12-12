@@ -1744,60 +1744,7 @@ def run_status_counts(run_items):
     }
 
 
-def pmt_schedule_conflicts(run_items):
-    if run_items.empty:
-        return pd.DataFrame()
-    active = run_items[pmt_active_item_mask(run_items)].copy()
-    if active.empty:
-        return pd.DataFrame()
-    for column in ["schedule_item_id", "store_id", "employee_id", "assigned_pmt_employee_id", "sequence_number"]:
-        if column in active.columns:
-            active[column] = pd.to_numeric(active[column], errors="coerce")
-    duplicate_store_ids = set(
-        active.groupby("store_id")["employee_id"]
-        .nunique()
-        .loc[lambda series: series > 1]
-        .index.dropna()
-        .astype(int)
-        .tolist()
-    )
-    row_count_duplicate_ids = set(
-        active.groupby("store_id")["schedule_item_id"]
-        .count()
-        .loc[lambda series: series > 1]
-        .index.dropna()
-        .astype(int)
-        .tolist()
-    )
-    owner_mismatch = (
-        active["assigned_pmt_employee_id"].notna()
-        & active["employee_id"].notna()
-        & (active["assigned_pmt_employee_id"].astype("Int64") != active["employee_id"].astype("Int64"))
-    )
-    conflict_store_ids = duplicate_store_ids | row_count_duplicate_ids | set(active.loc[owner_mismatch, "store_id"].dropna().astype(int).tolist())
-    if not conflict_store_ids:
-        return pd.DataFrame()
-    conflicts = active[active["store_id"].astype("Int64").isin(conflict_store_ids)].copy()
-
-    def conflict_type(row):
-        reasons = []
-        store_id = int(row["store_id"]) if pd.notna(row.get("store_id")) else None
-        if store_id in duplicate_store_ids:
-            reasons.append("Duplicate active schedule")
-        elif store_id in row_count_duplicate_ids:
-            reasons.append("Multiple active rows in same run")
-        assigned_id = row.get("assigned_pmt_employee_id")
-        employee_id = row.get("employee_id")
-        if pd.notna(assigned_id) and pd.notna(employee_id) and int(assigned_id) != int(employee_id):
-            reasons.append("Scheduled under previous technician")
-        return "; ".join(reasons) or "Schedule conflict"
-
-    conflicts["conflict_type"] = conflicts.apply(conflict_type, axis=1)
-    conflicts["other_active_technicians"] = conflicts.groupby("store_id")["technician"].transform(
-        lambda values: ", ".join(sorted({clean(value) for value in values if clean(value)}))
-    )
-    conflicts["recommended_technician"] = conflicts["assigned_technician"].fillna("")
-    return conflicts.sort_values(["store_number", "schedule_date", "technician", "sequence_number"])
+pmt_schedule_conflicts = pmt_reconciliation.pmt_schedule_conflicts
 
 
 def pmt_reconciliation_scan(effective_date, run_id=None, ignore_effective_date=False):
@@ -1948,79 +1895,9 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
 
 
 def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes=""):
-    store_ids = [int(value) for value in store_ids if pd.notna(value)]
-    if not store_ids:
-        return {"stores": 0, "superseded": 0, "moved": 0, "resequenced_rows": 0}
-    superseded = 0
-    moved = 0
-    touched_months = set()
-    touched_store_ids = set()
-    with session_scope("Resolve PMT schedule conflicts") as session:
-        for store_id in sorted(set(store_ids)):
-            store = session.get(Store, int(store_id))
-            assigned_employee_id = int(store.assigned_pmt_employee_id) if store and store.assigned_pmt_employee_id else None
-            active_items = session.scalars(
-                select(ScheduleItem)
-                .where(
-                    ScheduleItem.pmt_schedule_run_id == int(run_id),
-                    ScheduleItem.store_id == int(store_id),
-                    ScheduleItem.work_type == "PMT",
-                    ScheduleItem.status.in_(PMT_ACTIVE_STATUS_VALUES),
-                )
-                .order_by(ScheduleItem.schedule_date, ScheduleItem.sequence_number, ScheduleItem.id)
-            ).all()
-            if not active_items or assigned_employee_id is None:
-                continue
-            owner_items = [item for item in active_items if item.employee_id == assigned_employee_id]
-            if owner_items:
-                keep_item = owner_items[0]
-            else:
-                keep_item = active_items[0]
-                old_employee_id = keep_item.employee_id
-                if keep_item.original_schedule_date is None:
-                    keep_item.original_schedule_date = keep_item.schedule_date
-                keep_item.employee_id = assigned_employee_id
-                keep_item.schedule_source = "PMT Territory Transfer"
-                moved += 1
-                touched_months.add((old_employee_id, month_start(keep_item.schedule_date)))
-            touched_months.add((keep_item.employee_id, month_start(keep_item.schedule_date)))
-            for item in active_items:
-                if item.id == keep_item.id:
-                    continue
-                if item.original_schedule_date is None:
-                    item.original_schedule_date = item.schedule_date
-                item.status = "Transferred"
-                item.schedule_source = "PMT Territory Transfer Superseded"
-                note_parts = [
-                    clean(item.completion_notes),
-                    f"Superseded by active PMT schedule item #{keep_item.id} for current assigned technician.",
-                ]
-                if notes:
-                    note_parts.append(clean(notes))
-                item.completion_notes = " | ".join([part for part in note_parts if part])
-                superseded += 1
-                touched_months.add((item.employee_id, month_start(item.schedule_date)))
-            touched_store_ids.add(store_id)
-        resequenced_rows = 0
-        for employee_id, month_value in touched_months:
-            resequenced_rows += resequence_pmt_month(session, run_id, employee_id, month_value)
-        run = session.get(PMTScheduleRun, int(run_id))
-        if run:
-            active_store_count = session.scalar(
-                select(func.count(func.distinct(ScheduleItem.store_id))).where(
-                    ScheduleItem.pmt_schedule_run_id == int(run_id),
-                    ScheduleItem.work_type == "PMT",
-                    ScheduleItem.status.in_(PMT_ACTIVE_STATUS_VALUES),
-                )
-            )
-            run.store_count = int(active_store_count or 0)
-    log_action(
-        "pmt schedule conflicts resolved",
-        "pmt_schedule_runs",
-        int(run_id),
-        f"Resolved {len(touched_store_ids)} store conflict(s); superseded {superseded}; moved {moved}; resequenced {resequenced_rows}.",
+    return pmt_reconciliation.resolve_pmt_conflicts_keep_assigned(
+        run_id, store_ids, notes, session_scope=session_scope, log_action=log_action,
     )
-    return {"stores": len(touched_store_ids), "superseded": superseded, "moved": moved, "resequenced_rows": resequenced_rows}
 
 
 def add_preview_leg_distances(preview_df):

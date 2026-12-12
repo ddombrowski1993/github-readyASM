@@ -11,7 +11,9 @@ from sqlalchemy import select
 from src import pmt_planning as planning, pmt_schedule_reader as reader, pmt_schedule_writes as writes
 from src.models import AuditLog, Employee, PMTScheduleRun, ScheduleItem, Store
 from src.pmt_carryover import lock_import_writes
-from src.pmt_reconciliation import pmt_manage_run_items
+from src.pmt_reconciliation import (
+    PMT_ACTIVE_STATUS_VALUES, pmt_manage_run_items, pmt_schedule_conflicts, resolve_pmt_conflicts_keep_assigned,
+)
 from src.react_territories import TerritoryConflict
 from src.react_workflows import json_records
 from src.scheduler import TERRITORY_DIRECTIONS, order_territory_stores
@@ -44,7 +46,34 @@ def cleanup_review(session, run):
         row["schedule_date"] = row["schedule_date"][:10]
         if not run.cycle_start.isoformat() <= row["schedule_date"] <= run.cycle_end.isoformat():
             outside.append({**row, "active": status in reader.PMT_ACTIVE_STATUSES})
-    return {"outside": outside, "total": len(rows), "breakdown": counts, "raw_version": _version(rows)}
+    conflicts = []
+    if not raw.empty:
+        in_period = raw["schedule_date"].between(run.cycle_start, run.cycle_end)
+        flagged = pmt_schedule_conflicts(raw[in_period])
+        if not flagged.empty:
+            blocked = {row["store_id"] for row in outside if row["active"]}
+            for store, items in flagged.groupby("store_id", sort=False):
+                by_date = items.sort_values(["schedule_date", "sequence_number", "schedule_item_id"])
+                owner = by_date.iloc[0]["assigned_pmt_employee_id"]
+                owned = by_date[by_date["employee_id"] == owner]
+                keep = (owned if not owned.empty else by_date).iloc[0]
+                issue = ""
+                if pd.isna(owner):
+                    issue = "Assign a PMT in Areas & Maps first."
+                elif store in blocked:
+                    issue = "Archive the active stop outside this period first."
+                elif not items["status"].isin(PMT_ACTIVE_STATUS_VALUES).all():
+                    issue = "Review nonstandard statuses first."
+                conflicts.append({
+                    "store": int(store), "number": str(keep["store_number"]),
+                    "owner": None if pd.isna(owner) else int(owner),
+                    "assigned": reader.clean(keep["assigned_technician"]), "issue": issue,
+                    "keep": int(keep["schedule_item_id"]),
+                    "rows": json_records(by_date[["schedule_item_id", "technician", "schedule_date",
+                                                  "sequence_number", "status", "conflict_type", "employee_id"]]),
+                })
+    return {"outside": outside, "total": len(rows), "breakdown": counts, "raw_version": _version(rows),
+            "conflicts": conflicts}
 
 
 def route(session, run_id, *, lock=False):
@@ -318,6 +347,50 @@ def rebuild(session, run_id, data, actor, *, save):
     session.add(AuditLog(action_type="pmt schedule rebuilt", table_name="pmt_schedule_runs", record_id=run_id,
                          description=f"{actor} rebuilt PMT {employee} from {start}. {result['scheduled']} scheduled, "
                                      f"{result['overflow']} overflow. {reason}"))
+    session.commit()
+    return result
+
+
+def resolve_conflicts(session, run_id, data, actor):
+    ids, notes = data.get("stores"), data.get("notes", "")
+    if (data.get("confirm") is not True or not isinstance(ids, list) or not ids
+            or any(type(i) is not int for i in ids) or len(set(ids)) != len(ids)):
+        raise ValueError("Select and confirm the stores to resolve.")
+    if not isinstance(notes, str) or len(notes) > 1000:
+        raise ValueError("Enter a resolution note of up to 1,000 characters.")
+    lock_import_writes(session)
+    session.execute(select(Store.id).where(Store.id.in_(ids)).order_by(Store.id).with_for_update()).all()
+    plan = route(session, run_id, lock=True)
+    if data.get("version") != plan["version"]:
+        raise TerritoryConflict("Assignments or scheduled stops changed. Reload the plan before resolving conflicts.")
+    selected = [entry for entry in plan["cleanup"]["conflicts"] if entry["store"] in ids and not entry["issue"]]
+    if len(selected) != len(ids):
+        raise TerritoryConflict("Choose only current conflicts with a valid owner and no outside stops.")
+    active = set(session.scalars(select(Employee.id).where(
+        Employee.active.is_(True), Employee.id.in_([row["owner"] for row in selected]),
+    )))
+    if any(row["owner"] not in active for row in selected):
+        raise TerritoryConflict("Update inactive assignments in Areas & Maps before resolving these stops.")
+    keep = {row["keep"]: row["owner"] for row in selected}
+    if writes.create_pmt_reconciliation_snapshots(
+        session, list(keep), notes, purpose="conflict resolution", actor=actor,
+    ) != 1:
+        raise TerritoryConflict("The previous plan could not be preserved.")
+
+    def audit(action, table, record, description):
+        session.add(AuditLog(action_type=action, table_name=table, record_id=record,
+                             description=f"{actor} · {description} {notes}"))
+
+    result = resolve_pmt_conflicts_keep_assigned(
+        run_id, ids, notes, session_scope=lambda _: nullcontext(session), log_action=audit,
+    )
+    session.flush()
+    remaining = session.execute(select(ScheduleItem.id, ScheduleItem.employee_id).where(
+        ScheduleItem.pmt_schedule_run_id == run_id, ScheduleItem.work_type == "PMT",
+        ScheduleItem.store_id.in_(ids), writes.active_pmt_status_condition(ScheduleItem.status),
+    )).all()
+    if result["stores"] != len(ids) or dict(remaining) != keep:
+        raise TerritoryConflict("The saved assignments did not match the review. No changes were saved.")
     session.commit()
     return result
 

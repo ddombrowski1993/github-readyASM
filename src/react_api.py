@@ -2079,10 +2079,14 @@ def process_pmt_change(request, data):
     actor, _, schema = workspace_context(request)
     action = request.path_params["action"]
     if action not in ("review", "save", "archive-outside", "delete-plan", "preview-add", "apply-add",
-                      "preview-rebuild", "apply-rebuild"):
+                      "preview-rebuild", "apply-rebuild", "resolve-conflicts"):
         raise ApiError(404, "Unknown schedule action.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if action == "resolve-conflicts":
+                return JSONResponse(react_pmt_manage.resolve_conflicts(
+                    session, request.path_params["run"], data, actor["email"] or actor["username"],
+                ))
             if action in ("preview-rebuild", "apply-rebuild"):
                 return JSONResponse(react_pmt_manage.rebuild(
                     session, request.path_params["run"], data, actor["email"] or actor["username"], save=action == "apply-rebuild",

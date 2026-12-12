@@ -27,6 +27,9 @@ export default function PmtManage({ workspace, navigate, onExpired }) {
       setSelection('')
     } else if (result.action === 'archive-outside') {
       setMessage(result.count + ' active stops outside the schedule period archived. Completed records retained.')
+    } else if (result.action === 'resolve') {
+      setMessage('Resolved ' + result.stores + ' store conflicts · ' + result.moved + ' moved · ' +
+        result.superseded + ' superseded · ' + result.resequenced_rows + ' stops renumbered.')
     } else if (result.action === 'rebuild') {
       setMessage('Rebuilt ' + result.scheduled + ' of ' + result.assigned + ' assigned stores · ' + result.overflow +
         ' in overflow · ' + result.created + ' added · ' + result.updated + ' updated · ' + result.superseded +
@@ -81,6 +84,7 @@ function Plan({ plan, ...actions }) {
         rows={Object.entries(plan.cleanup.breakdown).map(([status, count]) => ({ status, count }))} />
     </details>
     {!!plan.cleanup.outside.length && <Cleanup plan={plan} {...actions} />}
+    {!!plan.cleanup.conflicts.length && <Conflicts plan={plan} {...actions} />}
     <div className="filterbar">
       {!!plan.people.length && <Button onClick={() => setTool(tool === 'add' ? '' : 'add')}>{tool === 'add' ? 'Close add stores' : 'Add or transfer assigned stores'}</Button>}
       {!!(plan.people.length || people.size) && <Button onClick={() => setTool(tool === 'rebuild' ? '' : 'rebuild')}>
@@ -104,6 +108,60 @@ function Plan({ plan, ...actions }) {
     <Cleanup plan={plan} deleting {...actions} />
   </>
 }
+
+function Conflicts({ plan, path, onExpired, onSaved }) {
+  const { conflicts } = plan.cleanup
+  const available = conflicts.filter(entry => !entry.issue).map(entry => entry.store)
+  const [selected, setSelected] = useState([])
+  const [confirmed, setConfirmed] = useState(false)
+  const [notes, setNotes] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  function choose(stores) {
+    setConfirmed(false); setSelected(stores); setError('')
+  }
+  async function save() {
+    setBusy(true); setError('')
+    try {
+      const result = await post(path + '/resolve-conflicts', {
+        stores: selected, confirm: confirmed, notes, version: plan.version,
+      })
+      onSaved({ ...result, action: 'resolve' })
+    } catch (failure) {
+      setConfirmed(false)
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally { setBusy(false) }
+  }
+  return <Panel title={'Schedule conflicts · ' + conflicts.length + ' stores'} subtitle="Keep one active stop for the current owner. Only the affected routes are renumbered. Completed history stays intact.">
+    <div className="filterbar">
+      <Button disabled={busy || !available.length} onClick={() => choose(available)}>Select all eligible</Button>
+      <Button disabled={busy || !selected.length} onClick={() => choose([])}>Clear conflicts selection</Button>
+    </div>
+    {conflicts.map(group => <div key={group.store}>
+      <label className="checkbox-row"><input type="checkbox" aria-label={'Resolve store ' + group.number}
+        disabled={busy || !!group.issue} checked={selected.includes(group.store)}
+        onChange={e => choose(e.target.checked ? [...selected, group.store] : selected.filter(id => id !== group.store))} />
+        Store {group.number} · Assigned to {group.assigned || 'Unassigned'}
+      </label>
+      {group.issue && <p>{group.issue}</p>}
+      <Grid id="schedule_item_id" rows={group.rows.map(row => ({
+        ...row, date: row.schedule_date.slice(0, 10), action: group.issue ? 'Review required' :
+          row.schedule_item_id !== group.keep ? 'Mark transferred' : row.employee_id === group.owner ? 'Keep' : 'Move to ' + group.assigned,
+      }))} columns={{ technician: 'Scheduled PMT', date: 'Date', sequence_number: 'Stop', status: 'Status',
+        conflict_type: 'Conflict', action: 'Proposed change' }} />
+    </div>)}
+    {!!selected.length && <>
+      <label className="select-control">Resolution note<textarea aria-label="Resolution note" value={notes} disabled={busy} maxLength={1000}
+        onChange={e => { setNotes(e.target.value); setConfirmed(false) }} /></label>
+      <label className="checkbox-row"><input type="checkbox" checked={confirmed} disabled={busy}
+        onChange={e => setConfirmed(e.target.checked)} />Keep each selected store with its assigned PMT and supersede duplicate active stops</label>
+      <Button variant="primary" disabled={!confirmed || busy} onClick={save}>Resolve selected conflicts ({selected.length})</Button>
+    </>}
+    {error && <p role="alert">{error}</p>}
+  </Panel>
+}
+
 
 function Cleanup({ plan, path, onExpired, onSaved, deleting = false }) {
   const [confirmation, setConfirmation] = useState('')
