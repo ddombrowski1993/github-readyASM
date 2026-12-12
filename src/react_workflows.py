@@ -287,8 +287,6 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
             frame = frame[frame[key].eq(filters[key])]
     summaries = {key: json_records(metrics.aggregate(frame, [key]).sort_values("completion", ascending=False))
                  for key in (*ORG_FILTERS, "technician")}
-    by_equipment = metrics.aggregate(frame, ["technician", "equipment"])
-    summaries["workload"] = json_records(by_equipment[["technician", "equipment", "open"]])
     filtered = frame
     if release_month in release_months:
         frame = frame[frame["technician"].eq(technician)]

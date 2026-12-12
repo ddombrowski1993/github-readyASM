@@ -6761,6 +6761,10 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
         assert directors["Other Director"]["completion"] == 0
         pairs = {(row["director"], row["rsm"]) for row in full["hierarchy"]["rsms"]}
         assert pairs == {("Director", "Regional Manager"), ("Other Director", "Regional Manager")}
+        scoped = client.get(path, params={"director": "Other Director", "rsm": "Regional Manager", "asm": "Other ASM",
+                                          "order_scope": "open", "order_technician": "Second PMT"}).json()
+        assert scoped["totals"]["eligible"] == 1
+        assert [row["wo"] for row in scoped["orders"]] == ["WO-other-director"]
         scoped = client.get(path, params={"director": "Director", "asm": "Unknown"}).json()
         assert scoped["totals"]["total"] == 0
         assert scoped["hierarchy"]["asms"][0]["asm"] == "Area Manager"

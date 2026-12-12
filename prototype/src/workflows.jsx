@@ -1302,7 +1302,13 @@ function completionTone(value, [green, yellow, orange]) {
   if (value >= yellow) return 'yellow'
   return value >= orange ? 'orange' : 'red'
 }
-const ranks = { 'Highest completion': 'completion', 'Largest workload': 'eligible', 'Most outstanding': 'open' }
+const ranks = { 'Highest completion': 'completion', 'Lowest completion': 'completion', 'Largest workload': 'eligible', 'Most outstanding': 'open' }
+function rankEquipment(rows, field, order) {
+  const metric = ranks[order]
+  const direction = order === 'Lowest completion' ? 1 : -1
+  return [...rows].sort((a, b) => Number(a[metric] == null) - Number(b[metric] == null) ||
+    direction * (a[metric] - b[metric]) || b.eligible - a.eligible || (a[field] || '').localeCompare(b[field] || ''))
+}
 function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   const [filters, setFilters] = useState(initial?.filters || {})
   const [assignee, setAssignee] = useState(initial?.technician || '')
@@ -1324,15 +1330,32 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   const [rank, setRank] = useState('Highest completion')
   const releaseFilters = release ? { release_month: release.month, reported_technician: release.technician } : {}
   const orderFilters = { order_technician: assignee, order_scope: openOnly ? 'open' : 'all' }
-  const { data, error } = useResource(base + '/' + snapshot.id + '?' + new URLSearchParams({ ...filters, ...releaseFilters, ...orderFilters, q: query, page }), onExpired, true)
+  const { data, error, pending } = useResource(base + '/' + snapshot.id + '?' + new URLSearchParams({ ...filters, ...releaseFilters, ...orderFilters, q: query, page }), onExpired, true)
   useEffect(() => {
-    if (data && focusOrders.current && ordersPanel.current) {
+    if (data && !pending && focusOrders.current && ordersPanel.current) {
       focusOrders.current = false
       ordersPanel.current.focus()
     }
-  }, [data])
+  }, [data, pending])
   if (error) return <div role="alert" className="panel">{error} <Button onClick={() => { resetOrders(); setFilters({}); setRelease(null); setText('') }}>Clear filters</Button></div>
   const fields = { director: 'Director', rsm: 'RSM', asm: 'ASM', equipment: 'Equipment' }
+  function selectScope(scope) {
+    resetOrders()
+    setRelease(null)
+    setReportPreset(null)
+    setText('')
+    setFilters(Object.fromEntries(Object.entries(scope).filter(([, value]) => value)))
+  }
+  function drill(key, name, outstanding) {
+    if (key === 'technician') {
+      setAssignee(name)
+      setRelease(null)
+      setText('')
+      setPage(1)
+    } else selectScope({ ...filters, [key]: name })
+    setOpenOnly(outstanding)
+    if (outstanding || key === 'technician') ordersPanel.current?.focus()
+  }
   return <><Panel title="Reporting scope">{data ? <div className="filterbar">
     {Object.entries(fields).map(([key, label], index) => <Select key={key} label={label} value={filters[key] ?? ''} options={[{ value: '', label: 'All' }, ...data.filters[key].filter(Boolean)]} onChange={value => {
       resetOrders()
@@ -1348,7 +1371,8 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
       <Stat icon={ClipboardList} tone="orange" label="Outstanding" value={data.totals.open} detail="Accepted and work in progress" />
     </div>
     <p className="thresholds">Configured completion bands · Green ≥ {Math.round(data.thresholds[0] * 100)}% · Yellow ≥ {Math.round(data.thresholds[1] * 100)}% · Orange ≥ {Math.round(data.thresholds[2] * 100)}%</p>
-    <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm} />
+    <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm}
+      onScope={scope => selectScope({ ...scope, equipment: filters.equipment })} />
     <details className="panel"><summary>Equipment team and technician analysis</summary>
       <EquipmentTeam key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/team'} filters={filters}
         thresholds={data.thresholds} onExpired={onExpired} onStore={number => setStoreLookup({ number })}
@@ -1358,10 +1382,15 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
           reportPanel.current.querySelector('summary').focus()
         }} />
     </details>
-    <div className="dashboard-grid">{Object.entries({ ...fields, technician: 'Technician' }).map(([key, label]) => <Panel key={key} title={label + ' performance'}
-      action={key === 'technician' && <Select label="Rank by" value={rank} options={Object.keys(ranks)} onChange={setRank} />}>
-      <div className="rankings">{[...data.summary[key]].sort((a,b) => (b[ranks[rank]] ?? -1) - (a[ranks[rank]] ?? -1)).map(row => <div key={row[key]} className="rank-row">
-        <b>{row[key] || 'Unspecified'}</b><Progress value={row.completion == null ? null : Math.round(row.completion * 100)} tone={completionTone(row.completion, data.thresholds)} /><span>{row.completion == null ? '—' : Math.round(row.completion * 100) + '%'}</span><small>{row.open} open</small>
+    <div className="filterbar"><Select label="Rank by" value={rank} options={Object.keys(ranks)} onChange={setRank} />
+      <p>Completion uses eligible work orders. Choose a name to narrow the view or an open count to see outstanding orders.</p></div>
+    <div className="dashboard-grid" aria-busy={pending}>{Object.entries({ ...fields, technician: 'Technician' }).map(([key, label]) => <Panel key={key} title={label + ' performance'}>
+      <div className="rankings">{rankEquipment(data.summary[key], key, rank).map(row => <div key={row[key]} className="rank-row">
+        {row[key] ? <button className="scope-link" disabled={pending} onClick={() => drill(key, row[key], false)}>{row[key]}</button> : <b>Unspecified</b>}
+        <Progress value={row.completion == null ? null : Math.round(row.completion * 100)} tone={completionTone(row.completion, data.thresholds)} />
+        <span>{row.completion == null ? '—' : Math.round(row.completion * 1000) / 10 + '%'}</span>
+        {row[key] && row.open ? <button className="scope-link" disabled={pending} aria-label={'Open orders for ' + row[key]}
+          onClick={() => drill(key, row[key], true)}>{row.open} open</button> : <small>{row.open} open</small>}
       </div>)}</div>
     </Panel>)}</div>
     <details className="panel"><summary>Equipment performance comparison</summary>
@@ -1717,7 +1746,7 @@ function EquipmentIncomplete({ path, filters, referenceRevision, onExpired, onSt
   </>
 }
 
-function EquipmentHierarchy({ hierarchy, thresholds, selectedAsm }) {
+function EquipmentHierarchy({ hierarchy, thresholds, selectedAsm, onScope }) {
   const [sort, setSort] = useState('Highest completion')
   const sortFields = { 'Highest completion': 'completion', 'Most work orders': 'total', 'Most open work': 'open' }
   const ranked = rows => [...rows].sort((left, right) => (right[sortFields[sort]] ?? -1) - (left[sortFields[sort]] ?? -1))
@@ -1733,10 +1762,14 @@ function EquipmentHierarchy({ hierarchy, thresholds, selectedAsm }) {
       completion: 'Completion', named_asms: 'ASMs' }} />
     {ranked(hierarchy.directors).map(director => <details key={director.director}>
       <summary>{director.director || 'Director not listed'} · {summary(director)}</summary>
+      {director.director && <Button onClick={() => onScope({ director: director.director })}>View director {director.director}</Button>}
       {ranked(hierarchy.rsms.filter(row => row.director === director.director)).map(rsm => <details key={rsm.rsm}>
         <summary>{rsm.rsm || 'RSM not listed'} · {summary(rsm)}</summary>
+        {rsm.director && rsm.rsm && <Button onClick={() => onScope({ director: rsm.director, rsm: rsm.rsm })}>View RSM {rsm.rsm}</Button>}
         <Grid id="asm_key" rows={ranked(hierarchy.asms.filter(row => row.director === rsm.director && row.rsm === rsm.rsm)).map(row => ({
-          ...row, asm: <strong>{row.asm || 'ASM not listed'}{row.asm && row.asm === selectedAsm && <span className="badge blue">Selected</span>}</strong>,
+          ...row, asm: <strong>{row.asm && rsm.director && rsm.rsm ? <button className="scope-link" onClick={() =>
+            onScope({ director: rsm.director, rsm: rsm.rsm, asm: row.asm })}>{row.asm}</button> : row.asm || 'ASM not listed'}
+            {row.asm && row.asm === selectedAsm && <span className="badge blue">Selected</span>}</strong>,
           accepted_pct: percent(row.accepted_pct), wip_pct: percent(row.wip_pct), closed_pct: percent(row.closed_pct),
           completion: <><span>{percent(row.completion)}</span><Progress value={row.completion == null ? null : Math.round(row.completion * 100)}
             tone={completionTone(row.completion, thresholds)} /></>,

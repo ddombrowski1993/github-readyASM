@@ -236,6 +236,9 @@ td:last-child{border-radius:0 8px 8px 0}
 .rankings{display:grid;gap:8px;margin-top:12px}
 .rank-row{display:grid;grid-template-columns:minmax(95px,1.4fr) minmax(32px,1fr) 40px 60px;align-items:center;gap:8px;background:var(--base);padding:9px;border-radius:8px}
 .rank-row small{color:var(--muted)}
+.scope-link{font:inherit;font-weight:700;text-align:left;overflow-wrap:anywhere;color:var(--ink);background:none;border:0;padding:5px 0;cursor:pointer;text-decoration:underline;text-decoration-color:#00b86b;text-underline-offset:3px}
+.scope-link:hover{color:var(--muted)}
+.scope-link:disabled{opacity:.65;cursor:wait}
 .technician-link{border:0;background:transparent;color:inherit;text-align:left;font:inherit;font-weight:700;padding:4px 0;cursor:pointer;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:#00b86b;text-underline-offset:3px}
 .technician-link:hover,.technician-link:focus-visible{text-decoration-thickness:3px}
 .pmt-rank{border:0;text-align:left}
