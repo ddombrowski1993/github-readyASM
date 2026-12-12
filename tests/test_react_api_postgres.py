@@ -7478,6 +7478,10 @@ def test_work_order_import_persists_baseline_and_changes(api_environment, monkey
         assert list(load_workbook(BytesIO(default_excel.content), read_only=True)["Report"].values) == rows
         assert len(rows) == 2 and rows[1][2] == "WO-member" and rows[1][5] == "NEWLY_COMPLETED"
         react_history = client.get(path.replace("/import", "/history")).json()["rows"]
+        history_file = client.get(path.replace("/import", "/history"), params={"format": "xlsx"})
+        history_sheet = load_workbook(BytesIO(history_file.content))["Report"]
+        assert history_sheet.freeze_panes == "A2" and history_sheet.auto_filter.ref == "A1:M3"
+        assert history_sheet["A1"].font.bold and history_sheet.sheet_view.showGridLines is False
 
     @contextmanager
     def isolated_legacy_session(*_):
@@ -7505,6 +7509,15 @@ def test_work_order_import_persists_baseline_and_changes(api_environment, monkey
     assert not page.exception
     fields = ["row_count", "work_order_count", "new_count", "changed_count", "newly_closed_count", "newly_canceled_count", "validation_status"]
     assert legacy.upload_runs_df()[fields].to_dict("records") == [{key: row[key] for key in fields} for row in react_history]
+    assert list(next(history_sheet.values)) == legacy.upload_runs_df().columns.tolist()
+    assert [dict(zip(next(history_sheet.values), row))["work_order_count"]
+            for row in list(history_sheet.values)[1:]] == legacy.upload_runs_df().work_order_count.tolist()
+    legacy_events = legacy.query_events_df()
+    assert list(rows[0]) == legacy_events.columns.tolist()
+    completed = legacy_events[legacy_events.event_type == "NEWLY_COMPLETED"]
+    assert [row[2:] for row in rows[1:]] == [
+        tuple(value or None for value in event[2:]) for event in completed.itertuples(index=False, name=None)
+    ]
 
 
 def test_work_order_duration_rules_persist_and_are_workspace_scoped(api_environment):

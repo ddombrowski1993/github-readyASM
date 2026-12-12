@@ -1240,19 +1240,41 @@ def work_order_changes(session, slug, page, event_types, run_id, export=False, d
 def work_order_workbook(columns, rows):
     from openpyxl import Workbook
     from openpyxl.cell import WriteOnlyCell
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
 
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet("Report")
-    sheet.append(columns)
+    sheet.freeze_panes = "A2"
+    sheet.sheet_view.showGridLines = False
+    sheet.row_dimensions[1].height = 24
+    header = []
+    wide = {"short_description", "notes", "close_notes", "work_notes", "additional_comments",
+            "original_filename", "previous_value", "new_value", "location"}
+    for index, name in enumerate(columns, 1):
+        sheet.column_dimensions[get_column_letter(index)].width = 48 if name in wide else max(22, len(name) + 6)
+        cell = WriteOnlyCell(sheet, value=name)
+        cell.fill = PatternFill("solid", fgColor="064E3B" if index <= 3 else "101828")
+        cell.font = Font(color="FFFFFF", bold=True)
+        cell.alignment = Alignment(vertical="center")
+        header.append(cell)
+    sheet.append(header)
+    count = 1
+    colors = {value: Font(color=color, bold=True) for value, color in (
+        ("Completed", "007847"), ("Canceled", "C62B36"), ("In Progress", "245BD7"), ("Open", "BA5000"))}
     for row in rows:
+        count += 1
         cells = []
         for column in columns:
             value = row[column]
             cell = WriteOnlyCell(sheet, value=value)
             if isinstance(value, str):
                 cell.data_type = "s"
+                if column == "normalized_status" and value in colors:
+                    cell.font = colors[value]
             cells.append(cell)
         sheet.append(cells)
+    sheet.auto_filter.ref = f"A1:{get_column_letter(len(columns))}{count}"
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()
