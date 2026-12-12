@@ -5245,6 +5245,8 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         assert [row["store_number"] for row in saved["stops"]] == ["101", "202"]
         assert "Fixture change" in [row["adjustment_type"] for row in saved["history"]]
         assert "Unrelated change" not in [row["adjustment_type"] for row in saved["history"]]
+        assert client.get(detail + "?team=1").json()["history"] == saved["history"]
+        assert client.get(detail + "?team=11").status_code == 404
         for kind in ("schedule", "history", "daily", "deferred"):
             response = client.get(detail, params={"export": kind})
             assert response.is_success, response.text[:200]
@@ -5277,7 +5279,12 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         adjust = resume | {"action": "adjust", "affected": "2027-01-19", "resume": "2027-01-20",
                            "reason": "Rain Delay", "ids": [resumed["stops"][0]["id"]], "deferred_ids": [dwo_id]}
         assert client.post(detail + "/state", headers=headers, json=adjust | {"ids": [1]}).status_code == 409
-        assert client.post(detail + "/state", headers=headers, json=adjust).json() == {
+        plan = client.post(detail + "/state", headers=headers, json=adjust | {"preview": True, "confirm": False}).json()
+        assert {row["impact"] for row in plan["changes"]} >= {"Deferred", "Selected"}
+        assert client.get(detail).json()["stops"] == resumed["stops"]
+        assert client.post(detail + "/state", headers=headers, json=adjust | {"review": "stale"}).status_code == 409
+        assert client.get(detail).json()["stops"] == resumed["stops"]
+        assert client.post(detail + "/state", headers=headers, json=adjust | {"review": plan["review"]}).json() == {
             "status": "Published", "items": 1, "deferred_added": 1}
         adjusted = client.get(detail).json()
         assert [row["schedule_date"][:10] for row in adjusted["stops"]] == ["2027-01-19", "2027-01-20", "2027-01-26"]

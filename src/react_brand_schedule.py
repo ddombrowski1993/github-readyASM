@@ -26,11 +26,14 @@ def published_runs(query):
         """
         select sch.id, sch.schedule_name, sch.status, sch.schedule_type, sch.start_date, sch.end_date, sch.team_id,
                coalesce(t.team_name, e.full_name, 'Unassigned') as owner,
+               jsonb_object_agg(si.team_id::text, coalesce(st.team_name, 'Inactive team'))
+                   filter (where si.team_id is not null and si.work_type = 'Brand Enhancement') as areas,
                count(case when si.work_type = 'Brand Enhancement' then si.id end) as brand_stops,
                sum(case when si.work_type = 'Brand Enhancement' and si.status in ('Scheduled','Needs Rescheduled','Rain Delay','Rescheduled','Not Completed') then 1 else 0 end) as unfinished
         from schedules sch
         left join schedule_items si on si.schedule_id = sch.id
         left join teams t on t.id = sch.team_id
+        left join teams st on st.id = si.team_id
         left join employees e on e.id = sch.employee_id
         where sch.status in ('Published','Draft','Paused')
           and exists (
@@ -182,6 +185,10 @@ def adjust_published_run(session, run, data, actor):
     if len({item.team_id for item in items}) > 1:
         raise ValueError("Select stops for one team at a time.")
     team = items[0].team_id if items else schedule.team_id
+    reviewing = data.get("preview") is True or "review" in data
+    if reviewing:
+        query = partial(read_query, session=session)
+        before = {row["id"]: row for row in json_records(published_items(query, run))}
     if deferred:
         orders = session.scalars(select(DeferredWorkOrder).where(
             DeferredWorkOrder.id.in_(deferred),
@@ -205,6 +212,28 @@ def adjust_published_run(session, run, data, actor):
     session.add(AuditLog(action_type=reason, table_name="schedules", record_id=run,
                          description=f"{actor} moved {count} BET stops from {affected} to {target} and assigned {added} deferred orders. {notes}"))
     result = {"status": "Published", "items": count, "deferred_added": added}
+    if reviewing:
+        session.flush()
+        changes = []
+        chosen = set(ids)
+        for row in json_records(published_items(query, run)):
+            prior = before.get(row["id"], {})
+            if row["id"] not in chosen and prior and all(
+                prior[key] == row[key] for key in ("schedule_date", "stop", "status")
+            ):
+                continue
+            changes.append({
+                "impact": "Selected" if row["id"] in chosen else "Downstream" if prior else "Deferred",
+                "store": row["store_number"], "team": row["team_name"],
+                "previous": (prior.get("schedule_date") or "")[:10], "old_stop": prior.get("stop"),
+                "proposed": row["schedule_date"][:10], "stop": row["stop"],
+            })
+        digest = sha256(json.dumps([before, changes, schedule.end_date.isoformat()],
+                                   sort_keys=True, default=str).encode()).hexdigest()
+        if data.get("preview") is True:
+            result.update(changes=changes, review=digest, end_date=schedule.end_date.isoformat())
+        elif data["review"] != digest:
+            raise TerritoryConflict("The schedule changed. Refresh and preview the adjustment again.")
     if pulling:
         result["end_date"] = schedule.end_date.isoformat()
     return result
@@ -271,14 +300,18 @@ def delete_published_run(session, run, reset_completed_stores, actor):
     return result
 
 
-def published_log(query, run):
+def published_log(query, run, team=None):
     return query(r"""
         select id as revision, created_at as change_date, action_type as adjustment_type, description as notes
         from audit_log
-        where (table_name = 'schedules' and record_id = :run)
-           or (table_name in ('schedule_items','deferred_work_orders') and description ~ :run_reference)
+        where (table_name = 'schedules' and record_id = :run and
+               (cast(:team as integer) is null or exists (
+                   select 1 from schedules where id = :run and team_id = :team)))
+           or (table_name in ('schedule_items','deferred_work_orders') and description ~ :run_reference
+               and (cast(:team as integer) is null or description ~ :team_reference))
         order by created_at desc, id desc
-    """, {"run": run, "run_reference": rf"\mschedule_id={run}\M"})
+    """, {"run": run, "team": team, "team_reference": rf"\mteam_id={team}\M",
+          "run_reference": rf"\mschedule_id={run}\M"})
 
 
 def published_summary(stops, run, history):

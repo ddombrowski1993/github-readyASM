@@ -2258,8 +2258,9 @@ async def bet_published_state(request):
 
 def apply_bet_published_state(request, data):
     actor, _, schema = workspace_context(request)
-    preview = (data.get("preview") is True and data.get("action") == "adjust"
-               and data.get("reason") == "Pull Future Work Forward")
+    preview = data.get("preview") is True
+    if preview and (data.get("action") != "adjust" or data.get("reason") == react_brand_schedule.MARK_UNFINISHED):
+        raise ApiError(400, "Choose a scheduling adjustment to preview.")
     if not preview and data.get("confirm") is not True:
         raise ApiError(400, "Confirm the schedule change.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -2339,7 +2340,12 @@ def bet_published(request):
         if selected.empty:
             raise ApiError(404, "BET schedule not found.")
         stops = react_brand_schedule.published_items(query, run)
-        history = react_brand_schedule.published_log(query, run)
+        team = request.query_params.get("team")
+        if team:
+            if team not in (selected.iloc[0]["areas"] or {}):
+                raise ApiError(404, "Team not found in this BET schedule.")
+            stops = stops[stops["team_id"].eq(int(team))]
+        history = react_brand_schedule.published_log(query, run, int(team) if team else None)
         choices = react_brand_schedule.deferred_choices(query) if not export else None
     if not export:
         summary = react_brand_schedule.published_summary(stops, selected.iloc[0], history)

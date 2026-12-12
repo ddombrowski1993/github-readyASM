@@ -44,8 +44,9 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
     setBusy(true)
     try {
       const expected = marking ? Object.fromEntries(selected.map(row => [row.id, row.status])) : undefined
-      const result = await post(path + '/state', { ...form, action, expected, preview: pulling && !preview })
-      if (pulling && !preview) setPreview(result)
+      const reviewing = adjusting && !marking && !preview
+      const result = await post(path + '/state', { ...form, action, expected, preview: reviewing, review: preview?.review })
+      if (reviewing) setPreview(result)
       else onSaved(result)
     } catch (failure) {
       if (failure.status === 401) onExpired()
@@ -54,7 +55,7 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
   }
   return <details>
     <summary>{titles[action]}</summary>
-    <form onSubmit={submit}>
+    <form onSubmit={submit}><fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
       <div className="filterbar">
         <label className="select-control">{pulling ? 'Future source date' : adjusting ? 'Affected BET date' : 'Pause start date'}<input type="date" required value={form.affected}
           onChange={e => set('affected', e.target.value)} /></label>
@@ -92,15 +93,20 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
       </>}
       <label className="select-control">Schedule adjustment notes<textarea maxLength={8000} value={form.notes}
         onChange={e => set('notes', e.target.value)} /></label>
-      {preview && <p role="status">{preview.items} selected stops · projected schedule finish {preview.end_date}.</p>}
-      {(!pulling || preview) && <label className="checkbox-row"><input type="checkbox" checked={form.confirm} onChange={e => set('confirm', e.target.checked)} />
+      {preview && <>
+        <p role="status">{preview.items} selected stops · projected schedule finish {preview.end_date}.</p>
+        <p>{preview.changes.filter(row => row.impact === 'Downstream').length} downstream changes · {preview.changes.filter(row => row.previous && row.previous !== row.proposed).length} dates moving · {preview.deferred_added} deferred orders to add. No changes saved yet.</p>
+        <Grid id="key" rows={preview.changes.map((row, key) => ({ ...row, key }))}
+          columns={{ impact: 'Impact', store: 'Store', team: 'Team', previous: 'Current date', old_stop: 'Current stop', proposed: 'New date', stop: 'New stop' }} />
+      </>}
+      {(!adjusting || marking || preview) && <label className="checkbox-row"><input type="checkbox" checked={form.confirm} onChange={e => set('confirm', e.target.checked)} />
         Confirm {action} for {run.schedule_name}</label>}
-      <Button variant="primary" type="submit" disabled={busy || ((!pulling || preview) && !form.confirm) || (movesStops && !form.weekdays.length)
+      <Button variant="primary" type="submit" disabled={busy || ((!adjusting || marking || preview) && !form.confirm) || (movesStops && !form.weekdays.length)
         || (adjusting && !form.ids.length && !form.deferred_ids.length)}>
-        {marking ? markUnfinished : pulling && !preview ? 'Preview pull-forward' : adjusting ? 'Apply BET adjustment' : paused ? 'Apply resume' : 'Apply pause'}
+        {marking ? markUnfinished : pulling && !preview ? 'Preview pull-forward' : adjusting && !preview ? 'Preview BET adjustment' : adjusting ? 'Apply BET adjustment' : paused ? 'Apply resume' : 'Apply pause'}
       </Button>
       {error && <p role="alert">{error}</p>}
-    </form>
+    </fieldset></form>
   </details>
 }
 
@@ -203,16 +209,23 @@ function PublishedBet({ workspace, revision, onExpired }) {
   const [notice, setNotice] = useState('')
   const runs = useResource(base + '?revision=' + revision + ':' + updates, onExpired)
   const [selected, setSelected] = useState('')
-  const run = runs.data?.find(row => String(row.id) === selected) ?? runs.data?.[0]
+  const [area, setArea] = useState('')
+  const teams = Object.assign({}, ...(runs.data || []).map(row => row.areas))
+  const filtered = (runs.data || []).filter(row => !area || row.areas?.[area])
+  const run = filtered.find(row => String(row.id) === selected) ?? filtered[0]
   const path = run ? base + '/' + run.id : null
-  const details = useResource(path ? path + '?revision=' + updates : null, onExpired)
+  const scope = area ? '&team=' + area : ''
+  const details = useResource(path ? path + '?revision=' + updates + scope : null, onExpired)
   return <Panel title="Saved BET schedules">
+    {runs.data && <Select label="Revision team or area" value={area} onChange={value => { setArea(value); setNotice('') }}
+      options={[{ value: '', label: 'All BET teams' }, ...Object.entries(teams).map(([value, label]) => ({ value, label }))]} />}
+    {area && <p>Showing team stops, revisions and exports. Select all teams to pause, resume or delete the entire run.</p>}
     {notice && <p role="status">{notice}</p>}
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No BET schedules found.</p> : <>
       <Select label="BET schedule run" value={String(run.id)} onChange={setSelected}
-        options={runs.data.map(row => ({ value: String(row.id), label: row.schedule_name + ' · ' + row.status }))} />
-      <p>{run.owner} · {run.start_date?.slice(0, 10)} to {run.end_date?.slice(0, 10)} · {run.unfinished} unfinished BET stops</p>
-      {['Published', 'Paused'].includes(run.status) && <BetRunState key={run.id + ':' + run.status} run={run} path={path}
+        options={filtered.map(row => ({ value: String(row.id), label: row.schedule_name + ' · ' + row.status }))} />
+      <p>{run.owner} · {run.start_date?.slice(0, 10)} to {run.end_date?.slice(0, 10)} · {run.unfinished} unfinished BET stops across this run</p>
+      {!area && ['Published', 'Paused'].includes(run.status) && <BetRunState key={run.id + ':' + run.status} run={run} path={path}
         onExpired={onExpired} onSaved={result => {
           setNotice(result.status === 'Paused' ? 'BET schedule paused.' : 'BET schedule resumed. ' + result.items + ' stops moved.')
           setUpdates(value => value + 1)
@@ -228,15 +241,15 @@ function PublishedBet({ workspace, revision, onExpired }) {
             })}
         </div>
         {details.data.summary.last_adjustment_date && <p>Latest revision {details.data.summary.last_adjustment_date.slice(0, 10)} · {details.data.summary.last_adjustment_reason}</p>}
-        <BetRunDelete key={run.id + ':delete:' + updates} run={run} path={path} stops={details.data.stops} onExpired={onExpired}
+        {!area && <BetRunDelete key={run.id + ':delete:' + updates} run={run} path={path} stops={details.data.stops} onExpired={onExpired}
           onDeleted={result => {
             setNotice('Deleted ' + result.name + ' and ' + result.items + ' stops.')
             setSelected('')
             setUpdates(value => value + 1)
-          }} />
-        <BetStopEditor key={run.id + ':' + updates} path={path} rows={details.data.stops} onExpired={onExpired}
+          }} />}
+        <BetStopEditor key={run.id + ':' + updates + scope} path={path} rows={details.data.stops} onExpired={onExpired}
           onSaved={() => { setNotice('BET stop saved.'); setUpdates(value => value + 1) }} />
-        {run.status === 'Published' && <BetRunState key={run.id + ':adjust:' + updates} run={run} path={path}
+        {run.status === 'Published' && <BetRunState key={run.id + ':adjust:' + updates + scope} run={run} path={path}
           stops={details.data.stops} deferred={details.data.deferred_choices} onExpired={onExpired} onSaved={result => {
             setNotice(result.marked ? result.items + ' stops marked ' + result.marked + '. Dates unchanged.'
               : 'BET schedule adjusted. ' + result.items + ' selected stops moved.' +
@@ -248,7 +261,7 @@ function PublishedBet({ workspace, revision, onExpired }) {
             ['daily', 'Daily Summary Excel', details.data.stops.length],
             ['deferred', 'Deferred WO Swaps Excel', details.data.stops.some(row => row.work_type === 'Deferred Work Order')]]
             .filter(([, , available]) => available).map(([key, label]) => <a key={key} className="button"
-              href={'/api/' + path + '?export=' + key}><Download size={16} /> {label}</a>)}
+              href={'/api/' + path + '?export=' + key + scope}><Download size={16} /> {label}</a>)}
         </div>
         <Grid id="id" columns={{ schedule_date: 'Date', stop: 'Stop', store_number: 'Store', address: 'Address',
           city: 'City', team_name: 'Team', work_type: 'Work type', status: 'Status', notes: 'Notes' }}
