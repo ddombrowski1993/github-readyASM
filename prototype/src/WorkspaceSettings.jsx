@@ -117,20 +117,23 @@ function HardDelete({ workspace, onExpired }) {
   return <Panel title="Hard delete" subtitle="Permanently remove an employee or store record. Use inactive status for records with operational history.">
     <form className="filterbar" onSubmit={event => { event.preventDefault(); choose(''); setQuery(search); setPage(1) }}>
       <Select label="Record type" value={kind} disabled={busy}
-        onChange={value => { choose(''); setKind(value); setPage(1) }}
+        onChange={value => { choose(''); setSearch(''); setQuery(''); setKind(value); setPage(1) }}
         options={[{ value: 'employee', label: 'Employee' }, { value: 'store', label: 'Store' }]} />
-      <label className="select-control">Find a record<input value={search} disabled={busy} maxLength={120} onChange={event => setSearch(event.target.value)} /></label>
+      <label className="select-control">Find a record<input value={search} disabled={busy} maxLength={120}
+        placeholder={kind === 'employee' ? 'Employee name' : 'Store number'}
+        onChange={event => { choose(''); setSearch(event.target.value) }} /></label>
       <Button type="submit" disabled={busy}>Search records</Button>
     </form>
     {error || !data ? <Pending error={error} /> : <div className="filterbar">
-      <Select label="Record" value={selected} disabled={busy} onChange={choose} options={[
+      <Select label="Record" value={selected} disabled={busy || search !== query} onChange={choose} options={[
         { value: '', label: 'Choose a record' }, ...data.rows.map(row => ({ value: String(row.id),
-          label: row.label + ' · ' + (row.active ? 'Active' : 'Inactive') })),
+          label: row.label + ' · #' + row.id + ' · ' + (row.active ? 'Active' : 'Inactive') })),
       ]} />
       <Button disabled={busy || page === 1} onClick={() => { choose(''); setPage(value => value - 1) }}>Previous records</Button>
       <Button disabled={busy || page * 25 >= data.total} onClick={() => { choose(''); setPage(value => value + 1) }}>Next records</Button>
       <label className="select-control">Type DELETE to confirm<input value={confirmation} disabled={busy || !record}
         onChange={event => setConfirmation(event.target.value)} /></label>
+      {record && <p role="status">Selected {kind} <strong>{record.label} · #{record.id}</strong> in workspace {workspace}</p>}
       <Button variant="primary" disabled={busy || !record || confirmation !== 'DELETE'} onClick={remove}>Permanently delete record</Button>
     </div>}
     {notice && <p role="status">{notice}</p>}

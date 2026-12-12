@@ -1,0 +1,90 @@
+// Run through test_settings_browser_lifecycle against its disposable fixture only.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const port = Number(process.argv[2])
+assert(Number.isInteger(port) && port > 0 && port <= 65535)
+const origin = 'http://127.0.0.1:' + port
+
+async function exercise(browser, user, width) {
+  const page = await browser.newPage({ viewport: { width, height: 850 }, isMobile: width < 500, hasTouch: width < 500 })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.setDefaultTimeout(10000)
+  const button = name => page.getByRole('button', { name, exact: true })
+  const label = name => page.getByLabel(name, { exact: true })
+  await page.goto(origin + '/?page=Manager+tools&workspace=3')
+  await page.locator('[name=identifier]').fill(user)
+  await page.locator('[name=password]').fill('test-password')
+  await button('Sign in').click()
+  if (user !== 'member') {
+    await button('Managed accounts').click()
+    const search = label('Search managed accounts…')
+    await page.getByRole('rowheader', { name: 'member Sample' }).waitFor()
+    await search.fill('outside')
+    assert.equal(await page.getByRole('rowheader', { name: 'outside Sample' }).count(), Number(user === 'admin'))
+    await search.fill('member Sample')
+    await button('Open workspace dashboard').click()
+  }
+  await page.waitForURL(/page=dashboard&workspace=3/)
+  const settings = origin + '/?page=Settings&workspace='
+  await page.goto(settings + '3')
+  if (user !== 'admin') {
+    await page.waitForURL(/page=dashboard&workspace=3/)
+    assert.equal((await page.request.get(origin + '/api/workspaces/3/settings/wipe')).status(), 403)
+  } else {
+    await button('Workspace wipe').click()
+    await page.getByText(/Wipe is blocked/).waitFor()
+    assert(await button('Wipe workspace records').isDisabled())
+    await button('Hard delete').click()
+    await label('Record type').selectOption('store')
+    const remove = button('Permanently delete record')
+    const confirm = label('Type DELETE to confirm')
+    await page.locator('option').filter({ hasText: /^101 · #/ }).first().waitFor({ state: 'attached' })
+    await label('Record').selectOption('1')
+    await confirm.fill('DELETE')
+    await remove.click()
+    await page.getByText(/related records/).waitFor()
+    await label('Find a record').fill('45201')
+    assert(await remove.isDisabled())
+    assert(await label('Record').isDisabled())
+    await button('Search records').click()
+    await label('Record').selectOption({ index: 1 })
+    await page.locator('strong').filter({ hasText: /45201 · #/ }).waitFor()
+    assert.equal(await confirm.inputValue(), '')
+    await confirm.fill('DELETE')
+    await remove.click()
+    await page.getByText('Record deleted.').waitFor()
+    await page.reload()
+    await button('Audit log').click()
+    await page.getByRole('cell', { name: 'admin hard delete' }).waitFor()
+    await button('Status').click()
+    await page.getByText('Workspace table maintenance').click()
+    assert(await button('Create or update tables').isDisabled())
+    await page.getByLabel(/Confirm table maintenance/).check()
+    await button('Create or update tables').click()
+    await page.getByText(/Workspace tables checked/).waitFor()
+    await page.goto(settings + '4')
+    await button('Workspace wipe').click()
+    await page.locator('strong').filter({ hasText: /^outside$/ }).waitFor()
+    await label('Administrator password').fill('test-password')
+    await label('Type WIPE to confirm').fill('WIPE')
+    assert(await button('Wipe workspace records').isDisabled())
+    await page.getByLabel(/I understand this permanently/).check()
+    await button('Wipe workspace records').click()
+    await page.getByText('Workspace records cleared.').waitFor()
+    await page.reload()
+    await button('Audit log').click()
+    await page.getByRole('cell', { name: 'workspace data wiped' }).waitFor()
+  }
+  assert.deepEqual(errors, [])
+  await page.close()
+}
+
+;(async () => {
+  const browser = await chromium.launch({ args: ['--no-sandbox'] })
+  try {
+    for (const user of ['member', 'manager', 'admin']) await exercise(browser, user, user === 'manager' ? 1280 : 390)
+  } finally {
+    await browser.close()
+  }
+})().catch(error => { console.error(error); process.exitCode = 1 })

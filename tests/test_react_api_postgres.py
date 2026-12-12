@@ -3963,6 +3963,23 @@ def test_pmt_published_manual_review_and_removal(api_environment):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_settings_browser_lifecycle(api_environment, monkeypatch):
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.stores (store_number, store_name, active, created_at, updated_at)
+            values ('45201', 'Disposable fixture', true, now(), now());
+        """)
+    run_browser_workflow(monkeypatch, "settings_lifecycle.cjs")
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select count(*) from public.app_users")) == 5
+        assert connection.scalar(text("select count(*) from fp_member.stores")) == 1
+        assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+        assert connection.scalar(text("select count(*) from fp_outside.stores")) == 0
+        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
+        assert connection.scalar(text("select count(*) from fp_outside.audit_log where action_type='workspace data wiped'")) == 1
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_equipment_browser_lifecycle(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "equipment_lifecycle.cjs")
     with api_environment.connect() as connection:
