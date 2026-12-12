@@ -6,6 +6,7 @@ import { Button, Panel, Select } from './ui'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const PmtManage = lazy(() => import('./PmtManage'))
+const PmtRotation = lazy(() => import('./PmtRotation'))
 const PmtScheduleImport = lazy(() => import('./PmtScheduleImport'))
 const PmtAssignmentImport = lazy(() => import('./PmtAssignmentImport'))
 const publications = {
@@ -35,6 +36,7 @@ export default function PmtPlanning({ workspace, navigate, initialRun = '', onEx
   const endpoint = 'workspaces/' + workspace + '/pmt-planning'
   const [revision, setRevision] = useState(0)
   const [manage, setManage] = useState(Boolean(initialRun))
+  const [rotation, setRotation] = useState(false)
   const [importing, setImporting] = useState(false)
   const [assigning, setAssigning] = useState(false)
   const [assignmentRevision, setAssignmentRevision] = useState(0)
@@ -45,8 +47,10 @@ export default function PmtPlanning({ workspace, navigate, initialRun = '', onEx
       action={<div className="help-actions"><Button variant="primary" onClick={() => setManage(!manage)}>{manage ? 'Close schedule manager' : 'Manage published routes'}</Button>
         <Button onClick={() => setAssigning(!assigning)}>{assigning ? 'Close assignments' : 'Import PMT assignments'}</Button>
         <Button onClick={() => { setScheduleFile(null); setImporting(!importing) }}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>
+        <Button onClick={() => setRotation(!rotation)}>{rotation ? 'Close rotation review' : 'Rotation gaps'}</Button>
         <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>
         <Button onClick={() => navigate('Published schedules')}>Published schedules</Button></div>} />
+    {rotation && <Suspense fallback={<Pending />}><PmtRotation key={revision} workspace={workspace} endpoint={endpoint} onExpired={onExpired} /></Suspense>}
     {assigning && <Suspense fallback={<Pending />}><PmtAssignmentImport key={workspace} workspace={workspace} onExpired={onExpired}
       openSchedule={file => { setScheduleFile(file); setImporting(true); setAssigning(false) }}
       onSaved={() => { setRevision(value => value + 1); setAssignmentRevision(value => value + 1) }} /></Suspense>}

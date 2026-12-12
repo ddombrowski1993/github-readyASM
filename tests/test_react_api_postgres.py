@@ -1865,6 +1865,93 @@ def test_pmt_rebuild_balance(api_environment):
             assert conn.scalar(text("select assigned_brand_team_id from fp_member.stores where id=1")) == 1
 
 
+def test_pmt_rotation_and_completion(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    peer = "/api/workspaces/4/pmt-planning/"
+    manage = "/api/workspaces/3/pmt-manage/1"
+    url = "/api/workspaces/3/pmt-planning/"
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            insert into fp_member.stores (store_number, active, assigned_pmt_employee_id, created_at, updated_at)
+            values ('202',true,1,now(),now()), ('303',true,1,now(),now()), ('404',true,2,now(),now());
+            update fp_member.schedule_items set completion_notes='Original' where id=1;
+            insert into fp_member.schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                 pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-15',2,2,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-02-18',1,3,1,1,'PMT','Rain Delay',false,now(),now()),
+                   (1,'2027-01-15',1,4,2,1,'Calibration','Scheduled',false,now(),now());
+        """))
+    with TestClient(create_app(), base_url=origin) as client:
+        headers = {"Origin": origin}
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+
+        def send(path, values):
+            return client.post(path, json=values, headers=headers)
+
+        def rotation(body, action=""):
+            return send(url + "rotation" + action, body)
+
+        version = client.get(manage).json()["version"]
+        changes = {"version": version, "edits": [
+            {"id": i, "completed_on": "2027-01-21", "note": "Service verified"} for i in (1, 2)]}
+        for bad, status in (({"id": 1, "completed_on": "bad"}, 400), ({"id": 4, "completed_on": "2027-01-12"}, 409)):
+            assert send(manage + "/review", {**changes, "edits": [bad]}).status_code == status
+        check = send(manage + "/review", changes).json()
+        assert check["rows"][0]["notes"] == "Original | Completed on 2027-01-21 | Service verified"
+        commit = changes | {"confirm": True, "signature": check["signature"]}
+        assert send(manage + "/save", commit).json()["updated"] == 2
+        assert send(manage + "/save", commit).status_code == 409
+        assert client.get(manage).json()["counts"]["manual"] == 2
+        period = {"start": "2027-01", "months": 2}
+        for bad, code in (({"run": 2}, 409), ({"months": 13}, 400)):
+            assert rotation(period | bad).status_code == code
+        result = rotation(period)
+        assert result.is_success, result.text
+        review = result.json()
+        assert {(r["store_number"], r["status"]) for r in review["gaps"]} == {("404", "Not Scheduled"), ("303", "Rain Delay")}
+        assert len(review["gaps"]) == 2
+        assert [r["assigned_stores_not_scheduled"] for r in review["summary"]] == [1, 0]
+        assert review["summary"][1]["scheduled_not_completed"] == 1
+        assert len(review["backlog"]) == 2
+        body = period | {"signature": review["signature"], "confirm": True}
+        assert send(peer + "rotation-save", body).status_code == 403
+        assert client.post(url + "rotation-save", json=body).status_code == 403
+        assert rotation(body | {"confirm": False}, "-save").status_code == 400
+        assert rotation(body | {"months": 1}, "-save").status_code == 409
+        for action in ("-export", "-backlog"):
+            workbook = load_workbook(BytesIO(rotation(body, action).content))
+            rows = list(workbook["Report"].values)
+            assert "priority_score" not in rows[0]
+            assert {row[rows[0].index("store_number")] for row in rows[1:]} == {"404", "303"}
+        assert rotation(body, "-save").json() == {"created": 2, "updated": 0}
+        assert rotation(body, "-save").status_code == 409
+        next_review = rotation(period).json()
+        record = next(row for row in next_review["backlog"] if row["backlog_id"] and row["store_number"] == "303")
+        assert record["status"] == "Not Completed"
+        edits = [{"kind": "backlog", "id": record["backlog_id"], "status": "Overdue", "reason": "Changed", "notes": "Review"},
+                 {"kind": "stop", "id": 3, "status": "Completed", "reason": "Completed on 2027-02-20"}]
+        request = body | {"signature": next_review["signature"], "edits": edits}
+        assert rotation(request | {"edits": [edits[1] | {"id": 1}]}, "-edit").status_code == 409
+        assert rotation(request, "-edit").json() == {"updated": 2, "created": 0}
+        assert rotation(request, "-edit").status_code == 409
+        assert rotation(period).json()["gaps"][0]["store_number"] == "404"
+        run = rotation({"run": 1}).json()
+        assert len(run["gaps"]) == 1 and run["gaps"][0]["store_number"] == "404"
+        run_body = {"run": 1, "signature": run["signature"], "confirm": True}
+        assert rotation(run_body, "-save").json() == {"created": 0, "updated": 1}
+        assert rotation(run_body, "-save").status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.execute(text("select pmt_schedule_run_id from fp_member.pmt_schedule_backlog where store_id=4")).one() == (1,)
+            assert conn.execute(text("select status, notes from fp_member.pmt_schedule_backlog where store_id=3")).one() == ("Overdue", "Review")
+            assert conn.scalar(text("select status from fp_member.schedule_items where id=3")) == "Completed"
+            assert conn.scalar(text("select status from fp_member.schedule_items where id=4")) == "Scheduled"
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
+
+
 def test_pmt_health(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -2466,6 +2553,10 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         recon_history = reconciliation + f"/{published['run_id']}/history"
         snapshot_options = client.get(reconciliation, params=selection).json()["snapshots"]
         transfer_snapshot = next(row for row in snapshot_options if "before reconciliation" in row["run_name"])
+        fresh_scan = client.get(reconciliation, params={"all-dates": "true"}).json()
+        assert transfer_snapshot["id"] not in {row["pmt_schedule_run_id"] for row in fresh_scan["conflicts"]}
+        assert not fresh_scan["conflicts"]
+        assert fresh_scan["diagnostics"]["schedule_items_loaded"] == 2
         package = client.get(recon_history, params={"snapshot": transfer_snapshot["id"]})
         assert package.is_success, package.text[:400]
         package_book = load_workbook(BytesIO(package.content), read_only=True)

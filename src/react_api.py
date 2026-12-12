@@ -2187,6 +2187,13 @@ def process_pmt_planning(request, data):
     operation = request.path_params["operation"]
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if operation in ("rotation", "rotation-save", "rotation-edit", "rotation-export", "rotation-backlog"):
+                from src.react_pmt_rotation import review
+                response = review(session, data, operation, actor["email"] or actor["username"])
+                if isinstance(response, bytes):
+                    return Response(response, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    headers={"Content-Disposition": f'attachment; filename="pmt-{operation}.xlsx"'})
+                return JSONResponse(response)
             if operation == "draft":
                 return JSONResponse(react_pmt_planning.draft_preview(session, data))
             variant = operation.removeprefix("draft-")

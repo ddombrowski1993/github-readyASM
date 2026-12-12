@@ -25,7 +25,7 @@ STATUSES = ("Scheduled", "Needs Rescheduled", "Rescheduled", "Rain Delay", "Not 
 
 def published(session):
     return json_records(reader.read_query("""
-        select id, run_name, cycle_start, cycle_end from pmt_schedule_runs
+        select id, run_name, cycle_start, cycle_end, months from pmt_schedule_runs
         where lower(trim(status)) = 'published' order by created_at desc, id desc
     """, session=session))
 
@@ -538,6 +538,8 @@ def cleanup(session, run_id, data, actor, action):
 
 
 def change(session, run_id, data, actor, *, save):
+    from src.pmt_rotation import completed_notes
+
     edits = data.get("edits")
     if (not isinstance(edits, list) or not 1 <= len(edits) <= 1000
             or any(not isinstance(row, dict) or type(row.get("id")) is not int for row in edits)
@@ -561,6 +563,16 @@ def change(session, run_id, data, actor, *, save):
             raise TerritoryConflict("Only active stops still assigned to the scheduled PMT can be changed.")
         change_row = {"id": edit["id"], "store": item["store_number"], "technician": item["technician"],
                       "before": f"{item['schedule_date']} · #{item['sequence_number']} · {item['status']}"}
+        if "completed_on" in edit:
+            try:
+                completed_on = date.fromisoformat(edit["completed_on"])
+            except (TypeError, ValueError):
+                raise ValueError("Choose a valid completion date.") from None
+            note = edit.get("note", "")
+            if not isinstance(note, str):
+                raise ValueError("Enter a text completion note.")
+            edit = {"id": edit["id"], "status": "Completed", "date": item["schedule_date"],
+                    "sequence": item["sequence_number"], "notes": completed_notes(item["notes"], completed_on, note.strip())}
         if edit.get("remove") is True:
             removals.append(edit["id"])
             preview.append({**change_row, "after": "Remove from schedule", "notes": item["notes"]})
@@ -603,7 +615,9 @@ def change(session, run_id, data, actor, *, save):
     deleted = writes.delete_pmt_schedule_items_in_session(session, removals) if removals else 0
     if count + deleted != len(preview):
         raise TerritoryConflict("Some stops changed. No edits were saved.")
-    session.add(AuditLog(action_type="pmt manual schedule order updated", table_name="pmt_schedule_runs",
+    completing = all("completed_on" in edit for edit in edits)
+    session.add(AuditLog(action_type="pmt stores marked completed" if completing else "pmt manual schedule order updated",
+                         table_name="pmt_schedule_runs",
                          record_id=run_id, description=f"{actor} updated {count} stops and removed {deleted}. "
                          f"Reviewed item IDs: {[row['id'] for row in preview]}"))
     session.commit()

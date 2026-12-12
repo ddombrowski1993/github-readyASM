@@ -432,7 +432,11 @@ def scan(effective_date, run_id=None, ignore_effective_date=False, *, query, wor
         "effective_date": effective_date,
         "scan_start_date": scan_start_date,
     }
-    run_filter_sql = ""
+    # Snapshot items deliberately retain their original status. They are never open work.
+    run_filter_sql = """
+        and coalesce(lower(trim(r.status)), '') not in ('draft','snapshot','archived','historical')
+        and coalesce(lower(trim(sch.status)), '') not in ('snapshot','archived','historical')
+    """
     if run_id:
         run_filter_sql = "and si.pmt_schedule_run_id = :run_id"
         params["run_id"] = int(run_id)
@@ -600,13 +604,17 @@ def scan(effective_date, run_id=None, ignore_effective_date=False, *, query, wor
             group by assigned_pmt_employee_id
         ) assigned on assigned.employee_id = e.id
         left join (
-            select employee_id, count(*) as future_schedule_items
-            from schedule_items
-            where upper(coalesce(work_type, '')) like '%PMT%'
-              and schedule_date >= :scan_start_date
-              and coalesce(nullif(lower(trim(status)), ''), 'scheduled') not in ('completed','complete','cancelled','canceled','skipped','deleted','transferred','superseded','archived')
-              and employee_id is not null
-            group by employee_id
+            select si.employee_id, count(*) as future_schedule_items
+            from schedule_items si
+            left join pmt_schedule_runs r on r.id=si.pmt_schedule_run_id
+            left join schedules sch on sch.id=si.schedule_id
+            where upper(coalesce(si.work_type, '')) like '%PMT%'
+              and si.schedule_date >= :scan_start_date
+              and coalesce(nullif(lower(trim(si.status)), ''), 'scheduled') not in ('completed','complete','cancelled','canceled','skipped','deleted','transferred','superseded','archived')
+              and coalesce(lower(trim(r.status)), '') not in ('draft','deleted','snapshot','archived','historical')
+              and coalesce(lower(trim(sch.status)), '') not in ('deleted','snapshot','archived','historical')
+              and si.employee_id is not null
+            group by si.employee_id
         ) scheduled on scheduled.employee_id = e.id
         where e.active = true and e.role = 'PMT'
         order by e.full_name
@@ -630,7 +638,7 @@ def scan(effective_date, run_id=None, ignore_effective_date=False, *, query, wor
         affected = active_pmts[active_pmts["reconciliation_status"] == "Affected"].copy()
         protected = active_pmts[active_pmts["reconciliation_status"].str.startswith("Protected")].copy()
     schedule_runs_params = {}
-    schedule_runs_filter_sql = ""
+    schedule_runs_filter_sql = "coalesce(lower(trim(status)), '') not in ('draft','snapshot','archived','historical') and"
     if run_id:
         schedule_runs_filter_sql = "id = :run_id and"
         schedule_runs_params["run_id"] = int(run_id)
@@ -1496,7 +1504,11 @@ def updated_schedule_export(rows):
         "schedule_date", "sequence_number", "technician", "assigned_technician", "store_number",
         "address", "city", "state", "zip", "status", "cycle_label", "schedule_source", "notes",
     ]
-    output = pmt_excel_output_rows(rows[[col for col in columns if col in rows.columns]])
+    return pmt_report_excel(rows[[col for col in columns if col in rows.columns]])
+
+
+def pmt_report_excel(rows):
+    output = pmt_excel_output_rows(rows)
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
         output.to_excel(writer, index=False, sheet_name="Report")

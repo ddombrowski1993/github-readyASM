@@ -231,6 +231,38 @@ function Cleanup({ plan, path, onExpired, onSaved, deleting = false }) {
   </details>
 }
 
+function Completions({ rows, busy, edited, submit, reset }) {
+  const [ids, setIds] = useState([])
+  const [note, setNote] = useState('')
+  const [date, setDate] = useState(() => {
+    const now = new Date()
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+  })
+  return <details className="help-section">
+    <summary>Mark PMT stores completed · {rows[0].technician} · {month(rows[0])}</summary>
+    {edited ? <p>Save or discard pending route edits before recording completions.</p> : <>
+      <p>Only select visits that took place. The original schedule date and previous notes will be retained.</p>
+      <div className="filterbar">
+        <label className="select-control">Completed date<input type="date" value={date} disabled={busy}
+          onChange={event => { setDate(event.target.value); reset() }} /></label>
+        <label className="select-control">Completion note<input value={note} maxLength={8000} disabled={busy}
+          onChange={event => { setNote(event.target.value); reset() }} /></label>
+      </div>
+      <Grid id="schedule_item_id" rows={rows.map(row => ({ ...row, done: <input type="checkbox" disabled={busy}
+        aria-label={'Mark completed ' + row.store_number} checked={ids.includes(row.schedule_item_id)}
+        onChange={event => {
+          setIds(event.target.checked ? [...ids, row.schedule_item_id] : ids.filter(id => id !== row.schedule_item_id))
+          reset()
+        }} /> }))} columns={{ done: 'Complete', sequence_number: 'Stop', store_number: 'Store',
+        city: 'City', status: 'Recorded status', notes: 'Previous notes' }} />
+      <Button disabled={busy || !date || !ids.length} onClick={() => submit(false, ids.map(id => ({
+        id, completed_on: date, note,
+      })))}>Review completions ({ids.length})</Button>
+    </>}
+  </details>
+}
+
+
 function RouteEditor({ rows, plan, path, onExpired, onSaved }) {
   const [edits, setEdits] = useState({})
   const [review, setReview] = useState(null)
@@ -259,15 +291,15 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved }) {
     stage(Object.fromEntries(next.map((row, index) => [key(row), { ...values(row), sequence: index + 1 }])))
     setPage(Math.floor(at / 25) + 1)
   }
-  async function submit(save) {
+  async function submit(save, batch = null) {
     setBusy(true); setProblem('')
     try {
       const result = await post(path + (save ? '/save' : '/review'), {
-        version: plan.version, edits: Object.values(edits),
+        version: plan.version, edits: batch || review?.batch || Object.values(edits),
         ...(save ? { signature: review.signature, confirm: confirmed } : {}),
       })
       if (save) onSaved(result)
-      else { setReview(result); setConfirmed(false) }
+      else { setReview({ ...result, batch }); setConfirmed(false) }
     } catch (error) {
       setReview(null); setConfirmed(false)
       if (error.status === 401) onExpired()
@@ -290,6 +322,8 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved }) {
         routes={[visible.filter(row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude)).map(row => [row.longitude, row.latitude])]}
         describe={row => [values(row).date, 'Stop ' + values(row).sequence, row.city]} />
     </Suspense>}
+    <Completions rows={rows} busy={busy} edited={!!Object.keys(edits).length} submit={submit}
+      reset={() => { setReview(null); setConfirmed(false); setProblem('') }} />
     <p className="thresholds">Review changes before saving. Removing a stop leaves its store assignment intact. Reloading or switching plans, technicians or months discards pending edits.</p>
     <Grid id="id" columns={{ store: 'Store', date: 'Date', sequence: 'Stop', status: 'Status', notes: 'Notes', remove: 'Remove' }}
       rows={ordered.slice((page - 1) * 25, page * 25).map(row => {
