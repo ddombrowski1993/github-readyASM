@@ -1533,6 +1533,126 @@ def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, 
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_pmt_import_existing_schedule(api_environment):
+    import json
+    from urllib.parse import quote
+    from openpyxl import Workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    url = "/api/workspaces/3/pmt-schedule-import"
+    workbook = Workbook()
+    workbook.active.append(["Cover"])
+    workbook.active.append(["Choose Routes"])
+    routes = workbook.create_sheet("Routes")
+    routes.append(["Assigned PMT", "Site Number", "Month", "Date", "Route Order", "Status", "Comments"])
+    routes.append(["Technician, Field", "00101", "2028-01-01", "", 2, "Scheduled", "Visit"])
+    routes.append(["Field Technician", "101", "2028-01-01", "", 3, "Scheduled", "Duplicate"])
+    routes.append(["Second PMT", "Store #101", "", "2028-02-08", 4, "Completed", "Finished"])
+    routes.append(["Missing Employee", "999", "", "invalid", 1, "", ""])
+    buffer = BytesIO()
+    workbook.save(buffer)
+
+    with TestClient(create_app(), base_url=origin) as client:
+        def upload(options=None, path=url, name="plan.xlsx", payload=buffer.getvalue()):
+            return client.post(path, headers={
+                "Content-Type": "application/octet-stream", "Origin": origin,
+                "X-PMT-Options": quote(json.dumps(options or {})),
+            }, params={"name": name}, content=payload)
+
+        assert client.post("/api/login", headers={"Origin": origin}, json={"identifier": "member", "password": "test-password"}).is_success
+        assert upload(name="bad.xls", payload=b"not a sheet").status_code == 400
+        assert upload({"sheet": "Absent"}).status_code == 400
+        assert upload().json()["missing"]
+        options = {"sheet": "Routes", "title": "Prior cycle"}
+        preview = upload(options)
+        assert preview.is_success, preview.text
+        data = preview.json()
+        assert data["ready"] == 2 and data["technicians"] == 2 and data["stores"] == 1
+        assert len(data["problems"]) == 4 and not data["blocked"]
+        assert [row["schedule_date"][:10] for row in data["rows"]] == ["2028-01-03", "2028-02-08"]
+        assert [row["sequence_number"] for row in data["rows"]] == [1, 1]
+        assert data["mapping"]["store_number"] == "Site Number"
+        save = options | {"mapping": data["mapping"], "signature": data["signature"], "confirm": True}
+        assert upload(save).status_code == 400
+        save["acceptWarnings"] = True
+        assert upload(save, path=url.replace("/3/", "/4/")).status_code == 403
+        assert upload(save | {"title": "Changed"}).status_code == 409
+        assert upload(save | {"mapping": data["mapping"] | {"notes": ""}}).status_code == 409
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
+            conn.execute(text("update fp_member.stores set active=false where id=1"))
+        assert upload(save).status_code == 409
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.stores set active=true where id=1"))
+        saved = upload(save)
+        assert saved.is_success, saved.text
+        assert saved.json()["created"] == 2
+        assert upload(save).status_code == 409
+        detail = client.get("/api/workspaces/3/pmt-manage/" + str(saved.json()["run_id"])).json()
+        assert detail["name"] == "Prior cycle"
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""
+                select employee_id,store_id,status,completion_notes from fp_member.schedule_items
+                where pmt_schedule_run_id=:id order by schedule_date
+            """), {"id": saved.json()["run_id"]}).all() == [(1, 1, "Scheduled", "Visit"), (2, 1, "Completed", "Finished")]
+            assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
+        csv = b"Tech,Branch,Date,State\nSecond PMT,101,2027-01-10,OH\n"
+        overlap = upload(name="test.csv", payload=csv).json()
+        assert overlap["mapping"]["status"] == ""
+        assert "January cycle" in overlap["blocked"][0]
+        assert upload({"confirm": True, "signature": overlap["signature"]}, name="test.csv", payload=csv).status_code == 409
+
+
+@pytest.mark.parametrize("extension", ["xls", "xlsm"])
+def test_pmt_import_excel_formats(api_environment, extension):
+    from zipfile import ZipFile
+    from urllib.parse import quote
+    import json
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    data = [["PMT", "Location", "Date"], ["Field Technician", "101", "2028-03-03"]]
+    payload = BytesIO()
+    if extension == "xls":
+        xlwt = pytest.importorskip("xlwt")
+        book = xlwt.Workbook()
+        sheet = book.add_sheet("Plan")
+        for i, row in enumerate(data):
+            for j, value in enumerate(row):
+                sheet.write(i, j, value)
+        book.save(payload)
+    else:
+        from openpyxl import Workbook
+        workbook = Workbook()
+        for row in data:
+            workbook.active.append(row)
+        source = BytesIO()
+        workbook.save(source)
+        with ZipFile(source) as original, ZipFile(payload, "w") as target:
+            for name in original.namelist():
+                entry = original.read(name)
+                if name == "[Content_Types].xml":
+                    entry = entry.replace(b"openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+                                          b"ms-excel.sheet.macroEnabled.main+xml")
+                target.writestr(name, entry)
+
+    origin = "https://field-planner.example.test"
+    url = "/api/workspaces/3/pmt-schedule-import?name=test." + extension
+    with TestClient(create_app(), base_url=origin) as client:
+        headers = {"Origin": origin}
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        headers["Content-Type"] = "application/octet-stream"
+        preview = client.post(url, headers=headers, content=payload.getvalue()).json()
+        assert preview["rows"][0]["store_number"] == "101"
+        headers["X-PMT-Options"] = quote(json.dumps({"confirm": True, "signature": preview["signature"]}))
+        saved = client.post(url, headers=headers, content=payload.getvalue())
+        assert saved.json()["created"] == 1
+        detail = client.get("/api/workspaces/3/pmt-manage/" + str(saved.json()["run_id"])).json()
+        assert detail["rows"][0]["schedule_date"] == "2028-03-03"
+
+
 def test_pmt_selected_conflicts(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

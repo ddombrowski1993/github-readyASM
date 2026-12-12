@@ -6,6 +6,7 @@ import { Button, Panel, Select } from './ui'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const PmtManage = lazy(() => import('./PmtManage'))
+const PmtScheduleImport = lazy(() => import('./PmtScheduleImport'))
 const publications = {
   'new-cycle': {
     label: 'Start a New Cycle', review: 'Review new cycle', save: 'Publish new cycle',
@@ -33,12 +34,16 @@ export default function PmtPlanning({ workspace, navigate, onExpired }) {
   const endpoint = 'workspaces/' + workspace + '/pmt-planning'
   const [revision, setRevision] = useState(0)
   const [manage, setManage] = useState(false)
+  const [importing, setImporting] = useState(false)
   const { data, error } = useResource(endpoint + '?rev=' + revision, onExpired, true)
   return <><h1>PMT Monthly Scheduler</h1>
     <Panel title="Planning workspace" subtitle="Generate a draft or review a carryover-priority route using current PMT assignments."
       action={<><Button variant="primary" onClick={() => setManage(!manage)}>{manage ? 'Close schedule manager' : 'Manage published routes'}</Button>
+        <Button onClick={() => setImporting(!importing)}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>
         <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>
         <Button onClick={() => navigate('Published schedules')}>Published schedules</Button></>} />
+    {importing && <Suspense fallback={<Pending />}><PmtScheduleImport key={workspace} workspace={workspace} onExpired={onExpired}
+      onSaved={() => { setRevision(value => value + 1); setManage(true) }} /></Suspense>}
     {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate} onExpired={onExpired} /></Suspense>}
     {error && data && <p role="alert">{error}</p>}
     {!data ? <Pending error={error} /> : data.technicians.length ? <>

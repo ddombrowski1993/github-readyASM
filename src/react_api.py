@@ -1753,6 +1753,21 @@ def pmt_import_choices(request):
         return safe_json(react_carryover_import.choices(session, date.today()))
 
 
+async def pmt_schedule_import(request):
+    from urllib.parse import unquote
+
+    require_origin(request)
+    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    try:
+        options = json.loads(unquote(request.headers.get("x-pmt-options", "{}")))
+        if not isinstance(options, dict) or not isinstance(options.get("sheet", ""), str):
+            raise ValueError()
+    except ValueError:
+        raise ApiError(400, "Check the workbook options.") from None
+    filename, payload = await read_file(request, 10 * 1024 * 1024)
+    return await run_in_threadpool(process_pmt_import, request, schema, actor, filename, payload, options)
+
+
 async def pmt_import_workbook(request):
     require_origin(request)
     actor, _, schema = await run_in_threadpool(workspace_context, request)
@@ -1760,11 +1775,17 @@ async def pmt_import_workbook(request):
     return await run_in_threadpool(process_pmt_import, request, schema, actor, filename, payload)
 
 
-def process_pmt_import(request, schema, actor, filename, payload):
+def process_pmt_import(request, schema, actor, filename, payload, schedule_options=None):
     lock = request.app.state.equipment_import_lock
     if not lock.acquire(blocking=False):
         raise ApiError(429, "Another workbook is being processed. Try again shortly.")
     try:
+        if schedule_options is not None:
+            from src.react_pmt_import import schedule
+            with workflows.workspace_session(request.app.state.engine, schema) as session:
+                return JSONResponse(schedule(
+                    session, schema, actor["email"] or actor["username"], filename, payload, schedule_options,
+                ))
         preview = react_carryover_import.parse(filename, payload)
         with workflows.workspace_session(request.app.state.engine, schema) as session:
             result = react_carryover_import.review_or_save(session, preview, request.query_params,
@@ -3600,6 +3621,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/bet-published/{run:int}/delete", bet_published_delete, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}/stops/{stop:int}", bet_published_stop, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-schedule-import", pmt_schedule_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-manage", pmt_manage_read),
         Route("/api/workspaces/{workspace}/pmt-manage/{run:int}", pmt_manage_read),
         Route("/api/workspaces/{workspace}/pmt-manage/{run:int}/{action}", pmt_manage_write, methods=["POST"]),
