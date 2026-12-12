@@ -3085,7 +3085,7 @@ def equipment_store_detail(request):
         if snapshot is None:
             raise ApiError(404, "Reporting snapshot not found.")
         try:
-            result = workflows.equipment_store_detail(session, snapshot, number, params.get("mode", "all"), params.get("source"))
+            result = workflows.equipment_store_detail(session, snapshot, number, params.get("mode", "all"), params.get("source"), params)
         except ValueError as error:
             raise ApiError(400, str(error)) from None
     if result is None:
@@ -3098,6 +3098,9 @@ def equipment_store_detail(request):
     if not 0 < len(table) <= limit:
         raise ApiError(400, f"Choose a store status with data and no more than {limit:,} rows.")
     context = f"{details['number']} · {snapshot['cycle']} · Data as of {snapshot['date']}"
+    for key in ("equipment", "status"):
+        if params.get(key):
+            context += " · " + params[key]
     return equipment_document("Equipment Store Report", context, {"Work Orders": table}, output,
                               f"equipment-store-{details['number']}")
 

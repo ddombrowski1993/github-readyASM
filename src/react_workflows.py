@@ -647,7 +647,7 @@ def equipment_outstanding(session, snapshot, filters, params, page):
     return result, context, tables
 
 
-def equipment_store_detail(session, snapshot, number, mode, source):
+def equipment_store_detail(session, snapshot, number, mode, source, filters=None):
     from src.equipment_report_tables import SCHEDULE_DETAIL, columns
 
     cycle = snapshot["cycle"].replace("-H", " H")
@@ -662,6 +662,9 @@ def equipment_store_detail(session, snapshot, number, mode, source):
     matches = plan[plan["store"].eq(number)]
     if records.empty and matches.empty:
         return None
+    for key in ("equipment", "status"):
+        if filters and filters.get(key):
+            records = records[records[key].eq(filters[key])]
     locations = equipment_schedule.operational_stores(session, {number})
     if locations.empty:
         locations = matches
@@ -901,9 +904,12 @@ def equipment_report(session, snapshot, filters, params):
 
 def equipment_planned_progress(session, snapshot, filters, source, month, technician, page,
                                store_status=None, detail_kind="stores", priority=None):
+    from src.equipment_report_tables import SCHEDULE_DETAIL
+
     cycle = snapshot["cycle"].replace("-H", " H")
     months = [month.isoformat() for month in metrics.cycle_months(cycle)]
-    if month and month not in months:
+    relative_months = {"Prior months": "lt", "Current month": "eq", "Future months": "gt"}
+    if month and month not in months and month not in relative_months:
         raise ValueError("Choose a scheduled month in this reporting cycle.")
     sources, source, plan = equipment_schedule_source(session, cycle, source)
     frame, config = equipment_reporting_data(session, snapshot)
@@ -929,23 +935,34 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     detail = progress
     if priority:
         detail = detail[priorities[priority]]
-    if month:
+    as_of = snapshot["date"].replace(day=1)
+    if month in relative_months:
+        detail = detail[getattr(detail["scheduled_month"], relative_months[month])(as_of)]
+    elif month:
         detail = detail[detail["scheduled_month"].astype(str).eq(month)]
     if technician is not None:
         detail = detail[detail["scheduled_technician"].eq(technician)]
     start = (page - 1) * 25
     status_options = [equipment_schedule.COMPLETE, equipment_schedule.PARTIAL, equipment_schedule.NOT_STARTED,
-                      equipment_schedule.STARTED, equipment_schedule.MISSING]
+                      equipment_schedule.STARTED, equipment_schedule.MISSING, "Only 1–3 WOs remaining",
+                      "Assignment discrepancies", "Work In Progress", "Overdue incomplete"]
     if store_status is not None and store_status not in status_options:
         raise ValueError("Choose a valid scheduled store status.")
-    fields = ["store", "scheduled_month", "scheduled_technician", "completion_status", "closed",
-              "eligible", "open", "other_assignee_wos"]
+    fields = [*SCHEDULE_DETAIL, "other_assignee_wos"]
     if detail_kind == "orders":
         # Match the legacy drill-down: include open work at selected stores even
         # when the work order is reported under a different assignee.
         open_stores = detail.loc[detail["open"].gt(0), "store"]
         detail = frame.loc[frame["store"].isin(open_stores) & frame["open"]].sort_values(["store", "wo"])
         fields = metrics.DETAIL_COLUMNS
+    elif store_status == "Only 1–3 WOs remaining":
+        detail = detail[detail["open"].between(1, 3)]
+    elif store_status == "Assignment discrepancies":
+        detail = detail[detail["assignment_mismatch"]]
+    elif store_status == "Work In Progress":
+        detail = detail[detail["wip"].gt(0)]
+    elif store_status == "Overdue incomplete":
+        detail = detail[detail["open"].gt(0) & detail["scheduled_month"].lt(as_of)]
     elif store_status:
         detail = detail[detail["completion_status"].eq(store_status)]
     return {

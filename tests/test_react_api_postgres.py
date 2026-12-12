@@ -6458,6 +6458,10 @@ def test_equipment_planned_progress_and_earlier_unfinished(api_environment):
         assert {row["store"] for row in detail["stores"]} == {"101", "303"}
         missing_status = next(row["completion_status"] for row in detail["stores"] if row["store"] == "303")
         assert [row["store"] for row in client.get(path, params={"store_status": missing_status}).json()["stores"]] == ["303"]
+        assert client.get(path, params={"store_status": "Only 1–3 WOs remaining"}).json()["stores"][0]["store"] == "101"
+        assert client.get(path, params={"store_status": "Work In Progress"}).json()["total"] == 0
+        for period in ("Prior months", "Current month", "Future months"):
+            assert client.get(path, params={"month": period}).status_code == 200
         with api_environment.begin() as connection:
             connection.exec_driver_sql("""
                 UPDATE fp_member.equipment_reporting_work_orders
@@ -6466,6 +6470,8 @@ def test_equipment_planned_progress_and_earlier_unfinished(api_environment):
         params = {"month": "2027-01-01", "technician": "Field Technician", "detail": "orders"}
         orders = client.get(path, params=params).json()["orders"]
         assert [(row["wo"], row["technician"]) for row in orders] == [("WO-open", "Second PMT")]
+        mismatches = client.get(path, params={"store_status": "Assignment discrepancies"}).json()["stores"]
+        assert [(row["store"], row["eligible_assigned"], row["eligible"]) for row in mismatches] == [("101", 0, 1)]
         assert client.get(path, params={**params, "month": "2027-02-01"}).json()["orders"] == []
         assert client.get(path, params={"detail": "orders"}).status_code == 400
         assert client.get(path, params={"asm": "unmatched"}).json()["total"] == 0
@@ -6665,6 +6671,10 @@ def test_equipment_store_detail_and_quick_exports(api_environment):
         assert all_orders["location"]["current_pmt"] == "Field Technician"
         assert all_orders["schedule"][0]["scheduled_technician"] == "Field Technician"
         assert all_orders["totals"]["completion"] == .5
+        scoped = client.get(path, params={"store": "101", "equipment": "Bean-to-Cup", "status": "Accepted"}).json()
+        assert scoped["totals"]["eligible"] == scoped["schedule"][0]["eligible_assigned"] == 1
+        assert scoped["schedule"][0]["assigned_completion"] == 0
+        assert client.get(path, params={"store": "101", "status": "Cancelled"}).json()["total"] == 0
         assert {row["wo"] for row in all_orders["orders"]} == {"WO-complete", "WO-open"}
         params = {"store": "101", "mode": "open"}
         filtered = client.get(path, params=params).json()

@@ -1404,6 +1404,9 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
     setOpenOnly(outstanding)
     if (outstanding || key === 'technician') ordersPanel.current?.focus()
   }
+  function lookup(number, source) {
+    setStoreLookup({ number, source, equipment: filters.equipment, status: filters.status })
+  }
   return <><Panel title="Reporting scope">{data ? <div className="filterbar">
     {Object.entries(fields).map(([key, label], index) => <Select key={key} label={label} value={filters[key] ?? ''} options={[{ value: '', label: 'All' }, ...data.filters[key].filter(Boolean)]} onChange={value => {
       if (key === 'equipment') selectScope({ ...filters, equipment: value }, overviewTech)
@@ -1441,7 +1444,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
       onScope={scope => selectScope({ ...scope, equipment: filters.equipment, status: filters.status })} />
     <details className="panel"><summary>Equipment team and technician analysis</summary>
       <EquipmentTeam key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/team'} filters={filters}
-        thresholds={data.thresholds} onExpired={onExpired} onStore={number => setStoreLookup({ number })}
+        thresholds={data.thresholds} onExpired={onExpired} onStore={lookup}
         onReport={(technician, source) => {
           setReportPreset(previous => ({ technician, source, revision: (previous?.revision ?? 0) + 1 }))
           reportPanel.current.open = true
@@ -1468,12 +1471,12 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
       onExpired={onExpired} referenceRevision={referenceRevision} />
     <details className="panel"><summary>Incomplete stores and work orders</summary>
       <EquipmentIncomplete key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/incomplete'} filters={filters}
-        referenceRevision={referenceRevision} onExpired={onExpired} onStore={number => setStoreLookup({ number })} />
+        referenceRevision={referenceRevision} onExpired={onExpired} onStore={lookup} />
     </details>
     <details className="panel"><summary>Outstanding Equipment PMs</summary>
       <EquipmentOutstanding key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/outstanding'}
         filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired}
-        onStore={number => setStoreLookup({ number })} />
+        onStore={lookup} />
     </details>
     <EquipmentSnapshotHistory key={JSON.stringify([filters, overviewTech])} initialTech={overviewTech} path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
@@ -1490,7 +1493,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
     </details>
     <details className="panel">
       <summary>PMT schedule and store progress</summary>
-      <EquipmentPlannedProgress key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/planned'}
+      <EquipmentPlannedProgress key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/planned'} onStore={lookup}
         filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
     <Panel title="Equipment work orders" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" />}>
@@ -1718,7 +1721,7 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
         <Grid id="wo" rows={data.detail.rows} columns={{ wo: 'Work order', store: 'Store', description: 'Description',
           equipment: 'Equipment', technician: 'Technician', status: 'Status', raw_status: 'Source status', priority: 'Priority',
           asm: 'ASM', vendor: 'Vendor', dispatched: 'Dispatched' }}
-          action={row => <Button onClick={() => onStore(row.store)}>View technician store {row.store}</Button>} />
+          action={row => <Button onClick={() => onStore(row.store, data.source)}>View technician store {row.store}</Button>} />
         <Pager page={page} total={data.detail.total} setPage={setPage} />
       </>}
       </div>
@@ -1776,7 +1779,7 @@ function EquipmentIncomplete({ path, filters, referenceRevision, onExpired, onSt
   const maxOpen = Math.max(1, ...data.by_technician.map(row => row.open_wos))
   const scheduled = settings.population === 'Scheduled PMT stores'
   const unscheduled = Boolean(settings.unscheduled_store)
-  const action = row => <Button onClick={() => onStore(row.store)}>View incomplete store {row.store}</Button>
+  const action = row => <Button onClick={() => onStore(row.store, data.source)}>View incomplete store {row.store}</Button>
   return <>
     <div className="filterbar">
       <Select label="Incomplete store schedule source" value={data.source} options={data.sources}
@@ -2015,7 +2018,7 @@ function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, on
         <Grid id="wo" rows={data.orders.map(row => ({ ...row, scheduled_month: row.scheduled_month ? formatReleaseMonth(row.scheduled_month) : 'Unscheduled' }))}
           columns={{ wo: 'Work order', store: 'Store', scheduled_month: 'Scheduled month', description: 'Description',
             status: 'Status', priority: 'Priority', technician: 'Technician', vendor: 'Vendor' }}
-          action={row => <Button onClick={() => onStore(row.store)}>View equipment store {row.store}</Button>} />
+          action={row => <Button onClick={() => onStore(row.store, data.source)}>View equipment store {row.store}</Button>} />
         <Pager page={page} total={data.total} setPage={setPage} />
         {data.total > 0 && <div className="filterbar">{[['xlsx', 'Excel', 125000], ['pdf', 'PDF', 5000]].map(([format, label, limit]) =>
           reportRows <= limit && <a key={format} className="button secondary" href={'/api/' + query + '&format=' + format}>
@@ -2025,7 +2028,24 @@ function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, on
   </>
 }
 
+function EquipmentStoreProgress({ rows, action }) {
+  const rate = value => value == null ? '—' : (value * 100).toFixed(1) + '%'
+  return <Grid action={action} rows={rows.map(row => ({ ...row,
+    scheduled_month: row.scheduled_month ? formatReleaseMonth(row.scheduled_month) : 'Unscheduled',
+    completion: rate(row.completion), assigned_completion: rate(row.assigned_completion),
+    assignment_mismatch: row.assignment_mismatch ? 'Review' : '—',
+    ambiguous_schedule: row.ambiguous_schedule ? 'Review' : '—',
+  }))} columns={{ store: 'Store', scheduled_month: 'Scheduled month', scheduled_technician: 'Scheduled technician',
+    completion_status: 'Store status', completion: 'Store completion', closed: 'Completed orders', eligible: 'Eligible orders',
+    open: 'Open orders', total: 'All orders', cancelled: 'Cancelled', unknown: 'Unknown', other_assignee_wos: 'Orders with another assignee',
+    total_assigned: 'Assigned orders', eligible_assigned: 'Eligible assigned', closed_assigned: 'Completed assigned',
+    open_assigned: 'Open assigned', assigned_completion: 'Assigned completion', assignment_mismatch: 'Assignment mismatch',
+    ambiguous_schedule: 'Ambiguous schedule' }} />
+}
+
 function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevision }) {
+  const heading = useRef(null)
+  const [scope, setScope] = useState({})
   const [expanded, setExpanded] = useState(false)
   const [input, setInput] = useState('')
   const [store, setStore] = useState('')
@@ -2037,21 +2057,27 @@ function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevisio
   useEffect(() => {
     if (!selectedStore) return
     setExpanded(true)
+    setSource(selectedStore.source || '')
+    setScope({ equipment: selectedStore.equipment || '', status: selectedStore.status || '' })
+    setMode('all')
+    heading.current?.focus()
     setInput(selectedStore.number)
     startLookup(selectedStore.number)
   }, [selectedStore])
-  const params = new URLSearchParams({ store, source, mode, page, rev: referenceRevision })
+  const params = new URLSearchParams({ ...scope, store, source, mode, page, rev: referenceRevision })
   const query = path + '?' + params
   const { data, error } = useResource(store ? query : null, onExpired)
   const totals = data?.totals
   return <details className="panel" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary>Find a store in Equipment Reporting</summary>
-    <form className="filterbar" onSubmit={event => { event.preventDefault(); startLookup(input.trim()) }}>
+    <summary ref={heading}>Find a store in Equipment Reporting</summary>
+    <form className="filterbar" onSubmit={event => { event.preventDefault(); setScope({}); setMode('all'); startLookup(input.trim()) }}>
       <label className="select-control">Equipment store number
         <input value={input} inputMode="numeric" maxLength={32} required onChange={event => setInput(event.target.value)} />
       </label>
       <Button type="submit" variant="primary">Find equipment store</Button>
     </form>
+    {(scope.equipment || scope.status) && <p>Store scope · {[scope.equipment, scope.status].filter(Boolean).join(' · ')}
+      <Button onClick={() => { setScope({}); setMode('all'); setPage(1) }}>Show all store orders</Button></p>}
     {store && (data ? <>
       <h3>Store {data.number}</h3>
       {data.location && <p>{data.location.address} · Current PMT: {data.location.current_pmt || 'Unassigned'}</p>}
@@ -2062,9 +2088,10 @@ function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevisio
           onChange={value => { setMode(value); setPage(1); setMessage('') }} />
       </div>
       <p>{totals.eligible} eligible · {totals.closed} complete · {totals.open} open · {totals.cancelled} cancelled · {totals.unknown} unknown</p>
-      {!!data.schedule.length && <Grid id="store" rows={data.schedule.map(row => ({ ...row, scheduled_month: formatReleaseMonth(row.scheduled_month) }))}
-        columns={{ scheduled_month: 'Scheduled month', scheduled_technician: 'Scheduled technician', completion_status: 'Scheduled store progress',
-          total_assigned: 'Assigned work orders', other_assignee_wos: 'Other assignees' }} />}
+      <Grid rows={[{ ...totals, completion: totals.completion == null ? '—' : (totals.completion * 100).toFixed(1) + '%',
+        workload: totals.workload?.toFixed(1) }]} columns={{ total: 'Work orders', wip: 'In progress', completion: 'Completion',
+        technicians: 'Technicians', workload: 'Average workload', stores: 'Reporting stores', other: 'Other orders' }} />
+      {!!data.schedule.length && <EquipmentStoreProgress rows={data.schedule} />}
       <Grid id="wo" rows={data.orders} columns={{ wo: 'Work order', description: 'Description', equipment: 'Equipment',
         technician: 'Reported technician', status: 'Status', raw_status: 'Source status', priority: 'Priority',
         asm: 'ASM', rsm: 'RSM', vendor: 'Vendor', dispatched: 'Month dispatched' }}
@@ -2203,7 +2230,7 @@ function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpire
   </details>
 }
 
-function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds, onExpired }) {
+function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds, onExpired, onStore }) {
   const [open, setOpen] = useState(false)
   const [source, setSource] = useState('')
   const [mode, setMode] = useState('Work orders')
@@ -2215,7 +2242,7 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
   const params = new URLSearchParams({ ...filters, page, rev: referenceRevision, detail: detailKind, ...(source && { source }),
     ...(priority && { priority }),
     ...(storeStatus && detailKind === 'stores' && { store_status: storeStatus }),
-    ...(selection && { month: selection.month, technician: selection.technician }) })
+    ...(selection?.month && { month: selection.month }), ...(selection?.technician && { technician: selection.technician }) })
   const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
   const reset = () => { setSelection(null); setDetailKind('stores'); setStoreStatus(''); setPriority(''); setPage(1) }
   if (!open) return <p><Button onClick={() => setOpen(true)}>Load schedule progress</Button></p>
@@ -2261,21 +2288,25 @@ function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds
         open: 'Open work orders', later_completed_wos: 'Work orders completed in later months' }} />
     <h3>{detailKind === 'stores' ? 'Scheduled store details' : 'Outstanding work at scheduled stores'}</h3>
     {priority && <p>{priority} <Button onClick={reset}>Clear operational priority</Button></p>}
-    {selection && <div className="filterbar"><span>{selection.technician} · {formatReleaseMonth(selection.month)}</span>
-      <Select label="Scheduled detail" value={detailKind} options={[{ value: 'stores', label: 'Scheduled stores' },
-        { value: 'orders', label: 'Outstanding work orders' }]} onChange={value => { setDetailKind(value); setPage(1) }} />
+    <div className="filterbar">
+      <Select label="Scheduled month filter" value={selection?.month || ''} options={[{ value: '', label: 'All months' },
+        'Prior months', 'Current month', 'Future months', ...data.months.map(value => ({ value, label: formatReleaseMonth(value) }))]}
+        onChange={month => { setSelection({ ...selection, month }); setDetailKind('stores'); setPage(1) }} />
+      <Select label="Scheduled technician filter" value={selection?.technician || ''}
+        options={[{ value: '', label: 'All technicians' }, ...Array.from(technicians.keys()).filter(Boolean)]}
+        onChange={technician => { setSelection({ ...selection, technician }); setDetailKind('stores'); setPage(1) }} />
+      {selection?.month && selection.technician && <Select label="Scheduled detail" value={detailKind} options={[{ value: 'stores', label: 'Scheduled stores' },
+        { value: 'orders', label: 'Outstanding work orders' }]} onChange={value => { setDetailKind(value); setPage(1) }} />}
       <Button onClick={reset}>Show all scheduled stores</Button>
-    </div>}
+    </div>
     {detailKind === 'stores' ? <>
     <Select label="Scheduled store status" value={storeStatus} options={[{ value: '', label: 'All statuses' }, ...data.store_statuses]}
       onChange={value => { setStoreStatus(value); setPage(1) }} />
-    <Grid id="store" rows={data.stores.map(row => ({ ...row, scheduled_month: formatReleaseMonth(row.scheduled_month) }))}
-      columns={{ store: 'Store', scheduled_month: 'Scheduled month', scheduled_technician: 'Scheduled technician',
-        completion_status: 'Store status', closed: 'Completed orders', eligible: 'Eligible orders',
-        open: 'Open orders', other_assignee_wos: 'Orders with another assignee' }} />
+    <EquipmentStoreProgress rows={data.stores} action={row => <Button onClick={() => onStore(row.store, data.source)}>View scheduled store {row.store}</Button>} />
     </> : <Grid id="wo" rows={data.orders} columns={{ store: 'Store', wo: 'Work order', description: 'Description',
       equipment: 'Equipment', technician: 'Reported technician', status: 'Status', raw_status: 'Source status',
-      priority: 'Priority', asm: 'ASM', vendor: 'Vendor', dispatched: 'Month dispatched' }} />}
+      priority: 'Priority', asm: 'ASM', vendor: 'Vendor', dispatched: 'Month dispatched' }}
+      action={row => <Button onClick={() => onStore(row.store, data.source)}>View scheduled store {row.store}</Button>} />}
     <Pager page={page} total={data.total} setPage={setPage} />
     <details>
       <summary>Schedule and reporting reconciliation</summary>
