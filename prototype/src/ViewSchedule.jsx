@@ -176,6 +176,14 @@ function WorkspaceSchedule({ workspace, navigate, onExpired }) {
   const setDate = (key, value) => {
     if (value) { setRange(previous => ({ ...previous, [key]: value })); setPage(1) }
   }
+  const selectWeek = (offset, anchor = range.start) => {
+    const start = new Date(anchor + 'T12:00:00')
+    start.setDate(start.getDate() - (start.getDay() + 6) % 7 + offset * 7)
+    const end = new Date(start)
+    end.setDate(start.getDate() + 6)
+    setRange({ start: dateText(start), end: dateText(end) })
+    setPage(1)
+  }
   const mapStores = rows.filter(row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude))
   return <>
     <Panel title="Schedule view" subtitle="Review store visits by service or compare all three services side by side.">
@@ -200,6 +208,11 @@ function WorkspaceSchedule({ workspace, navigate, onExpired }) {
         </>}
         <Button onClick={() => setMap(!map)}>{map ? 'Hide schedule map' : 'Show schedule map'}</Button>
       </div>
+      {!groupIsAll && <div className="filterbar" role="group" aria-label="Agenda week">
+        <Button variant="secondary" onClick={() => selectWeek(-1)}>Previous week</Button>
+        <Button variant="secondary" onClick={() => selectWeek(0, weeks.start)}>This week</Button>
+        <Button variant="secondary" onClick={() => selectWeek(1)}>Next week</Button>
+      </div>}
       <div className="filterbar" role="group" aria-label="Related workflows">
         {schedulerPages[group] && <Button variant="secondary" onClick={() => navigate(schedulerPages[group])}>
           Open {group === 'calibration' ? 'Calibration Scheduler' : schedulerPages[group]}
