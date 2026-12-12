@@ -1263,6 +1263,49 @@ function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
 }
 
+function TechnicianChart({ title, height, children }) {
+  const frame = useRef(null)
+  const drag = useRef(null)
+  const [zoom, setZoom] = useState(100)
+  const [wheel, setWheel] = useState(false)
+  useEffect(() => {
+    if (!wheel) return
+    const node = frame.current
+    const onWheel = event => {
+      if (event.ctrlKey || event.metaKey || !event.deltaY) return
+      event.preventDefault()
+      setZoom(current => Math.max(100, Math.min(300, current + (event.deltaY < 0 ? 25 : -25))))
+    }
+    node.addEventListener('wheel', onWheel, { passive: false })
+    return () => node.removeEventListener('wheel', onWheel)
+  }, [wheel])
+  function start(event) {
+    if (event.pointerType === 'touch' || event.button !== 0) return
+    const node = event.currentTarget
+    node.setPointerCapture(event.pointerId)
+    drag.current = { id: event.pointerId, left: node.scrollLeft + event.clientX, top: node.scrollTop + event.clientY }
+  }
+  function pan(event) {
+    if (drag.current?.id !== event.pointerId) return
+    event.currentTarget.scrollTo(drag.current.left - event.clientX, drag.current.top - event.clientY)
+  }
+  return <Panel title={title}>
+    <div className="filterbar" role="group" aria-label={title + ' controls'}>
+      <Button aria-label={'Zoom out ' + title} disabled={zoom <= 100} onClick={() => setZoom(zoom - 25)}>−</Button>
+      <output>{zoom}%</output>
+      <Button aria-label={'Zoom in ' + title} disabled={zoom >= 300} onClick={() => setZoom(zoom + 25)}>+</Button>
+      <Button onClick={() => { setZoom(100); frame.current.scrollTo(0, 0); setWheel(false) }}>Reset chart</Button>
+      <label className="checkbox-row"><input type="checkbox" checked={wheel} onChange={e => setWheel(e.target.checked)} />Wheel zoom</label>
+    </div>
+    <div role="region" tabIndex={0} aria-label={title + ' chart'} ref={frame}
+      style={{ maxHeight: height, overflow: 'auto', cursor: zoom > 100 ? 'grab' : 'auto', userSelect: zoom > 100 ? 'none' : 'auto' }}
+      onPointerDown={start} onPointerMove={pan} onLostPointerCapture={() => { drag.current = null }}>
+      <div style={{ width: zoom + '%', fontSize: zoom + '%' }}>{children}</div>
+    </div>
+  </Panel>
+}
+
+
 function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport }) {
   const [opened, setOpened] = useState(false)
   const [settings, setSettings] = useState({ source: '', population: '', view: 'All', rank: 'Highest completion',
@@ -1270,6 +1313,7 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
   const [store, setStore] = useState('')
   const [page, setPage] = useState(1)
   const [chartRows, setChartRows] = useState('10')
+  const [height, setHeight] = useState(850)
   const [chartStart, setChartStart] = useState(0)
   const update = (key, value, other = {}) => {
     setSettings(current => ({ ...current, ...other, [key]: value }))
@@ -1293,28 +1337,33 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
       <Select label="Team leaderboard order" value={settings.rank} options={data.ranks} onChange={v => update('rank', v)} />
     </div>
     <details><summary>Reporting assignee classifications</summary>
+      <p>Unmatched names stay unverified until configured. Overall work-order totals retain every assignment. Set role overrides in Equipment reporting settings.</p>
       <Grid id="assignee_class" rows={data.classification} columns={{ assignee_class: 'Classification', assignees: 'Assignees',
         total_wos: 'Work orders', open_wos: 'Open', stores: 'Stores' }} />
     </details>
     {chartCount > 0 && <div className="filterbar">
+      <label className="select-control">Graph height · {height} px
+        <input type="range" aria-label="Graph height" min="500" max="1300" step="50" value={height}
+          onChange={event => setHeight(Number(event.target.value))} /></label>
       <Select label="Technicians visible in charts" value={chartRows} options={['5', '10', '25', '50']}
         onChange={value => { setChartRows(value); setChartStart(0) }} />
       <Button disabled={!chartStart} onClick={() => setChartStart(start => Math.max(0, start - visible))}>Previous chart group</Button>
       <Button disabled={chartStart + visible >= chartCount} onClick={() => setChartStart(start => start + visible)}>Next chart group</Button>
       <span>Chart rows {chartStart + 1}–{Math.min(chartStart + visible, chartCount)} of {chartCount}</span>
     </div>}
-    <Panel title="Completion leaderboard">
+    <p>Zoom with the controls or enable wheel zoom. Drag or swipe to pan. Completion is Closed Complete divided by eligible work orders.</p>
+    <TechnicianChart title="Completion leaderboard" height={height}>
       <div className="rankings">{chartWindow(data.leaderboard).map(row => <div className="rank-row" key={row.technician_key}>
-        <b>{row.technician}</b><Progress value={Math.round(row.completion * 100)} tone={completionTone(row.completion, thresholds)} />
+        <b>{row.technician}</b><Progress value={Math.round(row.completion * 1000) / 10} tone={completionTone(row.completion, thresholds)} />
         <span>{percent(row.completion)}</span><small>{row.open} open</small>
       </div>)}</div>
-    </Panel>
+    </TechnicianChart>
     <div className="dashboard-grid">
-      <Panel title="Work-order volume by technician"><EquipmentStack rows={chartWindow(data.workload)} name="technician"
-        fields={{ closed: ['Closed', '#00b86b'], accepted: ['Accepted', '#ff7a00'], wip: ['In progress', '#2563eb'] }} /></Panel>
-      <Panel title="Scheduled-store progress by technician"><EquipmentStack rows={chartWindow(data.scheduled)} name="scheduled_technician"
+      <TechnicianChart title="Work-order volume by technician" height={height}><EquipmentStack rows={chartWindow(data.workload)} name="technician"
+        fields={{ closed: ['Closed', '#00b86b'], accepted: ['Accepted', '#ff7a00'], wip: ['In progress', '#2563eb'] }} /></TechnicianChart>
+      <TechnicianChart title="Scheduled-store progress by technician" height={height}><EquipmentStack rows={chartWindow(data.scheduled)} name="scheduled_technician"
         fields={{ fully_complete: ['Complete', '#00b86b'], partial: ['Partial', '#06b6d4'], not_started: ['Not started', '#ef4444'],
-          in_progress: ['In progress', '#ff7a00'], no_data: ['Missing reporting', '#8893a3'] }} /></Panel>
+          in_progress: ['In progress', '#ff7a00'], no_data: ['Missing reporting', '#8893a3'] }} /></TechnicianChart>
     </div>
     <Grid id="technician_key" rows={ranked} columns={{ technician: 'Technician', primary_asm: 'Primary ASM', total: 'Work orders',
       closed: 'Completed', accepted: 'Accepted', wip: 'In progress', open: 'Open', completion: 'Completion', stores: 'Stores',
