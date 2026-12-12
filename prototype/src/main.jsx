@@ -48,7 +48,7 @@ const legacyPaths = {
 const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
-const comparisonPages = new Set(['Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement'])
+const comparisonPages = new Set(['My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
 })
@@ -143,7 +143,7 @@ function App() {
       .finally(() => setCheckingSession(false))
   }, [loadSession])
   async function signOut() {
-    try { await post('logout'); expire() } catch (error) { setStartupError(error.message) }
+    try { await post('logout'); window.history.replaceState(null, '', '/'); expire() } catch (error) { setStartupError(error.message) }
   }
   const toggleTheme = () => { const next = theme === 'light' ? 'dark' : 'light'; setTheme(next); localStorage.setItem('field-planner-preview-theme', next) }
   React.useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
@@ -174,7 +174,15 @@ function App() {
         <button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>Collapse sidebar</span></button></div>
     </aside>
     <div className="main-area">
-      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={value => { setUndo(null); setDrilldown(null); setWorkspace(value) }} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu"><Button icon={LogOut} onClick={signOut}>Sign out</Button></div>}</div></div></header>
+      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={value => { setUndo(null); setDrilldown(null); setWorkspace(value) }} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu">
+        <Button icon={Users} onClick={() => {
+          setProfile(false)
+          setUndo(null)
+          setWorkspace(String(session.user.id))
+          navigate('My profile')
+        }}>My own profile</Button>
+        <Button icon={LogOut} onClick={signOut}>Sign out</Button>
+      </div>}</div></div></header>
       <main className="content" key={restored?.revision}>
         {undo === workspace && <Suspense fallback={<p role="status">Loading undo review…</p>}>
           <WorkspaceUndo key={workspace} workspace={workspace} name={workspaceName} onExpired={expire}

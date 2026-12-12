@@ -55,7 +55,7 @@ small{font-size:12px}
 .profile{position:relative}
 .profile-trigger{background:none;border:0;text-align:left;padding:3px 0}
 .profile-trigger small,.person small{display:block;color:var(--muted)}
-.profile-menu{position:absolute;right:0;top:calc(100% + 9px);z-index:6;padding:8px;background:var(--surface);border-radius:12px;box-shadow:var(--shadow)}
+.profile-menu{display:grid;gap:5px;width:max-content;position:absolute;right:0;top:calc(100% + 9px);z-index:6;padding:8px;background:var(--surface);border-radius:12px;box-shadow:var(--shadow)}
 .avatar,.stat-icon{display:grid;place-items:center;flex:none;font-weight:750}
 .avatar{width:36px;height:36px;border-radius:50%;font-size:12px}
 .content{width:min(100%,1540px);margin:auto;padding:19px clamp(15px,3vw,38px) 42px;display:grid;gap:19px}
@@ -204,8 +204,13 @@ td:last-child{border-radius:0 8px 8px 0}
 .login-intro h1{font-size:clamp(41px,6vw,79px);margin:14px 0}
 .login-intro p:not(.hero-label),.login-note{color:#c7eadf}
 .login-note{font-size:12px}
-.login-body{display:grid;place-items:center;padding:45px 22px;background:var(--surface)}
-.login form{width:min(100%,405px)}
+.login-body{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;place-items:center;padding:45px 22px;background:var(--surface)}
+.login form{width:min(100%,405px);min-width:0}
+.login .filterbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));padding:10px 0}
+.login .login-field,.login .select-control{min-width:0;max-width:100%}
+.login .select-control{display:grid;gap:7px;margin-bottom:13px}
+.login .login-field input{font-size:16px}
+.login .login-links{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
 .login h2{font-size:clamp(29px,4vw,38px);margin:12px 0 6px;line-height:1.1;letter-spacing:-.05em}
 .login form p{color:var(--muted);margin-bottom:21px}
 .login-field{display:grid;gap:7px;margin-bottom:13px;font-weight:650}

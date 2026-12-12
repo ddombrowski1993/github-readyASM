@@ -853,8 +853,9 @@ def test_recovery_validates_question_and_revokes_existing_session(api_environmen
                            json={**credentials, "password": recovery["password"]}).is_success
 
 
-def test_registration_provisions_isolated_workspace_and_regular_role(api_environment):
+def test_registration_provisions_isolated_workspace_and_regular_role(api_environment, monkeypatch):
     from starlette.testclient import TestClient
+    from src import auth
     from src.auth import OWNER_ADMIN_EMAIL
     from src.react_api import create_app
 
@@ -896,6 +897,25 @@ def test_registration_provisions_isolated_workspace_and_regular_role(api_environ
         assert inspect(connection).has_table("attachment_content", schema="fp_registered_user_2")
         assert inspect(connection).has_table("undo_snapshots", schema="fp_registered_user_2")
 
+    # Compare the Streamlit sign-in routine against the same disposable account store.
+    monkeypatch.setattr(auth, "init_auth_db", lambda: None)
+    monkeypatch.setattr(auth, "_engine", lambda: api_environment)
+    monkeypatch.setattr(auth, "using_hosted_database", lambda: True)
+    with TestClient(create_app(), base_url=origin) as client:
+        for identifier, password, allowed in (
+            (" REGISTERED @Example.test ", data["password"], True),
+            ("registered-user", "incorrect", False), ("disabled", "test-password", False),
+            ("manager", "test-password", True), ("admin", "test-password", True),
+        ):
+            legacy, _ = auth.authenticate_with_reason(identifier, password)
+            response = client.post("/api/login", headers=headers, json={"identifier": identifier, "password": password})
+            assert bool(legacy) == response.is_success == allowed
+            if allowed:
+                current = client.get("/api/session").json()["user"]
+                assert current["id"] == legacy["id"] and current["role"] == legacy["account_role"]
+                assert client.post("/api/logout", headers=headers).is_success
+            assert client.get("/api/session").status_code == 401
+
 
 def test_workspace_profile_reuses_validation_and_preserves_login(api_environment):
     from starlette.testclient import TestClient
@@ -930,6 +950,14 @@ def test_workspace_profile_reuses_validation_and_preserves_login(api_environment
         assert client.get(endpoint).json()["street_address"] == "123 Fixture Ave"
         assert client.post(endpoint, headers=headers, json={**data, "position_title": "Field Operations"}).is_success
         assert client.get(endpoint).json()["position_title"] == "Field Operations"
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update public.app_users set first_name='Fixture', last_name='Updated' where id in (2,4)")
+        labels = {row["id"]: row["name"] for row in client.get("/api/session").json()["workspaces"]}
+        assert labels["2"] == "Fixture Updated · manager" and labels["3"] == "Fixture Updated · member"
+        assert "4" not in labels
+        assert client.post("/api/logout", headers=headers).is_success
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get("/api/session").json()["workspaces"] == [{"id": "3", "name": "Fixture Updated"}]
 
 
 def test_manager_claims_guard_scope_addresses_and_hierarchy(api_environment):

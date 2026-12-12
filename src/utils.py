@@ -929,6 +929,10 @@ def hybrid_return_link(*, analytics_page=None):
     if (path == "PM_Work_Order_Analytics") != (analytics_page is not None):
         return
     available = {
+        "": {"dashboard", "Manager tools"},
+        "legacy": {"dashboard", "Manager tools"},
+        "Admin_Controls": {"Admin controls"}, "Settings": {"Settings"}, "My_Profile": {"My profile"},
+        "Landscaping_Map": {"Landscaping"}, "BET_Service_Tracker": {"Brand Enhancement"},
         "Employees": {"Employees"}, "Stores": {"Stores"}, "Map_Center": {"Areas & Maps"},
         "View_Schedule": {"View Schedule", "Published schedules"}, "Scheduler": {"BET Scheduler"}, "Calibration_Scheduler": {"Calibration"},
         "PMT_Monthly_Scheduler": {"PMT Monthly Scheduler", "Schedule reconciliation", "Carryover & Backlog"},
@@ -938,7 +942,8 @@ def hybrid_return_link(*, analytics_page=None):
         "Deferred_Work_Orders": {"Deferred Work Orders"}, "Site_Visits": {"Site Visits"},
     }.get(path, {"dashboard"})
     requested = analytics_page or st.query_params.get("fp_page")
-    defaults = {"PMT_Monthly_Scheduler": "PMT Monthly Scheduler", "PM_Work_Order_Analytics": "Work Order Analytics",
+    defaults = {"": "dashboard", "legacy": "dashboard", "View_Schedule": "View Schedule",
+                "PMT_Monthly_Scheduler": "PMT Monthly Scheduler", "PM_Work_Order_Analytics": "Work Order Analytics",
                 "15_Help_How_It_Works": "Help", "Help_How_It_Works": "Help"}
     page = requested if requested in available else defaults.get(path, next(iter(available)))
     label = {"dashboard": "Dashboard", "equipment": "Equipment Reporting"}.get(page, page)

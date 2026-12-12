@@ -31,12 +31,16 @@ export default function AccountProfile({ workspace, name, onExpired, onSaved }) 
       setBusy(false)
     }
   }
+  const missing = data && Object.values(groups).flatMap(fields => Object.entries(fields)
+    .filter(([key]) => !data[key]?.trim()).map(([, label]) => label))
   return <Panel title="My profile" subtitle={name ? 'Editing account for ' + name : undefined}>
+    {!!missing?.length && <p className="thresholds">Complete the missing profile fields so managers can identify this account. Missing fields include {missing.join(', ')}.</p>}
     {notice && <p role="status">{notice}</p>}
     {failure && <p role="alert">{failure}</p>}
     {!data ? <Pending error={error} /> : <form key={revision} onSubmit={save}>
       <ProfileFields data={data} />
       <h3>Login information</h3>
+      <p>Profile changes preserve the username, email, password and role.</p>
       <div className="filterbar">
         <label className="select-control">Email<input value={data.email || ''} readOnly /></label>
         <label className="select-control">Username<input value={data.username || ''} readOnly /></label>

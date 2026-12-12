@@ -174,13 +174,23 @@ def logout(request):
 
 
 def session(request):
+    from collections import Counter
+
     user = auth_required(request)
     accounts = allowed_accounts(request.app.state.engine, user)
+
     def label(account):
-        return " ".join(filter(None, [account["first_name"], account["last_name"]])) or account["username"]
+        return " ".join(filter(None, [account["first_name"], account["last_name"]])).strip() or account["username"]
+
+    counts = Counter(label(row).casefold() for row in accounts)
+
+    def workspace_name(row):
+        name = label(row)
+        return f"{name} · {row['username']}" if counts[name.casefold()] > 1 else name
+
     return JSONResponse({
         "user": {"id": user["id"], "name": label(user), "role": user["account_role"]},
-        "workspaces": [{"id": str(row["id"]), "name": label(row)} for row in accounts],
+        "workspaces": [{"id": str(row["id"]), "name": workspace_name(row)} for row in accounts],
     })
 
 
