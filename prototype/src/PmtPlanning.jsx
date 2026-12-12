@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useState } from 'react'
 import { ArrowDown, ArrowUp, CalendarDays, MapPin } from 'lucide-react'
 import { Grid } from './workflows'
-import { Pending, post, useResource } from './live'
+import { api, Pending, post, useResource } from './live'
 import { Button, Panel, Select } from './ui'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
@@ -41,6 +41,7 @@ export default function PmtPlanning({ workspace, navigate, initialRun = '', onEx
   const [assigning, setAssigning] = useState(false)
   const [assignmentRevision, setAssignmentRevision] = useState(0)
   const [scheduleFile, setScheduleFile] = useState(null)
+  const [temporary, setTemporary] = useState(null)
   const { data, error } = useResource(endpoint + '?rev=' + revision, onExpired, true)
   return <><h1>PMT Monthly Scheduler</h1>
     <Panel title="Planning workspace" subtitle="Generate a draft or review a carryover-priority route using current PMT assignments."
@@ -52,22 +53,30 @@ export default function PmtPlanning({ workspace, navigate, initialRun = '', onEx
         <Button onClick={() => navigate('Published schedules')}>Published schedules</Button></div>} />
     {rotation && <Suspense fallback={<Pending />}><PmtRotation key={revision} workspace={workspace} endpoint={endpoint} onExpired={onExpired} /></Suspense>}
     {assigning && <Suspense fallback={<Pending />}><PmtAssignmentImport key={workspace} workspace={workspace} onExpired={onExpired}
+      onPlan={source => { setTemporary(source); setAssignmentRevision(value => value + 1) }}
       openSchedule={file => { setScheduleFile(file); setImporting(true); setAssigning(false) }}
-      onSaved={() => { setRevision(value => value + 1); setAssignmentRevision(value => value + 1) }} /></Suspense>}
+      onSaved={() => { setTemporary(null); setRevision(value => value + 1); setAssignmentRevision(value => value + 1) }} /></Suspense>}
     {importing && <Suspense fallback={<Pending />}><PmtScheduleImport key={workspace + ':' + (scheduleFile?.lastModified || '')}
       initialFile={scheduleFile} workspace={workspace} onExpired={onExpired}
       onSaved={() => { setRevision(value => value + 1); setManage(true) }} /></Suspense>}
     {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate}
       layers={data?.technicians || []} initialRun={revision ? '' : initialRun} onExpired={onExpired} /></Suspense>}
     {error && data && <p role="alert">{error}</p>}
-    {!data ? <Pending error={error} /> : data.technicians.length ? <>
+    {temporary ? <>
+      <Panel title="Temporary assignment draft" subtitle="The workbook is used only while you stay on this page. Reloading clears the temporary draft.">
+        <p>Planning from {temporary.file.name} · {temporary.source.sheet}. Check the proposed owners before saving assignments.</p>
+        <Button onClick={() => setTemporary(null)}>Discard temporary draft</Button>
+      </Panel>
+      <DraftBuilder key={'temporary' + assignmentRevision} data={temporary.data} temporary={temporary}
+        endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />
+    </> : !data ? <Pending error={error} /> : data.technicians.length ? <>
       <DraftBuilder key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />
       <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired} />
     </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p></Panel>}
   </>
 }
 
-function DraftBuilder({ data, endpoint, onExpired, refresh }) {
+function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   const [start, setStart] = useState(currentMonth)
   const [end, setEnd] = useState(currentMonth)
   const [mode, setMode] = useState(data.modes[0])
@@ -93,6 +102,13 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
   const [notice, setNotice] = useState('')
   const [confirm, setConfirm] = useState(false)
   const selected = data.technicians.filter(row => !disabled.includes(row.id))
+  function request(values) {
+    if (!temporary) return { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) }
+    const body = new FormData()
+    body.append('plan', JSON.stringify({ ...values, source: temporary.source }))
+    body.append('workbook', temporary.file, 'assignments.' + temporary.file.name.split('.').pop())
+    return { method: 'POST', body }
+  }
   const activeTarget = row => overrides[row.id] == null ? (useSaved ? row.saved_target : Number(target)) : Number(overrides[row.id])
   function invalidate() { setDraft(null); setEdits([]); setEditorOpen(false); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
   function draftParameters() {
@@ -110,7 +126,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
     invalidate()
     setBusy(true)
     try {
-      setDraft(await post(endpoint + '/draft', draftParameters()))
+      setDraft(await api(endpoint + '/draft', request(draftParameters())))
     } catch (error) {
       if (error.status === 401) onExpired()
       else setProblem(error.message)
@@ -119,10 +135,10 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
   async function publish(save) {
     setBusy(true); setProblem(''); setNotice('')
     try {
-      const result = await post(endpoint + (save ? '/publish-' + publication : '/publish-review'), {
+      const result = await api(endpoint + (save ? '/publish-' + publication : '/publish-review'), request({
         ...draftParameters(), edits, publication, name: effectiveName, draft_version: draft.draft_version,
         ...(save ? { confirm: publishConfirmed, signature: review.signature } : {}),
-      })
+      }))
       if (save) {
         invalidate()
         refresh()
@@ -142,7 +158,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
   async function applyEdits(changes) {
     setBusy(true); setProblem(''); setReview(null); setPublishConfirmed(false)
     try {
-      const updated = await post(endpoint + '/draft', { ...draftParameters(), edits: changes })
+      const updated = await api(endpoint + '/draft', request({ ...draftParameters(), edits: changes }))
       setDraft(updated)
       setEdits(changes)
       setEditorOpen(false)
@@ -155,10 +171,8 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
   async function downloadDraft(format, filters = {}) {
     setBusy(true); setProblem('')
     try {
-      const response = await fetch('/api/' + endpoint + '/draft-' + format, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...draftParameters(), edits, draft_version: draft.draft_version, ...filters }),
-      })
+      const response = await fetch('/api/' + endpoint + '/draft-' + format,
+        request({ ...draftParameters(), edits, draft_version: draft.draft_version, ...filters }))
       if (response.status === 401) { onExpired(); return }
       if (!response.ok) {
         const body = await response.json().catch(() => ({}))
@@ -231,8 +245,10 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
       </div>
       <div className="inline-edit">
         <Button type="submit" variant="primary" icon={CalendarDays} disabled={busy || !selected.length}>Generate draft</Button>
-        <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />Confirm saving targets to employee profiles</label>
-        <Button type="button" disabled={busy || !selected.length || !confirm} onClick={saveTargets}>Save monthly targets</Button>
+        {!temporary && <>
+          <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />Confirm saving targets to employee profiles</label>
+          <Button type="button" disabled={busy || !selected.length || !confirm} onClick={saveTargets}>Save monthly targets</Button>
+        </>}
       </div>
     </form>
     {problem && <p role="alert">{problem}</p>}
@@ -265,7 +281,8 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
       {!!draft.unscheduled.length && <Button disabled={busy || editorOpen} onClick={() => downloadDraft('unscheduled')}>Unscheduled stores Excel</Button>}
       <Button disabled={busy} onClick={invalidate}>Clear draft</Button>
       {editorOpen && <DraftEditor rows={draft.draft} busy={busy} apply={applyEdits} />}
-      {!!draft.draft.length && !editorOpen && <><div className="inline-edit">
+      {temporary?.changed && <p className="help-notice">To publish changed assignments, save them in Import PMT assignments and rebuild from the saved roster first.</p>}
+      {!!draft.draft.length && !editorOpen && !temporary?.changed && <><div className="inline-edit">
         <label>Schedule name <input disabled={busy} maxLength={220} value={effectiveName} onChange={event => {
           setRunName(event.target.value); setReview(null); setPublishConfirmed(false)
         }} /></label>

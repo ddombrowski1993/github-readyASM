@@ -42,8 +42,12 @@ def calendar_month(value):
 
 def properties(session):
     assignments = current_assignments_from_database(session)
-    fields = ["store_id", "store_number", "store_city", "latitude", "longitude"]
     versions = dict(session.execute(select(Employee.id, Employee.updated_at)).all())
+    return planning_options(assignments, versions)
+
+
+def planning_options(assignments, versions):
+    fields = ["store_id", "store_number", "store_city", "latitude", "longitude"]
     return {
         "modes": MODES, "directions": DIRECTIONS,
         "technicians": [{
@@ -128,7 +132,7 @@ def export_draft(draft, overflow, data, variant):
     return report_bytes(exports.pmt_excel_output_rows(frame), DRAFT_EXPORTS[variant], "PMT draft")
 
 
-def draft_preview(session, data, *, actor=None, review=False, export_format=None):
+def draft_preview(session, data, *, actor=None, review=False, export_format=None, temporary=None):
     if actor is not None:
         lock_import_writes(session)
     start = calendar_month(data.get("start"))
@@ -145,7 +149,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     identifiers = {row["id"] for row in releases}
     if len(identifiers) != len(releases):
         raise ValueError("Each technician can only be selected once.")
-    current = current_assignments_from_database(session)
+    current = current_assignments_from_database(session) if temporary is None else temporary
     by_tech = {int(identifier): rows for identifier, rows in current.groupby("employee_id", sort=False)}
     selected = []
     targets = []
@@ -229,6 +233,14 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         return payload
     if draft.empty:
         raise ValueError("Generate at least one draft stop before reviewing publication.")
+    if temporary is not None:
+        # Temporary routes may use proposed owners, but publication must use the
+        # current workspace roster and the full assignment set for coverage checks.
+        current = current_assignments_from_database(session)
+        keys = ["store_id", "employee_id"]
+        owners = set(current[keys].itertuples(index=False, name=None))
+        if not set(assignments[keys].itertuples(index=False, name=None)) <= owners:
+            raise TerritoryConflict("Save the proposed employee and store assignments before publishing this route.")
     earliest = start
     latest = planning.add_months(start, months) - timedelta(days=1)
     name = data.get("name")

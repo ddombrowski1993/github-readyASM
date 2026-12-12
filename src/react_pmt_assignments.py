@@ -143,11 +143,13 @@ def check_inputs(mapped):
                 raise ValueError(f"Review {field.replace('_', ' ')} values. Maximum length is {length}.")
 
 
-def assignments(session, schema, actor, filename, payload, options):
+def assignments(session, schema, actor, filename, payload, options, *, temporary=False):
+    from src.react_pmt_planning import planning_options
+
     result, mapped = scan(filename, payload, options)
-    save = options.get("confirm") is True
+    save = not temporary and options.get("confirm") is True
     if mapped is None:
-        if save:
+        if save or temporary:
             raise ValueError("Review the assignment mapping first.")
         return {**result, "missing": "Use separate columns for technician and store. Check any home sheet mapping."}
     check_inputs(mapped)
@@ -161,7 +163,7 @@ def assignments(session, schema, actor, filename, payload, options):
     matched, issues = imports.prepare_uploaded_assignments(mapped, employees=directory, query=query, strict=True)
     result.update({"problems": json_records(issues), "blocked": [], "rows": [], "people": [], "coordinates": []})
     if matched.empty:
-        if save:
+        if save or temporary:
             raise ValueError("No matched assignments to save.")
         return result
     ids = matched.store_id.unique().tolist()
@@ -214,8 +216,13 @@ def assignments(session, schema, actor, filename, payload, options):
         result["people"].append({"name": name, "action": action, "updates": ", ".join(updates) or "None"})
         versions.append((row["employee_id"], str(current.updated_at) if current else None, team.id if team else None))
     signature = sha256(json.dumps([schema, actor, sha256(payload).hexdigest(), result, versions], sort_keys=True).encode()).hexdigest()
+    usable = not blocks and not any(row["Severity"] == "Must Fix" for row in result["locations"])
+    if temporary:
+        if not usable or options.get("signature") != signature:
+            raise TerritoryConflict("The file, assignment mapping or workspace changed. Preview the workbook again.")
+        return records
     if not save:
-        return {**result, "signature": signature}
+        return {**result, "signature": signature, "temporary": planning_options(records, {}) if usable else None}
     if blocks or options.get("signature") != signature:
         raise TerritoryConflict("Ownership, employees or upload details changed. Review this file again.")
     if result["dated"] and options.get("confirmOwnership") is not True:

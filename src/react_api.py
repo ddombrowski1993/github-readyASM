@@ -2178,12 +2178,59 @@ def pmt_planning_properties(request):
 
 async def pmt_planning_action(request):
     require_origin(request)
+    if request.headers.get("content-type", "").partition(";")[0] == "multipart/form-data":
+        context = await run_in_threadpool(workspace_context, request)
+        operation = request.path_params["operation"]
+        if operation not in {"draft", "publish-review", *("draft-" + name for name in react_pmt_planning.DRAFT_EXPORTS),
+                             *("publish-" + name for name in react_pmt_planning.PUBLISH_ACTIONS)}:
+            raise ApiError(400, "Use a temporary assignment file only for planning.")
+        data, upload = await temporary_pmt_upload(request)
+        return await run_in_threadpool(plan_with_workbook, request, data, upload, context)
     data = await json_payload(request, limit=512 * 1024)
     return await run_in_threadpool(process_pmt_planning, request, data)
 
 
-def process_pmt_planning(request, data):
-    actor, _, schema = workspace_context(request)
+async def temporary_pmt_upload(request):
+    async def bounded():
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > 11 * 1024 * 1024:
+                raise MultiPartException("Upload too large")
+            yield chunk
+    try:
+        form = await MultiPartParser(request.headers, bounded(), max_files=1, max_fields=1,
+                                     max_part_size=512 * 1024).parse()
+    except MultiPartException:
+        raise ApiError(400, "Send a draft and one assignment workbook up to 10 MB.") from None
+    try:
+        upload = form.get("workbook")
+        data = json.loads(form.get("plan"))
+        if (not isinstance(upload, UploadFile) or not upload.filename or not isinstance(data, dict)
+                or not isinstance(data.get("source"), dict) or not isinstance(data["source"].get("sheet"), str)):
+            raise ValueError()
+        payload = await upload.read(10 * 1024 * 1024 + 1)
+        if len(payload) > 10 * 1024 * 1024:
+            raise ApiError(413, "Use an assignment workbook up to 10 MB.")
+        return data, (upload.filename, payload)
+    except (TypeError, ValueError):
+        raise ApiError(400, "Provide the reviewed assignment file, mapping and draft options.") from None
+    finally:
+        await form.close()
+
+
+def plan_with_workbook(request, data, upload, context):
+    lock = request.app.state.equipment_import_lock
+    if not lock.acquire(blocking=False):
+        raise ApiError(429, "Another workbook is being processed. Try again shortly.")
+    try:
+        return process_pmt_planning(request, data, upload, context)
+    finally:
+        lock.release()
+
+
+def process_pmt_planning(request, data, upload=None, context=None):
+    actor, _, schema = context or workspace_context(request)
     operation = request.path_params["operation"]
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
@@ -2194,12 +2241,18 @@ def process_pmt_planning(request, data):
                     return Response(response, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                     headers={"Content-Disposition": f'attachment; filename="pmt-{operation}.xlsx"'})
                 return JSONResponse(response)
+            temporary = None
+            if upload:
+                from src.react_pmt_assignments import assignments
+                temporary = assignments(session, schema, actor["email"] or actor["username"],
+                                        *upload, data["source"], temporary=True)
+            preview = partial(react_pmt_planning.draft_preview, session, data, temporary=temporary)
             if operation == "draft":
-                return JSONResponse(react_pmt_planning.draft_preview(session, data))
+                return JSONResponse(preview())
             variant = operation.removeprefix("draft-")
             if operation.startswith("draft-") and variant in react_pmt_planning.DRAFT_EXPORTS:
                 extension = react_pmt_planning.DRAFT_EXPORTS[variant]
-                content = react_pmt_planning.draft_preview(session, data, export_format=variant)
+                content = preview(export_format=variant)
                 mime = {"pdf": "application/pdf", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         "csv": "text/csv", "html": "text/html"}[extension]
                 name = "pmt-draft" if variant == extension else "pmt-draft-" + variant
@@ -2207,13 +2260,11 @@ def process_pmt_planning(request, data):
                     "Content-Disposition": f"attachment; filename={name}.{extension}",
                 })
             if operation == "publish-review":
-                return JSONResponse(react_pmt_planning.draft_preview(session, data, review=True))
+                return JSONResponse(preview(review=True))
             if operation in {"publish-" + action for action in react_pmt_planning.PUBLISH_ACTIONS}:
                 if operation != "publish-" + str(data.get("publication", "new-cycle")):
                     raise ApiError(400, "Review the chosen publication option before saving.")
-                return JSONResponse(react_pmt_planning.draft_preview(
-                    session, data, actor=actor["email"] or actor["username"],
-                ))
+                return JSONResponse(preview(actor=actor["email"] or actor["username"]))
             if operation == "targets":
                 return JSONResponse(react_pmt_planning.save_targets(session, data, actor["email"] or actor["username"]))
             if operation == "priority":

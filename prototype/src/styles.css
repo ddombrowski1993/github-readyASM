@@ -248,6 +248,10 @@ td:last-child{border-radius:0 8px 8px 0}
 .select-control select{min-width:0;text-overflow:ellipsis}
 @media(max-width:540px){
   .panel > .select-control{display:grid}
+  .filterbar > .select-control:has(input){display:grid;grid-template-columns:minmax(0,1fr);white-space:normal}
+  .filterbar > .select-control input,.inline-edit label,.inline-edit input{min-width:0;max-width:100%}
+  .panel .checkbox-row{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+  .panel .help-section .button{white-space:normal;max-width:100%}
   .inline-edit .checkbox-row{max-width:100%;align-items:flex-start}
 }
 .planning-technicians{margin-top:12px}

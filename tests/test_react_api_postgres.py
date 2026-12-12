@@ -1584,6 +1584,34 @@ def test_pmt_assignment_workbook(api_environment):
         save = options | {"mapping": result["mapping"], "addresses": result["addresses"], "signature": result["signature"],
                           "confirm": True, "confirmEmployees": True, "confirmOwnership": True, "acceptWarnings": True,
                           "fillCoordinates": True}
+        settings = result["temporary"]
+        proposal = {"source": save, "start": "2027-01", "end": "2027-02", "default_target": 1,
+                    "name": "Proposed technicians", "mode": settings["modes"][0], "direction": settings["directions"][0],
+                    "technicians": [{"id": row["id"]} for row in settings["technicians"]]}
+
+        def draft(values, action="draft", workspace="3"):
+            return client.post(f"/api/workspaces/{workspace}/pmt-planning/{action}", headers={"Origin": origin},
+                               data={"plan": json.dumps(values)}, files={"workbook": ("assignments.xlsx", buf.getvalue())})
+
+        assert draft(proposal, workspace="4").status_code == 403
+        assert draft(proposal, "targets").status_code == 400
+        assert draft(proposal | {"source": save | {"signature": "stale"}}).status_code == 409
+        temporary = draft(proposal)
+        assert temporary.is_success, temporary.text
+        rows = temporary.json()["draft"]
+        assert {(row["technician"], row["store_number"]) for row in rows} == {
+            ("Second PMT", "101"), ("New Technician", "202"),
+        }
+        assert next(row["latitude"] for row in rows if row["store_number"] == "101") == 46
+        assert draft(proposal, "publish-review").status_code == 409
+        assert draft(proposal | {"confirm": True}, "publish-new-cycle").status_code == 409
+        edited = draft(proposal | {"edits": [rows[0] | {"schedule_date": "2027-01-14", "notes": "Temporary change"}]})
+        assert edited.is_success, edited.text
+        assert any(row["notes"] == "Temporary change" for row in edited.json()["draft"])
+        report = draft(proposal | {"draft_version": temporary.json()["draft_version"]}, "draft-full")
+        from openpyxl import load_workbook
+        exported = list(load_workbook(BytesIO(report.content), read_only=True).active.values)
+        assert len(exported) == 3 and {row[0] for row in exported[1:]} == {"Second PMT", "New Technician"}
         assert upload(save, path.replace("/3/", "/4/")).status_code == 403
         for key in ["confirmEmployees", "confirmOwnership", "acceptWarnings"]:
             assert upload(save | {key: False}).status_code == 400
@@ -1598,6 +1626,7 @@ def test_pmt_assignment_workbook(api_environment):
         assert response.is_success, response.text
         assert response.json() == {"stores": 2, "technicians": 2, "created": 1, "locations": 1}
         assert upload(save).status_code == 409
+        assert draft(proposal).status_code == 409
         with api_environment.connect() as conn:
             assert conn.execute(text("""select assigned_pmt_employee_id,assigned_brand_team_id,assigned_calibration_employee_id
                                         from fp_member.stores where id=1""")).one() == (2, 1, 1)
@@ -1684,15 +1713,11 @@ def test_pmt_import_existing_schedule(api_environment):
         assert upload({"confirm": True, "signature": overlap["signature"]}, name="test.csv", payload=csv).status_code == 409
 
 
-@pytest.mark.parametrize("extension", ["xls", "xlsm"])
-def test_pmt_import_excel_formats(api_environment, extension):
+def pmt_workbook_payload(extension, data):
     from zipfile import ZipFile
-    from urllib.parse import quote
-    import json
-    from starlette.testclient import TestClient
-    from src.react_api import create_app
 
-    data = [["PMT", "Location", "Date"], ["Field Technician", "101", "2028-03-03"]]
+    if extension == "csv":
+        return BytesIO("\n".join(",".join(row) for row in data).encode())
     payload = BytesIO()
     if extension == "xls":
         xlwt = pytest.importorskip("xlwt")
@@ -1716,7 +1741,49 @@ def test_pmt_import_excel_formats(api_environment, extension):
                     entry = entry.replace(b"openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
                                           b"ms-excel.sheet.macroEnabled.main+xml")
                 target.writestr(name, entry)
+    return payload
 
+
+@pytest.mark.parametrize("extension", ["csv", "xls", "xlsm"])
+def test_pmt_assignment_formats(api_environment, extension):
+    from urllib.parse import quote
+    import json
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    payload = pmt_workbook_payload(extension, [["Store Number", "Assigned PMT"], ["101", "Second PMT"]])
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-assignment-import?name=assignments." + extension
+    with TestClient(create_app(), base_url=origin) as client:
+        headers = {"Origin": origin}
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        headers["Content-Type"] = "application/octet-stream"
+        preview = client.post(path, headers=headers, content=payload.getvalue())
+        assert preview.is_success, preview.text
+        assert preview.json()["rows"][0]["next"] == "Second PMT"
+        assert preview.json()["temporary"]["technicians"][0]["id"] == 2
+        headers["X-PMT-Options"] = quote(json.dumps({"confirm": True, "acceptWarnings": True,
+                                                     "signature": preview.json()["signature"]}))
+        result = client.post(path, headers=headers, content=payload.getvalue())
+        assert result.is_success, result.text
+        assert result.json()["stores"] == 1
+        plan = client.get("/api/workspaces/3/pmt-planning").json()
+        assert plan["technicians"][0]["name"] == "Second PMT"
+        assert plan["technicians"][0]["stores"][0]["store_number"] == "101"
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 1
+            assert conn.scalar(text("select assigned_brand_team_id from fp_member.stores where id=1")) == 1
+
+
+@pytest.mark.parametrize("extension", ["xls", "xlsm"])
+def test_pmt_import_excel_formats(api_environment, extension):
+    from urllib.parse import quote
+    import json
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    data = [["PMT", "Location", "Date"], ["Field Technician", "101", "2028-03-03"]]
+    payload = pmt_workbook_payload(extension, data)
     origin = "https://field-planner.example.test"
     url = "/api/workspaces/3/pmt-schedule-import?name=test." + extension
     with TestClient(create_app(), base_url=origin) as client:

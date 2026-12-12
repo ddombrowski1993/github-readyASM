@@ -30,7 +30,7 @@ function ReviewTable({ rows, columns }) {
   </>
 }
 
-export default function PmtAssignmentImport({ workspace, onExpired, openSchedule, onSaved }) {
+export default function PmtAssignmentImport({ workspace, onExpired, openSchedule, onSaved, onPlan }) {
   const input = useRef(null)
   const [file, setFile] = useState(null)
   const [review, setReview] = useState(null)
@@ -124,6 +124,14 @@ export default function PmtAssignmentImport({ workspace, onExpired, openSchedule
           {review.blocked.length ? <div role="alert">{review.blocked.map((message, index) => <p key={index}>{message}</p>)}</div> : <>
             <p>Saving refreshes planning and clears the unsaved draft. Existing schedules stay in place. Use reconciliation to review changes to active routes.</p>
             {!!warnings && check('acceptWarnings', 'I reviewed the warnings and unmatched rows')}
+            {review.temporary && <div className="help-section">
+              <h3>Try this territory before saving</h3>
+              <p>Use matched stores to build, edit and export routes. This replaces any open draft. No employees, assignments or targets will be saved.</p>
+              <Button disabled={busy || (!!warnings && !checks.acceptWarnings)} onClick={() => onPlan({
+                file, source: { ...options, signature: review.signature }, data: review.temporary,
+                changed: review.rows.some(row => row.current !== row.next) || review.people.some(row => row.action !== 'Existing'),
+              })}>Plan with this file</Button>
+            </div>}
             {review.dated && check('confirmOwnership', 'Change ownership even though the file contains schedule dates')}
             {needsPeople && check('confirmEmployees', 'Approve the listed employee changes')}
             {check('confirmed', 'Confirm the reviewed PMT assignments')}
