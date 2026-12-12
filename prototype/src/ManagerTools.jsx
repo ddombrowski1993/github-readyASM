@@ -78,7 +78,7 @@ function Overview({ data, navigate, openArea, nested }) {
         </div>
         <div className="weekly-services">
           {['Brand', 'Calibration'].map(service =>
-            <section className={'weekly-service ' + service.toLowerCase()} key={service}>
+            <section className={service === 'Brand' ? 'weekly-service' : 'weekly-service calibration'} key={service}>
               <h3>{service === 'Brand' ? 'Brand Enhancement' : service}</h3>
               <div><strong>{t[service + ' Scheduled Today']}</strong> scheduled today</div>
               <p>{t[service + ' Completed This Week']} completed this week · {t[service + ' Delayed']} delayed</p>
@@ -104,7 +104,82 @@ function Overview({ data, navigate, openArea, nested }) {
   </>
 }
 
-export default function ManagerTools({ navigate, onExpired, openArea }) {
+const levels = { director: 'Director', rsm: 'RSM', asm: 'ASM', technician: 'Assignee', equipment: 'Equipment category' }
+const rate = value => value == null ? 'Unavailable' : Math.round(value * 1000) / 10 + '%'
+
+function ManagedEquipment({ manager, onExpired, openEquipment }) {
+  const [period, setPeriod] = useState('')
+  const [filters, setFilters] = useState({})
+  const [level, setLevel] = useState('director')
+  const [order, setOrder] = useState('Most outstanding')
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const [loaded, setLoaded] = useState(false)
+  const params = new URLSearchParams({ manager, period, ...filters })
+  const { data, error } = useResource(loaded ? 'managed-dashboard/equipment?' + params : null, onExpired)
+  const totals = data?.totals
+  function changeLevel(value) {
+    setLevel(value)
+    setQuery('')
+    setPage(1)
+  }
+  function select(values, next = level) {
+    setPeriod(data?.period || '')
+    setFilters(values)
+    changeLevel(next)
+  }
+  const results = (data?.rankings?.[level] || []).filter(row => row.label.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => {
+      if (order === 'Most outstanding') return b.outstanding - a.outstanding || a.label.localeCompare(b.label)
+      if (order === 'Most work orders') return b.total - a.total
+      if (a.completion == null || b.completion == null) return Number(a.completion == null) - Number(b.completion == null)
+      return (order === 'Highest completion' ? -1 : 1) * (a.completion - b.completion)
+    })
+  return <Panel className="managed-equipment" title="Managed equipment performance" subtitle="Compare the latest upload per reporting scope for one date and cycle. Work orders count once across workspaces.">
+    {!loaded ? <Button onClick={() => setLoaded(true)}>Compare equipment snapshots</Button> : error ?
+      <p role="alert">{error} <Button onClick={() => { setFilters({}); setPeriod(''); setLoaded(false) }}>Reset comparison</Button></p> :
+      !data ? <Pending /> : !totals ? <p>No equipment snapshots are available in these areas.</p> : <>
+        <div className="filterbar">
+          <Select label="Snapshot date and cycle" value={data.period} options={data.periods}
+            onChange={value => { setPeriod(value); setFilters({}); changeLevel('director') }} />
+          <Button onClick={() => select({}, 'director')}>Clear equipment scope</Button>
+          {Object.entries(filters).map(([key, value]) => <Button key={key} onClick={() =>
+            select(Object.fromEntries(Object.entries(filters).filter(([name]) => name !== key)), key)}>
+            {levels[key]} · {value || 'Unspecified'} ×</Button>)}
+        </div>
+        {data.missing.length > 0 && <p role="status">No snapshot for this period · {data.missing.join(', ')}</p>}
+        <p className="thresholds">Across this period, {data.duplicates} matching copies were removed from the comparison. Completion counts closed complete orders over all eligible orders.</p>
+        {data.conflicts > 0 && <p role="alert">Conflicting work order numbers excluded from totals · {data.conflicts}. Check the original snapshots below for differences in stores, status, assignments or categories.</p>}
+        <div className="import-counts equipment-counts">
+          <span><b>{totals.total}</b>Work orders</span><span><b>{totals.closed}</b>Closed complete</span>
+          <span><b>{totals.outstanding}</b>Outstanding</span><span><b>{rate(totals.completion)}</b>Eligible completion</span>
+        </div>
+        <div className="filterbar">
+          <Select label="Compare equipment by" value={level} options={Object.entries(levels).map(([value, label]) => ({value,label}))} onChange={changeLevel} />
+          <Select label="Equipment ranking" value={order} options={['Most outstanding','Most work orders','Highest completion','Lowest completion']}
+            onChange={value => { setOrder(value); setPage(1) }} />
+          <SearchBox value={query} onChange={value => { setQuery(value); setPage(1) }} placeholder="Search equipment groups…" />
+        </div>
+        <div className="rankings">{results.slice((page - 1) * 25, page * 25).map(row =>
+          <button key={row.label} className="rank-row equipment-rank" onClick={() =>
+            select({ ...filters, [level]: row.label }, ({ director: 'rsm', rsm: 'asm', asm: 'technician', technician: 'equipment', equipment: 'technician' })[level])}>
+            <b>{row.label || 'Unspecified'}</b>
+            <Progress value={row.completion == null ? null : Math.round(row.completion * 100)} tone="blue" />
+            <strong>{row.outstanding} open</strong>
+            <small>{row.closed} of {row.eligible} eligible closed · {rate(row.completion)}</small>
+          </button>)}</div>
+        <Pager page={page} setPage={setPage} total={results.length} />
+        <details><summary>Source snapshots · {data.sources.length}</summary>
+          <p>Open the original snapshot in its workspace. Each source includes its full reporting scope.</p>
+          <div className="filterbar">{data.sources.map(row => <Button key={row.workspace + ':' + row.snapshot}
+            onClick={() => openEquipment(row)}>{row.name} · {row.label} · #{row.snapshot}</Button>)}</div>
+        </details>
+      </>}
+  </Panel>
+}
+
+
+export default function ManagerTools({ navigate, onExpired, openArea, openEquipment }) {
   const [manager, setManager] = useState('')
   const [revision, setRevision] = useState(0)
   const { data, error } = useResource('managed-dashboard?' + new URLSearchParams({ manager, revision }), onExpired)
@@ -126,5 +201,6 @@ export default function ManagerTools({ navigate, onExpired, openArea }) {
       {manager && <p>Choose an individual area below for details. Return to all managed areas for organization-wide reports.</p>}
     </Panel>
     {data ? <Overview key={manager} data={data} navigate={navigate} openArea={openArea} nested={!!manager} /> : <Pending error={error} />}
+    {data && <ManagedEquipment key={manager + ':' + revision} manager={manager} onExpired={onExpired} openEquipment={openEquipment} />}
   </>
 }

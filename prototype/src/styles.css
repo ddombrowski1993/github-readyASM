@@ -132,6 +132,7 @@ small{font-size:12px}
 .mini-rank>div>span:first-child{flex:1}
 .progress{height:7px;border-radius:99px;background:var(--track);display:block;overflow:hidden;min-width:37px;width:100%}
 .progress>span{display:block;height:100%;border-radius:inherit;background:#10b981}
+.progress>.blue{background:#2563eb}
 .progress>.orange{background:#f97316}.progress>.yellow{background:#eab308}.progress>.red{background:#ef4444}.progress>.gray{background:#94a3b8}
 .mini-rank .progress{width:30%}
 .eyebrow{color:var(--mint-text);margin-bottom:7px}
@@ -226,6 +227,10 @@ td:last-child{border-radius:0 8px 8px 0}
 .equipment-rank:hover{background:var(--hover)}
 .equipment-counts b{font-size:23px;letter-spacing:-.04em}
 .equipment-counts span:last-child b{color:var(--mint-text)}
+.managed-equipment .button{white-space:normal;overflow-wrap:anywhere;max-width:100%;padding-block:8px}
+.managed-equipment>.button{margin-top:14px}
+.managed-equipment .filterbar .select-control{max-width:100%}
+.managed-equipment .filterbar .select-control select{min-width:0}
 .weather-alert-list{display:grid;gap:8px;margin-top:14px}
 .weather-alert-list button{display:grid;grid-template-columns:minmax(140px,1fr) minmax(125px,1fr) minmax(100px,1fr) minmax(130px,1fr);align-items:center;gap:12px;border:0;text-align:left;border-radius:12px;background:var(--base);padding:14px;overflow-wrap:anywhere}
 .weather-alert-list button:hover{background:var(--hover)}

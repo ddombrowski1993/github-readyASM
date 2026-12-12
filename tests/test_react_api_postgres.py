@@ -1171,6 +1171,71 @@ def test_dashboard_equipment_workload_and_order_links(api_environment):
                 assert client.get(report.replace("/3/", "/4/"), params=who).status_code == 403
 
 
+def test_managed_equipment_distinct_periods_and_scope(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            CREATE TABLE fp_outside.equipment_reporting_snapshots AS SELECT * FROM fp_member.equipment_reporting_snapshots;
+            CREATE TABLE fp_outside.equipment_reporting_work_orders AS SELECT * FROM fp_member.equipment_reporting_work_orders;
+            UPDATE fp_outside.equipment_reporting_work_orders SET technician='Different owner' WHERE wo='WO-open';
+            INSERT INTO fp_outside.equipment_reporting_work_orders
+                SELECT * FROM fp_member.equipment_reporting_work_orders WHERE wo='WO-open';
+            UPDATE fp_outside.equipment_reporting_work_orders SET wo='UNIQUE-ICE', equipment='Ice Maker',
+                director='Other director', rsm='Other region', asm='Outside area', technician='Outside tech'
+                WHERE technician='Different owner';
+            UPDATE fp_outside.equipment_reporting_work_orders SET status='Closed Complete' WHERE wo='WO-open';
+            INSERT INTO fp_member.equipment_reporting_snapshots
+                (cycle, scope_kind, scope_label, as_of, imported_by, filename, worksheet, fingerprint, row_count, validation, status)
+            VALUES ('2027-H1','Full regional snapshot','Ohio','2027-02-12','Fixture','example.xlsx','Data','second',1,'{}','Validated'),
+                   ('2027-H1','Full regional snapshot','Ohio','2027-02-12','Fixture','example.xlsx','Data','third',1,'{}','Validated');
+            INSERT INTO fp_member.equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            SELECT case when wo='WO-open' then 2 else 3 end, wo, store, store_raw, description, technician, technician_key, is_person,
+                   asm, asm_key, rsm, director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp
+            FROM fp_member.equipment_reporting_work_orders WHERE snapshot_id=1;
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/managed-dashboard/equipment"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(path).status_code == 401
+        for user in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
+            result = client.get(path)
+            if user == "member":
+                assert result.status_code == client.get(path + "?manager=2").status_code == 403
+                continue
+            assert result.is_success, result.text
+            latest = result.json()
+            assert latest["periods"] == ["2027-02-12 · 2027-H1", "2027-01-31 · 2027-H1"]
+            assert latest["totals"]["completion"] == 1 and latest["totals"]["total"] == 1
+            assert [source["snapshot"] for source in latest["sources"]] == ["3"]
+            assert client.get(path + "?period=invalid").status_code == 400
+            assert client.get(path + "?manager=4").status_code == 403
+            prior = {"period": latest["periods"][1]}
+            older = client.get(path, params=prior)
+            assert "WO-open" not in older.text and "UNIQUE-ICE" not in older.text
+            data = older.json()
+            assert data["totals"] == {"closed": 1, "eligible": 2, "total": 2, "outstanding": 1, "completion": .5}
+            if user == "manager":
+                assert data["conflicts"] == data["duplicates"] == 0
+                assert "Outside tech" not in older.text
+                assert data["rankings"]["director"][0]["total"] == 2
+            else:
+                assert data["conflicts"] == data["duplicates"] == 1
+                assert len(data["rankings"]["director"]) == 2
+                category = client.get(path, params={**prior, "equipment": "Ice Maker"}).json()
+                assert category["rankings"]["technician"][0]["label"] == "Outside tech"
+                assert category["totals"]["outstanding"] == 1 and category["conflicts"] == 1
+                nested = client.get(path, params={**prior, "manager": "2"}).json()
+                assert nested["conflicts"] == 0 and len(nested["sources"]) == 1
+                assert nested["rankings"]["asm"][0]["outstanding"] == 1
+                empty = client.get(path, params={**prior, "asm": "missing"}).json()
+                assert empty["totals"]["completion"] is None and not empty["rankings"]["asm"]
+
+
 def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

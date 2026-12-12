@@ -3048,8 +3048,8 @@ def audit_account_action(connection, actor, identifier, action):
                    "description": f"{actor['username']} performed {action} for account {identifier}."})
 
 
-def managed_dashboard(request):
-    from src.react_management import managed_dashboard as summary
+def managed_dashboard(request, *, equipment=False):
+    from src.react_management import managed_dashboard as summary, managed_equipment
 
     actor = auth_required(request)
     if actor["account_role"] not in {"Manager", "Admin"}:
@@ -3057,9 +3057,17 @@ def managed_dashboard(request):
     engine = request.app.state.engine
     accounts = managed_account_details(engine, actor)
     try:
+        if equipment:
+            return JSONResponse(managed_equipment(engine, accounts, actor["id"], request.query_params))
         return JSONResponse(summary(engine, accounts, actor["id"], request.query_params.get("manager")))
     except PermissionError:
         raise ApiError(403, "This management scope is unavailable.") from None
+    except ValueError:
+        raise ApiError(400, "Choose an available reporting period and scope.") from None
+
+
+def managed_equipment_dashboard(request):
+    return managed_dashboard(request, equipment=True)
 
 
 def managed_operation_response(request, queue, filename):
@@ -3866,6 +3874,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", work_order_duration_rules),
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", write_work_order_duration_rule, methods=["POST"]),
         Route("/api/managed-dashboard", managed_dashboard),
+        Route("/api/managed-dashboard/equipment", managed_equipment_dashboard),
         Route("/api/managed-attendance", managed_attendance),
         Route("/api/managed-followups", managed_followups),
         Route("/api/managed-deferred", managed_deferred),
