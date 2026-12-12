@@ -2505,6 +2505,72 @@ def test_pmt_home_and_daily_routes(api_environment):
             (row["store_number"], row["schedule_date"][:10]) for row in route["draft"]]
 
 
+def test_pmt_draft_ownership(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src import pmt_schedule_writes
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-planning"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("SET LOCAL search_path TO fp_member")
+        conn.exec_driver_sql("""
+            update stores set assigned_calibration_employee_id=1;
+            insert into stores (store_number, latitude, longitude, assigned_pmt_employee_id, active, created_at, updated_at)
+            values ('202',40.2,-82,2,true,now(),now());
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        transfer = {"employee_id": 1, "target_employee_id": 2, "store_id": 1, "sequence_number": 2,
+                    "schedule_date": "2031-03-05"}
+        def plan(action="draft", path=base, **options):
+            payload = {"start": "2031-03", "end": "2031-03", "default_target": 2,
+                       "direction": "North to South", "technicians": [{"id": 1}, {"id": 2}],
+                       "name": "Draft reassignment", "mode": "Monthly store list only", "edits": [transfer], **options}
+            return client.post(path + "/" + action, headers=headers, json=payload)
+
+        def state():
+            with api_environment.connect() as connection:
+                return (connection.execute(text("select assigned_pmt_employee_id, assigned_brand_team_id, "
+                                                "assigned_calibration_employee_id from fp_member.stores where id=1")).one(),
+                        connection.scalar(text("select count(*) from fp_member.pmt_assignment_changes")))
+
+        assert plan(path=base.replace("/3/", "/4/")).status_code == 403
+        assert plan(edits=[transfer | {"target_employee_id": 999}]).status_code == 400
+        assert plan(edits=[transfer | {"status": "Completed"}]).status_code == 400
+        assert plan(default_target=1).status_code == 400
+        assert plan("publish-review", publication="add-missing").status_code == 400
+        draft = plan().json()
+        assert [row["assigned_stores"] for row in draft["targets"]] == [0, 2]
+        assert [r["technician"] for r in draft["draft"]] == ["Second PMT"] * 2
+        review = plan("publish-review", draft_version=draft["draft_version"]).json()
+        assert not review["issues"]
+        change, = review["owner_changes"]
+        assert (change["from"], change["to"]) == ("Field Technician", "Second PMT")
+        action = "publish-new-cycle"
+        options = {"confirm": True, "signature": review["signature"]}
+        assert plan(action, **options).status_code == 409
+        assert state() == ((1, 1, 1), 0)
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set updated_at=now() where id=1")
+        assert plan(action, **options, confirm_assignments=True).status_code == 409
+        options.update(signature=plan("publish-review").json()["signature"], confirm_assignments=True)
+        with monkeypatch.context() as patch:
+            def fail(*args, **kwargs):
+                raise ValueError("Test publication failure")
+            patch.setattr(pmt_schedule_writes, "publish_draft", fail)
+            assert plan(action, **options).status_code == 400
+        assert state() == ((1, 1, 1), 0)
+        saved = plan(action, **options)
+        assert saved.is_success, saved.text
+        assert state() == ((2, 1, 1), 1)
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=2 "
+                                    "and pmt_schedule_run_id=:id"), {"id": saved.json()["run_id"]}) == 2
+            assert conn.scalar(text("select change_source from fp_member.pmt_assignment_changes")) == "React PMT cycle publication"
+
+
 def test_pmt_locations(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app

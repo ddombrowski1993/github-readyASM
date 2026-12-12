@@ -42,7 +42,7 @@ def options(session):
     return {key: sorted(items, key=lambda item: item["name"].casefold()) for key, items in result.items()}
 
 
-def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None):
+def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None, change_source=None):
     layer, target, stores = data.get("layer"), data.get("target"), data.get("stores")
     if not isinstance(layer, str) or layer not in LAYERS or (target is not None and (type(target) is not int or target <= 0)):
         raise ValueError("Select a valid assignment layer and recipient.")
@@ -110,14 +110,14 @@ def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None)
         batch = batch or uuid4().hex
         for store, current in changes:
             if layer == "pmt":
-                apply_pmt_assignment_change(store, target, team_id, "React Map Assignment Editor",
+                apply_pmt_assignment_change(store, target, team_id, change_source or "React Map Assignment Editor",
                                             "Removed" if target is None else "Reassigned", batch, actor=actor)
             else:
                 setattr(store, team_field, team_id)
                 setattr(store, employee_field, target if layer == "calibration" else None)
             session.add(AuditLog(
                 action_type=f"{group.lower()} store assignment changed", table_name="stores", record_id=store.id,
-                description=f"Store {store.store_number}: {current} to {proposed} from map store editor. Actor: {actor}",
+                description=f"Store {store.store_number}: {current} to {proposed} from {change_source or 'map store editor'}. Actor: {actor}",
             ))
         for area in saved_areas:
             owner = area.team_id if layer == "bet" else area.employee_id

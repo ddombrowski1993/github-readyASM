@@ -122,6 +122,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
   const [editorOpen, setEditorOpen] = useState(false)
   const [runName, setRunName] = useState('')
   const [publishConfirmed, setPublishConfirmed] = useState(false)
+  const [confirmOwners, setConfirmOwners] = useState(false)
   const effectiveName = runName || ('PMT · ' + start + (end !== start ? ' to ' + end : ''))
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -177,15 +178,17 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
     try {
       const result = await api(endpoint + (save ? '/publish-' + publication : '/publish-review'), request({
         ...draftParameters(), edits, publication, name: effectiveName, draft_version: draft.draft_version,
-        ...(save ? { confirm: publishConfirmed, signature: review.signature } : {}),
+        ...(save ? { confirm: publishConfirmed, confirm_assignments: confirmOwners, signature: review.signature } : {}),
       }))
       if (save) {
         invalidate()
+        if (review.owner_changes.length) setStores({})
         refresh()
         setNotice('Published PMT run #' + result.run_id + ' · ' + result.created + ' created · ' + result.skipped +
           ' duplicates skipped · ' + result.archived + ' archived · ' + result.completed_kept + ' completed stops preserved from the cycle.')
       } else {
         setReview(result)
+        setConfirmOwners(false)
         setPublishConfirmed(false)
       }
     } catch (error) {
@@ -200,6 +203,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
     try {
       const updated = await api(endpoint + '/draft', request({ ...draftParameters(), edits: changes }))
       setDraft(updated)
+      if (updated.owner_changes.length) setPublication('new-cycle')
       setEdits(changes)
       setEditorOpen(false)
       setNotice('Draft changes applied. Review the updated stops before publishing.')
@@ -322,6 +326,13 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
       {!!draft.draft.length && <Button disabled={busy} onClick={() => { setEditorOpen(!editorOpen); setReview(null); setPublishConfirmed(false) }}>
         {editorOpen ? 'Close draft editor' : 'Edit draft dates and stop order'}
       </Button>}
+      {!editorOpen && !temporary && selected.length > 1 && !!draft.draft.length &&
+        <Button disabled={busy} onClick={() => { setEditorOpen(true); setReview(null); setPublishConfirmed(false) }}>Reassign draft stops</Button>}
+      {!!draft.owner_changes.length && !editorOpen && <>
+        <h3>Proposed PMT assignment changes</h3>
+        <p>Only a new cycle can save these changes. Publishing changes current PMT ownership immediately, even for a future cycle. BET and Calibration stay unchanged.</p>
+        <Grid id="id" rows={draft.owner_changes} columns={{ store: 'Store', from: 'Current technician', to: 'Proposed technician' }} />
+      </>}
       {!!draft.draft.length && !editorOpen && <div className="download-row">
         <Button disabled={busy} onClick={() => downloadDraft('xlsx')}>Draft route workbook</Button>
         <Button disabled={busy} onClick={() => downloadDraft('pdf')}>Draft route report PDF</Button>
@@ -331,13 +342,14 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
       </div>}
       {!!draft.unscheduled.length && <Button disabled={busy || editorOpen} onClick={() => downloadDraft('unscheduled')}>Unscheduled stores Excel</Button>}
       <Button disabled={busy} onClick={invalidate}>Clear draft</Button>
-      {editorOpen && <DraftEditor rows={draft.draft} busy={busy} apply={applyEdits} start={start} months={months} targets={draft.targets} />}
+      {editorOpen && <DraftEditor rows={draft.draft} busy={busy} apply={applyEdits} start={start} months={months} targets={draft.targets}
+        allowTransfer={!temporary && selected.length > 1} />}
       {temporary?.changed && <p className="help-notice">To publish changed assignments, save them in Import PMT assignments and rebuild from the saved roster first.</p>}
       {!!draft.draft.length && !editorOpen && !temporary?.changed && <><div className="inline-edit">
         <label>Schedule name <input disabled={busy} maxLength={220} value={effectiveName} onChange={event => {
           setRunName(event.target.value); setReview(null); setPublishConfirmed(false)
         }} /></label>
-        <Select label="How do you want to publish?" disabled={busy} value={publication}
+        <Select label="How do you want to publish?" disabled={busy || !!draft.owner_changes.length} value={publication}
           options={Object.entries(publications).map(([value, item]) => ({ value, label: item.label }))}
           onChange={value => { setPublication(value); setReview(null); setPublishConfirmed(false); setProblem('') }} />
         <Button onClick={() => publish(false)} disabled={busy}>{choice.review}</Button>
@@ -353,23 +365,25 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
           rows={review.overlaps.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10) }))} />}
         {review.blocked && <p role="alert">{review.blocked}</p>}
         {!review.blocked && !review.issues.length && <>
+          {!!review.owner_changes.length && <label className="checkbox-row"><input type="checkbox" checked={confirmOwners}
+            onChange={event => setConfirmOwners(event.target.checked)} />Confirm changing current PMT assignments for {review.owner_changes.length} stores</label>}
           <label className="checkbox-row"><input type="checkbox" checked={publishConfirmed} onChange={event => setPublishConfirmed(event.target.checked)} />
             {choice.confirm}</label>
-          <Button variant="primary" disabled={busy || !publishConfirmed} onClick={() => publish(true)}>{choice.save}</Button>
+          <Button variant="primary" disabled={busy || !publishConfirmed || (!!review.owner_changes.length && !confirmOwners)} onClick={() => publish(true)}>{choice.save}</Button>
         </>}
       </Panel>}
     </>}
   </Panel>
 }
 
-function DraftEditor({ rows, busy, apply, start, months, targets }) {
+function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer }) {
   const [drag, setDrag] = useState(null)
   const periods = Array.from({ length: months }, (_, i) => {
     const offset = monthIndex(start) + i - 1
     return Math.floor(offset / 12) + '-' + String(offset % 12 + 1).padStart(2, '0')
   })
   const [changes, setChanges] = useState(() => rows.map(row => ({
-    employee_id: row.employee_id, store_id: row.store_id,
+    employee_id: row.original_employee_id ?? row.employee_id, target_employee_id: row.employee_id, store_id: row.store_id,
     planned_month: row.month_start.slice(0, 7),
     schedule_date: row.schedule_date.slice(0, 10), sequence_number: row.sequence_number,
     notes: row.notes || '', status: row.status, estimated_drive_time: row.estimated_drive_time || '',
@@ -379,11 +393,11 @@ function DraftEditor({ rows, busy, apply, start, months, targets }) {
     setChanges(current => current.map((row, position) => index === position ? { ...row, [field]: value } : row))
   }
 
-  const group = row => row.employee_id + ':' + row.planned_month
+  const group = row => row.target_employee_id + ':' + row.planned_month
   const order = (a, b) => a.sequence_number - b.sequence_number
-  function move(index, month, position) {
+  function move(index, month, position, owner = changes[index].target_employee_id) {
     const moving = changes[index]
-    const into = group({ ...moving, planned_month: month })
+    const into = group({ target_employee_id: owner, planned_month: month })
     const destination = changes.filter(row => row !== moving && group(row) === into).sort(order)
     destination.splice(position == null ? destination.length : position - 1, 0, moving)
     const source = changes.filter(row => row !== moving && group(row) === group(moving)).sort(order)
@@ -394,6 +408,7 @@ function DraftEditor({ rows, busy, apply, start, months, targets }) {
     setChanges(changes.map(row => {
       if (!positions.has(row)) return row
       const revised = { ...row, sequence_number: positions.get(row) }
+      if (row === moving) revised.target_employee_id = owner
       if (row === moving && month !== row.planned_month) {
         revised.planned_month = month
         revised.schedule_date = month + '-' + String(day).padStart(2, '0')
@@ -409,6 +424,7 @@ function DraftEditor({ rows, busy, apply, start, months, targets }) {
     .map(month => row.technician_name + ' · ' + month + ' exceeds the target of ' + row.monthly_target))
   return <form onSubmit={event => { event.preventDefault(); apply(changes) }}>
     <p className="thresholds">Drag store numbers within a route or use the arrows. Moving to a different month appends the stop and keeps the day when possible. Review manual dates for time off and holidays. Drive time appears in draft exports only.</p>
+    {allowTransfer && <p>Choose another included technician to propose a PMT transfer. It stays in this draft until separately confirmed at new-cycle publication.</p>}
     {over.map((text, i) => <p role="alert" key={i}>{text}. Move another stop before applying.</p>)}
     <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0, margin: 0 }}>
     <Grid id="store_id" columns={{ technician: 'Technician', store: 'Store', month: 'Planned month', date: 'Scheduled date',
@@ -417,7 +433,10 @@ function DraftEditor({ rows, busy, apply, start, months, targets }) {
         const index = row.index
         return {
         store_id: row.store_id,
-        technician: row.technician,
+        technician: allowTransfer ? <select aria-label={'Technician for store ' + row.store_number} value={row.target_employee_id}
+          onChange={event => move(index, row.planned_month, null, Number(event.target.value))}>
+          {targets.map(tech => <option value={tech.employee_id} key={tech.employee_id}>{tech.technician_name}</option>)}
+        </select> : row.technician,
         store: <span draggable={!busy} style={{ cursor: 'grab', display: 'inline-flex', alignItems: 'center' }}
           aria-label={'Drag store ' + row.store_number} onDragStart={() => setDrag(index)} onDragEnd={() => setDrag(null)}
           onDragOver={event => { if (drag != null && group(changes[drag]) === group(row)) event.preventDefault() }}

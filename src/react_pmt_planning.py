@@ -11,10 +11,10 @@ from sqlalchemy import select
 
 from src import pmt_planning as planning, pmt_schedule_writes as writes
 from src.database import write_undo_snapshot
-from src.models import AuditLog, Employee
+from src.models import AuditLog, Employee, Store, Team
 from src.pmt_carryover import carryover_records, lock_import_writes, priority_store_ids
 from src.pmt_schedule_reader import current_assignments_from_database, read_query
-from src.react_territories import TerritoryConflict
+from src.react_territories import TerritoryConflict, assignment_changes
 from src.react_workflows import json_records
 from src.scheduler import TERRITORY_DIRECTIONS
 
@@ -217,14 +217,20 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         assignments, start, months, target_values, direction, data.get("avoid_weekends", True) is True,
         data.get("avoid_holidays", True) is True, data.get("avoid_pto", True) is True, mode, territories, workday=workday, query=query,
     )
+    owner_changes = []
     if "edits" in data:
-        draft = apply_draft_edits(draft, data["edits"], start, end, target_values)
+        draft = apply_draft_edits(draft, data["edits"], start, end, target_values, by_tech, directions)
+        if "original_employee_id" in draft:
+            if temporary is not None:
+                raise ValueError("Save workbook assignments before changing draft ownership.")
+            current, owner_changes = proposed_assignments(session, draft, current, summary)
         if data["edits"] and mode.startswith(planning.DAILY_LIMIT):
             for (employee, month), group in draft.groupby(["employee_id", "month_start"]):
                 limit, available = planning.limited_workdays(mode, month, int(employee), query=query)
                 if not group["schedule_date"].isin(available).all() or group["schedule_date"].value_counts().max() > limit:
                     raise ValueError("Check availability and the daily stop limit for " + group.iloc[0]["technician"] + ".")
-    payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow)}
+    payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow),
+               "owner_changes": owner_changes}
     draft_version = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     if "draft_version" in data and data["draft_version"] != draft_version:
         raise TerritoryConflict("The draft changed. Generate a fresh draft and review the stops.")
@@ -251,7 +257,9 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
                 recommended = miles
                 if chosen != planning.PMT_RECOMMENDED_ROUTE or data.get("edits"):
                     candidates = territories[employee][0]
-                    if chosen in planning.HOME_OPTIONS:
+                    if owner_changes:
+                        candidates = stops
+                    elif chosen in planning.HOME_OPTIONS:
                         candidates = candidates[candidates["store_id"].isin(stops["store_id"])]
                     routes, _ = planning.pmt_monthly_routes(candidates, target_values[employee], months,
                                                            planning.PMT_RECOMMENDED_ROUTE)
@@ -281,7 +289,13 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     action = data.get("publication", "new-cycle")
     if action not in PUBLISH_ACTIONS:
         raise ValueError("Choose a supported publishing option.")
+    if owner_changes and action != "new-cycle":
+        raise ValueError("Publish reviewed ownership changes with Start a New Cycle.")
     payload.update(publication_review(session, draft, current, target_values, earliest, latest, action, lock=actor is not None))
+    if owner_changes:
+        moved = {row["id"] for row in owner_changes}
+        if any(row["store_id"] in moved and not row["can_archive"] for row in payload["overlaps"]):
+            payload["blocked"] = "A reassigned store has completed work during this cycle. Review saved work first."
     signature = sha256(json.dumps([name, mode, str(start), months, direction, default, payload], sort_keys=True).encode()).hexdigest()
     if actor is None:
         return {**payload, "signature": signature}
@@ -289,6 +303,10 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         raise TerritoryConflict("The draft or saved schedules changed. Review publication again.")
     if payload["blocked"]:
         raise TerritoryConflict(payload["blocked"])
+    if owner_changes:
+        if data.get("confirm_assignments") is not True or payload["issues"]:
+            raise TerritoryConflict("Resolve coverage issues and confirm PMT ownership changes separately.")
+        save_draft_owners(session, owner_changes, actor)
     result = writes.publish_draft(
         session, actor, draft, overflow, name, start, months, default, direction, mode,
         action == "replace-unfinished", new_cycle=action == "new-cycle", monthly_targets=target_values,
@@ -301,7 +319,58 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     return result
 
 
-def apply_draft_edits(draft, edits, start, end, targets):
+def proposed_assignments(session, draft, current, summary):
+    moved = draft[draft.employee_id != draft.original_employee_id]
+    if len(moved) > 60:
+        raise ValueError("Review up to 60 PMT ownership changes at a time.")
+    if moved.status.eq("Completed").any():
+        raise ValueError("Review completed work separately before changing ownership.")
+    stores = {store.id: store for store in session.scalars(select(Store).where(Store.id.in_(moved.store_id.tolist())))}
+    proposed = current.copy()
+    changes = []
+    for target, group in moved.groupby("employee_id", sort=True):
+        name = group.iloc[0].technician
+        if session.scalar(select(Team.id).where(Team.team_name == name, Team.team_type != "PMT")):
+            raise TerritoryConflict(f"A different team uses the name {name}. Review Teams before changing ownership.")
+        items = []
+        for row in group.itertuples():
+            store = stores.get(row.store_id)
+            if not store or not store.updated_at or store.assigned_pmt_employee_id != row.original_employee_id:
+                raise TerritoryConflict("Store ownership changed. Reload the planner and review the assignments.")
+            items.append({"id": store.id, "version": store.updated_at.isoformat()})
+        target = int(target)
+        review = assignment_changes(session, {"layer": "pmt", "stores": items, "target": target}, None, save=False)
+        for row in review:
+            store = stores[row["id"]]
+            changes.append({**row, "target": target, "version": store.updated_at.isoformat()})
+        mask = proposed.store_id.isin(group.store_id)
+        proposed.loc[mask, "employee_id"] = target
+        proposed.loc[mask, "technician_name"] = name
+    # Capacity includes released overflow as well as the edited stops.
+    for sign, column in ((-1, "original_employee_id"), (1, "employee_id")):
+        delta = summary.employee_id.map(moved[column].value_counts()).fillna(0).astype(int)
+        summary["assigned_stores"] += sign * delta
+    summary["leftover_stores"] = (summary.assigned_stores - summary.total_cycle_capacity).clip(lower=0)
+    return proposed, changes
+
+
+def save_draft_owners(session, changes, actor):
+    from uuid import uuid4
+
+    batch = uuid4().hex
+    write_undo_snapshot(session.connection(), ["stores", "teams", "map_areas", "pmt_assignment_changes"],
+                        "PMT cycle assignment changes")
+    for target in sorted({row["target"] for row in changes}):
+        expected = [row for row in changes if row["target"] == target]
+        saved = assignment_changes(session, {"layer": "pmt", "target": target, "stores": expected, "confirm": True},
+                                   actor, save=True, snapshot=False, batch=batch, change_source="React PMT cycle publication")
+        if saved != [{key: row[key] for key in ("id", "store", "from", "to")} for row in expected]:
+            raise TerritoryConflict("The reviewed ownership changes no longer match.")
+    # Coverage is re-read from the database by the shared publication writer.
+    session.flush()
+
+
+def apply_draft_edits(draft, edits, start, end, targets, by_tech, directions):
     if not isinstance(edits, list) or len(edits) > len(draft) or any(not isinstance(edit, dict) for edit in edits):
         raise ValueError("Provide one edit per generated stop.")
     if not edits:
@@ -315,6 +384,26 @@ def apply_draft_edits(draft, edits, start, end, targets):
             raise TerritoryConflict("A draft stop changed. Regenerate the draft before applying edits.")
         seen.add(key)
         index = keys[key]
+        target = edit.get("target_employee_id", key[0])
+        if type(target) is not int or target not in targets:
+            raise ValueError("Choose a technician included in this draft.")
+        if target != key[0]:
+            if "original_employee_id" not in edited:
+                edited["original_employee_id"] = edited["employee_id"]
+            profile = by_tech[target].iloc[0]
+            lat, lon = (planning.to_float(profile[field]) for field in ("home_latitude", "home_longitude"))
+            edited.at[index, "employee_id"] = target
+            edited.at[index, "technician"] = profile["technician_name"]
+            edited.at[index, "route_direction"] = directions[target]
+            edited.at[index, "home_latitude"] = lat
+            edited.at[index, "home_longitude"] = lon
+            distance = None
+            if lat is not None and lon is not None and pd.notna(lat) and pd.notna(lon):
+                distance = round(planning.haversine_miles(lat, lon, edited.at[index, "latitude"],
+                                                         edited.at[index, "longitude"]), 1)
+            elif directions[target] in planning.HOME_OPTIONS:
+                raise ValueError("Set starting coordinates for the receiving technician.")
+            edited.at[index, "distance_from_home"] = distance
         try:
             scheduled = date.fromisoformat(edit.get("schedule_date"))
         except (TypeError, ValueError):
