@@ -2007,7 +2007,8 @@ def map_history(request):
 
 async def map_edit(request):
     require_origin(request)
-    return await run_in_threadpool(map_edit_transaction, request, await json_payload(request))
+    limit = 128 * 1024 if request.path_params["operation"] == "split" else 4096
+    return await run_in_threadpool(map_edit_transaction, request, await json_payload(request, limit=limit))
 
 
 def map_edit_transaction(request, data):
@@ -2020,6 +2021,8 @@ def map_edit_transaction(request, data):
                 result = territories.assignment_changes(session, data, actor_label, save=operation == "assign")
             elif operation == "refresh" and not request.path_params.get("territory"):
                 result = territories.refresh_areas(session, data, actor_label)
+            elif operation == "split" and not request.path_params.get("territory"):
+                result = territories.calibration_split(session, data, actor_label)
             elif operation == "territory":
                 result = {"id": territories.edit_territory(session, data, request.path_params.get("territory"), actor_label)}
             else:

@@ -1024,6 +1024,56 @@ def test_employee_profile_create_edit_and_validate_workspace_references(api_envi
         assert current["phone"] == "555-0101" and current["active"] is True
 
 
+def test_calibration_split(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    with api_environment.begin() as c:
+        c.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into employees(full_name,role,base_city,base_state,home_city,home_state,active,created_at,updated_at)
+            values ('North','Calibration','Dallas','TX','Houston','TX',true,now(),now()),
+                   ('South','Calibration',null,null,'Houston','TX',true,now(),now());
+            update stores set latitude=32.78, longitude=-96.8;
+            insert into stores(store_number,latitude,longitude,active,created_at,updated_at)
+            values ('202',29.76,-95.37,true,now(),now()), ('303',null,null,true,now(),now());
+        """)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier":"member","password":"test-password"}).is_success
+
+        def submit(workspace=3, **opts):
+            return client.post(f"/api/workspaces/{workspace}/map/split", headers=headers,
+                               json={"scope":"unassigned", **opts})
+
+        assert submit(4).status_code == 403
+        preview = submit().json()
+        assert [r["target"] for r in preview["rows"]] == [3, 4]
+        assert preview["missing"] == 1
+        assert submit(moves={"1":1}).status_code == 400
+        assert submit(moves={"3":3}).status_code == 400
+        changes = {"2":3}
+        adjusted = submit(moves=changes).json()
+        assert submit(apply=True, signature=adjusted["signature"], moves=changes).status_code == 400
+        assert submit(apply=True, confirm=True, signature=preview["signature"], moves=changes).status_code == 409
+        with api_environment.connect() as c:
+            assert c.scalar(text("select count(*) from fp_member.teams")) == 1
+        assert submit(apply=True, confirm=True, signature=adjusted["signature"], moves=changes).json() == {"updated":2}
+        assert submit(apply=True, confirm=True, signature=adjusted["signature"], moves=changes).status_code != 200
+        with api_environment.connect() as c:
+            assert c.execute(text("""
+                select assigned_calibration_employee_id, assigned_pmt_employee_id, assigned_brand_team_id
+                from fp_member.stores order by id
+            """)).all() == [(3,1,1),(3,None,None),(None,None,None)]
+            assert c.scalar(text("select assigned_store_ids from fp_member.map_areas where employee_id=3")) == "[1, 2]"
+        fresh = submit(scope="all").json()
+        assert submit(scope="all", apply=True, confirm=True, signature=fresh["signature"]).json() == {"updated":2}
+        with api_environment.connect() as c:
+            assert c.scalar(text("select assigned_calibration_employee_id from fp_member.stores where id=2")) == 4
+            assert c.scalar(text("select count(*) from fp_member.map_areas")) == 2
+
+
 def test_managed_store_rollup_filters_exports_and_scope(api_environment):
     from io import BytesIO
     from openpyxl import load_workbook

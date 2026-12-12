@@ -179,6 +179,115 @@ def edit_territory(session, data, identifier, actor):
     return area.id
 
 
+def calibration_split(session, data, actor):
+    """Use virtual team IDs until confirmation so a preview never creates teams."""
+    from src.maps import stable_color
+    from src.territory_auto_assign import auto_assign, team_anchor_center
+
+    scope = data.get("scope")
+    save = data.get("apply") is True
+    if scope not in ("all", "unassigned") or (save and data.get("confirm") is not True):
+        raise ValueError("Choose a Calibration scope and confirm before applying.")
+
+    def records(model, condition):
+        stmt = select(model).where(condition).order_by(model.id)
+        return session.scalars(stmt.with_for_update() if save else stmt).all()
+
+    people = records(Employee, Employee.active.is_(True) & (Employee.role == "Calibration"))
+    teams = {team.team_name: team for team in records(Team, Team.team_name.in_([p.full_name for p in people]))}
+    areas = {}
+    for area in records(MapArea, MapArea.active.is_(True) & (MapArea.area_type == "Calibration")
+                        & MapArea.team_id.in_([t.id for t in teams.values()])):
+        if area.team_id in areas:
+            raise ValueError("Resolve multiple active Calibration areas for the same team first.")
+        areas[area.team_id] = area
+    anchors, recipients, versions, excluded = [], {}, [], []
+    for person in sorted(people, key=lambda p: p.full_name):
+        city = (person.base_city or "").strip() or (person.home_city or "").strip()
+        state = ((person.base_state or "").strip() or (person.home_state or "").strip()).upper()[:2]
+        name = person.full_name
+        if not city or len(state) != 2:
+            excluded.append(name)
+            continue
+        team = teams.get(name)
+        area = areas.get(team.id) if team else None
+        if (not name or len(name) > 120 or name in recipients or (team and team.team_type != "Calibration")
+                or (area and area.employee_id not in (None, person.id))):
+            raise ValueError("Resolve duplicate technician names or conflicting team ownership for " + str(name))
+        color = (area.color if area else None) or person.color or stable_color(name)
+        anchors.append(dict(id=person.id, team_name=name, city=city, state=state, color=color))
+        recipients[name] = (person, area)
+        versions.extend((obj.id, str(obj.updated_at)) for obj in (person, team, area) if obj is not None)
+    if len(anchors) < 2:
+        raise ValueError("At least two active Calibration technicians need a nearby or home city and state.")
+
+    stores = records(Store, Store.active.is_(True))
+    candidates = {s.id: s for s in stores if (s.service_type or "Standard") == "Standard"
+                  and (scope == "all" or s.assigned_calibration_employee_id is None)}
+    points = pd.DataFrame([dict(id=s.id, store_number=s.store_number, address=s.address, city=s.city,
+                                state=s.state, latitude=s.latitude, longitude=s.longitude,
+                                current=s.assigned_calibration_employee_id)
+                           for s in candidates.values() if s.latitude is not None and s.longitude is not None
+                           and abs(s.latitude) <= 90 and abs(s.longitude) <= 180])
+    if points.empty:
+        raise ValueError("No active mapped field-service stores match this split.")
+    center, geocode = workspace_geocoder(session, partial(read_query, session=session))
+
+    def locate(city, state):
+        result = geocode("", city, state, "")
+        return (result["latitude"], result["longitude"]) if result else None
+
+    resolver = partial(team_anchor_center, app_city_center_for=center, city_state_anchor=locate)
+    preview = auto_assign(points, pd.DataFrame(anchors), "Calibration", team_anchor_center=resolver)
+    if preview.empty:
+        raise ValueError("Check technician city anchors. At least one location could not be resolved.")
+    rows = json_records(preview.drop(columns=["proposed_team_name"]).rename(columns={"proposed_team_id": "target"}))
+    manual = data.get("moves", {})
+    valid = {a["id"] for a in anchors}
+    if not isinstance(manual, dict) or not set(manual).issubset({str(row["id"]) for row in rows}) or any(
+            type(v) is not int or v not in valid for v in manual.values()):
+        raise ValueError("Only move previewed stores to eligible Calibration technicians.")
+    for row in rows:
+        if str(row["id"]) in manual:
+            row.update(target=manual[str(row["id"])], assignment_reason="Manual preview move")
+    versions.extend((s.id, str(s.updated_at), s.assigned_calibration_team_id) for s in stores)
+    signature = sha256(json.dumps([scope, anchors, versions, rows], sort_keys=True).encode()).hexdigest()
+    if not save:
+        return dict(rows=rows, anchors=anchors, signature=signature, excluded=excluded, missing=len(candidates)-len(rows))
+    if data.get("signature") != signature:
+        raise TerritoryConflict("The split has changed. Preview it again before saving.")
+    write_undo_snapshot(session.connection(), ["teams", "stores", "map_areas"], "Calibration area split")
+    saved = {}
+    for anchor in anchors:
+        person, area = recipients[anchor["team_name"]]
+        team = ensure_technician_team(session, person, "Calibration")
+        team.city, team.state = anchor["city"], anchor["state"]
+        saved[person.id] = team
+    for row in rows:
+        store = candidates[row["id"]]
+        store.assigned_calibration_employee_id = row["target"]
+        store.assigned_calibration_team_id = saved[row["target"]].id
+    # Include retained stores when splitting only unassigned locations.
+    for anchor in anchors:
+        person, area = recipients[anchor["team_name"]]
+        team = saved[person.id]
+        owned = [s for s in stores if s.assigned_calibration_employee_id == person.id]
+        coords = pd.DataFrame([(s.latitude, s.longitude) for s in owned], columns=["latitude", "longitude"])
+        geometry = territory_rebalance.polygon_from_points(coords)
+        if not area:
+            area = MapArea(team_id=team.id, area_type="Calibration", active=True,
+                           geometry_json=json.dumps({"type": "Polygon", "coordinates": [[]]}))
+            session.add(area)
+        area.home_base = f"{team.city}, {team.state}"
+        area.team_members = json.dumps([person.id])
+        area.assignment_type = GROUPS["Calibration"]["default_assignment"]
+        territory_rebalance.save_technician_area(session, "Calibration", team, person, area, geometry,
+                                                  [s.id for s in owned])
+    session.add(AuditLog(action_type="Calibration area split", table_name="map_areas",
+                         description=f"{len(rows)} stores reviewed. Actor: {actor}"))
+    return {"updated": len(rows)}
+
+
 def refresh_areas(session, data, actor):
     """Preview and confirm the original team/area synchronization in this workspace."""
     from src.maps import stable_color

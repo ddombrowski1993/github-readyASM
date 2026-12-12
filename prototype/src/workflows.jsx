@@ -98,6 +98,7 @@ function UnassignedStores({ path, service, onExpired }) {
 }
 
 const ManagedMap = lazy(() => import('./ManagedMap'))
+const CalibrationSplit = lazy(() => import('./CalibrationSplit'))
 
 export function WorkspaceMap({ role, ...props }) {
   const [managed, setManaged] = useState(false)
@@ -119,6 +120,7 @@ function AssignmentEditor({ workspace, onExpired }) {
   const [editor, setEditor] = useState(null)
   const [showRebalance, setShowRebalance] = useState(false)
   const [showRefresh, setShowRefresh] = useState(false)
+  const [showSplit, setShowSplit] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [showUnassigned, setShowUnassigned] = useState(false)
   const [showBases, setShowBases] = useState(false)
@@ -197,6 +199,9 @@ function AssignmentEditor({ workspace, onExpired }) {
         options={[{ label: 'Choose territory', value: '' }, ...data.areas.map(area => ({ label: area.area_name, value: String(area.id) }))]}
         onChange={value => setEditor(data.areas.find(area => String(area.id) === value) ?? null)} />
       {service !== 'bet' && <Button onClick={() => setShowRebalance(value => !value)}>Suggest territory rebalance</Button>}
+      {service === 'calibration' && <Button aria-expanded={showSplit} onClick={() => setShowSplit(value => !value)}>
+        {showSplit ? 'Close Calibration split' : 'Split Calibration areas'}
+      </Button>}
       {service !== 'bet' && <Button aria-expanded={showRefresh} onClick={() => setShowRefresh(value => !value)}>
         {showRefresh ? 'Close area refresh' : 'Refresh ' + serviceLabels[service] + ' map areas'}
       </Button>}
@@ -206,6 +211,11 @@ function AssignmentEditor({ workspace, onExpired }) {
       <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
       <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
   </Panel>
+  {showSplit && service === 'calibration' && <Suspense fallback={<Pending />}>
+    <CalibrationSplit path={path} onExpired={onExpired} onSaved={() => {
+      setEditor(null); setSelected([]); setEmployee(''); setAreaType('Calibration'); refresh()
+    }} />
+  </Suspense>}
   {showRefresh && service !== 'bet' && <AreaRefresh key={service} path={path} layer={service}
     onSaved={() => { setEditor(null); setAreaType(serviceLabels[service]); setEmployee(''); refresh() }} onExpired={onExpired} />}
   <Panel title="Assignment workbooks" subtitle="Includes active stores without coordinates.">
