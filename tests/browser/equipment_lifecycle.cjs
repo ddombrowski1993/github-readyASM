@@ -43,6 +43,27 @@ const origin = 'http://127.0.0.1:' + port
  await p.reload()
  await p.getByRole('cell',{name:String(base+2),exact:true}).waitFor()
  assert.equal(await label('Dataset scope').inputValue(),JSON.stringify(['ASM-only report','area '+user]))
+ const menu=p.getByRole('navigation',{name:'Equipment reporting sections'})
+ const jump=name=>menu.getByRole('button',{name,exact:true}).click()
+ await jump('Help & build')
+ await p.getByText('Field Planner build: abcdef123456',{exact:true}).waitFor()
+ for(const [section,endpoint] of [
+   ['Team & technician analysis','team'],['Performance comparison','performance'],
+   ['Schedule & store progress','planned'],['Incomplete stores & work orders','incomplete'],
+   ['Outstanding equipment','outstanding'],['Generate reports','report']
+ ]){
+   const [response]=await Promise.all([
+     p.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/'+endpoint)),
+     jump(section)
+   ])
+   assert.equal(response.status(),200,section)
+   assert.equal(await p.evaluate(()=>document.activeElement.tagName),'SUMMARY')
+ }
+ for(const [section,target] of [['Snapshot comparison','history'],['Schedule references','references'],
+   ['Import workbook','import'],['Work orders','orders'],['Overview','overview']]){
+   await jump(section)
+   assert.equal(await p.evaluate(()=>document.activeElement.closest('[id^=equipment-]')?.id),'equipment-'+target)
+ }
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
  assert.deepEqual(errors,[])
  console.log(user,width,'import passed')

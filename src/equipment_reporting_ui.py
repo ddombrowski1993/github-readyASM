@@ -3,8 +3,6 @@ from datetime import date
 from hashlib import sha256
 import logging
 import json
-import os
-import subprocess
 
 import pandas as pd
 import plotly.express as px
@@ -12,6 +10,7 @@ import streamlit as st
 from sqlalchemy.orm import Session
 
 from src import database as db
+from src.build_info import build_identifier
 from src import equipment_reporting as metrics
 from src.equipment_reporting import assignee_population, configured_completion_thresholds, hierarchy_rows
 from src import equipment_reporting_schedule as schedule
@@ -53,18 +52,6 @@ def cached_orders(url_digest, schema, snapshot_id, classification_json="{}"):
 
 def heading(title):
     st.markdown(f"<h3 style='color:#174c39'>{title}</h3>", unsafe_allow_html=True)
-
-
-@st.cache_data(show_spinner=False)
-def build_identifier():
-    for name in ("GITHUB_SHA", "COMMIT_SHA", "STREAMLIT_COMMIT_SHA"):
-        if os.getenv(name):
-            return os.environ[name][:12]
-    try:
-        return subprocess.check_output(["git", "rev-parse", "--short=12", "HEAD"],
-                                       stderr=subprocess.DEVNULL, text=True, timeout=1).strip()
-    except Exception:
-        return "build id unavailable"
 
 
 def dataframe(frame, key, page_size=50, highlight_asm=None):

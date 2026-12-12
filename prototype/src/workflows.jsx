@@ -1394,7 +1394,31 @@ function EquipmentDefinitions({ data }) {
   </details>
 }
 
+const equipmentSections = {
+  overview: 'Overview', team: 'Team & technician analysis', performance: 'Performance comparison',
+  planned: 'Schedule & store progress', incomplete: 'Incomplete stores & work orders',
+  outstanding: 'Outstanding equipment', import: 'Import workbook', reports: 'Generate reports',
+  history: 'Snapshot comparison', references: 'Schedule references', orders: 'Work orders', help: 'Help & build',
+}
+
+function useSectionLoad(activation, loaded = false) {
+  const state = useState(loaded)
+  const setLoaded = state[1]
+  useEffect(() => { if (activation) setLoaded(true) }, [activation, setLoaded])
+  return state
+}
+
 function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
+  const [jump, setJump] = useState(null)
+  function visit(section) {
+    const target = document.getElementById('equipment-' + section)
+    if (!target) return
+    if (target.tagName === 'DETAILS') target.open = true
+    setJump({ section })
+    const heading = target.querySelector('summary') || target
+    heading.focus({ preventScroll: true })
+    heading.scrollIntoView({ block: 'center' })
+  }
   const [filters, setFilters] = useState(initial?.filters || {})
   const [overviewTech, setOverviewTech] = useState('')
   const [assignee, setAssignee] = useState(initial?.technician || '')
@@ -1437,6 +1461,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   function selectScope(scope, technician = '') {
     resetOrders()
     setDefaults({ order_technician: '', order_scope: 'all' })
+    setJump(null)
     setOverviewTech(technician)
     setRelease(null)
     setReportPreset(null)
@@ -1456,7 +1481,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   function lookup(number, source) {
     setStoreLookup({ number, source, equipment: filters.equipment, status: filters.status })
   }
-  return <><Panel title="Reporting scope">{data ? <div className="filterbar">
+  return <><Panel title="Reporting scope">{data ? <div className="filterbar" id="equipment-overview" tabIndex={-1}>
     {Object.entries(fields).map(([key, label], index) => <Select key={key} label={label} value={filters[key] ?? ''} options={[{ value: '', label: 'All' }, ...data.filters[key].filter(Boolean)]} onChange={value => {
       if (key === 'equipment') selectScope({ ...filters, equipment: value }, overviewTech)
       else selectScope({ ...Object.fromEntries(Object.entries(filters).filter(([name]) => Object.keys(fields).indexOf(name) < index)),
@@ -1471,6 +1496,16 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   </div> : <Pending error={error} />}</Panel>
     {data && <><p aria-live="polite">{pending ? 'Updating reporting scope…' :
       ['All reporting teams', filters.director, filters.rsm, filters.asm, overviewTech, snapshot.cycle, snapshot.date].filter(Boolean).join(' › ')}</p>
+    <nav className="filterbar" aria-label="Equipment reporting sections">
+      {Object.entries(equipmentSections).map(([key, label]) =>
+        <Button key={key} disabled={pending} variant={jump?.section === key ? 'primary' : 'secondary'}
+          onClick={() => visit(key)}>{label}</Button>)}
+    </nav>
+    <details className="panel" id="equipment-help"><summary>Help and application build</summary>
+      <p>Uploaded snapshots stay in the authorized PostgreSQL workspace. Schedule references are read-only and leave PMT schedules unchanged.</p>
+      <p>Choose a reporting cycle and dataset above. Use the hierarchy to narrow the team, then open a section to inspect its work orders.</p>
+      <code>Field Planner build: {data.build}</code>
+    </details>
     {overviewTech && <p>Technician selection narrows overview metrics, release months, the PMT schedule and work orders. Team comparisons retain the full team.</p>}
     <div className="stats">
       <Stat icon={ClipboardList} tone="blue" label="Total work orders" value={data.totals.total} />
@@ -1491,8 +1526,8 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
     <EquipmentDefinitions data={data} />
     <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm}
       onScope={scope => selectScope({ ...scope, equipment: filters.equipment, status: filters.status })} />
-    <details className="panel"><summary>Equipment team and technician analysis</summary>
-      <EquipmentTeam key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/team'} filters={scheduleFilters}
+    <details id="equipment-team" className="panel"><summary>Equipment team and technician analysis</summary>
+      <EquipmentTeam activation={jump?.section === 'team' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/team'} filters={scheduleFilters}
         thresholds={data.thresholds} onExpired={onExpired} onStore={lookup}
         onReport={(technician, source) => {
           setReportPreset(previous => ({ technician, source, revision: (previous?.revision ?? 0) + 1 }))
@@ -1511,26 +1546,26 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
           onClick={() => drill(key, row[key], true)}>{row.open} open</button> : <small>{row.open} open</small>}
       </div>)}</div>
     </Panel>)}</div>
-    <details className="panel"><summary>Equipment performance comparison</summary>
-      <EquipmentPerformance key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/performance'}
+    <details id="equipment-performance" className="panel"><summary>Equipment performance comparison</summary>
+      <EquipmentPerformance activation={jump?.section === 'performance' ? jump : null} key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/performance'}
         filters={filters} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
     <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); resetOrders(); setText('') }} />
     <EquipmentStoreLookup path={base + '/' + snapshot.id + '/store'} selectedStore={storeLookup}
       onExpired={onExpired} referenceRevision={referenceRevision} />
-    <details className="panel"><summary>Incomplete stores and work orders</summary>
-      <EquipmentIncomplete key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/incomplete'} filters={scheduleFilters}
+    <details id="equipment-incomplete" className="panel"><summary>Incomplete stores and work orders</summary>
+      <EquipmentIncomplete activation={jump?.section === 'incomplete' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/incomplete'} filters={scheduleFilters}
         referenceRevision={referenceRevision} onExpired={onExpired} onStore={lookup} />
     </details>
-    <details className="panel"><summary>Outstanding Equipment PMs</summary>
-      <EquipmentOutstanding key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/outstanding'}
+    <details id="equipment-outstanding" className="panel"><summary>Outstanding Equipment PMs</summary>
+      <EquipmentOutstanding activation={jump?.section === 'outstanding' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/outstanding'}
         filters={scheduleFilters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired}
         onStore={lookup} />
     </details>
     <EquipmentSnapshotHistory key={JSON.stringify([filters, overviewTech])} initialTech={overviewTech} path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
-    <details className="panel" ref={reportPanel}><summary>Generate equipment reports</summary>
-      <EquipmentReports key={JSON.stringify([filters, overviewTech, referenceRevision, reportPreset?.revision])} path={base + '/' + snapshot.id + '/report'}
+    <details id="equipment-reports" className="panel" ref={reportPanel}><summary>Generate equipment reports</summary>
+      <EquipmentReports activation={jump?.section === 'reports' ? jump : null} key={JSON.stringify([filters, overviewTech, referenceRevision, reportPreset?.revision])} path={base + '/' + snapshot.id + '/report'}
         filters={reportPreset ? filters : scheduleFilters}
         referenceRevision={referenceRevision} onExpired={onExpired} preset={reportPreset} />
     </details>
@@ -1540,13 +1575,13 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
       <EquipmentReferenceReview path={base + '/' + snapshot.id + '/reference-review'} filters={filters}
         referenceRevision={referenceRevision} onExpired={onExpired} />
     </details>
-    <details className="panel">
+    <details id="equipment-planned" className="panel">
       <summary>PMT schedule and store progress</summary>
-      <EquipmentPlannedProgress key={JSON.stringify([filters, overviewTech])} path={base + '/' + snapshot.id + '/planned'} onStore={lookup} overviewTech={overviewTech}
+      <EquipmentPlannedProgress activation={jump?.section === 'planned' ? jump : null} key={JSON.stringify([filters, overviewTech])} path={base + '/' + snapshot.id + '/planned'} onStore={lookup} overviewTech={overviewTech}
         filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
     <Panel title="Equipment work orders" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" />}>
-      <div className="filterbar" tabIndex={-1} ref={ordersPanel} role="group" aria-label="Filter equipment work orders">
+      <div id="equipment-orders" className="filterbar" tabIndex={-1} ref={ordersPanel} role="group" aria-label="Filter equipment work orders">
         <Select label="Work order assignee" value={assignee} options={[{ value: '', label: 'All assignees' },
           ...data.summary.technician.map(row => row.technician).filter(Boolean).sort()]}
           onChange={value => { setAssignee(value); setRelease(null); setPage(1) }} />
@@ -1642,8 +1677,8 @@ const monthlyFields = {
   completion: 'Work-order completion', store_completion: 'Store completion',
 }
 
-function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport }) {
-  const [opened, setOpened] = useState(false)
+function EquipmentTeam({ activation, path, filters, thresholds, onExpired, onStore, onReport }) {
+  const [opened, setOpened] = useSectionLoad(activation)
   const [settings, setSettings] = useState({ source: '', population: '', view: 'All', rank: 'Highest completion',
     technician: '', mode: 'All', store: '' })
   const [store, setStore] = useState('')
@@ -1810,8 +1845,8 @@ function EquipmentReferenceReview({ path, filters, referenceRevision, onExpired 
   </>
 }
 
-function EquipmentIncomplete({ path, filters, referenceRevision, onExpired, onStore }) {
-  const [open, setOpen] = useState(false)
+function EquipmentIncomplete({ activation, path, filters, referenceRevision, onExpired, onStore }) {
+  const [open, setOpen] = useSectionLoad(activation)
   const [jump, setJump] = useState('')
   const [page, setPage] = useState(1)
   const [settings, setSettings] = useState({
@@ -1918,8 +1953,8 @@ function EquipmentHierarchy({ hierarchy, thresholds, selectedAsm, onScope }) {
   </Panel>
 }
 
-function EquipmentPerformance({ path, filters, thresholds, onExpired }) {
-  const [open, setOpen] = useState(false)
+function EquipmentPerformance({ activation, path, filters, thresholds, onExpired }) {
+  const [open, setOpen] = useSectionLoad(activation)
   const [showBenchmarks, setShowBenchmarks] = useState(false)
   const [showVendors, setShowVendors] = useState(false)
   const [page, setPage] = useState(1)
@@ -2008,8 +2043,8 @@ function EquipmentPerformance({ path, filters, thresholds, onExpired }) {
   </>
 }
 
-function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, onExpired, onStore }) {
-  const [open, setOpen] = useState(false)
+function EquipmentOutstanding({ activation, path, filters, referenceRevision, thresholds, onExpired, onStore }) {
+  const [open, setOpen] = useSectionLoad(activation)
   const [message, setMessage] = useState('')
   const [store, setStore] = useState('')
   const [search, setSearch] = useState('')
@@ -2217,8 +2252,8 @@ function EquipmentReportSection({ section, path, onExpired }) {
   </details>
 }
 
-function EquipmentReports({ path, filters, referenceRevision, onExpired, preset }) {
-  const [open, setOpen] = useState(Boolean(preset))
+function EquipmentReports({ activation, path, filters, referenceRevision, onExpired, preset }) {
+  const [open, setOpen] = useSectionLoad(activation, Boolean(preset))
   const [settings, setSettings] = useState({
     template: preset ? 'Individual Technician Action Report' : 'Team Performance Report', scope: 'Current filters',
     source: preset?.source ?? '', population: 'Partially completed stores only',
@@ -2296,7 +2331,7 @@ function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpire
   if (!status) params.delete('status')
   const { data, error } = useResource(peer ? path + peer + '?' + params : null, onExpired)
   const percent = value => value == null ? '—' : Math.round(value * 100) + '%'
-  return <details className="panel"><summary>Snapshot history and comparison</summary>
+  return <details id="equipment-history" className="panel"><summary>Snapshot history and comparison</summary>
     <Grid id="id" rows={compatible.map((row, index) => ({ ...row, state: index === 0 ? 'Active' : 'Historical',
       imported_at: row.imported_at ? new Date(row.imported_at).toLocaleString() : null }))}
       columns={{ date: 'Data as of', id: 'Snapshot', state: 'Status', work_orders: 'Work orders',
@@ -2381,8 +2416,8 @@ function EquipmentCoverage({ path, scope, kind, onExpired, onStore }) {
   </details>
 }
 
-function EquipmentPlannedProgress({ path, filters, referenceRevision, thresholds, onExpired, onStore, overviewTech }) {
-  const [open, setOpen] = useState(false)
+function EquipmentPlannedProgress({ activation, path, filters, referenceRevision, thresholds, onExpired, onStore, overviewTech }) {
+  const [open, setOpen] = useSectionLoad(activation)
   const [source, setSource] = useState('')
   const [mode, setMode] = useState('Work orders')
   const [selection, setSelection] = useState(null)
@@ -2528,7 +2563,7 @@ function EquipmentReferenceImport({ path, cycle, onExpired, onSaved }) {
     } finally { setBusy(false) }
   }
 
-  return <details className="panel"><summary>Organization and schedule references</summary>
+  return <details id="equipment-references" className="panel"><summary>Organization and schedule references</summary>
     <p>Save supplemental reporting or read-only schedule references for {cycle}.</p>
     <div className="filterbar">
       <Select label="Reference type" value={kind} options={[{ value: 'organization', label: 'Organization' },
@@ -3206,7 +3241,7 @@ function EquipmentImport({ path, onImported, onExpired }) {
   }
 
   return <Panel title="Import equipment workbook">
-    <details className="import-controls"><summary>Upload and validate a reporting workbook</summary>
+    <details id="equipment-import" className="import-controls"><summary>Upload and validate a reporting workbook</summary>
       <div className="inline-edit"><label>Workbook<input type="file" accept=".xlsx,.xlsm,.csv" disabled={busy} onChange={event => {
         setFile(event.target.files[0] ?? null); setSheet(''); setPreview(null); setMessage(null); setFullRegion(false); setRegion('')
       }} /></label>

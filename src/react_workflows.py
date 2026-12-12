@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from src import equipment_reporting as metrics
 from src import equipment_reporting_schedule as equipment_schedule
 from src import equipment_reporting_store as equipment_storage
+from src.build_info import build_identifier
 from src.database import _quote_identifier
 from src.exports import excel_bytes
 from src.manager_rollup import _account_label, _rollup_manager_label
@@ -359,6 +360,7 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         "asm_rank": ranks[0] if ranks else None, "insight": insight,
         "hierarchy": hierarchy_levels,
         "my_team": my_team,
+        "build": build_identifier(),
         "benchmarks": json_records(pd.DataFrame([benchmark]))[0],
         "criteria": {"heavy": thresholds.heavy, "low": thresholds.low, "gap": thresholds.gap},
         "release_months": release_months,

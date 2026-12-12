@@ -4050,7 +4050,11 @@ def test_settings_browser_lifecycle(api_environment, monkeypatch):
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_equipment_browser_lifecycle(api_environment, monkeypatch):
+    from src.build_info import build_identifier
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "abcdef1234567890abcdef1234567890abcdef12")
+    build_identifier.cache_clear()
     run_browser_workflow(monkeypatch, "equipment_lifecycle.cjs")
+    build_identifier.cache_clear()
     with api_environment.connect() as connection:
         assert connection.scalar(text("select count(*) from fp_member.equipment_reporting_snapshots")) == 7
         assert connection.scalar(text("select count(*) from fp_member.equipment_reporting_work_orders")) == 8
