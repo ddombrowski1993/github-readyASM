@@ -1024,6 +1024,39 @@ def test_employee_profile_create_edit_and_validate_workspace_references(api_envi
         assert current["phone"] == "555-0101" and current["active"] is True
 
 
+def test_map_technician_profiles(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.city_anchors import city_center_for
+
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3"
+    profile = base + "/employee-profile"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        assert client.get("/api/workspaces/4/map?roster=pmt").status_code == 403
+        assert client.get(base + "/map?roster=bet").status_code == 400
+        roster = client.get(base + "/map?roster=pmt").json()
+        assert [(r["technician"],r["assigned_stores"],r["scheduled_this_cycle"],r["unscheduled"]) for r in roster] == [
+            ("Field Technician",1,1,0),("Second PMT",0,0,0)]
+        assert client.get(base + "/map?roster=calibration").json() == []
+        values = dict(first_name="New",last_name="Tech",role="Calibration",map_profile=True,base_city="Dallas",base_state="tx")
+        assert client.post(profile, json=values | {"base_state":""}).status_code == 400
+        created = client.post(profile, json=values)
+        assert created.is_success, created.text
+        assert client.post(profile, json=values).status_code == 409
+        url = profile + "/" + str(created.json()["id"])
+        current = client.get(url).json()["employee"]
+        assert (current["base_latitude"],current["base_longitude"]) == city_center_for("Dallas","TX")
+        assert client.patch(url,json=values | {"version":current["updated_at"],"base_city":"Houston"}).is_success
+        updated = client.get(url).json()["employee"]
+        assert (updated["base_latitude"],updated["base_longitude"]) == city_center_for("Houston","TX")
+        assert client.get(base + "/map?roster=calibration").json()[0]["base_city"] == "Houston"
+        assert client.post(profile,json={"first_name":"New PMT","role":"PMT","map_profile":True}).is_success
+        with api_environment.connect() as c:
+            assert c.scalar(text("select count(*) from fp_member.teams where team_name='New PMT' and team_type='PMT'")) == 1
+
+
 def test_team_auto_assignment_and_clear(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

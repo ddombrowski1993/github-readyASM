@@ -50,7 +50,7 @@ function validColor(value) {
 export default function GeographicMap({
   stores, areas = [], routes = [], describe, colorFor = () => '#2563eb', haloFor, title,
   onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, showMarkers = true,
-  onLine, numberFor, bases = [], clusterStores = false,
+  onLine, numberFor, bases = [], clusterStores = false, focusStores = false,
 }) {
   const container = useRef(null)
   const mapRef = useRef(null)
@@ -203,14 +203,15 @@ export default function GeographicMap({
       marker.addTo(layers.markers)
     }
     if (!home.current || activeFit.current !== fitKey) {
-      const bounds = storeBounds().extend(layers.areas.getBounds())
+      const bounds = storeBounds()
+      if (!focusStores) bounds.extend(layers.areas.getBounds())
       if (bounds.isValid()) {
         home.current ??= bounds
         fit(bounds)
       }
       activeFit.current = fitKey
     }
-  }, [stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers, lineActive, numberFor, bases, clusterStores, zoom])
+  }, [stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores])
 
   useEffect(() => {
     const map = mapRef.current

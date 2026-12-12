@@ -683,6 +683,16 @@ def history_report(session, params):
             "columns": list(frame.columns), "rows": json_records(frame)}
 
 
+def technician_roster(session, layer):
+    group = LAYERS[layer]
+    config = GROUPS[group]
+    summary = territory_rebalance.technician_assignment_summary(
+        group, config["employee_field"], config["team_field"], group, query=partial(read_query, session=session))
+    summary["unscheduled"] = (summary["assigned_stores"] - summary["scheduled_this_cycle"]).clip(lower=0)
+    return json_records(summary[["employee_id", "technician", "active", "home_city", "home_state", "base_city",
+                                 "base_state", "assigned_stores", "scheduled_this_cycle", "unscheduled"]])
+
+
 def technician_bases(session, layer):
     if layer not in ("pmt", "calibration"):
         raise ValueError("Choose a PMT or Calibration layer.")

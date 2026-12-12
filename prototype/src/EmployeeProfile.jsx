@@ -12,12 +12,12 @@ function Inputs({ fields, row }) {
   </label>)
 }
 
-export default function EmployeeProfile({ workspace, identifier, onExpired, onClose, onSaved }) {
+export default function EmployeeProfile({ workspace, identifier, onExpired, onClose, onSaved, mapRole }) {
   const base = 'workspaces/' + workspace
   const path = base + '/employee-profile' + (identifier ? '/' + identifier : '')
   const { data, error } = useResource(path, onExpired)
   return <Panel title={identifier ? 'Edit employee profile' : 'New employee'} action={<Button onClick={onClose}>Close employee form</Button>}>
-    {data ? <><ProfileFields data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} />
+    {data ? <><ProfileFields data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} mapRole={mapRole} />
       {data.employee && <EmployeeStatus row={data.employee} path={path} onExpired={onExpired} onSaved={onSaved} />}
       {data.employee?.role === 'PMT' && data.employee.assignment_count > 0 &&
         <PmtTransfer path={path + '/pmt-transfer'} onExpired={onExpired} onSaved={onSaved} />}</>
@@ -142,9 +142,9 @@ function EmployeeStatus({ row, path, onExpired, onSaved }) {
   </details>
 }
 
-function ProfileFields({ data, path, lookupPath, onExpired, onSaved }) {
+function ProfileFields({ data, path, lookupPath, onExpired, onSaved, mapRole }) {
   const row = data.employee
-  const [role, setRole] = useState(row?.role || 'Brand Enhancement')
+  const [role, setRole] = useState(row?.role || mapRole || 'Brand Enhancement')
   const [team, setTeam] = useState(String(row?.team_id ?? ''))
   const [store, setStore] = useState(String(row?.drop_ship_store_id ?? ''))
   const [lat, setLat] = useState(row?.home_latitude ?? '')
@@ -173,7 +173,7 @@ function ProfileFields({ data, path, lookupPath, onExpired, onSaved }) {
       }
       if (lookup) return
       await api(path, { method: row ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        ...values, role, team_id: role === 'Brand Enhancement' ? team : '', drop_ship_store_id: store, active, version: row?.updated_at,
+        ...values, role, map_profile: Boolean(mapRole), team_id: role === 'Brand Enhancement' ? team : '', drop_ship_store_id: store, active, version: row?.updated_at,
       }) })
       onSaved()
     } catch (failure) {
@@ -187,7 +187,7 @@ function ProfileFields({ data, path, lookupPath, onExpired, onSaved }) {
     <h3>Employee information</h3>
     <div className="filterbar">
       <Inputs fields={identity} row={row} />
-      <Select label="Role" value={role} options={data.roles} onChange={setRole} />
+      <Select label="Role" value={role} options={data.roles} onChange={setRole} disabled={Boolean(mapRole)} />
       {role === 'Brand Enhancement' && <Select label="Team" value={team} onChange={setTeam}
         options={[{ label: 'No team', value: '' }, ...data.teams]} />}
       <label className="select-control">Monthly PMT store target<input name="monthly_pmt_store_target" type="number" min="1" max="100"
@@ -200,6 +200,13 @@ function ProfileFields({ data, path, lookupPath, onExpired, onSaved }) {
       <Select label="Drop ship store" value={store} onChange={setStore}
         options={[{ label: 'No drop ship store', value: '' }, ...data.stores]} />
     </div>
+    {role === 'Calibration' && <>
+      <h3>Calibration routing base</h3>
+      <div className="filterbar">
+        <Inputs fields={{ base_city: 'Main nearby city', base_state: 'Main city state' }} row={row} />
+      </div>
+      <p className="thresholds">Area splits use this city first. Leave both fields empty to use the home city.</p>
+    </>}
     <h3>Home location</h3>
     <div className="filterbar">
       <Inputs fields={location} row={row} />

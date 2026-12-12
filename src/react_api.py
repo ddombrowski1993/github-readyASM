@@ -1924,6 +1924,11 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
 def workspace_map(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if "roster" in request.query_params:
+            layer = request.query_params["roster"]
+            if layer not in ("pmt", "calibration"):
+                raise ApiError(400, "Choose PMT or Calibration.")
+            return JSONResponse(territories.technician_roster(session, layer))
         if "bases" in request.query_params:
             try:
                 return safe_json(territories.technician_bases(session, request.query_params["bases"]))

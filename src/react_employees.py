@@ -116,6 +116,7 @@ def employee_form(session, identifier):
     profile = None
     if employee:
         profile = {key: getattr(employee, key) for key in (*FIELDS, "role", "team_id", "drop_ship_store_id",
+                   "base_city", "base_state", "base_latitude", "base_longitude",
                    "hire_date", "home_latitude", "home_longitude", "monthly_pmt_store_target", "active", "updated_at")}
         names = employee.full_name.split(maxsplit=1)
         for index, field in enumerate(("first_name", "last_name")):
@@ -185,7 +186,29 @@ def save_profile(session, identifier, payload, actor):
     values.update(full_name=full_name, role=role, team_id=team, drop_ship_store_id=store, hire_date=hire_date,
                   monthly_pmt_store_target=int(target), home_latitude=latitude, home_longitude=longitude,
                   active=active, inactive_reason=None if active else values["inactive_reason"])
-    write_undo_snapshot(session.connection(), ["employees"], "Employee profile saved")
+    if "base_city" in payload or "base_state" in payload:
+        city, state = payload.get("base_city"), payload.get("base_state")
+        if not isinstance(city, str) or not isinstance(state, str) or len(city.strip()) > 120:
+            raise ValueError("Enter a valid main nearby city and state.")
+        city, state = city.strip(), state.strip().upper()
+        previous = (employee.base_city or "", employee.base_state or "") if employee else ("", "")
+        if (city, state) != previous:
+            if (city or state) and (not city or len(state) != 2 or not state.isascii() or not state.isalpha()):
+                raise ValueError("Enter a main nearby city and two-letter state together.")
+            result = workspace_geocoder(session)("", city, state, "") if city else None
+            values.update(base_city=city or None, base_state=state or None,
+                          base_latitude=result["latitude"] if result else None,
+                          base_longitude=result["longitude"] if result else None)
+    map_profile = payload.get("map_profile") is True
+    if map_profile and not employee and session.scalar(select(Employee.id).where(
+        Employee.role == role, or_(Employee.full_name == full_name,
+                                    Employee.email == values["email"] if values["email"] else False)
+    )):
+        raise TerritoryConflict("A matching technician exists. Open their profile to edit or reactivate them.")
+    sync_team = map_profile and role == "PMT" and active
+    if sync_team and session.scalar(select(Team.id).where(Team.team_name == full_name, Team.team_type != role)):
+        raise TerritoryConflict("This name already belongs to another service team.")
+    write_undo_snapshot(session.connection(), ["employees", "teams"] if sync_team else ["employees"], "Employee profile saved")
     if employee is None:
         employee = Employee(**values)
         session.add(employee)
@@ -193,6 +216,9 @@ def save_profile(session, identifier, payload, actor):
         for key, value in values.items():
             setattr(employee, key, value)
     session.flush()
+    if sync_team:
+        from src.territory_assignments import ensure_technician_team
+        ensure_technician_team(session, employee, role)
     session.add(AuditLog(action_type="employee updated" if identifier is not None else "employee added",
                          table_name="employees", record_id=employee.id, description=f"{full_name}; saved by {actor}."))
     return {"id": employee.id}
