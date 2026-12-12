@@ -1979,9 +1979,22 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         assert (stop["schedule_date"][:10], stop["stop"], stop["status"], stop["notes"]) == (
             "2027-01-27", 3, "Completed", "BET fixture completed")
         assert edited["history"][0]["adjustment_type"] == "BET schedule stop edited"
-        with api_environment.connect() as conn:
+        with api_environment.begin() as conn:
             assert conn.scalar(text("select rain_delay from fp_member.schedule_items where id=:id"),
                                {"id": adjust["ids"][0]}) is True
+            conn.execute(text("update fp_member.stores set store_status='Completed' where store_number='202'"))
+        deletion = {"confirmation": "DELETE", "reset_completed_stores": True}
+        assert client.post(detail + "/delete", headers=headers, json={}).status_code == 400
+        assert client.post(detail.replace("/3/", "/4/") + "/delete", headers=headers, json=deletion).status_code == 403
+        assert client.post(endpoint + "/1/delete", headers=headers, json=deletion).status_code == 404
+        removed = client.post(detail + "/delete", headers=headers, json=deletion)
+        assert removed.is_success, removed.text
+        assert removed.json() == {"deleted": True, "name": "Fixture BET route", "items": 3, "released_dwo": 1, "reset_stores": 1}
+        assert client.get(detail).status_code == 404
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select status from fp_member.deferred_work_orders where id=:id"), {"id": dwo_id}) == "Available"
+            assert conn.scalar(text("select store_status from fp_member.stores where store_number='202'")) == "Not Started"
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where work_type='PMT'")) == 1
 
 
 def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_environment):

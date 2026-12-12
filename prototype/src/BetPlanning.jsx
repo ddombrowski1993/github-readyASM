@@ -140,6 +140,38 @@ function BetStopEditor({ path, rows, onSaved, onExpired }) {
   </details>
 }
 
+function BetRunDelete({ run, path, stops, onDeleted, onExpired }) {
+  const [confirmation, setConfirmation] = useState('')
+  const [resetStores, setResetStores] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const completed = stops.filter(row => row.status === 'Completed').length
+  async function remove(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      onDeleted(await post(path + '/delete', { confirmation, reset_completed_stores: resetStores }))
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally { setBusy(false) }
+  }
+  return <details>
+    <summary>Delete saved BET schedule</summary>
+    <form onSubmit={remove}>
+      <p>Deleting {run.schedule_name} permanently removes all {stops.length} schedule stops and releases unfinished deferred work orders.</p>
+      {completed > 0 && <label className="checkbox-row"><input type="checkbox" checked={resetStores}
+        onChange={e => setResetStores(e.target.checked)} /> Reset completed stores in this run to Not Started</label>}
+      <label className="select-control">Type DELETE to confirm BET schedule deletion
+        <input value={confirmation} onChange={e => setConfirmation(e.target.value)} />
+      </label>
+      <Button type="submit" disabled={busy || confirmation !== 'DELETE'}>Delete BET schedule</Button>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  </details>
+}
+
 function PublishedBet({ workspace, revision, onExpired }) {
   const base = 'workspaces/' + workspace + '/bet-published'
   const [updates, setUpdates] = useState(0)
@@ -161,6 +193,12 @@ function PublishedBet({ workspace, revision, onExpired }) {
           setUpdates(value => value + 1)
         }} />}
       {!details.data ? <Pending error={details.error} /> : <>
+        <BetRunDelete key={run.id + ':delete:' + updates} run={run} path={path} stops={details.data.stops} onExpired={onExpired}
+          onDeleted={result => {
+            setNotice('Deleted ' + result.name + ' and ' + result.items + ' stops.')
+            setSelected('')
+            setUpdates(value => value + 1)
+          }} />
         <BetStopEditor key={run.id + ':' + updates} path={path} rows={details.data.stops} onExpired={onExpired}
           onSaved={() => { setNotice('BET stop saved.'); setUpdates(value => value + 1) }} />
         {run.status === 'Published' && <BetRunState key={run.id + ':adjust:' + updates} run={run} path={path}

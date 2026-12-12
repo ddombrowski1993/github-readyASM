@@ -216,6 +216,25 @@ def edit_published_stop(session, run, stop, data, actor):
     return True
 
 
+def delete_published_run(session, run, reset_completed_stores, actor):
+    schedule = session.scalar(select(Schedule).where(
+        Schedule.id == run, Schedule.status.in_(("Published", "Draft", "Paused")),
+        select(ScheduleItem.id).where(ScheduleItem.schedule_id == Schedule.id, ScheduleItem.work_type == GROUP).exists(),
+    ).with_for_update())
+    if schedule is None:
+        return None
+    if session.scalar(select(ScheduleItem.id).where(
+        ScheduleItem.schedule_id == run,
+        ScheduleItem.work_type.not_in((GROUP, "Deferred Work Order")) | ScheduleItem.work_type.is_(None),
+    ).limit(1)) is not None:
+        raise TerritoryConflict("This schedule contains stops from another service.")
+    result = scheduler.delete_schedule_in_session(session, run, reset_completed_stores)
+    session.add(AuditLog(action_type="BET schedule deleted", table_name="schedules", record_id=run,
+                         description=f"{actor} deleted {result['items']} stops, released {result['released_dwo']} deferred work orders, "
+                                     f"and reset {result['reset_stores']} stores from {result['name']}."))
+    return result
+
+
 def published_log(query, run):
     return query(r"""
         select id as revision, created_at as change_date, action_type as adjustment_type, description as notes

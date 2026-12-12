@@ -1841,6 +1841,28 @@ def update_bet_published_stop(request, data):
     return JSONResponse({"updated": True})
 
 
+async def bet_published_delete(request):
+    require_origin(request)
+    return await run_in_threadpool(delete_bet_published_run, request, await json_payload(request, limit=1024))
+
+
+def delete_bet_published_run(request, data):
+    actor, _, schema = workspace_context(request)
+    if data.get("confirmation") != "DELETE":
+        raise ApiError(400, "Type DELETE to confirm.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            result = react_brand_schedule.delete_published_run(
+                session, request.path_params["run"], data.get("reset_completed_stores") is True, actor["username"],
+            )
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        if result is None:
+            raise ApiError(404, "BET schedule not found.")
+        session.commit()
+    return JSONResponse(result)
+
+
 def bet_published(request):
     from src.pmt_schedule_reader import read_query
     from src.schedule_views import report_bytes
@@ -3502,6 +3524,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/bet-published", bet_published),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}", bet_published),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}/state", bet_published_state, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/bet-published/{run:int}/delete", bet_published_delete, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}/stops/{stop:int}", bet_published_stop, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),
