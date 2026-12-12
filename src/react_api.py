@@ -2082,7 +2082,9 @@ def process_pmt_planning(request, data):
                 })
             if operation == "publish-review":
                 return JSONResponse(react_pmt_planning.draft_preview(session, data, review=True))
-            if operation == "publish-new-cycle":
+            if operation in {"publish-" + action for action in react_pmt_planning.PUBLISH_ACTIONS}:
+                if operation != "publish-" + str(data.get("publication", "new-cycle")):
+                    raise ApiError(400, "Review the chosen publication option before saving.")
                 return JSONResponse(react_pmt_planning.draft_preview(
                     session, data, actor=actor["email"] or actor["username"],
                 ))

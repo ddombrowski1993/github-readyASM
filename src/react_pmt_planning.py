@@ -20,6 +20,7 @@ from src.scheduler import TERRITORY_DIRECTIONS
 
 MODES = ("Monthly store list only", "Monthly schedule with dates", "Monthly schedule with daily stops")
 DIRECTIONS = (planning.PMT_RECOMMENDED_ROUTE, *TERRITORY_DIRECTIONS)
+PUBLISH_ACTIONS = ("new-cycle", "add-missing", "replace-unfinished")
 
 
 def calendar_month(value):
@@ -46,6 +47,44 @@ def properties(session):
     }
 
 
+def publication_review(session, draft, current, targets, start, end, action, *, lock=False):
+    """Show exactly which saved stops participate in the selected legacy publish mode."""
+    employees = draft["employee_id"].unique().tolist()
+    stores = draft["store_id"].unique().tolist() if action == "new-cycle" else []
+    query = writes.pmt_new_cycle_conflicts(employees, start, end, stores)
+    if lock:
+        from src.models import ScheduleItem
+        query = query.with_for_update(of=ScheduleItem)
+    saved = pd.DataFrame(session.execute(query).mappings().all())
+    result = {"coverage": [], "issues": [], "overlaps": [], "blocked": "", "publication": action}
+    if action == "new-cycle":
+        coverage, issues = writes.pmt_cycle_coverage(draft, current, targets)
+        result.update(coverage=json_records(coverage), issues=json_records(issues))
+        if not saved.empty:
+            saved["action"] = saved["can_archive"].map({True: "Archive", False: "Keep"})
+    else:
+        # The original add/replace writer checks duplicates by owner, store and month.
+        keys = ["employee_id", "store_id", "month_start"]
+        proposed = writes.pmt_publish_stop_keys(draft, "month_start")
+        if not pd.to_datetime(proposed["schedule_date"]).dt.to_period("M").eq(proposed["month_start"]).all():
+            raise ValueError("Review draft dates outside the planned month before publishing.")
+        if not saved.empty:
+            saved = writes.pmt_publish_stop_keys(saved, "schedule_date")
+            matches = pd.MultiIndex.from_frame(saved[keys]).isin(pd.MultiIndex.from_frame(proposed[keys]))
+            completed = saved["status"].fillna("").str.strip().str.lower().eq("completed")
+            replace = action == "replace-unfinished"
+            supersede = saved["can_archive"] & replace
+            duplicates = matches & (completed | (saved["can_archive"] & (not replace)))
+            if len(saved.loc[duplicates, keys].drop_duplicates()) >= len(proposed[keys].drop_duplicates()):
+                result["blocked"] = "All draft stops already exist for these technicians, stores and months."
+            saved["action"] = "Keep"
+            saved.loc[duplicates, "action"] = "Keep and skip duplicate"
+            saved.loc[supersede, "action"] = "Supersede"
+            saved = saved.loc[duplicates | supersede | (completed & replace)].drop(columns="month_start")
+    result["overlaps"] = json_records(saved)
+    return result
+
+
 def draft_preview(session, data, *, actor=None, review=False, export_format=None):
     if actor is not None:
         lock_import_writes(session)
@@ -67,8 +106,12 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     by_tech = {int(identifier): rows for identifier, rows in current.groupby("employee_id", sort=False)}
     selected = []
     targets = []
+    directions = {}
     for release in releases:
         identifier = release["id"]
+        directions[identifier] = release.get("direction", direction)
+        if directions[identifier] not in DIRECTIONS:
+            raise ValueError("Choose a supported direction for each technician.")
         rows = by_tech.get(identifier)
         if rows is None:
             raise TerritoryConflict("A selected technician no longer has assigned stores.")
@@ -96,6 +139,8 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     priority_owners = dict(current.loc[current["store_id"].isin(imported), ["store_id", "employee_id"]]
                            .itertuples(index=False, name=None))
     territories = planning.prioritize_territories(assignments, start, history, backlog, priority_owners)
+    if any("direction" in release for release in releases):
+        direction = directions
     workday = lru_cache(maxsize=None)(partial(planning.first_workday, query=query))
     draft, overflow = planning.build_pmt_draft(
         assignments, start, months, target_values, direction, data.get("avoid_weekends", True) is True,
@@ -115,6 +160,22 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         return output.getvalue()
     payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow)}
     if not review and actor is None:
+        payload["routes"] = []
+        if not draft.empty:
+            for employee, stops in draft.groupby("employee_id"):
+                chosen = directions[employee]
+                miles = planning.pmt_full_route_miles(stops.sort_values(["month_start", "sequence_number"]))
+                recommended = miles
+                if chosen != planning.PMT_RECOMMENDED_ROUTE or data.get("edits"):
+                    routes, _ = planning.pmt_monthly_routes(
+                        territories[employee][0], target_values[employee], months, planning.PMT_RECOMMENDED_ROUTE,
+                    )
+                    recommended = planning.pmt_full_route_miles(pd.concat(routes)) if routes else None
+                payload["routes"].append({
+                    "employee_id": int(employee), "technician": stops.iloc[0]["technician"], "direction": chosen,
+                    "stops": len(stops), "miles": round(miles, 1) if len(stops) > 1 else None,
+                    "recommended": round(recommended, 1) if len(stops) > 1 and recommended is not None else None,
+                })
         return payload
     if draft.empty:
         raise ValueError("Generate at least one draft stop before reviewing publication.")
@@ -124,26 +185,24 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 220:
         raise ValueError("Enter a schedule name up to 220 characters.")
     name = name.strip()
-    coverage, issues = writes.pmt_cycle_coverage(draft, current, target_values)
-    overlapping = pd.DataFrame(session.execute(writes.pmt_new_cycle_conflicts(
-        draft["employee_id"].unique().tolist(), earliest, latest, draft["store_id"].unique().tolist(),
-    )).mappings().all())
-    payload.update({
-        "coverage": json_records(coverage), "issues": json_records(issues),
-        "overlaps": json_records(overlapping),
-    })
-    signature = sha256(json.dumps([name, payload], sort_keys=True).encode()).hexdigest()
+    action = data.get("publication", "new-cycle")
+    if action not in PUBLISH_ACTIONS:
+        raise ValueError("Choose a supported publishing option.")
+    payload.update(publication_review(session, draft, current, target_values, earliest, latest, action, lock=actor is not None))
+    signature = sha256(json.dumps([name, mode, str(start), months, direction, default, payload], sort_keys=True).encode()).hexdigest()
     if actor is None:
         return {**payload, "signature": signature}
     if data.get("confirm") is not True or data.get("signature") != signature:
         raise TerritoryConflict("The draft or saved schedules changed. Review publication again.")
+    if payload["blocked"]:
+        raise TerritoryConflict(payload["blocked"])
     result = writes.publish_draft(
         session, actor, draft, overflow, name, start, months, default, direction, mode,
-        False, new_cycle=True, monthly_targets=target_values,
+        action == "replace-unfinished", new_cycle=action == "new-cycle", monthly_targets=target_values,
     )
     session.add(AuditLog(action_type="pmt schedule run published", table_name="pmt_schedule_runs",
                          record_id=result["run_id"], description=(
-                             "{created} items created, {archived} archived, {completed_kept} completed kept".format(**result)
+                             f"{action} · " + "{created} items created, {skipped} skipped, {archived} archived, {completed_kept} completed kept".format(**result)
                          )))
     session.commit()
     return result

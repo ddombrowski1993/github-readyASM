@@ -5,6 +5,23 @@ import { Pending, post, useResource } from './live'
 import { Button, Panel, Select } from './ui'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
+const publications = {
+  'new-cycle': {
+    label: 'Start a New Cycle', review: 'Review new cycle', save: 'Publish new cycle',
+    description: 'Check all assignments and monthly targets. Preserve completed work and snapshot schedules before archiving unfinished overlaps.',
+    confirm: 'Confirm publishing this cycle and archiving reviewed unfinished overlaps',
+  },
+  'add-missing': {
+    label: 'Add Missing Stops', review: 'Review missing stops', save: 'Add missing stops',
+    description: 'Add only missing technician, store and month combinations. Existing stops stay in place.',
+    confirm: 'Confirm adding only the missing stops',
+  },
+  'replace-unfinished': {
+    label: 'Replace Unfinished Stops', review: 'Review replacement', save: 'Replace unfinished stops',
+    description: 'Snapshot earlier runs and supersede all unfinished stops for the draft technicians in this period, including stores omitted from the draft. Completed stops stay in place.',
+    confirm: 'Confirm replacing all listed unfinished stops for these technicians',
+  },
+}
 const currentMonth = () => new Date().toISOString().slice(0, 7)
 const upcomingMonth = () => {
   const now = new Date()
@@ -32,6 +49,9 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
   const [end, setEnd] = useState(currentMonth)
   const [mode, setMode] = useState(data.modes[0])
   const [direction, setDirection] = useState(data.directions[0])
+  const [directions, setDirections] = useState({})
+  const [publication, setPublication] = useState('new-cycle')
+  const choice = publications[publication]
   const [target, setTarget] = useState(10)
   const [useSaved, setUseSaved] = useState(false)
   const [disabled, setDisabled] = useState([])
@@ -56,7 +76,8 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
     return {
       start, end, mode, direction, default_target: Number(target), use_saved: useSaved, ...options,
       technicians: selected.map(row => ({
-        id: row.id, ...(overrides[row.id] == null ? {} : { target: Number(overrides[row.id]) }),
+        id: row.id, direction: directions[row.id] || direction,
+        ...(overrides[row.id] == null ? {} : { target: Number(overrides[row.id]) }),
         ...(stores[row.id] ? { stores: stores[row.id] } : {}),
       })),
     }
@@ -75,14 +96,19 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
   async function publish(save) {
     setBusy(true); setProblem(''); setNotice('')
     try {
-      const result = await post(endpoint + (save ? '/publish-new-cycle' : '/publish-review'), {
-        ...draftParameters(), edits, name: effectiveName,
+      const result = await post(endpoint + (save ? '/publish-' + publication : '/publish-review'), {
+        ...draftParameters(), edits, publication, name: effectiveName,
         ...(save ? { confirm: publishConfirmed, signature: review.signature } : {}),
       })
       if (save) {
         invalidate()
-        setNotice('Published cycle #' + result.run_id + ' with ' + result.created + ' stops.')
+        setNotice('Published PMT run #' + result.run_id + ' · ' + result.created + ' created · ' + result.skipped +
+          ' duplicates skipped · ' + result.archived + ' archived · ' + result.completed_kept + ' completed stops preserved from the cycle.')
       } else {
+        if (JSON.stringify(result.draft) !== JSON.stringify(draft.draft)
+          || JSON.stringify(result.unscheduled) !== JSON.stringify(draft.unscheduled)) {
+          throw new Error('The proposed route changed. Generate a fresh draft and review the stops again.')
+        }
         setReview(result)
         setPublishConfirmed(false)
       }
@@ -149,7 +175,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
         <label>End month<input type="month" value={end} required onChange={event => { setEnd(event.target.value); invalidate() }} /></label>
         <label>Default monthly target<input type="number" min="1" max="60" value={target} required
           onChange={event => { setTarget(event.target.value); invalidate() }} /></label>
-        <Select label="Route direction" value={direction} options={data.directions} onChange={value => { setDirection(value); invalidate() }} />
+        <Select label="Default route direction" value={direction} options={data.directions} onChange={value => { setDirection(value); invalidate() }} />
         <Select label="Schedule mode" value={mode} options={data.modes} onChange={value => { setMode(value); invalidate() }} />
       </div>
       <div className="inline-edit">
@@ -161,11 +187,14 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
       </div>
       <div className="planning-technicians">
       {data.technicians.map(row => <details key={row.id} className="help-section">
-        <summary>{row.name} · {(stores[row.id] ?? row.stores).length} released · {activeTarget(row)} stores/month</summary>
+        <summary>{row.name} · {(stores[row.id] ?? row.stores).length} released · {activeTarget(row)} stores/month · {directions[row.id] || direction}</summary>
         <div className="inline-edit">
           <label className="checkbox-row"><input type="checkbox" checked={!disabled.includes(row.id)}
             onChange={event => { setDisabled(event.target.checked ? disabled.filter(id => id !== row.id) : [...disabled, row.id]); invalidate() }} />
             Include {row.name}</label>
+          <Select label={'Route for ' + row.name} value={directions[row.id] || ''}
+            options={[{ value: '', label: 'Use default · ' + direction }, ...data.directions]}
+            onChange={value => { setDirections({ ...directions, [row.id]: value }); invalidate() }} />
           <label>Monthly override<input type="number" min="1" max="60" value={overrides[row.id] ?? ''}
             onChange={event => { setOverrides({ ...overrides, [row.id]: event.target.value || null }); invalidate() }} /></label>
           <Button type="button" onClick={() => { setStores({ ...stores, [row.id]: undefined }); invalidate() }}>Release all assigned stores</Button>
@@ -191,34 +220,44 @@ function DraftBuilder({ data, endpoint, onExpired, refresh }) {
       <p className="thresholds">Draft preview · {draft.draft.length} stops proposed · {draft.unscheduled.length} unscheduled</p>
       <Grid id="employee_id" rows={draft.targets} columns={{ technician_name: 'Technician', assigned_stores: 'Released',
         monthly_target: 'Monthly target', total_cycle_capacity: 'Cycle capacity', leftover_stores: 'Over capacity' }} />
+      {!!draft.routes.length && <>
+        <h3>Route comparison</h3>
+        <p className="thresholds">Estimated straight-line miles between stores, including links between months. Home travel is excluded. A single stop has no mileage to compare.</p>
+        <Grid id="employee_id" rows={draft.routes} columns={{ technician: 'Technician', direction: 'Route choice',
+          stops: 'Stops', miles: 'Draft miles', recommended: 'Recommended route miles' }} />
+      </>}
       <SchedulePreview rows={draft.draft} dateField="schedule_date" orderField="sequence_number" technicianField="technician" />
       {!!draft.unscheduled.length && <Grid id="store_id" rows={draft.unscheduled} columns={{
         Technician: 'Technician', 'Store Number': 'Store', Reason: 'Unscheduled reason',
       }} />}
-      {!!draft.draft.length && <Button onClick={() => setEditorOpen(!editorOpen)}>
+      {!!draft.draft.length && <Button disabled={busy} onClick={() => { setEditorOpen(!editorOpen); setReview(null); setPublishConfirmed(false) }}>
         {editorOpen ? 'Close draft editor' : 'Edit draft dates and stop order'}
       </Button>}
-      {!!draft.draft.length && <div className="download-row">
+      {!!draft.draft.length && !editorOpen && <div className="download-row">
         <Button disabled={busy} onClick={() => downloadDraft('xlsx')}>Draft route workbook</Button>
         <Button disabled={busy} onClick={() => downloadDraft('pdf')}>Draft route report PDF</Button>
       </div>}
       {editorOpen && <DraftEditor rows={draft.draft} busy={busy} apply={applyEdits} />}
-      {!!draft.draft.length && <div className="inline-edit">
-        <label>Schedule name <input maxLength={220} value={effectiveName} onChange={event => {
+      {!!draft.draft.length && !editorOpen && <><div className="inline-edit">
+        <label>Schedule name <input disabled={busy} maxLength={220} value={effectiveName} onChange={event => {
           setRunName(event.target.value); setReview(null); setPublishConfirmed(false)
         }} /></label>
-        <Button onClick={() => publish(false)} disabled={busy}>Review new cycle</Button>
-      </div>}
-      {review && <Panel title="Review new cycle" subtitle="Publishing preserves completed stops and snapshots existing schedules before archiving overlapping unfinished stops.">
-        <Grid id="employee_id" columns={{ technician: 'Technician', assigned_stores: 'Assigned stores', draft_stops: 'Draft stops' }} rows={review.coverage} />
+        <Select label="How do you want to publish?" disabled={busy} value={publication}
+          options={Object.entries(publications).map(([value, item]) => ({ value, label: item.label }))}
+          onChange={value => { setPublication(value); setReview(null); setPublishConfirmed(false); setProblem('') }} />
+        <Button onClick={() => publish(false)} disabled={busy}>{choice.review}</Button>
+      </div><p className="thresholds">{choice.description}</p></>}
+      {review && <Panel title={choice.review} subtitle={effectiveName + ' · ' + start + ' to ' + end}>
+        {!!review.coverage.length && <Grid id="employee_id" columns={{ technician: 'Technician', assigned_stores: 'Assigned stores', draft_stops: 'Draft stops' }} rows={review.coverage} />}
         {!!review.issues.length && <Grid columns={{ technician: 'Technician', store_number: 'Store', problem: 'Fix before publishing' }} rows={review.issues} />}
         {!!review.overlaps.length && <Grid id="item_id" columns={{ saved_schedule: 'Saved schedule', run_id: 'Run ID', store_number: 'Store',
           technician: 'Technician', schedule_date: 'Scheduled date', status: 'Current status', action: 'On publish' }}
-          rows={review.overlaps.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10), action: row.can_archive ? 'Archive' : 'Keep' }))} />}
-        {!review.issues.length && <>
+          rows={review.overlaps.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10) }))} />}
+        {review.blocked && <p role="alert">{review.blocked}</p>}
+        {!review.blocked && !review.issues.length && <>
           <label className="checkbox-row"><input type="checkbox" checked={publishConfirmed} onChange={event => setPublishConfirmed(event.target.checked)} />
-            Confirm publishing this cycle and archiving reviewed unfinished overlaps</label>
-          <Button variant="primary" disabled={busy || !publishConfirmed} onClick={() => publish(true)}>Publish new cycle</Button>
+            {choice.confirm}</label>
+          <Button variant="primary" disabled={busy || !publishConfirmed} onClick={() => publish(true)}>{choice.save}</Button>
         </>}
       </Panel>}
     </>}

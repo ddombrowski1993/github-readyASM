@@ -1533,6 +1533,78 @@ def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, 
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_pmt_append_and_replace_with_individual_routes(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.pmt_planning import pmt_full_route_miles
+    import pandas as pd
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO fp_member.stores (store_number, store_name, latitude, longitude, assigned_pmt_employee_id,
+                                          active, created_at, updated_at)
+            VALUES ('202','South',39.1,-82.5,1,true,now(),now()), ('303','West',40,-83,2,true,now(),now()),
+                   ('404','East',40,-82,2,true,now(),now())
+        """))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-planning/"
+    params = {"start": "2027-01", "end": "2027-02", "default_target": 2,
+              "mode": "Monthly schedule with daily stops", "direction": "Recommended Route",
+              "technicians": [{"id": 1, "direction": "North to South"}, {"id": 2, "direction": "East to West"}],
+              "publication": "add-missing", "name": "January additions"}
+    with TestClient(create_app(), base_url=origin) as client:
+        def post(action, data):
+            return client.post(base + action, headers=headers, json=data)
+
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        assert post("draft", params | {"technicians": [{"id": 1, "direction": "Invalid"}]}).status_code == 400
+        draft = post("draft", params).json()
+        assert [r["direction"] for r in draft["routes"]] == ["North to South", "East to West"]
+        for route in draft["routes"]:
+            stops = [r for r in draft["draft"] if r["employee_id"] == route["employee_id"]]
+            assert all(row["route_direction"] == route["direction"] for row in stops)
+            assert route["recommended"] == route["miles"] == round(pmt_full_route_miles(pd.DataFrame(stops)), 1)
+        assert [row["store_number"] for row in draft["draft"] if row["employee_id"] == 2] == ["404", "303"]
+        review = post("publish-review", params).json()
+        assert [row["action"] for row in review["overlaps"]] == ["Keep and skip duplicate"]
+        save = params | {"signature": review["signature"], "confirm": True}
+        assert post("publish-new-cycle", save).status_code == 400
+        assert post("publish-replace-unfinished", save | {"publication": "replace-unfinished"}).status_code == 409
+        assert client.post(base.replace("/3/", "/4/") + "publish-add-missing", headers=headers, json=save).status_code == 403
+        result = post("publish-add-missing", save)
+        assert result.is_success, result.text
+        assert (result.json()["created"], result.json()["skipped"]) == (3, 1)
+        assert post("publish-add-missing", save).status_code == 409
+        duplicate = post("publish-review", params).json()
+        assert duplicate["blocked"]
+        assert post("publish-add-missing", save | {"signature": duplicate["signature"]}).status_code == 409
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select status from fp_member.schedule_items where id=1")) == "Scheduled"
+            assert conn.scalar(text("select direction from fp_member.pmt_schedule_runs where id=:id"),
+                               {"id": result.json()["run_id"]}) == "Per technician"
+            conn.execute(text("update fp_member.schedule_items set status='Completed' where id=1"))
+        replace = params | {"technicians": params["technicians"][:1], "name": "Team one replacement",
+                            "publication": "replace-unfinished"}
+        review = post("publish-review", replace).json()
+        assert {row["store_number"]: row["action"] for row in review["overlaps"]} == {
+            "101": "Keep and skip duplicate", "202": "Supersede"}
+        replace |= {"signature": review["signature"], "confirm": True}
+        assert post("publish-replace-unfinished", replace | {"confirm": False}).status_code == 409
+        result = post("publish-replace-unfinished", replace)
+        assert result.is_success, result.text
+        assert (result.json()["created"], result.json()["skipped"]) == (1, 1)
+        assert post("publish-replace-unfinished", replace).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select status from fp_member.schedule_items where id=1")) == "Completed"
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where status='Superseded'")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+            assert conn.scalar(text("""
+                select count(*) from fp_member.schedule_items i join fp_member.pmt_schedule_runs r on i.pmt_schedule_run_id=r.id
+                where employee_id=2 and i.status='Scheduled' and r.status='Published'
+            """)) == 2
+
+
 def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_environment, monkeypatch):
     from openpyxl import load_workbook
     from src import pmt_schedule_exports
