@@ -9,7 +9,10 @@ from tempfile import NamedTemporaryFile
 
 from sqlalchemy import inspect, text
 
-from src.smart_import import FIELD_ALIASES, TARGET_FIELDS, mapped_dataframe, preview_summary, review_table, scan_workbook
+from src.smart_import import (
+    FIELD_ALIASES, REQUIRED_FIELDS, TARGET_FIELDS, mapped_dataframe, mapping_summary,
+    preview_summary, review_table, scan_workbook,
+)
 
 STORE_UPLOAD_LIMIT = 10 * 1024 * 1024
 PATTERN_DIRECTORY = Path(__file__).resolve().parents[1] / "data" / "workspace_import_mappings"
@@ -182,7 +185,11 @@ def inspect_workbook(filename, content, selected_sheet, selected_mapping, kind):
                 names = sorted(values[values.ne("")].unique())
                 assignments[field] = {"unique": len(names), "sample": names[:20],
                                       "blank": int(values.eq("").sum())}
+    required = REQUIRED_FIELDS[kind]
+    uncertain = [key for key in required if key in selected["mapping"] and selected["mapping"][key].confidence < 75]
     preview = {
+        "detection": mapping_summary(selected["mapping"], required).to_dict("records"),
+        "uncertain": list(dict.fromkeys([*uncertain, *selected["ambiguous"]])),
         "assignments": assignments,
         "sheets": [{"name": scan["sheet"], "usable": not scan["df"].empty,
                     "warning": scan["warning"] or scan["error"]} for scan in scans],
@@ -190,6 +197,6 @@ def inspect_workbook(filename, content, selected_sheet, selected_mapping, kind):
         "columns": columns, "fields": TARGET_FIELDS[kind], "mapping": mapping,
         "identity_mapped": workbook_identity_mapped(mapping, kind),
         "locked": list(forced), "summary": preview_summary(mapped, review),
-        "rows": mapped.head(50).to_dict("records"), "review": review.head(100).to_dict("records"),
+        "rows": mapped.head(50).to_dict("records"),
     }
     return preview, review, mapped

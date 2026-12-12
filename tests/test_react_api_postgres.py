@@ -136,11 +136,14 @@ def test_store_workbook_preview_preserves_detection_and_remapping(api_environmen
         data = preview.json()
         assert data["summary"]["rows"] == 2
         assert data["mapping"]["store_number"] == "Site Number"
+        assert any(row["Detected Column"] == "Site Number" and row["Confidence"].endswith("%")
+                   for row in data["detection"])
         assert data["mapping"]["assigned_pmt"] == "Assigned PMT"
         assert data["rows"][0]["city"] == "Dayton"
         params["mapping"] = json.dumps({"city": "Alternate City"})
         remapped = client.post(route, params=params, headers=headers, content=upload)
         assert remapped.json()["rows"][0]["city"] == "Columbus"
+        assert remapped.json()["detection"] == data["detection"]
         patterns = route.replace("/preview", "/patterns")
         saved = {"name": "Vendor workbook", "mapping": remapped.json()["mapping"]}
         assert client.post(patterns, json=saved).status_code == 403
@@ -1031,6 +1034,13 @@ def test_employee_workbook_review_apply_and_patterns(api_environment, monkeypatc
         assert preview.is_success, preview.text
         data = preview.json()
         assert data["identity_mapped"] and data["mapping"]["full_name"] == "Employee Name"
+        assert any(row["Detected Column"] == "Employee Name" and row["Reason"] for row in data["detection"])
+        assert data["summary"]["warnings"] + data["summary"]["must_fix"] == data["summary"]["needs_review"]
+        duplicates = payload + b"Fixture Imported,E410,555-0141\n" * 99
+        last = client.post(path + "/preview", params={**params, "page": 2}, headers=headers, content=duplicates).json()
+        assert last["review_total"] == 101 and last["review_page"] == 2
+        assert len(last["review"]) == 1 and last["review"][0]["Row Number"] == 102
+        assert last["summary"]["needs_review"] == 0 and last["review"][0]["Severity"] == "Info"
         assert "Duplicate employee" in client.post(path + "/preview", headers=headers,
             params={**params, "format": "csv"}, content=payload).text
         pattern = {"name": "Fixture format", "mapping": data["mapping"]}

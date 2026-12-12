@@ -787,6 +787,9 @@ def preview_store_upload(request, actor, schema, filename, content, kind):
     output = params.get("format")
     if output in {"csv", "xlsx"}:
         return register_export(review, output, f"{kind[:-1]}_import_review")
+    _, page = search_params(request)
+    offset = (page - 1) * 100
+    preview.update(review=review.iloc[offset:offset + 100].to_dict("records"), review_page=page, review_total=len(review))
     return safe_json(preview)
 
 

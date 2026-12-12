@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react'
 import { CirclePlus, Copy, FilePenLine, SkipForward } from 'lucide-react'
 import { api, post, useResource } from './live'
 import { Button, Panel, Select, Stat } from './ui'
+import { Pager } from './workflows'
 
 const labels = { zip: 'ZIP', assigned_pmt: 'Assigned PMT', assigned_brand: 'Assigned Brand Enhancement',
   pmt_team: 'PMT team', brand_team: 'Brand Enhancement team', calibration_team: 'Calibration team',
@@ -121,12 +122,13 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
     }
   }
 
-  async function scan(sheet = '', columns = {}, format, apply = false) {
+  async function scan(sheet = '', columns = {}, format, apply = false, page = null) {
     if (!file || busy) return
-    if (!format) setResult(null)
+    if (!format && !page) setResult(null)
     setBusy(true)
     setError('')
     const params = new URLSearchParams({ name: file.name, sheet, mapping: JSON.stringify(columns), ...(format && { format }) })
+    if (page) params.set('page', page)
     if (apply) {
       params.set('fingerprint', preview.fingerprint)
       params.set('mode', mode)
@@ -161,7 +163,10 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       } else {
         const result = await api(path, options)
         setPreview(result)
-        setClearBlanks(false)
+        if (!page) {
+          setClearBlanks(false)
+          setConfirmReplace(false)
+        }
         setMapping(result.mapping)
       }
     } catch (failure) {
@@ -188,7 +193,15 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         options={preview.sheets.filter(sheet => sheet.usable).map(sheet => sheet.name)} onChange={sheet => scan(sheet)} />
         <span>Header row {preview.header_row}</span></div>
       {preview.sheets.filter(sheet => sheet.warning).map(sheet => <p key={sheet.name}>{sheet.name} · {sheet.warning}</p>)}
-      <details><summary>Advanced column mapping</summary>
+      <details open={preview.uncertain.length > 0 || !preview.identity_mapped}>
+        <summary>Column detection · {preview.columns.length} columns</summary>
+        <p>These are the original suggestions. Advanced mapping and protected assignment headers determine the final preview.</p>
+        {preview.uncertain.length > 0 && <p role="alert">Check ambiguous or low-confidence matches for {preview.uncertain.map(label).join(', ')}.</p>}
+        <PreviewTable rows={preview.detection} />
+      </details>
+      <details key={preview.sheet} open={!preview.identity_mapped || preview.uncertain.length > 0 ||
+        (!employees && ['assigned_pmt', 'assigned_brand', 'assigned_calibration'].some(field => !preview.mapping[field]))}>
+        <summary>Advanced column mapping</summary>
         {patternError && <p role="alert">{patternError}</p>}
         <div className="filterbar">
           <Select label="Saved mapping" value={pattern} onChange={setPattern} disabled={busy}
@@ -212,7 +225,10 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       <div className="import-counts">
         <span><b>{preview.summary.rows}</b>Workbook rows</span>
         <span><b>{preview.summary.ready}</b>Ready for import</span>
-        <span><b>{preview.summary.needs_review}</b>Validation findings</span>
+        <span><b>{preview.review_total}</b>All findings</span>
+        <span><b>{preview.summary.needs_review}</b>Needs review</span>
+        <span><b>{preview.summary.must_fix}</b>Must fix</span>
+        <span><b>{preview.summary.warnings}</b>Warnings</span>
         {!employees && <span><b>{preview.active_stores}</b>Active stores now</span>}
       </div>
       {!employees && Object.entries(preview.assignments).map(([key, values]) =>
@@ -221,14 +237,20 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         </details>)}
       {!employees && preview.summary.rows > 10 && preview.assignments.assigned_pmt?.unique === 1 &&
         <p role="alert">Only one PMT technician appears in this workbook. Check the assignment before importing.</p>}
+      {preview.summary.rows > preview.rows.length && <p>Showing the first {preview.rows.length} workbook rows.</p>}
       <PreviewTable rows={preview.rows} />
       {preview.review.length > 0 && <>
         <h3>Rows needing review</h3>
+        {preview.review_total > 100 && <fieldset disabled={busy || mappingChanged} style={{ border: 0, minWidth: 0, padding: 0 }} aria-label="Review findings">
+          <Pager page={preview.review_page} size={100} total={preview.review_total} allowJump
+            setPage={page => scan(preview.sheet, mapping, undefined, false, page)} />
+        </fieldset>}
         <div className="filterbar">{['xlsx', 'csv'].map(format => <Button key={format} disabled={busy || mappingChanged}
           onClick={() => scan(preview.sheet, mapping, format)}>Download review {format === 'xlsx' ? 'Excel' : 'CSV'}</Button>)}</div>
         <PreviewTable rows={preview.review} />
       </>}
       <h3>Import settings</h3>
+      {geocode && <p role="status">Missing locations may require external address lookups. Large uploads can take longer.</p>}
       {!employees && preview.locked.length > 0 && <p>Assignment columns · {preview.locked.map(label).join(', ')}</p>}
       <div className="filterbar">
         <Select label="Update mode" value={mode} onChange={setMode} disabled={busy} options={[
