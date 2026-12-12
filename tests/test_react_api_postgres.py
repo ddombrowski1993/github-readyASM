@@ -7780,6 +7780,19 @@ def test_equipment_team_rankings_and_technician_drilldown(api_environment):
         assert [row["wo"] for row in detail["rows"]] == ["WO-open"]
         assert client.get(path, params={"technician": "Other"}).status_code == 400
         assert client.get(path.replace("/3/", "/4/")).status_code == 403
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""insert into fp_member.equipment_reporting_work_orders
+            (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+             director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            select 1,'TEST-'||i,(800+i)::text,(800+i)::text,'PM','Tech Person '||i,'tech person '||i,true,'Area Manager','area manager',
+             'Regional Manager','Director','Accepted','Accepted','Bean-to-Cup','','','','','','',''
+            from generate_series(1,14) i""")
+        ordered = client.get(path, params={"view":"Highest workload", "rank":"Lowest completion"}).json()
+        assert len(ordered["leaderboard"]) == 15
+        assert ordered["leaderboard"][0]["completion"] == 0
+        assert ordered["leaderboard"][-1]["technician"] == "Field Technician"
+        assert ordered["workload"][0]["technician"] == "Field Technician"
+        assert ordered["ranked"] == ordered["leaderboard"]
 
 
 def test_equipment_incomplete_stores_and_reference_review(api_environment):

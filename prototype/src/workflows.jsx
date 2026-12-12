@@ -1341,6 +1341,7 @@ function formatReleaseMonth(month) {
 function TechnicianChart({ title, height, children }) {
   const frame = useRef(null)
   const drag = useRef(null)
+  const moved = useRef(false)
   const [zoom, setZoom] = useState(100)
   const [wheel, setWheel] = useState(false)
   useEffect(() => {
@@ -1355,13 +1356,19 @@ function TechnicianChart({ title, height, children }) {
     return () => node.removeEventListener('wheel', onWheel)
   }, [wheel])
   function start(event) {
+    moved.current = false
     if (event.pointerType === 'touch' || event.button !== 0) return
     const node = event.currentTarget
-    node.setPointerCapture(event.pointerId)
-    drag.current = { id: event.pointerId, left: node.scrollLeft + event.clientX, top: node.scrollTop + event.clientY }
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY,
+      left: node.scrollLeft + event.clientX, top: node.scrollTop + event.clientY }
   }
   function pan(event) {
-    if (drag.current?.id !== event.pointerId) return
+    if (drag.current?.id !== event.pointerId || !(event.buttons & 1)) return
+    if (!moved.current) {
+      if (Math.hypot(event.clientX - drag.current.x, event.clientY - drag.current.y) < 5) return
+      moved.current = true
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
     event.currentTarget.scrollTo(drag.current.left - event.clientX, drag.current.top - event.clientY)
   }
   return <Panel title={title}>
@@ -1374,7 +1381,9 @@ function TechnicianChart({ title, height, children }) {
     </div>
     <div role="region" tabIndex={0} aria-label={title + ' chart'} ref={frame}
       style={{ maxHeight: height, overflow: 'auto', cursor: zoom > 100 ? 'grab' : 'auto', userSelect: zoom > 100 ? 'none' : 'auto' }}
-      onPointerDown={start} onPointerMove={pan} onLostPointerCapture={() => { drag.current = null }}>
+      onPointerDown={start} onPointerMove={pan} onLostPointerCapture={() => { drag.current = null }}
+      onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}
+      onClickCapture={e => { if (moved.current && e.detail) { e.stopPropagation(); e.preventDefault() } }}>
       <div style={{ width: zoom + '%', fontSize: zoom + '%' }}>{children}</div>
     </div>
   </Panel>
@@ -1390,6 +1399,8 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
   const [chartRows, setChartRows] = useState('10')
   const [height, setHeight] = useState(850)
   const [chartStart, setChartStart] = useState(0)
+  const detailPanel = useRef(null)
+  const focusDetail = useRef(false)
   const update = (key, value, other = {}) => {
     setSettings(current => ({ ...current, ...other, [key]: value }))
     setPage(1)
@@ -1397,6 +1408,13 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
   }
   const query = new URLSearchParams({ ...filters, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value)), page })
   const { data, error } = useResource(opened ? path + '?' + query : null, onExpired)
+  useEffect(() => {
+    if (data?.detail && focusDetail.current) {
+      focusDetail.current = false
+      detailPanel.current?.focus()
+      detailPanel.current?.scrollIntoView({ block: 'start' })
+    }
+  }, [data])
   if (!opened) return <Button onClick={() => setOpened(true)}>Load technician analysis</Button>
   if (!data) return <Pending error={error} />
   const percent = value => value == null ? '—' : Math.round(value * 1000) / 10 + '%'
@@ -1404,11 +1422,27 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
   const visible = Number(chartRows)
   const chartCount = Math.max(data.leaderboard.length, data.workload.length, data.scheduled.length)
   const chartWindow = rows => rows.slice(chartStart, chartStart + visible)
+  const available = new Set(data.technicians)
+  function person(name) {
+    if (!available.has(name)) return <b>{name}</b>
+    return <button type="button" className="technician-link" aria-label={'Review technician ' + name}
+      onClick={() => {
+        if (settings.technician === name && data.detail) {
+          detailPanel.current?.focus()
+          detailPanel.current?.scrollIntoView({ block: 'start' })
+          return
+        }
+        focusDetail.current = true
+        setStore('')
+        update('technician', name, { store: '', mode: 'All' })
+      }}>{name}</button>
+  }
   return <>
     <div className="filterbar">
       <Select label="Technician analysis schedule" value={data.source} options={data.sources} onChange={v => update('source', v)} />
       <Select label="Technician ranking population" value={settings.population || data.populations[0]} options={data.populations} onChange={v => update('population', v)} />
-      <Select label="Technician view" value={settings.view} options={data.views} onChange={v => update('view', v)} />
+      <Select label="Technician view" value={settings.view} options={data.views} onChange={v =>
+        update('view', v, ['Highest workload','Lowest completion'].includes(v) ? { rank: v } : {})} />
       <Select label="Team leaderboard order" value={settings.rank} options={data.ranks} onChange={v => update('rank', v)} />
     </div>
     <details><summary>Reporting assignee classifications</summary>
@@ -1429,14 +1463,14 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
     <p>Zoom with the controls or enable wheel zoom. Drag or swipe to pan. Completion is Closed Complete divided by eligible work orders.</p>
     <TechnicianChart title="Completion leaderboard" height={height}>
       <div className="rankings">{chartWindow(data.leaderboard).map(row => <div className="rank-row" key={row.technician_key}>
-        <b>{row.technician}</b><Progress value={Math.round(row.completion * 1000) / 10} tone={completionTone(row.completion, thresholds)} />
+        {person(row.technician)}<Progress value={Math.round(row.completion * 1000) / 10} tone={completionTone(row.completion, thresholds)} />
         <span>{percent(row.completion)}</span><small>{row.open} open</small>
       </div>)}</div>
     </TechnicianChart>
     <div className="dashboard-grid">
-      <TechnicianChart title="Work-order volume by technician" height={height}><EquipmentStack rows={chartWindow(data.workload)} name="technician"
+      <TechnicianChart title="Work-order volume by technician" height={height}><EquipmentStack renderName={person} rows={chartWindow(data.workload)} name="technician"
         fields={{ closed: ['Closed', '#00b86b'], accepted: ['Accepted', '#ff7a00'], wip: ['In progress', '#2563eb'] }} /></TechnicianChart>
-      <TechnicianChart title="Scheduled-store progress by technician" height={height}><EquipmentStack rows={chartWindow(data.scheduled)} name="scheduled_technician"
+      <TechnicianChart title="Scheduled-store progress by technician" height={height}><EquipmentStack renderName={person} rows={chartWindow(data.scheduled)} name="scheduled_technician"
         fields={{ fully_complete: ['Complete', '#00b86b'], partial: ['Partial', '#06b6d4'], not_started: ['Not started', '#ef4444'],
           in_progress: ['In progress', '#ff7a00'], no_data: ['Missing reporting', '#8893a3'] }} /></TechnicianChart>
     </div>
@@ -1446,6 +1480,7 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
       completion_rank: 'Completion rank', asm_relationships: 'ASM relationships', identity_review: 'Identity review', insight: 'Benchmark context' }} />
     {!settings.technician && <Pager page={page} total={data.total} setPage={setPage} />}
     <Panel title="Technician drill-down">
+      <div ref={detailPanel} tabIndex={-1} role="group" aria-label="Selected technician details">
       <div className="filterbar">
         <Select label="Drill-down technician" value={settings.technician} options={[{ value: '', label: 'Choose technician' }, ...data.technicians]}
           onChange={v => { setStore(''); update('technician', v, { store: '', mode: 'All' }) }} />
@@ -1469,18 +1504,20 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
           action={row => <Button onClick={() => onStore(row.store)}>View technician store {row.store}</Button>} />
         <Pager page={page} total={data.detail.total} setPage={setPage} />
       </>}
+      </div>
     </Panel>
   </>
 }
 
-function EquipmentStack({ rows, name, fields }) {
+function EquipmentStack({ rows, name, fields, renderName }) {
+  if (!rows.length) return <p>No results for this chart group.</p>
   const entries = Object.entries(fields)
   const sum = row => entries.reduce((total, [key]) => total + row[key], 0)
   const max = Math.max(1, ...rows.map(sum))
   return <div className="rankings">
     <p>{entries.map(([, [label]]) => label).join(' · ')}</p>
     {rows.map(row => <div key={row[name]}>
-      <b>{row[name]}</b><small> · {entries.map(([key, [label]]) => `${label} ${row[key]}`).join(' · ')}</small>
+      {renderName ? renderName(row[name]) : <b>{row[name]}</b>}<small> · {entries.map(([key, [label]]) => `${label} ${row[key]}`).join(' · ')}</small>
       <div aria-hidden="true" style={{ display: 'flex', height: 8, marginTop: 4, borderRadius: 4, overflow: 'hidden' }}>
         {entries.map(([key, [, color]]) => <span key={key} style={{ backgroundColor: color, width: `${row[key] * 100 / max}%` }} />)}
       </div>

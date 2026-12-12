@@ -394,7 +394,7 @@ def equipment_team(session, snapshot, filters, params, page):
         table = table[table["asm_relationships"].gt(1)]
     elif view == "No open work orders":
         table = table[table["open"].eq(0)]
-    if view in {"Highest workload", "Lowest completion"}:
+    if view in {"Highest workload", "Lowest completion"} and not params.get("rank"):
         rank = view
     field, ascending = ranks[rank]
     table = table.sort_values([field, "technician"], ascending=[ascending, True], na_position="last")
@@ -405,6 +405,8 @@ def equipment_team(session, snapshot, filters, params, page):
     workload = staffing.groupby("technician", as_index=False).agg(
         closed=("completed", "sum"), accepted=("accepted", "sum"), wip=("in_progress", "sum"),
     )
+    workload = workload.assign(volume=workload[["closed", "accepted", "wip"]].sum(axis=1)).sort_values(
+        ["volume", "technician"], ascending=[False, True]).drop(columns="volume")
     progress = equipment_schedule.scheduled_progress(plan, baseline[baseline["store"].isin(plan["store"])], config.get("aliases"))
     monthly = equipment_schedule.monthly_progress(progress)
     counts = monthly.groupby("scheduled_technician", as_index=False)[
@@ -436,7 +438,7 @@ def equipment_team(session, snapshot, filters, params, page):
         "sources": sources, "source": source, "populations": populations, "views": views, "ranks": list(ranks),
         "technicians": names, "classification": json_records(classified), "workload": json_records(workload),
         "scheduled": json_records(counts), "detail": detail, "total": len(table),
-        "leaderboard": json_records(table[table["completion"].notna()].sort_values("completion", ascending=False)),
+        "leaderboard": json_records(table[table["completion"].notna()]),
         "ranked": json_records(table.head(25) if selected else table.iloc[start:start + 25]),
     }
 
