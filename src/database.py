@@ -825,8 +825,9 @@ def stores_for_select():
 
 
 def dashboard_counts(*, engine=None, schema=None):
+    from src.dashboard_schedule import schedule_activity
+
     today = date.today()
-    week_start = today - timedelta(days=today.weekday())
     engine = engine if engine is not None else get_engine(get_database_url())
     with engine.connect() as conn:
         _apply_workspace_search_path(conn, schema)
@@ -836,8 +837,6 @@ def dashboard_counts(*, engine=None, schema=None):
                 select
                     (select count(*) from employees where active = true) as active_employees,
                     (select count(*) from stores where active = true) as active_stores,
-                    (select count(*) from schedule_items where work_type in ('Brand Enhancement','Calibration') and schedule_date = :today and status in ('Scheduled','In Progress')) as scheduled_today,
-                    (select count(*) from schedule_items where work_type in ('Brand Enhancement','Calibration') and status = 'Completed' and schedule_date >= :week_start) as completed_week,
                     (select count(*) from followups where status not in ('Completed','Cancelled')) as open_followups,
                     (select count(*) from followups where status not in ('Completed','Cancelled') and coalesce(due_date,next_followup_date) < :today) as overdue_followups,
                     (select count(*) from calloff_pto where event_date <= :today and coalesce(end_date,event_date) >= :today and lower(trim(coalesce(status, ''))) not in ('denied','cancelled','canceled')) as off_today,
@@ -845,9 +844,14 @@ def dashboard_counts(*, engine=None, schema=None):
                     (select count(*) from schedule_items where status = 'Needs Rescheduled') as needs_rescheduled
                 """
             ),
-            {"today": today, "week_start": week_start},
+            {"today": today},
         ).mappings().one()
-    return {key: int(row[key] or 0) for key in row.keys()}
+        activity = schedule_activity(lambda sql, params: pd.read_sql_query(text(sql), conn, params=params), today)
+    counts = {key: int(row[key] or 0) for key in row.keys()}
+    daily = activity["counts"]
+    counts.update(activity=activity, scheduled_today=daily["brand_today"] + daily["calibration_today"],
+                  completed_week=daily["brand_completed_week"] + daily["calibration_completed_week"])
+    return counts
 
 
 def scalar(sql, params=None):

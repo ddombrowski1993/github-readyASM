@@ -4,8 +4,8 @@ import { Button, Panel, SearchBox } from './ui'
 import content from './helpContent.json'
 
 const guides = {
-  Assignments: '/legacy/Map_Center', 'PMT Changes': '/legacy/PMT_Monthly_Scheduler',
-  Schedules: '/legacy/View_Schedule', Reports: '/legacy/Reports',
+  Assignments: 'Areas & Maps', 'PMT Changes': 'PMT Monthly Scheduler',
+  Schedules: 'View Schedule', Reports: 'Report generation',
 }
 
 function emphasis(text) {
@@ -35,7 +35,7 @@ export default function Help({ playbook, navigate }) {
           {section.items.map((item, index) => item.heading
             ? <h3 key={index}>{item.heading}</h3>
             : <p key={index}>{item.title && <strong>{item.title} · </strong>}{emphasis(item.text)}</p>)}
-          {guides[section.title] && <a className="button" href={guides[section.title]}><ArrowUpRight size={15} />Open workflow</a>}
+          {guides[section.title] && <Button icon={ArrowUpRight} onClick={() => navigate(guides[section.title])}>Open workflow</Button>}
         </div>
       </details>)}
     </Panel>

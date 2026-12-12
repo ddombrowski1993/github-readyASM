@@ -78,6 +78,21 @@ small{font-size:12px}
 .hero-art{position:absolute;inset:0 0 0 auto;width:52%;opacity:.85;mask-image:linear-gradient(90deg,transparent,#000 32%)}
 .hero-art svg{width:100%;height:100%}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}
+#weekly-work{scroll-margin-top:86px}
+.weekly-services{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px}
+.weekly-service{background:var(--base);border-radius:14px;box-shadow:inset 0 4px #2563eb;padding:18px;display:flex;flex-direction:column;gap:10px;align-items:start}
+.weekly-service.calibration{box-shadow:inset 0 4px #00b86b}
+.weekly-service.deferred{box-shadow:inset 0 4px #8255eb}
+.weekly-service strong{font-size:32px;letter-spacing:-.04em}
+.weekly-service .button,.weekly-service .import-counts span{background:var(--surface)}
+.weekly-service .filterbar{margin:0}
+.weekly-service details{margin-top:auto;color:var(--muted)}
+.weekly-service summary{cursor:pointer;font-weight:650}
+.weekly-service p{color:var(--muted)}
+.delay-count{background:var(--orange-bg);color:var(--orange-text);border-radius:8px;padding:6px 9px;font-weight:650}
+.workday-bar{display:flex;height:9px;width:100%;overflow:hidden;border-radius:6px;background:var(--track)}
+.workday-bar span{background:#00b86b}
+.workday-bar span+span{background:#2563eb}
 .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:14px}
 .health-status{display:inline-block;font-weight:650;padding:6px 10px;border-radius:10px}
 .stat-icon.green,.stat-icon.teal{background:var(--mint-bg);color:var(--mint-text)}

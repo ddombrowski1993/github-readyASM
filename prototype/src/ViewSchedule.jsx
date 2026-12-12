@@ -98,7 +98,7 @@ function PMTRunRegister({ workspace, onExpired }) {
   </Panel>
 }
 
-export default function ViewSchedule({ workspace, role, navigate, onExpired }) {
+export default function ViewSchedule({ workspace, role, navigate, onExpired, initial }) {
   const [managed, setManaged] = useState(false)
   return <>
     {['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Schedule scope">
@@ -106,7 +106,7 @@ export default function ViewSchedule({ workspace, role, navigate, onExpired }) {
       <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
     </div>}
     {managed ? <ManagedSchedule onExpired={onExpired} /> :
-      <WorkspaceSchedule workspace={workspace} navigate={navigate} onExpired={onExpired} />}
+      <WorkspaceSchedule workspace={workspace} navigate={navigate} onExpired={onExpired} initial={initial} />}
   </>
 }
 
@@ -156,7 +156,7 @@ export function ManagedSchedule({ onExpired, fixedGroup = '' }) {
   </Panel>
 }
 
-function WorkspaceSchedule({ workspace, navigate, onExpired }) {
+function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
   const today = new Date()
   const monday = new Date(today)
   monday.setDate(today.getDate() - (today.getDay() + 6) % 7)
@@ -164,8 +164,8 @@ function WorkspaceSchedule({ workspace, navigate, onExpired }) {
   sunday.setDate(monday.getDate() + 6)
   const weeks = { start: dateText(monday), end: dateText(sunday) }
   const year = { start: today.getFullYear() + '-01-01', end: today.getFullYear() + '-12-31' }
-  const [group, setGroup] = useState('all')
-  const [range, setRange] = useState(year)
+  const [group, setGroup] = useState(initial?.group || 'all')
+  const [range, setRange] = useState(initial?.range || year)
   const [filters, setFilters] = useState({ status: '', employee: '', team: '', problems: false, active: false })
   const [map, setMap] = useState(false)
   const [page, setPage] = useState(1)

@@ -1101,6 +1101,58 @@ def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(a
         assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 2
 
 
+def test_weekly_workday_dashboard(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("set local search_path to fp_member")
+        conn.exec_driver_sql("""
+            insert into schedules (schedule_name,start_date,end_date,notes,created_at,updated_at)
+            values ('Alternate week',current_date-14,current_date+14,'Workdays: Tuesday, Saturday | other notes',now(),now());
+            insert into schedule_items (schedule_id,schedule_date,original_schedule_date,sequence_number,store_id,
+                         work_type,status,rain_delay,created_at,updated_at)
+            select sid, monday+d, monday+d+shift,1,1,service,status,rain,now(),now()
+            from (values (2,0,'Brand Enhancement','Completed',false,0),
+                         (2,1,'Brand Enhancement','Completed',false,0),
+                         (2,5,'Brand Enhancement','In Progress',false,0),
+                         (1,6,'Brand Enhancement','Completed',false,0),
+                         (1,7,'Brand Enhancement','Completed',false,0),
+                         (1,2,'Brand Enhancement','Rain Delay',true,1),
+                         (1,2,'Calibration','Scheduled',false,1),
+                         (1,1,'Calibration','Completed',false,1),
+                         (2,5,'Calibration','Completed',false,0),
+                         (2,1,'Deferred Work Order','Scheduled',false,0),
+                         (2,5,'Deferred Work Order','Cancelled',false,0),
+                         (1,3,'Deferred Work Order','Skipped',false,0),
+                         (1,6,'Deferred Work Order','Scheduled',false,0)) as v(sid,d,service,status,rain,shift)
+            cross join (select date_trunc('week',current_date)::date as monday) dates;
+        """)
+    origin = "https://field-planner.example.test"
+    endpoint = "/api/workspaces/3/dashboard"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        for user in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
+            result = client.get(endpoint)
+            assert result.is_success, result.text
+            dashboard = result.json()
+            activity = dashboard["activity"]
+            counts = activity["counts"]
+            assert dashboard["completed_week"] == 3
+            assert counts["brand_completed_week"] == 1 and counts["brand_remaining_week"] == 1
+            assert counts["calibration_completed_week"] == 2 and counts["calibration_remaining_week"] == 1
+            assert counts["brand_delayed"] == 1 and counts["calibration_delayed"] == 1
+            assert counts["deferred_wo_week"] == 1
+            assert activity["services"]["bet"]["statuses"] == {"Completed": 1, "In Progress": 1, "Rain Delay": 1}
+            assert "Sat" in activity["services"]["bet"]["dates"]
+            assert "Mon" not in activity["services"]["bet"]["dates"]
+            assert counts["brand_today"] == int(date.today().weekday() == 5)
+            assert counts["calibration_today"] == int(date.today().weekday() == 2)
+            assert "other notes" not in result.text
+            if user == "member":
+                assert client.get(endpoint.replace("/3/", "/4/")).status_code == 403
+
+
 def test_real_login_dashboard_and_workspace_isolation(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

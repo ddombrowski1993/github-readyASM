@@ -109,7 +109,9 @@ function App() {
   const [profile, setProfile] = useState(false)
   const [scheduleLink, setScheduleLink] = useState(null)
   const initialRun = scheduleLink?.workspace === workspace ? scheduleLink.run : ''
-  const navigate = (target, run = '') => {
+  const [agenda, setAgenda] = useState(null)
+  const navigate = (target, run = '', schedule = null) => {
+    setAgenda(schedule ? { workspace, ...schedule } : null)
     setScheduleLink(run ? { workspace, run: String(run) } : null)
     setPage(target)
     setMobile(false)
@@ -120,7 +122,7 @@ function App() {
     const parameters = new URLSearchParams({ page, workspace })
     window.history.replaceState(null, '', '/?' + parameters)
   }, [page, workspace, session])
-  const expire = useCallback(() => { setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null) }, [])
+  const expire = useCallback(() => { setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null); setAgenda(null) }, [])
   const loadSession = useCallback(async () => {
     const current = await api('session')
     const requested = browserSelection()
@@ -202,7 +204,8 @@ function App() {
           <BetPlanning key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'View Schedule' && <Suspense fallback={<p role="status">Loading schedule views…</p>}>
-          <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
+          <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
+            initial={agenda?.workspace === workspace ? agenda : null} />
         </Suspense>}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} onExpired={expire} />}

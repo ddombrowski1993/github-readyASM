@@ -53,19 +53,60 @@ export function LiveDashboard({ workspace, navigate, onExpired }) {
       <div className="stats">
         <Stat icon={Store} tone="blue" label="Active stores" value={data.active_stores} detail="In this workspace" onClick={() => navigate('Stores')} />
         <Stat icon={Users} tone="violet" label="Active employees" value={data.active_employees} detail="In this workspace" onClick={() => navigate('Employees')} />
-        <Stat icon={CalendarDays} tone="orange" label="Scheduled today" value={data.scheduled_today} detail="Brand Enhancement and Calibration" />
-        <Stat icon={CalendarCheck} tone="mint" label="Completed this week" value={data.completed_week} detail="Brand Enhancement and Calibration" />
+        <Stat icon={CalendarDays} tone="orange" label="Scheduled today" value={data.scheduled_today} detail="Brand Enhancement and Calibration"
+          onClick={() => navigate('View Schedule', '', { range: { start: data.activity.today, end: data.activity.today } })} />
+        <Stat icon={CalendarCheck} tone="mint" label="Completed this week" value={data.completed_week} detail="Brand Enhancement and Calibration"
+          onClick={() => document.getElementById('weekly-work')?.scrollIntoView()} />
       </div>
       <div className="stats">
-        <Stat icon={ClipboardList} tone="blue" label="Open follow-ups" value={data.open_followups} detail={data.overdue_followups + ' overdue'} />
-        <Stat icon={Users} tone="violet" label="Employees off today" value={data.off_today} />
-        <Stat icon={ClipboardList} tone="orange" label="Available deferred work orders" value={data.deferred_available} />
-        <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} />
+        <Stat icon={ClipboardList} tone="blue" label="Open follow-ups" value={data.open_followups} detail={data.overdue_followups + ' overdue'} onClick={() => navigate('Follow-Ups')} />
+        <Stat icon={Users} tone="violet" label="Employees off today" value={data.off_today} onClick={() => navigate('Call-Off & PTO')} />
+        <Stat icon={ClipboardList} tone="orange" label="Available deferred work orders" value={data.deferred_available} onClick={() => navigate('Deferred Work Orders')} />
+        <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} onClick={() => navigate('View Schedule')} />
       </div>
+      <WeeklyWork activity={data.activity} navigate={navigate} />
       <PmtProgress workspace={workspace} onExpired={onExpired} navigate={navigate} />
       <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
     </> : <Pending error={error} />}
   </>
+}
+
+function WeeklyWork({ activity, navigate }) {
+  const { today, start, end, counts, services } = activity
+  return <div id="weekly-work"><Panel title="This week in the field" subtitle={start + ' through ' + end + ' · Weekly counts use each schedule’s saved workdays, defaulting to Monday through Friday.'}>
+    <div className="weekly-services">
+      {[['bet', 'brand', 'Brand Enhancement'], ['calibration', 'calibration', 'Calibration'], ['deferred', 'deferred', 'Deferred work orders']].map(([group, prefix, title]) => {
+        const deferred = group === 'deferred'
+        const { dates, statuses } = services[group]
+        const complete = statuses.Completed || 0
+        const remaining = counts[prefix + '_remaining_week']
+        const openAgenda = range => navigate('View Schedule', '', { group, range })
+        return <section key={group} className={'weekly-service ' + group} aria-label={title + ' this week'}>
+          <h3>{title}</h3>
+          <div><strong>{deferred ? counts.deferred_wo_week : complete}</strong> {deferred ? 'on schedule' : 'completed'}</div>
+          {deferred ? <>
+            <p>Excludes cancelled and skipped stops.</p>
+            <Button onClick={() => navigate('Deferred Work Orders')}>Open deferred work</Button>
+          </> : <>
+            <div className="workday-bar" aria-hidden="true">
+              <span style={{ flex: complete }} /><span style={{ flex: remaining }} />
+            </div>
+            <p>{remaining} scheduled or in progress</p>
+            <div className="filterbar">
+              <Button onClick={() => openAgenda({ start: today, end: today })}>{counts[prefix + '_today']} today</Button>
+              <Button onClick={() => openAgenda({ start, end })}>Week agenda</Button>
+            </div>
+            <span className="delay-count">{counts[prefix + '_delayed']} delayed or flagged · all dates</span>
+          </>}
+          <details><summary>Included dates and statuses</summary>
+            <p>{dates}</p>
+            <div className="import-counts">{Object.entries(statuses).map(([name, total]) => <span key={name}>{name} · {total}</span>)}</div>
+          </details>
+        </section>
+      })}
+    </div>
+    <p className="thresholds">Today counts scheduled and in-progress stops. Flags include exceptions, rain delays and unfinished work moved from its original date. Each flagged stop counts once.</p>
+  </Panel></div>
 }
 
 const completion = row => row.scheduled ? row.completed / row.scheduled : -1

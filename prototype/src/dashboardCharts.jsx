@@ -27,7 +27,7 @@ export default function DashboardCharts({ data, navigate }) {
     </Panel>
     <Panel title="Operational priorities" subtitle="Work that needs a decision">
       <div className="priority"><div><b>{data.deferred_available} available deferred work orders</b><small>Review work available for assignment.</small></div><Button onClick={() => navigate('Deferred Work Orders')}>Review</Button></div>
-      <div className="priority"><div><b>{data.needs_rescheduled} schedule stops need rescheduling</b><small>Check the full schedule before updating dates.</small></div><a className="button" href="/legacy/View_Schedule">Open schedules</a></div>
+      <div className="priority"><div><b>{data.needs_rescheduled} schedule stops need rescheduling</b><small>Check the full schedule before updating dates.</small></div><Button onClick={() => navigate('View Schedule')}>Open schedules</Button></div>
     </Panel>
   </div>
 }
