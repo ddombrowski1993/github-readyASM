@@ -3011,6 +3011,12 @@ def managed_employees(request):
     return managed_operation_response(request, managed_employee_queue, "manager_rollup_employees")
 
 
+def managed_pmt_history(request):
+    from src.schedule_views import managed_pmt_runs
+
+    return managed_operation_response(request, managed_pmt_runs, "managed_pmt_runs")
+
+
 def managed_schedules(request):
     from src.schedule_views import managed_schedule_queue
 
@@ -4026,6 +4032,7 @@ def create_app(frontend=None):
         Route("/api/managed-stores", managed_stores),
         Route("/api/managed-employees", managed_employees),
         Route("/api/managed-schedules", managed_schedules),
+        Route("/api/managed-pmt-runs", managed_pmt_history),
         Route("/api/employee-claims", employee_claims),
         Route("/api/employee-claims/{record:int}", employee_claim_write, methods=["POST"]),
         Route("/api/admin/accounts", admin_accounts),

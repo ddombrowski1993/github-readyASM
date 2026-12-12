@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useState } from 'react'
+import PlanningScope from './PlanningScope'
 import { CalendarDays, Download } from 'lucide-react'
 import { BetCapacity, BetRoute } from './BetRoute'
 import { Button, Panel, Select, Stat } from './ui'
@@ -266,7 +267,13 @@ function PublishedBet({ workspace, revision, onExpired }) {
   </Panel>
 }
 
-export default function BetPlanning({ workspace, navigate, onExpired }) {
+export default function BetPlanning({ role, ...props }) {
+  return <PlanningScope role={role} service="Brand Enhancement" onExpired={props.onExpired}>
+    <WorkspacePlanning {...props} />
+  </PlanningScope>
+}
+
+function WorkspacePlanning({ workspace, navigate, onExpired }) {
   const today = new Date()
   const end = new Date(today)
   end.setDate(end.getDate() + 4)

@@ -471,6 +471,35 @@ def report_bytes(frame, format_name, title, *, notes="", max_columns=9):
     output = BytesIO()
     build_pdf_document(output, title, clean, notes=notes, max_rows=None, max_columns=max_columns)
     return output.getvalue()
+MANAGED_PMT_RUNS = """
+    select r.run_name, r.cycle_start, r.cycle_end, r.months,
+           r.technician_count, r.store_count, r.unscheduled_count,
+           r.status, r.created_at
+    from pmt_schedule_runs r
+    order by r.created_at desc, r.id desc
+"""
+
+
+def managed_pmt_runs(engine, accounts, user_id, query, params):
+    from src.react_workflows import managed_workspace_frame
+
+    frame, unavailable = managed_workspace_frame(engine, accounts, user_id, MANAGED_PMT_RUNS, {"pmt_schedule_runs"})
+    choices = {"areas": [], "statuses": []}
+    if not frame.empty:
+        choices["areas"] = sorted(frame["Managed Area"].dropna().unique())
+        choices["statuses"] = sorted(frame["status"].dropna().unique())
+        for field, column in (("area", "Managed Area"), ("status", "status")):
+            if params.get(field):
+                frame = frame[frame[column].eq(params[field])]
+        if query and not frame.empty:
+            frame = frame[frame.fillna("").astype(str).apply(
+                lambda column: column.str.contains(query, case=False, regex=False)
+            ).any(axis=1)]
+        sort = {"cycle": "cycle_start", "area": "Managed Area", "stores": "store_count"}.get(params.get("sort"), "created_at")
+        frame = frame.sort_values(sort, ascending=sort == "Managed Area", kind="stable")
+    return frame, {"unavailable": unavailable}, choices
+
+
 def managed_schedule_queue(engine, accounts, user_id, query, params):
     from datetime import date, timedelta
 
@@ -494,7 +523,8 @@ def managed_schedule_queue(engine, accounts, user_id, query, params):
         order by si.schedule_date, si.work_type, si.sequence_number, si.id
     """, {"schedule_items", "stores", "employees", "teams"}, {"start": start, "end": end})
     totals = {"completed": 0, "reschedule": 0, "areas": 0, "breakdown": [], "unavailable": unavailable}
-    if params.get("work_type") == "Calibration" and not params.get("format"):
+    service = params.get("work_type")
+    if service in {"Calibration", "Brand Enhancement"} and not params.get("format"):
         monday = today - timedelta(days=today.weekday())
         summary, missing = managed_workspace_frame(engine, accounts, user_id, """
             select count(*) filter (where schedule_date = :today and status in ('Scheduled','In Progress')) as today,
@@ -502,10 +532,12 @@ def managed_schedule_queue(engine, accounts, user_id, query, params):
                    count(*) filter (where schedule_date between :monday and :sunday and status in ('Scheduled','In Progress')) as remaining,
                    count(*) filter (where status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled')
                        or rain_delay or (original_schedule_date <> schedule_date and status <> 'Completed')) as delayed
-            from schedule_items where work_type = 'Calibration'
-        """, {"schedule_items"}, {"today": today, "monday": monday, "sunday": monday + timedelta(days=6)})
-        totals["calibration"] = {key: int(summary[key].sum()) if not summary.empty else 0
-                                 for key in ("today", "completed", "remaining", "delayed")}
+            from schedule_items where work_type = :service
+        """, {"schedule_items"}, {"today": today, "monday": monday, "sunday": monday + timedelta(days=6), "service": service})
+        totals["calibration" if service == "Calibration" else "brand"] = {
+            key: int(summary[key].sum()) if not summary.empty else None
+            for key in ("today", "completed", "remaining", "delayed")
+        }
         totals["unavailable"] = sorted(set(unavailable) | set(missing))
     if frame.empty:
         return frame, totals, {}

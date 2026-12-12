@@ -240,6 +240,67 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
+def test_managed_pmt_history_and_bet_progress(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,team_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,current_date,1,1,1,'Brand Enhancement','Scheduled',false,now(),now()),
+                   (1,current_date,2,1,1,'Brand Enhancement','Completed',false,now(),now()),
+                   (1,current_date,3,1,1,'Brand Enhancement','In Progress',true,now(),now()),
+                   (1,current_date+20,4,1,1,'Brand Enhancement','Skipped',false,now(),now());
+            insert into fp_member.pmt_schedule_runs (run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+                select 'Archived cycle '||n, '2025-01-01', '2025-06-30', 6, 8, 'Snapshot',now(),now()
+                from generate_series(1,27) n;
+            insert into fp_outside.pmt_schedule_runs (run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+                values ('Outside plan','2027-01-01','2027-06-30',6,8,'Published',now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/managed-pmt-runs"
+    brand = "/api/managed-schedules?work_type=Brand+Enhancement&status=Completed"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(path).status_code == 401
+        for name in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": name, "password": "test-password"}).is_success
+            if name == "member":
+                for target in (path, path + "?format=xlsx", brand):
+                    assert client.get(target).status_code == 403
+                continue
+            response = client.get(path)
+            assert response.is_success, response.text
+            runs = response.json()
+            assert len(runs["rows"]) == 25 and runs["total"] == (29 if name == "manager" else 30)
+            assert runs["choices"]["statuses"] == ["Draft", "Published", "Snapshot"]
+            assert client.get(path + "?status=Snapshot&page=2").json()["total"] == 27
+            assert len(client.get(path + "?status=Snapshot&page=2").json()["rows"]) == 2
+            assert client.get(path + "?status=Published&q=outside").json()["total"] == int(name == "admin")
+            selected = {"sort": "cycle", "area": "member Sample", "q": "January", "status": "Published"}
+            row, = client.get(path, params=selected).json()["rows"]
+            assert row["run_name"] == "January cycle" and row["months"] == 6
+            xlsx = client.get(path, params={**selected, "format": "xlsx"})
+            header, values = list(load_workbook(BytesIO(xlsx.content)).active.values)
+            assert values[header.index("run_name")] == "January cycle"
+            csv = client.get(path + "?format=csv").text
+            assert ("Outside plan" in csv) == (name == "admin")
+            assert "Hidden draft" in csv and "Archived cycle 27" in csv
+            data = client.get(brand).json()
+            assert data["total"] == data["totals"]["completed"] == data["totals"]["areas"] == 1
+            assert data["rows"][0]["team"] == "Existing BET team"
+            expected = client.get("/api/managed-dashboard").json()["totals"]
+            assert data["totals"]["brand"] == {"today": 2, "completed": 1, "remaining": 2, "delayed": 2}
+            for key, column in (("today", "Scheduled Today"), ("completed", "Completed This Week"),
+                                ("remaining", "Remaining This Week"), ("delayed", "Delayed")):
+                assert data["totals"]["brand"][key] == expected["Brand " + column]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update public.app_users set manager_user_id=null where id=3")
+        assert client.post("/api/login", json={"identifier": "manager", "password": "test-password"}).is_success
+        assert client.get(path).json()["total"] == client.get(brand).json()["total"] == 0
+
+
 def test_managed_schedule_scope_breakdown_and_exports(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

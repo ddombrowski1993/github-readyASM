@@ -199,7 +199,7 @@ function App() {
           initial={context}
           kind={page.toLowerCase()} role={session.user.role} actor={session.user.id} onExpired={expire} onClaimsChanged={loadSession} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
-          <PmtPlanning key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} onExpired={expire} />
+          <PmtPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} initialRun={initialRun} onExpired={expire} />
         </Suspense>}
         {page === 'Schedule reconciliation' && <Suspense fallback={<p role="status">Loading reconciliation…</p>}>
           <PmtReconciliation key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} onExpired={expire} />
@@ -217,7 +217,7 @@ function App() {
           <CalibrationPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'BET Scheduler' && <Suspense fallback={<p role="status">Loading BET scheduler…</p>}>
-          <BetPlanning key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />
+          <BetPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'View Schedule' && <Suspense fallback={<p role="status">Loading schedule views…</p>}>
           <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}

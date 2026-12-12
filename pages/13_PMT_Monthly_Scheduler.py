@@ -80,6 +80,7 @@ from src.pmt_planning import (
     recommended_pmt_stops, pmt_monthly_routes, pmt_full_route_miles, pmt_monthly_target_summary, priority_route_context, refresh_pmt_draft_miles,
 )
 from src.smart_import import scan_issue_rows, scan_workbook
+from src.schedule_views import MANAGED_PMT_RUNS
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, section_header, sidebar_nav, step_flow
 
 
@@ -110,16 +111,7 @@ if is_all_managed_view():
         ] if c in _ru_df.columns]
         st.subheader("PMT Progress by Managed Area")
         st.dataframe(_ru_df[_pmt_progress_cols], use_container_width=True, hide_index=True)
-    _pmt_runs = manager_rollup_query(
-        effective_rollup_user_id(),
-        """
-        select r.run_name, r.cycle_start, r.cycle_end, r.months,
-               r.technician_count, r.store_count, r.unscheduled_count,
-               r.status, r.created_at
-        from pmt_schedule_runs r
-        order by r.created_at desc, r.id desc
-        """,
-    )
+    _pmt_runs = manager_rollup_query(effective_rollup_user_id(), MANAGED_PMT_RUNS)
     st.subheader("Published PMT Runs Across All Managed Areas")
     if _pmt_runs.empty:
         st.info("No published PMT schedule runs found across managed areas.")

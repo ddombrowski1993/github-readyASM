@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useState } from 'react'
+import PlanningScope from './PlanningScope'
 import { ArrowDown, ArrowUp, CalendarDays, GripVertical, MapPin } from 'lucide-react'
 import { Grid } from './workflows'
 import { api, Pending, post, useResource } from './live'
@@ -33,7 +34,13 @@ const upcomingMonth = () => {
   return new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1)).toISOString().slice(0, 7)
 }
 
-export default function PmtPlanning({ workspace, navigate, initialRun = '', onExpired }) {
+export default function PmtPlanning({ role, ...props }) {
+  return <PlanningScope role={role} service="PMT" onExpired={props.onExpired}>
+    <WorkspacePlanning {...props} />
+  </PlanningScope>
+}
+
+function WorkspacePlanning({ workspace, navigate, initialRun = '', onExpired }) {
   const endpoint = 'workspaces/' + workspace + '/pmt-planning'
   const [revision, setRevision] = useState(0)
   const [manage, setManage] = useState(Boolean(initialRun))
