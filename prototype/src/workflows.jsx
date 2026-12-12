@@ -1369,6 +1369,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   const releaseFilters = release ? { release_month: release.month, reported_technician: release.technician } : {}
   const orderFilters = { order_technician: assignee, order_scope: openOnly ? 'open' : 'all' }
   const scope = { ...filters, ...(overviewTech && { technician: overviewTech }) }
+  const scheduleFilters = { ...filters, ...(overviewTech && { overview_technician: overviewTech }) }
   const root = base + '/' + snapshot.id + '?'
   const [defaults, setDefaults] = useState({ order_technician: initial?.technician || '', order_scope: initial?.openOnly ? 'open' : 'all' })
   const { data, error, pending } = useResource(root + new URLSearchParams({ ...scope, ...defaults }), onExpired, true)
@@ -1443,7 +1444,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
     <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm}
       onScope={scope => selectScope({ ...scope, equipment: filters.equipment, status: filters.status })} />
     <details className="panel"><summary>Equipment team and technician analysis</summary>
-      <EquipmentTeam key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/team'} filters={filters}
+      <EquipmentTeam key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/team'} filters={scheduleFilters}
         thresholds={data.thresholds} onExpired={onExpired} onStore={lookup}
         onReport={(technician, source) => {
           setReportPreset(previous => ({ technician, source, revision: (previous?.revision ?? 0) + 1 }))
@@ -1470,19 +1471,19 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
     <EquipmentStoreLookup path={base + '/' + snapshot.id + '/store'} selectedStore={storeLookup}
       onExpired={onExpired} referenceRevision={referenceRevision} />
     <details className="panel"><summary>Incomplete stores and work orders</summary>
-      <EquipmentIncomplete key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/incomplete'} filters={filters}
+      <EquipmentIncomplete key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/incomplete'} filters={scheduleFilters}
         referenceRevision={referenceRevision} onExpired={onExpired} onStore={lookup} />
     </details>
     <details className="panel"><summary>Outstanding Equipment PMs</summary>
-      <EquipmentOutstanding key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/outstanding'}
-        filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired}
+      <EquipmentOutstanding key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/outstanding'}
+        filters={scheduleFilters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired}
         onStore={lookup} />
     </details>
     <EquipmentSnapshotHistory key={JSON.stringify([filters, overviewTech])} initialTech={overviewTech} path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
     <details className="panel" ref={reportPanel}><summary>Generate equipment reports</summary>
       <EquipmentReports key={JSON.stringify([filters, overviewTech, referenceRevision, reportPreset?.revision])} path={base + '/' + snapshot.id + '/report'}
-        filters={overviewTech && !reportPreset ? { ...filters, overview_technician: overviewTech } : filters}
+        filters={reportPreset ? filters : scheduleFilters}
         referenceRevision={referenceRevision} onExpired={onExpired} preset={reportPreset} />
     </details>
     <EquipmentReferenceImport path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
@@ -1763,10 +1764,11 @@ function EquipmentReferenceReview({ path, filters, referenceRevision, onExpired 
 
 function EquipmentIncomplete({ path, filters, referenceRevision, onExpired, onStore }) {
   const [open, setOpen] = useState(false)
+  const [jump, setJump] = useState('')
   const [page, setPage] = useState(1)
   const [settings, setSettings] = useState({
     source: '', population: 'Scheduled PMT stores', month: '', store_status: '', technician: '', sort: 'Earliest month first',
-    unscheduled_store: '',
+    unscheduled_store: '', all_unscheduled: '',
   })
   const update = (key, value, reset = {}) => {
     setSettings(current => ({ ...current, ...reset, [key]: value }))
@@ -1779,9 +1781,13 @@ function EquipmentIncomplete({ path, filters, referenceRevision, onExpired, onSt
   const any = (label, values) => [{ value: '', label }, ...values]
   const maxOpen = Math.max(1, ...data.by_technician.map(row => row.open_wos))
   const scheduled = settings.population === 'Scheduled PMT stores'
-  const unscheduled = Boolean(settings.unscheduled_store)
+  const unscheduled = Boolean(settings.unscheduled_store || settings.all_unscheduled)
+  const totals = data.scope_totals
+  const selectedStore = data.store_choices.includes(jump) ? jump : data.store_choices[0]
   const action = row => <Button onClick={() => onStore(row.store, data.source)}>View incomplete store {row.store}</Button>
   return <>
+    <p>{totals.eligible} eligible work orders across this team · {totals.closed} closed complete · {totals.open} remaining
+      ({totals.accepted} accepted and {totals.wip} in progress). Completion excludes {totals.cancelled} cancelled and {totals.unknown} unmapped orders.</p>
     <div className="filterbar">
       <Select label="Incomplete store schedule source" value={data.source} options={data.sources}
         onChange={value => update('source', value, { month: '', technician: '', unscheduled_store: '' })} />
@@ -1803,11 +1809,19 @@ function EquipmentIncomplete({ path, filters, referenceRevision, onExpired, onSt
         <span>{row.open_wos} open</span><small>{row.incomplete_stores} stores</small>
       </div>)}</div>
     </Panel>}
-    <Select label="Outstanding work outside the selected schedule" value={settings.unscheduled_store}
-      options={any('Show incomplete stores', data.unscheduled_stores)} onChange={value => update('unscheduled_store', value)} />
+    <div className="filterbar">
+      {!!data.store_choices.length && <>
+        <Select label="Store to open" value={selectedStore} options={data.store_choices} onChange={setJump} />
+        <Button onClick={() => onStore(selectedStore, data.source)}>View selected store</Button>
+      </>}
+      <Select label="Outstanding work outside the selected schedule" value={settings.all_unscheduled ? '_all' : settings.unscheduled_store}
+        options={any('Show incomplete stores', [{ value: '_all', label: 'All unscheduled orders' }, ...data.unscheduled_stores])}
+        onChange={value => update('unscheduled_store', value === '_all' ? '' : value, { all_unscheduled: value === '_all' ? '1' : '' })} />
+    </div>
     {unscheduled ? <Grid id="wo" rows={data.rows} action={action} columns={{ store: 'Store', wo: 'Work order',
       description: 'Description', equipment: 'Equipment', technician: 'Reported technician', status: 'Status',
-      priority: 'Priority', asm: 'ASM', vendor: 'Vendor', dispatched: 'Month dispatched' }} /> :
+      raw_status: 'Source status', priority: 'Priority', asm: 'ASM', vendor: 'Vendor', dispatched: 'Month dispatched' }} /> :
+      scheduled ? <EquipmentStoreProgress rows={data.rows} action={action} showEquipment /> :
       <Grid id="store" action={action} rows={data.rows.map(row => ({
         ...row, scheduled_month: row.scheduled_month ? formatReleaseMonth(row.scheduled_month) : 'Unscheduled',
         completion: row.completion == null ? '—' : Math.round(row.completion * 100) + '%',
@@ -2029,7 +2043,7 @@ function EquipmentOutstanding({ path, filters, referenceRevision, thresholds, on
   </>
 }
 
-function EquipmentStoreProgress({ rows, action }) {
+function EquipmentStoreProgress({ rows, action, showEquipment }) {
   const rate = value => value == null ? '—' : (value * 100).toFixed(1) + '%'
   return <Grid action={action} rows={rows.map(row => ({ ...row,
     scheduled_month: row.scheduled_month ? formatReleaseMonth(row.scheduled_month) : 'Unscheduled',
@@ -2041,7 +2055,7 @@ function EquipmentStoreProgress({ rows, action }) {
     open: 'Open orders', total: 'All orders', cancelled: 'Cancelled', unknown: 'Unknown', other_assignee_wos: 'Orders with another assignee',
     total_assigned: 'Assigned orders', eligible_assigned: 'Eligible assigned', closed_assigned: 'Completed assigned',
     open_assigned: 'Open assigned', assigned_completion: 'Assigned completion', assignment_mismatch: 'Assignment mismatch',
-    ambiguous_schedule: 'Ambiguous schedule' }} />
+    ambiguous_schedule: 'Ambiguous schedule', ...(showEquipment && { outstanding_equipment: 'Outstanding equipment' }) }} />
 }
 
 function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevision }) {

@@ -391,6 +391,13 @@ def equipment_schedule_source(session, cycle, source):
     return sources, source, plan
 
 
+def equipment_technician_plan(plan, aliases, name):
+    if not name:
+        return plan
+    keys = plan["scheduled_technician"].map(metrics.person_key)
+    return plan[keys.map(lambda key: aliases.get(key, key)).eq(metrics.person_key(name))]
+
+
 def equipment_schedule_scope(session, cycle, frame, filters, plan):
     team = frame
     org_filters = {key: filters[key] for key in ("director", "rsm", "asm") if key in filters}
@@ -428,6 +435,7 @@ def equipment_team(session, snapshot, filters, params, page):
     regional, config = equipment_reporting_data(session, snapshot)
     sources, source, plan = equipment_schedule_source(session, cycle, params.get("source"))
     team, _, plan = equipment_schedule_scope(session, cycle, regional, filters, plan)
+    plan = equipment_technician_plan(plan, config.get("aliases") or {}, params.get("overview_technician"))
     baseline = regional
     for key in ("equipment", "status"):
         if key in filters:
@@ -603,6 +611,7 @@ def equipment_outstanding(session, snapshot, filters, params, page):
     sources, source, regional_plan = equipment_schedule_source(session, cycle, params.get("source"))
     regional, config = equipment_reporting_data(session, snapshot)
     team, _, plan = equipment_schedule_scope(session, cycle, regional, filters, regional_plan)
+    plan = equipment_technician_plan(plan, config.get("aliases") or {}, params.get("overview_technician"))
     baseline = regional
     for key in ("equipment", "status"):
         if key in filters:
@@ -712,6 +721,7 @@ def equipment_incomplete(session, snapshot, filters, params, page):
     sources, source, regional_plan = equipment_schedule_source(session, cycle, params.get("source"))
     regional, config = equipment_reporting_data(session, snapshot)
     scope, store_numbers, plan = equipment_schedule_scope(session, cycle, regional, filters, regional_plan)
+    plan = equipment_technician_plan(plan, config.get("aliases") or {}, params.get("overview_technician"))
     baseline = regional
     for key in ("equipment", "status"):
         if key in filters:
@@ -774,11 +784,14 @@ def equipment_incomplete(session, snapshot, filters, params, page):
     selected = selected.sort_values([field, "store"], ascending=[ascending, True], na_position="last")
     by_tech = selected.groupby("scheduled_technician", as_index=False).agg(incomplete_stores=("store", "nunique"), open_wos=("open", "sum"))
     other_work = scope[scope["open"] & ~scope["store"].isin(plan["store"])]
+    if params.get("overview_technician"):
+        other_work = other_work[other_work["technician"].eq(params["overview_technician"])]
     unscheduled_stores = sorted(other_work["store"].unique().tolist())
     start = (page - 1) * 25
     work_store = params.get("unscheduled_store")
-    if work_store:
-        work_rows = other_work[other_work["store"].eq(work_store)].sort_values("wo")
+    if work_store or params.get("all_unscheduled") == "1":
+        work_rows = other_work[other_work["store"].eq(work_store)] if work_store else other_work
+        work_rows = work_rows.sort_values(["store", "wo"])
         rows = json_records(columns(work_rows, metrics.DETAIL_COLUMNS).iloc[start:start + 25])
         total = len(work_rows)
     else:
@@ -790,6 +803,8 @@ def equipment_incomplete(session, snapshot, filters, params, page):
         total = len(selected)
     return {
         "sources": sources, "source": source, "statuses": statuses, "sorts": list(INCOMPLETE_EQUIPMENT_SORTS),
+        "store_choices": sorted(selected["store"].unique().tolist()),
+        "scope_totals": json_records(pd.DataFrame([metrics.totals(scope)]))[0],
         "months": month_choices, "technicians": technicians, "unscheduled_stores": unscheduled_stores, "rows": rows,
         "total": total, "by_technician": json_records(by_tech.sort_values("open_wos", ascending=False)),
         "counts": {
@@ -832,6 +847,7 @@ def equipment_report(session, snapshot, filters, params):
     scoped, _, plan = equipment_schedule_scope(session, cycle, regional, filters, regional_plan)
     if params.get("overview_technician"):
         scoped = scoped[scoped["technician"].eq(params["overview_technician"])]
+        plan = equipment_technician_plan(plan, config.get("aliases") or {}, params["overview_technician"])
     baseline = regional
     for key in ("equipment", "status"):
         if key in filters:
@@ -920,9 +936,7 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     frame, config = equipment_reporting_data(session, snapshot)
     team, stores, plan = equipment_schedule_scope(session, cycle, frame, filters, plan)
     aliases = config.get("aliases") or {}
-    if overview_technician:
-        target = metrics.person_key(overview_technician)
-        plan = plan[plan["scheduled_technician"].map(metrics.person_key).map(lambda key: aliases.get(key, key)).eq(target)]
+    plan = equipment_technician_plan(plan, aliases, overview_technician)
     start = (page - 1) * 25
     if detail_kind in {"reported", "unscheduled"}:
         for key in ("status", "equipment"):
@@ -950,6 +964,7 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     people = (set(plan["scheduled_technician"].dropna()) | (set(operational["current_pmt"].dropna()) - {""})
               | set(team.loc[team["staffing_contributor"], "technician"].dropna()))
     if overview_technician:
+        target = metrics.person_key(overview_technician)
         people = {name for name in people if aliases.get(metrics.person_key(name), metrics.person_key(name)) == target}
         if not people:
             people = {overview_technician}

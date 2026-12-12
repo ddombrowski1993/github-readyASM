@@ -8286,6 +8286,13 @@ def test_equipment_incomplete_stores_and_reference_review(api_environment):
         assert scheduled.status_code == 200
         assert scheduled.json()["counts"]["Prior-month incomplete"] == 1
         assert scheduled.json()["rows"][0]["outstanding_equipment"] == "Bean-to-Cup"
+        assert scheduled.json()["store_choices"] == ["101"]
+        assert scheduled.json()["scope_totals"]["open"] == 2
+        assert client.get(path, params={"overview_technician": "Second PMT"}).json()["rows"] == []
+        all_outside = client.get(path, params={"all_unscheduled": 1, "source": "none"}).json()
+        assert [row["wo"] for row in all_outside["rows"]] == ["WO-open", "WO-unscheduled"]
+        just_second = client.get(path, params={"all_unscheduled": 1, "source": "none", "overview_technician": "Second PMT"}).json()
+        assert [row["wo"] for row in just_second["rows"]] == ["WO-unscheduled"]
         assert scheduled.json()["by_technician"] == [{"scheduled_technician": "Field Technician", "incomplete_stores": 1, "open_wos": 1}]
         reported = client.get(path, params={"population": "All reported stores"}).json()
         assert {row["store"] for row in reported["rows"]} == {"101", "202"}
