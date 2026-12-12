@@ -7,11 +7,12 @@ import { Grid, Pager } from './workflows'
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const PmtAddStops = lazy(() => import('./PmtAddStops'))
 const PmtRebuild = lazy(() => import('./PmtRebuild'))
+const PmtMapRoute = lazy(() => import('./PmtMapRoute'))
 const key = row => String(row.schedule_item_id)
 const month = row => row.schedule_date.slice(0, 7)
 const choice = row => ({ value: key(row), label: '#' + row.sequence_number + ' · Store ' + row.store_number })
 
-export default function PmtManage({ workspace, navigate, onExpired }) {
+export default function PmtManage({ workspace, navigate, onExpired, layers }) {
   const endpoint = 'workspaces/' + workspace + '/pmt-manage'
   const [revision, setRevision] = useState(0)
   const [selection, setSelection] = useState('')
@@ -27,6 +28,9 @@ export default function PmtManage({ workspace, navigate, onExpired }) {
       setSelection('')
     } else if (result.action === 'archive-outside') {
       setMessage(result.count + ' active stops outside the schedule period archived. Completed records retained.')
+    } else if (result.action === 'map') {
+      setMessage('Route saved · ' + result.export_visible_rows + ' stops verified for export · ' + result.superseded +
+        ' previous stops superseded. A snapshot is available under Published schedules.')
     } else if (result.action === 'resolve') {
       setMessage('Resolved ' + result.stores + ' store conflicts · ' + result.moved + ' moved · ' +
         result.superseded + ' superseded · ' + result.resequenced_rows + ' stops renumbered.')
@@ -53,12 +57,12 @@ export default function PmtManage({ workspace, navigate, onExpired }) {
         <Button onClick={() => { setMessage(''); setRevision(value => value + 1) }}>Reload plan</Button>
       </div>
       {!detail.data ? <Pending error={detail.error} /> :
-        <Plan key={selected + ':' + revision} plan={detail.data} path={path} onExpired={onExpired} onSaved={saved} />}
+        <Plan key={selected + ':' + revision} plan={detail.data} layers={layers} path={path} onExpired={onExpired} onSaved={saved} />}
     </>}
   </Panel>
 }
 
-function Plan({ plan, ...actions }) {
+function Plan({ plan, layers, ...actions }) {
   const [tool, setTool] = useState('')
   const { counts, rows } = plan
   const people = new Map(rows.filter(row => row.employee_id != null).map(row => [String(row.employee_id), row.technician]))
@@ -86,6 +90,9 @@ function Plan({ plan, ...actions }) {
     {!!plan.cleanup.outside.length && <Cleanup plan={plan} {...actions} />}
     {!!plan.cleanup.conflicts.length && <Conflicts plan={plan} {...actions} />}
     <div className="filterbar">
+      {!!plan.people.length && <Button variant="primary" onClick={() => setTool(tool === 'map' ? '' : 'map')}>
+        {tool === 'map' ? 'Close map builder' : 'Map Route Builder'}
+      </Button>}
       {!!plan.people.length && <Button onClick={() => setTool(tool === 'add' ? '' : 'add')}>{tool === 'add' ? 'Close add stores' : 'Add or transfer assigned stores'}</Button>}
       {!!(plan.people.length || people.size) && <Button onClick={() => setTool(tool === 'rebuild' ? '' : 'rebuild')}>
         {tool === 'rebuild' ? 'Close rebuild' : 'Rebuild / Balance'}
@@ -93,6 +100,7 @@ function Plan({ plan, ...actions }) {
     </div>
     {tool === 'add' && <Suspense fallback={<Pending />}><PmtAddStops plan={plan} {...actions} /></Suspense>}
     {tool === 'rebuild' && <Suspense fallback={<Pending />}><PmtRebuild plan={plan} {...actions} /></Suspense>}
+    {tool === 'map' && <Suspense fallback={<Pending />}><PmtMapRoute plan={plan} layers={layers} initial={technician} {...actions} /></Suspense>}
     {people.size ? <>
       <div className="filterbar">
         <Select label="Scheduled PMT" value={technician} options={Array.from(people, ([value, label]) => ({ value, label }))}

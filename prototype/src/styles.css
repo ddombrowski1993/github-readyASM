@@ -226,6 +226,7 @@ td:last-child{border-radius:0 8px 8px 0}
 .field-map-marker:focus-visible{outline:2px solid #0ea5e9;outline-offset:3px}
 .field-map-dot{display:block;width:16px;height:16px;border:2px solid #fff;border-radius:50%;background:var(--map-marker);box-shadow:0 1px 4px #10182880}
 .field-map-dot.is-selected{border-color:#101828;outline:3px solid #ff7a00}
+.field-map-dot.route-number{display:grid;place-items:center;width:28px;height:28px;background:#064e3b;color:#fff;font:800 12px/1 system-ui;border-color:#fff;outline:2px solid #00b86b}
 .field-map-dot.has-completion-halo{box-shadow:0 0 0 3px var(--map-halo),0 1px 4px #10182880}
 .map-legend,.map-selection{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-top:12px}
 .map-legend .button[aria-pressed=true]{background:var(--blue-bg);color:var(--blue-text)}

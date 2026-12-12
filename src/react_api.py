@@ -2103,7 +2103,7 @@ def process_pmt_change(request, data):
     actor, _, schema = workspace_context(request)
     action = request.path_params["action"]
     if action not in ("review", "save", "archive-outside", "delete-plan", "preview-add", "apply-add",
-                      "preview-rebuild", "apply-rebuild", "resolve-conflicts"):
+                      "preview-rebuild", "apply-rebuild", "resolve-conflicts", "match-line", "preview-route", "apply-route"):
         raise ApiError(404, "Unknown schedule action.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
@@ -2115,9 +2115,12 @@ def process_pmt_change(request, data):
                 return JSONResponse(react_pmt_manage.rebuild(
                     session, request.path_params["run"], data, actor["email"] or actor["username"], save=action == "apply-rebuild",
                 ))
-            if action in ("preview-add", "apply-add"):
+            if action == "match-line":
+                return JSONResponse(react_pmt_manage.match_route(session, request.path_params["run"], data))
+            if action in ("preview-add", "apply-add", "preview-route", "apply-route"):
                 return JSONResponse(react_pmt_manage.add_stops(
-                    session, request.path_params["run"], data, actor["email"] or actor["username"], save=action == "apply-add",
+                    session, request.path_params["run"], data, actor["email"] or actor["username"],
+                    save=action.startswith("apply-"), replace=action.endswith("-route"),
                 ))
             if action in ("archive-outside", "delete-plan"):
                 return JSONResponse(react_pmt_manage.cleanup(

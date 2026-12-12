@@ -53,7 +53,8 @@ export default function PmtPlanning({ workspace, navigate, onExpired }) {
     {importing && <Suspense fallback={<Pending />}><PmtScheduleImport key={workspace + ':' + (scheduleFile?.lastModified || '')}
       initialFile={scheduleFile} workspace={workspace} onExpired={onExpired}
       onSaved={() => { setRevision(value => value + 1); setManage(true) }} /></Suspense>}
-    {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate} onExpired={onExpired} /></Suspense>}
+    {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate}
+      layers={data?.technicians || []} onExpired={onExpired} /></Suspense>}
     {error && data && <p role="alert">{error}</p>}
     {!data ? <Pending error={error} /> : data.technicians.length ? <>
       <DraftBuilder key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />

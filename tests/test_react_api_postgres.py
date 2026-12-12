@@ -1865,6 +1865,74 @@ def test_pmt_rebuild_balance(api_environment):
             assert conn.scalar(text("select assigned_brand_team_id from fp_member.stores where id=1")) == 1
 
 
+def test_pmt_map_route_replacement(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            update fp_member.pmt_schedule_runs set cycle_start='2037-01-01',cycle_end='2037-06-30' where id=1;
+            update fp_member.schedule_items set schedule_date='2037-01-10' where id=1;
+            insert into fp_member.stores (store_number, active, assigned_pmt_employee_id, latitude, longitude, created_at, updated_at)
+            values ('202',true,1,40.3,-82.4,now(),now()), ('303',true,1,40.5,-82.4,now(),now()),
+                   ('404',true,1,40.7,-82.4,now(),now()), ('505',true,1,41,-82.4,now(),now()),
+                   ('606',true,2,40.4,-82.4,now(),now()), ('707',true,1,40.6,-82.4,now(),now());
+            insert into fp_member.schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                 pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2037-02-09',1,2,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2037-04-12',1,5,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2037-02-18',2,7,1,1,'PMT','Completed',false,now(),now()),
+                   (1,'2037-03-09',1,6,2,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2037-02-09',1,3,1,1,'Calibration','Scheduled',false,now(),now())
+        """))
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    url = "/api/workspaces/3/pmt-manage/1"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        plan = client.get(url).json()
+        params = {"employee": 1, "start": "2037-02", "direction": "Store number", "version": plan["version"]}
+        line = params | {"vertices": True, "points": [[-82.4, 40.7], [-82.4, 40.3]], "tolerance": 2}
+
+        def post(action, values):
+            return client.post(url + "/" + action, json=values, headers=headers)
+
+        for bad in ({"points": [[1, 2]]}, {"points": [[0, 0], [181, 91]]}, {"tolerance": 31}):
+            assert post("match-line", line | bad).status_code == 400
+        clicked = post("match-line", line)
+        assert clicked.is_success, clicked.text
+        assert [row["store_id"] for row in clicked.json()["rows"]] == [4, 2]
+        corridor = post("match-line", line | {"vertices": False}).json()
+        ordered = [row["store_id"] for row in corridor["rows"]]
+        assert ordered == [4, 3, 2]
+        body = params | {"manual": ordered, "capacity": 2, "notes": "Map order"}
+        for bad in ([6], [7], [1]):
+            assert post("preview-route", body | {"manual": bad}).status_code == 409
+        assert post("preview-route", body | {"start": "2020-01"}).status_code == 400
+        review = post("preview-route", body)
+        assert review.is_success, review.text
+        data = review.json()
+        assert [(r["store_id"], r["Proposed Date"][:7], r["Proposed Stop"]) for r in data["rows"]] == [
+            (4, "2037-02", 1), (3, "2037-02", 2), (2, "2037-03", 1)]
+        assert [(r["store_id"], r["action"]) for r in data["current"]] == [(2, "Replace"), (5, "Remove from future route")]
+        assert client.get(url).json() == plan
+        save = body | {"signature": data["signature"], "confirm": True}
+        assert client.post(url.replace("/3/", "/4/") + "/apply-route", headers=headers, json=save).status_code == 403
+        for bad in ({"manual": [2, 3, 4]}, {"confirm": False}, {"capacity": 1}):
+            assert post("apply-route", save | bad).status_code == 409
+        result = post("apply-route", save)
+        assert result.is_success, result.text
+        assert result.json()["superseded"] == 2 and result.json()["export_visible_rows"] == 3
+        assert post("apply-route", save).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""select status from fp_member.schedule_items where id<=6 order by id""")).scalars().all() == [
+                "Scheduled", "Superseded", "Superseded", "Completed", "Scheduled", "Scheduled"]
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+            assert conn.execute(text("""select store_id,sequence_number from fp_member.schedule_items where pmt_schedule_run_id=1
+                and employee_id=1 and work_type='PMT' and status='Scheduled' order by schedule_date,sequence_number""")).all() == [
+                    (1, 1), (4, 1), (3, 2), (2, 1)]
+
+
 def test_pmt_add_transfer_and_fill(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

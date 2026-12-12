@@ -140,7 +140,33 @@ def candidates(session, run_id, employee, direction):
             else order_territory_stores(frame, direction))
 
 
-def add_stops(session, run_id, data, actor, *, save):
+def match_route(session, run_id, data):
+    from src.pmt_map_routes import build_route_from_drawn_line
+    from src.react_pmt_planning import calendar_month
+
+    employee = data.get("employee")
+    start = calendar_month(data.get("start"))
+    points, tolerance = data.get("points"), data.get("tolerance")
+    if (not isinstance(points, list) or not 2 <= len(points) <= 500
+            or any(not isinstance(pair, list) or len(pair) != 2
+                   or any(type(value) not in (float, int) for value in pair)
+                   or not -180 <= pair[0] <= 180 or not -90 <= pair[1] <= 90 for pair in points)
+            or type(tolerance) not in (int, float) or not 1 <= tolerance <= 30
+            or type(data.get("vertices")) is not bool):
+        raise ValueError("Draw a line with 2 to 500 points and choose a tolerance of 1 to 30 miles.")
+    frame = candidates(session, run_id, employee, "Store number")
+    pool = frame[~frame["completed"] & (frame["scheduled_date"].isna() | (frame["scheduled_date"] >= start))]
+    if data.get("transfer") is not True:
+        pool = pool[~pool["conflict"]]
+    route_items, skipped = build_route_from_drawn_line(
+        pool, [{"geometry": {"type": "LineString", "coordinates": points}}], start, start,
+        frame.iloc[0]["technician"], max_distance_miles=tolerance, match_vertices_only=data["vertices"],
+    )
+    return {"rows": json_records(route_items.reindex(columns=["store_id", "store_number", "_line_distance_miles"])),
+            "skipped": len(skipped)}
+
+
+def add_stops(session, run_id, data, actor, *, save, replace=False):
     from src.react_pmt_planning import calendar_month
 
     employee, direction, manual = data.get("employee"), data.get("direction"), data.get("manual")
@@ -155,6 +181,9 @@ def add_stops(session, run_id, data, actor, *, save):
     if (not isinstance(manual, list) or any(type(i) is not int for i in manual)
             or len(set(manual)) != len(manual) or type(employee) is not int):
         raise ValueError("Choose distinct stores in the desired stop order.")
+    if replace and (start < planning.month_start(date.today()) or auto or capacity > 60
+                    or not manual or len(manual) > 1000):
+        raise ValueError("Choose a current or future start, 1–60 stores per month and 1–1,000 ordered stops.")
     if save:
         lock_import_writes(session)
         session.get(Employee, employee, with_for_update=True)
@@ -167,7 +196,7 @@ def add_stops(session, run_id, data, actor, *, save):
     eligible = ~frame["already_scheduled"]
     if data.get("transfer") is True:
         eligible |= frame["conflict"]
-    if data.get("include_active") is True:
+    if replace or data.get("include_active") is True:
         eligible |= frame["already_scheduled"] & ~frame["conflict"]
     pool = frame[eligible & ~frame["completed"]]
     if not set(manual).issubset(set(pool["store_id"])):
@@ -183,26 +212,38 @@ def add_stops(session, run_id, data, actor, *, save):
         source, order, set(manual), employee, frame.iloc[0]["technician"], start,
         "Manual First + Auto-Fill Remaining" if auto else "Manual Only", capacity, end, first_workday=day,
     )
+    if replace:
+        if start < planning.month_start(date.fromisoformat(plan["start"])):
+            raise ValueError("Start within this plan or later.")
+        proposal = planning.distribute_route_across_months(proposal, start, capacity, employee, workday=day)
+        proposal["schedule_date"] = proposal["Proposed Date"]
+        proposal["sequence_number"] = proposal["Proposed Stop"]
+        end = planning.month_start(proposal.iloc[-1]["Proposed Date"])
     selected = proposal["store_id"].astype(int).tolist()
     if set(manual) - set(selected):
         raise ValueError("Increase capacity or extend the fill period to include all manually selected stores.")
     check = writes.validate_pmt_schedule_proposal(
         pd.DataFrame(), proposal, assignments=writes.proposal_assignment_validation_frame(proposal),
-        employee_id=employee, monthly_target=capacity,
+        employee_id=employee, monthly_target=capacity, complete_replacement=replace,
     )
     if check["failures"] or check["warnings"]:
         raise ValueError(" | ".join((check["failures"] + check["warnings"])[:10]))
     # Include all current owners in the review, even if duplicate rows would be hidden by the canonical view.
     impacted = reader.read_query("""
-        select i.id, s.store_number, e.full_name as technician, i.schedule_date, i.status, i.employee_id
-        from schedule_items i join stores s on s.id=i.store_id left join employees e on e.id=i.employee_id
-        where i.pmt_schedule_run_id=:run and i.work_type='PMT' and i.store_id=any(cast(:stores as integer[]))
+        select i.id, i.store_id, s.store_number, e.full_name as technician, i.schedule_date, i.status, i.employee_id
+        from schedule_items i left join stores s on s.id=i.store_id left join employees e on e.id=i.employee_id
+        where i.pmt_schedule_run_id=:run and i.work_type='PMT'
+          and (i.store_id=any(cast(:stores as integer[])) or (:replace and i.employee_id=:employee and i.schedule_date>=:start))
         order by i.schedule_date, i.id
-    """, {"run": run_id, "stores": selected}, session=session)
-    affected = impacted[reader.pmt_active_item_mask(impacted)]
+    """, {"run": run_id, "stores": selected, "replace": replace, "employee": employee, "start": start}, session=session)
+    affected = impacted[reader.pmt_active_item_mask(impacted)].copy()
+    if replace:
+        if any(day < start for day in affected["schedule_date"]):
+            raise TerritoryConflict("A selected store already has work before this replacement. Keep the earlier route intact.")
+        affected["action"] = affected["store_id"].map(lambda key: "Replace" if key in selected else "Remove from future route")
     if data.get("transfer") is not True and (affected["employee_id"].fillna(-1) != employee).any():
         raise TerritoryConflict("Review transfers from other technicians before proceeding.")
-    if data.get("include_active") is not True and (affected["employee_id"] == employee).any():
+    if not replace and data.get("include_active") is not True and (affected["employee_id"] == employee).any():
         raise TerritoryConflict("Enable existing stops to change this technician’s active schedule.")
     proposed_dates = dict(zip(selected, proposal["Proposed Date"]))
     for item in session.execute(writes.pmt_new_cycle_conflicts(
@@ -216,7 +257,7 @@ def add_stops(session, run_id, data, actor, *, save):
     result = {"rows": records, "current": json_records(affected), "overflow": len(order) - len(records),
               "start": min(plan["start"], min(proposed_dates.values()).isoformat()),
               "end": max(plan["end"], max(proposed_dates.values()).isoformat())}
-    signature = _version([plan["version"], employee, notes, capacity, result])
+    signature = _version([plan["version"], employee, notes, capacity, replace, result])
     if not save:
         return {**result, "signature": signature}
     if data.get("confirm") is not True or data.get("signature") != signature:
@@ -224,7 +265,7 @@ def add_stops(session, run_id, data, actor, *, save):
     anchor = session.scalar(select(ScheduleItem.id).where(
         ScheduleItem.pmt_schedule_run_id == run_id, ScheduleItem.work_type == "PMT").limit(1))
     if not anchor or writes.create_pmt_reconciliation_snapshots(
-        session, [anchor], notes, purpose="adding PMT stops", actor=actor,
+        session, [anchor], notes, purpose="map route replacement" if replace else "adding PMT stops", actor=actor,
     ) != 1:
         raise TerritoryConflict("The previous run could not be preserved. No stops were added.")
 
@@ -234,7 +275,7 @@ def add_stops(session, run_id, data, actor, *, save):
 
     try:
         applied = writes.apply_pmt_manage_build_preview(
-            run_id, employee, records, notes, monthly_target=capacity, session_scope=lambda _: nullcontext(session),
+            run_id, employee, records, notes, replace_future=replace, monthly_target=capacity, session_scope=lambda _: nullcontext(session),
             log_action=audit, first_workday=day,
         )
     except RuntimeError as error:
@@ -243,6 +284,8 @@ def add_stops(session, run_id, data, actor, *, save):
         raise TerritoryConflict("The route failed saved-stop validation. No changes were saved.") from None
     if applied.get("error") or applied["saved"] != len(selected) or applied["export_visible_rows"] != len(selected):
         raise TerritoryConflict(applied.get("error") or "The saved stops did not match the review. No changes were saved.")
+    if replace and applied["superseded"] != len(affected):
+        raise TerritoryConflict("Replaced stops differ from the review. No changes were saved.")
     session.commit()
     return applied
 
