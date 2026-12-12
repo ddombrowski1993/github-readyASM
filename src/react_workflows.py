@@ -1073,6 +1073,8 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
             count = session.scalar(text(f"{scoped} select count(*) {base}"), params)
             ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
             rows = work_order_page(session, ordered, params)
+            for row in rows:
+                row.update(category_labels(row))
             return {**breakdown, "total": count, "rows": rows}
     ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
     if analysis == "technician":
@@ -1119,7 +1121,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
             raise ValueError("Narrow the filters to export no more than 125,000 work orders.")
         result = session.execute(text(ordered).execution_options(yield_per=1000), params)
         with result:
-            return work_order_detail_workbook(result.mappings())
+            return work_order_detail_workbook(result.mappings(), category=analysis == "category")
     facets = {key: list(session.scalars(text(f"{scoped} select distinct {key} from scoped order by {key}"), params))
               for key in WORK_ORDER_FACETS}
     counts = records(session.execute(text(scoped + f"""
@@ -1176,11 +1178,16 @@ def work_order_technician_analysis(session, scoped, base, ordered, params, filte
     return {"choices": choices, "total": len(frame), "rows": page, "summary": json_records(summary)}
 
 
-def work_order_detail_workbook(rows):
+def category_labels(row):
+    return {key: (row[key] or "").strip() or "Blank" for key in ("category", "subcategory", "line_of_service")}
+
+
+def work_order_detail_workbook(rows, *, category=False):
     from src.work_order_detail import DETAIL_COLUMNS, format_duration, inferred_duration_minutes
 
     def format_row(row):
-        return dict(row, status=row["original_status"], created_at=row["created_at_source"],
+        return dict(row, **(category_labels(row) if category else {}),
+                    status=row["original_status"], created_at=row["created_at_source"],
                     duration_display=format_duration(inferred_duration_minutes(row)))
 
     return work_order_workbook(DETAIL_COLUMNS, (format_row(row) for row in rows))

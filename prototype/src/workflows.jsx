@@ -738,20 +738,24 @@ function WorkOrderReview({ path, filters, review, onExpired }) {
   params.set('page', page)
   for (const [key, value] of Object.entries(applied)) if (value) params.set(key, value)
   const query = path + '?' + params
-  const { data, error } = useResource(opened ? query : null, onExpired, true)
+  const { data, error, pending } = useResource(opened ? query : null, onExpired, true)
   const duration = review === 'duration'
   if (!opened) return <Button onClick={() => setOpened(true)}>{duration ? 'Load duration review' : 'Load cancellation analysis'}</Button>
   if (!data) return <Pending error={error} />
-  const durationRows = duration ? data.counts : []
+  const statuses = ['Below Expected Range', 'Within Expected Range', 'Above Expected Range', 'Missing Duration', 'No Rule Configured']
+  const durationRows = duration ? [
+    ...statuses.map(status => ({ status, total: data.counts.find(row => row.status === status)?.total ?? 0 })),
+    ...data.counts.filter(row => !statuses.includes(row.status)),
+  ] : []
   return <>
     {error && <p role="alert">{error}</p>}
     {duration ? <>
-      <p>Duration flags identify records for review.</p>
+      <p>Duration flags identify records for review. Compare each exception with the work performed before assessing performance.</p>
       <div className="stats">{durationRows.map(row => <Stat key={row.status} label={row.status} value={row.total} icon={ClipboardList}
         tone={['Below Expected Range', 'Above Expected Range', 'Invalid Duration', 'Missing Duration'].includes(row.status) ? 'orange' : 'blue'} />)}</div>
       <Panel title="Duration status"><EquipmentStack rows={durationRows} name="status" fields={{ total: ['Work orders', '#ff7a00'] }} /></Panel>
     </> : <>
-      <form className="filterbar" onSubmit={event => {
+      <form className="filterbar" onReset={() => { setApplied({}); setPage(1) }} onSubmit={event => {
         event.preventDefault(); setApplied(Object.fromEntries(new FormData(event.currentTarget))); setPage(1)
       }}>
         {Object.entries({ cancel_store_number: 'Cancellation store number', analysis_technician: 'Cancellation technician',
@@ -759,7 +763,9 @@ function WorkOrderReview({ path, filters, review, onExpired }) {
           <label className="select-control" key={key}>{label}<input name={key} maxLength={250} /></label>)}
         <label className="select-control">Repeat cancellation threshold<input name="repeat_threshold" type="number" min="1" max="20" defaultValue="3" required /></label>
         <Button type="submit" variant="primary">Apply cancellation filters</Button>
+        <Button type="reset">Clear cancellation filters</Button>
       </form>
+      {!pending && !error && <>
       <div className="stats">
         <Stat label="Canceled work orders" value={data.total} tone="orange" icon={ClipboardList} />
         <Stat label="Repeat cancellation stores" value={data.repeat_total} tone="blue" icon={ClipboardList} />
@@ -770,15 +776,18 @@ function WorkOrderReview({ path, filters, review, onExpired }) {
         technicians_involved: 'Technicians', oldest_created: 'Oldest created', newest_created: 'Newest created', work_orders: 'Work orders' }} />
       {data.repeat_total > 0 && <a className="button secondary" href={'/api/' + query + '&format=repeats'}>
         <Download size={16} />Export repeat cancellation stores</a>}
+      </>}
     </>}
+    {pending ? <Pending /> : !error && <>
     <Grid id="work_order_id" rows={data.rows} columns={duration ? { work_order_id: 'Work order', store_number: 'Store',
-      pm_technician: 'Technician', work_type_group: 'Work type', category: 'Category', subcategory: 'Subcategory',
+      pm_technician: 'Technician', work_type: 'Source work type', work_type_group: 'Work type', category: 'Category', subcategory: 'Subcategory',
       line_of_service: 'Line of service', duration_display: 'Duration', expected_min_minutes: 'Expected minimum',
       expected_max_minutes: 'Expected maximum', duration_status: 'Duration status',
       short_description: 'Description' } : workOrderDetailColumns} />
     <Pager page={page} total={data.total} setPage={setPage} />
     {data.total > 0 && <a className="button secondary" href={'/api/' + query + '&format=xlsx'}>
       <Download size={16} />{duration ? 'Export duration exceptions' : 'Export canceled work orders'}</a>}
+    </>}
   </>
 }
 

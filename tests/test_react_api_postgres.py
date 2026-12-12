@@ -7388,6 +7388,13 @@ def test_work_order_review_panels_and_exports(api_environment):
         duration = client.get(path, params={"analysis": "duration"}).json()
         assert duration["total"] == 1 and duration["rows"][0]["expected_max_minutes"] == 60
         assert duration["rows"][0]["duration_display"] == "1 hr 15 min"
+        blank_filter = {"analysis": "category", "analysis_category": "Blank"}
+        blank_rows = client.get(path, params=blank_filter).json()["rows"]
+        assert len(blank_rows) == 2 and all(row["line_of_service"] == "Blank" for row in blank_rows)
+        blank_export = client.get(path, params=blank_filter | {"format": "xlsx"})
+        headers, *details = load_workbook(BytesIO(blank_export.content), read_only=True)["Report"].values
+        for key in ("category", "subcategory", "line_of_service"):
+            assert [row[headers.index(key)] for row in details] == ["Blank", "Blank"]
         assert {row["status"] for row in duration["counts"]} == {"Above Expected Range", "Missing Duration"}
         duration_file = client.get(path, params={"analysis": "duration", "format": "xlsx"})
         assert len(list(load_workbook(BytesIO(duration_file.content), read_only=True)["Report"].values)) == 2
