@@ -955,6 +955,15 @@ def test_manager_claims_guard_scope_addresses_and_hierarchy(api_environment):
         assert "Fixture private address" in manager.get(path).text
         assert manager.get("/api/workspaces/4/dashboard").is_success
         assert admin.post(path + "/4", headers=headers, json={"action": "release"}).status_code == 409
+        override = "/api/admin/accounts/4"
+        remove = {"action": "remove_manager", "expected_manager": 2}
+        assert manager.post(override, headers=headers, json=remove).status_code == 403
+        assert admin.post(override, headers=headers, json={**remove, "expected_manager": 1}).status_code == 409
+        assert manager.get("/api/workspaces/4/dashboard").is_success
+        assert admin.post(override, headers=headers, json=remove).is_success
+        assert manager.get("/api/workspaces/4/dashboard").status_code == 403
+        assert "Fixture private address" not in manager.get(path).text
+        assert manager.post(path + "/4", headers=headers, json={"action": "claim"}).is_success
         assert manager.post(path + "/4", headers=headers, json={"action": "release"}).is_success
         assert manager.get("/api/workspaces/4/dashboard").status_code == 403
         assert manager.post(path + "/1", headers=headers, json={"action": "claim"}).is_success

@@ -3443,6 +3443,8 @@ def commit_admin_account(request, payload):
             return JSONResponse({"message": message})
         if action in ("assign_manager", "remove_manager"):
             assign = action == "assign_manager"
+            if not assign and "expected_manager" in payload and target["manager_user_id"] != payload["expected_manager"]:
+                raise ApiError(409, "Manager assignment changed. Refresh the account list before releasing.")
             manager = payload.get("manager_id") if assign else actor["id"]
             if type(manager) is not int:
                 raise ApiError(400, "Choose a manager account.")

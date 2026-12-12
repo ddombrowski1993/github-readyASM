@@ -152,7 +152,7 @@ function AccountActions({ row, accounts, onExpired, onClose, onSaved }) {
         options={[{ value: '', label: 'Choose a manager' }, ...managers.map(account => ({ value: String(account.id), label: name(account) + " · " + account.email }))]} />
       <Button variant="primary" disabled={busy || !row.active || !assignment || !!row.manager_user_id}
         onClick={() => update({ action: 'assign_manager', manager_id: Number(assignment) })}>Assign manager</Button>
-      <Button disabled={busy || !row.manager_user_id} onClick={() => update({ action: 'remove_manager' })}>Remove manager assignment</Button>
+      <Button disabled={busy || !row.manager_user_id} onClick={() => update({ action: 'remove_manager', expected_manager: row.manager_user_id })}>Remove manager assignment</Button>
     </div></details>
     {error && <p role="alert">{error}</p>}
   </Panel>

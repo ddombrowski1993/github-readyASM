@@ -376,7 +376,7 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
     </>}
   </div>
   if (showClaims) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}
-    <Suspense fallback={<Pending />}><EmployeeClaims actor={actor} onExpired={onExpired} onChanged={onClaimsChanged} /></Suspense></>
+    <Suspense fallback={<Pending />}><EmployeeClaims actor={actor} admin={role === 'Admin'} onExpired={onExpired} onChanged={onClaimsChanged} /></Suspense></>
   if (managed) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}<ManagedEmployees onExpired={onExpired} /></>
   if (showTeams) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}
     <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense></>
