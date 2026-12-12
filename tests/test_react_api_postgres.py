@@ -599,29 +599,42 @@ def test_managed_account_summary_counts_and_workspace_scope(api_environment):
                     member["open_followups"], member["deferred_orders"]) == (1, 2, 1, 3, 1)
 
 
-def test_workspace_settings_status_and_sample_actions(api_environment):
+def test_workspace_settings_status_and_sample_actions(api_environment, tmp_path, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
     origin = "https://field-planner.example.test"
     headers = {"Origin": origin}
     base = "/api/workspaces/3/settings/"
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "reports").symlink_to(tmp_path)
+    (tmp_path / "sample_data").write_text("preserved")
     with api_environment.begin() as connection:
         connection.exec_driver_sql("update fp_member.employees set active=false where id=2")
         connection.exec_driver_sql("update fp_outside.stores set active=false where id=1")
     with TestClient(create_app(), base_url=origin) as client:
         assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
         assert client.get(base + "status").status_code == 403
+        assert client.post(base + "folders", headers=headers, json={"confirmed": True}).status_code == 403
         assert client.post(base + "sample", headers=headers, json={"action": "stores", "confirmation": "IMPORT"}).status_code == 403
         assert client.post("/api/login", headers=headers, json={"identifier": "admin", "password": "test-password"}).is_success
         status = client.get(base + "status").json()
         assert status["schema"] == status["active_schema"] == "fp_member"
         assert status["stores"] == status["schedules"] == 1
         assert status["attachments_ready"]
+        assert status["folders"]["uploads"]["status"] == "Missing"
+        assert client.post(base + "folders", headers=headers, json={}).status_code == 400
+        assert client.post(base + "folders", json={"confirmed": True}).status_code == 403
+        created = client.post(base + "folders", headers=headers, json={"confirmed": True}).json()
+        assert created["reports"]["status"] == "Symbolic link blocked"
+        assert created["uploads"]["status"] == "Available"
+        assert (tmp_path / "sample_data").read_text() == "preserved"
         for action in ("employees", "stores"):
             result = client.post(base + "sample", headers=headers, json={"action": action, "confirmation": "IMPORT"})
             assert result.is_success, result.text
             assert result.json()["created"] == 1
+            if action == "stores":
+                assert any("Brandon Keller" in issue for issue in result.json()["review"])
         assert client.post(base + "sample", headers=headers, json={"action": "activate", "confirmation": "IMPORT"}).status_code == 400
         activated = client.post(base + "sample", headers=headers, json={"action": "activate", "confirmation": "ACTIVATE"})
         assert activated.json() == {"employees": 1, "stores": 0}
@@ -745,12 +758,17 @@ def test_admin_account_access_status_and_password_are_protected(api_environment)
         connection.exec_driver_sql("""
             alter table public.app_users add column updated_at timestamp, add column secret_question text;
             update public.app_users set secret_question='Private fixture question' where id=3;
+            alter table public.app_users add column street_address text, add column zip_code text;
+            update public.app_users set street_address='Admin-only fixture', zip_code='01001' where id=3;
         """)
     app = create_app()
     with TestClient(app, base_url=origin) as admin, TestClient(app, base_url=origin) as manager, TestClient(app, base_url=origin) as member:
         for client, user in ((admin, "admin"), (manager, "manager"), (member, "member")):
             assert client.post("/api/login", headers=headers, json={"identifier": user, "password": "test-password"}).is_success
         assert "password_hash" not in admin.get(path).text
+        record = next(row for row in admin.get(path).json() if row["id"] == 3)
+        assert record["street_address"] == "Admin-only fixture" and record["zip_code"] == "01001"
+        assert member.get(path).status_code == 403
         assert manager.get(path).status_code == 403
         status = {"action": "status", "active": False, "confirmation": "DISABLE"}
         assert manager.post(path + "/3", headers=headers, json=status).status_code == 403

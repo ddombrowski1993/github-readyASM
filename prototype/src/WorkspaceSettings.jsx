@@ -164,7 +164,22 @@ function WorkspaceStatus({ workspace, onExpired }) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [failure, setFailure] = useState('')
-  const { data, error } = useResource(path + 'status?rev=' + revision, onExpired, true)
+  const { data, error } = useResource(path + 'status?rev=' + revision, onExpired)
+  const [folderError, setFolderError] = useState('')
+  async function prepareFolders() {
+    setBusy(true)
+    setFolderError('')
+    try {
+      const folders = await post(path + 'folders', { confirmed: true })
+      if (Object.values(folders).some(folder => folder.status !== 'Available')) {
+        setFolderError('Some folders remain unavailable. Review the status below.')
+      }
+      setRevision(value => value + 1)
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setFolderError(failure.message)
+    } finally { setBusy(false) }
+  }
   async function maintain() {
     setBusy(true)
     setNotice('')
@@ -189,6 +204,20 @@ function WorkspaceStatus({ workspace, onExpired }) {
         'Attachment storage': data.attachments_ready ? 'Available' : 'Unavailable', 'App version': data.version,
       }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? 'Unavailable'}</dd></div>)}
     </dl>}
+    <details><summary>Folder status</summary>
+      <p>These working folders are shared by the server and may reset on deploy. Attachment content is stored in PostgreSQL.</p>
+      {folderError && <p role="alert">{folderError}</p>}
+      {data && <><dl>{Object.entries(data.folders).map(([name, folder]) => <div key={name}>
+        <dt><b>{name}</b> · {folder.status}</dt><dd style={{ overflowWrap: 'anywhere' }}>{folder.path}</dd>
+      </div>)}</dl>
+        {Object.values(data.folders).some(folder => folder.status === 'Missing') &&
+          <Button disabled={busy} onClick={prepareFolders}>Create missing working folders</Button>}
+        <Button disabled={busy} onClick={() => setRevision(value => value + 1)}>Refresh status</Button>
+      </>}
+    </details>
+    <details><summary>Sign-in security</summary>
+      <p>Account login is enabled. Each workspace uses its own schema. Email verification is not required. Sign out before switching accounts.</p>
+    </details>
     <details><summary>Workspace table maintenance</summary>
       <p>Check tables, known compatibility columns, and indexes for the selected workspace.</p>
       <div className="filterbar">
@@ -237,6 +266,7 @@ function WorkspaceSamples({ workspace, onExpired }) {
       <Button variant="primary" type="submit" disabled={busy || confirmation !== word}>Apply sample data action</Button>
     </form>
     {action === 'activate' && <p>This action reactivates every inactive store and employee in the selected workspace.</p>}
+    {result?.data.review?.length > 0 && <ul>{result.data.review.map((issue, index) => <li key={index}>{issue}</li>)}</ul>}
     {error && <p role="alert">{error}</p>}
     {result && <p role="status">{result.action === 'activate'
       ? `${result.data.stores} stores and ${result.data.employees} employees reactivated.`

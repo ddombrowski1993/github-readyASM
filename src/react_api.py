@@ -329,6 +329,37 @@ def settings_backup(request):
         return JSONResponse({"columns": list(rows.columns), "rows": workflows.json_records(rows), "total": total})
 
 
+def workspace_folders(create=False):
+    result = {}
+    for name in ("uploads", "reports", "sample_data"):
+        path = Path.cwd() / name
+        try:
+            if path.is_symlink():
+                status = "Symbolic link blocked"
+            else:
+                if create:
+                    path.mkdir(mode=0o700, exist_ok=True)
+                status = ("Missing" if not path.exists() else "Not a directory" if not path.is_dir()
+                          else "Available" if os.access(path, os.R_OK | os.W_OK | os.X_OK) else "Restricted")
+        except OSError:
+            status = "Unavailable"
+        result[name] = {"path": str(path), "status": status}
+    return result
+
+
+async def settings_folders(request):
+    require_origin(request)
+    return await run_in_threadpool(create_settings_folders, request, await json_payload(request, limit=2048))
+
+
+def create_settings_folders(request, payload):
+    admin_actor(request)
+    workspace_schema(request)
+    if payload.get("confirmed") is not True:
+        raise ApiError(400, "Confirm folder creation.")
+    return JSONResponse(workspace_folders(True))
+
+
 def settings_status(request):
     admin_actor(request)
     schema = workspace_schema(request)
@@ -342,6 +373,7 @@ def settings_status(request):
             "schema": schema, "active_schema": session.scalar(text("select current_schema()")),
             "users": session.scalar(text("select count(*) from public.app_users")),
             "attachments_ready": "attachment_content" in tables,
+            "folders": workspace_folders(),
             "version": "0.1.0",
         })
 
@@ -553,7 +585,7 @@ def commit_settings_sample(request, payload):
         if action == "employees":
             result = import_employees(sample_employee_template(), workspace_session=session)
         elif action == "stores":
-            result = import_stores(sample_store_template(), workspace_session=session)
+            result = import_stores(sample_store_template(), workspace_session=session, review_unmatched_sample_names=True)
         else:
             result = {name: session.execute(text(f"update {name} set active = true, updated_at = timezone('UTC', now()) "
                                                  "where active is false")).rowcount for name in tables}
@@ -3290,6 +3322,7 @@ def admin_accounts(request):
         rows = connection.execute(text(f"""
             select {ACCOUNT_COLUMNS}, created_at, last_login,
                    to_jsonb(u)->>'updated_at' as updated_at,
+                   to_jsonb(u)->>'street_address' as street_address, to_jsonb(u)->>'zip_code' as zip_code,
                    to_jsonb(u)->>'position_title' as position_title, to_jsonb(u)->>'s_number' as s_number,
                    to_jsonb(u)->>'city' as city, to_jsonb(u)->>'state' as state
             from public.app_users u order by first_name, last_name, id
@@ -4152,6 +4185,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/settings/anchors/{action}", settings_anchor_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/backup", settings_backup),
         Route("/api/workspaces/{workspace}/settings/status", settings_status),
+        Route("/api/workspaces/{workspace}/settings/folders", settings_folders, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/maintenance", settings_maintenance, methods=["POST"]),
         Route("/api/settings/managed-summary", settings_managed_summary),
         Route("/api/workspaces/{workspace}/settings/delete-record", settings_delete_records),

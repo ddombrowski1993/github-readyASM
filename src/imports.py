@@ -379,7 +379,7 @@ def chunks(values, size=800):
 
 def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_missing=False,
                   create_missing_assignment_employees=False, *, workspace_session=None, locate=None,
-                  preserve_blank_assignments=False):
+                  preserve_blank_assignments=False, review_unmatched_sample_names=False):
     locate = locate or geocode_address
     df = normalize_columns(df)
     if "store_number" not in df.columns and len(df.columns) > 0:
@@ -480,7 +480,8 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
         def find_or_create_employee_cached(name, role):
             employee = find_employee_cached(name)
             clean_name = first_value({"name": name}, "name")
-            if workspace_session is not None and clean_name and not employee and not create_missing_assignment_employees:
+            if (workspace_session is not None and clean_name and not employee
+                    and not create_missing_assignment_employees and not review_unmatched_sample_names):
                 raise ValueError(f"No employee matches {clean_name}. Check the assignment or enable employee creation.")
             if employee or not clean_name or not create_missing_assignment_employees:
                 return employee

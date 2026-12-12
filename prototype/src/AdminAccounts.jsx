@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
+import { Grid, Pager } from './workflows'
 
 const name = row => [row.first_name, row.last_name].filter(Boolean).join(' ') || row.username
 
@@ -8,27 +9,46 @@ export default function AdminAccounts({ onExpired, onSaved, openProfile }) {
   const [revision, setRevision] = useState(0)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(null)
+  const [view, setView] = useState('Access')
+  const [page, setPage] = useState(1)
   const [message, setMessage] = useState('')
   const { data, error } = useResource('admin/accounts?rev=' + revision, onExpired, true)
   const row = data?.find(account => account.id === selected)
-  const visible = data?.filter(account => [name(account), account.email, account.username, account.account_role]
-    .some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
+  const managers = new Map(data?.map(row => [row.id, row]))
+  const visible = (data || []).filter(row => view !== 'Manager assignments' || row.manager_user_id)
+    .map(row => ({ ...row, name: name(row), manager: managers.get(row.manager_user_id)?.email,
+      status: row.active ? 'Active' : 'Inactive', created: row.created_at?.slice(0, 19),
+      updated: row.updated_at?.slice(0, 19), login: row.last_login?.slice(0, 19) }))
+    .filter(row => [row.name, row.email, row.username, row.account_role, row.manager, row.s_number, row.city,
+      row.state, row.street_address, row.zip_code, row.position_title, row.status]
+      .some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
+  const current = Math.min(page, Math.max(1, Math.ceil(visible.length / 25)))
+  const rows = visible.slice((current - 1) * 25, current * 25)
+  const manage = account => <Button onClick={() => { setSelected(account.id); setMessage('') }}>Manage account</Button>
   return <>
     {message && <p role="status">{message}</p>}
     <AccountDiagnostics onExpired={onExpired} />
-    <Panel title="Account access" action={<SearchBox value={query} onChange={setQuery} placeholder="Find an account…" />}>
-      {error || !data ? <Pending error={error} /> : <div className="table-wrap"><table>
+    <Panel title="Account access" action={<SearchBox value={query} onChange={value => { setQuery(value); setPage(1) }} placeholder="Find an account…" />}>
+      <div className="filterbar">{['Access', 'Account details', 'Manager assignments'].map(tab =>
+        <Button key={tab} aria-pressed={view === tab} variant={view === tab ? 'primary' : 'secondary'}
+          onClick={() => { setView(tab); setPage(1) }}>{tab}</Button>)}</div>
+      {error || !data ? <Pending error={error} /> : view !== 'Access' ?
+        <Grid id="id" rows={rows} action={manage} columns={{ name: 'Name', email: 'Email', account_role: 'Role',
+          manager: 'Manager email', position_title: 'Position', s_number: 'S number', city: 'City', state: 'State', zip_code: 'ZIP',
+          ...(view === 'Account details' ? { street_address: 'Street address', username: 'Username', status: 'Status',
+            created: 'Created', login: 'Last sign-in', updated: 'Last updated' } : {}) }} /> : <div className="table-wrap"><table>
         <thead><tr>{['Name', 'Email', 'Username', 'Role', 'Status', 'Manager', 'Last sign-in', 'Actions'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-        <tbody>{visible.map(account => {
-          const manager = data.find(row => row.id === account.manager_user_id)
+        <tbody>{rows.map(account => {
+          const manager = managers.get(account.manager_user_id)
           return <tr key={account.id}>
             <td><b>{name(account)}</b></td><td>{account.email}</td><td>{account.username}</td><td>{account.account_role}</td>
             <td><span className={'badge ' + (account.active ? 'mint' : 'gray')}>{account.active ? 'Active' : 'Inactive'}</span></td>
             <td>{manager ? name(manager) : '—'}</td><td>{account.last_login?.slice(0, 10) || '—'}</td>
-            <td><Button onClick={() => { setSelected(account.id); setMessage('') }}>Manage account</Button></td>
+            <td>{manage(account)}</td>
           </tr>
         })}</tbody>
       </table>{!visible.length && <p className="empty">No matching accounts.</p>}</div>}
+      {visible.length > 25 && <Pager page={current} total={visible.length} setPage={setPage} allowJump />}
     </Panel>
     {row && <AccountActions key={row.id + ':' + row.updated_at} row={row} accounts={data} onExpired={onExpired}
       onClose={() => setSelected(null)} openProfile={openProfile} onSaved={async message => {
@@ -51,6 +71,9 @@ function AccountDiagnostics({ onExpired }) {
       <span><b>{data.hosted ? 'Yes' : 'No'}</b>Hosted runtime</span>
       <span><b>{data.signed_in_as}</b>{data.email} · {data.role}</span>
     </div>}
+    <details><summary>Storage paths</summary>
+      <p>Login accounts use the hosted PostgreSQL database. Workspace data lives in separate PostgreSQL account schemas.</p>
+    </details>
     <details><summary>Login account lookup</summary>
       <form className="filterbar" onSubmit={event => { event.preventDefault(); setLookup(value.trim()) }}>
         <label className="select-control">Username or email<input value={value} maxLength={120} onChange={event => setValue(event.target.value)} /></label>
