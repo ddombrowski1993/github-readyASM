@@ -184,6 +184,7 @@ function AssignmentEditor({ workspace, onExpired }) {
   const [showUnassigned, setShowUnassigned] = useState(false)
   const [showSummary, setShowSummary] = useState(false)
   const [showBases, setShowBases] = useState(false)
+  const [groupMarkers, setGroupMarkers] = useState(true)
   const [areaType, setAreaType] = useState('')
   const [service, setService] = useState('pmt')
   const [employee, setEmployee] = useState('')
@@ -259,7 +260,10 @@ function AssignmentEditor({ workspace, onExpired }) {
     {basesEnabled && (!baseResult.data ? <Pending error={baseResult.error} /> :
       <p className="thresholds">{shownBases.length} mapped bases in this view. Map downloads with bases contain private location information.</p>)}
     {error && <p role="alert">{error}</p>}
+    {visible.length >= 500 && <label className="checkbox-row"><input type="checkbox" checked={groupMarkers}
+      onChange={e => setGroupMarkers(e.target.checked)} /> Group nearby stores when zoomed out. Orange rings mark groups with selections.</label>}
     <Suspense fallback={<Pending />}><GeographicMap title="Workspace store and territory map"
+      clusterStores={visible.length >= 500 && groupMarkers}
       areas={areas} stores={visible} focusStores={Boolean(search)}
       fitKey={JSON.stringify([service, employee, areaType, search, hideUnassigned])} selected={selected} onSelection={setSelected} onStore={toggleStore}
       colorFor={color} describe={details} bases={shownBases} /></Suspense>

@@ -174,14 +174,18 @@ export default function GeographicMap({
         if (rows.length === 1) { points.push(rows[0]); continue }
         const bounds = L.latLngBounds(rows.map(row => [row.latitude, row.longitude]))
         const dot = document.createElement('span')
-        dot.className = 'field-map-dot route-number'
+        const chosen = rows.reduce((n, row) => n + Number(selectedIds.has(row.id)), 0)
+        dot.className = 'field-map-dot route-number store-cluster' + (chosen ? ' is-selected' : '')
         dot.textContent = String(rows.length)
         const color = colorFor(rows[0])
         dot.style.setProperty('--map-marker', rows.every(row => colorFor(row) === color) ? validColor(color) : '#101828')
-        const title = 'Zoom to ' + rows.length + ' stores'
+        const title = 'Zoom to ' + rows.length + ' stores' + (chosen ? ' · ' + chosen + ' selected' : '')
         L.marker(bounds.getCenter(), { title, alt: title,
           icon: L.divIcon({ className: 'field-map-marker', html: dot, iconSize: [28, 28] }) })
-          .on('click', () => fit(bounds)).addTo(layers.markers)
+          .on('click', () => {
+            const target = map.getBoundsZoom(bounds, false, L.point(64, 64))
+            map.setView(bounds.getCenter(), Math.min(16, Math.max(map.getZoom() + 1, target)))
+          }).addTo(layers.markers)
       }
     }
     for (const row of points) {
