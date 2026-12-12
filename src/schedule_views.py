@@ -8,6 +8,32 @@ from src.exports import csv_bytes, excel_bytes
 from src.pdf_reports import build_pdf_document
 
 
+def draft_map(rows):
+    import folium
+
+    from src.bet_service_map import map_text
+    from src.maps import map_html
+
+    ordered = sorted(rows, key=lambda row: (row["schedule_date"], row["sequence_number"], row["store_number"]))
+    stops = [(row, [row["latitude"], row["longitude"]]) for row in ordered
+             if row.get("latitude") is not None and row.get("longitude") is not None
+             and abs(row["latitude"]) <= 90 and abs(row["longitude"]) <= 180]
+    if not stops:
+        raise ValueError("No draft stops have valid coordinates.")
+    coordinates = [point for _, point in stops]
+    fmap = folium.Map(location=coordinates[0], zoom_start=13, tiles="OpenStreetMap", control_scale=True)
+    if len(stops) > 1:
+        fmap.fit_bounds(coordinates, padding=(24, 24), max_zoom=13)
+        folium.PolyLine(coordinates, color="#064e3b", weight=3,
+                        tooltip="Scheduled stop order (straight lines)").add_to(fmap)
+    for index, (row, point) in enumerate(stops, start=1):
+        tooltip = map_text(f"Stop {index} · Store {row['store_number']}")
+        details = "<br>".join(map_text(row.get(key) or "") for key in ("address", "city", "schedule_date", "status"))
+        folium.Marker(point, tooltip=tooltip, popup=folium.Popup(details, max_width=300),
+                      icon=folium.DivIcon(html=f'<strong style="background:#064e3b;color:white;padding:4px;border-radius:6px">{index}</strong>')).add_to(fmap)
+    return map_html(fmap)
+
+
 def weekday_name(value):
     if not value:
         return ""

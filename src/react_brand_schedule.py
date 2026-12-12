@@ -11,6 +11,7 @@ from src.models import AuditLog, DeferredWorkOrder, Schedule, ScheduleItem
 from src.pmt_schedule_reader import read_query
 from src.react_territories import TerritoryConflict
 from src.react_workflows import json_records
+from src.schedule_views import draft_map, report_bytes
 
 
 GROUP = "Brand Enhancement"
@@ -317,7 +318,56 @@ def options(session, *, manual=False, exclude_completed=True):
     }
 
 
-def prepare(session, data, *, actor=None):
+def _manual_stores(session, data, ids):
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= 1000 or any(type(item) is not int for item in ids)
+            or len(set(ids)) != len(ids)):
+        raise ValueError("Select up to 1,000 distinct stores in route order.")
+    pool = brand_schedule.brand_manual_route_pool(
+        data.get("exclude_completed") is not False, GROUP, query=partial(read_query, session=session),
+    ).set_index("id", drop=False)
+    if not set(ids).issubset(pool.index):
+        raise TerritoryConflict("Selected stores changed eligibility. Review the manual route again.")
+    return pool.loc[ids]
+
+
+def manual_csv(session, data):
+    rows = _manual_stores(session, data, data.get("manual"))[
+        ["id", "store_number", "address", "city", "state", "zip", "latitude", "longitude", "service_type", "brand_area"]
+    ].copy()
+    rows["Route Stop"] = range(1, len(rows) + 1)
+    return report_bytes(rows, "csv", "Brand Enhancement manual route")
+
+
+def area_route(session, data):
+    from src.maps import stores_within_drawings
+
+    direction, target = data.get("direction"), data.get("target")
+    points, stretch = data.get("points"), data.get("stretch", [0] * 4)
+    if direction not in DIRECTIONS or type(target) is not int or not 1 <= target <= 1000:
+        raise ValueError("Choose a route direction and 1 to 1,000 stops.")
+    if (not isinstance(points, list) or not 3 <= len(points) <= 100
+            or any(not isinstance(p, list) or len(p) != 2 or any(type(v) not in (int, float) for v in p)
+                   or not -180 <= p[0] <= 180 or not -90 <= p[1] <= 90 for p in points)):
+        raise ValueError("Draw an area with 3 to 100 valid points.")
+    if (not isinstance(stretch, list) or len(stretch) != 4
+            or any(type(v) not in (int, float) or not 0 <= v <= 250 for v in stretch)):
+        raise ValueError("Use 0 to 250 miles for each boundary extension.")
+    drawings = [{"geometry": {"type": "Polygon", "coordinates": [points]}}]
+    pool = brand_schedule.brand_manual_route_pool(
+        data.get("exclude_completed") is not False, GROUP, query=partial(read_query, session=session),
+    )
+    inside = stores_within_drawings(pool, drawings)
+    eligible = inside
+    bounds = None
+    if any(stretch):
+        bounds = brand_schedule.adjusted_drawing_bounds(drawings, *stretch)
+        eligible = brand_schedule.stores_within_adjusted_bounds(pool, drawings, *stretch)
+    ordered = scheduler.order_stores(eligible, direction).head(target)
+    return {"ids": ordered["id"].astype(int).tolist(), "eligible": len(eligible),
+            "added": len(eligible) - len(inside), "bounds": bounds}
+
+
+def prepare(session, data, *, actor=None, check=False):
     team, capacity = data.get("team"), data.get("capacity")
     weekdays, direction = data.get("weekdays"), data.get("direction")
     manual = data.get("manual")
@@ -327,9 +377,10 @@ def prepare(session, data, *, actor=None):
         start, end = date.fromisoformat(data.get("start")), date.fromisoformat(data.get("end"))
     except (ValueError, TypeError):
         raise ValueError("Choose a valid first and last work day.") from None
-    if not 0 <= (end - start).days <= 370:
+    if not 0 <= (end - start).days <= 370 or end.year > 9995:
         raise ValueError("Choose a schedule range up to one year.")
     if (not isinstance(weekdays, list) or not weekdays or any(day not in DAYS for day in weekdays)
+            or len(set(weekdays)) != len(weekdays)
             or direction not in DIRECTIONS):
         raise ValueError("Choose working days and a supported route direction.")
     if actor is not None:
@@ -338,14 +389,21 @@ def prepare(session, data, *, actor=None):
         raise ValueError("Choose an active Brand Enhancement team.")
     query = partial(read_query, session=session)
     exclude = data.get("exclude_completed") is not False
+    if check:
+        counts = brand_schedule.assigned_store_counts(team, data.get("include_unassigned") is True, exclude, GROUP, query=query)
+        needed = (counts["remaining"] + capacity - 1) // capacity
+        finish = brand_schedule.projected_completion_date(start, weekdays, needed)
+        return {
+            "assigned": counts["assigned"], "remaining": counts["remaining"], "eligible": len(counts["pool"]),
+            "missing": json_records(counts["missing_coords"]), "existing": json_records(counts["conflicts"]),
+            "default_days": len(scheduler.work_dates(start, end, DAYS[:5])),
+            "workdays": len(scheduler.work_dates(start, end, weekdays)), "weekly_capacity": capacity * len(weekdays),
+            "days_needed": needed, "finish": finish.isoformat() if finish else None,
+            "deferred": session.scalar(text("select count(*) from deferred_work_orders where status in ('Available','Assigned')")),
+        }
     if manual is not None:
-        if (not isinstance(manual, list) or not 1 <= len(manual) <= 1000 or any(type(item) is not int for item in manual)
-                or len(set(manual)) != len(manual)):
-            raise ValueError("Select distinct stores in route order.")
-        pool = brand_schedule.brand_manual_route_pool(exclude, GROUP, query=query).set_index("id", drop=False)
-        if not set(manual).issubset(pool.index):
-            raise TerritoryConflict("Selected stores changed eligibility. Review the manual route again.")
-        draft = brand_schedule.build_manual_brand_preview(pool.loc[manual].to_dict("records"), start, end, weekdays, capacity)
+        pool = _manual_stores(session, data, manual)
+        draft = brand_schedule.build_manual_brand_preview(pool.to_dict("records"), start, end, weekdays, capacity)
         stats = {"eligible": len(manual)}
         unavailable = []
     else:
@@ -353,6 +411,10 @@ def prepare(session, data, *, actor=None):
         draft = scheduler.build_schedule_preview(counts["pool"], start, end, weekdays, capacity, direction)
         stats = {"assigned": counts["assigned"], "eligible": len(counts["pool"]), "remaining": counts["remaining"]}
         unavailable = json_records(counts["missing_coords"])
+    if draft.empty:
+        if not scheduler.work_dates(start, end, weekdays):
+            raise ValueError("No workdays in this range. Company holidays and unselected weekdays are skipped.")
+        raise ValueError("No eligible stores. Review team assignments, existing stops and coordinates.")
     conflicts = scheduler.schedule_publish_conflicts(draft, GROUP, team_id=team, session=session)
     rows = json_records(draft)
     payload = {"rows": rows, "stats": stats, "missing_coordinates": unavailable, "conflicts": json_records(conflicts)}

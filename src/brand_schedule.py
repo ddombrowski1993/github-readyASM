@@ -1,7 +1,83 @@
 """Shared Brand Enhancement schedule source selection and manual routing."""
+from datetime import timedelta
+from math import cos, radians
+
 import pandas as pd
 
 from src.scheduler import haversine_miles, is_company_holiday
+
+
+def projected_completion_date(start_date, workdays, days_needed):
+    if not workdays or days_needed <= 0:
+        return None
+    current = start_date
+    counted = 0
+    while counted < days_needed:
+        if current.strftime("%A") in workdays and not is_company_holiday(current):
+            counted += 1
+            if counted == days_needed:
+                return current
+        current += timedelta(days=1)
+    return None
+
+
+def drawing_bounds(drawings):
+    points = []
+    for drawing in drawings or []:
+        geometry = drawing.get("geometry", {})
+        properties = drawing.get("properties", {})
+        geometry_type = geometry.get("type")
+        coordinates = geometry.get("coordinates", [])
+        if geometry_type == "Polygon" and coordinates:
+            points.extend((float(lat), float(lon)) for lon, lat in coordinates[0])
+        elif geometry_type == "LineString" and coordinates:
+            points.extend((float(lat), float(lon)) for lon, lat in coordinates)
+        elif geometry_type == "Point" and coordinates:
+            center_lon, center_lat = coordinates
+            radius_miles = float(properties.get("radius") or 0) / 1609.344
+            lat_pad = radius_miles / 69.0
+            lon_pad = radius_miles / max(69.0 * cos(radians(float(center_lat))), 0.0001)
+            points.extend(
+                [
+                    (float(center_lat) - lat_pad, float(center_lon) - lon_pad),
+                    (float(center_lat) + lat_pad, float(center_lon) + lon_pad),
+                ]
+            )
+    if not points:
+        return None
+    lat_values = [point[0] for point in points]
+    lon_values = [point[1] for point in points]
+    return min(lat_values), max(lat_values), min(lon_values), max(lon_values)
+
+
+def adjusted_drawing_bounds(drawings, north_miles=0, south_miles=0, east_miles=0, west_miles=0):
+    bounds = drawing_bounds(drawings)
+    if bounds is None:
+        return None
+    min_lat, max_lat, min_lon, max_lon = bounds
+    center_lat = (min_lat + max_lat) / 2
+    lat_miles = 69.0
+    lon_miles = max(69.0 * cos(radians(float(center_lat))), 0.0001)
+    adjusted_min_lat = min_lat - (float(south_miles or 0) / lat_miles)
+    adjusted_max_lat = max_lat + (float(north_miles or 0) / lat_miles)
+    adjusted_min_lon = min_lon - (float(west_miles or 0) / lon_miles)
+    adjusted_max_lon = max_lon + (float(east_miles or 0) / lon_miles)
+    return adjusted_min_lat, adjusted_max_lat, adjusted_min_lon, adjusted_max_lon
+
+
+def stores_within_adjusted_bounds(stores_df, drawings, north_miles=0, south_miles=0, east_miles=0, west_miles=0):
+    bounds = adjusted_drawing_bounds(drawings, north_miles, south_miles, east_miles, west_miles)
+    if bounds is None or stores_df is None or stores_df.empty:
+        return stores_df.iloc[0:0].copy() if stores_df is not None else pd.DataFrame()
+    adjusted_min_lat, adjusted_max_lat, adjusted_min_lon, adjusted_max_lon = bounds
+    scoped = stores_df.copy()
+    scoped["latitude"] = pd.to_numeric(scoped["latitude"], errors="coerce")
+    scoped["longitude"] = pd.to_numeric(scoped["longitude"], errors="coerce")
+    scoped = scoped.dropna(subset=["latitude", "longitude"])
+    return scoped[
+        scoped["latitude"].between(adjusted_min_lat, adjusted_max_lat)
+        & scoped["longitude"].between(adjusted_min_lon, adjusted_max_lon)
+    ].copy()
 
 
 def assigned_store_counts(team_id, include_unassigned, exclude_completed, work_type, *, query):

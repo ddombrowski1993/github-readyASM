@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useState } from 'react'
-import { ArrowDown, ArrowUp, CalendarDays, Download } from 'lucide-react'
+import { CalendarDays, Download } from 'lucide-react'
+import { BetCapacity, BetRoute } from './BetRoute'
 import { Button, Panel, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
 import { Grid } from './workflows'
@@ -275,7 +276,10 @@ export default function BetPlanning({ workspace, navigate, onExpired }) {
   })
   const [team, setTeam] = useState('')
   const [manual, setManual] = useState(false)
-  const [order, setOrder] = useState([])
+  const [orders, setOrders] = useState({})
+  const [editing, setEditing] = useState(false)
+  const [period, setPeriod] = useState('Custom date range')
+  const [crew, setCrew] = useState(1)
   const [draft, setDraft] = useState(null)
   const [showMap, setShowMap] = useState(false)
   const [name, setName] = useState('')
@@ -290,7 +294,9 @@ export default function BetPlanning({ workspace, navigate, onExpired }) {
     manual, 'exclude-completed': settings.exclude_completed, revision,
   }), onExpired, true)
   const selectedTeam = team || String(options.data?.teams[0]?.id ?? '')
-  const teamName = options.data?.teams.find(row => String(row.id) === selectedTeam)?.team_name ?? ''
+  const area = options.data?.teams.find(row => String(row.id) === selectedTeam)
+  const teamName = area?.team_name ?? ''
+  const order = orders[selectedTeam] || []
   const params = { ...settings, team: Number(selectedTeam), capacity: Number(settings.capacity), ...(manual ? { manual: order } : {}) }
 
   function invalidate() {
@@ -298,19 +304,14 @@ export default function BetPlanning({ workspace, navigate, onExpired }) {
   }
 
   function setting(key, value) {
-    setSettings(previous => ({ ...previous, [key]: value }))
+    setSettings(previous => ({ ...previous, [key]: value,
+      ...(key === 'start' && period === 'Through end of year' && value ? { end: value.slice(0, 4) + '-12-31' } : {}) }))
     invalidate()
   }
 
   function changeOrder(ids) {
-    setOrder(ids)
+    setOrders(previous => ({ ...previous, [selectedTeam]: ids }))
     invalidate()
-  }
-
-  function move(index, delta) {
-    const next = order.slice()
-    ;[next[index], next[index + delta]] = [next[index + delta], next[index]]
-    changeOrder(next)
   }
 
   async function run(action) {
@@ -324,13 +325,13 @@ export default function BetPlanning({ workspace, navigate, onExpired }) {
           ...params, confirm: confirmed, signature: draft.signature, name: name || teamName + ' · ' + settings.start, notes,
         })
         invalidate()
-        setOrder([])
+        setOrders({})
         setRevision(value => value + 1)
         setNotice('Published ' + result.created + ' Brand Enhancement stops in schedule #' + result.id + '.')
       } else {
         const response = await fetch('/api/' + path + '/' + action, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...params, signature: draft.signature }),
+          body: JSON.stringify({ ...params, signature: draft?.signature }),
         })
         if (response.status === 401) { onExpired(); return }
         if (!response.ok) {
@@ -340,7 +341,7 @@ export default function BetPlanning({ workspace, navigate, onExpired }) {
         const url = URL.createObjectURL(await response.blob())
         const link = document.createElement('a')
         link.href = url
-        link.download = 'bet-draft.' + action
+        link.download = action === 'manual-csv' ? 'brand_enhancement_manual_route.csv' : 'bet-draft.' + action
         link.click()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       }
@@ -352,7 +353,6 @@ export default function BetPlanning({ workspace, navigate, onExpired }) {
 
   if (!options.data) return <Pending error={options.error} />
   const manualStores = options.data.stores
-  const indexedStores = new Map(manualStores.map(row => [row.id, row]))
   return <>
     <Panel title="Build Brand Enhancement schedule" action={<Button onClick={() => navigate('View Schedule')}>View schedules</Button>}>
       {options.error && <Pending error={options.error} />}
@@ -360,15 +360,22 @@ export default function BetPlanning({ workspace, navigate, onExpired }) {
         <div className="filterbar">
           <Select label="Brand Enhancement team" value={selectedTeam}
             options={options.data.teams.map(row => ({ value: String(row.id), label: row.team_name }))}
-            onChange={value => { setTeam(value); invalidate() }} />
+            onChange={value => { setTeam(value); setName(''); setNotes(''); invalidate() }} />
+          <Select label="Schedule period" value={period} options={['Custom date range', 'Through end of year']}
+            onChange={value => {
+              setPeriod(value)
+              if (value === 'Through end of year' && settings.start) setting('end', settings.start.slice(0, 4) + '-12-31')
+            }} />
           <label className="select-control">First work day <input required type="date" value={settings.start}
             onChange={e => setting('start', e.target.value)} /></label>
           <label className="select-control">Last work day <input required type="date" value={settings.end}
-            onChange={e => setting('end', e.target.value)} /></label>
+            onChange={e => { setPeriod('Custom date range'); setting('end', e.target.value) }} /></label>
+          <label className="select-control">Crew size<input required type="number" min={1} max={20} value={crew}
+            onChange={e => setCrew(e.target.value)} /></label>
           <label className="select-control">Stores per day <input required type="number" min={1} max={40} value={settings.capacity}
             onChange={e => setting('capacity', e.target.value)} /></label>
-          {!manual && <Select label="Route direction" value={settings.direction} onChange={value => setting('direction', value)}
-            options={options.data.directions.map(value => ({ value, label: directionName(value) }))} />}
+          <Select label="Route direction" value={settings.direction} onChange={value => setting('direction', value)}
+            options={options.data.directions.map(value => ({ value, label: directionName(value) }))} />
         </div>
         <fieldset><legend>Allowed work days</legend><div className="filterbar">{options.data.days.map(day => <label className="checkbox-row" key={day}>
           <input type="checkbox" checked={settings.weekdays.includes(day)} onChange={e => setting('weekdays',
@@ -380,40 +387,42 @@ export default function BetPlanning({ workspace, navigate, onExpired }) {
           {!manual && <label className="checkbox-row"><input type="checkbox" checked={settings.include_unassigned}
             onChange={e => setting('include_unassigned', e.target.checked)} /> Include unassigned stores</label>}
           <label className="checkbox-row"><input type="checkbox" checked={settings.exclude_completed}
-            onChange={e => { setOrder([]); setting('exclude_completed', e.target.checked) }} /> Exclude stores marked completed</label>
+            onChange={e => { setOrders({}); setting('exclude_completed', e.target.checked) }} /> Exclude stores marked completed</label>
         </div>
-        <Button type="submit" variant="primary" disabled={!selectedTeam || !settings.weekdays.length || (manual && !order.length) || busy}>Generate BET draft</Button>
+        <p>{area?.city || teamName} · Crew of {crew}. Stores per day sets the capacity for the entire crew.</p>
+        <BetCapacity path={path} settings={settings} team={selectedTeam} revision={revision} onExpired={onExpired} />
+        {editing && <p role="status">Apply or discard the pending stop edits before generating your draft.</p>}
+        <Button type="submit" variant="primary" disabled={!selectedTeam || !settings.weekdays.length || (manual && !order.length) || editing || busy}>Generate BET draft</Button>
       </form>
     </Panel>
-    {manual && <Panel title="Manual stop order" subtitle="Select individual stores on the map or draw a selection, then adjust the order.">
-      <Suspense fallback={<Pending />}><GeographicMap title="BET route builder map" stores={manualStores} selectOnMarker
-        selected={order} onSelection={ids => changeOrder([...order.filter(id => ids.includes(id)), ...ids.filter(id => !order.includes(id))])}
-        onStore={id => changeOrder(order.includes(id) ? order.filter(value => value !== id) : [...order, id])}
-        describe={row => [row.address, row.city, row.brand_area]} /></Suspense>
-      <Grid id="id" columns={{ position: 'Stop', store_number: 'Store', city: 'City' }}
-        rows={order.map((id, index) => ({ ...indexedStores.get(id), id, position: index + 1 }))}
-        action={row => <>
-          <Button icon={ArrowUp} aria-label={'Move store ' + row.store_number + ' earlier'} disabled={row.position === 1}
-            onClick={() => move(row.position - 1, -1)} />
-          <Button icon={ArrowDown} aria-label={'Move store ' + row.store_number + ' later'} disabled={row.position === order.length}
-            onClick={() => move(row.position - 1, 1)} />
-        </>} />
-    </Panel>}
+    {manual && <BetRoute key={selectedTeam} stores={manualStores} order={order} changeOrder={changeOrder} path={path}
+      settings={settings} download={() => run('manual-csv')} busy={busy} onExpired={onExpired} onEditing={setEditing} />}
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
     {draft && <Panel title="Review BET draft">
       <div className="stats-grid"><Stat label="Eligible stores" value={draft.stats.eligible} icon={CalendarDays} tone="blue" />
-        <Stat label="Draft stops" value={draft.rows.length} icon={CalendarDays} tone="green" /></div>
+        <Stat label="Draft stops" value={draft.rows.length} icon={CalendarDays} tone="green" detail={settings.capacity + ' per day'} />
+        <Stat label="Schedule days" value={new Set(draft.rows.map(row => row.schedule_date)).size} icon={CalendarDays} tone="teal" />
+        <Stat label="Unscheduled" value={draft.stats.eligible - draft.rows.length} icon={CalendarDays} tone="orange" />
+        <Stat label="Straight-line miles" value={draft.rows.reduce((sum, row) => sum + Number(row.distance_from_previous || 0), 0).toFixed(1)}
+          detail="Between stops on the same day" icon={CalendarDays} tone="blue" />
+        <Stat label="Draft finish" value={draft.rows.at(-1)?.schedule_date.slice(0, 10) || '—'} icon={CalendarDays} tone="green" />
+      </div>
+      {draft.stats.eligible > draft.rows.length && <p role="alert">The date range is too short for all selected stores. Only the listed stops will be published.</p>}
       {!!draft.missing_coordinates.length && <Grid rows={draft.missing_coordinates} columns={{ store_number: 'Store without coordinates', city: 'City', address: 'Address' }} />}
       {!!draft.conflicts.length && <Grid rows={draft.conflicts} columns={{ store_number: 'Conflicting store', schedule_name: 'Saved schedule', schedule_date: 'Date', status: 'Status' }} />}
-      <Grid rows={draft.rows.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10) }))}
-        columns={{ schedule_date: 'Date', sequence_number: 'Stop', store_number: 'Store', city: 'City', distance_from_previous: 'Miles from previous stop' }} />
+      <Grid rows={draft.rows.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10),
+        day: new Date(row.schedule_date.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' }) }))}
+        columns={{ schedule_date: 'Date', day: 'Day', sequence_number: 'Stop', store_number: 'Store', city: 'City',
+          address: 'Address', status: 'Status', distance_from_previous: 'Straight-line miles from previous stop' }} />
       {!!draft.rows.length && <>
         <div className="download-row"><Button onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide BET draft map' : 'Show BET draft map'}</Button>
-          {['xlsx', 'pdf', 'csv'].map(format => <Button key={format} icon={Download} onClick={() => run(format)} disabled={busy}>
-            {({ xlsx: 'Draft Excel', pdf: 'Draft PDF', csv: 'Draft route CSV' })[format]}</Button>)}
+          {['xlsx', 'pdf', 'csv', 'html'].map(format => <Button key={format} icon={Download} onClick={() => run(format)} disabled={busy}>
+            {({ xlsx: 'Draft Excel', pdf: 'Draft PDF', csv: 'Draft route CSV', html: 'Draft map HTML' })[format]}</Button>)}
         </div>
-        {showMap && <Suspense fallback={<Pending />}><GeographicMap title="BET draft stops" stores={draft.rows.map(row => ({ ...row, id: row.store_id }))}
+        {showMap && <Suspense fallback={<Pending />}><p>Dashed lines show stop order, not driving directions.</p>
+          <GeographicMap title="BET draft stops" stores={draft.rows.map(row => ({ ...row, id: row.store_id }))}
+          routes={[draft.rows.map(row => [row.longitude, row.latitude])]}
           describe={row => ['Stop ' + row.sequence_number, row.schedule_date.slice(0, 10)]} /></Suspense>}
         <div className="filterbar">
           <label className="select-control">Schedule name <input value={name} maxLength={200}
@@ -421,7 +430,7 @@ export default function BetPlanning({ workspace, navigate, onExpired }) {
           <label className="select-control">Publish notes <input value={notes} maxLength={1000} onChange={e => setNotes(e.target.value)} /></label>
           <label className="checkbox-row"><input type="checkbox" checked={confirmed}
             onChange={e => setConfirmed(e.target.checked)} /> Confirm publishing the reviewed BET draft</label>
-          <Button variant="primary" disabled={busy || !confirmed || !!draft.conflicts.length} onClick={() => run('publish')}>Publish BET schedule</Button>
+          <Button variant="primary" disabled={editing || busy || !confirmed || !!draft.conflicts.length} onClick={() => run('publish')}>Publish BET schedule</Button>
         </div>
       </>}
     </Panel>}

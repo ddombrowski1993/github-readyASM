@@ -2013,10 +2013,20 @@ async def calibration_planning_action(request):
 def process_service_planning(request, data, adapter, prefix):
     actor, _, schema = workspace_context(request)
     operation = request.path_params["operation"]
-    if operation not in {"draft", "publish", "xlsx", "pdf", "csv"} and (prefix, operation) != ("calibration", "html"):
+    if operation not in {"draft", "publish", "xlsx", "pdf", "csv", "html"} and not (
+        prefix == "bet" and operation in {"check", "area-route", "manual-csv"}
+    ):
         raise ApiError(404, "Planning action not found.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if operation == "check":
+                return JSONResponse(adapter.prepare(session, data, check=True))
+            if operation == "area-route":
+                return JSONResponse(adapter.area_route(session, data))
+            if operation == "manual-csv":
+                return Response(adapter.manual_csv(session, data), media_type="text/csv", headers={
+                    "Content-Disposition": 'attachment; filename="brand_enhancement_manual_route.csv"',
+                })
             result = adapter.prepare(session, data, actor=actor["username"] if operation == "publish" else None)
         except territories.TerritoryConflict as error:
             raise ApiError(409, str(error)) from None
@@ -2032,7 +2042,7 @@ def process_service_planning(request, data, adapter, prefix):
         except ValueError as error:
             raise ApiError(400, str(error)) from None
         return Response(content, media_type="text/html", headers={
-            "Content-Disposition": 'attachment; filename="calibration_route_map.html"',
+            "Content-Disposition": f'attachment; filename="{prefix}_route_map.html"',
         })
     import pandas as pd
     from src.schedule_views import report_bytes

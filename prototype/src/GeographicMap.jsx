@@ -206,7 +206,7 @@ export default function GeographicMap({
       {vertices !== null && <>
         <Button variant="primary" disabled={vertices.length < 3} onClick={() => {
           if (onGeometry) onGeometry(vertices)
-          else onSelection(stores.filter(row => located(row) && insidePolygon([row.longitude, row.latitude], vertices)).map(row => row.id))
+          else onSelection(stores.filter(row => located(row) && insidePolygon([row.longitude, row.latitude], vertices)).map(row => row.id), vertices)
           setVertices(null)
         }}>{onGeometry ? 'Use boundary' : 'Select stores'}</Button>
         {onGeometry && <Button onClick={() => setVertices(points => points.slice(0, -1))}>Remove last point</Button>}

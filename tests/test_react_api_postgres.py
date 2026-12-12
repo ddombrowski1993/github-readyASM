@@ -1880,6 +1880,29 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
         options = client.get(path, params={"manual": "true"}).json()
         assert [row["store_number"] for row in options["stores"]] == ["101", "202"]
+        check = client.post(path + "/check", headers=headers, json=payload).json()
+        assert check == {"assigned": 2, "remaining": 2, "eligible": 2, "missing": [], "existing": [],
+                         "default_days": 5, "workdays": 2, "weekly_capacity": 2, "days_needed": 2,
+                         "finish": "2027-01-12", "deferred": 0}
+        holiday = payload | {"start": "2027-01-18", "end": "2027-01-18"}
+        skipped = client.post(path + "/check", headers=headers, json=holiday).json()
+        assert skipped["workdays"] == 0 and skipped["finish"] == "2027-01-25"
+        assert client.post(path + "/draft", headers=headers, json=holiday).status_code == 400
+        drawing = payload | {"points": [[-82.7, 40], [-82.3, 40], [-82.3, 40.2], [-82.7, 40.2]], "target": 2}
+        assert client.post(path + "/area-route", headers=headers, json=drawing).json()["ids"] == [1]
+        expanded = drawing | {"stretch": [30, 0, 0, 0]}
+        ordered = client.post(path + "/area-route", headers=headers, json=expanded).json()
+        assert ordered["ids"] == [2, 1] and ordered["added"] == 1 and ordered["eligible"] == 2
+        assert client.post(path + "/area-route", headers=headers, json=expanded | {"target": 1}).json()["ids"] == [2]
+        assert client.post(path + "/area-route", headers=headers, json=expanded | {"stretch": [251]*4}).status_code == 400
+        assert client.post(path + "/area-route", headers=headers, json=expanded | {"points": []}).status_code == 400
+        import csv
+        manual_csv = client.post(path + "/manual-csv", headers=headers, json={"manual": [2, 1]})
+        records = list(csv.DictReader(manual_csv.content.decode("utf-8-sig").splitlines()))
+        assert [(r["Route Stop"], r["store_number"], r["brand_area"]) for r in records] == [
+            ("1", "202", "Existing BET team"), ("2", "101", "Existing BET team")]
+        for operation in ("area-route", "manual-csv", "check", "html"):
+            assert client.post(path.replace("/3/", "/4/") + "/" + operation, headers=headers, json=expanded).status_code == 403
         auto = client.post(path + "/draft", headers=headers, json=payload)
         assert auto.is_success, auto.text
         assert [row["store_number"] for row in auto.json()["rows"]] == ["202", "101"]
@@ -1893,12 +1916,20 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         workbook = client.post(path + "/xlsx", headers=headers, json=signed)
         assert workbook.is_success, workbook.text[:400]
         assert load_workbook(BytesIO(workbook.content), read_only=True).active["C2"].value == "101"
+        route_map = client.post(path + "/html", headers=headers, json=signed)
+        assert route_map.is_success and "bet_route_map.html" in route_map.headers["content-disposition"]
+        assert "Scheduled stop order (straight lines)" in route_map.text
+        assert route_map.text.index("Store 101") < route_map.text.index("Store 202")
+        assert client.post(path + "/html", headers=headers, json=manual).status_code == 409
         assert client.post(path + "/pdf", headers=headers, json=signed).content.startswith(b"%PDF")
         assert client.post(path.replace("/3/", "/4/") + "/publish", headers=headers, json=signed).status_code == 403
         assert client.post(path + "/publish", headers=headers, json=signed | {"confirm": False}).status_code == 409
         published = client.post(path + "/publish", headers=headers, json=signed)
         assert published.is_success, published.text
         assert published.json()["created"] == 2
+        assert client.post(path + "/manual-csv", headers=headers, json=manual).status_code == 409
+        after = client.post(path + "/check", headers=headers, json=payload).json()
+        assert after["eligible"] == 0 and len(after["existing"]) == 2
         assert client.post(path + "/publish", headers=headers, json=signed).status_code == 409
         with api_environment.connect() as conn:
             rows = conn.execute(text("""
