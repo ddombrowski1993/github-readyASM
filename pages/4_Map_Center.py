@@ -26,7 +26,11 @@ from src.exports import csv_bytes, excel_bytes
 from src import territory_rebalance
 from src.territory_rebalance import rebalance_impact_summary
 from src.geo_coverage import geographic_coverage_summary
-from src.territory_reports import all_assignment_export, group_assignment_export, stores_query as shared_stores_query, technician_store_export
+from src.territory_reports import (
+    all_assignment_export, consolidated_pmt_assignment_changes, detailed_pmt_assignment_changes,
+    group_assignment_export, pmt_assignment_change_events as assignment_events, rebalance_store_change_export,
+    stores_query as shared_stores_query, technician_store_export,
+)
 from src.geocoding import geocode_address
 from src.imports import clean_store_number, to_float
 from src.manager_rollup import manager_rollup_query
@@ -2285,156 +2289,9 @@ def pmt_store_export(stores_df, employee_id=None, unassigned_only=False, include
     return export.sort_values(["Assigned PMT", "Store Number"], na_position="last") if not export.empty else export
 
 
-def rebalance_store_change_export(preview_df):
-    if preview_df is None or preview_df.empty:
-        return pd.DataFrame()
-    columns = [
-        "include",
-        "store_id",
-        "store_number",
-        "address",
-        "city",
-        "state",
-        "current_technician",
-        "proposed_technician",
-        "distance_from_target_home",
-        "distance_from_current_home",
-        "distance_improvement",
-        "reason",
-        "review_flag",
-    ]
-    export = preview_df[[column for column in columns if column in preview_df.columns]].copy()
-    return export.rename(
-        columns={
-            "include": "Include",
-            "store_id": "Store ID",
-            "store_number": "Store Number",
-            "address": "Address",
-            "city": "City",
-            "state": "State",
-            "current_technician": "Original Technician",
-            "proposed_technician": "Newly Assigned Technician",
-            "distance_from_target_home": "Miles From Newly Assigned Technician",
-            "distance_from_current_home": "Miles From Original Technician",
-            "distance_improvement": "Mileage Difference",
-            "reason": "Reason",
-            "review_flag": "Review Flag",
-        }
-    )
-
-
 def pmt_assignment_change_events(start_date, end_date, source_filter="All", technician_filter="All", store_search=""):
     ensure_pmt_assignment_changes_table()
-    params = {
-        "start": start_date,
-        "end_exclusive": end_date + timedelta(days=1),
-    }
-    filters = ["changed_at >= :start", "changed_at < :end_exclusive"]
-    if source_filter != "All":
-        filters.append("change_source = :source")
-        params["source"] = source_filter
-    if technician_filter != "All":
-        filters.append("(previous_technician = :technician or new_technician = :technician)")
-        params["technician"] = technician_filter
-    if store_search.strip():
-        filters.append("lower(coalesce(store_number, '')) like lower(:store_search)")
-        params["store_search"] = f"%{store_search.strip()}%"
-    where_sql = " and ".join(filters)
-    return safe_query(
-        f"""
-        select id, store_id, store_number, city, state,
-               coalesce(previous_technician, 'Unassigned') as previous_technician,
-               coalesce(new_technician, 'Unassigned') as new_technician,
-               changed_at, changed_by, change_source, change_action, batch_id
-        from pmt_assignment_changes
-        where {where_sql}
-        order by changed_at desc, store_number
-        """,
-        params,
-        use_cache=False,
-    )
-
-
-def consolidated_pmt_assignment_changes(events_df):
-    if events_df.empty:
-        return pd.DataFrame(
-            columns=[
-                "Store Number",
-                "City",
-                "State",
-                "Original PMT Technician",
-                "Final PMT Technician",
-                "First Change Date/Time",
-                "Last Change Date/Time",
-                "Number of Assignment Changes",
-                "Change Sources",
-            ]
-        )
-    df = events_df.copy()
-    df["changed_at_sort"] = pd.to_datetime(df["changed_at"], errors="coerce")
-    rows = []
-    for store_id, group in df.sort_values("changed_at_sort").groupby("store_id", dropna=False):
-        first = group.iloc[0]
-        last = group.iloc[-1]
-        rows.append(
-            {
-                "Store Number": first.get("store_number", ""),
-                "City": first.get("city", ""),
-                "State": first.get("state", ""),
-                "Original PMT Technician": first.get("previous_technician") or "Unassigned",
-                "Final PMT Technician": last.get("new_technician") or "Unassigned",
-                "First Change Date/Time": first.get("changed_at"),
-                "Last Change Date/Time": last.get("changed_at"),
-                "Number of Assignment Changes": int(len(group)),
-                "Change Sources": ", ".join(sorted(set(group["change_source"].fillna("").astype(str).str.strip()) - {""})),
-            }
-        )
-    return pd.DataFrame(rows).sort_values(["Store Number"])
-
-
-def detailed_pmt_assignment_changes(events_df):
-    if events_df.empty:
-        return pd.DataFrame(
-            columns=[
-                "Store Number",
-                "City",
-                "State",
-                "Previous Technician",
-                "New Technician",
-                "Change Date/Time",
-                "Change Source",
-                "Change Action",
-                "Changed By",
-                "Batch ID",
-            ]
-        )
-    return events_df.rename(
-        columns={
-            "store_number": "Store Number",
-            "city": "City",
-            "state": "State",
-            "previous_technician": "Previous Technician",
-            "new_technician": "New Technician",
-            "changed_at": "Change Date/Time",
-            "change_source": "Change Source",
-            "change_action": "Change Action",
-            "changed_by": "Changed By",
-            "batch_id": "Batch ID",
-        }
-    )[
-        [
-            "Store Number",
-            "City",
-            "State",
-            "Previous Technician",
-            "New Technician",
-            "Change Date/Time",
-            "Change Source",
-            "Change Action",
-            "Changed By",
-            "Batch ID",
-        ]
-    ]
+    return assignment_events(start_date, end_date, source_filter, technician_filter, store_search, query=safe_query)
 
 
 def render_store_change_excel_export(group, change_df, key_suffix):

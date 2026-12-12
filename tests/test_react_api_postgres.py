@@ -2972,6 +2972,57 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
             assert diagnostics["assignments_loaded"] == 2
 
 
+def test_assignment_history_reports(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/map/history"
+    filters = {"report": "consolidated", "start": "2029-01-01", "end": "2029-01-31"}
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.pmt_assignment_changes (store_id,store_number,city,state,previous_technician,
+                new_technician,changed_at,changed_by,change_source,change_action,batch_id)
+            select 1,'101','Sample','OH','Previous','New',timestamp '2029-01-01' + i * interval '1 hour',
+                   '=2+2','Assignment Import','Reassigned','sample' from generate_series(0,100) i;
+            insert into fp_member.pmt_assignment_changes (store_id,store_number,previous_technician,
+                new_technician,changed_at,changed_by,change_source,change_action)
+            values (1,'101','New','Final','2029-01-31 23:59:59','Fixture','PMT Map','Removed'),
+                   (1,'101','Final','Outside','2029-02-01','Fixture','PMT Map','Assigned');
+        """)
+    for role in ("member", "manager", "admin"):
+        with TestClient(create_app(), base_url=origin) as client:
+            assert client.post("/api/login", headers={"Origin": origin},
+                               json={"identifier": role, "password": "test-password"}).is_success
+            history = client.get(path).json()
+            assert "Previous" in history["technicians"] and "PMT Map" in history["sources"]
+            if role == "member":
+                assert client.get(path.replace("/3/", "/4/"), params=filters | {"export": "xlsx"}).status_code == 403
+            assert client.get(path, params=filters | {"start": "2029-02-01"}).status_code == 400
+            assert client.get(path, params=filters | {"page": "-1"}).status_code == 400
+            summary = client.get(path, params=filters).json()
+            assert (summary["events"], summary["stores"], summary["total"]) == (102, 1, 1)
+            row, = summary["rows"]
+            assert (row["Original PMT Technician"], row["Final PMT Technician"]) == ("Previous", "Final")
+            assert row["Number of Assignment Changes"] == 102
+            details = filters | {"report": "detailed", "technician": "Previous", "source": "Assignment Import", "store": "01"}
+            last = client.get(path, params=details | {"page": "5"}).json()
+            assert last["total"] == 101 and len(last["rows"]) == 1
+            assert client.get(path, params=details | {"store": "999"}).json()["total"] == 0
+            for params, expected in ((filters, 1), (details, 101)):
+                response = client.get(path, params=params | {"export": "xlsx"})
+                assert response.is_success
+                book = load_workbook(BytesIO(response.content), read_only=True)
+                headers, *rows = book["Report"].values
+                assert len(rows) == expected and rows[0][0] == "101"
+                if expected == 1:
+                    assert rows[0][3:5] == ("Previous", "Final") and rows[0][7] == 102
+                else:
+                    assert rows[0][headers.index("Changed By")] == "'=2+2"
+                    assert rows[0][headers.index("Batch ID")] == "sample"
+                book.close()
+
+
 def test_territory_rebalance_preserves_existing_assignment_layers(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

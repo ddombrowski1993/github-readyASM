@@ -180,6 +180,7 @@ def edit_territory(session, data, identifier, actor):
 
 
 def history(session):
+    from datetime import date, timedelta
     assignment = session.execute(text("""
         select store_number, previous_technician, new_technician, changed_at, change_action
         from pmt_assignment_changes order by changed_at desc, id desc limit 100
@@ -189,8 +190,68 @@ def history(session):
         from audit_log where table_name = 'map_areas' or action_type like '% store assignment changed'
         order by created_at desc, id desc limit 100
     """)).mappings()
-    return {"pmt": [dict(row) for row in assignment], "events": [dict(row) for row in events]}
+    sources = set(session.scalars(text("select distinct change_source from pmt_assignment_changes")))
+    sources.update(["Territory Rebalance", "PMT Map", "Manual Assignment", "Technician Deactivation",
+                    "Assignment Import", "Other Existing PMT Tool"])
+    techs = session.scalars(text("""
+        select previous_technician from pmt_assignment_changes
+        union select new_technician from pmt_assignment_changes
+        union select full_name from employees where lower(trim(role)) in
+            ('pmt', 'pm technician', 'pmt technician', 'preventive maintenance technician', 'preventative maintenance technician')
+    """))
+    return {"pmt": [dict(row) for row in assignment], "events": [dict(row) for row in events],
+            "sources": sorted(filter(None, sources)), "technicians": sorted(filter(None, techs)),
+            "start": date.today() - timedelta(days=6), "end": date.today()}
 
+
+
+def history_report(session, params):
+    """Keep a store's full history together when paging the consolidated report."""
+    from datetime import date
+    from src.react_workflows import date_range
+    from src.schedule_views import report_bytes
+
+    report = params.get("report")
+    if report not in ("consolidated", "detailed"):
+        raise ValueError("Choose a consolidated or detailed assignment history.")
+    start, end = date_range(params.get("start"), params.get("end"))
+    if not start or not end or end == date.max:
+        raise ValueError("Select valid start and end dates.")
+    source, tech, store = (params.get(key, "").strip() for key in ("source", "technician", "store"))
+    if len(source) > 120 or len(tech) > 220 or len(store) > 80:
+        raise ValueError("Shorten the history filters.")
+    page = params.get("page", "1")
+    if not page.isascii() or not page.isdecimal() or len(page) > 7 or int(page) < 1:
+        raise ValueError("Choose a valid history page.")
+    export = params.get("export") == "xlsx"
+    details = report == "detailed"
+    metadata = {}
+
+    def fetch(sql, values, **kwargs):
+        if export:
+            return read_query(sql, values, session=session)
+        metadata.update(session.execute(text(f"""
+            select count(*) as events, count(distinct store_id) as stores, min(changed_at) as earliest
+            from ({sql}) filtered
+        """), values).mappings().one())
+        values["offset"] = (int(page) - 1) * 25
+        if details:
+            return read_query(sql + " limit 25 offset :offset", values, session=session)
+        return read_query(f"""
+            with filtered as ({sql}), selected as (
+                select store_id from filtered group by store_id
+                order by (array_agg(store_number order by changed_at, id))[1], store_id limit 25 offset :offset
+            )
+            select * from filtered where store_id in (select store_id from selected)
+        """, values, session=session)
+
+    events = territory_reports.pmt_assignment_change_events(start, end, source or "All", tech or "All", store, query=fetch)
+    frame = (territory_reports.detailed_pmt_assignment_changes(events) if details
+             else territory_reports.consolidated_pmt_assignment_changes(events))
+    if export:
+        return report_bytes(frame, "xlsx", "PMT assignment changes")
+    return {**metadata, "total": metadata["events" if details else "stores"],
+            "columns": list(frame.columns), "rows": json_records(frame)}
 
 
 def export_assignments(session, layer, scope, recipient):

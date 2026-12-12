@@ -242,12 +242,63 @@ function TerritoryEditor({ area, path, stores, onExpired, onClose, onSave }) {
 function TerritoryHistory({ path, onExpired }) {
   const { data, error } = useResource(path, onExpired)
   return <Panel title="Territory and assignment history">{data ? <>
-    <h3>PMT assignment changes</h3>
-    <Grid rows={data.pmt} columns={{ store_number: 'Store', previous_technician: 'Previous technician',
-      new_technician: 'New technician', changed_at: 'Changed', change_action: 'Action' }} />
+    <AssignmentHistory path={path} options={data} onExpired={onExpired} />
     <h3>Recent map audit entries</h3>
     <Grid rows={data.events} columns={{ created_at: 'Changed', action_type: 'Action', description: 'Details' }} />
   </> : <Pending error={error} />}</Panel>
+}
+
+function AssignmentHistory({ path, options, onExpired }) {
+  const defaults = { start: options.start, end: options.end, source: '', technician: '', store: '' }
+  const [filters, setFilters] = useState(defaults)
+  const [report, setReport] = useState('consolidated')
+  const [page, setPage] = useState(1)
+  const [number, setNumber] = useState('')
+  useEffect(() => {
+    if (number === filters.store) return
+    const timer = setTimeout(() => { update('store', number) }, 250)
+    return () => clearTimeout(timer)
+  }, [number, filters.store])
+  function update(key, value) {
+    setFilters(old => ({ ...old, [key]: value }))
+    setPage(1)
+  }
+  const url = kind => path + '&' + new URLSearchParams({ ...filters, report: kind, page })
+  const invalid = !filters.start || !filters.end || filters.end < filters.start
+  const { data, error } = useResource(invalid ? null : url(report), onExpired)
+  const timestamp = value => value?.slice(0, 19).replace('T', ' ') || '—'
+  return <>
+    <h3>PMT assignment changes</h3>
+    <div className="filterbar">
+      <label className="select-control">Changes from<input type="date" value={filters.start} onChange={e => update('start', e.target.value)} /></label>
+      <label className="select-control">Changes through<input type="date" value={filters.end} onChange={e => update('end', e.target.value)} /></label>
+      <Select label="Change source" value={filters.source} options={[{ value: '', label: 'All sources' }, ...options.sources]}
+        onChange={value => update('source', value)} />
+      <Select label="Previous or new technician" value={filters.technician} options={[{ value: '', label: 'All technicians' }, ...options.technicians]}
+        onChange={value => update('technician', value)} />
+      <SearchBox placeholder="History by store number" value={number} onChange={setNumber} />
+      <Button onClick={() => { setFilters(defaults); setNumber(''); setPage(1) }}>Reset history filters</Button>
+    </div>
+    <div className="filterbar">{[['consolidated', 'By store'], ['detailed', 'Every change']].map(([key, label]) =>
+      <Button key={key} aria-pressed={report === key} variant={report === key ? 'primary' : 'secondary'}
+        onClick={() => { setReport(key); setPage(1) }}>{label}</Button>)}</div>
+    {invalid ? <p role="alert">Select a start date and an end date on or after it.</p> :
+      !data || filters.store !== number ? <Pending error={error} /> : <>
+        <div className="stats">
+          <Stat label="Assignment events" value={data.events} icon={ClipboardList} tone="blue" detail="Within these filters" />
+          <Stat label="Stores affected" value={data.stores} icon={ClipboardList} tone="mint" detail="Distinct stores" />
+          <Stat label="First change" value={data.earliest?.slice(0, 10) || '—'} icon={ClipboardList} tone="orange" detail={timestamp(data.earliest)} />
+        </div>
+        {data.total > 0 ? <>
+          <div className="download-row">{[['consolidated', 'Consolidated assignment Excel'], ['detailed', 'Detailed audit Excel']].map(([key, label]) =>
+            <a key={key} className="button" href={'/api/' + url(key) + '&export=xlsx'}><Download size={16} />{label}</a>)}</div>
+          <Grid columns={Object.fromEntries(data.columns.map(key => [key, key]))}
+            rows={data.rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) =>
+              [key, key.endsWith('Date/Time') ? timestamp(value) : value])))} />
+          <Pager page={page} total={data.total} setPage={setPage} allowJump />
+        </> : <p>No PMT assignment changes match these filters. Only changes recorded since tracking began are available.</p>}
+      </>}
+  </>
 }
 
 export function PublishedSchedules({ workspace, initialRun = '', onExpired }) {
