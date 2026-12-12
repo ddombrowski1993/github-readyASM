@@ -1060,18 +1060,20 @@ def work_order_schema_diagnostic(session, slug):
     actual = ({column["name"]: str(column["type"]) for column in inspector.get_columns(table, schema=schema)}
               if inspector.has_table(table, schema=schema) else {})
     aliases = {"status": "original_status", "created_at": "created_at_source"}
-    columns = {name: actual[aliases.get(name, name)] for name in snapshot_to_dict(PMWorkOrderSnapshot())
-               if aliases.get(name, name) in actual}
-    if "work_type" in columns:
-        columns["work_type_group"] = "Derived text"
-    if {"actual_work_duration_minutes", "actual_work_start", "actual_work_end"} <= columns.keys():
-        columns.update(duration_minutes_display="Derived minutes", duration_display="Derived text")
+    columns = [(name, actual[aliases.get(name, name)]) for name in snapshot_to_dict(PMWorkOrderSnapshot())
+               if aliases.get(name, name) in actual]
+    if "work_type" in actual:
+        columns.append(("work_type_group", "Derived text"))
+    if {"actual_work_duration_minutes", "actual_work_start", "actual_work_end"} <= actual.keys():
+        columns.extend([("duration_minutes_display", "Derived minutes"), ("duration_display", "Derived text")])
     required = {"work_order_id", "store_number", "status", "normalized_status"}
     count = session.scalar(text("select count(*) from pm_work_order_snapshots where workspace_key = :slug"),
                            {"slug": slug}) if "workspace_key" in actual else None
-    return {"total": count, "columns": [{"column": name, "type": dtype} for name, dtype in columns.items()],
-            "missing_required": sorted(required - columns.keys()),
-            "missing_optional": [name for name in DETAIL_COLUMNS if name not in required and name not in columns]}
+    names = pd.Index([name for name, _ in columns])
+    return {"total": count, "columns": [{"column": name, "type": dtype} for name, dtype in columns],
+            "duplicate_columns": names[names.duplicated()].tolist(),
+            "missing_required": sorted(required - set(names)),
+            "missing_optional": [name for name in DETAIL_COLUMNS if name not in required and name not in names]}
 
 
 def work_order_import(session, slug, actor, filename, payload, params):
@@ -1135,16 +1137,28 @@ def work_order_page(session, ordered, params):
 
 
 def work_order_register(session, workspace_slug, query, page, filters=None, export=False):
+    from src.pm_work_order_analytics import STATUS_TERMS
+
     filters = filters or {}
     size = int(filters.get("size", 25))
     if size not in {25, 50, 100, 250}:
         raise ValueError("Invalid page size.")
     first, last = date_range(filters.get("created_start"), filters.get("created_end"))
     params = {"key": workspace_slug, "query": query, "offset": (page - 1) * size, "size": size}
-    scoped = """
+    # Reclassify the source as the legacy page does, without rewriting historical rows.
+    # Some older imports have only the normalized value.
+    cases = []
+    for index, (label, terms) in enumerate(STATUS_TERMS):
+        params[f"terms_{index}"] = [f"%{term}%" for term in terms]
+        params[f"label_{index}"] = label
+        cases.append(f"when source_label like any(:terms_{index}) then :label_{index}")
+    scoped = f"""
         with scoped as (
-            select id, work_order_id, store_number, record_number, location, assigned_to,
-                   coalesce(nullif(trim(normalized_status), ''), 'Other') as normalized_status,
+            select id, trim(work_order_id) as work_order_id,
+                   regexp_replace(trim(coalesce(store_number, '')), '[.]0$', '') as store_number,
+                   trim(record_number) as record_number, location, assigned_to,
+                   case when original_status is null then coalesce(nullif(trim(normalized_status), ''), 'Other')
+                        {' '.join(cases)} else 'Other' end as normalized_status,
                    coalesce(nullif(trim(pm_technician), ''), 'Unassigned') as pm_technician,
                    coalesce(nullif(trim(priority), ''), 'Blank') as priority,
                    case when lower(coalesce(work_type, '')) like '%corrective%' then 'Corrective'
@@ -1152,12 +1166,15 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
                           or lower(coalesce(work_type, '')) like '%maintenance%'
                           or lower(trim(coalesce(work_type, ''))) = 'pm' then 'Planned Maintenance'
                         else 'Other' end as work_type_group,
-                   work_type, category, subcategory, line_of_service, short_description, original_status,
+                   trim(work_type) as work_type, trim(category) as category, trim(subcategory) as subcategory,
+                   trim(line_of_service) as line_of_service, short_description, trim(original_status) as original_status,
                    created_at_source, duration_status, expected_min_minutes, expected_max_minutes,
                    actual_work_duration_minutes, actual_work_start, actual_work_end,
                    additional_comments, close_notes, work_notes, closed_by, present_in_latest_upload,
                    first_seen_at, last_seen_at
-            from pm_work_order_snapshots where workspace_key = :key
+            from pm_work_order_snapshots
+            cross join lateral (select regexp_replace(lower(original_status), '[[:space:]]+', ' ', 'g') as source_label) labels
+            where workspace_key = :key
         )
     """
     conditions = []
@@ -1286,12 +1303,9 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         result = session.execute(text(ordered).execution_options(yield_per=1000), params)
         with result:
             return work_order_detail_workbook(result.mappings(), category=analysis == "category")
-    facets = {key: list(session.scalars(text(f"{scoped} select distinct {key} from scoped order by {key}"), params))
-              for key in WORK_ORDER_FACETS}
-    counts = records(session.execute(text(scoped + f"""
-        select normalized_status as status, count(*) as total {base}
-        group by 1 order by total desc, status
-    """), params))
+    facet_columns = ", ".join(f"array_agg(distinct {key} order by {key}) as {key}" for key in WORK_ORDER_FACETS)
+    facet_row = session.execute(text(f"{scoped} select {facet_columns} from scoped"), params).mappings().one()
+    facets = {key: facet_row[key] or [] for key in WORK_ORDER_FACETS}
     rows = work_order_page(session, ordered, params)
     work_types = records(session.execute(text(f"""
         {scoped} select pm_technician, work_type_group, count(*) as total {base}
@@ -1301,6 +1315,10 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
         select normalized_status as status, count(*) as total
         from scoped group by 1 order by total desc, status
     """), params))
+    counts = records(session.execute(text(scoped + f"""
+        select normalized_status as status, count(*) as total {base}
+        group by 1 order by total desc, status
+    """), params)) if conditions else snapshot_statuses
     overview = records(session.execute(text(scoped + """
         select count(*) as total,
             count(*) filter (where duration_status in ('Below Expected Range','Above Expected Range')) as duration_flags

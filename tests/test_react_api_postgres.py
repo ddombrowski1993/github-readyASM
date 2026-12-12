@@ -6904,6 +6904,34 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
         assert client.get(planned.replace("/3/", "/4/")).status_code == 403
 
 
+def test_work_order_status_source_precedence_and_pagination(api_environment):
+    from time import perf_counter
+    from src import react_workflows as workflows
+    from src.pm_work_order_analytics import normalize_status
+
+    labels = ["Closed - Cancelled", "ON   SITE", "Working", "Pending", "Complete", "Review"]
+    with api_environment.begin() as connection:
+        connection.execute(text("""
+            insert into fp_member.pm_work_order_snapshots
+                (workspace_key, work_order_id, store_number, original_status, normalized_status,
+                 first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
+            select 'member', 'generated-' || i, '202.0', label, 'Stale', now(), now(), true, now(), now()
+              from unnest(cast(:labels as text[])) with ordinality t(label, n)
+              cross join lateral generate_series(1000*n, 1000*n+999) i
+        """), {"labels": labels})
+    with workflows.workspace_session(api_environment, "fp_member") as session:
+        started = perf_counter()
+        data = workflows.work_order_register(session, "member", "generated-", 2)
+        print("6,001 work orders, filtered register seconds", round(perf_counter() - started, 3))
+        assert data["total"] == 6000 and len(data["rows"]) == 25
+        assert {row["store_number"] for row in data["rows"]} == {"202"}
+        assert {row["status"]: row["total"] for row in data["statuses"]} == {
+            status: sum(normalize_status(label) == status for label in labels) * 1000
+            for status in map(normalize_status, labels)
+        }
+        assert session.scalar(text("select count(*) from pm_work_order_snapshots where normalized_status='Stale'")) == 6000
+
+
 def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
@@ -6999,7 +7027,7 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
     with api_environment.begin() as connection:
         connection.exec_driver_sql("""
             UPDATE fp_member.pm_work_order_snapshots
-            SET original_status = 'Accepted', normalized_status = 'Open', duration_status = 'Above Expected Range',
+            SET original_status = 'Accepted', normalized_status = 'Other', duration_status = 'Above Expected Range',
                 pm_technician = 'Field Technician', category = 'Equipment', subcategory = 'Pump',
                 line_of_service = 'Maintenance', work_type = 'PM', actual_work_duration_minutes = 75, expected_max_minutes = 60
             WHERE work_order_id = 'WO-member';
@@ -7010,7 +7038,7 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
                     now(), now(), true, now(), now()),
                    ('member', 'WO-canceled-a', '101', 'Canceled', 'Canceled', 'No Rule Configured',
                     now(), now(), true, now(), now()),
-                   ('member', 'WO-canceled-b', '101', 'Cancelled', 'Canceled', 'No Rule Configured',
+                   ('member', 'WO-canceled-b', '101.0', 'Closed - Cancelled', 'Completed', 'No Rule Configured',
                     now(), now(), true, now(), now());
         """)
     monkeypatch.setattr(legacy, "ensure_analytics_ready", lambda: None)
@@ -7064,6 +7092,9 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
             diagnostic = client.get(path + "/schema").json()
             assert diagnostic["total"] == legacy_metrics["Total Work Orders"]
             assert diagnostic["missing_required"] == diagnostic["missing_optional"] == []
+            assert diagnostic["duplicate_columns"] == []
+            legacy_schema = next(item.value for item in legacy_page.dataframe if "dtype" in item.value.columns)
+            assert [row["column"] for row in diagnostic["columns"]] == legacy_schema["column"].tolist()
             assert {row["column"] for row in diagnostic["columns"]} >= {"status", "created_at", "duration_display"}
             assert react["overview"]["total"] == legacy_metrics["Total Work Orders"]
             assert react["overview"]["duration_flags"] == legacy_metrics["Duration Flags"]

@@ -270,19 +270,20 @@ def read_upload_dataframe(file_bytes, sheet_name):
     return pd.read_excel(io.BytesIO(file_bytes), sheet_name=sheet_name, dtype=object)
 
 
+# Order matters for mixed labels such as "Closed - Canceled".
+STATUS_TERMS = (
+    ("Canceled", ("cancelled", "canceled")),
+    ("Completed", ("closed", "complete", "completed")),
+    ("In Progress", ("progress", "working", "on site", "in route")),
+    ("Open", ("open", "new", "accepted", "assigned", "pending", "dispatch", "ready")),
+)
+
+
 def normalize_status(value):
-    status = normalize_value(value)
-    lowered = status.lower()
-    if not lowered:
-        return "Other"
-    if any(term in lowered for term in ["cancelled", "canceled"]):
-        return "Canceled"
-    if any(term in lowered for term in ["closed", "complete", "completed"]):
-        return "Completed"
-    if any(term in lowered for term in ["progress", "working", "on site", "in route"]):
-        return "In Progress"
-    if any(term in lowered for term in ["open", "new", "accepted", "assigned", "pending", "dispatch", "ready"]):
-        return "Open"
+    lowered = normalize_value(value).lower()
+    for label, terms in STATUS_TERMS:
+        if any(term in lowered for term in terms):
+            return label
     return "Other"
 
 

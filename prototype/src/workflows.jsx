@@ -857,6 +857,7 @@ function WorkOrderSchema({ path, onExpired }) {
   if (!data) return <Pending error={error} />
   return <>
     <p>Snapshot rows · {data.total ?? 'Unavailable'}</p>
+    <p>Duplicate column names · {data.duplicate_columns.join(', ') || 'None'}</p>
     <p>Missing required detail fields · {data.missing_required.join(', ') || 'None'}</p>
     <p>Missing optional detail fields · {data.missing_optional.join(', ') || 'None'}</p>
     <Grid id="column" rows={data.columns} columns={{ column: 'Snapshot field', type: 'Data type' }} />
