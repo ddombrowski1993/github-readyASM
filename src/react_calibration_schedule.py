@@ -6,10 +6,10 @@ import json
 from math import isfinite
 
 import pandas as pd
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from src import calibration_schedule, scheduler
-from src.models import AuditLog
+from src.models import AuditLog, Schedule, ScheduleItem
 from src.pmt_schedule_reader import read_query
 from src.react_brand_schedule import DAYS, DIRECTIONS as EDGE_DIRECTIONS
 from src.react_territories import TerritoryConflict, workspace_geocoder
@@ -48,6 +48,30 @@ def published_items(session, run):
           and si.work_type = 'Calibration'
         order by si.schedule_date, si.sequence_number, si.id
     """, {"run": run}, session=session)
+
+
+def update_published_item(session, run, item_id, data, actor):
+    scheduled = date.fromisoformat(str(data.get("date", "")))
+    status = data.get("status")
+    sequence = data.get("sequence")
+    notes = data.get("notes", "")
+    if status not in STATUSES or type(sequence) is not int or not 1 <= sequence <= 2147483647:
+        raise ValueError("Choose a valid stop status and positive sequence number.")
+    if not isinstance(notes, str) or len(notes) > 8000:
+        raise ValueError("Enter notes of at most 8,000 characters.")
+    item = session.scalar(select(ScheduleItem).join(Schedule, Schedule.id == ScheduleItem.schedule_id).where(
+        Schedule.id == run, Schedule.schedule_type == "Calibration Scheduler",
+        ScheduleItem.id == item_id, ScheduleItem.work_type == GROUP,
+    ).with_for_update(of=ScheduleItem))
+    if item is None:
+        return False
+    item.schedule_date = scheduled
+    item.status = status
+    item.sequence_number = sequence
+    item.completion_notes = notes
+    session.add(AuditLog(action_type="Calibration stop updated", table_name="schedule_items",
+                         record_id=item.id, description=f"{actor} edited Calibration schedule #{run}."))
+    return True
 
 
 def apply_edits(draft, edits, start, end):

@@ -1822,6 +1822,26 @@ def calibration_published_items(request):
                     media_type=mime, headers={"Content-Disposition": f'attachment; filename="calibration_schedule_{run}.{format_name}"'})
 
 
+async def calibration_published_edit(request):
+    require_origin(request)
+    return await run_in_threadpool(update_calibration_published_item, request, await json_payload(request, limit=40 * 1024))
+
+
+def update_calibration_published_item(request, data):
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            updated = react_calibration_schedule.update_published_item(
+                session, request.path_params["run"], request.path_params["item"], data, actor["username"],
+            )
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        if not updated:
+            raise ApiError(404, "Calibration stop not found.")
+        session.commit()
+    return JSONResponse({"updated": True})
+
+
 def calibration_planning_options(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -3336,6 +3356,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/calibration-planning", calibration_planning_options),
         Route("/api/workspaces/{workspace}/calibration-published", calibration_published_runs),
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}", calibration_published_items),
+        Route("/api/workspaces/{workspace}/calibration-published/{run:int}/{item:int}", calibration_published_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/calibration-planning/{operation}", calibration_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning", bet_planning_options),
         Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),

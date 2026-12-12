@@ -37,17 +37,54 @@ function DraftEditor({ draft, statuses, busy, save }) {
   </form>
 }
 
-function PublishedCalibration({ workspace, revision, onExpired }) {
+function PublishedStopEditor({ stop, statuses, path, onSaved, onExpired }) {
+  const [form, setForm] = useState({ date: stop.schedule_date?.slice(0, 10) || '', status: stop.status,
+    sequence: stop.sequence_number, notes: stop.completion_notes || '' })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const change = (field, value) => setForm(current => ({ ...current, [field]: value }))
+  async function save(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await post(path + '/' + stop.id, form)
+      onSaved()
+    } catch (failure) {
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally { setBusy(false) }
+  }
+  return <form onSubmit={save}>
+    <div className="filterbar">
+      <Field label="Published stop date" type="date" required value={form.date} onChange={e => change('date', e.target.value)} />
+      <Field label="Published stop sequence" type="number" min={1} max={2147483647} required value={form.sequence}
+        onChange={e => change('sequence', Number(e.target.value))} />
+      <Select label="Published stop status" value={form.status} options={statuses} onChange={value => change('status', value)} />
+    </div>
+    <label className="select-control">Published stop notes
+      <textarea value={form.notes} maxLength={8000} onChange={e => change('notes', e.target.value)} />
+    </label>
+    <Button variant="primary" type="submit" disabled={busy}>Save published Calibration stop</Button>
+    {error && <p role="alert">{error}</p>}
+  </form>
+}
+
+function PublishedCalibration({ workspace, revision, statuses, onExpired }) {
   const basePath = 'workspaces/' + workspace + '/calibration-published'
   const runs = useResource(basePath + '?revision=' + revision, onExpired)
   const [selection, setSelection] = useState('')
+  const [item, setItem] = useState('')
+  const [stopRevision, setStopRevision] = useState(0)
+  const [saved, setSaved] = useState(false)
   const run = runs.data?.find(row => String(row.id) === selection) ?? runs.data?.[0]
   const path = run ? basePath + '/' + run.id : null
-  const stops = useResource(path, onExpired)
+  const stops = useResource(path ? path + '?revision=' + stopRevision : null, onExpired)
+  const stop = stops.data?.find(row => String(row.id) === item)
   return <Panel title="Published Calibration schedules">
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No Calibration schedules have been published yet.</p> : <>
       <div className="filterbar">
-        <Select label="Calibration schedule run" value={String(run.id)} onChange={setSelection}
+        <Select label="Calibration schedule run" value={String(run.id)} onChange={value => { setSelection(value); setItem(''); setSaved(false) }}
           options={runs.data.map(row => ({ value: String(row.id), label: row.schedule_name }))} />
         {['xlsx', 'pdf'].map(format => <a key={format} className="button" href={'/api/' + path + '?format=' + format}>
           <Download size={16} /> {format === 'xlsx' ? 'Published Excel' : 'Published PDF'}
@@ -58,6 +95,13 @@ function PublishedCalibration({ workspace, revision, onExpired }) {
         schedule_date: 'Date', sequence_number: 'Stop', technician: 'Technician', store_number: 'Store',
         address: 'Address', city: 'City', state: 'State', status: 'Status', completion_notes: 'Notes',
       }} rows={stops.data.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))} />}
+      {!!stops.data?.length && <Select label="Edit published Calibration stop" value={item}
+        options={[{ value: '', label: 'Choose a stop' }, ...stops.data.map(row => ({
+          value: String(row.id), label: 'Store ' + row.store_number + ' · ' + row.schedule_date?.slice(0, 10),
+        }))]} onChange={value => { setItem(value); setSaved(false) }} />}
+      {stop && <PublishedStopEditor key={stop.id + ':' + stopRevision} stop={stop} statuses={statuses}
+        path={path} onExpired={onExpired} onSaved={() => { setStopRevision(value => value + 1); setSaved(true) }} />}
+      {saved && <p role="status">Published Calibration stop saved.</p>}
     </>}
   </Panel>
 }
@@ -198,6 +242,6 @@ export default function CalibrationPlanning({ workspace, navigate, onExpired }) 
         </div>
       </>}
     </Panel>}
-    <PublishedCalibration workspace={workspace} revision={revision} onExpired={onExpired} />
+    <PublishedCalibration workspace={workspace} revision={revision} statuses={options.data.statuses} onExpired={onExpired} />
   </>
 }

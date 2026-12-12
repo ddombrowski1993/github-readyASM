@@ -1960,6 +1960,23 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
             assert conn.execute(text("select count(*) from fp_member.schedule_items where work_type='PMT'")).scalar_one() == 1
 
 
+        item = next(row for row in client.get(detail).json() if row["store_number"] == "101")
+        edit = {"date": "2027-01-19", "status": "Completed", "sequence": 3, "notes": "Calibration verified"}
+        stop_path = detail + "/" + str(item["id"])
+        assert client.post(stop_path.replace("/3/", "/4/"), headers=headers, json=edit).status_code == 403
+        assert client.post(detail + "/1", headers=headers, json=edit).status_code == 404
+        assert client.post(stop_path, headers=headers, json=edit | {"sequence": 0}).status_code == 400
+        assert client.post(stop_path, headers=headers, json=edit).is_success
+        updated = client.get(detail).json()[-1]
+        assert (updated["schedule_date"][:10], updated["status"], updated["sequence_number"], updated["completion_notes"]) == (
+            "2027-01-19", "Completed", 3, "Calibration verified")
+        book = load_workbook(BytesIO(client.get(detail, params={"format": "xlsx"}).content), read_only=True)
+        try:
+            assert book.active["J3"].value == "Calibration verified"
+        finally:
+            book.close()
+
+
 def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, monkeypatch):
     import json
     from urllib.parse import parse_qs, urlsplit
