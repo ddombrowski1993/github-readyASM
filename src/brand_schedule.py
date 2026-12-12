@@ -163,17 +163,9 @@ def assigned_store_counts(team_id, include_unassigned, exclude_completed, work_t
     }
 
 
-def brand_manual_route_pool(exclude_completed, work_type, *, query):
-    sql = """
-        select s.id, s.store_number, s.address, s.city, s.state, s.zip, s.latitude, s.longitude,
-               coalesce(s.service_type, 'Standard') as service_type,
-               s.store_status,
-               s.assigned_brand_team_id,
-               coalesce(t.team_name, 'Unassigned') as brand_area
-        from stores s
-        left join teams t on t.id = s.assigned_brand_team_id
-        where s.active = true
-          and coalesce(s.service_type, 'Standard') = 'Standard'
+def brand_manual_route_pool(exclude_completed, work_type, *, query, include_context=False):
+    eligible = """
+          coalesce(s.service_type, 'Standard') = 'Standard'
           and s.latitude is not null and s.longitude is not null
           and not exists (
               select 1 from schedule_items si
@@ -183,8 +175,19 @@ def brand_manual_route_pool(exclude_completed, work_type, *, query):
           )
     """
     if exclude_completed:
-        sql += " and coalesce(s.store_status,'') <> 'Completed'"
-    sql += " order by s.store_number"
+        eligible += " and coalesce(s.store_status,'') <> 'Completed'"
+    status = f", ({eligible}) as route_eligible" if include_context else ""
+    condition = "" if include_context else f"and ({eligible})"
+    sql = f"""
+        select s.id, s.store_number, s.address, s.city, s.state, s.zip, s.latitude, s.longitude,
+               coalesce(s.service_type, 'Standard') as service_type,
+               s.store_status, s.assigned_brand_team_id,
+               coalesce(t.team_name, 'Unassigned') as brand_area {status}
+        from stores s
+        left join teams t on t.id = s.assigned_brand_team_id
+        where s.active = true {condition}
+        order by s.store_number
+    """
     return query(sql, {"work_type": work_type}, use_cache=False)
 
 

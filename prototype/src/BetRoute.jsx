@@ -57,8 +57,12 @@ function boundary(points, name, color) {
   return { area_name: name, color, geometry: { type: 'Polygon', coordinates: [[...points, points[0]]] } }
 }
 
-export function BetRoute({ stores, order, changeOrder, path, settings, download, busy, onExpired, onEditing }) {
+export function BetRoute({ stores, excluded = [], team, order, changeOrder, path, settings, download, busy, onExpired, onEditing }) {
+  const [tolerance, setTolerance] = useState(2)
+  const [notice, setNotice] = useState('')
+  const mapStores = useMemo(() => [...stores, ...excluded], [stores, excluded])
   const [points, setPoints] = useState(null)
+  const [radius, setRadius] = useState(null)
   const [target, setTarget] = useState(Number(settings.capacity) || 1)
   const [replace, setReplace] = useState(true)
   const [stretch, setStretch] = useState([0, 0, 0, 0])
@@ -66,9 +70,10 @@ export function BetRoute({ stores, order, changeOrder, path, settings, download,
   const [positions, setPositions] = useState({})
   const indexed = useMemo(() => new Map(stores.map(store => [store.id, store])), [stores])
   const { data, error } = usePlanningReview(path + '/area-route', points ? {
-    points, stretch, target, direction: settings.direction, exclude_completed: settings.exclude_completed,
+    points, radius, stretch, target, direction: settings.direction, exclude_completed: settings.exclude_completed,
   } : undefined, onExpired)
-  const areas = points ? [boundary(points, 'Drawn area', '#2563eb')] : []
+  const areas = points ? [radius ? { center: [points[0][1], points[0][0]], radius, area_name: 'Drawn circle', color: '#2563eb' }
+    : boundary(points, 'Drawn area', '#2563eb')] : []
   if (data?.bounds) {
     const [s, n, w, e] = data.bounds
     areas.push(boundary([[w, s], [e, s], [e, n], [w, n]], 'Extended area', '#ff7a00'))
@@ -80,8 +85,15 @@ export function BetRoute({ stores, order, changeOrder, path, settings, download,
   const proposed = data ? [...new Set([...(replace ? [] : order), ...data.ids])] : []
   const overLimit = proposed.length > 1000 || proposed.some(id => !indexed.has(id))
   function update(ids) {
+    setNotice('')
     setPositions({})
     changeOrder(ids)
+  }
+  function choose(id) {
+    const store = mapStores.find(row => row.id === id)
+    if (!store) return setNotice('No store within the current click tolerance.')
+    if (!indexed.has(id)) return setNotice('Store ' + store.store_number + ' is visible only. Check the service type, schedule and completion filters.')
+    update(order.includes(id) ? order.filter(value => value !== id) : [...order, id])
   }
   function move(index, delta) {
     const next = order.slice()
@@ -109,11 +121,22 @@ export function BetRoute({ stores, order, changeOrder, path, settings, download,
       <Button disabled={!order.length || busy || editing} icon={Download} onClick={download}>Export manual route CSV</Button>
     </div>
     {stores.length > 1000 && <p>Choose up to 1,000 stores per route.</p>}
-    <Suspense fallback={<Pending />}><GeographicMap title="BET route builder map" stores={stores} selectOnMarker
+    <div className="filterbar">
+      <label className="select-control">Store click tolerance · {tolerance} miles
+        <input aria-label="Store click tolerance miles" type="range" min="0.25" max="10" step="0.25" value={tolerance}
+          onChange={event => setTolerance(Number(event.target.value))} /></label>
+      <span>{mapStores.length} active stores · {excluded.length} ineligible</span>
+    </div>
+    <p className="thresholds">Green · selected team. Blue · other eligible stores. Gray · visible only. Orange · route stops.</p>
+    {notice && <p role="status">{notice}</p>}
+    <Suspense fallback={<Pending />}><GeographicMap title="BET route builder map" stores={mapStores} selectOnMarker
       areas={areas} routes={[selected.map(row => [row.longitude, row.latitude])]}
-      selected={order} onSelection={(_, vertices) => setPoints(vertices)}
-      onStore={id => update(order.includes(id) ? order.filter(value => value !== id) : [...order, id])}
-      describe={row => [row.address, row.city, row.brand_area]} /></Suspense>
+      selected={order} onSelection={(_, vertices, meters) => { setPoints(vertices); setRadius(meters ?? null) }}
+      onStore={choose} clickTolerance={tolerance}
+      colorFor={row => !indexed.has(row.id) ? '#64748b' : team === row.assigned_brand_team_id ? '#16a34a' : '#2563eb'}
+      numberFor={row => order.indexOf(row.id) + 1}
+      describe={row => [row.address, row.city, row.brand_area, row.service_type,
+        indexed.has(row.id) ? 'Eligible' : 'Visible only']} /></Suspense>
     {points && <section>
       <div className="filterbar">
         <label className="select-control">Stores to build<input type="number" min="1" max="1000" value={target}

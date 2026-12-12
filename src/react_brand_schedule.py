@@ -312,10 +312,12 @@ def options(session, *, manual=False, exclude_completed=True):
         )
         order by t.team_name, t.id
     """)
-    return {
-        "teams": json_records(teams), "days": DAYS, "directions": DIRECTIONS,
-        "stores": json_records(brand_schedule.brand_manual_route_pool(exclude_completed, GROUP, query=query)) if manual else [],
-    }
+    result = {"teams": json_records(teams), "days": DAYS, "directions": DIRECTIONS, "stores": [], "excluded": []}
+    if manual:
+        pool = brand_schedule.brand_manual_route_pool(exclude_completed, GROUP, query=query, include_context=True)
+        for row in json_records(pool):
+            result["stores" if row.pop("route_eligible") else "excluded"].append(row)
+    return result
 
 
 def _manual_stores(session, data, ids):
@@ -345,14 +347,18 @@ def area_route(session, data):
     points, stretch = data.get("points"), data.get("stretch", [0] * 4)
     if direction not in DIRECTIONS or type(target) is not int or not 1 <= target <= 1000:
         raise ValueError("Choose a route direction and 1 to 1,000 stops.")
-    if (not isinstance(points, list) or not 3 <= len(points) <= 100
+    radius = data.get("radius")
+    if radius is not None and (type(radius) not in (int, float) or not 0 < radius <= 20016000):
+        raise ValueError("Draw a circle with a valid radius in meters.")
+    if (not isinstance(points, list) or (len(points) != 1 if radius else not 3 <= len(points) <= 100)
             or any(not isinstance(p, list) or len(p) != 2 or any(type(v) not in (int, float) for v in p)
                    or not -180 <= p[0] <= 180 or not -90 <= p[1] <= 90 for p in points)):
         raise ValueError("Draw an area with 3 to 100 valid points.")
     if (not isinstance(stretch, list) or len(stretch) != 4
             or any(type(v) not in (int, float) or not 0 <= v <= 250 for v in stretch)):
         raise ValueError("Use 0 to 250 miles for each boundary extension.")
-    drawings = [{"geometry": {"type": "Polygon", "coordinates": [points]}}]
+    drawings = ([{"geometry": {"type": "Point", "coordinates": points[0]}, "properties": {"radius": radius}}]
+                if radius else [{"geometry": {"type": "Polygon", "coordinates": [points]}}])
     pool = brand_schedule.brand_manual_route_pool(
         data.get("exclude_completed") is not False, GROUP, query=partial(read_query, session=session),
     )

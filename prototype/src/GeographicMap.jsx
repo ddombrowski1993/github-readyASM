@@ -50,7 +50,7 @@ function validColor(value) {
 export default function GeographicMap({
   stores, areas = [], routes = [], describe, colorFor = () => '#2563eb', haloFor, title,
   onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, showMarkers = true,
-  onLine, numberFor, bases = [], clusterStores = false, focusStores = false,
+  onLine, numberFor, bases = [], clusterStores = false, focusStores = false, clickTolerance,
 }) {
   const container = useRef(null)
   const mapRef = useRef(null)
@@ -61,6 +61,19 @@ export default function GeographicMap({
   const [tileError, setTileError] = useState(false)
   const [full, setFull] = useState(false)
   const [vertices, setVertices] = useState(null)
+  const [shape, setShape] = useState('polygon')
+  const pair = shape !== 'polygon'
+  const drawing = vertices !== null
+  const circle = shape === 'circle'
+  const readyPair = pair && vertices?.length === 2
+  const center = readyPair && circle ? L.latLng(vertices[0][1], vertices[0][0]) : null
+  const radius = center ? center.distanceTo([vertices[1][1], vertices[1][0]]) : null
+  const validPair = readyPair && (circle ? radius > 0 :
+    vertices[0][0] !== vertices[1][0] && vertices[0][1] !== vertices[1][1])
+  function startShape(kind) {
+    setShape(kind)
+    setVertices([])
+  }
   const [zoom, setZoom] = useState(5)
   const lineActive = !!onLine && vertices !== null
 
@@ -191,8 +204,8 @@ export default function GeographicMap({
         zIndexOffset: stop ? 500 : 0,
         title: 'Store ' + row.store_number, alt: 'Store ' + row.store_number, riseOnHover: true,
       })
-      if (lineActive) {
-        marker.on('click', () => setVertices(points => points && points.length < 500 ?
+      if (drawing) {
+        marker.on('click', () => setVertices(points => points && points.length < (lineActive ? 500 : pair ? 2 : 100) ?
           [...points, [row.longitude, row.latitude]] : points))
       } else if (selectOnMarker && onStore) {
         marker.on('click', () => onStore(row.id))
@@ -211,7 +224,24 @@ export default function GeographicMap({
       }
       activeFit.current = fitKey
     }
-  }, [stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores])
+  }, [stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || drawing || !clickTolerance || !onStore) return
+    function nearest({ latlng }) {
+      let best = Infinity, id = null
+      for (const row of stores) {
+        if (!located(row)) continue
+        // Convert Leaflet's angular distance to the scheduler's 3958.8 mile Earth radius.
+        const miles = latlng.distanceTo([row.latitude, row.longitude]) / L.CRS.Earth.R * 3958.8
+        if (miles < best) { best = miles; id = row.id }
+      }
+      onStore(best <= clickTolerance ? id : null)
+    }
+    map.on('click', nearest)
+    return () => map.off('click', nearest)
+  }, [drawing, clickTolerance, onStore, stores])
 
   useEffect(() => {
     const map = mapRef.current
@@ -220,12 +250,14 @@ export default function GeographicMap({
     layer.clearLayers()
     if (vertices === null) return
     const coordinate = latlng => [Number(latlng.lng.toFixed(6)), Number(latlng.lat.toFixed(6))]
-    const click = ({ latlng }) => setVertices(points => points && points.length < (lineActive ? 500 : 100) ? [...points, coordinate(latlng)] : points)
+    const click = ({ latlng }) => setVertices(points => points && points.length < (lineActive ? 500 : pair ? 2 : 100) ? [...points, coordinate(latlng)] : points)
     map.on('click', click)
     const points = vertices.map(([longitude, latitude]) => [latitude, longitude])
-    if (!lineActive && points.length >= 3) L.polygon(points, { color: '#ff7a00', interactive: false }).addTo(layer)
+    if (readyPair && circle) L.circle(points[0], { radius, color: '#ff7a00', interactive: false }).addTo(layer)
+    else if (readyPair) L.rectangle(points, { color: '#ff7a00', interactive: false }).addTo(layer)
+    else if (!lineActive && points.length >= 3) L.polygon(points, { color: '#ff7a00', interactive: false }).addTo(layer)
     else if (points.length) L.polyline(points, { color: '#ff7a00', interactive: false }).addTo(layer)
-    if (onGeometry || lineActive) {
+    if (onGeometry || lineActive || pair) {
       points.forEach((point, index) => {
         const handle = L.marker(point, {
           draggable: true, title: (lineActive ? 'Route point ' : 'Boundary point ') + (index + 1),
@@ -238,7 +270,7 @@ export default function GeographicMap({
       for (const point of points) L.circleMarker(point, { radius: 4, color: '#ff7a00', interactive: false }).addTo(layer)
     }
     return () => map.off('click', click)
-  }, [vertices, onGeometry, lineActive])
+  }, [vertices, onGeometry, lineActive, pair, circle, radius, readyPair])
 
   async function toggleFullscreen() {
     if (document.fullscreenElement === wrapper.current) await document.exitFullscreen()
@@ -256,23 +288,38 @@ export default function GeographicMap({
       {!!areas.length && <Button onClick={() => fit(groups.current?.areas.getBounds())}>Fit territories</Button>}
       <Button icon={RotateCcw} onClick={() => home.current ? fit(home.current) : mapRef.current?.setView(FALLBACK_VIEW, 5)}>Reset view</Button>
       <Button icon={Maximize2} onClick={toggleFullscreen}>{full ? 'Exit full screen' : 'Full screen'}</Button>
-      {onSelection && vertices === null && <Button icon={Pencil} onClick={() => setVertices([])}>Draw selection</Button>}
+      {onSelection && vertices === null && <>
+        <Button icon={Pencil} onClick={() => startShape('polygon')}>Draw selection</Button>
+        <Button onClick={() => startShape('rectangle')}>Draw rectangle</Button>
+        <Button onClick={() => startShape('circle')}>Draw circle</Button>
+      </>}
       {onLine && vertices === null && <Button icon={Pencil} onClick={() => setVertices([])}>Draw route line</Button>}
       {onGeometry && vertices === null && <Button icon={Pencil} onClick={() => setVertices(geometrySeed ?? [])}>
         {geometrySeed ? 'Edit boundary points' : 'Draw replacement boundary'}
       </Button>}
       {vertices !== null && <>
-        <Button variant="primary" disabled={vertices.length < (lineActive ? 2 : 3)} onClick={() => {
+        <Button variant="primary" disabled={pair ? !validPair : vertices.length < (lineActive ? 2 : 3)} onClick={() => {
           if (lineActive) onLine(vertices)
           else if (onGeometry) onGeometry(vertices)
+          else if (circle) onSelection(stores.filter(row => located(row) &&
+            center.distanceTo([row.latitude, row.longitude]) <= radius).map(row => row.id), [vertices[0]], radius)
+          else if (pair) {
+            const [[x1,y1],[x2,y2]] = vertices
+            const bounds = L.latLngBounds([y1,x1],[y2,x2])
+            onSelection(stores.filter(row => located(row) && bounds.contains([row.latitude,row.longitude])).map(row => row.id),
+              [[x1,y1],[x1,y2],[x2,y2],[x2,y1]])
+          }
           else onSelection(stores.filter(row => located(row) && insidePolygon([row.longitude, row.latitude], vertices)).map(row => row.id), vertices)
           setVertices(null)
         }}>{lineActive ? 'Generate from line' : onGeometry ? 'Use boundary' : 'Select stores'}</Button>
-        {(onGeometry || lineActive) && <Button onClick={() => setVertices(points => points.slice(0, -1))}>Remove last point</Button>}
+        <Button disabled={!vertices.length} onClick={() => setVertices(points => points.slice(0, -1))}>Remove last point</Button>
         <Button onClick={() => setVertices(null)}>Cancel drawing</Button>
       </>}
     </div>
-    {vertices !== null && <p className="thresholds" role="status">{lineActive ? vertices.length + ' / 500 points · Click stores or map locations in order. Drag points to adjust.' : onGeometry ? 'Click to add points or drag existing handles. Choose Use boundary to review the result.' : 'Click the map to add at least three boundary points, then select the stores inside.'}</p>}
+    {vertices !== null && <p className="thresholds" role="status">{pair
+      ? (circle ? 'Choose a center and an edge.' : 'Choose opposite corners.') + ' Drag handles to adjust.' +
+        (radius ? ' Radius ' + (radius / 1609.344).toFixed(2) + ' miles.' : '')
+      : lineActive ? vertices.length + ' / 500 points · Click stores or map locations in order. Drag points to adjust.' : onGeometry ? 'Click to add points or drag existing handles. Choose Use boundary to review the result.' : 'Click the map to add at least three boundary points, then select the stores inside.'}</p>}
     {tileError && <p className="thresholds" role="status">Some geographic tiles are unavailable. Store markers and saved territory boundaries remain visible.</p>}
     <div className="leaflet-viewport" aria-label={title} role="region" ref={container} />
   </div>

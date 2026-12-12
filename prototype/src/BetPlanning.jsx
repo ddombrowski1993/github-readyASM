@@ -403,6 +403,7 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
       </form>
     </Panel>
     {manual && <BetRoute key={selectedTeam} stores={manualStores} order={order} changeOrder={changeOrder} path={path}
+      team={Number(selectedTeam)} excluded={options.data.excluded}
       settings={settings} download={() => run('manual-csv')} busy={busy} onExpired={onExpired} onEditing={setEditing} />}
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}

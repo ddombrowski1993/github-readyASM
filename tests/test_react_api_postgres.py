@@ -5160,6 +5160,14 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
         options = client.get(path, params={"manual": "true"}).json()
         assert [row["store_number"] for row in options["stores"]] == ["101", "202"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""insert into fp_member.stores(store_number,latitude,longitude,service_type,active,created_at,updated_at)
+                                    values ('9999',40.1,-82.4,'CODO',true,now(),now())""")
+        context = client.get(path, params={"manual": "true"}).json()
+        assert context["stores"] == options["stores"]
+        excluded, = context["excluded"]
+        assert excluded["store_number"] == "9999"
+        assert client.post(path + "/draft", headers=headers, json=payload | {"manual": [excluded["id"]]}).status_code == 409
         check = client.post(path + "/check", headers=headers, json=payload).json()
         assert check == {"assigned": 2, "remaining": 2, "eligible": 2, "missing": [], "existing": [],
                          "default_days": 5, "workdays": 2, "weekly_capacity": 2, "days_needed": 2,
@@ -5170,6 +5178,11 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         assert client.post(path + "/draft", headers=headers, json=holiday).status_code == 400
         drawing = payload | {"points": [[-82.7, 40], [-82.3, 40], [-82.3, 40.2], [-82.7, 40.2]], "target": 2}
         assert client.post(path + "/area-route", headers=headers, json=drawing).json()["ids"] == [1]
+        circle = drawing | {"points": [[-82.4, 40.1]], "radius": 1000}
+        assert client.post(path + "/area-route", headers=headers, json=circle).json()["ids"] == [1]
+        assert client.post(path + "/area-route", headers=headers, json=circle | {"radius": 60000}).json()["ids"] == [2, 1]
+        assert client.post(path + "/area-route", headers=headers, json=circle | {"radius": -5}).status_code == 400
+        assert client.post(path + "/area-route", headers=headers, json=circle | {"stretch":[35,0,12,12]}).json()["added"] == 1
         expanded = drawing | {"stretch": [30, 0, 0, 0]}
         ordered = client.post(path + "/area-route", headers=headers, json=expanded).json()
         assert ordered["ids"] == [2, 1] and ordered["added"] == 1 and ordered["eligible"] == 2
