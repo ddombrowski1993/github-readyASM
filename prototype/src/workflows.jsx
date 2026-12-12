@@ -1268,7 +1268,21 @@ function EquipmentDataset({ snapshots, selected, onSelect }) {
   </Panel>
 }
 
+const ReportingSchedule = React.createContext(null)
+
+// Clear dependent filters before a new schedule request can use the previous selection.
+function useReportingSchedule(reset) {
+  const selection = React.useContext(ReportingSchedule)
+  const [previous, setPrevious] = useState(selection[0])
+  if (previous !== selection[0]) {
+    setPrevious(selection[0])
+    reset()
+  }
+  return selection
+}
+
 export function EquipmentReporting({ workspace, onExpired, initial }) {
+  const [byCycle, setByCycle] = useState({})
   const base = 'workspaces/' + workspace + '/equipment'
   const [revision, setRevision] = useState(0)
   const [settingsRevision, setSettingsRevision] = useState(0)
@@ -1289,7 +1303,10 @@ export function EquipmentReporting({ workspace, onExpired, initial }) {
     </details>
     {!data ? <Pending error={error} /> : snapshot ? <>
       <EquipmentDataset snapshots={data} selected={snapshot} onSelect={selectSnapshot} />
-      <EquipmentSnapshot key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data} onExpired={onExpired} initial={preset} />
+      <ReportingSchedule.Provider value={[byCycle[snapshot.cycle] || '', value =>
+        setByCycle(previous => ({ ...previous, [snapshot.cycle]: value }))]}>
+        <EquipmentSnapshot key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data} onExpired={onExpired} initial={preset} />
+      </ReportingSchedule.Provider>
     </> : selected && data.length ? <>
       <p role="alert">The selected reporting snapshot is no longer available.</p>
       <Button onClick={() => selectSnapshot('')}>Open latest snapshot</Button>
@@ -1431,6 +1448,9 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
     setPage(1)
   }
   const [referenceRevision, setReferenceRevision] = useState(0)
+  const [schedule, chooseSchedule] = React.useContext(ReportingSchedule)
+  const choices = useResource(base + '/' + snapshot.id + '/sources?rev=' + referenceRevision, onExpired)
+  const selectedRun = choices.data?.find(row => row.value === schedule) || (!schedule && choices.data?.[0])
   const [release, setRelease] = useState(null)
   const [storeLookup, setStoreLookup] = useState(null)
   const [reportPreset, setReportPreset] = useState(null)
@@ -1491,11 +1511,23 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
       onChange={value => selectScope(filters, value)} />
     <Select label="Functional status" value={filters.status || ''} options={[{ value: '', label: 'All statuses' }, ...data.filters.status.filter(Boolean)]}
       onChange={value => selectScope({ ...filters, status: value }, overviewTech)} />
+    <Button onClick={() => { selectScope({}); visit('overview') }}>Back to all teams</Button>
     <Button disabled={!data.my_team || pending} onClick={() => selectScope({ asm: data.my_team })}>My team</Button>
     <Button onClick={() => selectScope({})}>Clear filters</Button>
   </div> : <Pending error={error} />}</Panel>
     {data && <><p aria-live="polite">{pending ? 'Updating reporting scope…' :
       ['All reporting teams', filters.director, filters.rsm, filters.asm, overviewTech, snapshot.cycle, snapshot.date].filter(Boolean).join(' › ')}</p>
+    <div className="filterbar">
+      {choices.data ? <>
+        <Select label="Reporting schedule" options={choices.data} value={selectedRun?.value || ''}
+          onChange={chooseSchedule} />
+        <Button onClick={() => chooseSchedule('')}>Use recommended schedule</Button>
+        <small>Recommended · {choices.data[0].label}</small>
+        {!selectedRun && <p role="alert">The saved schedule is unavailable. Choose another source.</p>}
+        {selectedRun?.start && <small>{selectedRun.technicians ?? '—'} PMTs · {selectedRun.stores ?? '—'} stores · Revised {selectedRun.revised || '—'}</small>}
+        <small>Changes apply to every schedule-based panel and export for this reporting cycle.</small>
+      </> : <Pending error={choices.error} />}
+    </div>
     <nav className="filterbar" aria-label="Equipment reporting sections">
       {Object.entries(equipmentSections).map(([key, label]) =>
         <Button key={key} disabled={pending} variant={jump?.section === key ? 'primary' : 'secondary'}
@@ -1679,7 +1711,7 @@ const monthlyFields = {
 
 function EquipmentTeam({ activation, path, filters, thresholds, onExpired, onStore, onReport }) {
   const [opened, setOpened] = useSectionLoad(activation)
-  const [settings, setSettings] = useState({ source: '', population: '', view: 'All', rank: 'Highest completion',
+  const [settings, setSettings] = useState({ population: '', view: 'All', rank: 'Highest completion',
     technician: '', mode: 'All', store: '' })
   const [store, setStore] = useState('')
   const [page, setPage] = useState(1)
@@ -1694,7 +1726,8 @@ function EquipmentTeam({ activation, path, filters, thresholds, onExpired, onSto
     setPage(1)
     if (['source', 'population', 'view', 'rank'].includes(key)) { setChartStart(0); setRankingPage(1) }
   }
-  const query = new URLSearchParams({ ...filters, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value)), page, ranking_page: rankingPage })
+  const [source, setSource] = useReportingSchedule(() => { setPage(1); setRankingPage(1) })
+  const query = new URLSearchParams({ ...filters, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value)), source, page, ranking_page: rankingPage })
   const { data, error } = useResource(opened ? path + '?' + query : null, onExpired)
   useEffect(() => {
     if (data?.detail && focusDetail.current) {
@@ -1706,7 +1739,7 @@ function EquipmentTeam({ activation, path, filters, thresholds, onExpired, onSto
   if (!opened) return <Button onClick={() => setOpened(true)}>Load technician analysis</Button>
   if (error) return <><Pending error={error} /><Button onClick={() => {
     setStore(''); setRankingPage(1); setChartStart(0)
-    update('technician', '', { store: '', mode: 'All', source: '', population: '', view: 'All', rank: 'Highest completion' })
+    update('technician', '', { store: '', mode: 'All', population: '', view: 'All', rank: 'Highest completion' })
     setOpened(false)
   }}>Reset technician analysis</Button></>
   if (!data) return <Pending error={error} />
@@ -1734,7 +1767,7 @@ function EquipmentTeam({ activation, path, filters, thresholds, onExpired, onSto
   }
   return <>
     <div className="filterbar">
-      <Select label="Technician analysis schedule" value={data.source} options={data.sources} onChange={v => update('source', v)} />
+      <Select label="Technician analysis schedule" value={data.source} options={data.sources} onChange={setSource} />
       <Select label="Technician ranking population" value={settings.population || data.populations[0]} options={data.populations} onChange={v => update('population', v)} />
       <Select label="Technician view" value={settings.view} options={data.views} onChange={v =>
         update('view', v, ['Highest workload','Lowest completion'].includes(v) ? { rank: v } : {})} />
@@ -1850,14 +1883,18 @@ function EquipmentIncomplete({ activation, path, filters, referenceRevision, onE
   const [jump, setJump] = useState('')
   const [page, setPage] = useState(1)
   const [settings, setSettings] = useState({
-    source: '', population: 'Scheduled PMT stores', month: '', store_status: '', technician: '', sort: 'Earliest month first',
+    population: 'Scheduled PMT stores', month: '', store_status: '', technician: '', sort: 'Earliest month first',
     unscheduled_store: '', all_unscheduled: '',
   })
   const update = (key, value, reset = {}) => {
     setSettings(current => ({ ...current, ...reset, [key]: value }))
     setPage(1)
   }
-  const params = new URLSearchParams({ ...filters, ...settings, page, rev: referenceRevision })
+  const [source, setSource] = useReportingSchedule(() => {
+    setPage(1); setJump('')
+    setSettings(current => ({ ...current, month: '', technician: '', unscheduled_store: '' }))
+  })
+  const params = new URLSearchParams({ ...filters, ...settings, source, page, rev: referenceRevision })
   const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
   if (!open) return <p><Button onClick={() => setOpen(true)}>Load incomplete store analysis</Button></p>
   if (!data) return <Pending error={error} />
@@ -1873,7 +1910,7 @@ function EquipmentIncomplete({ activation, path, filters, referenceRevision, onE
       ({totals.accepted} accepted and {totals.wip} in progress). Completion excludes {totals.cancelled} cancelled and {totals.unknown} unmapped orders.</p>
     <div className="filterbar">
       <Select label="Incomplete store schedule source" value={data.source} options={data.sources}
-        onChange={value => update('source', value, { month: '', technician: '', unscheduled_store: '' })} />
+        onChange={setSource} />
       <Select label="Incomplete work population" value={settings.population} options={['Scheduled PMT stores', 'All reported stores']}
         onChange={value => update('population', value, { month: '', store_status: '', technician: '' })} />
       {scheduled && <Select label="Incomplete store month" value={settings.month}
@@ -2050,7 +2087,7 @@ function EquipmentOutstanding({ activation, path, filters, referenceRevision, th
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [settings, setSettings] = useState({
-    source: '', population: 'Partially completed stores only', category: '', technician: '',
+    population: 'Partially completed stores only', category: '', technician: '',
     sort: 'Most outstanding WOs', measure: 'Outstanding WO count',
   })
   const update = (key, value, resetCategory = false, resetTechnician = false) => {
@@ -2061,7 +2098,11 @@ function EquipmentOutstanding({ activation, path, filters, referenceRevision, th
       ...(resetTechnician && { technician: '' }), [key]: value }))
     setPage(1)
   }
-  const params = new URLSearchParams({ ...filters, ...settings, page, rev: referenceRevision })
+  const [source, setSource] = useReportingSchedule(() => {
+    setPage(1); setMessage(''); setStore(''); setSearch('')
+    setSettings(current => ({ ...current, category: '', technician: '', q: '' }))
+  })
+  const params = new URLSearchParams({ ...filters, ...settings, source, page, rev: referenceRevision })
   const query = path + '?' + params
   const { data, error } = useResource(open ? query : null, onExpired)
   if (!open) return <p><Button onClick={() => setOpen(true)}>Load outstanding equipment</Button></p>
@@ -2084,7 +2125,7 @@ function EquipmentOutstanding({ activation, path, filters, referenceRevision, th
   const reportRows = data.total + data.equipment.length + data.technicians.length
   return <>
     <div className="filterbar">
-      <Select label="Outstanding schedule source" value={data.source} options={data.sources} onChange={value => update('source', value, true, true)} />
+      <Select label="Outstanding schedule source" value={data.source} options={data.sources} onChange={setSource} />
       <Select label="Analysis population" value={settings.population} options={data.populations} onChange={value => update('population', value, true, true)} />
     </div>
     <p>{data.totals.eligible} eligible work orders · {data.totals.closed} completed · {data.totals.open} remaining.
@@ -2182,15 +2223,14 @@ function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevisio
   const [expanded, setExpanded] = useState(false)
   const [input, setInput] = useState('')
   const [store, setStore] = useState('')
-  const [source, setSource] = useState('')
   const [mode, setMode] = useState('all')
   const [page, setPage] = useState(1)
   const [message, setMessage] = useState('')
+  const [source, setSource] = useReportingSchedule(() => { setPage(1); setMessage('') })
   const startLookup = number => { setStore(number); setPage(1); setMessage('') }
   useEffect(() => {
     if (!selectedStore) return
     setExpanded(true)
-    setSource(selectedStore.source || '')
     setScope({ equipment: selectedStore.equipment || '', status: selectedStore.status || '' })
     setMode('all')
     heading.current?.focus()
@@ -2256,17 +2296,18 @@ function EquipmentReports({ activation, path, filters, referenceRevision, onExpi
   const [open, setOpen] = useSectionLoad(activation, Boolean(preset))
   const [settings, setSettings] = useState({
     template: preset ? 'Individual Technician Action Report' : 'Team Performance Report', scope: 'Current filters',
-    source: preset?.source ?? '', population: 'Partially completed stores only',
+    population: 'Partially completed stores only',
     month: '', store: '', dimension: '',
   })
   const [technicians, setTechnicians] = useState(preset ? [preset.technician] : [])
   const [sections, setSections] = useState(['Executive Summary'])
   const [preview, setPreview] = useState(null)
-  const optionsQuery = new URLSearchParams({ ...filters, rev: referenceRevision })
+  const [source, setSource] = useReportingSchedule(() => { setPreview(null); setSettings(current => ({ ...current, month: '' })) })
+  const optionsQuery = new URLSearchParams({ ...filters, source, rev: referenceRevision })
   const { data, error } = useResource(open ? path + '?' + optionsQuery : null, onExpired)
   const scope = settings.template === 'Individual Technician Action Report' ? 'Individual technician'
     : settings.template === 'Regional Management Overview' ? 'Authorized comparison' : settings.scope
-  const params = new URLSearchParams({ ...filters, ...settings, scope })
+  const params = new URLSearchParams({ ...filters, ...settings, source, scope })
   for (const name of technicians) params.append('technician', name)
   if (settings.template === 'Custom Report') for (const section of sections) params.append('section', section)
   const previewPath = path + '?' + params
@@ -2280,8 +2321,8 @@ function EquipmentReports({ activation, path, filters, referenceRevision, onExpi
     <div className="filterbar">
       <Select label="Equipment report template" value={settings.template} options={data.templates}
         onChange={value => { update('template', value); setTechnicians([]) }} />
-      <Select label="Equipment report schedule source" value={settings.source || data.source} options={data.sources}
-        onChange={value => update('source', value)} />
+      <Select label="Equipment report schedule source" value={data.source} options={data.sources}
+        onChange={setSource} />
       {scope !== 'Individual technician' && settings.template !== 'Regional Management Overview' &&
         <Select label="Equipment report scope" value={scope}
           options={['Current filters', 'Multiple technicians', 'ASM', 'RSM', 'Director', 'Authorized comparison', 'Individual store', 'Scheduled month']}
@@ -2418,7 +2459,6 @@ function EquipmentCoverage({ path, scope, kind, onExpired, onStore }) {
 
 function EquipmentPlannedProgress({ activation, path, filters, referenceRevision, thresholds, onExpired, onStore, overviewTech }) {
   const [open, setOpen] = useSectionLoad(activation)
-  const [source, setSource] = useState('')
   const [mode, setMode] = useState('Work orders')
   const [selection, setSelection] = useState(null)
   const [page, setPage] = useState(1)
@@ -2426,6 +2466,8 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
   const [storeStatus, setStoreStatus] = useState('')
   const [priority, setPriority] = useState('')
   const [earliest, setEarliest] = useState(false)
+  const reset = () => { setSelection(null); setDetailKind('stores'); setStoreStatus(''); setPriority(''); setPage(1); setEarliest(false) }
+  const [source, setSource] = useReportingSchedule(reset)
   const params = new URLSearchParams({ ...filters, page, rev: referenceRevision, detail: detailKind, ...(source && { source }),
     ...(overviewTech && { overview_technician: overviewTech }),
     ...(earliest && { earliest: 1 }),
@@ -2433,7 +2475,6 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
     ...(storeStatus && detailKind === 'stores' && { store_status: storeStatus }),
     ...(selection?.month && { month: selection.month }), ...(selection?.technician && { technician: selection.technician }) })
   const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
-  const reset = () => { setSelection(null); setDetailKind('stores'); setStoreStatus(''); setPriority(''); setPage(1); setEarliest(false) }
   if (!open) return <p><Button onClick={() => setOpen(true)}>Load schedule progress</Button></p>
   if (!data) return <Pending error={error} />
   const completionField = mode === 'Work orders' ? 'completion' : 'store_completion'
@@ -2445,7 +2486,7 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
   }
   return <>
     <div className="filterbar">
-      <Select label="Schedule source" value={data.source} options={data.sources} onChange={value => { setSource(value); reset() }} />
+      <Select label="Schedule source" value={data.source} options={data.sources} onChange={setSource} />
       <Select label="Completion measure" value={mode} options={['Work orders', 'Fully completed stores']} onChange={setMode} />
     </div>
     <p>Uses months from the PMT schedule. Stores without eligible reporting work orders are excluded from the store completion percentage.</p>

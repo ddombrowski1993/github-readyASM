@@ -370,23 +370,31 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     }
 
 
-def equipment_schedule_source(session, cycle, source):
+def equipment_schedule_choices(session, cycle):
     runs = equipment_schedule.schedule_runs(session, cycle)
-    refs = equipment_storage.reference(session, cycle, "schedule")
-    sources = [{"value": str(run.id), "label": f"{run.run_name} · {run.status} · #{run.id}",
+    reference_count = session.scalar(text("""
+        select json_array_length(cast(rows as json)) from equipment_reporting_references
+        where cycle = :cycle and kind = 'schedule' order by id desc limit 1
+    """), {"cycle": cycle})
+    sources = [{"value": str(run.id), "label": f"{run.run_name} · {run.status} · #{run.id} · {run.cycle_start:%b %Y}–{run.cycle_end:%b %Y}",
                 "start": str(run.cycle_start), "end": str(run.cycle_end),
                 "revised": str(run.updated_at or run.created_at or "")[:10], "stores": run.store_count,
                 "technicians": run.technician_count} for run in runs]
-    if refs:
+    if reference_count:
         sources.append({"value": "reference", "label": "Imported schedule reference"})
     sources.append({"value": "none", "label": "No schedule selected"})
+    return sources, runs
+
+
+def equipment_schedule_source(session, cycle, source):
+    sources, runs = equipment_schedule_choices(session, cycle)
     source = source or sources[0]["value"]
     if source not in {row["value"] for row in sources}:
         raise ValueError("That schedule source is unavailable in this reporting cycle.")
     if source == "none":
         plan = equipment_schedule.reference_schedule([])
     elif source == "reference":
-        plan = equipment_schedule.reference_schedule(refs)
+        plan = equipment_schedule.reference_schedule(equipment_storage.reference(session, cycle, "schedule"))
     else:
         run = next(run for run in runs if str(run.id) == source)
         plan = equipment_schedule.read_schedule(session, run, cycle)

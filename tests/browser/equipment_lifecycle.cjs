@@ -64,6 +64,27 @@ const origin = 'http://127.0.0.1:' + port
    await jump(section)
    assert.equal(await p.evaluate(()=>document.activeElement.closest('[id^=equipment-]')?.id),'equipment-'+target)
  }
+ const sourceLabels=['Reporting schedule','Technician analysis schedule','Incomplete store schedule source',
+   'Outstanding schedule source','Equipment report schedule source','Schedule source']
+ const selected=async value=>{
+   for(const name of sourceLabels){
+     const select=label(name)
+     await select.waitFor()
+     assert.equal(await select.inputValue(),value,name)
+   }
+ }
+ await selected('1')
+ await label('Schedule source').selectOption('none')
+ await selected('none')
+ await button('Use recommended schedule').click()
+ await selected('1')
+ await label('Reporting schedule').selectOption('none')
+ await selected('none')
+ await label('Snapshot').selectOption({index:1})
+ await p.getByRole('cell',{name:String(base+1),exact:true}).first().waitFor()
+ await label('Reporting schedule').waitFor()
+ assert.equal(await label('Reporting schedule').inputValue(),'none')
+ await button('Back to all teams').click()
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
  assert.deepEqual(errors,[])
  console.log(user,width,'import passed')

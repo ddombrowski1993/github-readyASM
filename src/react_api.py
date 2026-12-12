@@ -2947,6 +2947,20 @@ def equipment_snapshot(request):
         ))
 
 
+def equipment_sources(request):
+    schema = workspace_schema(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        cycle = session.scalar(text("select cycle from equipment_reporting_snapshots where id=:id"),
+                               {"id": request.path_params["snapshot"]})
+        if not cycle:
+            raise ApiError(404, "Reporting snapshot not found.")
+        try:
+            sources, _ = workflows.equipment_schedule_choices(session, cycle.replace("-H", " H"))
+        except (ValueError, SQLAlchemyError):
+            raise ApiError(409, "Schedule choices are unavailable. Workbook totals are still available.") from None
+    return safe_json(sources)
+
+
 def equipment_compare_snapshots(request):
     schema = workspace_schema(request)
     params = request.query_params
@@ -4440,6 +4454,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/settings", equipment_settings),
         Route("/api/workspaces/{workspace}/equipment/settings", write_equipment_settings, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
+        Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/sources", equipment_sources),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/compare/{previous:int}", equipment_compare_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/planned", equipment_planned_progress),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/report", equipment_report),

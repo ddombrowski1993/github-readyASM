@@ -6533,6 +6533,10 @@ def test_equipment_planned_progress_and_earlier_unfinished(api_environment):
         result = response.json()
         assert result["source"] == "1"
         assert [source["value"] for source in result["sources"]] == ["1", "3", "reference", "none"]
+        choices = path.replace("/planned", "/sources")
+        assert client.get(choices).json() == result["sources"]
+        assert client.get(choices.replace("/3/", "/4/")).status_code == 403
+        assert client.get(choices.replace("/1/", "/999/")).status_code == 404
         assert result["coverage"] == {
             "scheduled_technicians": 1, "reporting_technicians": 1, "matched_technicians": 1,
             "scheduled_stores": 3, "matched_stores": 2, "unmatched_scheduled_stores": 1,
