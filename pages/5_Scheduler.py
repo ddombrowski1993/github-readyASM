@@ -44,7 +44,7 @@ apply_theme()
 sidebar_nav()
 ensure_database_or_stop()
 
-DEFERRED_WO_RADIUS_MILES = 50
+DEFERRED_WO_RADIUS_MILES = brand_schedule.DEFERRED_WO_RADIUS_MILES
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 ROUTE_CHOICES = {
     "Start near center, then closest next store": "start center",
@@ -190,22 +190,7 @@ def filter_deferred_wos_for_brand_city(df, brand_team_df, team_id):
     area, error = brand_area_for_team(brand_team_df, team_id)
     if df.empty or not area:
         return df, None, error
-    center_lat = area["latitude"]
-    center_lon = area["longitude"]
-    filtered = df.copy()
-    filtered["latitude"] = pd.to_numeric(filtered.get("latitude"), errors="coerce")
-    filtered["longitude"] = pd.to_numeric(filtered.get("longitude"), errors="coerce")
-    filtered["Miles From City Center"] = filtered.apply(
-        lambda row: round(haversine_miles(center_lat, center_lon, float(row["latitude"]), float(row["longitude"])), 1)
-        if pd.notna(row.get("latitude")) and pd.notna(row.get("longitude"))
-        else None,
-        axis=1,
-    )
-    filtered = filtered[
-        filtered["Miles From City Center"].notna()
-        & (filtered["Miles From City Center"] <= DEFERRED_WO_RADIUS_MILES)
-    ].copy()
-    return filtered.sort_values(["Miles From City Center", "priority", "due_date", "id"]), area["label"], error
+    return brand_schedule.nearby_deferred_orders(df, area), area["label"], error
 
 
 def next_or_same_schedule_workday(start_date, workdays):

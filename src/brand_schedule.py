@@ -7,6 +7,28 @@ import pandas as pd
 from src.scheduler import haversine_miles, is_company_holiday
 
 
+DEFERRED_WO_RADIUS_MILES = 50
+
+
+def nearby_deferred_orders(df, area):
+    center_lat = area["latitude"]
+    center_lon = area["longitude"]
+    filtered = df.copy()
+    filtered["latitude"] = pd.to_numeric(filtered.get("latitude"), errors="coerce")
+    filtered["longitude"] = pd.to_numeric(filtered.get("longitude"), errors="coerce")
+    filtered["Miles From City Center"] = filtered.apply(
+        lambda row: round(haversine_miles(center_lat, center_lon, float(row["latitude"]), float(row["longitude"])), 1)
+        if pd.notna(row.get("latitude")) and pd.notna(row.get("longitude"))
+        else None,
+        axis=1,
+    )
+    filtered = filtered[
+        filtered["Miles From City Center"].notna()
+        & (filtered["Miles From City Center"] <= DEFERRED_WO_RADIUS_MILES)
+    ].copy()
+    return filtered.sort_values(["Miles From City Center", "priority", "due_date", "id"])
+
+
 def projected_completion_date(start_date, workdays, days_needed):
     if not workdays or days_needed <= 0:
         return None

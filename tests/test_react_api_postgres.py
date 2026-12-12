@@ -5140,6 +5140,40 @@ def test_combined_schedule_lists_services_and_filters_owner(api_environment, mon
                     workbook.close()
 
 
+def test_bet_city_radius_and_fallback(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src import weather
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.teams set city='Columbus', state='OH' where id=1;
+            update fp_member.stores set latitude=40, longitude=-83 where id=1;
+            insert into fp_member.deferred_work_orders(work_order_number,store_id,title,status,created_at,updated_at)
+            values ('Nearby',1,'Shop','Available',now(),now()),('Unknown',null,'Other','Available',now(),now())
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/bet-planning/area/1?nearby=1"
+    area = {"label": "Columbus, OH", "latitude": 40, "longitude": -83}
+    calls = []
+    monkeypatch.setattr(weather, "geocode_weather_city", lambda city, state: calls.append((city,state)) or area)
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403
+        assert client.get(path.replace("area/1", "area/999")).status_code == 404
+        assert not calls
+        local = client.get(path).json()
+        assert local["filtered"] and local["radius"] == 50 and calls == [("Columbus", "OH")]
+        assert [(r["work_order_number"], r["Miles From City Center"]) for r in local["orders"]] == [("Nearby", 0)]
+        area["latitude"] = 32
+        distant = client.get(path).json()
+        assert not distant["filtered"] and len(distant["orders"]) == 2
+        monkeypatch.setattr(weather, "geocode_weather_city", lambda *args: None)
+        failed = client.get(path).json()
+        assert not failed["label"] and failed["orders"] == distant["orders"]
+
+
 def test_bet_route_drafts_and_publication_use_original_algorithms(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

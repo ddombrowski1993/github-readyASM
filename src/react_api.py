@@ -2235,6 +2235,35 @@ def process_pmt_import(request, schema, actor, filename, payload, schedule_optio
         lock.release()
 
 
+def bet_weather_area(request):
+    from src import weather, brand_schedule
+    from src.pmt_schedule_reader import read_query
+
+    schema = workspace_schema(request)
+    team_id = request.path_params["team"]
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        query = partial(read_query, session=session)
+        teams = query("""
+            select city, state from teams t where t.id = :team and (
+                t.team_type = 'Brand Enhancement' or
+                exists (select 1 from stores where assigned_brand_team_id = t.id) or
+                exists (select 1 from schedule_items where team_id = t.id and work_type = 'Brand Enhancement'))
+        """, {"team": team_id})
+        if teams.empty:
+            raise ApiError(404, "BET team not found.")
+        orders = react_brand_schedule.deferred_choices(query) if request.query_params.get("nearby") == "1" else None
+    # Release the workspace connection before geocoding. Never send team names.
+    area, _ = weather.weather_area_for_team(teams.iloc[0].fillna("").to_dict())
+    result = {"label": area["label"] if area else None, "radius": brand_schedule.DEFERRED_WO_RADIUS_MILES}
+    if orders is not None:
+        eligible = orders[orders.assigned_employee_id.isna() & (
+            orders.assigned_team_id.isna() | orders.assigned_team_id.eq(team_id))]
+        nearby = brand_schedule.nearby_deferred_orders(eligible, area) if area and not eligible.empty else None
+        result["filtered"] = nearby is not None and not nearby.empty
+        result["orders"] = workflows.json_records(nearby if result["filtered"] else eligible)
+    return safe_json(result)
+
+
 def bet_planning_options(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -4206,6 +4235,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}/{item:int}/delete", calibration_published_delete, methods=["POST"]),
         Route("/api/workspaces/{workspace}/calibration-planning/{operation}", calibration_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning", bet_planning_options),
+        Route("/api/workspaces/{workspace}/bet-planning/area/{team:int}", bet_weather_area),
         Route("/api/workspaces/{workspace}/bet-published", bet_published),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}", bet_published),
         Route("/api/workspaces/{workspace}/bet-published/{run:int}/state", bet_published_state, methods=["POST"]),

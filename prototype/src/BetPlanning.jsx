@@ -12,7 +12,7 @@ const localDay = value => new Date(value.getTime() - value.getTimezoneOffset() *
 const directionName = value => 'Start ' + value.slice(6) + ', then closest store'
 const markUnfinished = 'Mark selected stops Not Completed'
 
-function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
+function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [], area }) {
   const paused = run.status === 'Paused'
   const adjusting = Boolean(stops)
   const action = adjusting ? 'adjust' : paused ? 'resume' : 'pause'
@@ -32,10 +32,18 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
   const [error, setError] = useState('')
   const [preview, setPreview] = useState(null)
   const pulling = adjusting && form.reason === 'Pull Future Work Forward'
+  const [opened, setOpened] = useState(false)
+  const team = area ? Number(area) : selected.length ? selected[0].team_id : run.team_id
+  const nearby = useResource(opened && team && deferred.length && !pulling && !marking
+    ? path.split('/bet-published/')[0] + '/bet-planning/area/' + team + '?nearby=1' : null, onExpired)
+  const orders = nearby.data?.orders ?? deferred.filter(row => !row.assigned_employee_id &&
+    (!row.assigned_team_id || row.assigned_team_id === team))
   const set = (key, value) => {
     setError('')
     setForm(previous => ({ ...previous, confirm: false, [key]: value,
-      ...(key === 'reason' || key === 'affected' ? { ids: [], deferred_ids: [] } : {}) }))
+      ...(key === 'reason' || key === 'affected' ? { ids: [], deferred_ids: [] } :
+        key === 'ids' && !area && (choices.find(row => value.includes(row.id))?.team_id ?? run.team_id) !== team
+          ? { deferred_ids: [] } : {}) }))
     if (key !== 'confirm') setPreview(null)
   }
   async function submit(event) {
@@ -45,7 +53,8 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
     try {
       const expected = marking ? Object.fromEntries(selected.map(row => [row.id, row.status])) : undefined
       const reviewing = adjusting && !marking && !preview
-      const result = await post(path + '/state', { ...form, action, expected, preview: reviewing, review: preview?.review })
+      const result = await post(path + '/state', { ...form, action, expected, preview: reviewing,
+        area: area ? Number(area) : undefined, review: preview?.review })
       if (reviewing) setPreview(result)
       else onSaved(result)
     } catch (failure) {
@@ -53,7 +62,7 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
       else setError(failure.message)
     } finally { setBusy(false) }
   }
-  return <details>
+  return <details onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
     <summary>{titles[action]}</summary>
     <form onSubmit={submit}><fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
       <div className="filterbar">
@@ -81,10 +90,16 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [] }) {
               Stop {row.stop} · Store {row.store_number || 'Unavailable'} · {row.team_name || 'Unassigned'} · {row.work_type} · {row.status}</label>)}
         </fieldset>
         {!pulling && !marking && deferred.length > 0 && <fieldset><legend>Deferred work to assign on the affected date</legend>
-          {deferred.map(row => <label className="checkbox-row" key={row.id}><input type="checkbox"
+          {nearby.pending ? <p>Checking nearby work…</p> : !orders.length ? <p>No eligible deferred work for this team.</p> :
+            <p>{nearby.data?.filtered ? 'Within ' + nearby.data.radius + ' miles of ' + nearby.data.label :
+              (nearby.data?.label ? 'No orders within ' + nearby.data.radius + ' miles of ' + nearby.data.label : 'City location unavailable') +
+              ' · Showing all eligible orders.'}</p>}
+          {!nearby.pending && orders.map(row => <label className="checkbox-row" key={row.id}><input type="checkbox"
             checked={form.deferred_ids.includes(row.id)} onChange={e => set('deferred_ids', e.target.checked
               ? [...form.deferred_ids, row.id] : form.deferred_ids.filter(id => id !== row.id))} />
             {row.work_order_number || row.title} · Store {row.store_number || 'Unavailable'} · {row.priority || 'No priority'}
+            {row['Miles From City Center'] != null && ' · ' + row['Miles From City Center'] + ' mi'}
+            <span>{[row.city, row.state, row.due_date?.slice(0, 10), row.title, row.description].filter(Boolean).join(' · ')}</span>
           </label>)}
         </fieldset>}
         {marking ? <p>{selected.length} selected. Dates and route order stay the same. Leave notes blank to keep current notes.
@@ -250,7 +265,7 @@ function PublishedBet({ workspace, revision, onExpired }) {
         <BetStopEditor key={run.id + ':' + updates + scope} path={path} rows={details.data.stops} onExpired={onExpired}
           onSaved={() => { setNotice('BET stop saved.'); setUpdates(value => value + 1) }} />
         {run.status === 'Published' && <BetRunState key={run.id + ':adjust:' + updates + scope} run={run} path={path}
-          stops={details.data.stops} deferred={details.data.deferred_choices} onExpired={onExpired} onSaved={result => {
+          stops={details.data.stops} area={area} deferred={details.data.deferred_choices} onExpired={onExpired} onSaved={result => {
             setNotice(result.marked ? result.items + ' stops marked ' + result.marked + '. Dates unchanged.'
               : 'BET schedule adjusted. ' + result.items + ' selected stops moved.' +
               (result.deferred_added ? ' ' + result.deferred_added + ' deferred work orders assigned.' : ''))

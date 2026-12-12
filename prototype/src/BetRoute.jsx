@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, CalendarDays, Download, MapPin, Store, X } from 'lucide-react'
 import { Button, Panel, Stat } from './ui'
-import { api, Pending } from './live'
+import { api, Pending, useResource } from './live'
 import { Grid, Pager } from './workflows'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
@@ -27,6 +27,7 @@ function usePlanningReview(path, payload, onExpired, revision = 0) {
 }
 
 export function BetCapacity({ path, settings, team, revision, onExpired }) {
+  const area = useResource(team ? path + '/area/' + team : null, onExpired)
   const { data, error } = usePlanningReview(path + '/check',
     team ? { ...settings, capacity: Number(settings.capacity), team: Number(team) } : undefined, onExpired, revision)
   if (!team) return <p>No active Brand Enhancement team available.</p>
@@ -42,6 +43,8 @@ export function BetCapacity({ path, settings, team, revision, onExpired }) {
         detail={data.days_needed + ' working days needed'} />
     </div>
     <p>Company holidays are skipped. The estimate includes unfinished scheduled stores. {data.deferred} available or assigned deferred orders.</p>
+    <p>Weather area · <strong>{area.pending ? 'Locating city…' : area.data?.label || 'Unavailable'}</strong>
+      {area.data?.label ? ' · Deferred work within ' + area.data.radius + ' miles is shown first during adjustments.' : ' · Set the team city to enable nearby deferred work.'}</p>
     {!data.workdays ? <p role="alert">No workdays in range. Change your dates or allowed weekdays.</p>
       : data.finish > settings.end && <p role="status">The projected finish is after the last work day.</p>}
     {!data.eligible && <p>No stores available for automatic routing. Review the exclusions or select eligible stores manually.</p>}

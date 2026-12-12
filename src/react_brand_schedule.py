@@ -107,7 +107,8 @@ BET_DELAY_REASONS = ("Rain Delay", "Snow Delay", "Crew Call-Off", "Team Unavaila
 
 def deferred_choices(query):
     return query("""
-        select d.id, d.work_order_number, d.title, d.priority, d.due_date, s.store_number
+        select d.id, d.work_order_number, d.title, d.priority, d.due_date, s.store_number,
+               d.description, s.city, s.state, s.latitude, s.longitude, d.assigned_team_id, d.assigned_employee_id
         from deferred_work_orders d left join stores s on s.id = d.store_id
         where d.status in ('Available','Assigned')
           and not exists (select 1 from schedule_items si where si.deferred_work_order_id = d.id
@@ -185,6 +186,14 @@ def adjust_published_run(session, run, data, actor):
     if len({item.team_id for item in items}) > 1:
         raise ValueError("Select stops for one team at a time.")
     team = items[0].team_id if items else schedule.team_id
+    if data.get("area") is not None:
+        scope = data["area"]
+        if type(scope) is not int or (items and team != scope) or not session.scalar(
+            select(ScheduleItem.id).where(ScheduleItem.schedule_id == run, ScheduleItem.team_id == scope,
+                                          ScheduleItem.work_type == GROUP).limit(1)
+        ):
+            raise TerritoryConflict("The selected team does not match this schedule.")
+        team = scope
     reviewing = data.get("preview") is True or "review" in data
     if reviewing:
         query = partial(read_query, session=session)
