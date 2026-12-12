@@ -1101,6 +1101,76 @@ def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(a
         assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 2
 
 
+def test_dashboard_equipment_workload_and_order_links(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            UPDATE fp_member.equipment_reporting_snapshots SET as_of='2027-02-20', row_count=5;
+            UPDATE fp_member.equipment_reporting_work_orders SET dispatched='January';
+            INSERT INTO fp_member.equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            SELECT 1, id, '888', '888', 'PM', 'Unscheduled Tech', 'unscheduled tech', true, area, lower(area),
+                   'Regional Manager', 'Director', state, state, category, '', '', month, '', '', '', ''
+            FROM (VALUES ('WO-secondary', 'Area Manager', 'Work In Progress', 'Bean-to-Cup', 'February'),
+                         ('WO-excluded', 'Area Manager', 'Cancelled', 'Bean-to-Cup', ''),
+                         ('WO-different', 'Other ASM', 'Accepted', 'Ice Maker', 'Jan')) v(id,area,state,category,month);
+            INSERT INTO fp_member.equipment_reporting_snapshots
+                (cycle, scope_kind, scope_label, as_of, imported_by, filename, worksheet, fingerprint, row_count, validation, status)
+            VALUES ('2027-H1', 'Full regional snapshot', 'Ohio', '2027-01-01', 'Fixture', 'prior.xlsx', 'Data', 'prior', 1, '{}', 'Validated');
+            INSERT INTO fp_member.equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            SELECT 2, 'WO-prior', store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                   director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp
+            FROM fp_member.equipment_reporting_work_orders WHERE wo='WO-excluded';
+        """)
+    origin = "https://field-planner.example.test"
+    endpoint = "/api/workspaces/3/dashboard/equipment"
+    report = "/api/workspaces/3/equipment/1"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(endpoint).status_code == 401
+        for user in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
+            quick = client.get(endpoint).json()
+            assert quick["snapshot"]["id"] == 1 and "rankings" not in quick
+            assert quick["totals"] == {"total": 5, "eligible": 4, "closed": 1, "open": 3, "completion": .25}
+            expanded = client.get(endpoint, params={"detail": 1}).json()
+            original = client.get(report).json()
+            assert expanded["totals"] == original["totals"]
+            assert "orders" not in expanded and "WO-secondary" not in str(expanded)
+            assert expanded["rankings"]["technician"][0]["technician"] == "Unscheduled Tech"
+            assert expanded["rankings"]["equipment"][0]["open"] == 2
+            assert expanded["released"] == [
+                {"month": "2027-01", "eligible": 3, "total": 3, "open": 2, "closed": 1},
+                {"month": "2027-02", "eligible": 1, "total": 1, "open": 1, "closed": 0},
+            ]
+            scope = {"director": "Director", "rsm": "Regional Manager", "asm": "Area Manager", "equipment": "Bean-to-Cup"}
+            selected = client.get(endpoint, params={**scope, "snapshot": 1}).json()
+            assert selected["scope"] == scope and selected["filters"]["equipment"] == ["Bean-to-Cup"]
+            assert selected["totals"]["completion"] == pytest.approx(1 / 3)
+            assert len(selected["rankings"]["technician"]) == 2
+            who = {**scope, "order_technician": "Unscheduled Tech"}
+            register = client.get(report, params={**who, "order_scope": "open"}).json()
+            assert register["totals"] == selected["totals"]
+            assert [row["wo"] for row in register["orders"]] == ["WO-secondary"]
+            assert client.get(report, params=who).json()["orders_total"] == 2
+            assert client.get(report, params={**who, "q": "excluded"}).json()["orders_total"] == 1
+            assert client.get(report, params={"order_scope": "bad"}).status_code == 400
+            assert client.get(endpoint + "?snapshot=2&detail=1").json()["totals"]["completion"] is None
+            assert client.get(endpoint + "?snapshot=2").json()["totals"]["completion"] is None
+            assert client.get(endpoint + "?snapshot=3").status_code == 404
+            assert client.get(endpoint + "?asm=unknown").status_code == 400
+            other = client.get(endpoint.replace("/3/", "/4/"))
+            if user == "admin":
+                assert other.json() == {"snapshot": None}
+            else:
+                assert other.status_code == 403
+                assert client.get(report.replace("/3/", "/4/"), params=who).status_code == 403
+
+
 def test_pmt_dashboard_trend_and_target_scope(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

@@ -109,9 +109,9 @@ function App() {
   const [profile, setProfile] = useState(false)
   const [scheduleLink, setScheduleLink] = useState(null)
   const initialRun = scheduleLink?.workspace === workspace ? scheduleLink.run : ''
-  const [agenda, setAgenda] = useState(null)
-  const navigate = (target, run = '', schedule = null) => {
-    setAgenda(schedule ? { workspace, ...schedule } : null)
+  const [drilldown, setDrilldown] = useState(null)
+  const navigate = (target, run = '', context = null) => {
+    setDrilldown(context ? { ...context, workspace } : null)
     setScheduleLink(run ? { workspace, run: String(run) } : null)
     setPage(target)
     setMobile(false)
@@ -122,7 +122,7 @@ function App() {
     const parameters = new URLSearchParams({ page, workspace })
     window.history.replaceState(null, '', '/?' + parameters)
   }, [page, workspace, session])
-  const expire = useCallback(() => { setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null); setAgenda(null) }, [])
+  const expire = useCallback(() => { setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null); setDrilldown(null) }, [])
   const loadSession = useCallback(async () => {
     const current = await api('session')
     const requested = browserSelection()
@@ -163,7 +163,7 @@ function App() {
       <div className="sidebar-bottom"><button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>Collapse sidebar</span></button></div>
     </aside>
     <div className="main-area">
-      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={setWorkspace} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu"><Button icon={LogOut} onClick={signOut}>Sign out</Button></div>}</div></div></header>
+      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={value => { setDrilldown(null); setWorkspace(value) }} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu"><Button icon={LogOut} onClick={signOut}>Sign out</Button></div>}</div></div></header>
       <main className="content">
         <div className="legacy-toolbar">
           {!comparisonPages.has(page) && <small>Some actions on this page are still available only in the legacy interface.</small>}
@@ -205,11 +205,12 @@ function App() {
         </Suspense>}
         {page === 'View Schedule' && <Suspense fallback={<p role="status">Loading schedule views…</p>}>
           <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
-            initial={agenda?.workspace === workspace ? agenda : null} />
+            initial={drilldown?.workspace === workspace ? drilldown : null} />
         </Suspense>}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} onExpired={expire} />}
-        {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire} />}
+        {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire}
+          initial={drilldown?.workspace === workspace ? drilldown : null} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}
         {(page === 'Help' || page === 'Manager Playbook') && <Suspense fallback={<p role="status">Loading guide…</p>}>
           <Help key={page} playbook={page === 'Manager Playbook'} navigate={navigate} />

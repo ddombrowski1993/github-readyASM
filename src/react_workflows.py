@@ -198,7 +198,56 @@ def equipment_snapshot_comparison(session, previous, current, filters):
     return result
 
 
-def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None):
+def dashboard_equipment(session, snapshot, filters, detailed):
+    """Return only summaries. Keep expensive hierarchy and release analysis opt-in."""
+    info = {key: snapshot[key] for key in ("id", "date", "cycle", "scope", "label")}
+    if not detailed:
+        counts = equipment_storage.snapshot_status_counts(session, snapshot["id"])
+        eligible = sum(counts.get(status, 0) for status in metrics.ELIGIBLE)
+        closed = counts.get(metrics.CLOSED, 0)
+        return {"snapshot": info, "totals": {
+            "total": sum(counts.values()), "closed": closed, "eligible": eligible,
+            "open": sum(counts.get(status, 0) for status in metrics.OPEN),
+            "completion": closed / eligible if eligible else None,
+        }}
+
+    frame, config = equipment_reporting_data(session, snapshot)
+    choices = {}
+    for key in ORG_FILTERS:
+        choices[key] = _options(frame, key)
+        if key in filters:
+            if filters[key] not in choices[key]:
+                raise ValueError("Choose a reporting group in the selected snapshot.")
+            frame = frame[frame[key].eq(filters[key])]
+    totals = metrics.totals(frame)
+    rankings = {}
+    for field in (*ORG_FILTERS, "technician"):
+        grouped = metrics.aggregate(frame, [field]).sort_values(["open", field], ascending=[False, True])
+        rankings[field] = json_records(grouped[[field, "open", "closed", "eligible", "completion"]])
+    cycle = snapshot["cycle"].replace("-H", " H")
+    try:
+        months = metrics.cycle_months(cycle)
+    except ValueError:
+        months = []
+    released = []
+    if months:
+        # Parse each distinct dispatch label once. An unknown dispatch month stays out
+        # of the month chart but still contributes to the selected population's totals.
+        labels = {label: equipment_schedule.release_month(label, cycle) for label in frame["dispatched"].unique()}
+        dated = frame.assign(month=frame["dispatched"].map(labels)).dropna(subset=["month"])
+        for month, subset in dated.groupby("month"):
+            stats = metrics.totals(subset)
+            released.append({"month": month.isoformat()[:7], "closed": int(stats.closed), "open": int(stats.open),
+                             "eligible": int(stats.eligible), "total": int(stats.total)})
+    return {
+        "snapshot": info, "filters": choices, "rankings": rankings, "released": released,
+        "totals": json_records(pd.DataFrame([totals]))[0],
+        "thresholds": metrics.configured_completion_thresholds(config),
+    }
+
+
+def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None,
+                       *, order_technician=None, open_only=False):
     cycle = snapshot["cycle"].replace("-H", " H")
     try:
         release_months = [month.isoformat() for month in metrics.cycle_months(cycle)]
@@ -234,6 +283,11 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         frame = frame[dispatched_month.astype(str).eq(release_month)]
     elif release_month is not None:
         frame = frame.iloc[:0]
+    # Register-only filters must leave the organizational totals and heatmap intact.
+    if order_technician:
+        frame = frame[frame["technician"].eq(order_technician)]
+    if open_only:
+        frame = frame[frame["open"]]
     if query:
         keys = ["wo", "store", "technician", "equipment"]
         matches = frame[keys].fillna("").apply(lambda column: column.str.contains(query, case=False, regex=False))

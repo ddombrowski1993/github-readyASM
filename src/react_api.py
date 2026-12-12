@@ -2362,6 +2362,29 @@ def save_equipment_settings(request, data):
     return equipment_settings(request)
 
 
+def dashboard_equipment(request):
+    schema = workspace_schema(request)
+    params = request.query_params
+    identifier = params.get("snapshot")
+    filters = {key: params[key] for key in workflows.ORG_FILTERS if params.get(key)}
+    if any(len(value) > 250 for value in filters.values()):
+        raise ApiError(400, "Invalid dashboard equipment scope.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        snapshots = workflows.reporting_snapshots(session)
+        if not snapshots and not identifier:
+            return JSONResponse({"snapshot": None})
+        snapshot = next((row for row in snapshots if not identifier or str(row["id"]) == identifier), None)
+        if not snapshot:
+            raise ApiError(404, "The selected reporting snapshot is unavailable.")
+        try:
+            result = workflows.dashboard_equipment(session, snapshot, filters, bool(filters) or params.get("detail") == "1")
+        except ValueError:
+            raise ApiError(400, "Check the equipment reporting snapshot and selected scope.") from None
+        result["scope"] = filters
+        result["snapshots"] = [{key: row[key] for key in ("id", "cycle", "date", "label")} for row in snapshots]
+        return safe_json(result)
+
+
 def equipment_snapshots(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -2383,8 +2406,13 @@ def equipment_snapshot(request):
         technician = request.query_params.get("reported_technician")
         if (release_month is None) != (technician is None) or (technician is not None and len(technician) > 250):
             raise ApiError(400, "Select a release month and reported technician together.")
+        assignee = request.query_params.get("order_technician", "")
+        scope = request.query_params.get("order_scope", "all")
+        if len(assignee) > 250 or scope not in ("all", "open"):
+            raise ApiError(400, "Invalid equipment work order filter.")
         return JSONResponse(workflows.equipment_overview(
             session, snapshot, filters, query, page, release_month, technician,
+            order_technician=assignee, open_only=scope == "open",
         ))
 
 
@@ -3701,6 +3729,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/settings/restore-preview", settings_restore_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/settings/restore-apply", settings_restore_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
+        Route("/api/workspaces/{workspace}/dashboard/equipment", dashboard_equipment),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),
         Route("/api/workspaces/{workspace}/employee-register", employee_list),
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile),

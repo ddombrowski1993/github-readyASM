@@ -3,6 +3,7 @@ import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, 
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
 const DashboardCharts = lazy(() => import('./dashboardCharts'))
+const DashboardEquipment = lazy(() => import('./DashboardEquipment'))
 const StoreImport = lazy(() => import('./StoreImport'))
 const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
 const EmployeeTeams = lazy(() => import('./EmployeeTeams'))
@@ -66,6 +67,7 @@ export function LiveDashboard({ workspace, navigate, onExpired }) {
       </div>
       <WeeklyWork activity={data.activity} navigate={navigate} />
       <PmtProgress workspace={workspace} onExpired={onExpired} navigate={navigate} />
+      <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>
       <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
     </> : <Pending error={error} />}
   </>

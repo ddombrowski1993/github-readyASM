@@ -946,21 +946,29 @@ function WorkOrderHistory({ path, onExpired, onReview }) {
   </>
 }
 
-export function EquipmentReporting({ workspace, onExpired }) {
+export function EquipmentReporting({ workspace, onExpired, initial }) {
   const base = 'workspaces/' + workspace + '/equipment'
   const [revision, setRevision] = useState(0)
   const [settingsRevision, setSettingsRevision] = useState(0)
-  const { data, error } = useResource(base + "?rev=" + revision, onExpired, true)
-  const [selected, setSelected] = useState('')
-  const snapshot = data?.find(row => String(row.id) === selected) ?? data?.[0]
+  const { data, error } = useResource(base + "?rev=" + revision, onExpired)
+  const [preset, setPreset] = useState(initial)
+  const [selected, setSelected] = useState(initial?.snapshot || '')
+  function selectSnapshot(id) {
+    setPreset(null)
+    setSelected(id)
+  }
+  const snapshot = selected ? data?.find(row => String(row.id) === selected) : data?.[0]
   return <><div className="page-title"><div><p className="eyebrow">REPORTING & ANALYTICS</p><h1>Equipment Reporting</h1></div></div>
-    <EquipmentImport path={base + "/import"} onExpired={onExpired} onImported={id => { setSelected(String(id)); setRevision(value => value + 1) }} />
+    <EquipmentImport path={base + "/import"} onExpired={onExpired} onImported={id => { selectSnapshot(String(id)); setRevision(value => value + 1) }} />
     <details className="panel"><summary>Equipment reporting settings</summary>
       <EquipmentSettings path={base + '/settings'} onExpired={onExpired} onSaved={() => setSettingsRevision(value => value + 1)} />
     </details>
     {!data ? <Pending error={error} /> : snapshot ? <>
-      <Panel title="Reporting snapshot"><Select label="Snapshot" value={String(snapshot.id)} onChange={setSelected} options={data.map(row => ({ value: String(row.id), label: `${row.cycle} · ${row.date} · ${row.label}` }))} /></Panel>
-      <EquipmentSnapshot key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data} onExpired={onExpired} />
+      <Panel title="Reporting snapshot"><Select label="Snapshot" value={String(snapshot.id)} onChange={selectSnapshot} options={data.map(row => ({ value: String(row.id), label: `${row.cycle} · ${row.date} · ${row.label}` }))} /></Panel>
+      <EquipmentSnapshot key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data} onExpired={onExpired} initial={preset} />
+    </> : selected && data.length ? <>
+      <p role="alert">The selected reporting snapshot is no longer available.</p>
+      <Button onClick={() => selectSnapshot('')}>Open latest snapshot</Button>
     </> : <Panel title="Reporting snapshots"><p className="empty">No equipment reporting snapshots are available in this workspace.</p></Panel>}
   </>
 }
@@ -1019,8 +1027,17 @@ function completionTone(value, [green, yellow, orange]) {
   return value >= orange ? 'orange' : 'red'
 }
 const ranks = { 'Highest completion': 'completion', 'Largest workload': 'eligible', 'Most outstanding': 'open' }
-function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
-  const [filters, setFilters] = useState({})
+function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
+  const [filters, setFilters] = useState(initial?.filters || {})
+  const [assignee, setAssignee] = useState(initial?.technician || '')
+  const [openOnly, setOpenOnly] = useState(Boolean(initial?.openOnly))
+  const ordersPanel = useRef(null)
+  const focusOrders = useRef(Boolean(initial?.technician))
+  function resetOrders() {
+    setAssignee('')
+    setOpenOnly(false)
+    setPage(1)
+  }
   const [referenceRevision, setReferenceRevision] = useState(0)
   const [release, setRelease] = useState(null)
   const [storeLookup, setStoreLookup] = useState(null)
@@ -1030,16 +1047,24 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
   const [page, setPage] = useState(1)
   const [rank, setRank] = useState('Highest completion')
   const releaseFilters = release ? { release_month: release.month, reported_technician: release.technician } : {}
-  const { data, error } = useResource(base + '/' + snapshot.id + '?' + new URLSearchParams({ ...filters, ...releaseFilters, q: query, page }), onExpired, true)
+  const orderFilters = { order_technician: assignee, order_scope: openOnly ? 'open' : 'all' }
+  const { data, error } = useResource(base + '/' + snapshot.id + '?' + new URLSearchParams({ ...filters, ...releaseFilters, ...orderFilters, q: query, page }), onExpired, true)
+  useEffect(() => {
+    if (data && focusOrders.current && ordersPanel.current) {
+      focusOrders.current = false
+      ordersPanel.current.focus()
+    }
+  }, [data])
+  if (error) return <div role="alert" className="panel">{error} <Button onClick={() => { resetOrders(); setFilters({}); setRelease(null); setText('') }}>Clear filters</Button></div>
   const fields = { director: 'Director', rsm: 'RSM', asm: 'ASM', equipment: 'Equipment' }
   return <><Panel title="Reporting scope">{data ? <div className="filterbar">
     {Object.entries(fields).map(([key, label], index) => <Select key={key} label={label} value={filters[key] ?? ''} options={[{ value: '', label: 'All' }, ...data.filters[key].filter(Boolean)]} onChange={value => {
-      setPage(1)
+      resetOrders()
       setRelease(null)
       setReportPreset(null)
       setFilters(Object.fromEntries([...Object.entries(filters).filter(([name]) => Object.keys(fields).indexOf(name) < index), ...(value ? [[key, value]] : [])]))
     }} />)}
-    <Button onClick={() => { setFilters({}); setRelease(null); setReportPreset(null); setPage(1); setText('') }}>Clear filters</Button>
+    <Button onClick={() => { setFilters({}); setRelease(null); setReportPreset(null); resetOrders(); setText('') }}>Clear filters</Button>
   </div> : <Pending error={error} />}</Panel>
     {data && <><div className="stats">
       <Stat icon={ClipboardList} tone="mint" label="Completion" value={data.totals.completion == null ? '—' : Math.round(data.totals.completion * 100) + '%'} />
@@ -1067,7 +1092,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
       <EquipmentPerformance key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/performance'}
         filters={filters} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
-    <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); setPage(1) }} />
+    <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); resetOrders(); setText('') }} />
     <EquipmentStoreLookup path={base + '/' + snapshot.id + '/store'} selectedStore={storeLookup}
       onExpired={onExpired} referenceRevision={referenceRevision} />
     <details className="panel"><summary>Incomplete stores and work orders</summary>
@@ -1097,6 +1122,13 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired }) {
         filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
     <Panel title="Equipment work orders" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" />}>
+      <div className="filterbar" tabIndex={-1} ref={ordersPanel} role="group" aria-label="Filter equipment work orders">
+        <Select label="Work order assignee" value={assignee} options={[{ value: '', label: 'All assignees' },
+          ...data.summary.technician.map(row => row.technician).filter(Boolean).sort()]}
+          onChange={value => { setAssignee(value); setRelease(null); setPage(1) }} />
+        <label><input type="checkbox" checked={openOnly} onChange={event => { setOpenOnly(event.target.checked); setPage(1) }} /> Outstanding only</label>
+        <Button onClick={() => { resetOrders(); setText(''); setRelease(null) }}>Reset work orders</Button>
+      </div>
       {release && <p>Released work for {release.technician} in {formatReleaseMonth(release.month)}. <Button onClick={() => { setRelease(null); setPage(1) }}>Show all release months</Button></p>}
       <Grid rows={data.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', asm: 'ASM', equipment: 'Equipment', status: 'Status' }}
         action={row => <Button onClick={() => setStoreLookup({ number: row.store })}>View store {row.store}</Button>} /><Pager page={page} total={data.orders_total} setPage={setPage} />
