@@ -6025,7 +6025,15 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
         assert client.post(detail.replace("/3/", "/4/") + "/push", headers=headers,
                            json=push | {"confirm": True}).status_code == 403
         preview = client.post(detail + "/push", headers=headers, json=push | {"preview": True})
-        assert preview.json() == {"stops": 1, "workdays": 1, "selected_finish": "2027-01-12"}
+        projected = preview.json()
+        assert (projected["stops"], projected["workdays"], projected["selected_finish"], projected["finish"]) == (
+            1, 1, "2027-01-12", "2027-01-13")
+        assert [(row["source"], row["previous"], row["date"], row["status"]) for row in projected["changes"]] == [
+            ("Selected", "2027-01-11", "2027-01-12", "Needs Rescheduled"),
+            ("Downstream", "2027-01-12", "2027-01-13", "Rescheduled")]
+        push.update(confirm=True, review=projected["review"])
+        assert client.post(detail + "/push", headers=headers, json=push | {"capacity": 2}).status_code == 409
+        assert client.post(detail + "/push", headers=headers, json=push | {"review": ""}).status_code == 409
         assert client.get(detail).json()[0]["schedule_date"][:10] == "2027-01-11"
         assert client.post(detail + "/push", headers=headers, json=push | {"confirm": True}).json() == {"moved": 1}
         after_push = client.get(detail).json()

@@ -9,7 +9,7 @@ import pandas as pd
 from sqlalchemy import select, text
 
 from src import calibration_schedule, scheduler
-from src.models import AuditLog, Schedule, ScheduleItem
+from src.models import AuditLog, Schedule, ScheduleItem, Store
 from src.pmt_schedule_reader import read_query
 from src.react_brand_schedule import DAYS, DIRECTIONS as EDGE_DIRECTIONS
 from src.react_territories import TerritoryConflict, workspace_geocoder
@@ -126,22 +126,41 @@ def push_published(session, run, data, actor, *, preview=False):
     ).with_for_update())
     if schedule is None:
         return None
-    eligible = set(session.scalars(select(ScheduleItem.id).where(
-        ScheduleItem.schedule_id == run, ScheduleItem.id.in_(ids), ScheduleItem.work_type == GROUP,
-        ScheduleItem.schedule_date == affected, ScheduleItem.status.in_(PUSH_STATUSES),
-    ).with_for_update()))
-    if eligible != set(ids):
+    rows = session.execute(select(ScheduleItem, Store.store_number).outerjoin(
+        Store, Store.id == ScheduleItem.store_id
+    ).where(ScheduleItem.schedule_id == run, ScheduleItem.work_type == GROUP)
+        .order_by(ScheduleItem.id).with_for_update(of=ScheduleItem)).all()
+    requested = set(ids)
+    eligible = {item.id for item, _ in rows if item.schedule_date == affected
+                and item.status in PUSH_STATUSES and item.id in requested}
+    if eligible != requested or len(ids) != len(eligible):
         raise TerritoryConflict("The selected stops changed. Refresh the run and review them again.")
-    if preview:
-        needed = (len(eligible) + capacity - 1) // capacity
-        projected = scheduler.next_or_same_work_date(resume, days)
-        for _ in range(needed - 1):
-            projected = scheduler.next_work_date(projected, days)
-        return {"stops": len(eligible), "workdays": needed, "selected_finish": projected.isoformat()}
+    before = {item.id: (item.schedule_date, item.sequence_number, item.status) for item, _ in rows}
+    state = [(item.id, item.store_id, number, item.team_id, item.employee_id, item.updated_at,
+              item.completion_notes, before[item.id]) for item, number in rows]
     count = scheduler.cascade_schedule_items_in_session(
         session, ids, resume, capacity, days, status="Needs Rescheduled" if reason in PUSH_REASONS[:3] else "Scheduled",
         notes=notes or f"{reason} pushback from {affected}.", reason=reason, work_type=GROUP, schedule_id=run,
     )
+    changes = []
+    selected_days = set()
+    for item, number in rows:
+        old_date, old_order, old_status = before[item.id]
+        if item.id in eligible:
+            selected_days.add(item.schedule_date)
+        elif before[item.id] == (item.schedule_date, item.sequence_number, item.status):
+            continue
+        changes.append(dict(id=item.id, store=number, source="Selected" if item.id in eligible else "Downstream",
+                            previous=old_date.isoformat(), previous_order=old_order, previous_status=old_status,
+                            date=item.schedule_date.isoformat(), sequence=item.sequence_number, status=item.status))
+    changes.sort(key=lambda row: (row["date"], row["sequence"] or 0, row["id"]))
+    review = sha256(json.dumps([run, state, sorted(ids), affected, resume, capacity, days, reason, notes,
+                                changes, schedule.end_date], default=str).encode()).hexdigest()
+    if preview:
+        return {"stops": count, "workdays": len(selected_days), "selected_finish": max(selected_days).isoformat(),
+                "finish": schedule.end_date.isoformat(), "changes": changes, "review": review}
+    if data.get("review") != review:
+        raise TerritoryConflict("The pushback changed. Preview the updated schedule again.")
     session.add(AuditLog(action_type="Calibration schedule pushed", table_name="schedule_items", record_id=run,
                          description=f"{actor} pushed {count} Calibration stop(s) from {affected} to {resume}: {reason}."))
     return {"moved": count}

@@ -133,10 +133,11 @@ function CalibrationPushback({ path, rows, workdays, onSaved, onExpired }) {
     setError('')
     setBusy(true)
     try {
-      const result = await post(path + '/push', { ...form, ids, preview: !preview, confirm: Boolean(preview) })
+      const result = await post(path + '/push', { ...form, ids, preview: !preview, review: preview?.review, confirm: Boolean(preview) })
       if (preview) { setPreview(null); setExcluded([]); onSaved(result.moved) }
       else setPreview(result)
     } catch (failure) {
+      setPreview(null)
       if (failure.status === 401) onExpired()
       else setError(failure.message)
     } finally { setBusy(false) }
@@ -165,8 +166,12 @@ function CalibrationPushback({ path, rows, workdays, onSaved, onExpired }) {
       <label className="select-control">Pushback notes
         <textarea value={form.notes} maxLength={8000} onChange={e => change('notes', e.target.value)} />
       </label>
-      {preview && <p role="status">{preview.stops} selected stops · {preview.workdays} workdays · projected finish for selected stops {preview.selected_finish}.
-        Later unfinished stops may also move to preserve capacity.</p>}
+      {preview && <>
+        <p role="status">{preview.stops} selected · {preview.workdays} workdays · selected finish {preview.selected_finish}
+          {' · '}{preview.changes.length - preview.stops} downstream changes · schedule finish <strong>{preview.finish}</strong></p>
+        <Grid id="id" rows={preview.changes} columns={{ store: 'Store', source: 'Reason', previous: 'From',
+          previous_order: 'Old stop', previous_status: 'Was', date: 'To', sequence: 'New stop', status: 'New status' }} />
+      </>}
       <Button variant="primary" type="submit" disabled={busy || !ids.length || !form.weekdays.length}>
         {preview ? 'Confirm Calibration pushback' : 'Preview Calibration pushback'}
       </Button>
@@ -195,17 +200,18 @@ function PublishedCalibration({ workspace, revision, statuses, workdays, onExpir
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No Calibration schedules have been published yet.</p> : <>
       <div className="filterbar">
         <Select label="Calibration schedule run" value={String(run.id)} onChange={value => { setSelection(value); setItem(''); setSaved(false) }}
-          options={runs.data.map(row => ({ value: String(row.id), label: row.schedule_name }))} />
+          options={runs.data.map(row => ({ value: String(row.id), label: row.schedule_name + ' · #' + row.id }))} />
         {['xlsx', 'pdf'].map(format => <a key={format} className="button" href={'/api/' + path + '?format=' + format}>
           <Download size={16} /> {format === 'xlsx' ? 'Published Excel' : 'Published PDF'}
         </a>)}
       </div>
-      <p>{run.start_date?.slice(0, 10)} to {run.end_date?.slice(0, 10)} · {run.technician || 'Unassigned'} · {run.status}</p>
+      <p>Saved period {run.start_date?.slice(0, 10)} to {run.end_date?.slice(0, 10)} · {run.technician || 'Unassigned'} · {run.status}</p>
+      {stops.data && <p>{stops.data.length} stops · Last listed stop <strong>{stops.data.at(-1)?.schedule_date?.slice(0, 10) || 'Unavailable'}</strong></p>}
       {!stops.data ? <Pending error={stops.error} /> : <Grid id="id" columns={{
         schedule_date: 'Date', sequence_number: 'Stop', technician: 'Technician', store_number: 'Store',
         address: 'Address', city: 'City', state: 'State', status: 'Status', completion_notes: 'Notes',
       }} rows={stops.data.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))} />}
-      {stops.data && <CalibrationPushback key={run.id} path={path} rows={stops.data} workdays={workdays} onExpired={onExpired}
+      {stops.data && <CalibrationPushback key={run.id + ':' + stopRevision} path={path} rows={stops.data} workdays={workdays} onExpired={onExpired}
         onSaved={count => { setPushed('Pushed ' + count + ' Calibration stop(s).'); setStopRevision(value => value + 1)
           setRunRevision(value => value + 1) }} />}
       {!!stops.data?.length && <Select label="Edit published Calibration stop" value={item}
