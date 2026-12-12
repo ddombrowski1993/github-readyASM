@@ -1533,6 +1533,92 @@ def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, 
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_pmt_rebuild_balance(api_environment):
+    from datetime import date
+    from functools import partial
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.react_workflows import workspace_session
+    from src.pmt_schedule_reader import read_query
+    from src.pmt_planning import first_workday
+    from src.pmt_reconciliation import rebuild_pmt_employee_from_current_assignments
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            update fp_member.stores set assigned_pmt_employee_id=2;
+            update fp_member.pmt_schedule_runs set direction='North to South';
+            insert into fp_member.stores (store_number, active, assigned_pmt_employee_id, latitude, longitude, created_at, updated_at)
+            values ('202',true,2,42,-82,now(),now()), ('303',true,2,null,null,now(),now()),
+                   ('404',true,1,39,-83,now(),now());
+            insert into fp_member.schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                 pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-15',2,4,2,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-01-19',3,4,1,1,'PMT','Completed',false,now(),now()),
+                   (1,'2027-01-11',4,3,1,1,'Calibration','Scheduled',false,now(),now())
+        """))
+    with workspace_session(api_environment, "fp_member") as session:
+        query = partial(read_query, session=session)
+        expected = rebuild_pmt_employee_from_current_assignments(
+            session, 1, 2, date(2027, 1, 1), 1, "Test", query=query, workday=partial(first_workday, query=query),
+        )
+        session.flush()
+        stops = text("""select store_id,employee_id,schedule_date,sequence_number,status from fp_member.schedule_items
+                        where pmt_schedule_run_id=1 order by store_id,employee_id,schedule_date""")
+        expected_stops = session.execute(stops).all()
+        session.rollback()
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-manage/1"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "manager", "password": "test-password"}).is_success
+        plan = client.get(base).json()
+        data = {"employee": 2, "version": plan["version"], "start": "2027-01", "capacity": 1, "reason": "Test"}
+        preview = base + "/preview-rebuild"
+        apply = base + "/apply-rebuild"
+        for invalid in [{"employee": 55}, {"capacity": 51}, {"start": "2027-07"}, {"reason": ""}]:
+            assert client.post(preview, headers=headers, json=data | invalid).status_code == 400
+        response = client.post(preview, headers=headers, json=data)
+        assert response.is_success, response.text
+        result = response.json()
+        assert result["counts"]["assigned_scheduled_elsewhere_count"] == 1
+        assert [row["action"] for row in result["rows"]] == ["Create", "Transfer"]
+        assert [row["date"] for row in result["rows"]] == ["2027-01-04", "2027-02-01"]
+        assert result["overflow"][0]["store_number"] == "303"
+        assert result["removed"][0]["store_number"] == "404"
+        assert client.get(base).json() == plan
+        save = data | {"signature": result["signature"], "confirm": True}
+        assert client.post(apply.replace("/3/", "/4/"), headers=headers, json=save).status_code == 403
+        assert client.post(apply, json=save).status_code == 403
+        for change in ({"confirm": False}, {"capacity": 2}, {"reason": "Changed"}):
+            assert client.post(apply, headers=headers, json=save | change).status_code == 409
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.teams where team_type='PMT'")) == 0
+            conn.execute(text("update fp_member.stores set latitude=38 where id=2"))
+        assert client.post(apply, headers=headers, json=save).status_code == 409
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.stores set latitude=42 where id=2"))
+            conn.execute(text("""
+                insert into fp_member.schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-01-21',4,2,2,'PMT','Completed',false,now(),now())
+            """))
+        blocked = client.post(preview, headers=headers, json=data).json()
+        assert "Store 202" in blocked["conflicts"][0]
+        assert client.post(apply, headers=headers, json=save | {"signature": blocked["signature"]}).status_code == 409
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set status='Cancelled' where store_id=2 and pmt_schedule_run_id is null"))
+        response = client.post(apply, headers=headers, json=save)
+        assert response.is_success, response.text
+        assert response.json() == expected
+        assert client.post(apply, headers=headers, json=save).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.execute(stops).all() == expected_stops
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+            assert conn.scalar(text("select store_id from fp_member.pmt_schedule_backlog where pmt_schedule_run_id=1")) == 3
+            assert conn.scalar(text("select assigned_brand_team_id from fp_member.stores where id=1")) == 1
+
+
 def test_pmt_add_transfer_and_fill(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

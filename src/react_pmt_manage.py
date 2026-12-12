@@ -218,6 +218,110 @@ def add_stops(session, run_id, data, actor, *, save):
     return applied
 
 
+def rebuild(session, run_id, data, actor, *, save):
+    from src.pmt_reconciliation import rebuild_pmt_employee_from_current_assignments, technician_schedule_reconciliation
+    from src.react_pmt_planning import calendar_month
+
+    employee, capacity = data.get("employee"), data.get("capacity")
+    start, reason = calendar_month(data.get("start")), data.get("reason")
+    if type(employee) is not int or type(capacity) is not int or not 1 <= capacity <= 50:
+        raise ValueError("Choose a PMT and a monthly target of 1 to 50 stores.")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+        raise ValueError("Enter a reason of up to 1,000 characters.")
+    if save:
+        lock_import_writes(session)
+        session.get(Employee, employee, with_for_update=True)
+        session.execute(select(Store.id).where(Store.assigned_pmt_employee_id == employee)
+                        .order_by(Store.id).with_for_update()).all()
+    plan = route(session, run_id, lock=save)
+    if data.get("version") != plan["version"]:
+        raise TerritoryConflict("Reload this plan before rebuilding it.")
+    if employee not in {row["employee_id"] for row in plan["people"] + plan["rows"]}:
+        raise ValueError("Select a PMT with assigned stores or scheduled work in this plan.")
+    run = session.get(PMTScheduleRun, run_id)
+    if not planning.month_start(run.cycle_start) <= start <= run.cycle_end:
+        raise ValueError("Select a starting month within this cycle.")
+    query = partial(reader.read_query, session=session)
+    raw = pmt_manage_run_items(run_id, query=query)
+    scope = raw[raw["schedule_date"].between(run.cycle_start, run.cycle_end)]
+    if raw.empty:
+        raise TerritoryConflict("Rebuilding requires at least one existing schedule record.")
+    metrics = technician_schedule_reconciliation(scope, employee, query=query)
+    stores = metrics["assigned_df"].set_index("store_id").to_dict("index")
+    current = {row["schedule_item_id"]: row for row in json_records(scope[[
+        "schedule_item_id", "technician", "schedule_date", "sequence_number", "store_number", "status",
+    ]])}
+    preview = {"counts": {key: value for key, value in metrics.items() if key.endswith("_count")}}
+
+    def review(placements, overflow, affected, assigned):
+        if set(stores) != assigned:
+            raise TerritoryConflict("Assignments changed while calculating this schedule. Review again.")
+        impacted = {item.id for item in affected if item.employee_id == employee or item.store_id in assigned}
+        if not impacted.issubset(current):
+            raise TerritoryConflict("This rebuild would affect work outside this PMT plan.")
+        retained = {item.id for *_, item in placements if item}
+        dates = {store: day for store, day, *_ in placements}
+        if any(not run.cycle_start <= day <= run.cycle_end for day in dates.values()):
+            raise TerritoryConflict("A proposed date falls outside the plan. Review the monthly target.")
+        conflicts = []
+        for item in session.execute(writes.pmt_new_cycle_conflicts(
+            [], start, run.cycle_end, list(dates),
+        )).mappings():
+            if (item["item_id"] not in impacted and
+                    planning.month_start(item["schedule_date"]) == planning.month_start(dates[item["store_id"]])):
+                conflicts.append(f"Store {item['store_number']} · {item['schedule_date']} · {item['saved_schedule']}")
+        rows = []
+        for store, day, position, _, item in placements:
+            before = current[item.id] if item else {}
+            rows.append({"store": stores[store]["store_number"], "date": day.isoformat(), "position": position,
+                         "previous": before.get("technician"), "was": before.get("schedule_date"),
+                         "action": "Create" if not item else "Update" if item.employee_id == employee else "Transfer",
+                         "store_id": store, "latitude": stores[store]["latitude"], "longitude": stores[store]["longitude"]})
+        preview.update({
+            "rows": json_records(pd.DataFrame(rows)),
+            "overflow": json_records(overflow.reindex(columns=["store_id", "store_number", "store_city", "store_state"])),
+            "removed": [current[i] for i in sorted(impacted - retained)], "conflicts": conflicts,
+        })
+        if not rows and not impacted and not len(overflow):
+            raise ValueError("No current assignments or active work to rebuild in this period.")
+        signature = _version([plan["version"], employee, start.isoformat(), capacity, reason, preview])
+        preview["signature"] = signature
+        if not save:
+            return False
+        if conflicts:
+            raise TerritoryConflict("Resolve the overlapping PMT stops before rebuilding.")
+        if data.get("confirm") is not True or data.get("signature") != signature:
+            raise TerritoryConflict("Review the current rebuild and confirm the exact changes before saving.")
+        if writes.create_pmt_reconciliation_snapshots(
+            session, [int(raw.iloc[0]["schedule_item_id"])], reason, purpose="rebuild and balance", actor=actor,
+        ) != 1:
+            raise TerritoryConflict("Unable to preserve a snapshot. No changes were made.")
+        return True
+
+    result = rebuild_pmt_employee_from_current_assignments(
+        session, run_id, employee, start, capacity, reason, query=query,
+        workday=lru_cache(maxsize=None)(partial(planning.first_workday, query=query)), review=review,
+    )
+    if "signature" not in preview:
+        raise TerritoryConflict("No schedule is available to rebuild.")
+    if not save:
+        return preview
+    session.flush()
+    actual = session.execute(select(ScheduleItem.store_id, ScheduleItem.schedule_date, ScheduleItem.sequence_number).where(
+        ScheduleItem.pmt_schedule_run_id == run_id, ScheduleItem.work_type == "PMT", ScheduleItem.employee_id == employee,
+        ScheduleItem.schedule_date.between(start, run.cycle_end), writes.active_pmt_status_condition(ScheduleItem.status),
+    )).all()
+    expected = [(r["store_id"], date.fromisoformat(r["date"]), r["position"]) for r in preview["rows"]]
+    if (sorted(actual) != sorted(expected) or result["overflow"] != len(preview["overflow"])
+            or result["superseded"] != len(preview["removed"])):
+        raise TerritoryConflict("Saved stops differ from the reviewed rebuild. No changes were saved.")
+    session.add(AuditLog(action_type="pmt schedule rebuilt", table_name="pmt_schedule_runs", record_id=run_id,
+                         description=f"{actor} rebuilt PMT {employee} from {start}. {result['scheduled']} scheduled, "
+                                     f"{result['overflow']} overflow. {reason}"))
+    session.commit()
+    return result
+
+
 def cleanup(session, run_id, data, actor, action):
     if data.get("confirm") is not True or action not in ("archive-outside", "delete-plan"):
         raise ValueError("Confirm the selected cleanup action.")

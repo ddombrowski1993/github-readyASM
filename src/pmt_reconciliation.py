@@ -9,19 +9,93 @@ from sqlalchemy import func, select
 from src.models import Employee, PMTScheduleBacklog, PMTScheduleRun, ScheduleItem, Store, Team
 from src.pmt_carryover import coordinates_available
 from src.pmt_planning import (
-    PMT_RECOMMENDED_ROUTE, add_months, apply_pmt_rotation_priority, month_start, pmt_monthly_routes, pmt_store_history,
+    PMT_RECOMMENDED_ROUTE, add_months, apply_pmt_rotation_priority, assigned_pmt_store_candidates, month_start,
+    pmt_monthly_routes, pmt_store_history,
 )
 from src.pmt_schedule_exports import pmt_excel_output_rows, safe_sheet_name
 from src.pmt_schedule_reader import (
     PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, clean, ensure_pmt_schedule_columns, month_label, normalize_schedule_status, to_float,
+    pmt_active_item_mask, pmt_canceled_item_mask, pmt_completed_item_mask,
 )
 from src.pmt_schedule_writes import (
     PMT_BACKLOG_OPEN_STATUSES, active_pmt_status_condition, create_pmt_reconciliation_snapshots,
-    live_pmt_schedule_item, resequence_pmt_month, scalar_date, scalar_int,
+    distinct_store_count, live_pmt_schedule_item, resequence_pmt_month, scalar_date, scalar_int,
 )
 from src.scheduler import haversine_miles, order_territory_stores
 
 PMT_ACTIVE_STATUS_VALUES = ["Scheduled", "Needs Rescheduled", "Rescheduled", "Rain Delay", "Not Completed"]
+
+
+def filter_manage_scope(df, employee_id=None, selected_month="All months", status_filter="Active"):
+    if df.empty:
+        return df.copy()
+    scope = df.copy()
+    if employee_id is not None:
+        scope = scope[pd.to_numeric(scope["employee_id"], errors="coerce").fillna(-1).astype(int) == int(employee_id)].copy()
+    if selected_month != "All months":
+        scope = scope[scope["month_start"] == selected_month].copy()
+    if status_filter == "Active":
+        scope = scope[pmt_active_item_mask(scope)].copy()
+    elif status_filter == "Completed":
+        scope = scope[pmt_completed_item_mask(scope)].copy()
+    elif status_filter == "Canceled / Skipped":
+        scope = scope[pmt_canceled_item_mask(scope)].copy()
+    return scope
+
+
+def assigned_store_ids_for_employee(employee_id, *, query):
+    assigned = assigned_pmt_store_candidates(employee_id, include_scheduled=True, query=query)
+    if assigned.empty:
+        return set(), assigned
+    ids = set(assigned["store_id"].dropna().astype(int).tolist())
+    return ids, assigned
+
+
+def technician_schedule_reconciliation(run_items, employee_id, selected_month="All months", *, query):
+    assigned_ids, assigned_df = assigned_store_ids_for_employee(employee_id, query=query)
+    tech_all = filter_manage_scope(run_items, employee_id=employee_id, selected_month=selected_month, status_filter="All")
+    tech_active = filter_manage_scope(run_items, employee_id=employee_id, selected_month=selected_month, status_filter="Active")
+    tech_completed = filter_manage_scope(run_items, employee_id=employee_id, selected_month=selected_month, status_filter="Completed")
+    tech_canceled = filter_manage_scope(run_items, employee_id=employee_id, selected_month=selected_month, status_filter="Canceled / Skipped")
+    active_any = filter_manage_scope(run_items, selected_month=selected_month, status_filter="Active")
+    tech_active_store_ids = set(tech_active["store_id"].dropna().astype(int).tolist()) if not tech_active.empty else set()
+    tech_completed_store_ids = set(tech_completed["store_id"].dropna().astype(int).tolist()) if not tech_completed.empty else set()
+    tech_accounted_store_ids = tech_active_store_ids | tech_completed_store_ids
+    assigned_not_scheduled_ids = assigned_ids - tech_accounted_store_ids
+    if assigned_df.empty:
+        assigned_not_scheduled = pd.DataFrame()
+    else:
+        assigned_not_scheduled = assigned_df[assigned_df["store_id"].astype(int).isin(assigned_not_scheduled_ids)].copy()
+    scheduled_no_longer_assigned = tech_active[
+        ~pd.to_numeric(tech_active["store_id"], errors="coerce").fillna(-1).astype(int).isin(assigned_ids)
+    ].copy() if not tech_active.empty else ensure_pmt_schedule_columns(tech_active)
+    tech_current_active = tech_active[
+        pd.to_numeric(tech_active["store_id"], errors="coerce").fillna(-1).astype(int).isin(assigned_ids)
+    ].copy() if not tech_active.empty else ensure_pmt_schedule_columns(tech_active)
+    assigned_scheduled_elsewhere = active_any[
+        pd.to_numeric(active_any["store_id"], errors="coerce").fillna(-1).astype(int).isin(assigned_ids)
+        & (pd.to_numeric(active_any["employee_id"], errors="coerce").fillna(-1).astype(int) != int(employee_id))
+    ].copy() if not active_any.empty else ensure_pmt_schedule_columns(active_any)
+    return {
+        "assigned_count": len(assigned_ids),
+        "active_count": distinct_store_count(tech_current_active),
+        "raw_active_count": distinct_store_count(tech_active),
+        "completed_count": distinct_store_count(tech_completed),
+        "accounted_count": len(tech_accounted_store_ids & assigned_ids),
+        "canceled_count": distinct_store_count(tech_canceled),
+        "assigned_not_scheduled_count": len(assigned_not_scheduled_ids),
+        "scheduled_no_longer_assigned_count": distinct_store_count(scheduled_no_longer_assigned),
+        "assigned_scheduled_elsewhere_count": distinct_store_count(assigned_scheduled_elsewhere),
+        "assigned_df": assigned_df,
+        "tech_all": tech_all,
+        "tech_active": tech_active,
+        "tech_current_active": tech_current_active,
+        "tech_completed": tech_completed,
+        "tech_canceled": tech_canceled,
+        "assigned_not_scheduled": assigned_not_scheduled,
+        "scheduled_no_longer_assigned": scheduled_no_longer_assigned,
+        "assigned_scheduled_elsewhere": assigned_scheduled_elsewhere,
+    }
 
 
 def reconciliation_store_number(value):
@@ -700,7 +774,8 @@ def apply_transfers(session, schedule_item_ids, effective_date, reason="", month
     return {"transferred": transferred, "superseded": superseded, "resequenced_rows": resequenced_rows, "rebuilt_rows": rebuilt_rows, "rebuild_overflow": rebuild_overflow, "snapshots_created": snapshots_created}
 
 
-def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, start_month_value, monthly_target=10, reason="", *, query, workday):
+def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, start_month_value, monthly_target=10, reason="", *, query, workday, review=None):
+    """Run the original rebuild, optionally checking the exact changes before any writes."""
     run = session.get(PMTScheduleRun, int(run_id)) if run_id is not None else None
     employee = session.get(Employee, int(employee_id)) if employee_id is not None else None
     if run is None or employee is None:
@@ -772,6 +847,8 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
                 ScheduleItem.schedule_date <= cycle_end,
             )
         ).all()
+        if review is not None and not review([], pd.DataFrame(), active_employee_items, set()):
+            return None
         for item in active_employee_items:
             if item.original_schedule_date is None:
                 item.original_schedule_date = item.schedule_date
@@ -823,7 +900,7 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
     superseded = 0
     superseded_item_ids = set()
     now = datetime.utcnow()
-    team = pmt_team_for_employee(session, employee)
+    placements = []
     current_month = start_value
     sequence_number = 1
     if not scheduled.empty:
@@ -844,47 +921,53 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
                 schedule_date = workday(current_month, employee_id=int(employee_id))
                 if clean(run.schedule_mode) == "Monthly schedule with daily stops":
                     schedule_date = workday(current_month + timedelta(days=(sequence_number - 1)), employee_id=int(employee_id))
-                if keep_item is None:
-                    keep_item = ScheduleItem(
-                        schedule_id=int(schedule_id),
-                        schedule_date=schedule_date,
-                        sequence_number=int(sequence_number),
-                        store_id=store_id,
-                        employee_id=int(employee_id),
-                        team_id=int(team.id) if team else None,
-                        work_type="PMT",
-                        status="Scheduled",
-                        schedule_source="PMT Assignment Reconciliation Rebuild",
-                        pmt_schedule_run_id=int(run_id),
-                        cycle_label=month_label(current_month),
-                        completion_notes=clean(reason),
-                        created_at=now,
-                    )
-                    session.add(keep_item)
-                    session.flush()
-                    created += 1
-                else:
-                    if keep_item.original_schedule_date is None and keep_item.schedule_date != schedule_date:
-                        keep_item.original_schedule_date = keep_item.schedule_date
-                    keep_item.employee_id = int(employee_id)
-                    keep_item.team_id = int(team.id) if team else None
-                    keep_item.schedule_date = schedule_date
-                    keep_item.sequence_number = int(sequence_number)
-                    keep_item.status = "Scheduled"
-                    keep_item.schedule_source = "PMT Assignment Reconciliation Rebuild"
-                    keep_item.cycle_label = month_label(current_month)
-                    keep_item.completion_notes = " | ".join([part for part in [clean(keep_item.completion_notes), clean(reason)] if part])
-                    updated += 1
-                for item in existing_rows:
-                    if item.id == keep_item.id:
-                        continue
-                    if item.original_schedule_date is None:
-                        item.original_schedule_date = item.schedule_date
-                    item.status = "Transferred"
-                    item.schedule_source = "PMT Assignment Reconciliation Rebuild Superseded"
-                    item.completion_notes = " | ".join([part for part in [clean(item.completion_notes), f"Superseded by rebuilt schedule item #{keep_item.id}.", clean(reason)] if part])
-                    superseded_item_ids.add(int(item.id))
-                    superseded += 1
+                placements.append((store_id, schedule_date, sequence_number, current_month, keep_item))
+    if review is not None and not review(placements, overflow, impacted_items, assigned_store_ids):
+        return None
+    team = pmt_team_for_employee(session, employee)
+    for store_id, schedule_date, sequence_number, current_month, keep_item in placements:
+        existing_rows = active_by_store.get(store_id, [])
+        if keep_item is None:
+            keep_item = ScheduleItem(
+                schedule_id=int(schedule_id),
+                schedule_date=schedule_date,
+                sequence_number=int(sequence_number),
+                store_id=store_id,
+                employee_id=int(employee_id),
+                team_id=int(team.id) if team else None,
+                work_type="PMT",
+                status="Scheduled",
+                schedule_source="PMT Assignment Reconciliation Rebuild",
+                pmt_schedule_run_id=int(run_id),
+                cycle_label=month_label(current_month),
+                completion_notes=clean(reason),
+                created_at=now,
+            )
+            session.add(keep_item)
+            session.flush()
+            created += 1
+        else:
+            if keep_item.original_schedule_date is None and keep_item.schedule_date != schedule_date:
+                keep_item.original_schedule_date = keep_item.schedule_date
+            keep_item.employee_id = int(employee_id)
+            keep_item.team_id = int(team.id) if team else None
+            keep_item.schedule_date = schedule_date
+            keep_item.sequence_number = int(sequence_number)
+            keep_item.status = "Scheduled"
+            keep_item.schedule_source = "PMT Assignment Reconciliation Rebuild"
+            keep_item.cycle_label = month_label(current_month)
+            keep_item.completion_notes = " | ".join([part for part in [clean(keep_item.completion_notes), clean(reason)] if part])
+            updated += 1
+        for item in existing_rows:
+            if item.id == keep_item.id:
+                continue
+            if item.original_schedule_date is None:
+                item.original_schedule_date = item.schedule_date
+            item.status = "Transferred"
+            item.schedule_source = "PMT Assignment Reconciliation Rebuild Superseded"
+            item.completion_notes = " | ".join([part for part in [clean(item.completion_notes), f"Superseded by rebuilt schedule item #{keep_item.id}.", clean(reason)] if part])
+            superseded_item_ids.add(int(item.id))
+            superseded += 1
     for store_id, existing_rows in active_by_store.items():
         if store_id in scheduled_store_ids:
             continue

@@ -1676,76 +1676,11 @@ def schedule_run_month_options(run_items, cycle_start=None, cycle_end=None):
     return sorted(months)
 
 
-def filter_manage_scope(df, employee_id=None, selected_month="All months", status_filter="Active"):
-    if df.empty:
-        return df.copy()
-    scope = df.copy()
-    if employee_id is not None:
-        scope = scope[pd.to_numeric(scope["employee_id"], errors="coerce").fillna(-1).astype(int) == int(employee_id)].copy()
-    if selected_month != "All months":
-        scope = scope[scope["month_start"] == selected_month].copy()
-    if status_filter == "Active":
-        scope = scope[pmt_active_item_mask(scope)].copy()
-    elif status_filter == "Completed":
-        scope = scope[pmt_completed_item_mask(scope)].copy()
-    elif status_filter == "Canceled / Skipped":
-        scope = scope[pmt_canceled_item_mask(scope)].copy()
-    return scope
-
-
-def assigned_store_ids_for_employee(employee_id):
-    assigned = assigned_pmt_store_candidates(employee_id, include_scheduled=True)
-    if assigned.empty:
-        return set(), assigned
-    ids = set(assigned["store_id"].dropna().astype(int).tolist())
-    return ids, assigned
+filter_manage_scope = pmt_reconciliation.filter_manage_scope
 
 
 def technician_schedule_reconciliation(run_items, employee_id, selected_month="All months"):
-    assigned_ids, assigned_df = assigned_store_ids_for_employee(employee_id)
-    tech_all = filter_manage_scope(run_items, employee_id=employee_id, selected_month=selected_month, status_filter="All")
-    tech_active = filter_manage_scope(run_items, employee_id=employee_id, selected_month=selected_month, status_filter="Active")
-    tech_completed = filter_manage_scope(run_items, employee_id=employee_id, selected_month=selected_month, status_filter="Completed")
-    tech_canceled = filter_manage_scope(run_items, employee_id=employee_id, selected_month=selected_month, status_filter="Canceled / Skipped")
-    active_any = filter_manage_scope(run_items, selected_month=selected_month, status_filter="Active")
-    tech_active_store_ids = set(tech_active["store_id"].dropna().astype(int).tolist()) if not tech_active.empty else set()
-    tech_completed_store_ids = set(tech_completed["store_id"].dropna().astype(int).tolist()) if not tech_completed.empty else set()
-    tech_accounted_store_ids = tech_active_store_ids | tech_completed_store_ids
-    assigned_not_scheduled_ids = assigned_ids - tech_accounted_store_ids
-    if assigned_df.empty:
-        assigned_not_scheduled = pd.DataFrame()
-    else:
-        assigned_not_scheduled = assigned_df[assigned_df["store_id"].astype(int).isin(assigned_not_scheduled_ids)].copy()
-    scheduled_no_longer_assigned = tech_active[
-        ~pd.to_numeric(tech_active["store_id"], errors="coerce").fillna(-1).astype(int).isin(assigned_ids)
-    ].copy() if not tech_active.empty else ensure_pmt_schedule_columns(tech_active)
-    tech_current_active = tech_active[
-        pd.to_numeric(tech_active["store_id"], errors="coerce").fillna(-1).astype(int).isin(assigned_ids)
-    ].copy() if not tech_active.empty else ensure_pmt_schedule_columns(tech_active)
-    assigned_scheduled_elsewhere = active_any[
-        pd.to_numeric(active_any["store_id"], errors="coerce").fillna(-1).astype(int).isin(assigned_ids)
-        & (pd.to_numeric(active_any["employee_id"], errors="coerce").fillna(-1).astype(int) != int(employee_id))
-    ].copy() if not active_any.empty else ensure_pmt_schedule_columns(active_any)
-    return {
-        "assigned_count": len(assigned_ids),
-        "active_count": distinct_store_count(tech_current_active),
-        "raw_active_count": distinct_store_count(tech_active),
-        "completed_count": distinct_store_count(tech_completed),
-        "accounted_count": len(tech_accounted_store_ids & assigned_ids),
-        "canceled_count": distinct_store_count(tech_canceled),
-        "assigned_not_scheduled_count": len(assigned_not_scheduled_ids),
-        "scheduled_no_longer_assigned_count": distinct_store_count(scheduled_no_longer_assigned),
-        "assigned_scheduled_elsewhere_count": distinct_store_count(assigned_scheduled_elsewhere),
-        "assigned_df": assigned_df,
-        "tech_all": tech_all,
-        "tech_active": tech_active,
-        "tech_current_active": tech_current_active,
-        "tech_completed": tech_completed,
-        "tech_canceled": tech_canceled,
-        "assigned_not_scheduled": assigned_not_scheduled,
-        "scheduled_no_longer_assigned": scheduled_no_longer_assigned,
-        "assigned_scheduled_elsewhere": assigned_scheduled_elsewhere,
-    }
+    return pmt_reconciliation.technician_schedule_reconciliation(run_items, employee_id, selected_month, query=safe_query)
 
 
 def pmt_export_alignment_diagnostic(run_items, employee_id, selected_month="All months"):

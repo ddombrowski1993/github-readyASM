@@ -2078,10 +2078,15 @@ async def pmt_manage_write(request):
 def process_pmt_change(request, data):
     actor, _, schema = workspace_context(request)
     action = request.path_params["action"]
-    if action not in ("review", "save", "archive-outside", "delete-plan", "preview-add", "apply-add"):
+    if action not in ("review", "save", "archive-outside", "delete-plan", "preview-add", "apply-add",
+                      "preview-rebuild", "apply-rebuild"):
         raise ApiError(404, "Unknown schedule action.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if action in ("preview-rebuild", "apply-rebuild"):
+                return JSONResponse(react_pmt_manage.rebuild(
+                    session, request.path_params["run"], data, actor["email"] or actor["username"], save=action == "apply-rebuild",
+                ))
             if action in ("preview-add", "apply-add"):
                 return JSONResponse(react_pmt_manage.add_stops(
                     session, request.path_params["run"], data, actor["email"] or actor["username"], save=action == "apply-add",
