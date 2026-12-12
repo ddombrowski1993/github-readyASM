@@ -103,6 +103,27 @@ const conflictColumns = {
   resolution: 'Resolution', schedule_item_id: 'Item ID',
 }
 
+function PackagePreview({ workspace, run, snapshot, revision, onExpired }) {
+  const { data, error } = useResource('workspaces/' + workspace + '/pmt-reconciliation/' + run + '/history?' +
+    new URLSearchParams({ format: 'preview', snapshot, revision }), onExpired)
+  if (!data) return <Pending error={error} />
+  return <>
+    <div className="import-counts" aria-label="Reconciled package totals">
+      <span><b>{data.new}</b>New schedule rows</span>
+      <span><b>{data.changed}</b>Changed rows</span>
+      <span><b>{data.old}</b>Old snapshot rows</span>
+      <span><b>{data.snapshot ? 'Yes' : 'No'}</b>Snapshot included</span>
+    </div>
+    {!data.new && <p role="status">There are no remaining stops from the current month onward.</p>}
+    {!!data.rows.length && <details>
+      <summary>Preview package changes · {data.rows.length} of {data.changed}</summary>
+      <Grid columns={{ store_number: 'Store', 'Previous Technician': 'Previous technician', 'New Technician': 'New technician',
+        month: 'Month', schedule_date: 'Date', sequence_number: 'Stop', status: 'Status', 'Change Type': 'Change' }}
+        rows={data.rows.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0,10) }))} />
+    </details>}
+  </>
+}
+
 export default function PmtReconciliation({ workspace, initialRun = '', navigate, onExpired }) {
   const local = new Date()
   const today = new Date(local.getTime() - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
@@ -111,7 +132,7 @@ export default function PmtReconciliation({ workspace, initialRun = '', navigate
   const [preset, setPreset] = useState('today')
   const [filters, setFilters] = useState(initialFilters)
   const [snapshot, setSnapshot] = useState('')
-  const [reason, setReason] = useState('')
+  const [reason, setReason] = useState('Territory realignment after PMT assignment changes')
   const [target, setTarget] = useState(10)
   const [selection, setSelection] = useState([])
   const [comparison, setComparison] = useState(null)
@@ -127,6 +148,7 @@ export default function PmtReconciliation({ workspace, initialRun = '', navigate
 
   function resetComparison() {
     setFilters(initialFilters)
+    setSnapshot('')
     setResult('')
     choose([])
   }
@@ -197,7 +219,7 @@ export default function PmtReconciliation({ workspace, initialRun = '', navigate
           onChange={event => {
             if (event.target.value) { setPreset(''); setDate(event.target.value); resetComparison() }
           }} /></label>
-        <Select label="Published schedule" value={run} disabled={busy} onChange={value => { setRun(value); setSnapshot(''); resetComparison() }}
+        <Select label="Published schedule" value={run} disabled={busy} onChange={value => { setRun(value); resetComparison() }}
           options={[{ value: '', label: 'All saved schedules' }, ...(data?.runs ?? []).map(row => ({
             value: String(row.id), label: '#' + row.id + ' · ' + row.run_name,
           }))]} />
@@ -227,8 +249,10 @@ export default function PmtReconciliation({ workspace, initialRun = '', navigate
         <Stat label="Protected technicians" value={data.protected.length} icon={Shield} tone="green" />
       </div>
       {!!run && <Panel title="Reconciled schedule history" subtitle="Download remaining stops, the optional older snapshot, and changes by month.">
+        {!!data.snapshots.length && <p>{data.linked_snapshots ? 'Only snapshots linked to this plan are listed.' :
+          'No snapshot records a link to this plan. Check the cycle and name before comparing older versions.'}</p>}
         <div className="filterbar">
-          <Select label="Old schedule snapshot" value={snapshot} onChange={setSnapshot}
+          <Select label="Old schedule snapshot" value={snapshot} disabled={busy} onChange={value => { setSnapshot(value); setExportError('') }}
             options={[{ value: '', label: 'No snapshot' }, ...data.snapshots.map(row => ({
               value: String(row.id), label: '#' + row.id + ' · ' + row.run_name,
             }))]} />
@@ -237,6 +261,7 @@ export default function PmtReconciliation({ workspace, initialRun = '', navigate
           <Button disabled={busy} onClick={() => navigate('PMT Monthly Scheduler', run)}>Manage this schedule</Button>
           <Button disabled={busy} onClick={() => navigate('Published schedules', run)}>Full schedule exports</Button>
         </div>
+        <PackagePreview workspace={workspace} run={run} snapshot={snapshot} revision={revision} onExpired={onExpired} />
       </Panel>}
       <Panel title="Schedule conflicts">
         <Conflicts data={data} selection={selection} choose={choose} filters={filters}

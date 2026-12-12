@@ -1691,16 +1691,32 @@ def schedule_stops(request):
     return JSONResponse(workflows.json_records(frame))
 
 
+def reconciliation_snapshots(session, saved, identifier):
+    snapshots = [row for row in saved if row["status"].strip().lower() == "snapshot"]
+    if not identifier or not snapshots:
+        return snapshots, False
+    # Compare the complete source number so that run 1 cannot pick up run 10's snapshot.
+    linked = set(session.scalars(text("""
+        select id from pmt_schedule_runs where lower(trim(status))='snapshot'
+        and substring(notes from 'Source run #([0-9]+)') = :source
+    """), {"source": str(identifier)}))
+    matches = [row for row in snapshots if row["id"] in linked]
+    return matches or snapshots, bool(matches)
+
+
 def pmt_reconciled_schedule_report(request):
     from src.pmt_reconciliation import (
         current_month_forward_schedule_rows, pmt_manage_run_items, reconciliation_schedule_export_workbook_bytes,
-        updated_schedule_export,
+        old_schedule_technician_lookup, prepare_schedule_export_view, updated_schedule_export,
     )
     from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows, read_query
 
     schema = workspace_schema(request)
     run_id = request.path_params["run"]
     snapshot_id = request.query_params.get("snapshot", "")
+    variant = request.query_params.get("format", "package")
+    if variant not in {"package", "updated", "preview"}:
+        raise ApiError(400, "Choose a reconciliation report format.")
     if snapshot_id and (not snapshot_id.isascii() or not snapshot_id.isdecimal() or len(snapshot_id) > 9):
         raise ApiError(400, "Choose a valid schedule snapshot.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -1711,6 +1727,10 @@ def pmt_reconciled_schedule_report(request):
             raise ApiError(404, "Published schedule not found.")
         if snapshot_id and (not snapshot or snapshot["status"].strip().lower() != "snapshot"):
             raise ApiError(404, "Schedule snapshot not found.")
+        if snapshot:
+            allowed, _ = reconciliation_snapshots(session, runs.values(), run_id)
+            if snapshot not in allowed:
+                raise ApiError(409, "Choose a snapshot linked to this plan.")
         start, end = run["cycle_start"], run["cycle_end"]
         new = current_month_forward_schedule_rows(get_current_active_pmt_schedule_rows(
             run_id, start_date=start, end_date=end, session=session,
@@ -1718,9 +1738,16 @@ def pmt_reconciled_schedule_report(request):
         old = current_month_forward_schedule_rows(
             pmt_manage_run_items(snapshot["id"], query=partial(read_query, session=session)), start, end,
         ) if snapshot else None
+    if variant == "preview":
+        changed = prepare_schedule_export_view(new, old_lookup=old_schedule_technician_lookup(old) if snapshot else {})
+        changes = changed[changed["Change Type"].ne("Unchanged")] if not changed.empty else changed
+        return JSONResponse({
+            "new": len(new), "changed": len(changes), "old": len(old) if snapshot else 0,
+            "snapshot": bool(snapshot), "rows": workflows.json_records(changes.head(25)),
+        })
     if new.empty:
         raise ApiError(400, "This schedule has no remaining stops from the current month onward.")
-    if request.query_params.get("format") == "updated":
+    if variant == "updated":
         return Response(
             updated_schedule_export(new),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -1803,8 +1830,8 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
             """), {"stops": comparison[0]}).all()
         saved = workflows.published_runs(session)
         runs = [row for row in saved if row["status"].strip().lower() == "published"]
-        snapshots = [row for row in saved if row["status"].strip().lower() == "snapshot"]
         identifier = int(run_id) if run_id else None
+        snapshots, linked = reconciliation_snapshots(session, saved, identifier)
         if identifier is not None and not any(row["id"] == identifier for row in runs):
             raise ApiError(404, "Published schedule not found.")
         query = partial(read_query, session=session)
@@ -1883,7 +1910,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
             "assignments_loaded", "schedule_runs_scanned", "schedule_items_loaded", "scan_timestamp", "effective_date",
         )}
     return safe_json({
-        "runs": runs, "snapshots": snapshots, "diagnostics": diagnostics, "presets": presets,
+        "runs": runs, "snapshots": snapshots, "linked_snapshots": linked, "diagnostics": diagnostics, "presets": presets,
         "legend": [{"color": name, "meaning": meaning} for _, name, meaning in RECONCILIATION_COLOR_RULES],
         "conflicts": issues("conflicts", common + [
             "schedule_item_id", "pmt_schedule_run_id", "month", "schedule_name", "scheduled_employee_id",

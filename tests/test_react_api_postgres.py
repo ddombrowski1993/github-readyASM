@@ -2897,6 +2897,91 @@ def test_pmt_published_manual_review_and_removal(api_environment):
         assert client.get(base + "/3").status_code == 409
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_pmt_browser_lifecycle(api_environment, monkeypatch):
+    import socket
+    import subprocess
+    import threading
+    import time
+    import uvicorn
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.stores (store_number, latitude, longitude, assigned_pmt_employee_id,
+                                          active, created_at, updated_at)
+            values ('202',40.5,-82.6,1,true,now(),now()), ('321',40.3,-82.3,2,true,now(),now()),
+                   ('322',40.3,-82.3,2,true,now(),now())
+        """)
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        monkeypatch.setenv("FIELD_PLANNER_API_ORIGIN", f"http://127.0.0.1:{port}")
+        app = create_app(os.environ["FIELD_PLANNER_BROWSER_DIST"])
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 20
+            while not server.started and thread.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert server.started
+            script = Path(__file__).parent / "browser" / "pmt_lifecycle.cjs"
+            subprocess.run(["node", str(script), str(port)], check=True, timeout=300)
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+
+
+def test_pmt_transfer_preserves_other_cycles(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("SET LOCAL search_path TO fp_member")
+        conn.exec_driver_sql("""
+            update pmt_schedule_runs set cycle_start='2035-01-01', cycle_end='2035-06-30' where id=1;
+            update schedule_items set schedule_date='2035-01-08' where id=1;
+            update stores set assigned_pmt_employee_id=2 where id=1;
+            insert into pmt_schedule_runs (run_name, cycle_start, cycle_end, months, default_monthly_target,
+                                           status, created_at, updated_at)
+            values ('Earlier','2034-01-01','2034-06-30',6,4,'Published',now(),now()),
+                   ('Later','2036-01-01','2036-06-30',6,4,'Published',now(),now());
+            insert into schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                                        pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2034-01-03',1,1,2,3,'PMT','Scheduled',false,now(),now()),
+                   (1,'2036-01-07',1,1,2,4,'PMT','Scheduled',false,now(),now());
+        """)
+
+    def visits():
+        with api_environment.connect() as conn:
+            return conn.execute(text("""
+                select pmt_schedule_run_id, employee_id, schedule_date from fp_member.schedule_items
+                where store_id=1 and status='Scheduled' and pmt_schedule_run_id in (1,3,4)
+                order by pmt_schedule_run_id
+            """)).all()
+
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+
+        def compare(**extra):
+            return client.post("/api/workspaces/3/pmt-reconciliation/compare", headers=headers,
+                               params={"date": "2035-01-01", "all-dates": "true", "run": 1},
+                               json={"stops": [1], "target": 4, **extra})
+
+        before = visits()
+        preview = compare().json()
+        assert preview["impact"]["transferred"] == 1 and preview["impact"]["superseded"] == 0
+        assert visits() == before
+        assert compare(apply=True, signature=preview["signature"]).json() == preview["impact"]
+        current, *other = visits()
+        assert current[:2] == (1, 2) and date(2035, 1, 1) <= current[2] <= date(2035, 6, 30)
+        assert other == before[1:] and len(other) == 2
+
+
 def test_pmt_transfer_projection(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
@@ -3631,6 +3716,13 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         recon_history = reconciliation + f"/{published['run_id']}/history"
         snapshot_options = client.get(reconciliation, params=selection).json()["snapshots"]
         transfer_snapshot = next(row for row in snapshot_options if "before reconciliation" in row["run_name"])
+        assert len(snapshot_options) == 1
+        assert client.get(recon_history, params={"snapshot": snapshots[0]["id"]}).status_code == 409
+        summary = client.get(recon_history, params={"format": "preview", "snapshot": transfer_snapshot["id"]}).json()
+        assert summary["snapshot"] and summary["new"] == summary["old"] == 2
+        assert summary["changed"] == len(summary["rows"]) >= 1
+        assert any(row["store_number"] == "101" and row["New Technician"] == "Second PMT" for row in summary["rows"])
+        assert not client.get(recon_history, params={"format": "preview"}).json()["snapshot"]
         fresh_scan = client.get(reconciliation, params={"all-dates": "true"}).json()
         assert transfer_snapshot["id"] not in {row["pmt_schedule_run_id"] for row in fresh_scan["conflicts"]}
         assert not fresh_scan["conflicts"]
@@ -3639,6 +3731,11 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         assert package.is_success, package.text[:400]
         package_book = load_workbook(BytesIO(package.content), read_only=True)
         assert {"New Schedule Changes", "Old Schedule Snapshot"}.issubset(package_book.sheetnames)
+        headings, *saved_changes = package_book["New Normal Schedule"].values
+        assert len(saved_changes) == summary["new"]
+        assert len(list(package_book["New Schedule Changes"].values)) - 1 == summary["changed"]
+        assert len(list(package_book["Old Schedule Snapshot"].values)) - 1 == summary["old"]
+        assert sum(row[headings.index("Change Type")] != "Unchanged" for row in saved_changes) == summary["changed"]
         assert client.get(recon_history, params={"snapshot": published["run_id"]}).status_code == 404
         assert client.get(recon_history.replace("/3/", "/4/")).status_code == 403
         updated = client.get(recon_history, params={"format": "updated"})

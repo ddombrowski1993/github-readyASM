@@ -1037,9 +1037,19 @@ def apply_transfers(session, schedule_item_ids, effective_date, reason="", month
         assigned_employee_id = int(store.assigned_pmt_employee_id) if store and store.assigned_pmt_employee_id else None
         if not assigned_employee_id or item.employee_id == assigned_employee_id:
             continue
+        # A later or earlier cycle still needs its own visit. Keep the legacy
+        # cleanup of out-of-period remnants separate from in-cycle coverage.
+        run = session.get(PMTScheduleRun, item.pmt_schedule_run_id) if item.pmt_schedule_run_id else None
+        coverage = []
+        if run and run.cycle_start <= item.schedule_date <= run.cycle_end:
+            coverage = [
+                ScheduleItem.pmt_schedule_run_id == run.id,
+                ScheduleItem.schedule_date.between(run.cycle_start, run.cycle_end),
+            ]
         duplicate = session.scalars(
             select(ScheduleItem)
             .where(
+                *coverage,
                 ScheduleItem.id != int(item.id),
                 func.upper(func.coalesce(ScheduleItem.work_type, "")).like("%PMT%"),
                 ScheduleItem.store_id == int(item.store_id),
