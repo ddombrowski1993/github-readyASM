@@ -16,6 +16,37 @@ function dateText(date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
 }
 
+function summarizeStops(rows, key) {
+  const groups = new Map()
+  for (const row of rows) {
+    const label = key(row)
+    if (!groups.has(label)) groups.set(label, { label, stops: 0, completed: 0, issues: 0 })
+    const group = groups.get(label)
+    group.stops += 1
+    if (row.status === 'Completed') group.completed += 1
+    if (row.problem) group.issues += 1
+  }
+  return [...groups.values()]
+}
+
+function ScheduleProgress({ rows, service }) {
+  const [view, setView] = useState('owner')
+  const daily = summarizeStops(rows, row => row.schedule_date).sort((a, b) => a.label.localeCompare(b.label))
+  const owners = summarizeStops(rows, row => (service === 'bet' ? row.team_name : row.technician) || 'Unassigned')
+    .sort((a, b) => b.completed / b.stops - a.completed / a.stops || b.stops - a.stops || a.label.localeCompare(b.label))
+  const data = (view === 'day' ? daily : owners).map(row => ({ ...row, completion: (row.completed * 100 / row.stops).toFixed(1) + '%' }))
+  return <Panel title="Schedule progress" subtitle="Completion uses recorded Completed stops in the selected filters.">
+    <div className="filterbar" role="group" aria-label="Progress view">
+      <Button aria-pressed={view === 'owner'} variant={view === 'owner' ? 'primary' : 'secondary'}
+        onClick={() => setView('owner')}>{service === 'bet' ? 'By team' : 'By technician'}</Button>
+      <Button aria-pressed={view === 'day'} variant={view === 'day' ? 'primary' : 'secondary'}
+        onClick={() => setView('day')}>By date</Button>
+    </div>
+    <Grid id="label" columns={{ label: view === 'day' ? 'Date' : service === 'bet' ? 'Team' : 'Technician',
+      stops: 'Stops', completed: 'Completed', issues: 'Issues', completion: 'Completion' }} rows={data} />
+  </Panel>
+}
+
 export default function ViewSchedule({ workspace, role, onExpired }) {
   const [managed, setManaged] = useState(false)
   return <>
@@ -125,6 +156,7 @@ function WorkspaceSchedule({ workspace, onExpired }) {
           [['Completed stops', 'completed'], ['Schedule issues', 'problems']]).map(([label, key], index) =>
           <Stat key={key} label={label} value={data.totals[key]} icon={Activity} tone={['blue', 'orange', 'teal'][index]} />)}
       </div>
+      {!groupIsAll && <ScheduleProgress key={group} rows={rows} service={group} />}
       {map && <Panel title="Store locations"><Suspense fallback={<Pending />}>
         <GeographicMap title="Schedule store locations" stores={mapStores}
           fitKey={group + ':' + range.start + ':' + range.end}
