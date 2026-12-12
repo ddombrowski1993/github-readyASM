@@ -3068,6 +3068,47 @@ def test_territory_rebalance_preserves_existing_assignment_layers(api_environmen
         assert client.post(endpoint, headers=headers, json=apply).status_code == 409
 
 
+def test_assignment_bases_and_unassigned_preview(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            UPDATE fp_member.employees SET home_address='Fixture home',home_latitude=40,home_longitude=-82;
+            UPDATE fp_member.employees SET active=false WHERE id=2;
+            INSERT INTO fp_member.stores (store_number, active, created_at, updated_at)
+            SELECT (n + 300)::text, true, now(), now() FROM generate_series(1,26) n;
+        """)
+    origin = "https://field-planner.example.test"
+    endpoint = "/api/workspaces/3/map"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(endpoint + "?bases=pmt").status_code == 401
+        for user in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
+            assert "Fixture home" not in client.get(endpoint).text
+            base, = client.get(endpoint + "?bases=pmt").json()
+            assert base["name"] == "Field Technician" and base["address"] == "Fixture home"
+            assert client.get(endpoint + "?bases=calibration").json() == []
+            assert client.get(endpoint + "?bases=unknown").status_code == 400
+            for layer, total in [("pmt", 26), ("calibration", 27), ("bet", 26)]:
+                report = endpoint + "/export?scope=unassigned&layer=" + layer
+                assert client.get(report + "&preview=0").status_code == 400
+                first = client.get(report + "&preview=1").json()
+                last = client.get(report + "&preview=2").json()
+                assert first["total"] == total and len(first["rows"]) == 25
+                assert len(last["rows"]) == total - 25
+                assert last["rows"][-1]["Latitude"] is None
+                rows = list(load_workbook(BytesIO(client.get(report).content))["Report"].values)
+                assert list(rows[0]) == first["columns"]
+                assert [row[0] for row in rows[1:]] == [
+                    item["Store Number"] for item in first["rows"] + last["rows"]
+                ]
+            if user == "member":
+                assert client.get(endpoint.replace("/3/", "/4/") + "?bases=pmt").status_code == 403
+                assert client.get(report.replace("/3/", "/4/") + "&preview=1").status_code == 403
+
+
 def test_edited_rebalance_and_filtered_exports(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

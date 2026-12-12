@@ -68,6 +68,35 @@ function exportSelection(rows, service) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+export function MapDownload({ children, ...options }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      const { downloadMap } = await import('./assignmentMapExport')
+      downloadMap(options)
+    } catch {
+      setError('Unable to prepare this map. Check the connection and try again.')
+    } finally { setBusy(false) }
+  }
+  return <><Button icon={Download} disabled={busy || options.disabled || !options.stores.length} onClick={save}>
+    {busy ? 'Preparing map…' : children}
+  </Button>{error && <span role="alert">{error}</span>}</>
+}
+
+function UnassignedStores({ path, service, onExpired }) {
+  const [page, setPage] = useState(1)
+  const { data, error } = useResource(path + '&preview=' + page, onExpired)
+  if (!data) return <Pending error={error} />
+  return <Panel title={data.total + ' unassigned ' + serviceLabels[service] + ' stores'}
+    subtitle={service === 'bet' ? 'No assigned Brand Enhancement team.' : 'No assigned technician. A store may still have a team.'}>
+    <Grid columns={Object.fromEntries(data.columns.map(column => [column, column]))} rows={data.rows} />
+    <Pager page={page} total={data.total} setPage={setPage} allowJump />
+  </Panel>
+}
+
 export function WorkspaceMap({ workspace, onExpired }) {
   const [revision, setRevision] = useState(0)
   const path = 'workspaces/' + workspace + '/map'
@@ -75,12 +104,17 @@ export function WorkspaceMap({ workspace, onExpired }) {
   const [editor, setEditor] = useState(null)
   const [showRebalance, setShowRebalance] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
+  const [showUnassigned, setShowUnassigned] = useState(false)
+  const [showBases, setShowBases] = useState(false)
   const [areaType, setAreaType] = useState('')
   const [service, setService] = useState('pmt')
   const [employee, setEmployee] = useState('')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState([])
+  const basesEnabled = showBases && service !== 'bet'
+  const baseResult = useResource(basesEnabled ? path + '?bases=' + service + '&rev=' + revision : null, onExpired)
   if (!data) return <><h1>Areas & Maps</h1><Pending error={error} /></>
+  const bases = basesEnabled ? baseResult.data || [] : []
   const idKey = service + '_id'
   const teamKey = service + '_team_id'
   const assigned = row => row[idKey] != null || row[teamKey] != null
@@ -105,24 +139,36 @@ export function WorkspaceMap({ workspace, onExpired }) {
   const recipient = service === 'bet'
     ? (employee.startsWith('team:') ? employee.slice(5) : '')
     : (/^\d+$/.test(employee) ? employee : '')
+  const shownBases = bases.filter(base => !employee || String(base.id) === employee)
+  const color = row => technicianColor(row[idKey] ?? row[teamKey])
+  const details = row => [row.store_name, row.address, [row.city, row.state, row.zip].filter(Boolean).join(' '),
+    'Service type · ' + row.service_type,
+    ...Object.entries(serviceLabels).map(([key, name]) => name + ': ' + ([row[key], row[key + '_team']].filter(Boolean).join(' · ') || 'Unassigned'))]
   return <><h1>Areas & Maps</h1><Panel title="Workspace territory map"
     subtitle={visible.length.toLocaleString() + ' stores with coordinates'}
     action={<SearchBox value={query} onChange={setQuery} placeholder="Search store or address…" />}>
     <div className="filterbar">
-      <Select label="Assignment layer" value={service} onChange={value => { setService(value); setEmployee('') }}
+      <Select label="Assignment layer" value={service} onChange={value => { setService(value); setEmployee(''); setShowBases(false) }}
         options={Object.entries(serviceLabels).map(([value, label]) => ({ value, label }))} />
       <Select label="Technician" value={employee} onChange={setEmployee}
         options={[{ value: '', label: 'All technicians and teams' }, { value: 'unassigned', label: 'Unassigned stores' }, ...technicians]} />
       <Select label="Territory type" value={areaType} onChange={setAreaType}
         options={[{ value: '', label: 'All areas' }, ...new Set(data.areas.map(area => area.area_type).filter(Boolean))]} />
       <Button onClick={() => { setEmployee(''); setAreaType(''); setQuery(''); setSelected([]) }}>Clear filters and selection</Button>
+      {service !== 'bet' && <label className="checkbox-row"><input type="checkbox" checked={showBases}
+        onChange={event => setShowBases(event.target.checked)} /> Show technician home bases and include in map downloads</label>}
+      <MapDownload title={serviceLabels[service] + ' assignments'} filename={service + '_assignment_map.html'}
+        stores={visible} areas={areas} bases={shownBases} color={color} selected={selected} details={details}
+        disabled={basesEnabled && !baseResult.data} label={row => row[service] || row[service + '_team'] || 'Unassigned'}>
+        Download visible map
+      </MapDownload>
     </div>
+    {basesEnabled && (!baseResult.data ? <Pending error={baseResult.error} /> :
+      <p className="thresholds">{shownBases.length} mapped bases in this view. Map downloads with bases contain private location information.</p>)}
     {error && <p role="alert">{error}</p>}
     <Suspense fallback={<Pending />}><GeographicMap title="Workspace store and territory map"
       areas={areas} stores={visible} fitKey={service + ":" + employee + ":" + areaType} selected={selected} onSelection={setSelected} onStore={toggleStore}
-      colorFor={row => technicianColor(row[idKey] ?? row[teamKey])}
-      describe={row => [row.store_name, row.address, [row.city, row.state, row.zip].filter(Boolean).join(' '),
-        ...Object.entries(serviceLabels).map(([key, name]) => name + ': ' + ([row[key], row[key + '_team']].filter(Boolean).join(' · ') || 'Unassigned'))]} /></Suspense>
+      colorFor={color} describe={details} bases={shownBases} /></Suspense>
     <div className="map-legend" aria-label="Technician legend">
       <Button aria-pressed={employee === 'unassigned'} onClick={() => setEmployee(employee === 'unassigned' ? '' : 'unassigned')}><i style={{ background: technicianColor(null) }} />Unassigned</Button>
       {technicians.map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}
@@ -146,13 +192,18 @@ export function WorkspaceMap({ workspace, onExpired }) {
       <a className="button" href={assignmentExport('all', 'all')}><Download size={16} /> All assignment layers</a>
       <a className="button" href={assignmentExport(service, 'all')}><Download size={16} /> {serviceLabels[service]} assignments</a>
       <a className="button" href={assignmentExport(service, 'unassigned')}><Download size={16} /> Unassigned stores</a>
+      <Button aria-expanded={showUnassigned} onClick={() => setShowUnassigned(value => !value)}>
+        {showUnassigned ? 'Hide unassigned report' : 'Preview unassigned stores'}
+      </Button>
       <a className="button" href={assignmentExport(service, 'coverage')}><Download size={16} /> Geographic coverage</a>
       {recipient && <a className="button" href={assignmentExport(service, 'recipient', recipient)}><Download size={16} /> Selected technician or team</a>}
     </div>
   </Panel>
+  {showUnassigned && <UnassignedStores key={service + ':' + revision}
+    path={path + '/export?scope=unassigned&layer=' + service + '&rev=' + revision} service={service} onExpired={onExpired} />}
   {showRebalance && service !== 'bet' && <Suspense fallback={<Pending />}>
     <TerritoryRebalance key={service} path={path} layer={service} onExpired={onExpired} onSaved={refresh}
-      stores={data.stores.filter(store => store.service_type === 'Standard')} technicianColor={technicianColor}
+      stores={data.stores.filter(store => store.service_type === 'Standard')} technicianColor={technicianColor} bases={bases}
       sourceTechnicians={technicians.filter(option => !option.value.startsWith('team:'))} />
   </Suspense>}
   {!!selectedStores.length && <AssignmentReview key={service + ':' + selected.join(',') + ':' + revision} path={path} service={service}

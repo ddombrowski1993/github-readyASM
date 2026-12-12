@@ -1665,6 +1665,11 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
 def workspace_map(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if "bases" in request.query_params:
+            try:
+                return safe_json(territories.technician_bases(session, request.query_params["bases"]))
+            except ValueError as error:
+                raise ApiError(400, str(error)) from None
         return safe_json(workflows.map_overlays(session))
 
 
@@ -1702,6 +1707,15 @@ def map_assignment_export(request):
         raise ApiError(400, "Choose a valid recipient.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if "preview" in params:
+                page = params["preview"]
+                if (scope != "unassigned" or layer == "all" or raw_recipient or not page.isascii()
+                        or not page.isdecimal() or len(page) > 7 or int(page) < 1):
+                    raise ValueError("Choose a valid unassigned store report page.")
+                frame = territories.assignment_frame(session, layer, scope, None)
+                start = (int(page) - 1) * 25
+                return JSONResponse({"total": len(frame), "columns": list(frame.columns),
+                                     "rows": workflows.json_records(frame.iloc[start:start + 25])})
             content = territories.export_assignments(session, layer, scope, int(raw_recipient) if raw_recipient else None)
         except ValueError as error:
             raise ApiError(400, str(error)) from None

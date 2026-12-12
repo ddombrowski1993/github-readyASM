@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useState } from 'react'
 import { Button, Panel, Select } from './ui'
 import { Pending, post, useResource } from './live'
-import { Grid } from './workflows'
+import { Grid, MapDownload } from './workflows'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const sourceModes = ['Unassigned stores only', 'Pull from selected technicians', 'Pull from overloaded technicians', 'All stores']
@@ -51,7 +51,7 @@ async function downloadMoves(path, payload) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export default function TerritoryRebalance({ path, layer, sourceTechnicians, stores, technicianColor, onExpired, onSaved }) {
+export default function TerritoryRebalance({ path, layer, sourceTechnicians, stores, technicianColor, bases, onExpired, onSaved }) {
   const { data, error } = useResource(path + '/options', onExpired)
   const [mode, setMode] = useState(sourceModes[0])
   const [targets, setTargets] = useState([])
@@ -83,6 +83,17 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
   const pending = groups.length > 0 || marked.length > 0
   const valid = selected.length > 0 && selected.length <= 60
   const current = store => store[layer] || store[layer + '_team'] || 'Unassigned'
+  const color = row => included.has(row.id) ? '#00a86b' : moves.has(row.id) ? '#ff7a00' : technicianColor(row[layer + '_id'])
+  const label = row => included.has(row.id) ? 'Included' : moves.has(row.id) ? 'Excluded' : 'Current · ' + current(row)
+  const affected = new Set(preview?.rows.flatMap(row => [row.proposed_employee_id, row.current_employee_id]))
+  const involvedBases = bases.filter(base => affected.has(base.id))
+  const details = row => {
+    const move = moves.get(row.id)
+    return [row.address, [row.city, row.state].filter(Boolean).join(', '), 'Current · ' + current(row),
+      move && 'Proposed · ' + move.proposed_technician, label(row),
+      Number.isFinite(move?.distance_from_target_home) && move.distance_from_target_home + ' miles from target',
+      move?.reason, move?.review_flag]
+  }
 
   function select(ids) {
     setSelected(ids)
@@ -182,6 +193,9 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
           <Button onClick={() => select([])}>Exclude all</Button>
           <Button disabled={pending} onClick={() => submit('all')}>Full preview Excel</Button>
           <Button disabled={pending || !selected.length} onClick={() => submit('selected')}>Selected moves Excel</Button>
+          <MapDownload title={(layer === 'pmt' ? 'PMT' : 'Calibration') + ' rebalance preview'}
+            filename={layer + '_rebalance_preview_map.html'} stores={stores} bases={involvedBases} disabled={pending}
+            selected={selected} color={color} label={label} details={details}>Download rebalance map</MapDownload>
         </div>
         <Grid id="store_id" rows={preview.rows} columns={{ store_number: 'Store', city: 'City', current_technician: 'Current technician',
           distance_from_current_home: 'Current miles', distance_from_target_home: 'New miles', distance_improvement: 'Miles saved',
@@ -211,9 +225,7 @@ export default function TerritoryRebalance({ path, layer, sourceTechnicians, sto
             setMarked(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
             setConfirm(false)
           }}
-          colorFor={row => included.has(row.id) ? '#00a86b' : moves.has(row.id) ? '#ff7a00' : technicianColor(row[layer + '_id'])}
-          describe={row => [current(row) + ' → ' + (included.has(row.id) ? moves.get(row.id).proposed_technician : 'Keep current'),
-            moves.get(row.id)?.reason || row.address]} /></Suspense>
+          colorFor={color} describe={details} bases={involvedBases} /></Suspense>
         {marked.length > 0 && <Button onClick={() => {
           editGroups([...groups, { ids: marked, target: '' }])
           setMarked([])

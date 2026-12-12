@@ -254,7 +254,19 @@ def history_report(session, params):
             "columns": list(frame.columns), "rows": json_records(frame)}
 
 
-def export_assignments(session, layer, scope, recipient):
+def technician_bases(session, layer):
+    if layer not in ("pmt", "calibration"):
+        raise ValueError("Choose a PMT or Calibration layer.")
+    rows = session.execute(select(
+        Employee.id, Employee.full_name.label("name"), Employee.role, Employee.home_address.label("address"),
+        Employee.home_city.label("city"), Employee.home_state.label("state"),
+        Employee.home_latitude.label("latitude"), Employee.home_longitude.label("longitude")
+    ).where(Employee.active.is_(True), Employee.home_latitude.between(-90, 90),
+            Employee.home_longitude.between(-180, 180)).order_by(Employee.id)).mappings()
+    return [dict(row) for row in rows if employee_role_matches(row["role"], LAYERS[layer])]
+
+
+def assignment_frame(session, layer, scope, recipient):
     stores = territory_reports.stores_query(partial(read_query, session=session))
     group = LAYERS.get(layer)
     if scope == "coverage":
@@ -275,6 +287,11 @@ def export_assignments(session, layer, scope, recipient):
             )
     else:
         raise ValueError("Choose a supported assignment export.")
+    return frame
+
+
+def export_assignments(session, layer, scope, recipient):
+    frame = assignment_frame(session, layer, scope, recipient)
     printable = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
     return excel_bytes(printable)
 

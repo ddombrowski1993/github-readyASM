@@ -50,7 +50,7 @@ function validColor(value) {
 export default function GeographicMap({
   stores, areas = [], routes = [], describe, colorFor = () => '#2563eb', haloFor, title,
   onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, showMarkers = true,
-  onLine, numberFor,
+  onLine, numberFor, bases = [],
 }) {
   const container = useRef(null)
   const mapRef = useRef(null)
@@ -126,6 +126,16 @@ export default function GeographicMap({
         color: ROUTE_COLORS[index % ROUTE_COLORS.length], weight: 3, opacity: .85, dashArray: '7 6', interactive: false,
       }).addTo(layers.routes)
     })
+    for (const base of bases.filter(located)) {
+      const pin = document.createElement('span')
+      pin.className = 'field-map-base'
+      pin.textContent = '⌂'
+      const details = document.createElement('span')
+      details.textContent = [base.name, 'Start / home base', base.address, base.city, base.state].filter(Boolean).join(' · ')
+      L.marker([base.latitude, base.longitude], { title: base.name + ' start / home base',
+        icon: L.divIcon({ className: 'field-map-marker', html: pin, iconSize: [24, 24], iconAnchor: [-9, 30] }) })
+        .bindPopup(details).addTo(layers.markers)
+    }
     const selectedIds = new Set(selected)
     for (const row of showMarkers ? stores.filter(located) : []) {
       const highlighted = selectedIds.has(row.id)
@@ -166,7 +176,7 @@ export default function GeographicMap({
       }
       activeFit.current = fitKey
     }
-  }, [stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers, lineActive, numberFor])
+  }, [stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers, lineActive, numberFor, bases])
 
   useEffect(() => {
     const map = mapRef.current
@@ -207,6 +217,7 @@ export default function GeographicMap({
       <Button icon={Minus} aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()} />
       <Button icon={Plus} aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()} />
       <Button icon={LocateFixed} onClick={() => fit(storeBounds())}>Fit stores</Button>
+      {!!bases.length && <Button onClick={() => fit(storeBounds().extend(L.latLngBounds(bases.map(row => [row.latitude, row.longitude]))))}>Fit stores and bases</Button>}
       {!!areas.length && <Button onClick={() => fit(groups.current?.areas.getBounds())}>Fit territories</Button>}
       <Button icon={RotateCcw} onClick={() => home.current ? fit(home.current) : mapRef.current?.setView(FALLBACK_VIEW, 5)}>Reset view</Button>
       <Button icon={Maximize2} onClick={toggleFullscreen}>{full ? 'Exit full screen' : 'Full screen'}</Button>
