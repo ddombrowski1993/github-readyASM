@@ -1185,7 +1185,9 @@ def work_order_technician_analysis(session, scoped, base, ordered, params, filte
         rows = summary.astype(object).where(summary.notna(), None).to_dict("records")
         return work_order_workbook(summary.columns.tolist(), rows)
     page = work_order_page(session, ordered, params)
-    return {"choices": choices, "total": len(frame), "rows": page, "summary": json_records(summary)}
+    outcomes = frame.groupby(["pm_technician", "normalized_status"]).size().reset_index(name="count")
+    return {"choices": choices, "total": len(frame), "rows": page, "summary": json_records(summary),
+            "outcomes": json_records(outcomes)}
 
 
 def category_labels(row):

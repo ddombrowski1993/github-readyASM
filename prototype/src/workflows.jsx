@@ -926,6 +926,21 @@ function WorkOrderReview({ path, filters, review, onExpired }) {
   </>
 }
 
+function workOrderStacks(rows) {
+  const colors = new Map([['Completed', '#00b86b'], ['Canceled', '#ef4444'], ['Open', '#ff7a00'], ['In Progress', '#2563eb']])
+  const otherColors = ['#9333ea', '#06b6d4', '#db2777', '#64748b']
+  const counts = new Map()
+  for (const { name, status, total } of rows) {
+    if (!colors.has(status)) colors.set(status, otherColors[colors.size % otherColors.length])
+    if (!counts.has(name)) counts.set(name, { name, total: 0 })
+    const row = counts.get(name)
+    row['status:' + status] = total
+    row.total += total
+  }
+  const fields = Object.fromEntries([...colors].map(([status, color]) => ['status:' + status, [status, color]]))
+  return { fields, rows: [...counts.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)) }
+}
+
 function WorkOrderTechnicians({ path, filters, onExpired }) {
   const [opened, setOpened] = useState(false)
   const [technician, setTechnician] = useState('')
@@ -939,11 +954,16 @@ function WorkOrderTechnicians({ path, filters, onExpired }) {
   const { data, error } = useResource(opened ? query : null, onExpired)
   if (!opened) return <Button onClick={() => setOpened(true)}>Load technician performance</Button>
   if (!data) return <Pending error={error} />
-  const outcomes = data.summary.map(row => ({ ...row, other: row.total - row.completed - row.canceled - row.open - row.in_progress }))
+  const { rows: outcomes, fields } = workOrderStacks(data.outcomes.map(row => ({
+    name: row.pm_technician, status: row.normalized_status, total: row.count,
+  })))
+  function focusTechnician(value) { setTechnician(value); setPage(1) }
+  const drill = name => <Button onClick={() => focusTechnician(technician === name ? '' : name)}>
+    {technician === name ? name + ' · Show all technicians' : name}</Button>
   return <>
     <div className="filterbar">
       <Select label="Performance technician" value={technician} options={[{ value: '', label: 'All technicians' }, ...data.choices]}
-        onChange={value => { setTechnician(value); setPage(1) }} />
+        onChange={focusTechnician} />
       {data.summary.length > 0 && <a className="button secondary" href={'/api/' + query + '&format=xlsx'}>
         <Download size={16} />Export technician summary</a>}
     </div>
@@ -952,11 +972,10 @@ function WorkOrderTechnicians({ path, filters, onExpired }) {
       planned: 'Planned', completion_rate: 'Completion rate', cancellation_rate: 'Cancellation rate',
       average_duration: 'Average duration', median_duration_display: 'Median duration', duration_flags: 'Out-of-range flags' }} />
     <div className="dashboard-grid">
-      <Panel title="Corrective vs. planned by technician"><EquipmentStack rows={data.summary} name="pm_technician"
+      <Panel title="Corrective vs. planned by technician"><EquipmentStack rows={data.summary} name="pm_technician" renderName={drill}
         fields={{ corrective: ['Corrective', '#ff7a00'], planned: ['Planned', '#2563eb'] }} /></Panel>
-      <Panel title="Work order outcomes by technician"><EquipmentStack rows={outcomes} name="pm_technician"
-        fields={{ completed: ['Completed', '#00b86b'], canceled: ['Canceled', '#ef4444'], open: ['Open', '#ff7a00'],
-          in_progress: ['In progress', '#2563eb'], other: ['Other', '#8893a3'] }} /></Panel>
+      <Panel title="Work order outcomes by technician"><EquipmentStack rows={outcomes} name="name"
+        renderName={drill} fields={fields} /></Panel>
     </div>
     <Panel title="Technician work orders">
       <Grid id="work_order_id" rows={data.rows} columns={workOrderDetailColumns} />
@@ -983,38 +1002,28 @@ function WorkOrderCategories({ path, filters, onExpired }) {
   const { data, error } = useResource(opened ? path + '?' + params : null, onExpired)
   if (!opened) return <Button onClick={() => setOpened(true)}>Load category analysis</Button>
   if (!data) return <Pending error={error} />
-  function summarize(rows) {
-    const names = new Map()
-    for (const { name, status, total } of rows) {
-      if (!names.has(name)) names.set(name, { name, Completed: 0, Canceled: 0, Open: 0, 'In Progress': 0, Other: 0, total: 0 })
-      const row = names.get(name)
-      const key = ['Completed', 'Canceled', 'Open', 'In Progress'].includes(status) ? status : 'Other'
-      row[key] += total
-      row.total += total
-    }
-    return [...names.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
-  }
-  const categories = summarize(data.categories)
-  const subcategories = summarize(data.subcategories)
-  const fields = { Completed: ['Completed', '#00b86b'], Open: ['Open', '#ff7a00'], 'In Progress': ['In progress', '#2563eb'],
-    Canceled: ['Canceled', '#ef4444'], Other: ['Other', '#8893a3'] }
+  const { rows: categories, fields } = workOrderStacks(data.categories)
+  const { rows: subcategories } = workOrderStacks(data.subcategories)
+  const chooseCategory = value => { setCategory(value); setSubcategory(''); setPage(1) }
+  const chooseSubcategory = value => { setSubcategory(value); setPage(1) }
   return <>
     <div className="filterbar">
       <Select label="Category work type" value={mode} options={[{ value: '', label: 'All work types' }, 'Planned Maintenance', 'Corrective']}
         onChange={value => { setMode(value); setCategory(''); setSubcategory(''); setPage(1) }} />
       <Select label="Top categories" value={limit} options={['10', '20', '50', 'All']} onChange={setLimit} />
       <Select label="Drill into category" value={category} options={[{ value: '', label: 'Choose category' }, ...categories.map(row => row.name)]}
-        onChange={value => { setCategory(value); setSubcategory(''); setPage(1) }} />
+        onChange={chooseCategory} />
       {category && <Select label="Optional subcategory drill-down" value={subcategory}
         options={[{ value: '', label: 'All subcategories' }, ...subcategories.map(row => row.name)]}
-        onChange={value => { setSubcategory(value); setPage(1) }} />}
+        onChange={chooseSubcategory} />}
     </div>
     <Panel title="Category overview"><EquipmentStack rows={limit === 'All' ? categories : categories.slice(0, Number(limit))}
-      name="name" fields={fields} /></Panel>
+      name="name" fields={fields} renderName={name => <Button onClick={() => chooseCategory(name)}>{name}</Button>} /></Panel>
     {category && <>
       <div className="dashboard-grid">
-        <Panel title="Subcategories"><EquipmentStack rows={subcategories} name="name" fields={fields} /></Panel>
-        <Panel title="Line of service"><EquipmentStack rows={summarize(data.services)} name="name" fields={fields} /></Panel>
+        <Panel title="Subcategories"><EquipmentStack rows={subcategories} name="name" fields={fields}
+          renderName={name => <Button onClick={() => chooseSubcategory(name)}>{name}</Button>} /></Panel>
+        <Panel title="Line of service"><EquipmentStack rows={workOrderStacks(data.services).rows} name="name" fields={fields} /></Panel>
       </div>
       <Grid rows={data.summary} columns={{ category: 'Category', subcategory: 'Subcategory', service: 'Line of service',
         work_type_group: 'Work type', total: 'Work orders', completed: 'Completed', canceled: 'Canceled', open: 'Open',
@@ -1621,14 +1630,14 @@ function EquipmentTeam({ path, filters, thresholds, onExpired, onStore, onReport
 function EquipmentStack({ rows, name, fields, renderName }) {
   if (!rows.length) return <p>No results for this chart group.</p>
   const entries = Object.entries(fields)
-  const sum = row => entries.reduce((total, [key]) => total + row[key], 0)
+  const sum = row => entries.reduce((total, [key]) => total + (row[key] ?? 0), 0)
   const max = Math.max(1, ...rows.map(sum))
   return <div className="rankings">
     <p>{entries.map(([, [label]]) => label).join(' · ')}</p>
     {rows.map(row => <div key={row[name]}>
-      {renderName ? renderName(row[name]) : <b>{row[name]}</b>}<small> · {entries.map(([key, [label]]) => `${label} ${row[key]}`).join(' · ')}</small>
+      {renderName ? renderName(row[name]) : <b>{row[name]}</b>}<small> · {entries.map(([key, [label]]) => `${label} ${row[key] ?? 0}`).join(' · ')}</small>
       <div aria-hidden="true" style={{ display: 'flex', height: 8, marginTop: 4, borderRadius: 4, overflow: 'hidden' }}>
-        {entries.map(([key, [, color]]) => <span key={key} style={{ backgroundColor: color, width: `${row[key] * 100 / max}%` }} />)}
+        {entries.map(([key, [, color]]) => <span key={key} style={{ backgroundColor: color, width: `${(row[key] ?? 0) * 100 / max}%` }} />)}
       </div>
     </div>)}
   </div>

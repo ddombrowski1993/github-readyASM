@@ -6813,10 +6813,12 @@ def test_work_order_explorer_filters_and_workspace_isolation(api_environment):
         technician_filters = {"analysis": "technician", "analysis_technician": "Field Technician"}
         technician = client.get(path, params=technician_filters).json()
         assert technician["total"] == 1 and technician["summary"][0]["planned"] == 1
+        assert technician["outcomes"] == [{"pm_technician": "Field Technician", "normalized_status": "Open", "count": 1}]
         assert technician["summary"][0]["completion_rate"] == "0.0%"
         assert technician["summary"][0]["median_duration_display"] == "1 hr 15 min"
         assert technician["rows"][0]["duration_display"] == "1 hr 15 min"
-        assert client.get(path, params={**technician_filters, "analysis_technician": "Absent"}).json()["total"] == 0
+        empty = client.get(path, params={**technician_filters, "analysis_technician": "Absent"}).json()
+        assert empty["total"] == 0 and empty["outcomes"] == []
         tech_export = client.get(path, params={**technician_filters, "format": "xlsx"})
         assert "pm_work_order_technician_summary.xlsx" in tech_export.headers["content-disposition"]
         tech_rows = list(load_workbook(BytesIO(tech_export.content), read_only=True)["Report"].values)
