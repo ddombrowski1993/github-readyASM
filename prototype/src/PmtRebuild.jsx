@@ -7,14 +7,14 @@ import { Grid } from './workflows'
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const describe = row => [row.date, 'Stop ' + row.position, row.action]
 
-export default function PmtRebuild({ plan, path, onSaved, onExpired }) {
+export default function PmtRebuild({ plan, initial, path, onSaved, onExpired }) {
   const people = new Map(plan.people.map(row => [String(row.employee_id), row.technician_name]))
   for (const row of plan.rows) if (row.employee_id != null) people.set(String(row.employee_id), row.technician)
   const first = plan.start.slice(0, 7), last = plan.end.slice(0, 7)
   const today = new Date()
   const month = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0')
   const [form, setForm] = useState({
-    employee: Number(people.keys().next().value), capacity: Math.min(plan.target || 10, 50),
+    employee: Number(people.has(initial) ? initial : people.keys().next().value), capacity: Math.min(plan.target || 10, 50),
     start: month >= first && month <= last ? month : first,
     reason: 'Repair PMT schedule from current Areas and Maps assignments.',
   })

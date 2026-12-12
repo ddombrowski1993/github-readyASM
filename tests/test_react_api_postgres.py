@@ -1865,6 +1865,57 @@ def test_pmt_rebuild_balance(api_environment):
             assert conn.scalar(text("select assigned_brand_team_id from fp_member.stores where id=1")) == 1
 
 
+def test_pmt_health(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    url = "/api/workspaces/3/pmt-manage/1?health=1"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.get(url).status_code == 401
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(url.replace("/3/", "/4/")).status_code == 403
+        assert client.get(url.replace("/1?", "/2?")).status_code == 409
+        for invalid in ("employee=999", "employee=2&month=2026-12", "employee=1&month=abc"):
+            assert client.get(url + "&" + invalid).status_code == 400
+        first, second = client.get(url).json()
+        assert first["Recommended Action"] == second["Recommended Action"] == "Protected - No Changes Needed"
+        assert first["Monthly Target"] == 8 and first["months"] == {"January 2027": 1}
+        assert second["Current Assigned Stores"] == 0 and second["months"] == {}
+        with api_environment.begin() as conn:
+            conn.execute(text("""
+                update fp_member.pmt_schedule_runs set default_monthly_target=1 where id=1;
+                update fp_member.employees set monthly_pmt_store_target=3;
+                insert into fp_member.stores (store_number, active, assigned_pmt_employee_id, created_at, updated_at)
+                values ('202',true,1,now(),now()), ('303',true,1,now(),now()), ('404',true,2,now(),now());
+                insert into fp_member.schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                     pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-01-15',2,2,1,1,'PMT','Scheduled',false,now(),now()),
+                       (1,'2027-02-18',1,3,1,1,'PMT','Completed',false,now(),now()),
+                       (1,'2027-07-01',1,4,2,1,'PMT','Scheduled',false,now(),now()),
+                       (1,'2027-01-15',1,4,2,1,'Calibration','Scheduled',false,now(),now());
+            """))
+        first, second = client.get(url).json()
+        assert first["Months Over Target"] == "January 2027: 2"
+        assert first["Recommended Action"] == second["Recommended Action"] == "Rebuild / Balance Required"
+        assert first["Accounted For"] == 3 and first["Completed"] == 1 and first["Missing From Schedule"] == 0
+        assert second["Monthly Target"] == 3 and second["gaps"]["assigned_not_scheduled"] == ["404"]
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.stores set assigned_pmt_employee_id=2 where id=2"))
+        first, second = client.get(url).json()
+        assert first["Recommended Action"] == second["Recommended Action"] == "Territory Reconciliation Required"
+        assert first["Future Scheduled Stores"] == 1 and first["Scheduled Not Assigned"] == 1
+        assert first["gaps"]["scheduled_no_longer_assigned"] == second["gaps"]["assigned_scheduled_elsewhere"] == ["202"]
+        check = client.get(url + "&employee=1").json()
+        assert [r["Count"] for r in check["summary"]] == [2, 2, 1, 1, 1, 1, 0]
+        assert check["assigned_missing_export"][0]["store_number"] == "303"
+        assert check["stale_scheduled"][0]["assigned_technician"] == "Second PMT"
+        feb = client.get(url + "&employee=1&month=2027-02").json()
+        assert [r["Count"] for r in feb["summary"]] == [2, 0, 0, 0, 0, 2, 0]
+        assert len(client.get(url + "&employee=2").json()["assigned_missing_export"]) == 2
+
+
 def test_pmt_map_route_replacement(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -1912,6 +1963,14 @@ def test_pmt_map_route_replacement(api_environment):
         review = post("preview-route", body)
         assert review.is_success, review.text
         data = review.json()
+        comparison = data["comparison"]
+        assert comparison["proposed"] == {"February 2037": 2, "March 2037": 1}
+        assert comparison["saved"] == comparison["exported"] == {
+            "January 2037": 1, "February 2037": 1, "April 2037": 1,
+        }
+        assert [(row["store_number"], row["saved"], row["exported"]) for row in comparison["missing"]] == [
+            ("404", False, False), ("303", False, False),
+        ]
         assert [(r["store_id"], r["Proposed Date"][:7], r["Proposed Stop"]) for r in data["rows"]] == [
             (4, "2037-02", 1), (3, "2037-02", 2), (2, "2037-03", 1)]
         assert [(r["store_id"], r["action"]) for r in data["current"]] == [(2, "Replace"), (5, "Remove from future route")]

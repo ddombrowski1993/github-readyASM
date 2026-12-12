@@ -2083,6 +2083,8 @@ def pmt_manage_read(request):
     run = request.path_params.get("run")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if run is not None and "health" in request.query_params:
+                return JSONResponse(react_pmt_manage.health(session, run, request.query_params))
             if run is not None and "employee" in request.query_params:
                 return JSONResponse(workflows.json_records(react_pmt_manage.candidates(
                     session, run, int(request.query_params["employee"]), request.query_params.get("direction"),

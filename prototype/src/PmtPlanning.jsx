@@ -42,11 +42,11 @@ export default function PmtPlanning({ workspace, navigate, onExpired }) {
   const { data, error } = useResource(endpoint + '?rev=' + revision, onExpired, true)
   return <><h1>PMT Monthly Scheduler</h1>
     <Panel title="Planning workspace" subtitle="Generate a draft or review a carryover-priority route using current PMT assignments."
-      action={<><Button variant="primary" onClick={() => setManage(!manage)}>{manage ? 'Close schedule manager' : 'Manage published routes'}</Button>
+      action={<div className="help-actions"><Button variant="primary" onClick={() => setManage(!manage)}>{manage ? 'Close schedule manager' : 'Manage published routes'}</Button>
         <Button onClick={() => setAssigning(!assigning)}>{assigning ? 'Close assignments' : 'Import PMT assignments'}</Button>
         <Button onClick={() => { setScheduleFile(null); setImporting(!importing) }}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>
         <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>
-        <Button onClick={() => navigate('Published schedules')}>Published schedules</Button></>} />
+        <Button onClick={() => navigate('Published schedules')}>Published schedules</Button></div>} />
     {assigning && <Suspense fallback={<Pending />}><PmtAssignmentImport key={workspace} workspace={workspace} onExpired={onExpired}
       openSchedule={file => { setScheduleFile(file); setImporting(true); setAssigning(false) }}
       onSaved={() => { setRevision(value => value + 1); setAssignmentRevision(value => value + 1) }} /></Suspense>}

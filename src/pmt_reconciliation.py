@@ -12,14 +12,14 @@ from src.pmt_planning import (
     PMT_RECOMMENDED_ROUTE, add_months, apply_pmt_rotation_priority, assigned_pmt_store_candidates, month_start,
     pmt_monthly_routes, pmt_store_history,
 )
-from src.pmt_schedule_exports import pmt_excel_output_rows, safe_sheet_name
+from src.pmt_schedule_exports import canonicalize_pmt_export_draft, pmt_excel_output_rows, safe_sheet_name
 from src.pmt_schedule_reader import (
     PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, clean, ensure_pmt_schedule_columns, month_label, normalize_schedule_status, to_float,
     pmt_active_item_mask, pmt_canceled_item_mask, pmt_completed_item_mask,
 )
 from src.pmt_schedule_writes import (
     PMT_BACKLOG_OPEN_STATUSES, active_pmt_status_condition, create_pmt_reconciliation_snapshots,
-    distinct_store_count, live_pmt_schedule_item, resequence_pmt_month, scalar_date, scalar_int,
+    distinct_store_count, live_pmt_schedule_item, pmt_ordered_month_counts, resequence_pmt_month, scalar_date, scalar_int,
 )
 from src.scheduler import haversine_miles, order_territory_stores
 
@@ -51,8 +51,11 @@ def assigned_store_ids_for_employee(employee_id, *, query):
     return ids, assigned
 
 
-def technician_schedule_reconciliation(run_items, employee_id, selected_month="All months", *, query):
-    assigned_ids, assigned_df = assigned_store_ids_for_employee(employee_id, query=query)
+def technician_schedule_reconciliation(run_items, employee_id, selected_month="All months", *, query, assigned_df=None):
+    if assigned_df is None:
+        assigned_ids, assigned_df = assigned_store_ids_for_employee(employee_id, query=query)
+    else:
+        assigned_ids = set(assigned_df["store_id"].dropna().astype(int))
     tech_all = filter_manage_scope(run_items, employee_id=employee_id, selected_month=selected_month, status_filter="All")
     tech_active = filter_manage_scope(run_items, employee_id=employee_id, selected_month=selected_month, status_filter="Active")
     tech_completed = filter_manage_scope(run_items, employee_id=employee_id, selected_month=selected_month, status_filter="Completed")
@@ -96,6 +99,191 @@ def technician_schedule_reconciliation(run_items, employee_id, selected_month="A
         "scheduled_no_longer_assigned": scheduled_no_longer_assigned,
         "assigned_scheduled_elsewhere": assigned_scheduled_elsewhere,
     }
+
+
+def active_pmt_employee_summary(*, query):
+    return query(
+        """
+        select
+            e.id as employee_id,
+            e.full_name as technician_name,
+            e.home_address,
+            e.home_city,
+            e.home_state,
+            e.home_zip,
+            e.home_latitude,
+            e.home_longitude,
+            coalesce(e.monthly_pmt_store_target, 10) as monthly_target,
+            count(s.id) as assigned_stores
+        from employees e
+        left join stores s on s.assigned_pmt_employee_id = e.id and s.active = true and coalesce(s.service_type, 'Standard') = 'Standard'
+        where e.active = true
+          and lower(trim(coalesce(e.role, ''))) in (
+              'pmt',
+              'pmt technician',
+              'pm technician',
+              'preventive maintenance technician',
+              'preventative maintenance technician'
+          )
+        group by e.id, e.full_name, e.home_address, e.home_city, e.home_state, e.home_zip, e.home_latitude, e.home_longitude, e.monthly_pmt_store_target
+        order by e.full_name
+        """
+    )
+
+
+def health_technicians(repair_run_items, *, query):
+    repair_tech_options = (
+        repair_run_items[["employee_id", "technician"]].dropna(subset=["employee_id"]).drop_duplicates()
+        if not repair_run_items.empty and {"employee_id", "technician"}.issubset(repair_run_items.columns)
+        else pd.DataFrame(columns=["employee_id", "technician"])
+    )
+    all_repair_pmts = active_pmt_employee_summary(query=query)[["employee_id", "technician_name", "monthly_target"]].rename(columns={"technician_name": "technician"})
+    repair_tech_options = pd.concat([repair_tech_options, all_repair_pmts], ignore_index=True).dropna(subset=["employee_id"]).drop_duplicates("employee_id").sort_values("technician")
+    return repair_tech_options
+
+
+def schedule_health(repair_run_items, repair_tech_options, repair_run_row, *, query, details=False):
+    """Compare one cycle with current assignments, including PMTs without scheduled stops."""
+    assigned = query("""
+        select s.assigned_pmt_employee_id as employee_id, s.id as store_id, s.store_number
+        from stores s join employees e on e.id = s.assigned_pmt_employee_id
+        where s.active = true and coalesce(s.service_type, 'Standard') = 'Standard'
+        order by s.store_number
+    """)
+    by_employee = {employee: rows for employee, rows in assigned.groupby("employee_id")}
+    team_health_rows = []
+    for _, tech_row in repair_tech_options.iterrows():
+        tech_employee_id = scalar_int(tech_row.get("employee_id"), 0)
+        if not tech_employee_id:
+            continue
+        tech_rec = technician_schedule_reconciliation(
+            repair_run_items, tech_employee_id, "All months", query=query,
+            assigned_df=by_employee.get(tech_employee_id, assigned.iloc[:0]),
+        )
+        tech_assigned = int(tech_rec.get("assigned_count", 0))
+        tech_active = int(tech_rec.get("active_count", 0))
+        tech_accounted = int(tech_rec.get("accounted_count", 0))
+        tech_missing = int(tech_rec.get("assigned_not_scheduled_count", 0))
+        tech_wrong = int(tech_rec.get("scheduled_no_longer_assigned_count", 0))
+        tech_elsewhere = int(tech_rec.get("assigned_scheduled_elsewhere_count", 0))
+        run_default_target = scalar_int(repair_run_row.get("default_monthly_target"), 10) or 10
+        tech_target_value = scalar_int(tech_row.get("monthly_target"), 0)
+        monthly_target = max(1, int(tech_target_value or run_default_target or 10))
+        active_rows = tech_rec.get("tech_active", pd.DataFrame())
+        month_counts = (
+            active_rows.groupby("month")["store_id"].nunique().astype(int).to_dict()
+            if not active_rows.empty and {"month", "store_id"}.issubset(active_rows.columns)
+            else {}
+        )
+        over_target_months = {
+            month_name: count
+            for month_name, count in month_counts.items()
+            if int(count) > monthly_target
+        }
+        if tech_wrong or tech_elsewhere:
+            recommendation = "Territory Reconciliation Required"
+        elif tech_missing or over_target_months:
+            recommendation = "Rebuild / Balance Required"
+        else:
+            recommendation = "Protected - No Changes Needed"
+        team_health_rows.append(
+            {
+                "Technician": tech_row.get("technician"),
+                "Current Assigned Stores": tech_assigned,
+                "Future Scheduled Stores": tech_active,
+                "Completed": int(tech_rec.get("completed_count", 0)),
+                "Accounted For": tech_accounted,
+                "Missing From Schedule": tech_missing,
+                "Scheduled Not Assigned": tech_wrong,
+                "Assigned Elsewhere": tech_elsewhere,
+                "Monthly Target": monthly_target,
+                "Months Over Target": ", ".join(f"{month}: {count}" for month, count in sorted(over_target_months.items())),
+                "Recommended Action": recommendation,
+            }
+        )
+        if details:
+            team_health_rows[-1].update(
+                employee_id=tech_employee_id,
+                months=pmt_ordered_month_counts(active_rows),
+                gaps={
+                    key: sorted(set(tech_rec[key]["store_number"].dropna().astype(str)))
+                    if not tech_rec[key].empty else []
+                    for key in ("assigned_not_scheduled", "scheduled_no_longer_assigned", "assigned_scheduled_elsewhere")
+                },
+            )
+    return team_health_rows
+
+
+def pmt_export_alignment_diagnostic(run_items, employee_id, selected_month="All months", *, query):
+    rec = technician_schedule_reconciliation(run_items, employee_id, selected_month, query=query)
+    assigned = rec.get("assigned_df", pd.DataFrame()).copy()
+    raw_active = rec.get("tech_active", pd.DataFrame()).copy()
+    current_active = rec.get("tech_current_active", pd.DataFrame()).copy()
+    export_source = canonicalize_pmt_export_draft(run_items) if isinstance(run_items, pd.DataFrame) and not run_items.empty else ensure_pmt_schedule_columns(pd.DataFrame())
+    if selected_month != "All months" and "month_start" in export_source.columns:
+        export_source = export_source[export_source["month_start"] == selected_month].copy()
+    export_rows = (
+        export_source[pd.to_numeric(export_source.get("employee_id"), errors="coerce").fillna(-1).astype(int) == int(employee_id)].copy()
+        if not export_source.empty and "employee_id" in export_source.columns
+        else ensure_pmt_schedule_columns(pd.DataFrame())
+    )
+
+    def id_set(df):
+        return set(df["store_id"].dropna().astype(int).tolist()) if not df.empty and "store_id" in df.columns else set()
+
+    assigned_ids = id_set(assigned)
+    raw_active_ids = id_set(raw_active)
+    current_active_ids = id_set(current_active)
+    export_ids = id_set(export_rows)
+    stale_scheduled = raw_active[
+        ~pd.to_numeric(raw_active.get("store_id"), errors="coerce").fillna(-1).astype(int).isin(assigned_ids)
+    ].copy() if not raw_active.empty and "store_id" in raw_active.columns else ensure_pmt_schedule_columns(pd.DataFrame())
+    assigned_missing_export = assigned[
+        ~pd.to_numeric(assigned.get("store_id"), errors="coerce").fillna(-1).astype(int).isin(export_ids)
+    ].copy() if not assigned.empty and "store_id" in assigned.columns else pd.DataFrame()
+    export_extra = export_rows[
+        ~pd.to_numeric(export_rows.get("store_id"), errors="coerce").fillna(-1).astype(int).isin(assigned_ids)
+    ].copy() if not export_rows.empty and "store_id" in export_rows.columns else ensure_pmt_schedule_columns(pd.DataFrame())
+    summary = pd.DataFrame(
+        [
+            {"Metric": "Current assigned stores", "Count": len(assigned_ids)},
+            {"Metric": "Raw active schedule stores under this PMT", "Count": len(raw_active_ids)},
+            {"Metric": "Current-assigned active schedule stores", "Count": len(current_active_ids)},
+            {"Metric": "Export-visible stores", "Count": len(export_ids)},
+            {"Metric": "Stale active schedule stores excluded from export", "Count": len(id_set(stale_scheduled))},
+            {"Metric": "Assigned stores missing from export", "Count": len(id_set(assigned_missing_export))},
+            {"Metric": "Export stores not assigned to this PMT", "Count": len(id_set(export_extra))},
+        ]
+    )
+    return {
+        "summary": summary,
+        "assigned_missing_export": assigned_missing_export,
+        "stale_scheduled": stale_scheduled,
+        "export_extra": export_extra,
+        "export_rows": export_rows,
+    }
+
+
+def schedule_month_counts(df, technician_column="technician", month_column="month", store_column="store_id", technician=None):
+    if df.empty or month_column not in df.columns:
+        return {}
+    if list(df.columns).count(month_column) != 1:
+        return {}
+    if store_column in df.columns and list(df.columns).count(store_column) != 1:
+        return {}
+    if technician and technician_column in df.columns and list(df.columns).count(technician_column) != 1:
+        return {}
+    scoped = df.copy()
+    if technician and technician_column in scoped.columns:
+        scoped = scoped[scoped[technician_column].fillna("").astype(str) == str(technician)].copy()
+    if scoped.empty:
+        return {}
+    count_column = store_column if store_column in scoped.columns else None
+    if count_column:
+        counts = scoped.groupby(month_column, dropna=False)[count_column].nunique()
+    else:
+        counts = scoped.groupby(month_column, dropna=False).size()
+    return {str(month): int(count) for month, count in counts.items()}
 
 
 def pmt_schedule_conflicts(run_items):

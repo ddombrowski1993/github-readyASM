@@ -115,7 +115,7 @@ function RouteEditor({ employee, stores, plan, layers, path, onExpired, onSaved,
           (vertices ? ' points skipped' : ' stores outside corridor'))
       } else if (action === 'preview-route') {
         setReview(result); setConfirmed(false)
-      } else onSaved({ ...result, action: 'map' })
+      } else onSaved({ ...result, action: 'map', technician: plan.people.find(row => row.employee_id === employee)?.technician_name })
     } catch (failure) {
       setReview(null); setConfirmed(false)
       if (failure.status === 401) onExpired()
@@ -182,6 +182,7 @@ function RouteEditor({ employee, stores, plan, layers, path, onExpired, onSaved,
     </>}
     {review && <>
       <h3>Proposed dates · {review.rows.length} stops</h3>
+      <RouteComparison comparison={review.comparison} />
       {review.end > plan.end && <p role="alert">Saving extends the plan through {review.end}.</p>}
       <Grid id="store_id" rows={review.rows.map(row => ({ ...row, date: row['Proposed Date'].slice(0, 10) }))}
         columns={{ 'Route Order': 'Route order', store_number: 'Store', date: 'Date', 'Proposed Stop': 'Monthly stop',
@@ -195,4 +196,21 @@ function RouteEditor({ employee, stores, plan, layers, path, onExpired, onSaved,
       <Button variant="primary" disabled={busy || !confirmed} onClick={() => send('apply-route')}>Apply map route</Button>
     </>}
   </>
+}
+
+function RouteComparison({ comparison }) {
+  const { proposed, saved, exported, missing } = comparison
+  const months = [...new Set([...Object.keys(proposed), ...Object.keys(saved), ...Object.keys(exported)])]
+    .sort((a, b) => Date.parse(a) - Date.parse(b))
+  return <details>
+    <summary>Preview vs saved route and export · {missing.length} stores to check</summary>
+    <p>Saved stops include active records outside this cycle. The current export uses the selected cycle only. New stops will be missing until you apply the route.</p>
+    <Grid id="month" columns={{ month: 'Month', preview: 'Proposed', saved: 'Saved', exported: 'Current export' }}
+      rows={months.map(month => ({ month, preview: proposed[month] || 0, saved: saved[month] || 0, exported: exported[month] || 0 }))} />
+    {!!missing.length && <Grid id="store_id" rows={missing.map(row => ({ ...row,
+      saved: row.saved ? 'Yes' : 'No', exported: row.exported ? 'Yes' : 'No',
+      reason: row.saved ? 'Saved but missing from export' : 'Missing from saved route',
+    }))} columns={{ store_number: 'Store', 'Proposed Month': 'Proposed month', 'Route Order': 'Order',
+      'Proposed Stop': 'Monthly stop', saved: 'Saved', exported: 'In export', reason: 'Difference' }} />}
+  </details>
 }

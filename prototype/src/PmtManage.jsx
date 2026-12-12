@@ -8,6 +8,7 @@ const GeographicMap = lazy(() => import('./GeographicMap'))
 const PmtAddStops = lazy(() => import('./PmtAddStops'))
 const PmtRebuild = lazy(() => import('./PmtRebuild'))
 const PmtMapRoute = lazy(() => import('./PmtMapRoute'))
+const PmtHealth = lazy(() => import('./PmtHealth'))
 const key = row => String(row.schedule_item_id)
 const month = row => row.schedule_date.slice(0, 7)
 const choice = row => ({ value: key(row), label: '#' + row.sequence_number + ' · Store ' + row.store_number })
@@ -17,11 +18,13 @@ export default function PmtManage({ workspace, navigate, onExpired, layers }) {
   const [revision, setRevision] = useState(0)
   const [selection, setSelection] = useState('')
   const [message, setMessage] = useState('')
+  const [receipt, setReceipt] = useState(null)
   const runs = useResource(endpoint + '?rev=' + revision, onExpired)
   const selected = selection || String(runs.data?.[0]?.id || '')
   const path = selected ? endpoint + '/' + selected : null
   const detail = useResource(path && path + '?rev=' + revision, onExpired)
   function saved(result) {
+    setReceipt(result.action === 'map' ? result : null)
     if (result.action === 'delete-plan') {
       setMessage('Deleted ' + result.name + ' · ' + result.count + ' stops removed.' +
         (result.snapshots ? ' A read-only snapshot is available under Published schedules.' : ''))
@@ -49,21 +52,29 @@ export default function PmtManage({ workspace, navigate, onExpired, layers }) {
   return <Panel title="Manage published PMT schedules" subtitle="Edit active routes without changing store assignments."
     action={<Button onClick={() => navigate('Schedule reconciliation')}>Reconcile assignments</Button>}>
     {message && <p role="status">{message}</p>}
+    {receipt && <details open>
+      <summary>Saved route verification · {receipt.technician}</summary>
+      <Grid id="month" rows={Object.keys(receipt.employee_month_counts).sort((a, b) => Date.parse(a) - Date.parse(b)).map(month => ({
+        month, proposed: receipt.expected_month_counts[month] || 0, exported: receipt.export_month_counts[month] || 0,
+        total: receipt.employee_month_counts[month],
+      }))} columns={{ month: 'Month', proposed: 'Proposed stops', exported: 'Verified in export', total: 'All active PMT stops' }} />
+    </details>}
     {!runs.data ? <Pending error={runs.error} /> : !selected ? <p>No published schedules yet.</p> : <>
       <div className="filterbar">
         <Select label="Published PMT plan" value={selected}
           options={runs.data.map(run => ({ value: String(run.id), label: run.run_name + ' · #' + run.id }))}
-          onChange={id => { setMessage(''); setSelection(id) }} />
-        <Button onClick={() => { setMessage(''); setRevision(value => value + 1) }}>Reload plan</Button>
+          onChange={id => { setMessage(''); setReceipt(null); setSelection(id) }} />
+        <Button onClick={() => { setMessage(''); setReceipt(null); setRevision(value => value + 1) }}>Reload plan</Button>
       </div>
       {!detail.data ? <Pending error={detail.error} /> :
-        <Plan key={selected + ':' + revision} plan={detail.data} layers={layers} path={path} onExpired={onExpired} onSaved={saved} />}
+        <Plan key={selected + ':' + revision} plan={detail.data} layers={layers} path={path} navigate={navigate} onExpired={onExpired} onSaved={saved} />}
     </>}
   </Panel>
 }
 
-function Plan({ plan, layers, ...actions }) {
+function Plan({ plan, layers, navigate, ...actions }) {
   const [tool, setTool] = useState('')
+  const [rebuildId, setRebuildId] = useState('')
   const { counts, rows } = plan
   const people = new Map(rows.filter(row => row.employee_id != null).map(row => [String(row.employee_id), row.technician]))
   const [technician, setTechnician] = useState(String(rows.find(row => row.editable)?.employee_id ?? people.keys().next().value ?? ''))
@@ -90,16 +101,19 @@ function Plan({ plan, layers, ...actions }) {
     {!!plan.cleanup.outside.length && <Cleanup plan={plan} {...actions} />}
     {!!plan.cleanup.conflicts.length && <Conflicts plan={plan} {...actions} />}
     <div className="filterbar">
+      <Button onClick={() => setTool(tool === 'health' ? '' : 'health')}>{tool === 'health' ? 'Close health review' : 'Schedule health'}</Button>
       {!!plan.people.length && <Button variant="primary" onClick={() => setTool(tool === 'map' ? '' : 'map')}>
         {tool === 'map' ? 'Close map builder' : 'Map Route Builder'}
       </Button>}
       {!!plan.people.length && <Button onClick={() => setTool(tool === 'add' ? '' : 'add')}>{tool === 'add' ? 'Close add stores' : 'Add or transfer assigned stores'}</Button>}
-      {!!(plan.people.length || people.size) && <Button onClick={() => setTool(tool === 'rebuild' ? '' : 'rebuild')}>
+      {!!(plan.people.length || people.size) && <Button onClick={() => { setRebuildId(technician); setTool(tool === 'rebuild' ? '' : 'rebuild') }}>
         {tool === 'rebuild' ? 'Close rebuild' : 'Rebuild / Balance'}
       </Button>}
     </div>
     {tool === 'add' && <Suspense fallback={<Pending />}><PmtAddStops plan={plan} {...actions} /></Suspense>}
-    {tool === 'rebuild' && <Suspense fallback={<Pending />}><PmtRebuild plan={plan} {...actions} /></Suspense>}
+    {tool === 'health' && <Suspense fallback={<Pending />}><PmtHealth plan={plan} navigate={navigate}
+      onRebuild={id => { setRebuildId(id); setTool('rebuild') }} {...actions} /></Suspense>}
+    {tool === 'rebuild' && <Suspense fallback={<Pending />}><PmtRebuild plan={plan} initial={rebuildId} {...actions} /></Suspense>}
     {tool === 'map' && <Suspense fallback={<Pending />}><PmtMapRoute plan={plan} layers={layers} initial={technician} {...actions} /></Suspense>}
     {people.size ? <>
       <div className="filterbar">

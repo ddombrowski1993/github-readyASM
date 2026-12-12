@@ -12,7 +12,8 @@ from src import pmt_planning as planning, pmt_schedule_reader as reader, pmt_sch
 from src.models import AuditLog, Employee, PMTScheduleRun, ScheduleItem, Store
 from src.pmt_carryover import lock_import_writes
 from src.pmt_reconciliation import (
-    PMT_ACTIVE_STATUS_VALUES, pmt_manage_run_items, pmt_schedule_conflicts, resolve_pmt_conflicts_keep_assigned,
+    PMT_ACTIVE_STATUS_VALUES, health_technicians, pmt_export_alignment_diagnostic, pmt_manage_run_items,
+    pmt_schedule_conflicts, resolve_pmt_conflicts_keep_assigned, schedule_health, schedule_month_counts,
 )
 from src.react_territories import TerritoryConflict
 from src.react_workflows import json_records
@@ -111,6 +112,58 @@ def route(session, run_id, *, lock=False):
         },
     }
     return {**result, "version": _version(result)}
+
+
+def health(session, run_id, params):
+    """Published cycle health and optional technician export diagnostics."""
+    from src.react_pmt_planning import calendar_month
+
+    run = session.get(PMTScheduleRun, run_id)
+    if not run or writes.normalize_run_status(run.status) != "published":
+        raise TerritoryConflict("Choose a published plan.")
+    query = partial(reader.read_query, session=session)
+    rows = reader.get_current_active_pmt_schedule_rows(run_id, include_completed=True, session=session)
+    people = health_technicians(rows, query=query)
+    if "employee" not in params:
+        return schedule_health(rows, people, {"default_monthly_target": run.default_monthly_target},
+                               query=query, details=True)
+
+    employee = writes.scalar_int(params["employee"])
+    if employee not in people["employee_id"].values:
+        raise ValueError("Choose a technician on this schedule or an active PMT.")
+    month = calendar_month(params["month"]) if params.get("month") else "All months"
+    if month != "All months" and not planning.month_start(run.cycle_start) <= month <= run.cycle_end:
+        raise ValueError("Choose a month within this schedule.")
+    check = pmt_export_alignment_diagnostic(rows, employee, month, query=query)
+    fields = ["store_number", "city", "state", "assigned_technician", "technician", "schedule_date",
+              "sequence_number", "status", "schedule_source", "scheduled_technician", "scheduled_date"]
+    return {
+        "summary": json_records(check["summary"]),
+        **{key: json_records(check[key].reindex(columns=fields))
+           for key in ("assigned_missing_export", "stale_scheduled", "export_extra")},
+    }
+
+
+def route_comparison(session, run_id, employee, proposal):
+    # The original saved-row check deliberately includes stops outside the cycle.
+    raw = pmt_manage_run_items(run_id, query=partial(reader.read_query, session=session))
+    saved = raw[reader.pmt_active_item_mask(raw) & raw["employee_id"].eq(employee)] if not raw.empty else raw
+    exported = reader.get_current_active_pmt_schedule_rows(run_id, session=session)
+    exported = exported[exported["employee_id"].eq(employee)]
+    saved_ids = set(saved["store_id"]) if not saved.empty else set()
+    exported_ids = set(exported["store_id"])
+    missing = proposal.loc[
+        ~proposal["store_id"].isin(saved_ids & exported_ids),
+        ["store_id", "store_number", "Proposed Month", "Route Order", "Proposed Stop"],
+    ].copy()
+    missing["saved"] = missing["store_id"].isin(saved_ids)
+    missing["exported"] = missing["store_id"].isin(exported_ids)
+    return {
+        "proposed": schedule_month_counts(proposal, month_column="Proposed Month"),
+        "saved": schedule_month_counts(saved),
+        "exported": schedule_month_counts(exported),
+        "missing": json_records(missing),
+    }
 
 
 def candidates(session, run_id, employee, direction):
@@ -259,6 +312,8 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
               "end": max(plan["end"], max(proposed_dates.values()).isoformat())}
     signature = _version([plan["version"], employee, notes, capacity, replace, result])
     if not save:
+        if replace:
+            result["comparison"] = route_comparison(session, run_id, employee, proposal)
         return {**result, "signature": signature}
     if data.get("confirm") is not True or data.get("signature") != signature:
         raise TerritoryConflict("Review the proposed dates, order and transfers again before saving.")
@@ -284,6 +339,8 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
         raise TerritoryConflict("The route failed saved-stop validation. No changes were saved.") from None
     if applied.get("error") or applied["saved"] != len(selected) or applied["export_visible_rows"] != len(selected):
         raise TerritoryConflict(applied.get("error") or "The saved stops did not match the review. No changes were saved.")
+    if replace and applied["expected_month_counts"] != applied["export_month_counts"]:
+        raise TerritoryConflict("Export months do not match this proposal. No changes were saved.")
     if replace and applied["superseded"] != len(affected):
         raise TerritoryConflict("Replaced stops differ from the review. No changes were saved.")
     session.commit()
