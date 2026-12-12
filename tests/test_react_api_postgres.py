@@ -4049,6 +4049,33 @@ def test_settings_browser_lifecycle(api_environment, monkeypatch):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_equipment_browser_parts(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    from src import react_api
+
+    pdf_reader = pytest.importorskip("pypdf").PdfReader
+    monkeypatch.setenv("FIELD_PLANNER_REPORT_FIXTURE", str(tmp_path))
+    monkeypatch.setattr(react_api, "EQUIPMENT_EXPORT_LIMITS", {"pdf": 1, "xlsx": 1})
+    run_browser_workflow(monkeypatch, "equipment_parts.cjs")
+    for label, count in [("Store", 2), ("Outstanding Equipment", 3), ("equipment", 2)]:
+        ids = []
+        for part in range(1, count + 1):
+            name = f"{label}-{part}"
+            workbook = load_workbook(tmp_path / f"{name}.xlsx", read_only=True)
+            rows = list(workbook.active.values)
+            assert f"Part {part} of {count}" in rows[1][0]
+            workbook.close()
+            pdf = pdf_reader(tmp_path / f"{name}.pdf")
+            content = " ".join(page.extract_text() for page in pdf.pages)
+            assert f"Part {part} of {count}" in content
+            for value in ("WO-complete", "WO-open"):
+                if value in rows[5]:
+                    assert value in content.replace("\n", "")
+                    ids.append(value)
+        assert sorted(ids) == (["WO-open"] if count == 3 else ["WO-complete", "WO-open"])
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_equipment_browser_lifecycle(api_environment, monkeypatch):
     from src.build_info import build_identifier
     monkeypatch.setenv("RENDER_GIT_COMMIT", "abcdef1234567890abcdef1234567890abcdef12")

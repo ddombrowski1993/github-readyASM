@@ -2080,6 +2080,26 @@ function EquipmentPerformance({ activation, path, filters, thresholds, onExpired
   </>
 }
 
+function EquipmentDownloads({ parts, query, label }) {
+  return <div className="filterbar">{[['xlsx', 'Excel'], ['pdf', 'PDF']].map(([format, kind]) => {
+    const path = '/api/' + query + '&format=' + format
+    const limit = parts?.limits?.[format]
+    const text = 'Download ' + label + ' ' + kind
+    if (!limit || parts.total <= limit) return <a key={format} className="button secondary" href={path}>
+      <Download size={16} />{text}</a>
+    const count = Math.ceil(parts.total / limit)
+    const href = new URL(path, window.location.origin)
+    href.searchParams.set('review', parts.review)
+    return <details key={format + parts.review}><summary>{text} · {count} parts</summary>
+      <p>Each part covers the listed rows across report sections. Charts reflect that part only.</p>
+      <div className="filterbar">{Array.from({ length: count }, (_, index) =>
+        <a className="button secondary" key={index} href={href.pathname + href.search + '&part=' + (index + 1)}>
+          <Download size={16} />Part {index + 1} · {(index * limit + 1).toLocaleString()}–{Math.min(parts.total, (index + 1) * limit).toLocaleString()}
+        </a>)}</div>
+    </details>
+  })}</div>
+}
+
 function EquipmentOutstanding({ activation, path, filters, referenceRevision, thresholds, onExpired, onStore }) {
   const [open, setOpen] = useSectionLoad(activation)
   const [message, setMessage] = useState('')
@@ -2122,7 +2142,6 @@ function EquipmentOutstanding({ activation, path, filters, referenceRevision, th
   }
   const highest = data.equipment[0]
   const selectedStore = data.stores.includes(store) ? store : data.stores[0]
-  const reportRows = data.total + data.equipment.length + data.technicians.length
   return <>
     <div className="filterbar">
       <Select label="Outstanding schedule source" value={data.source} options={data.sources} onChange={setSource} />
@@ -2194,9 +2213,7 @@ function EquipmentOutstanding({ activation, path, filters, referenceRevision, th
             catch { setMessage('Select and copy ' + row.wo + ' from the table.') }
           }}>Copy {row.wo}</Button><Button onClick={() => onStore(row.store, data.source)}>View equipment store {row.store}</Button></>} />
         <Pager page={page} total={data.total} setPage={setPage} />
-        {data.total > 0 && <div className="filterbar">{[['xlsx', 'Excel', 125000], ['pdf', 'PDF', 5000]].map(([format, label, limit]) =>
-          reportRows <= limit && <a key={format} className="button secondary" href={'/api/' + query + '&format=' + format}>
-            <Download size={16} />Download Outstanding Equipment {label}</a>)}</div>}
+        {data.total > 0 && <EquipmentDownloads parts={data.parts} query={query} label="Outstanding Equipment" />}
       </Panel>
     </> : <p className="empty">No outstanding equipment work orders match this population.</p>}
   </>
@@ -2274,9 +2291,7 @@ function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevisio
         }}>Copy {row.wo}</Button>} />
       {message && <p role="status">{message}</p>}
       <Pager page={page} total={data.total} setPage={setPage} />
-      {data.total > 0 && <div className="filterbar">{[['xlsx', 'Excel', 125000], ['pdf', 'PDF', 5000]].map(([format, label, limit]) =>
-        data.total <= limit && <a key={format} className="button secondary" href={'/api/' + query + '&format=' + format}>
-          <Download size={16} />Download Store {label}</a>)}</div>}
+      {data.total > 0 && <EquipmentDownloads parts={data.parts} query={query} label="Store" />}
     </> : <Pending error={error} />)}
   </details>
 }
@@ -2352,9 +2367,7 @@ function EquipmentReports({ activation, path, filters, referenceRevision, onExpi
     </div>
     {preview && (report.data ? <>
       <h3>{report.data.title}</h3><p>{report.data.context}</p>
-      {report.data.has_data ? <div className="filterbar">{[['xlsx', 'Excel', 125000], ['pdf', 'PDF', 5000]].map(([format, label, limit]) =>
-        report.data.row_count <= limit ? <a key={format} className="button secondary" href={'/api/' + reviewedPath + '&format=' + format}><Download size={16} />Download equipment {label}</a>
-          : <span key={format}>{label} requires {limit.toLocaleString()} rows or fewer.</span>)}</div>
+      {report.data.has_data ? <EquipmentDownloads parts={report.data.parts} query={reviewedPath} label="equipment" />
         : <p>No report data matches the selected options.</p>}
       {report.data.sections.map(section => <EquipmentReportSection key={section.title + report.data.review}
         section={section} path={reviewedPath} onExpired={onExpired} />)}

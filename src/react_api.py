@@ -2979,9 +2979,46 @@ def equipment_compare_snapshots(request):
         return JSONResponse(workflows.equipment_snapshot_comparison(session, previous, current, filters))
 
 
-def equipment_document(title, context, tables, output, filename):
+EQUIPMENT_EXPORT_LIMITS = {"pdf": 5000, "xlsx": 125000}
+
+
+def equipment_parts(title, context, tables, revision=None):
+    total = sum(map(len, tables.values()))
+    # Keep wide, styled Excel tables within the same memory budget as narrower reports.
+    width = max((len(frame.columns) for frame in tables.values() if len(frame)), default=1)
+    limits = {**EQUIPMENT_EXPORT_LIMITS, "xlsx": min(EQUIPMENT_EXPORT_LIMITS["xlsx"], 300000 // max(width, 1))}
+    if total <= min(limits.values()):
+        return {}
+    return {"total": total, "limits": limits,
+            "review": revision or workflows.equipment_report_revision(title, context, tables)}
+
+
+def equipment_document(title, context, tables, output, filename, params, parts):
     from src.equipment_reporting_exports import excel_report, pdf_report
 
+    limit = parts.get("limits", EQUIPMENT_EXPORT_LIMITS)[output]
+    total = parts.get("total", 0)
+    if total > limit:
+        if params.get("review") != parts["review"]:
+            raise ApiError(409, "Refresh the report and download all parts from the same preview.")
+        value = params.get("part", "")
+        count = (total + limit - 1) // limit
+        if not re.fullmatch(r"[1-9][0-9]{0,7}", value) or int(value) > count:
+            raise ApiError(400, "Choose an available report part.")
+        start = (int(value) - 1) * limit
+        end = min(start + limit, total)
+        offset = 0
+        selected = {}
+        for name, frame in tables.items():
+            first, last = max(0, start - offset), min(len(frame), end - offset)
+            if first < last or (frame.empty and int(value) == 1):
+                selected[name] = frame.iloc[first:last]
+            offset += len(frame)
+        tables = selected
+        context += f" · Part {value} of {count} · Rows {start + 1:,}–{end:,} of {total:,}"
+        filename += f"-part-{value}"
+    elif "part" in params:
+        raise ApiError(409, "The selection changed. Refresh the report before downloading.")
     if output == "pdf":
         body, mime = pdf_report(title, context, tables), "application/pdf"
     else:
@@ -3078,12 +3115,13 @@ def equipment_outstanding(request):
             result, context, tables = workflows.equipment_outstanding(session, snapshot, filters, params, page)
         except ValueError as error:
             raise ApiError(400, str(error)) from None
+    title = "Outstanding Equipment PM Report"
+    parts = equipment_parts(title, context, tables)
     if output is None:
-        return JSONResponse(result)
-    limit = 5000 if output == "pdf" else 125000
-    if not result["total"] or sum(map(len, tables.values())) > limit:
-        raise ApiError(400, f"Choose filters with open work and no more than {limit:,} report rows.")
-    return equipment_document("Outstanding Equipment PM Report", context, tables, output, "outstanding-equipment")
+        return JSONResponse({**result, "parts": parts})
+    if not result["total"]:
+        raise ApiError(400, "Choose filters with open work.")
+    return equipment_document(title, context, tables, output, "outstanding-equipment", params, parts)
 
 
 def equipment_store_detail(request):
@@ -3106,18 +3144,19 @@ def equipment_store_detail(request):
     if result is None:
         raise ApiError(404, "No authorized work orders or schedule rows match this store.")
     details, table = result
-    if output is None:
-        start = (page - 1) * 25
-        return JSONResponse({**details, "total": len(table), "orders": workflows.json_records(table.iloc[start:start + 25])})
-    limit = 5000 if output == "pdf" else 125000
-    if not 0 < len(table) <= limit:
-        raise ApiError(400, f"Choose a store status with data and no more than {limit:,} rows.")
     context = f"{details['number']} · {snapshot['cycle']} · Data as of {snapshot['date']}"
     for key in ("equipment", "status"):
         if params.get(key):
             context += " · " + params[key]
-    return equipment_document("Equipment Store Report", context, {"Work Orders": table}, output,
-                              f"equipment-store-{details['number']}")
+    title, tables = "Equipment Store Report", {"Work Orders": table}
+    parts = equipment_parts(title, context, tables)
+    if output is None:
+        start = (page - 1) * 25
+        return JSONResponse({**details, "parts": parts, "total": len(table),
+                             "orders": workflows.json_records(table.iloc[start:start + 25])})
+    if table.empty:
+        raise ApiError(400, "Choose a store status with data.")
+    return equipment_document(title, context, tables, output, f"equipment-store-{details['number']}", params, parts)
 
 
 def equipment_report(request):
@@ -3143,6 +3182,7 @@ def equipment_report(request):
     title, context, tables, has_data = report
     row_count = sum(len(table) for table in tables.values())
     revision = workflows.equipment_report_revision(title, context, tables)
+    parts = equipment_parts(title, context, tables, revision)
     if "review" in params and params["review"] != revision:
         raise ApiError(409, "Report data changed. Preview the report again before continuing.")
     if output is None:
@@ -3154,12 +3194,11 @@ def equipment_report(request):
                 return JSONResponse(workflows.equipment_preview_page(section, tables[section], int(params.get("page", "1"))))
             except ValueError:
                 raise ApiError(400, "Choose a valid report page.") from None
-        return JSONResponse({"title": title, "context": context, "has_data": has_data, "row_count": row_count, "review": revision,
+        return JSONResponse({"title": title, "context": context, "has_data": has_data, "row_count": row_count, "review": revision, "parts": parts,
                              "sections": [workflows.equipment_preview_page(name, table, 1) for name, table in tables.items()]})
-    limit = 5000 if output == "pdf" else 125000
-    if not has_data or row_count > limit:
-        raise ApiError(400, f"Choose a report with data and no more than {limit:,} rows.")
-    return equipment_document(title, context, tables, output, "equipment-report")
+    if not has_data:
+        raise ApiError(400, "Choose a report with data.")
+    return equipment_document(title, context, tables, output, "equipment-report", params, parts)
 
 
 def equipment_planned_progress(request):
