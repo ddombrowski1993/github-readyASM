@@ -110,19 +110,65 @@ function WeeklyWork({ activity, navigate }) {
 }
 
 const completion = row => row.scheduled ? row.completed / row.scheduled : -1
+const attainment = row => row.profile_target ? row.completed_stores / row.profile_target : -1
 const pmtSort = {
   'Highest completion': (a, b) => completion(b) - completion(a),
   'Lowest completion': (a, b) => completion(a) - completion(b),
   'Highest workload': (a, b) => b.scheduled - a.scheduled,
   'Most remaining': (a, b) => (b.scheduled - b.completed) - (a.scheduled - a.completed),
+  'Monthly goal attainment': (a, b) => attainment(b) - attainment(a),
 }
+function PmtTrend({ month, trend, onMonth }) {
+  const [year, number] = month.split('-').map(Number)
+  const periods = Array.from({ length: 12 }, (_, index) => {
+    const first = new Date(Date.UTC(year, number - 12 + index, 1))
+    const key = first.toISOString().slice(0, 7)
+    const rows = trend.filter(row => row.month === key)
+    const sum = field => rows.reduce((total, row) => total + row[field], 0)
+    const scheduled = sum('scheduled')
+    const completed = sum('completed')
+    return { key, scheduled, completed, remaining: scheduled - completed, exceptions: sum('exceptions'),
+      rate: scheduled ? Math.round(100 * completed / scheduled) + '%' : '—' }
+  })
+  const yearRows = periods.filter(row => row.key.startsWith(month.slice(0, 4)))
+  const scheduled = yearRows.reduce((total, row) => total + row.scheduled, 0)
+  const completed = yearRows.reduce((total, row) => total + row.completed, 0)
+  const prior = periods[10]
+  const peak = Math.max(...periods.map(row => row.scheduled), 1)
+  return <>
+    <div className="import-counts">
+      <span><b>{scheduled ? Math.round(completed * 100 / scheduled) + '% · ' + completed + ' / ' + scheduled : 'Unavailable'}</b>Year through {month}</span>
+      <span><b>{prior.scheduled ? prior.remaining : 'Unavailable'}</b>Without completion in {prior.key}</span>
+      <span><b>{prior.scheduled ? prior.exceptions : 'Unavailable'}</b>Carryover statuses in {prior.key}</span>
+    </div>
+    <div className="pmt-trend" role="group" aria-label="PMT completion by month">
+      {periods.map(row => {
+        const label = row.key + (row.scheduled ? ' · ' + row.completed + ' of ' + row.scheduled + ' completed · ' + row.rate : ' · No schedule data')
+        return <button key={row.key} title={label} aria-label={label} aria-pressed={row.key === month} disabled={!row.scheduled}
+          onClick={() => onMonth(row.key)}>
+          <b>{row.rate}</b>
+          <span className="pmt-trend-track">
+            <span style={{ height: 100 * row.remaining / peak + '%' }} />
+            <span style={{ height: 100 * row.completed / peak + '%' }} />
+          </span>
+          <span>{row.key.slice(2).replace('-', '/')}</span>
+        </button>
+      })}
+    </div>
+    <p className="thresholds">Monthly stops (YY/MM) · Green shows completed stops, blue shows the rest. Select a month to inspect it. A dash means no schedule records.</p>
+  </>
+}
+
 function PmtProgress({ workspace, onExpired, navigate }) {
   const [month, setMonth] = useState('')
   const [employee, setEmployee] = useState('')
   const [order, setOrder] = useState('Highest completion')
-  const { data, error } = useResource('workspaces/' + workspace + '/dashboard/pmt?' + new URLSearchParams({ month }), onExpired, true)
+  const [scope, setScope] = useState('current')
+  const { data, error } = useResource('workspaces/' + workspace + '/dashboard/pmt?' + new URLSearchParams({ month, scope }), onExpired)
   const rows = data?.technicians ?? []
+  const people = new Map((data?.trend ?? []).map(row => [String(row.employee_id), row.technician]))
   const visible = rows.filter(row => !employee || String(row.employee_id) === employee).sort(pmtSort[order])
+  const trend = (data?.trend ?? []).filter(row => !employee || String(row.employee_id) === employee)
   const scheduled = visible.reduce((total, row) => total + row.scheduled, 0)
   const completed = visible.reduce((total, row) => total + row.completed, 0)
   const percent = scheduled ? Math.round(completed * 100 / scheduled) : null
@@ -132,23 +178,38 @@ function PmtProgress({ workspace, onExpired, navigate }) {
       <label className="select-control">Month <input type="month" aria-label="Month" value={month || data?.month || ''}
         onChange={event => { setMonth(event.target.value); setEmployee('') }} /></label>
       <Select label="Technician" value={employee} onChange={setEmployee} options={[
-        { label: 'All technicians', value: '' }, ...rows.map(row => ({ label: row.technician, value: String(row.employee_id) })),
+        { label: 'All technicians', value: '' }, ...[...people].map(([value, label]) => ({ value, label })),
+        ...(employee && !people.has(employee) ? [{ value: employee, label: 'No records in this period' }] : []),
       ]} />
+      <Select label="Schedule scope" value={scope} onChange={value => { setScope(value); setEmployee('') }}
+        options={[{ value: 'current', label: 'Current schedules' }, { value: 'original', label: 'Original dashboard · all rows' }]} />
       <Select label="Rank by" value={order} onChange={setOrder} options={Object.keys(pmtSort)} />
     </div>
     {error ? <Pending error={error} /> : !data ? <Pending /> : <>
+      <p className="thresholds">{scope === 'current' ? 'Uses View Schedule exclusions for drafts, historical copies and removed stops.'
+        : 'Includes draft, archived and snapshot rows for comparison with Streamlit. A stop may appear more than once.'}</p>
       <div className="import-counts">
-        <span><b>{scheduled}</b>Scheduled stops</span><span><b>{completed}</b>Completed stops</span>
-        <span><b>{scheduled - completed}</b>Stops without completion</span>
+        <span><b>{scheduled || 'Unavailable'}</b>Scheduled stops</span><span><b>{scheduled ? completed : 'Unavailable'}</b>Completed stops</span>
+        <span><b>{scheduled ? scheduled - completed : 'Unavailable'}</b>Stops without completion</span>
         <span><b>{percent == null ? 'Unavailable' : percent + '%'}</b>Completion</span>
-        <span><b>{data.backlog.carryover}</b>Carryover entries</span>
-        <span><b>{data.backlog.overdue}</b>Overdue backlog entries</span>
+        <span><b>{scheduled ? visible.reduce((n, r) => n + r.exceptions, 0) : 'Unavailable'}</b>Carryover statuses</span>
+        <span><b>{scheduled ? visible.reduce((n, r) => n + r.overdue, 0) : 'Unavailable'}</b>Past due scheduled stops</span>
       </div>
-      <div className="rankings">{visible.map(row => <div className="rank-row" key={String(row.employee_id)}>
+      <div className="rankings">{visible.map(row => <button className="rank-row pmt-rank" key={String(row.employee_id)}
+        onClick={() => setEmployee(employee ? '' : String(row.employee_id))} aria-pressed={!!employee}>
         <b>{row.technician}</b><Progress value={Math.round(completion(row) * 100)} />
         <span>{Math.round(completion(row) * 100)}%</span><small>{row.completed} / {row.scheduled}</small>
-      </div>)}</div>
+        <small>{row.scheduled - row.completed} remaining · {row.exceptions + row.cancelled} exceptions</small>
+        <small>{row.profile_target ? row.completed_stores + ' / ' + row.profile_target + ' stores · ' + Math.round(attainment(row) * 100) + '% of current target' : 'Profile target unavailable'}</small>
+      </button>)}</div>
       {!visible.length && <p className="empty">No recorded PMT stops match the selected month and technician.</p>}
+      <p className="thresholds">Targets compare distinct completed stores with the technician’s current profile. Historical overrides are unavailable.
+        Carryover statuses include not completed, needs rescheduling, rescheduled, rain delay and skipped. Exceptions also include cancellations.</p>
+      {trend.length > 0 && <PmtTrend month={data.month} trend={trend} onMonth={setMonth} />}
+      <div className="filterbar"><Button onClick={() => navigate('PMT Monthly Scheduler')}>Monthly scheduler</Button>
+        <Button onClick={() => navigate('Carryover & Backlog')}>Workspace backlog</Button>
+        <span>{data.backlog.carryover} carryover · {data.backlog.not_scheduled} not scheduled · {data.backlog.overdue} overdue</span>
+      </div>
     </>}
   </Panel>
 }

@@ -1397,17 +1397,29 @@ def save_equipment_import(session, actor, filename, prepared, params):
     return {"id": snapshot_id, "created": created}
 
 
-def pmt_dashboard_summary(session, month):
+def pmt_dashboard_summary(session, month, scope="original"):
+    from src.schedule_views import CURRENT_SCHEDULE
+
     next_month = date(month.year + (month.month == 12), month.month % 12 + 1, 1)
-    stats = records(session.execute(text("""
+    start = next_month.replace(year=next_month.year - 1)
+    schedule_filter = CURRENT_SCHEDULE if scope == "current" else ""
+    trend = records(session.execute(text(f"""
         select si.employee_id, coalesce(e.full_name, 'Unassigned') as technician,
+               to_char(si.schedule_date, 'YYYY-MM') as month,
                count(*) as scheduled, count(*) filter (where si.status = 'Completed') as completed,
-               count(*) filter (where si.status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped')) as exceptions
+               count(distinct si.store_id) filter (where si.status = 'Completed') as completed_stores,
+               count(*) filter (where si.status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped')) as exceptions,
+               count(*) filter (where si.status = 'Cancelled') as cancelled,
+               count(*) filter (where si.schedule_date < :today and si.status in ('Scheduled','Rescheduled')
+                                 and si.rain_delay is not true) as overdue,
+               case when e.active and e.monthly_pmt_store_target > 0 then e.monthly_pmt_store_target end as profile_target
         from schedule_items si left join employees e on si.employee_id = e.id
-        where si.work_type = 'PMT' and si.schedule_date >= :start and si.schedule_date < :end
-        group by si.employee_id, e.full_name
-        order by scheduled desc, technician
-    """), {"start": month, "end": next_month}))
+        where si.work_type = 'PMT' and si.schedule_date >= :start and si.schedule_date < :end {schedule_filter}
+        group by si.employee_id, e.full_name, e.active, e.monthly_pmt_store_target, to_char(si.schedule_date, 'YYYY-MM')
+        order by month, scheduled desc, technician, si.employee_id
+    """), {"start": start, "end": next_month, "today": date.today()}))
+    month_key = month.strftime("%Y-%m")
+    stats = [row for row in trend if row["month"] == month_key]
     counts = records(session.execute(text("""
         select count(*) filter (where status in ('Carryover','Not Completed','Skipped')) as carryover,
                count(*) filter (where status = 'Not Scheduled') as not_scheduled,
@@ -1416,7 +1428,7 @@ def pmt_dashboard_summary(session, month):
         where status in ('Not Scheduled','Not Completed','Carryover','Overdue','Skipped')
     """)))[0]
     return {
-        "month": month.strftime("%Y-%m"), "technicians": stats, "backlog": counts,
+        "month": month_key, "technicians": stats, "backlog": counts, "trend": trend, "scope": scope,
         "scheduled": sum(row["scheduled"] for row in stats), "completed": sum(row["completed"] for row in stats),
         "exceptions": sum(row["exceptions"] for row in stats),
     }

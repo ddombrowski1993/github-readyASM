@@ -1101,6 +1101,47 @@ def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(a
         assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 2
 
 
+def test_pmt_dashboard_trend_and_target_scope(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("set local search_path to fp_member")
+        conn.exec_driver_sql("""
+            update employees set monthly_pmt_store_target=case when id=1 then 2 else null end;
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('Service copy','2027-01-01','2027-06-30',6,10,'Snapshot',now(),now());
+            insert into schedule_items(schedule_id, schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            select 1,d::date,1,1,employee,run,'PMT',status,false,now(),now()
+            from (values ('2026-03-28',1,1,'Completed'),('2026-04-01',1,1,'Not Completed'),
+                         ('2027-02-01',1,1,'Rain Delay'),('2027-03-01',1,1,'Completed'),
+                         ('2027-03-02',1,1,'Completed'),('2027-03-03',1,1,'Skipped'),
+                         ('2027-03-04',1,1,'Cancelled'),('2027-03-05',2,1,'Scheduled'),
+                         ('2027-03-01',1,2,'Completed'),('2027-03-01',1,3,'Completed'),
+                         ('2027-03-01',1,1,'Archived'),('2027-04-01',1,1,'Completed')) as v(d,employee,run,status);
+        """)
+    origin = "https://field-planner.example.test"
+    endpoint = "/api/workspaces/3/dashboard/pmt?month=2027-03"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        for user in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
+            result = client.get(endpoint + "&scope=current")
+            assert result.is_success, result.text
+            current = result.json()
+            original = client.get(endpoint + "&scope=original").json()
+            assert (original["scheduled"], original["completed"], original["exceptions"]) == (8, 4, 1)
+            assert (current["scheduled"], current["completed"], current["exceptions"]) == (5, 2, 1)
+            first, second = current["technicians"]
+            assert (first["completed_stores"], first["profile_target"], first["cancelled"]) == (1, 2, 1)
+            assert second["profile_target"] is None
+            assert [row["month"] for row in current["trend"]] == ["2026-04", "2027-01", "2027-02", "2027-03", "2027-03"]
+            assert current["trend"][2]["exceptions"] == 1
+            assert client.get(endpoint + "&scope=other").status_code == 400
+            if user == "member":
+                assert client.get(endpoint.replace("/3/", "/4/") + "&scope=current").status_code == 403
+
+
 def test_weekly_workday_dashboard(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

@@ -1139,6 +1139,9 @@ def edit_record(request, data):
 
 def pmt_dashboard(request):
     schema = workspace_schema(request)
+    scope = request.query_params.get("scope", "original")
+    if scope not in ("current", "original"):
+        raise ApiError(400, "Choose a PMT schedule scope.")
     month = request.query_params.get("month") or date.today().strftime("%Y-%m")
     try:
         start = date.fromisoformat(month + "-01")
@@ -1147,7 +1150,7 @@ def pmt_dashboard(request):
     if not 1900 <= start.year <= 9998:
         raise ApiError(400, "Choose a valid month.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        return JSONResponse(workflows.pmt_dashboard_summary(session, start))
+        return JSONResponse(workflows.pmt_dashboard_summary(session, start, scope))
 
 
 async def weekly_pm_report_upload(request):
