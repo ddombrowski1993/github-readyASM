@@ -81,6 +81,7 @@ from src.pmt_planning import (
 )
 from src.smart_import import scan_issue_rows, scan_workbook
 from src.schedule_views import MANAGED_PMT_RUNS
+from src.pmt_run_reports import historical_route, schedule_history
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, section_header, sidebar_nav, step_flow
 
 
@@ -5595,27 +5596,11 @@ with tab_history:
         "View current active PMT schedules separately from historical snapshots and revisions.",
         "gray",
     )
-    history_runs = safe_query(
-        """
-        select r.id, r.run_name, r.status, r.cycle_start, r.cycle_end, r.months,
-               r.technician_count, r.store_count, r.unscheduled_count, r.created_by, r.created_at, r.notes
-        from pmt_schedule_runs r
-        order by r.created_at desc, r.id desc
-        """,
-        use_cache=False,
-    )
+    history_runs = schedule_history(safe_query)
     if history_runs.empty:
         st.info("No PMT schedule history is available yet.")
     else:
-        history_runs = history_runs.copy()
-        cycle_end = pd.to_datetime(history_runs["cycle_end"], errors="coerce")
-        past_run = cycle_end.lt(pd.Timestamp(month_start(date.today())))
-        status = history_runs["status"].map(normalize_run_status)
-        history_runs["Schedule Type"] = "Current or upcoming"
-        history_runs.loc[past_run, "Schedule Type"] = "Past cycle"
-        history_runs.loc[status.isin(PMT_NON_EDITABLE_RUN_STATUSES), "Schedule Type"] = "Historical / snapshot"
-        history_runs.loc[status.eq("deleted"), "Schedule Type"] = "Deleted"
-        st.dataframe(history_runs.drop(columns=["notes"]), use_container_width=True, hide_index=True)
+        st.dataframe(history_runs, use_container_width=True, hide_index=True)
 
         run_lookup = history_runs.set_index("id")
         history_run = st.selectbox(
@@ -5638,9 +5623,7 @@ with tab_history:
             )
             if technician != "All technicians":
                 history_items = history_items[history_items["technician"].eq(technician)]
-            history_route = history_items.sort_values(["technician", "month_start", "sequence_number", "schedule_date"])[
-                ["technician", "month", "schedule_date", "sequence_number", "store_number", "address", "city", "state", "status"]
-            ].rename(columns={"sequence_number": "stop_number"})
+            history_route = historical_route(history_items)
             st.dataframe(history_route, use_container_width=True, hide_index=True)
             if technician != "All technicians":
                 route_month = st.selectbox(

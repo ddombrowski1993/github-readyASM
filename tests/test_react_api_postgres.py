@@ -3938,6 +3938,58 @@ def test_edited_rebalance_and_filtered_exports(api_environment):
             ]
 
 
+def test_pmt_saved_history_preserves_inactive_stops_and_workbook(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.pmt_schedule_runs
+                (run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('Saved review','2025-01-01','2025-06-30',6,8,'Snapshot',now(),now()),
+                   ('Removed plan','2024-01-01','2024-06-30',6,8,'Deleted',now(),now());
+            insert into fp_member.schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,employee_id,pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2025-01-01',4,1,1,3,'PMT','Cancelled',false,now(),now()),
+                   (1,'2025-01-10',3,1,1,3,'PMT','Completed',false,now(),now()),
+                   (1,'2025-02-01',1,1,1,3,'PMT','Archived',false,now(),now()),
+                   (1,'2025-02-06',2,1,2,3,'PMT','Skipped',false,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-history"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(path).status_code == 401
+        for user in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
+            if user != "admin":
+                assert client.get(path.replace("/3/", "/4/")).status_code == 403
+                assert client.get(path.replace("/3/", "/4/") + "/3?format=xlsx").status_code == 403
+            runs = client.get(path).json()
+            assert len(runs) == 4
+            assert {row["id"]: row["Schedule Type"] for row in runs if row["id"] >= 3} == {
+                3: "Historical / snapshot", 4: "Deleted",
+            }
+            assert all("notes" not in row for row in runs)
+            assert client.get(path + "/2").json()["rows"] == []
+            assert client.get(path + "/99").status_code == 404
+            assert client.get(path + "/3?employee=999&format=xlsx").status_code == 400
+            stops = client.get(path + "/3").json()["rows"]
+            assert [stop["status"] for stop in stops] == ["Completed", "Cancelled", "Archived", "Skipped"]
+            assert [stop["stop_number"] for stop in stops] == [3, 4, 1, 2]
+            assert all("home_latitude" not in row for row in stops)
+            book = load_workbook(BytesIO(client.get(path + "/3?employee=1&format=xlsx").content))
+            header, *records = book.active.values
+            assert header == ("technician", "month", "schedule_date", "stop_number", "store_number",
+                              "address", "city", "state", "status")
+            assert [(row[0], row[2].date(), row[3], row[-1]) for row in records] == [
+                ("Field Technician", date(2025, 1, 10), 3, "Completed"),
+                ("Field Technician", date(2025, 1, 1), 4, "Cancelled"),
+                ("Field Technician", date(2025, 2, 1), 1, "Archived"),
+            ]
+            assert client.get("/api/workspaces/3/published-schedules/2").status_code == 404
+
+
 def test_pmt_run_register_preview_and_exports(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

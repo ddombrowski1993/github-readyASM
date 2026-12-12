@@ -1570,6 +1570,44 @@ def combined_schedule(request):
                          "projection": projection, "progress": progress, "bet_status": bet_status})
 
 
+def pmt_history(request):
+    from src.pmt_reconciliation import pmt_manage_run_items
+    from src.pmt_run_reports import historical_route, schedule_history
+    from src.pmt_schedule_exports import pmt_excel_output_rows
+    from src.pmt_schedule_reader import read_query
+    from src.schedule_views import report_bytes
+
+    schema = workspace_schema(request)
+    identifier = request.path_params.get("run")
+    params = request.query_params
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        query = partial(read_query, session=session)
+        if identifier is None:
+            return JSONResponse(workflows.json_records(schedule_history(query)))
+        if not session.scalar(text("select 1 from pmt_schedule_runs where id=:id"), {"id": identifier}):
+            raise ApiError(404, "This saved run is unavailable.")
+        items = pmt_manage_run_items(identifier, query=query)
+    if params.get("format") not in (None, "xlsx"):
+        raise ApiError(400, "Choose Excel for saved route history.")
+    if items.empty:
+        if params.get("format"):
+            raise ApiError(400, "This run has no saved stops.")
+        return JSONResponse({"rows": [], "technicians": []})
+    people = items[["employee_id", "technician"]].dropna().drop_duplicates().sort_values("technician")
+    employee = params.get("employee")
+    if employee:
+        if not employee.isascii() or not employee.isdecimal() or len(employee) > 9 or not people["employee_id"].eq(int(employee)).any():
+            raise ApiError(400, "Choose a technician with saved stops in this run.")
+        items = items[items["employee_id"] == int(employee)]
+    route = historical_route(items)
+    if params.get("format"):
+        return Response(report_bytes(pmt_excel_output_rows(route), "xlsx", "Saved PMT route"),
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f"attachment; filename=pmt_saved_route_{identifier}.xlsx"})
+    route = route.join(items[["schedule_item_id", "latitude", "longitude", "employee_id"]])
+    return JSONResponse({"rows": workflows.json_records(route), "technicians": workflows.json_records(people)})
+
+
 def schedule_runs(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -3957,6 +3995,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/weather", weather_forecast),
         Route("/api/workspaces/{workspace}/schedule-view", combined_schedule),
         Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),
+        Route("/api/workspaces/{workspace}/pmt-history", pmt_history),
+        Route("/api/workspaces/{workspace}/pmt-history/{run:int}", pmt_history),
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
         Route("/api/workspaces/{workspace}/map", workspace_map),
         Route("/api/workspaces/{workspace}/landscaping", landscaping_map),

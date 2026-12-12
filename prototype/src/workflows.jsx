@@ -401,17 +401,32 @@ function AssignmentHistory({ path, options, onExpired }) {
   </>
 }
 
+const PmtHistory = lazy(() => import('./PmtHistory'))
+
 export function PublishedSchedules({ workspace, initialRun = '', onExpired }) {
+  const [history, setHistory] = useState(false)
+  return <><h1>Published schedules</h1>
+    <div className="filterbar">
+      <Button aria-pressed={!history} onClick={() => setHistory(false)}>Published routes</Button>
+      <Button aria-pressed={history} onClick={() => setHistory(true)}>Schedule history and revisions</Button>
+    </div>
+    {history ? <Suspense fallback={<Pending />}><PmtHistory workspace={workspace} initialRun={initialRun} onExpired={onExpired} /></Suspense> :
+      <PublishedRoutes workspace={workspace} initialRun={initialRun} onExpired={onExpired} />}
+  </>
+}
+
+function PublishedRoutes({ workspace, initialRun, onExpired }) {
   const base = 'workspaces/' + workspace + '/published-schedules'
   const { data, error } = useResource(base, onExpired)
   const [selected, setSelected] = useState(initialRun)
   const run = selected ? data?.find(row => String(row.id) === selected) : data?.[0]
-  return <><h1>Published schedules</h1>
+  return <>
     {!data ? <Pending error={error} /> : !run && selected ? <Panel title="Schedule unavailable">
       <p role="alert">The selected schedule is no longer available in this workspace.</p>
       <Button onClick={() => setSelected('')}>Browse available schedules</Button>
     </Panel> : run ? <>
-      <Panel title="PMT schedule runs"><Select label="Schedule run" value={String(run.id)} options={data.map(row => ({ value: String(row.id), label: row.run_name + ' · ' + row.status }))}
+      <Panel title="PMT schedule runs"><Select label="Schedule run" value={String(run.id)} options={data.map(row => ({ value: String(row.id),
+        label: '#' + row.id + ' · ' + row.run_name + ' · ' + row.cycle_start + ' to ' + row.cycle_end + ' · ' + row.status }))}
         onChange={setSelected} /></Panel><ScheduleRun key={run.id} run={run} base={base} onExpired={onExpired} />
     </> : <Panel title="PMT schedule runs"><p className="empty">No published or historical PMT schedules are available.</p></Panel>}
   </>
