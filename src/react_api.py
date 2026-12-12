@@ -3124,10 +3124,20 @@ def equipment_report(request):
         return JSONResponse(options)
     title, context, tables, has_data = report
     row_count = sum(len(table) for table in tables.values())
+    revision = workflows.equipment_report_revision(title, context, tables)
+    if "review" in params and params["review"] != revision:
+        raise ApiError(409, "Report data changed. Preview the report again before continuing.")
     if output is None:
-        return JSONResponse({"title": title, "context": context, "has_data": has_data, "row_count": row_count,
-                             "sections": [{"title": name, "total": len(table), "columns": list(table.columns),
-                                           "rows": workflows.json_records(table.head(20))} for name, table in tables.items()]})
+        section = params.get("preview_section")
+        if section is not None:
+            if section not in tables:
+                raise ApiError(400, "Choose a section from this report.")
+            try:
+                return JSONResponse(workflows.equipment_preview_page(section, tables[section], int(params.get("page", "1"))))
+            except ValueError:
+                raise ApiError(400, "Choose a valid report page.") from None
+        return JSONResponse({"title": title, "context": context, "has_data": has_data, "row_count": row_count, "review": revision,
+                             "sections": [workflows.equipment_preview_page(name, table, 1) for name, table in tables.items()]})
     limit = 5000 if output == "pdf" else 125000
     if not has_data or row_count > limit:
         raise ApiError(400, f"Choose a report with data and no more than {limit:,} rows.")

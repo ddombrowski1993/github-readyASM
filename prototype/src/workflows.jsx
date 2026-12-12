@@ -1478,8 +1478,9 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
     <EquipmentSnapshotHistory key={JSON.stringify([filters, overviewTech])} initialTech={overviewTech} path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
     <details className="panel" ref={reportPanel}><summary>Generate equipment reports</summary>
-      <EquipmentReports key={JSON.stringify([filters, reportPreset?.revision])} path={base + '/' + snapshot.id + '/report'}
-        filters={filters} referenceRevision={referenceRevision} onExpired={onExpired} preset={reportPreset} />
+      <EquipmentReports key={JSON.stringify([filters, overviewTech, referenceRevision, reportPreset?.revision])} path={base + '/' + snapshot.id + '/report'}
+        filters={overviewTech && !reportPreset ? { ...filters, overview_technician: overviewTech } : filters}
+        referenceRevision={referenceRevision} onExpired={onExpired} preset={reportPreset} />
     </details>
     <EquipmentReferenceImport path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
       onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
@@ -2080,6 +2081,17 @@ function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevisio
   </details>
 }
 
+function EquipmentReportSection({ section, path, onExpired }) {
+  const [page, setPage] = useState(1)
+  const { data, error } = useResource(page > 1 ? path + '&preview_section=' + encodeURIComponent(section.title) + '&page=' + page : null, onExpired)
+  const view = page === 1 ? section : data
+  return <details>
+    <summary>{section.title} · {section.total.toLocaleString()} rows</summary>
+    {view ? <Grid rows={view.display} columns={view.labels} /> : <Pending error={error} />}
+    {section.total > 20 && <Pager page={page} total={section.total} size={20} setPage={setPage} allowJump />}
+  </details>
+}
+
 function EquipmentReports({ path, filters, referenceRevision, onExpired, preset }) {
   const [open, setOpen] = useState(Boolean(preset))
   const [settings, setSettings] = useState({
@@ -2098,7 +2110,8 @@ function EquipmentReports({ path, filters, referenceRevision, onExpired, preset 
   for (const name of technicians) params.append('technician', name)
   if (settings.template === 'Custom Report') for (const section of sections) params.append('section', section)
   const previewPath = path + '?' + params
-  const report = useResource(preview === previewPath ? preview : null, onExpired)
+  const report = useResource(preview?.path === previewPath ? preview.path + '&refresh=' + preview.refresh : null, onExpired)
+  const reviewedPath = previewPath + '&review=' + report.data?.review
   const update = (key, value) => { setSettings(current => ({ ...current, [key]: value })); setPreview(null) }
   const selectedValues = event => Array.from(event.target.selectedOptions, option => option.value)
   if (!open) return <p><Button onClick={() => setOpen(true)}>Load equipment report options</Button></p>
@@ -2134,19 +2147,16 @@ function EquipmentReports({ path, filters, referenceRevision, onExpired, preset 
         <select multiple value={sections} onChange={event => { setSections(selectedValues(event)); setPreview(null) }}>
           {data.sections.map(name => <option key={name}>{name}</option>)}
         </select></label>}
-      <Button variant="primary" onClick={() => setPreview(previewPath)}>Preview equipment report</Button>
+      <Button variant="primary" disabled={report.pending} onClick={() => setPreview({ path: previewPath, refresh: Date.now() })}>Preview equipment report</Button>
     </div>
     {preview && (report.data ? <>
       <h3>{report.data.title}</h3><p>{report.data.context}</p>
       {report.data.has_data ? <div className="filterbar">{[['xlsx', 'Excel', 125000], ['pdf', 'PDF', 5000]].map(([format, label, limit]) =>
-        report.data.row_count <= limit ? <a key={format} className="button secondary" href={'/api/' + previewPath + '&format=' + format}><Download size={16} />Download equipment {label}</a>
+        report.data.row_count <= limit ? <a key={format} className="button secondary" href={'/api/' + reviewedPath + '&format=' + format}><Download size={16} />Download equipment {label}</a>
           : <span key={format}>{label} requires {limit.toLocaleString()} rows or fewer.</span>)}</div>
         : <p>No report data matches the selected options.</p>}
-      {report.data.sections.map(section => <details key={section.title}>
-        <summary>{section.title} · {section.total.toLocaleString()} rows</summary>
-        <Grid rows={section.rows} columns={Object.fromEntries(section.columns.map(column => [column, column.replaceAll('_', ' ')]))} />
-        {section.total > section.rows.length && <p>Showing the first {section.rows.length} rows. Downloads include the complete section.</p>}
-      </details>)}
+      {report.data.sections.map(section => <EquipmentReportSection key={section.title + report.data.review}
+        section={section} path={reviewedPath} onExpired={onExpired} />)}
     </> : <Pending error={report.error} />)}
   </>
 }

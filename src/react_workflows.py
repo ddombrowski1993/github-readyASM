@@ -795,6 +795,26 @@ def equipment_incomplete(session, snapshot, filters, params, page):
     }
 
 
+def equipment_report_revision(title, context, tables):
+    digest = sha256(json.dumps([title, context]).encode())
+    for name, table in tables.items():
+        digest.update(json.dumps([name, list(table.columns), len(table)], default=str).encode())
+        digest.update(pd.util.hash_pandas_object(table, index=False).values.tobytes())
+    return digest.hexdigest()
+
+
+def equipment_preview_page(name, table, page):
+    from src.equipment_reporting_exports import label, present
+
+    start = (page - 1) * 20
+    if page < 1 or (page > 1 and start >= len(table)):
+        raise ValueError("Choose a page in the selected section.")
+    rows = json_records(table.iloc[start:start + 20])
+    return {"title": name, "total": len(table), "columns": list(table.columns), "rows": rows,
+            "labels": {key: label(key) for key in table.columns},
+            "display": [{key: present(value, key) for key, value in row.items()} for row in rows]}
+
+
 def equipment_report(session, snapshot, filters, params):
     from src.equipment_report_tables import TEMPLATES, report_tables
 
@@ -803,6 +823,8 @@ def equipment_report(session, snapshot, filters, params):
     sources, source, regional_plan = equipment_schedule_source(session, cycle, params.get("source"))
     regional, config = equipment_reporting_data(session, snapshot)
     scoped, _, plan = equipment_schedule_scope(session, cycle, regional, filters, regional_plan)
+    if params.get("overview_technician"):
+        scoped = scoped[scoped["technician"].eq(params["overview_technician"])]
     baseline = regional
     for key in ("equipment", "status"):
         if key in filters:

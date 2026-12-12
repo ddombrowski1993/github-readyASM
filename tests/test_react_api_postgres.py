@@ -6587,6 +6587,30 @@ def test_equipment_report_templates_preview_and_download(api_environment):
         assert client.get(path, params={**params, "source": "none"}).status_code == 200
         assert client.get(path, params={**params, "section": "unknown"}).status_code == 400
         assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("""
+                insert into fp_member.equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+                select 1, 'Sample-'||n, '101', '101', 'PM', 'Second PMT', 'second pmt', true, 'Area Manager',
+                  'area manager','Regional Manager','Director','Accepted','Accepted','Ice Maker','','','January','','','',''
+                from generate_series(1,21) n
+            """)
+        assert client.get(path, params={**params, "format": "xlsx", "review": preview["review"]}).status_code == 409
+        params = {"template": "Custom Report", "section": "All Work Orders", "overview_technician": "Second PMT"}
+        first = client.get(path, params=params).json()
+        assert first["row_count"] == 21 and len(first["sections"][0]["rows"]) == 20
+        reviewed = {**params, "review": first["review"]}
+        second = {**reviewed, "preview_section": "All Work Orders", "page": 2}
+        last = client.get(path, params=second).json()
+        assert {row["wo"] for row in first["sections"][0]["rows"] + last["rows"]} == {f"Sample-{n}" for n in range(1,22)}
+        assert client.get(path, params={**second, "page": 3}).status_code == 400
+        assert client.get(path, params={**second, "preview_section": "Team Performance"}).status_code == 400
+        assert client.get(path.replace("/3/", "/4/"), params=second).status_code == 403
+        assert client.get(path, params={**reviewed, "format": "pdf"}).content.startswith(b"%PDF")
+        book = load_workbook(BytesIO(client.get(path, params={**reviewed, "format": "xlsx"}).content), read_only=True)
+        assert {cell for row in book.active.values for cell in row if str(cell).startswith("Sample-")} == {f"Sample-{n}" for n in range(1,22)}
+        book.close()
 
 
 def test_equipment_settings_persist_and_affect_report_calculations(api_environment):
