@@ -1309,6 +1309,28 @@ function rankEquipment(rows, field, order) {
   return [...rows].sort((a, b) => Number(a[metric] == null) - Number(b[metric] == null) ||
     direction * (a[metric] - b[metric]) || b.eligible - a.eligible || (a[field] || '').localeCompare(b[field] || ''))
 }
+function EquipmentDefinitions({ data }) {
+  const { benchmarks: values, criteria } = data
+  const number = value => value == null ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: 3 })
+  const rate = value => value == null ? '—' : number(value * 100) + '%'
+  return <details className="panel">
+    <summary>Benchmarks and calculation definitions</summary>
+    <p>The benchmark includes all authorized teams for the selected equipment. Schedule references never change operational PMT schedules.</p>
+    <Grid rows={[{ ...values, completion: rate(values.completion), workload: number(values.workload),
+      median_workload: number(values.median_workload), open_per_tech: number(values.open_per_tech) }]}
+      columns={{ total: 'Work orders', closed: 'Closed complete', open: 'Open', accepted: 'Accepted', wip: 'In progress',
+        cancelled: 'Cancelled', unknown: 'Unmapped', completion: 'Completion', technicians: 'Technicians', workload: 'Average workload',
+        open_per_tech: 'Open per technician', stores: 'Stores', named_asms: 'Named ASMs', median_workload: 'Median workload' }} />
+    <ul>
+      <li>Completion divides closed complete orders by accepted, in-progress and closed complete orders combined. Cancelled and unmapped statuses are separate.</li>
+      <li>Workload counts eligible orders assigned to identifiable people. Each contributing technician counts once. Open work includes accepted and in-progress orders.</li>
+      <li>Benchmark completions apply the authorized completion rate to the selected eligible workload. Differences are in percentage points.</li>
+      <li>Ties share a rank. Schedule completion uses weighted, distinct work orders. Unmatched stores appear separately.</li>
+    </ul>
+    <p>Heavy workload ≥ {rate(criteria.heavy)} · Low workload ≤ {rate(criteria.low)} · Material difference {number(criteria.gap * 100)} points</p>
+  </details>
+}
+
 function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   const [filters, setFilters] = useState(initial?.filters || {})
   const [assignee, setAssignee] = useState(initial?.technician || '')
@@ -1363,7 +1385,8 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
       setReportPreset(null)
       setFilters(Object.fromEntries([...Object.entries(filters).filter(([name]) => Object.keys(fields).indexOf(name) < index), ...(value ? [[key, value]] : [])]))
     }} />)}
-    <Button onClick={() => { setFilters({}); setRelease(null); setReportPreset(null); resetOrders(); setText('') }}>Clear filters</Button>
+    <Button disabled={!data.my_team || pending} onClick={() => selectScope({ asm: data.my_team })}>My team</Button>
+    <Button onClick={() => selectScope({})}>Clear filters</Button>
   </div> : <Pending error={error} />}</Panel>
     {data && <><div className="stats">
       <Stat icon={ClipboardList} tone="mint" label="Completion" value={data.totals.completion == null ? '—' : Math.round(data.totals.completion * 100) + '%'} />
@@ -1371,6 +1394,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
       <Stat icon={ClipboardList} tone="orange" label="Outstanding" value={data.totals.open} detail="Accepted and work in progress" />
     </div>
     <p className="thresholds">Configured completion bands · Green ≥ {Math.round(data.thresholds[0] * 100)}% · Yellow ≥ {Math.round(data.thresholds[1] * 100)}% · Orange ≥ {Math.round(data.thresholds[2] * 100)}%</p>
+    <EquipmentDefinitions data={data} />
     <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm}
       onScope={scope => selectScope({ ...scope, equipment: filters.equipment })} />
     <details className="panel"><summary>Equipment team and technician analysis</summary>

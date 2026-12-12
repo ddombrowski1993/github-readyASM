@@ -2920,7 +2920,7 @@ def equipment_snapshots(request):
 
 
 def equipment_snapshot(request):
-    schema = workspace_schema(request)
+    actor, _, schema = workspace_context(request)
     query, page = search_params(request)
     filters = {key: request.query_params[key] for key in workflows.ORG_FILTERS if key in request.query_params}
     if any(len(value) > 250 for value in filters.values()):
@@ -2941,6 +2941,7 @@ def equipment_snapshot(request):
         return JSONResponse(workflows.equipment_overview(
             session, snapshot, filters, query, page, release_month, technician,
             order_technician=assignee, open_only=scope == "open",
+            profile=" ".join(str(actor.get(key) or "") for key in ("first_name", "last_name")),
         ))
 
 

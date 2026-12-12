@@ -260,13 +260,18 @@ def dashboard_equipment(session, snapshot, filters, detailed):
 
 
 def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None,
-                       *, order_technician=None, open_only=False):
+                       *, order_technician=None, open_only=False, profile=""):
     cycle = snapshot["cycle"].replace("-H", " H")
     try:
         release_months = [month.isoformat() for month in metrics.cycle_months(cycle)]
     except ValueError:
         release_months = []
     frame, configuration = equipment_reporting_data(session, snapshot)
+    profile_key = metrics.person_key(profile)
+    matches = frame.loc[frame["asm_key"].eq(profile_key), "asm"].dropna().unique()
+    my_team = matches[0] if profile_key and len(matches) == 1 else None
+    baseline = frame[frame["equipment"].eq(filters["equipment"])] if "equipment" in filters else frame
+    thresholds = metrics.Thresholds(**{key: configuration[key] for key in ("heavy", "low", "gap") if key in configuration})
     hierarchy = frame
     for key in ("director", "rsm", "equipment"):
         if key in filters:
@@ -308,6 +313,9 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     return {
         "thresholds": metrics.configured_completion_thresholds(configuration), "totals": json_records(pd.DataFrame([metrics.totals(filtered)]))[0], "filters": choices, "summary": summaries, "orders_total": len(frame),
         "hierarchy": hierarchy_levels,
+        "my_team": my_team,
+        "benchmarks": json_records(pd.DataFrame([metrics.benchmarks(baseline)]))[0],
+        "criteria": {"heavy": thresholds.heavy, "low": thresholds.low, "gap": thresholds.gap},
         "release_months": release_months,
         "released_progress": json_records(equipment_schedule.released_monthly_progress(filtered, cycle)) if release_months else [],
         "orders": json_records(lookup[["wo", "store", "technician", "asm", "equipment", "status"]]),

@@ -6757,6 +6757,9 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
                            json={"identifier": "member", "password": "test-password"}).status_code == 200
         full = client.get(path).json()
         directors = {row["director"]: row for row in full["hierarchy"]["directors"]}
+        assert full["my_team"] is None
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update public.app_users set first_name='Other', last_name='ASM' where id=3")
         assert directors["Director"]["completion"] == .5
         assert directors["Other Director"]["completion"] == 0
         pairs = {(row["director"], row["rsm"]) for row in full["hierarchy"]["rsms"]}
@@ -6764,6 +6767,10 @@ def test_equipment_hierarchy_rollup_and_operational_priorities(api_environment):
         scoped = client.get(path, params={"director": "Other Director", "rsm": "Regional Manager", "asm": "Other ASM",
                                           "order_scope": "open", "order_technician": "Second PMT"}).json()
         assert scoped["totals"]["eligible"] == 1
+        assert scoped["my_team"] == "Other ASM"
+        assert scoped["benchmarks"]["eligible"] == 3
+        assert scoped["benchmarks"]["completion"] == pytest.approx(1/3)
+        assert scoped["criteria"] == {"heavy": 1.15, "low": .85, "gap": .03}
         assert [row["wo"] for row in scoped["orders"]] == ["WO-other-director"]
         scoped = client.get(path, params={"director": "Director", "asm": "Unknown"}).json()
         assert scoped["totals"]["total"] == 0
