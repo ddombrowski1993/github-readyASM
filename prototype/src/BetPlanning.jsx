@@ -9,6 +9,39 @@ const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
 const localDay = value => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
 const directionName = value => 'Start ' + value.slice(6) + ', then closest store'
 
+function PublishedBet({ workspace, revision, onExpired }) {
+  const base = 'workspaces/' + workspace + '/bet-published'
+  const runs = useResource(base + '?revision=' + revision, onExpired)
+  const [selected, setSelected] = useState('')
+  const run = runs.data?.find(row => String(row.id) === selected) ?? runs.data?.[0]
+  const path = run ? base + '/' + run.id : null
+  const details = useResource(path, onExpired)
+  return <Panel title="Saved BET schedules">
+    {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No BET schedules found.</p> : <>
+      <Select label="BET schedule run" value={String(run.id)} onChange={setSelected}
+        options={runs.data.map(row => ({ value: String(row.id), label: row.schedule_name + ' · ' + row.status }))} />
+      <p>{run.owner} · {run.start_date?.slice(0, 10)} to {run.end_date?.slice(0, 10)} · {run.unfinished} unfinished BET stops</p>
+      {!details.data ? <Pending error={details.error} /> : <>
+        <div className="download-row">
+          {[['schedule', 'Schedule Excel', details.data.stops.length], ['history', 'Change Log Excel', details.data.history.length],
+            ['daily', 'Daily Summary Excel', details.data.stops.length],
+            ['deferred', 'Deferred WO Swaps Excel', details.data.stops.some(row => row.work_type === 'Deferred Work Order')]]
+            .filter(([, , available]) => available).map(([key, label]) => <a key={key} className="button"
+              href={'/api/' + path + '?export=' + key}><Download size={16} /> {label}</a>)}
+        </div>
+        <Grid id="id" columns={{ schedule_date: 'Date', stop: 'Stop', store_number: 'Store', address: 'Address',
+          city: 'City', team_name: 'Team', work_type: 'Work type', status: 'Status', notes: 'Notes' }}
+          rows={details.data.stops.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))} />
+        {!!details.data.history.length && <>
+          <h3>Revision history</h3>
+          <Grid id="revision" columns={{ revision: 'Revision', change_date: 'Date', adjustment_type: 'Adjustment', notes: 'Notes' }}
+            rows={details.data.history.map(row => ({ ...row, change_date: row.change_date?.slice(0, 10) }))} />
+        </>}
+      </>}
+    </>}
+  </Panel>
+}
+
 export default function BetPlanning({ workspace, navigate, onExpired }) {
   const today = new Date()
   const end = new Date(today)
@@ -169,5 +202,6 @@ export default function BetPlanning({ workspace, navigate, onExpired }) {
         </div>
       </>}
     </Panel>}
+    <PublishedBet workspace={workspace} revision={revision} onExpired={onExpired} />
   </>
 }

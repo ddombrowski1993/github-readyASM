@@ -1794,6 +1794,38 @@ async def bet_planning_action(request):
     )
 
 
+def bet_published(request):
+    from src.pmt_schedule_reader import read_query
+    from src.schedule_views import report_bytes
+
+    schema = workspace_schema(request)
+    run = request.path_params.get("run")
+    export = request.query_params.get("export")
+    suffixes = {"schedule": "", "history": "_change_log", "daily": "_daily_summary", "deferred": "_deferred_wo_swaps"}
+    if export and (run is None or export not in suffixes):
+        raise ApiError(400, "Choose a supported BET schedule export.")
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        query = partial(read_query, session=session)
+        runs = react_brand_schedule.published_runs(query)
+        if run is None:
+            return JSONResponse(workflows.json_records(runs))
+        if run not in set(runs["id"]):
+            raise ApiError(404, "BET schedule not found.")
+        stops = react_brand_schedule.published_items(query, run)
+        history = react_brand_schedule.published_log(query, run)
+    if not export:
+        return JSONResponse({"stops": workflows.json_records(stops), "history": workflows.json_records(history)})
+    if export == "daily":
+        frame = stops.groupby(["schedule_date", "team_name", "work_type", "status"], dropna=False).size().reset_index(name="Count")
+    elif export == "deferred":
+        frame = stops[stops["work_type"].eq("Deferred Work Order")]
+    else:
+        frame = history if export == "history" else stops
+    return Response(report_bytes(frame, "xlsx", "BET schedule"),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="brand_schedule_{run}{suffixes[export]}.xlsx"'})
+
+
 def calibration_published_runs(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -3418,6 +3450,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/calibration-published/{run:int}/{item:int}/delete", calibration_published_delete, methods=["POST"]),
         Route("/api/workspaces/{workspace}/calibration-planning/{operation}", calibration_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning", bet_planning_options),
+        Route("/api/workspaces/{workspace}/bet-published", bet_published),
+        Route("/api/workspaces/{workspace}/bet-published/{run:int}", bet_published),
         Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),
         Route("/api/workspaces/{workspace}/pmt-planning/{operation}", pmt_planning_action, methods=["POST"]),

@@ -1894,13 +1894,6 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         assert workbook.is_success, workbook.text[:400]
         assert load_workbook(BytesIO(workbook.content), read_only=True).active["C2"].value == "101"
         assert client.post(path + "/pdf", headers=headers, json=signed).content.startswith(b"%PDF")
-        route_map = client.post(path + "/html", headers=headers, json=signed)
-        assert route_map.is_success, route_map.text[:300]
-        assert "calibration_route_map.html" in route_map.headers["content-disposition"]
-        assert "Scheduled stop order (straight lines)" in route_map.text
-        assert route_map.text.index("Store 202") < route_map.text.index("Store 101")
-        assert client.post(path + "/html", headers=headers, json=signed | {"signature": ""}).status_code == 409
-        assert client.post(path.replace("/3/", "/4/") + "/html", headers=headers, json=signed).status_code == 403
         assert client.post(path.replace("/3/", "/4/") + "/publish", headers=headers, json=signed).status_code == 403
         assert client.post(path + "/publish", headers=headers, json=signed | {"confirm": False}).status_code == 409
         published = client.post(path + "/publish", headers=headers, json=signed)
@@ -1913,6 +1906,31 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
             """), {"id": published.json()["id"]}).all()
             assert rows == [(1, "Brand Enhancement", 1), (2, "Brand Enhancement", 1)]
             assert conn.execute(text("select count(*) from fp_member.schedule_items where work_type='PMT'")).scalar_one() == 1
+        run = published.json()["id"]
+        with api_environment.begin() as conn:
+            conn.execute(text("""
+                insert into fp_member.audit_log (action_type, table_name, description, created_at)
+                values ('Fixture change','schedule_items',:description,now()),
+                       ('Unrelated change','schedule_items',:unrelated,now())
+            """), {"description": f"Changed route; schedule_id={run}; team_id=1",
+                   "unrelated": f"Changed route; schedule_id={run}0; team_id=1"})
+        endpoint = "/api/workspaces/3/bet-published"
+        assert [row["id"] for row in client.get(endpoint).json()] == [run]
+        detail = endpoint + "/" + str(run)
+        saved = client.get(detail).json()
+        assert [row["store_number"] for row in saved["stops"]] == ["101", "202"]
+        assert "Fixture change" in [row["adjustment_type"] for row in saved["history"]]
+        assert "Unrelated change" not in [row["adjustment_type"] for row in saved["history"]]
+        for kind in ("schedule", "history", "daily", "deferred"):
+            response = client.get(detail, params={"export": kind})
+            assert response.is_success, response.text[:200]
+            book = load_workbook(BytesIO(response.content), read_only=True)
+            try:
+                assert book.active.max_row == (1 if kind == "deferred" else 3)
+            finally:
+                book.close()
+        assert client.get(endpoint + "/1").status_code == 404
+        assert client.get(detail.replace("/3/", "/4/"), params={"export": "history"}).status_code == 403
 
 
 def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_environment):
@@ -1956,6 +1974,13 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
         assert workbook.is_success, workbook.text[:400]
         assert load_workbook(BytesIO(workbook.content), read_only=True).active["C3"].value == "101"
         assert client.post(path + "/pdf", headers=headers, json=signed).content.startswith(b"%PDF")
+        route_map = client.post(path + "/html", headers=headers, json=signed)
+        assert route_map.is_success, route_map.text[:300]
+        assert "calibration_route_map.html" in route_map.headers["content-disposition"]
+        assert "Scheduled stop order (straight lines)" in route_map.text
+        assert route_map.text.index("Store 202") < route_map.text.index("Store 101")
+        assert client.post(path + "/html", headers=headers, json=signed | {"signature": ""}).status_code == 409
+        assert client.post(path.replace("/3/", "/4/") + "/html", headers=headers, json=signed).status_code == 403
         assert client.post(path.replace("/3/", "/4/") + "/publish", headers=headers, json=signed).status_code == 403
         result = client.post(path + "/publish", headers=headers, json=signed)
         assert result.is_success, result.text

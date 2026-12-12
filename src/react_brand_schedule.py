@@ -20,6 +20,56 @@ DIRECTIONS = tuple("start " + direction for direction in (
 ))
 
 
+def published_runs(query):
+    return query(
+        """
+        select sch.id, sch.schedule_name, sch.status, sch.schedule_type, sch.start_date, sch.end_date, sch.team_id,
+               coalesce(t.team_name, e.full_name, 'Unassigned') as owner,
+               count(case when si.work_type = 'Brand Enhancement' then si.id end) as brand_stops,
+               sum(case when si.work_type = 'Brand Enhancement' and si.status in ('Scheduled','Needs Rescheduled','Rain Delay','Rescheduled','Not Completed') then 1 else 0 end) as unfinished
+        from schedules sch
+        left join schedule_items si on si.schedule_id = sch.id
+        left join teams t on t.id = sch.team_id
+        left join employees e on e.id = sch.employee_id
+        where sch.status in ('Published','Draft','Paused')
+          and exists (
+              select 1 from schedule_items be
+              where be.schedule_id = sch.id
+                and be.work_type = 'Brand Enhancement'
+          )
+        group by sch.id, sch.schedule_name, sch.status, sch.schedule_type, sch.start_date, sch.end_date,
+                 coalesce(t.team_name, e.full_name, 'Unassigned')
+        order by sch.start_date desc, sch.id desc
+        """
+    )
+
+
+def published_items(query, schedule_id):
+    return query(
+        """
+        select si.id, si.team_id, si.schedule_date, si.sequence_number as stop, s.store_number, s.address, s.city,
+               t.team_name, si.work_type, si.status, coalesce(si.completion_notes, si.weather_notes, '') as notes
+        from schedule_items si
+        left join stores s on s.id = si.store_id
+        left join teams t on t.id = si.team_id
+        where si.schedule_id = :schedule_id
+          and si.work_type in ('Brand Enhancement', 'Deferred Work Order')
+        order by si.schedule_date, si.sequence_number, si.id
+        """,
+        {"schedule_id": int(schedule_id)},
+    )
+
+
+def published_log(query, run):
+    return query(r"""
+        select id as revision, created_at as change_date, action_type as adjustment_type, description as notes
+        from audit_log
+        where (table_name = 'schedules' and record_id = :run)
+           or (table_name in ('schedule_items','deferred_work_orders') and description ~ :run_reference)
+        order by created_at desc, id desc
+    """, {"run": run, "run_reference": rf"\mschedule_id={run}\M"})
+
+
 def options(session, *, manual=False, exclude_completed=True):
     query = partial(read_query, session=session)
     teams = query("""
