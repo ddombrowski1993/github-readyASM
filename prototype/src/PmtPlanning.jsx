@@ -7,6 +7,7 @@ import { Button, Panel, Select } from './ui'
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const PmtManage = lazy(() => import('./PmtManage'))
 const PmtScheduleImport = lazy(() => import('./PmtScheduleImport'))
+const PmtAssignmentImport = lazy(() => import('./PmtAssignmentImport'))
 const publications = {
   'new-cycle': {
     label: 'Start a New Cycle', review: 'Review new cycle', save: 'Publish new cycle',
@@ -35,20 +36,28 @@ export default function PmtPlanning({ workspace, navigate, onExpired }) {
   const [revision, setRevision] = useState(0)
   const [manage, setManage] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [assigning, setAssigning] = useState(false)
+  const [assignmentRevision, setAssignmentRevision] = useState(0)
+  const [scheduleFile, setScheduleFile] = useState(null)
   const { data, error } = useResource(endpoint + '?rev=' + revision, onExpired, true)
   return <><h1>PMT Monthly Scheduler</h1>
     <Panel title="Planning workspace" subtitle="Generate a draft or review a carryover-priority route using current PMT assignments."
       action={<><Button variant="primary" onClick={() => setManage(!manage)}>{manage ? 'Close schedule manager' : 'Manage published routes'}</Button>
-        <Button onClick={() => setImporting(!importing)}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>
+        <Button onClick={() => setAssigning(!assigning)}>{assigning ? 'Close assignments' : 'Import PMT assignments'}</Button>
+        <Button onClick={() => { setScheduleFile(null); setImporting(!importing) }}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>
         <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>
         <Button onClick={() => navigate('Published schedules')}>Published schedules</Button></>} />
-    {importing && <Suspense fallback={<Pending />}><PmtScheduleImport key={workspace} workspace={workspace} onExpired={onExpired}
+    {assigning && <Suspense fallback={<Pending />}><PmtAssignmentImport key={workspace} workspace={workspace} onExpired={onExpired}
+      openSchedule={file => { setScheduleFile(file); setImporting(true); setAssigning(false) }}
+      onSaved={() => { setRevision(value => value + 1); setAssignmentRevision(value => value + 1) }} /></Suspense>}
+    {importing && <Suspense fallback={<Pending />}><PmtScheduleImport key={workspace + ':' + (scheduleFile?.lastModified || '')}
+      initialFile={scheduleFile} workspace={workspace} onExpired={onExpired}
       onSaved={() => { setRevision(value => value + 1); setManage(true) }} /></Suspense>}
     {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate} onExpired={onExpired} /></Suspense>}
     {error && data && <p role="alert">{error}</p>}
     {!data ? <Pending error={error} /> : data.technicians.length ? <>
-      <DraftBuilder data={data} endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />
-      <PriorityRoute data={data} endpoint={endpoint} onExpired={onExpired} />
+      <DraftBuilder key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />
+      <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired} />
     </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p></Panel>}
   </>
 }

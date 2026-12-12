@@ -1781,9 +1781,12 @@ def process_pmt_import(request, schema, actor, filename, payload, schedule_optio
         raise ApiError(429, "Another workbook is being processed. Try again shortly.")
     try:
         if schedule_options is not None:
-            from src.react_pmt_import import schedule
+            if request.url.path.endswith("/pmt-assignment-import"):
+                from src.react_pmt_assignments import assignments as importer
+            else:
+                from src.react_pmt_import import schedule as importer
             with workflows.workspace_session(request.app.state.engine, schema) as session:
-                return JSONResponse(schedule(
+                return JSONResponse(importer(
                     session, schema, actor["email"] or actor["username"], filename, payload, schedule_options,
                 ))
         preview = react_carryover_import.parse(filename, payload)
@@ -3622,6 +3625,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/bet-published/{run:int}/stops/{stop:int}", bet_published_stop, methods=["POST"]),
         Route("/api/workspaces/{workspace}/bet-planning/{operation}", bet_planning_action, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-schedule-import", pmt_schedule_import, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-assignment-import", pmt_schedule_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-manage", pmt_manage_read),
         Route("/api/workspaces/{workspace}/pmt-manage/{run:int}", pmt_manage_read),
         Route("/api/workspaces/{workspace}/pmt-manage/{run:int}/{action}", pmt_manage_write, methods=["POST"]),

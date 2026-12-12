@@ -279,36 +279,8 @@ def detected_sheet_index(sheet_names, uploaded_file, context):
     return best_index
 
 
-def apply_column_mapping(normalized, incoming, mapping):
-    mapped = normalized.copy()
-    for target, source in mapping.items():
-        if source:
-            mapped[target] = incoming[source]
-    return mapped
-
-
-def merge_home_address_sheet(assignments_df, address_df):
-    if assignments_df.empty or address_df.empty or "technician_name" not in address_df.columns:
-        return assignments_df
-    address_fields = ["home_address", "home_city", "home_state", "home_zip", "home_latitude", "home_longitude"]
-    available_fields = ["technician_name"] + [field for field in address_fields if field in address_df.columns]
-    clean_address_df = address_df[available_fields].copy()
-    clean_address_df["tech_key"] = clean_address_df["technician_name"].apply(key)
-    clean_address_df = clean_address_df[clean_address_df["tech_key"] != ""].drop_duplicates("tech_key")
-    merged = assignments_df.copy()
-    merged["tech_key"] = merged["technician_name"].apply(key)
-    merged = merged.merge(clean_address_df.drop(columns=["technician_name"]), on="tech_key", how="left", suffixes=("", "_from_address_sheet"))
-    for field in address_fields:
-        sheet_field = f"{field}_from_address_sheet"
-        if sheet_field in merged.columns:
-            if field not in merged.columns:
-                merged[field] = ""
-            merged[field] = merged[field].where(
-                merged[field].notna() & (merged[field].astype(str).str.strip() != ""),
-                merged[sheet_field],
-            )
-    drop_cols = [col for col in merged.columns if col.endswith("_from_address_sheet") or col == "tech_key"]
-    return merged.drop(columns=drop_cols)
+apply_column_mapping = pmt_imports.apply_column_mapping
+merge_home_address_sheet = pmt_imports.merge_home_address_sheet
 
 
 def employee_lookup():
@@ -322,54 +294,7 @@ employee_name_keys = pmt_imports.employee_name_keys
 
 
 def ensure_uploaded_pmt_employees(mapped_df):
-    if mapped_df.empty or "technician_name" not in mapped_df.columns:
-        return {"created": 0, "updated": 0}
-    created = 0
-    updated = set()
-    with session_scope() as session:
-        lookup = {}
-        for employee in session.query(Employee).all():
-            if not employee.full_name:
-                continue
-            for name_key in employee_name_keys(employee.full_name):
-                lookup.setdefault(name_key, employee)
-        for _, row in mapped_df.iterrows():
-            tech_name = clean(row.get("technician_name", ""))
-            if not tech_name:
-                continue
-            employee = None
-            for name_key in employee_name_keys(tech_name):
-                employee = lookup.get(name_key)
-                if employee:
-                    break
-            if not employee:
-                employee = Employee(full_name=tech_name, role="PMT", active=True)
-                parts = tech_name.split()
-                if parts:
-                    employee.first_name = parts[0]
-                    employee.last_name = " ".join(parts[1:]) if len(parts) > 1 else ""
-                session.add(employee)
-                session.flush()
-                created += 1
-                for name_key in employee_name_keys(tech_name):
-                    lookup[name_key] = employee
-            employee.active = True
-            employee.role = "PMT"
-            for source, target in [
-                ("home_address", "home_address"),
-                ("home_city", "home_city"),
-                ("home_state", "home_state"),
-                ("home_zip", "home_zip"),
-            ]:
-                if clean(row.get(source, "")):
-                    setattr(employee, target, clean(row.get(source, "")))
-            home_lat = to_float(row.get("home_latitude", ""))
-            home_lon = to_float(row.get("home_longitude", ""))
-            if home_lat is not None and home_lon is not None:
-                employee.home_latitude = home_lat
-                employee.home_longitude = home_lon
-            updated.add(int(employee.id))
-    return {"created": created, "updated": len(updated)}
+    return pmt_imports.ensure_uploaded_pmt_employees(mapped_df, session_scope=session_scope)
 
 
 def active_pmt_employee_summary():
@@ -403,120 +328,14 @@ def active_pmt_employee_summary():
 
 
 def prepare_uploaded_assignments(mapped_df):
-    employees, lookup = employee_lookup()
-    stores = safe_query(
-        """
-        select id as store_id, store_number, address as db_address, city as db_city, state as db_state,
-               zip as db_zip, latitude as db_latitude, longitude as db_longitude, active
-        from stores
-        """
-    )
-    store_lookup = {}
-    if not stores.empty:
-        for store_row in stores.to_dict("records"):
-            for store_key in store_number_keys(store_row["store_number"]):
-                store_lookup.setdefault(store_key, store_row)
-    rows = []
-    problems = []
-    for index, row in mapped_df.iterrows():
-        tech_name = clean(row.get("technician_name", ""))
-        store_number = clean(row.get("store_number", ""))
-        if not tech_name and not store_number:
-            continue
-        employee = match_employee_name(tech_name, lookup)
-        store = None
-        for store_key in store_number_keys(store_number):
-            store = store_lookup.get(store_key)
-            if store is not None:
-                break
-        if employee is None:
-            problems.append({"Problem": "Technician not matched to active employee", "Detail": tech_name or f"Row {index + 2}"})
-        if store is None:
-            problems.append({"Problem": "Store not found in store database", "Detail": store_number or f"Row {index + 2}"})
-        elif not bool(store.get("active", True)):
-            problems.append({"Problem": "Store exists but is inactive", "Detail": store["store_number"]})
-        if employee is None or store is None:
-            continue
-        rows.append(
-            {
-                "employee_id": int(employee["id"]),
-                "technician_name": employee["full_name"],
-                "home_address": clean(row.get("home_address", "")),
-                "home_city": clean(row.get("home_city", "")),
-                "home_state": clean(row.get("home_state", "")),
-                "home_zip": clean(row.get("home_zip", "")),
-                "home_latitude": to_float(row.get("home_latitude", "")),
-                "home_longitude": to_float(row.get("home_longitude", "")),
-                "monthly_target": 10,
-                "store_id": int(store["store_id"]),
-                "store_number": clean(store["store_number"]),
-                "store_address": clean(row.get("store_address", "")) or store["db_address"],
-                "store_city": clean(row.get("store_city", "")) or store["db_city"],
-                "store_state": clean(row.get("store_state", "")) or store["db_state"],
-                "store_zip": clean(row.get("store_zip", "")) or store["db_zip"],
-                "latitude": to_float(row.get("latitude", "")) if clean(row.get("latitude", "")) else store["db_latitude"],
-                "longitude": to_float(row.get("longitude", "")) if clean(row.get("longitude", "")) else store["db_longitude"],
-            }
-        )
-    return pd.DataFrame(rows), pd.DataFrame(problems)
+    return pmt_imports.prepare_uploaded_assignments(mapped_df, employees=active_employees(), query=safe_query)
 
 
 def enrich_assignments(df):
-    if df.empty:
-        return df
-    employee_details = safe_query(
-        """
-        select id as employee_id, full_name, home_address as saved_home_address, home_city as saved_home_city,
-               home_state as saved_home_state, home_zip as saved_home_zip, home_latitude as saved_home_latitude,
-               home_longitude as saved_home_longitude, coalesce(monthly_pmt_store_target, 10) as saved_monthly_target
-        from employees
-        where active = true
-        """
-    )
-    if employee_details.empty:
-        return df
-    merged = df.merge(employee_details, on="employee_id", how="left")
-    for target, saved in [
-        ("home_address", "saved_home_address"),
-        ("home_city", "saved_home_city"),
-        ("home_state", "saved_home_state"),
-        ("home_zip", "saved_home_zip"),
-        ("home_latitude", "saved_home_latitude"),
-        ("home_longitude", "saved_home_longitude"),
-        ("monthly_target", "saved_monthly_target"),
-    ]:
-        if target not in merged.columns:
-            merged[target] = ""
-        merged[target] = merged[target].where(merged[target].notna() & (merged[target].astype(str).str.strip() != ""), merged[saved])
-    drop_cols = [col for col in merged.columns if col.startswith("saved_") or col == "full_name"]
-    return merged.drop(columns=drop_cols)
+    return pmt_imports.enrich_assignments(df, query=safe_query)
 
 
-def validation_summary(assignments):
-    if assignments.empty:
-        return {}, pd.DataFrame()
-    dupes = assignments.groupby("store_number").filter(lambda group: group["employee_id"].nunique() > 1)
-    problems = []
-    for _, row in assignments.iterrows():
-        store_has_coordinates = pd.notna(row.get("latitude")) and pd.notna(row.get("longitude"))
-        store_has_address = bool(clean(row.get("store_address", "")) and clean(row.get("store_city", "")) and clean(row.get("store_state", "")))
-        if not store_has_coordinates and not store_has_address:
-            problems.append({"Severity": "Must Fix", "Problem": f"Store {row['store_number']} has no usable location. Add coordinates or a full address.", "Technician": row["technician_name"], "Store": row["store_number"]})
-        elif not store_has_coordinates:
-            problems.append({"Severity": "Must Fix", "Problem": f"Store {row['store_number']} needs coordinates before routing.", "Technician": row["technician_name"], "Store": row["store_number"]})
-    for _, row in dupes.drop_duplicates("store_number").iterrows():
-        owners = ", ".join(sorted(dupes[dupes["store_number"] == row["store_number"]]["technician_name"].unique()))
-        problems.append({"Severity": "Warning", "Problem": f"Store {row['store_number']} is assigned to multiple PMTs: {owners}.", "Technician": owners, "Store": row["store_number"]})
-    summary = {
-        "Rows": len(assignments),
-        "Technicians": assignments["employee_id"].nunique(),
-        "Stores": assignments["store_id"].nunique(),
-        "Missing Home Coordinates": int(assignments.drop_duplicates("employee_id")[["home_latitude", "home_longitude"]].isna().any(axis=1).sum()),
-        "Stores Missing Coordinates": int(assignments[["latitude", "longitude"]].isna().any(axis=1).sum()),
-        "Stores With Coordinates": int((assignments[["latitude", "longitude"]].notna().all(axis=1)).sum()),
-        "Duplicate Store Assignments": int(dupes["store_number"].nunique()) if not dupes.empty else 0,
-    }
-    return summary, pd.DataFrame(problems)
+validation_summary = pmt_imports.validation_summary
 
 
 PMT_RECOMMENDED_ROUTE = "Recommended Route"
@@ -3053,65 +2872,9 @@ with tab_build:
             save_cols = st.columns([0.35, 0.65])
             if save_cols[0].button("Save Technician-to-Store Assignments", type="primary", disabled=not confirm_assignment_overwrite, key="pmt_save_uploaded_assignments"):
                 with session_scope() as session:
-                    saved_stores = 0
-                    saved_employees = set()
-                    employee_team_ids = {}
-                    employee_store_ids = {}
-                    for _, row in assignments.iterrows():
-                        employee = session.get(Employee, int(row["employee_id"]))
-                        store = session.get(Store, int(row["store_id"]))
-                        if employee:
-                            if clean(row.get("home_address", "")):
-                                employee.home_address = clean(row.get("home_address", ""))
-                            if clean(row.get("home_city", "")):
-                                employee.home_city = clean(row.get("home_city", ""))
-                            if clean(row.get("home_state", "")):
-                                employee.home_state = clean(row.get("home_state", ""))
-                            if clean(row.get("home_zip", "")):
-                                employee.home_zip = clean(row.get("home_zip", ""))
-                            if pd.notna(row.get("home_latitude")):
-                                employee.home_latitude = float(row.get("home_latitude"))
-                            if pd.notna(row.get("home_longitude")):
-                                employee.home_longitude = float(row.get("home_longitude"))
-                            saved_employees.add(int(row["employee_id"]))
-                            team = session.query(Team).filter(Team.team_name == employee.full_name, Team.team_type == "PMT").first()
-                            if not team:
-                                team = Team(team_name=employee.full_name, team_type="PMT", city=employee.home_city or "", state=employee.home_state or "", active=True)
-                                session.add(team)
-                                session.flush()
-                            else:
-                                team.active = True
-                            employee_team_ids[int(employee.id)] = int(team.id)
-                        if store:
-                            store.assigned_pmt_employee_id = int(row["employee_id"])
-                            if int(row["employee_id"]) in employee_team_ids:
-                                store.assigned_pmt_team_id = employee_team_ids[int(row["employee_id"])]
-                            employee_store_ids.setdefault(int(row["employee_id"]), []).append(int(store.id))
-                            saved_stores += 1
-                    for employee_id, team_id in employee_team_ids.items():
-                        employee = session.get(Employee, int(employee_id))
-                        area = session.query(MapArea).filter(MapArea.team_id == int(team_id), MapArea.area_type == "PMT", MapArea.active == True).first()
-                        store_ids = sorted(employee_store_ids.get(int(employee_id), []))
-                        if area:
-                            area.area_name = employee.full_name if employee else area.area_name
-                            area.employee_id = int(employee_id)
-                            area.assigned_store_ids = json.dumps(store_ids)
-                        else:
-                            session.add(
-                                MapArea(
-                                    area_name=employee.full_name if employee else f"PMT {employee_id}",
-                                    area_type="PMT",
-                                    team_id=int(team_id),
-                                    employee_id=int(employee_id),
-                                    assignment_type="PMT area",
-                                    team_members=json.dumps([int(employee_id)]),
-                                    home_base=", ".join([value for value in [employee.home_city if employee else "", employee.home_state if employee else ""] if value]),
-                                    geometry_json=json.dumps({"type": "Polygon", "coordinates": [[]]}),
-                                    assigned_store_ids=json.dumps(store_ids),
-                                    color=(employee.color if employee else None) or stable_color(employee.full_name if employee else str(employee_id)),
-                                    active=True,
-                                )
-                            )
+                    saved_stores, saved_employees = pmt_imports.save_uploaded_assignments(
+                        session, assignments, stable_color=stable_color,
+                    )
                 st.success(
                     f"Saved PMT assignments successfully. Technicians updated: {len(saved_employees)}. "
                     f"Stores assigned: {saved_stores}. Stores skipped: {len(upload_problems)}. Problems found: {len(upload_problems) + len(problems)}."

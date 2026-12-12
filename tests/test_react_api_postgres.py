@@ -1533,6 +1533,85 @@ def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, 
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_pmt_assignment_workbook(api_environment):
+    import json
+    from urllib.parse import quote
+    from openpyxl import Workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            update fp_member.stores set assigned_calibration_employee_id=1;
+            insert into fp_member.stores (store_number,active,assigned_pmt_employee_id,latitude,longitude,created_at,updated_at)
+            values ('202',true,1,null,null,now(),now()), ('303',true,1,41,-81,now(),now());
+            update fp_member.employees set active=false where id=2;
+            insert into fp_member.map_areas (area_name,area_type,employee_id,geometry_json,assigned_store_ids,color,active,created_at,updated_at)
+            values ('Original','PMT',1,'{"type":"Polygon","coordinates":[[]]}','[1,2,3]','green',true,now(),now())
+        """))
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Stores"
+    sheet.append(["Preliminary assignments"])
+    sheet.append(["Store Number", "Assigned PMT", "Schedule Date", "Latitude", "Longitude"])
+    sheet.append(["00101", "Second PMT", "2027-01-18", 46, -81])
+    sheet.append(["202", "New Technician", "2027-01-20", 40, -82])
+    sheet.append(["998", "Unmatched Person", "2027-01-28"])
+    home = book.create_sheet("Addresses")
+    home.append(["Name", "Address", "Home Latitude", "Home Longitude"])
+    home.append(["New Technician", "1 Test Street", "41", "-81"])
+    home.append(["Second PMT", "2 Test Lane", "43", "-83"])
+    buf = BytesIO()
+    book.save(buf)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-assignment-import"
+    with TestClient(create_app(), base_url=origin) as client:
+        def upload(opts, endpoint=path, payload=buf.getvalue(), filename="test.xlsx"):
+            return client.post(endpoint, headers={"Origin": origin, "Content-Type": "application/octet-stream",
+                               "X-PMT-Options": quote(json.dumps(opts))}, params={"name": filename}, content=payload)
+        assert client.post("/api/login", headers={"Origin": origin}, json={"identifier": "member", "password": "test-password"}).is_success
+        options = {"sheet": "Stores", "home": "Addresses"}
+        preview = upload(options)
+        assert preview.is_success, preview.text
+        result = preview.json()
+        assert result["header"] == 2 and result["dated"] and not result["blocked"], result
+        assert result["problems"][0]["Detail"] == "998"
+        assert result["summary"]["Stores"] == 2 and result["summary"]["Missing Home Coordinates"] == 0
+        assert [item["action"] for item in result["people"]] == ["Reactivate", "Create"]
+        assert result["rows"][0]["current"] == "Field Technician"
+        assert result["coordinates"] == [{"number": "202", "latitude": 40, "longitude": -82}]
+        assert "Test Lane" not in preview.text
+        save = options | {"mapping": result["mapping"], "addresses": result["addresses"], "signature": result["signature"],
+                          "confirm": True, "confirmEmployees": True, "confirmOwnership": True, "acceptWarnings": True,
+                          "fillCoordinates": True}
+        assert upload(save, path.replace("/3/", "/4/")).status_code == 403
+        for key in ["confirmEmployees", "confirmOwnership", "acceptWarnings"]:
+            assert upload(save | {key: False}).status_code == 400
+        assert upload(save | {"signature": "stale"}).status_code == 409
+        duplicate = upload({}, payload=b"Store,PMT\n101,Second PMT\n101,Field Technician\n", filename="test.csv")
+        assert duplicate.json()["blocked"]
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.employees")) == 2
+            assert conn.scalar(text("select active from fp_member.employees where id=2")) is False
+            assert conn.scalar(text("select count(*) from fp_member.pmt_assignment_changes")) == 0
+        response = upload(save)
+        assert response.is_success, response.text
+        assert response.json() == {"stores": 2, "technicians": 2, "created": 1, "locations": 1}
+        assert upload(save).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""select assigned_pmt_employee_id,assigned_brand_team_id,assigned_calibration_employee_id
+                                        from fp_member.stores where id=1""")).one() == (2, 1, 1)
+            assert conn.execute(text("select full_name,home_address,active from fp_member.employees order by id")).all()[1:] == [
+                ("Second PMT", "2 Test Lane", True), ("New Technician", "1 Test Street", True)]
+            assert conn.execute(text("select employee_id,assigned_store_ids from fp_member.map_areas order by employee_id")).all() == [
+                (1, "[3]"), (2, "[1]"), (3, "[2]")]
+            assert conn.scalar(text("select count(*) from fp_member.pmt_assignment_changes")) == 2
+            assert conn.execute(text("select latitude,longitude from fp_member.stores where id<=2 order by id")).all() == [
+                (40.1, -82.4), (40, -82)]
+            assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
+            assert conn.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 1
+
+
 def test_pmt_import_existing_schedule(api_environment):
     import json
     from urllib.parse import quote

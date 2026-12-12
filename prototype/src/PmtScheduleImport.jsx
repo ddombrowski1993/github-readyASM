@@ -9,9 +9,9 @@ const fields = {
   schedule_month: 'Month if no date', sequence_number: 'Stop or sequence', status: 'Status', notes: 'Notes',
 }
 
-export default function PmtScheduleImport({ workspace, onExpired, onSaved }) {
+export default function PmtScheduleImport({ workspace, onExpired, onSaved, initialFile }) {
   const fileInput = useRef(null)
-  const [file, setFile] = useState(null)
+  const [file, setFile] = useState(initialFile || null)
   const [review, setReview] = useState(null)
   const [options, setOptions] = useState({})
   const [saved, setSaved] = useState(null)
@@ -50,6 +50,7 @@ export default function PmtScheduleImport({ workspace, onExpired, onSaved }) {
   const warnings = review?.problems || []
   const ready = review && !dirty && review.ready > 0
   return <Panel title="Import an existing PMT schedule" subtitle="Create a separate published run from Excel or CSV. Store ownership stays unchanged.">
+    {file && file === initialFile && <p>Using the assignment workbook · {file.name}</p>}
     <div className="filterbar">
       <label className="select-control">Schedule workbook<input ref={fileInput} type="file" accept=".xlsx,.xlsm,.xls,.csv"
         disabled={busy} onChange={e => {
