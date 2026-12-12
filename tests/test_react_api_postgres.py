@@ -1944,6 +1944,16 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
         resumed = client.get(detail).json()
         assert [row["schedule_date"][:10] for row in resumed["stops"]] == ["2027-01-19", "2027-01-20"]
         assert [row["adjustment_type"] for row in resumed["history"][:2]] == ["schedule resumed", "schedule paused"]
+        adjust = resume | {"action": "adjust", "affected": "2027-01-19", "resume": "2027-01-20",
+                           "reason": "Rain Delay", "ids": [resumed["stops"][0]["id"]]}
+        assert client.post(detail + "/state", headers=headers, json=adjust | {"ids": [1]}).status_code == 409
+        assert client.post(detail + "/state", headers=headers, json=adjust).json() == {"status": "Published", "items": 1}
+        adjusted = client.get(detail).json()
+        assert [row["schedule_date"][:10] for row in adjusted["stops"]] == ["2027-01-20", "2027-01-26"]
+        assert adjusted["history"][0]["adjustment_type"] == "Rain Delay"
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select rain_delay from fp_member.schedule_items where id=:id"),
+                               {"id": adjust["ids"][0]}) is True
 
 
 def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_environment):

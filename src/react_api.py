@@ -1805,7 +1805,9 @@ def apply_bet_published_state(request, data):
         raise ApiError(400, "Confirm the schedule change.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
-            result = react_brand_schedule.change_run_state(session, request.path_params["run"], data, actor["username"])
+            operation = (react_brand_schedule.adjust_published_run if data.get("action") == "adjust"
+                         else react_brand_schedule.change_run_state)
+            result = operation(session, request.path_params["run"], data, actor["username"])
         except territories.TerritoryConflict as error:
             raise ApiError(409, str(error)) from None
         except ValueError as error:

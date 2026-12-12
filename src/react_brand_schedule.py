@@ -95,6 +95,51 @@ def change_run_state(session, run, data, actor):
     return result
 
 
+BET_DELAY_REASONS = ("Rain Delay", "Snow Delay", "Crew Call-Off", "Team Unavailable", "Manual Schedule Adjustment", "Other")
+
+
+def adjust_published_run(session, run, data, actor):
+    affected = date.fromisoformat(str(data.get("affected", "")))
+    target = date.fromisoformat(str(data.get("resume", "")))
+    ids, weekdays = data.get("ids"), data.get("weekdays")
+    capacity, reason, notes = data.get("capacity"), data.get("reason"), data.get("notes", "")
+    if target <= affected or target.year >= 9999:
+        raise ValueError("Choose a target date after the affected date.")
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 1000 or any(type(i) is not int or i < 1 for i in ids):
+        raise ValueError("Select unfinished BET stops to move.")
+    if (type(capacity) is not int or not 1 <= capacity <= 50 or not isinstance(weekdays, list)
+            or not weekdays or any(day not in DAYS for day in weekdays)):
+        raise ValueError("Choose workdays and a daily capacity from 1 to 50.")
+    if reason not in BET_DELAY_REASONS or not isinstance(notes, str) or len(notes) > 8000:
+        raise ValueError("Choose a reason and enter notes of at most 8,000 characters.")
+    schedule = session.scalar(select(Schedule).where(Schedule.id == run).with_for_update())
+    if schedule is None:
+        return None
+    if schedule.status != "Published":
+        raise TerritoryConflict("Only published schedules can be adjusted.")
+    items = session.scalars(select(ScheduleItem).where(
+        ScheduleItem.schedule_id == run, ScheduleItem.id.in_(ids), ScheduleItem.work_type == GROUP,
+        ScheduleItem.schedule_date == affected,
+        ScheduleItem.status.in_(("Scheduled", "Needs Rescheduled", "Rain Delay", "Rescheduled", "Not Completed")),
+    ).with_for_update()).all()
+    if {item.id for item in items} != set(ids):
+        raise TerritoryConflict("The selected BET stops changed. Refresh the schedule and try again.")
+    if len({item.team_id for item in items}) != 1:
+        raise ValueError("Select stops for one team at a time.")
+    notes = notes or f"{reason} on {affected}."
+    if reason in ("Rain Delay", "Snow Delay"):
+        for item in items:
+            item.rain_delay = True
+            item.weather_notes = notes
+    count = scheduler.cascade_schedule_items_in_session(
+        session, ids, target, capacity, weekdays, team_id=items[0].team_id, notes=notes,
+        reason=reason, work_type=GROUP, schedule_id=run,
+    )
+    session.add(AuditLog(action_type=reason, table_name="schedules", record_id=run,
+                         description=f"{actor} moved {count} BET stops from {affected} to {target}. {notes}"))
+    return {"status": "Published", "items": count}
+
+
 def published_log(query, run):
     return query(r"""
         select id as revision, created_at as change_date, action_type as adjustment_type, description as notes

@@ -9,11 +9,14 @@ const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
 const localDay = value => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
 const directionName = value => 'Start ' + value.slice(6) + ', then closest store'
 
-function BetRunState({ run, path, onSaved, onExpired }) {
+function BetRunState({ run, path, onSaved, onExpired, stops }) {
   const paused = run.status === 'Paused'
-  const action = paused ? 'resume' : 'pause'
+  const adjusting = Boolean(stops)
+  const action = adjusting ? 'adjust' : paused ? 'resume' : 'pause'
+  const titles = { adjust: 'Weather or call-off adjustment', pause: 'Pause BET schedule', resume: 'Resume BET schedule' }
+  const reasons = ['Rain Delay', 'Snow Delay', 'Crew Call-Off', 'Team Unavailable', 'Manual Schedule Adjustment', 'Other']
   const [form, setForm] = useState({ affected: localDay(new Date()), resume: localDay(new Date()),
-    capacity: 2, weekdays, notes: '', confirm: false })
+    capacity: 2, weekdays, notes: '', confirm: false, reason: reasons[0], ids: [] })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const set = (key, value) => setForm(previous => ({ ...previous, [key]: value }))
@@ -29,29 +32,41 @@ function BetRunState({ run, path, onSaved, onExpired }) {
     } finally { setBusy(false) }
   }
   return <details>
-    <summary>{paused ? 'Resume BET schedule' : 'Pause BET schedule'}</summary>
+    <summary>{titles[action]}</summary>
     <form onSubmit={submit}>
       <div className="filterbar">
-        <label className="select-control">Pause start date<input type="date" required value={form.affected}
-          onChange={e => set('affected', e.target.value)} /></label>
-        {paused && <>
-          <label className="select-control">Resume date<input type="date" required min={form.affected} value={form.resume}
+        <label className="select-control">{adjusting ? 'Affected BET date' : 'Pause start date'}<input type="date" required value={form.affected}
+          onChange={e => setForm(current => ({ ...current, affected: e.target.value, ids: [], confirm: false }))} /></label>
+        {(paused || adjusting) && <>
+          <label className="select-control">{adjusting ? 'Target BET date' : 'Resume date'}<input type="date" required min={form.affected} value={form.resume}
             onChange={e => set('resume', e.target.value)} /></label>
           <label className="select-control">Stops per day<input type="number" required min={1} max={50} value={form.capacity}
             onChange={e => set('capacity', Number(e.target.value))} /></label>
         </>}
       </div>
-      {paused && <fieldset><legend>Work days after resume</legend>
+      {(paused || adjusting) && <fieldset><legend>Work days after the change</legend>
         <div className="filterbar">{['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(day =>
           <label className="checkbox-row" key={day}><input type="checkbox" checked={form.weekdays.includes(day)}
             onChange={e => set('weekdays', e.target.checked ? [...form.weekdays, day] : form.weekdays.filter(value => value !== day))} />{day}</label>)}</div>
       </fieldset>}
+      {adjusting && <>
+        <Select label="BET adjustment reason" value={form.reason} options={reasons} onChange={value => set('reason', value)} />
+        <fieldset><legend>Unfinished stops on the affected date</legend>
+          {stops.filter(row => row.schedule_date?.slice(0, 10) === form.affected && row.work_type === 'Brand Enhancement'
+            && ['Scheduled', 'Needs Rescheduled', 'Rain Delay', 'Rescheduled', 'Not Completed'].includes(row.status))
+            .map(row => <label className="checkbox-row" key={row.id}><input type="checkbox" checked={form.ids.includes(row.id)}
+              onChange={e => set('ids', e.target.checked ? [...form.ids, row.id] : form.ids.filter(id => id !== row.id))} />
+              Store {row.store_number} · {row.team_name || 'Unassigned'}</label>)}
+        </fieldset>
+        <p>Later unfinished stops for the selected team may also move to respect daily capacity.</p>
+      </>}
       <label className="select-control">Schedule adjustment notes<textarea maxLength={8000} value={form.notes}
         onChange={e => set('notes', e.target.value)} /></label>
       <label className="checkbox-row"><input type="checkbox" checked={form.confirm} onChange={e => set('confirm', e.target.checked)} />
         Confirm {action} for {run.schedule_name}</label>
-      <Button variant="primary" type="submit" disabled={busy || !form.confirm || (paused && !form.weekdays.length)}>
-        {paused ? 'Apply resume' : 'Apply pause'}
+      <Button variant="primary" type="submit" disabled={busy || !form.confirm || ((paused || adjusting) && !form.weekdays.length)
+        || (adjusting && !form.ids.length)}>
+        {adjusting ? 'Apply BET adjustment' : paused ? 'Apply resume' : 'Apply pause'}
       </Button>
       {error && <p role="alert">{error}</p>}
     </form>
@@ -79,6 +94,11 @@ function PublishedBet({ workspace, revision, onExpired }) {
           setUpdates(value => value + 1)
         }} />}
       {!details.data ? <Pending error={details.error} /> : <>
+        {run.status === 'Published' && <BetRunState key={run.id + ':adjust:' + updates} run={run} path={path}
+          stops={details.data.stops} onExpired={onExpired} onSaved={result => {
+            setNotice('BET schedule adjusted. ' + result.items + ' selected stops moved.')
+            setUpdates(value => value + 1)
+          }} />}
         <div className="download-row">
           {[['schedule', 'Schedule Excel', details.data.stops.length], ['history', 'Change Log Excel', details.data.history.length],
             ['daily', 'Daily Summary Excel', details.data.stops.length],
