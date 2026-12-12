@@ -246,7 +246,8 @@ function App() {
             initial={context} />
         </Suspense>}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} navigate={navigate} onExpired={expire} />}
-        {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} />}
+        {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} role={session.user.role}
+          initialLayer={context?.layer} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire}
           initial={context} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}

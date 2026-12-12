@@ -166,7 +166,7 @@ export function WorkspaceMap({ role, ...props }) {
   </>
 }
 
-function AssignmentEditor({ workspace, onExpired }) {
+function AssignmentEditor({ workspace, onExpired, initialLayer }) {
   const [revision, setRevision] = useState(0)
   const path = 'workspaces/' + workspace + '/map'
   const { data, error } = useResource(path + '?rev=' + revision, onExpired, true)
@@ -182,11 +182,11 @@ function AssignmentEditor({ workspace, onExpired }) {
   const mapStart = useRef(null)
   const [showHistory, setShowHistory] = useState(false)
   const [showUnassigned, setShowUnassigned] = useState(false)
-  const [showSummary, setShowSummary] = useState(false)
+  const [showSummary, setShowSummary] = useState(Boolean(initialLayer))
   const [showBases, setShowBases] = useState(false)
   const [groupMarkers, setGroupMarkers] = useState(true)
   const [areaType, setAreaType] = useState('')
-  const [service, setService] = useState('pmt')
+  const [service, setService] = useState(initialLayer || 'pmt')
   const [employee, setEmployee] = useState('')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState([])

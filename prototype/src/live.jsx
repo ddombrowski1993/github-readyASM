@@ -73,10 +73,22 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
       </div>
       <div className="stats">
         <Stat icon={ClipboardList} tone="blue" label="Open follow-ups" value={data.open_followups} detail={data.overdue_followups + ' overdue'} onClick={() => navigate('Follow-Ups')} />
-        <Stat icon={Users} tone="violet" label="Employees off today" value={data.off_today} onClick={() => navigate('Call-Off & PTO')} />
+        <Stat icon={Users} tone="violet" label="Employees off today" value={data.active_off_today}
+          detail={data.off_today + ' attendance records · all employees'} onClick={() => navigate('Call-Off & PTO')} />
         <Stat icon={ClipboardList} tone="orange" label="Available deferred work orders" value={data.deferred_available} onClick={() => navigate('Deferred Work Orders')} />
         <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} onClick={() => navigate('View Schedule')} />
       </div>
+      <Panel title="Staffing and assignment coverage" subtitle="Each service opens its own assignment summary in Areas & Maps.">
+        <div className="rankings">{data.coverage?.map(row => <button className="rank-row service-coverage" key={row.layer}
+          onClick={() => navigate('Areas & Maps', '', { layer: row.layer })}>
+          <b>{row.service}</b>
+          {row.stores ? <Progress value={Math.round(100 * row.assigned / row.stores)} tone="mint" /> : <span>Unavailable</span>}
+          <span>{row.assigned} / {row.stores} assigned</span>
+          <small>{row.stores - row.assigned} unassigned</small>
+          <small>{row.technicians} active technicians · {row.off} off today</small>
+        </button>)}</div>
+        <p className="thresholds">PMT and Calibration count technician assignments across active stores. Brand Enhancement counts team assignments at active Standard stores. Each active employee with qualifying attendance is counted once per day.</p>
+      </Panel>
       <Suspense fallback={<Pending />}><DashboardDetails workspace={workspace} onExpired={onExpired} navigate={navigate}
         onSaved={() => setRevision(value => value + 1)} /></Suspense>
       <WeeklyWork activity={data.activity} navigate={navigate} />

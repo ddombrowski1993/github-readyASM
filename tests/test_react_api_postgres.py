@@ -2345,6 +2345,35 @@ def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):
         assert client.get(path).json()["totals"] is None
 
 
+def test_dashboard_service_coverage_and_distinct_attendance(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as c:
+        c.exec_driver_sql("""
+          set local search_path to fp_member;
+          insert into employees (full_name,role,active,created_at,updated_at) values
+            ('Brand','BET',true,now(),now()), ('Retired','PMT',false,now(),now()), ('Cal','Cal Tech',true,now(),now());
+          insert into calloff_pto (employee_id,event_date,event_type,status,created_at,updated_at) values
+            (1,current_date,'PTO','Approved',now(),now()),(1,current_date,'Call Off','Approved',now(),now()),
+            (3,current_date,'PTO','Denied',now(),now()),(4,current_date,'PTO','Approved',now(),now()),
+            (5,current_date,'PTO','Canceled',now(),now());
+          insert into stores(store_number,service_type,active,created_at,updated_at)
+            values ('42510','Standard',true,now(),now()), ('42511','Excluded',true,now(),now()), ('42512','Standard',false,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        for role in ("member","manager","admin"):
+            assert client.post("/api/login", json={"identifier":role,"password":"test-password"}).is_success
+            base = "/api/workspaces/3/"
+            dashboard = client.get(base + "dashboard").json()
+            assert (dashboard["active_off_today"], dashboard["off_today"]) == (1,3)
+            assert [(row["technicians"],row["off"]) for row in dashboard["coverage"]] == [(2,1),(1,0),(1,0)]
+            for row in dashboard["coverage"]:
+                summary = client.get(base + "map?summary=" + row["layer"]).json()
+                assert (row["assigned"],row["stores"]) == (summary["assigned"],summary["total"])
+
+
 def test_dashboard_detail_sections_and_territory_health(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

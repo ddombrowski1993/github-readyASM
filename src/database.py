@@ -826,6 +826,7 @@ def stores_for_select():
 
 def dashboard_counts(*, engine=None, schema=None):
     from src.dashboard_schedule import schedule_activity
+    from src.territory_assignments import employee_role_matches
 
     today = date.today()
     engine = engine if engine is not None else get_engine(get_database_url())
@@ -836,18 +837,42 @@ def dashboard_counts(*, engine=None, schema=None):
                 """
                 select
                     (select count(*) from employees where active = true) as active_employees,
-                    (select count(*) from stores where active = true) as active_stores,
+                    count(*) as active_stores,
+                    count(assigned_pmt_employee_id) as pmt_assigned,
+                    count(assigned_calibration_employee_id) as calibration_assigned,
+                    count(*) filter (where trim(coalesce(service_type,'Standard')) = 'Standard') as standard_stores,
+                    count(assigned_brand_team_id) filter (where trim(coalesce(service_type,'Standard')) = 'Standard') as bet_assigned,
                     (select count(*) from followups where status not in ('Completed','Cancelled')) as open_followups,
                     (select count(*) from followups where status not in ('Completed','Cancelled') and coalesce(due_date,next_followup_date) < :today) as overdue_followups,
                     (select count(*) from calloff_pto where event_date <= :today and coalesce(end_date,event_date) >= :today and lower(trim(coalesce(status, ''))) not in ('denied','cancelled','canceled')) as off_today,
                     (select count(*) from deferred_work_orders where status = 'Available') as deferred_available,
                     (select count(*) from schedule_items where status = 'Needs Rescheduled') as needs_rescheduled
+                from stores where active = true
                 """
             ),
             {"today": today},
         ).mappings().one()
+        staffing = conn.execute(text("""
+            select e.role, count(*) as people, count(absent.employee_id) as off
+            from employees e left join (
+                select distinct employee_id from calloff_pto where event_date <= :today
+                  and coalesce(end_date,event_date) >= :today
+                  and lower(trim(coalesce(status,''))) not in ('denied','cancelled','canceled')
+            ) absent on absent.employee_id=e.id
+            where e.active=true group by e.role
+        """), {"today": today}).mappings().all()
         activity = schedule_activity(lambda sql, params: pd.read_sql_query(text(sql), conn, params=params), today)
     counts = {key: int(row[key] or 0) for key in row.keys()}
+    counts["active_off_today"] = sum(item["off"] for item in staffing)
+    counts["coverage"] = []
+    for key, group in (("pmt", "PMT"), ("bet", "Brand Enhancement"), ("calibration", "Calibration")):
+        members = [item for item in staffing if employee_role_matches(item["role"], group)]
+        counts["coverage"].append({
+            "layer": key, "service": group, "technicians": sum(item["people"] for item in members),
+            "off": sum(item["off"] for item in members),
+            "stores": counts["standard_stores" if key == "bet" else "active_stores"],
+            "assigned": counts[key + "_assigned"],
+        })
     daily = activity["counts"]
     counts.update(activity=activity, scheduled_today=daily["brand_today"] + daily["calibration_today"],
                   completed_week=daily["brand_completed_week"] + daily["calibration_completed_week"])

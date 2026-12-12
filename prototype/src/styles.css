@@ -239,6 +239,10 @@ td:last-child{border-radius:0 8px 8px 0}
 .technician-link{border:0;background:transparent;color:inherit;text-align:left;font:inherit;font-weight:700;padding:4px 0;cursor:pointer;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:#00b86b;text-underline-offset:3px}
 .technician-link:hover,.technician-link:focus-visible{text-decoration-thickness:3px}
 .pmt-rank{border:0;text-align:left}
+.service-coverage{border:0;text-align:left;grid-template-columns:minmax(125px,1fr) 1fr auto}
+.service-coverage:hover{background:var(--hover)}
+.service-coverage small:last-child{grid-column:2/-1;color:var(--mint-text);font-weight:650}
+@media(max-width:650px){.service-coverage{grid-template-columns:1fr 1fr}.service-coverage small:last-child{grid-column:1/-1}}
 .equipment-rank{grid-template-columns:minmax(90px,1.3fr) minmax(40px,1fr) auto;text-align:left;border:0}
 .equipment-rank b{overflow-wrap:anywhere}
 .equipment-rank small{grid-column:1/-1}
