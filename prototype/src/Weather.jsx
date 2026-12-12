@@ -12,9 +12,10 @@ const bands = {
 }
 const filterLabels = { owner: 'Area owner', area: 'Territory', city: 'City', state: 'State', day: 'Day of week',
   alert: 'Weather alert', forecast: 'Forecast type' }
-const dayColumns = { Date: 'Date', 'Owner / Managed User': 'Area owner', 'Area / Team': 'Territory', City: 'City', State: 'State',
+const dayColumns = { Date: 'Date', Day: 'Day', 'Owner / Managed User': 'Area owner', 'Area / Team': 'Territory', City: 'City', State: 'State',
   Forecast: 'Forecast', Severity: 'Severity', 'Weather Alert': 'Alert', 'High Temp': 'High °F', 'Low Temp': 'Low °F',
-  'Rain Chance %': 'Rain %', 'Rain/Snow Total': 'Precipitation (in)', 'Max Wind Gust': 'Gusts (mph)', 'Rain Timeframes': 'Rain windows' }
+  'Rain Chance %': 'Rain %', 'Rain/Snow Total': 'Precipitation (in)', 'Max Wind Gust': 'Gusts (mph)', 'Rain Timeframes': 'Rain windows',
+  'Area Latitude': 'Latitude', 'Area Longitude': 'Longitude' }
 const empty = { scope: 'workspace', sort: 'Severity', direction: 'Highest Risk First' }
 
 function conditionIcon(description = '') {
@@ -49,7 +50,13 @@ export default function Weather({ workspace, role, navigate, onExpired, initial 
   const scope = filters.scope
   const path = 'workspaces/' + workspace + '/weather'
   const base = { ...filters, severity: severity.join(',') }
-  const { data, error } = useResource(path + '?' + new URLSearchParams({ ...base, hourly }), onExpired, true)
+  const { data, error, pending } = useResource(path + '?' + new URLSearchParams({ ...base, hourly }), onExpired, true)
+  function focus(row) {
+    const day = dateLabel(row.Date)
+    setFilters(previous => ({ ...previous, owner: row['Owner / Managed User'], area: row['Area / Team'],
+      city: row.City, start: day, end: day }))
+    setHourly(false); setPage(1)
+  }
   function set(key, value) {
     setFilters(previous => ({ ...previous, [key]: value }))
     setPage(1)
@@ -86,26 +93,37 @@ export default function Weather({ workspace, role, navigate, onExpired, initial 
           onChange={e => { setHourly(e.target.checked); setPage(1) }} /> Show hourly conditions</label>}
       </div>
     </Panel>
-    {error || !data ? <Pending error={error} /> : <>
+    {pending || error || !data ? <Pending error={error} /> : <>
       {!!data.errors.length && <Panel title="Forecast warnings">
         <p role="status">Weather data is unavailable for one or more territories.</p>
-        <details><summary>Connection details</summary><ul>{data.errors.map((message, index) => <li key={index}>{message}</li>)}</ul></details>
+        <details open={hourly}><summary>Connection details</summary><ul>{data.errors.map((message, index) => <li key={index}>{message}</li>)}</ul></details>
       </Panel>}
       {!!data.unavailable.length && <p role="status">Unavailable workspaces: {data.unavailable.join(', ')}.</p>}
       <div className="stats-grid">
         {Object.entries(bands).map(([value, [tone, label]]) => <Stat key={value} label={label}
           value={data.rows.length ? data.totals[value] ?? 0 : '—'} icon={tone === 'red' ? CloudLightning : Wind} tone={tone} />)}
       </div>
+      {data.risk.worst && <Panel title={'Areas checked · ' + data.risk.areas} subtitle="Distinct area owners and cities in the filtered forecast">
+        {!!data.risk.expired && <p role="status">{data.risk.expired} forecast records are past their date or undated.
+          <Button onClick={() => { setFilters(v => ({ ...v, start: data.risk.today, end: '' })); setPage(1) }}>Show current and upcoming dates</Button>
+        </p>}
+        {[[data.risk.worst, 'Highest risk area'], [data.risk.upcoming, 'Next high-risk day'],
+          [data.risk.first?.Date < data.risk.today && data.risk.first, 'First high-risk day in selection (past)']]
+          .map(([row, title]) => row && <div className="filterbar" key={title}>
+            <strong>{title}</strong><span className={'badge ' + bands[row.Severity][0]}>{row.Severity}</span>
+            <Button onClick={() => focus(row)}>{row.Date} · {row.City} · {row['Area / Team']} · {row['Owner / Managed User']}</Button>
+          </div>)}
+      </Panel>}
       {data.rows.length ? <Panel title="Highest risk by day">
         <div className="stats-grid weather-cards">{dailyHighlights(data.rows).map(([date, row]) => {
           const Icon = conditionIcon(row.Forecast)
           const [tone, label] = bands[row.Severity]
-          return <article className="stat" key={date}>
+          return <button className="stat clickable" type="button" key={date} onClick={() => focus(row)}>
             <div className="stat-top"><span className={'stat-icon ' + tone}><Icon size={21} /></span><b>{row.Day}</b></div>
-            <span className="stat-label">{date} · {row.City}</span>
+            <span className="stat-label">{date} · {row.City}{date < data.risk.today ? ' · Past' : ''}</span>
             <strong>{row['High Temp'] ?? '—'}°</strong>
             <small>{label} · {row['Rain Chance %'] ?? '—'}% rain · Low {row['Low Temp'] ?? '—'}°</small>
-          </article>
+          </button>
         })}</div>
       </Panel> : <Panel title="Forecast unavailable"><p>No forecast matches the selected scope and filters.</p></Panel>}
       {!!data.rows.length && <Panel title={hourly ? 'Hourly forecast' : 'Forecast details'}>

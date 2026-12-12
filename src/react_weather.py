@@ -35,7 +35,9 @@ def dashboard_weather(frame, teams):
     }
 
 
-def weather_window(teams, filters):
+def weather_window(teams, filters, *, summary=None):
+    if filters.get("start") and filters.get("end") and filters["start"] > filters["end"]:
+        raise ValueError("Choose an end date on or after the start date.")
     supplied, failures = weekly_weather_for_brand_areas(teams)
     frame = prepare_weather(supplied)
     if frame.empty:
@@ -60,6 +62,18 @@ def weather_window(teams, filters):
     direction = filters.get("direction", SORT_DIRECTIONS[0])
     if sort_by not in SORT_OPTIONS or direction not in SORT_DIRECTIONS:
         raise ValueError("Choose a supported forecast sort order.")
+    if summary is not None and not frame.empty:
+        from src.weather import weather_risk_summary
+
+        today = datetime.now(ZoneInfo("America/New_York")).date()
+        current = frame[frame["Date"].notna() & (frame["Date"] >= today)]
+        areas, worst, first = weather_risk_summary(frame)
+        def detail(row):
+            if row is None:
+                return None
+            return {key: str(row[key]) for key in ("City", "Owner / Managed User", "Area / Team", "Date", "Severity")}
+        summary.update(areas=areas, worst=detail(worst), first=detail(first), expired=len(frame) - len(current),
+                       today=today.isoformat(), upcoming=detail(weather_risk_summary(current)[2]) if len(current) != len(frame) else detail(first))
     frame = sort_weather(frame, sort_by, direction)
     if filters.get("hourly") != "true":
         return frame.reindex(columns=EXPORT_COLUMNS), options, failures, []
@@ -67,12 +81,16 @@ def weather_window(teams, filters):
         raise ValueError("Choose a city before opening the hourly forecast.")
     if frame.empty:
         return frame.reindex(columns=EXPORT_COLUMNS), options, failures, []
+    if len(frame[["Area Latitude", "Area Longitude"]].drop_duplicates()) > 1:
+        return frame.reindex(columns=EXPORT_COLUMNS), options, [
+            *failures, "Select a territory or owner to narrow the hourly forecast to a single location."
+        ], []
     selected = frame.iloc[0]
     try:
         hourly = fetch_hourly_weather(
             city_key_for_label(selected["City"]), selected["City"], float(selected["Area Latitude"]), float(selected["Area Longitude"]),
         )
-    except (ValueError, OSError):
+    except (ValueError, OSError, TypeError, KeyError):
         return frame.reindex(columns=EXPORT_COLUMNS), options, [*failures, "Hourly forecast is unavailable."], []
     if hourly.empty:
         return frame.reindex(columns=EXPORT_COLUMNS), options, [*failures, "Hourly forecast is unavailable."], []

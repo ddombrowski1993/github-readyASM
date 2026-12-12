@@ -8,7 +8,7 @@ from src.exports import csv_bytes, excel_bytes
 from src.manager_rollup import manager_rollup_query
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, section_header, sidebar_nav
 from src.weather import (
-    SEVERITY_ORDER, brand_weather_team_query, prepare_weather, sort_weather as sort_forecast, weekly_weather_for_brand_areas,
+    SEVERITY_ORDER, brand_weather_team_query, prepare_weather, sort_weather as sort_forecast, weekly_weather_for_brand_areas, weather_risk_summary,
 )
 
 
@@ -86,11 +86,9 @@ def weather_summary(df):
     high = int((df["Severity"] == "High Weather Concern").sum())
     medium = int((df["Severity"] == "Possible Weather Concern").sum())
     low = int((df["Severity"] == "Good / Low Concern").sum())
-    worst = df.sort_values(["_severity_rank", "Rain Chance %", "Max Wind Gust"], ascending=[False, False, False]).iloc[0]
-    bad = df[df["_severity_rank"] >= 3].sort_values(["Date", "_severity_rank"], ascending=[True, False])
-    next_bad = bad.iloc[0] if not bad.empty else None
+    areas, worst, next_bad = weather_risk_summary(df)
     c1, c2, c3, c4, c5, c6 = st.columns(6)
-    c1.metric("Areas Checked", df[["Owner / Managed User", "City"]].drop_duplicates().shape[0])
+    c1.metric("Areas Checked", areas)
     c2.metric("Severe Weather Days", severe)
     c3.metric("High Rain Concern", high)
     c4.metric("Medium Rain Concern", medium)

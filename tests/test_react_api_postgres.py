@@ -5776,6 +5776,33 @@ def test_dashboard_alerts_and_weather_drilldown(api_environment, monkeypatch):
         assert not missing["forecasts"] and missing["covered"] == 0 and not missing["rows"]
 
 
+def test_weather_same_city_risk_and_hourly_scope(monkeypatch):
+    import pandas as pd
+    from src import react_weather, weather
+
+    day = date.today()
+    frame = pd.DataFrame([{"City":"Shared", "Date":day, "Day":day.strftime("%A"), "Weather Alert":"No Major Weather",
+                           "Forecast":"Rain", "Rain Chance %":75, "Rain/Snow Total":0.1,
+                           "Max Wind Gust":wind, "Owner / Managed User":"Owner", "Area / Team":area,
+                           "Area Latitude":lat, "Area Longitude":-82.4}
+                          for wind, area, lat in [(8,"North",41), (18,"South",40)]])
+    monkeypatch.setattr(react_weather, "weekly_weather_for_brand_areas", lambda _: (frame, []))
+    monkeypatch.setattr(weather, "rain_timeframes", lambda *args: "No clear rain window")
+    seen = []
+    def hourly(key, city, lat, lon):
+        seen.append(lat)
+        return pd.DataFrame([{"Date":day, "Hour":9, "time":"09:00", "weather_code":61,
+                              "precipitation_probability":75, "precipitation":0.1}])
+    monkeypatch.setattr(react_weather, "fetch_hourly_weather", hourly)
+    risk = {}
+    filters = dict(hourly="true",city="Shared")
+    _, _, errors, hours = react_weather.weather_window(None, filters, summary=risk)
+    assert not seen and not hours and "single location" in errors[0]
+    assert risk["areas"] == 1 and risk["worst"]["Area / Team"] == "South"
+    _, _, errors, hours = react_weather.weather_window(None, dict(filters,area="North"))
+    assert seen == [41] and not errors and len(hours) == 1
+
+
 def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, monkeypatch):
     import json
     from urllib.parse import parse_qs, urlsplit
@@ -5819,6 +5846,12 @@ def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, m
         assert daily.is_success, daily.text
         assert [row["Severity"] for row in daily.json()["rows"]] == ["Severe / Major Weather", "Good / Low Concern"]
         assert daily.json()["rows"][0]["Rain Timeframes"] == "10 AM-12 PM"
+        risk = daily.json()["risk"]
+        assert risk["areas"] == 1 and risk["worst"]["City"] == "Fixture Columbus, Ohio"
+        assert risk["first"]["Date"] == "2026-12-04"
+        assert client.get(route, params={"start":"2026-12-05","end":"2026-12-04"}).status_code == 400
+        clear = client.get(route, params={"start":"2026-12-05"}).json()["risk"]
+        assert clear["first"] is None and clear["worst"]["Severity"] == "Good / Low Concern"
         params = {"city": "Fixture Columbus, Ohio", "severity": "Severe / Major Weather"}
         hourly = client.get(route, params=params | {"hourly": "true"})
         assert hourly.is_success, hourly.text

@@ -505,6 +505,16 @@ def prepare_weather(df, owner="My Workspace"):
     return prepared
 
 
+def weather_risk_summary(frame):
+    """Return the filtered owner/city count, highest risk and earliest high-risk day."""
+    if frame.empty:
+        return 0, None, None
+    areas = frame[["Owner / Managed User", "City"]].drop_duplicates().shape[0]
+    worst = frame.sort_values(["_severity_rank", "Rain Chance %", "Max Wind Gust"], ascending=[False, False, False]).iloc[0]
+    bad = frame[frame["_severity_rank"] >= 3].sort_values(["Date", "_severity_rank"], ascending=[True, False])
+    return areas, worst, bad.iloc[0] if not bad.empty else None
+
+
 def sort_weather(df, sort_by, direction):
     if sort_by == "Severity":
         columns = ["_severity_rank", "Date", "Rain Chance %"]

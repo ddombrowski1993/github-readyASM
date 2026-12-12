@@ -1557,7 +1557,10 @@ def weather_forecast(request):
         teams.append(frame)
     try:
         teams = pd.concat(teams, ignore_index=True) if teams else pd.DataFrame()
-        frame, options, errors, hourly = weather_window(teams, {} if alerts else params)
+        risk = {}
+        frame, options, errors, hourly = weather_window(
+            teams, {} if alerts else params, summary=None if alerts or params.get("format") else risk,
+        )
     except ValueError as error:
         raise ApiError(400, str(error)) from None
     if alerts:
@@ -1576,7 +1579,7 @@ def weather_forecast(request):
     return JSONResponse({
         "rows": workflows.json_records(frame), "options": options, "errors": errors, "unavailable": unavailable,
         "hourly": workflows.json_records(hourly) if isinstance(hourly, pd.DataFrame) else [],
-        "sorts": SORT_OPTIONS, "directions": SORT_DIRECTIONS, "totals": totals,
+        "sorts": SORT_OPTIONS, "directions": SORT_DIRECTIONS, "totals": totals, "risk": risk,
     })
 
 
