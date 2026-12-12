@@ -4,6 +4,7 @@ import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
 const DashboardCharts = lazy(() => import('./dashboardCharts'))
 const DashboardEquipment = lazy(() => import('./DashboardEquipment'))
+const DashboardWeather = lazy(() => import('./DashboardWeather'))
 const StoreImport = lazy(() => import('./StoreImport'))
 const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
 const EmployeeTeams = lazy(() => import('./EmployeeTeams'))
@@ -46,7 +47,7 @@ export function Pending({ error }) {
   return error ? <div role="alert" className="panel">{error}</div> : <div role="status" className="panel loading">Loading workspace…</div>
 }
 
-export function LiveDashboard({ workspace, navigate, onExpired }) {
+export function LiveDashboard({ workspace, role, navigate, onExpired }) {
   const { data, error } = useResource('workspaces/' + workspace + '/dashboard', onExpired)
   return <>
     <div className="hero"><div><p className="hero-label"><CalendarDays size={15} /> FIELD OPERATIONS</p><h1>Operations overview</h1><p>See today’s scheduled work, staffing, and the follow-ups that need attention.</p><Button variant="hero-button" icon={Store} onClick={() => navigate('Stores')}>Browse stores</Button></div></div>
@@ -66,6 +67,7 @@ export function LiveDashboard({ workspace, navigate, onExpired }) {
         <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} onClick={() => navigate('View Schedule')} />
       </div>
       <WeeklyWork activity={data.activity} navigate={navigate} />
+      <Suspense fallback={<Pending />}><DashboardWeather workspace={workspace} role={role} navigate={navigate} onExpired={onExpired} /></Suspense>
       <PmtProgress workspace={workspace} onExpired={onExpired} navigate={navigate} />
       <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>
       <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>

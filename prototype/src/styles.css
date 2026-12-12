@@ -226,6 +226,13 @@ td:last-child{border-radius:0 8px 8px 0}
 .equipment-rank:hover{background:var(--hover)}
 .equipment-counts b{font-size:23px;letter-spacing:-.04em}
 .equipment-counts span:last-child b{color:var(--mint-text)}
+.weather-alert-list{display:grid;gap:8px;margin-top:14px}
+.weather-alert-list button{display:grid;grid-template-columns:minmax(140px,1fr) minmax(125px,1fr) minmax(100px,1fr) minmax(130px,1fr);align-items:center;gap:12px;border:0;text-align:left;border-radius:12px;background:var(--base);padding:14px;overflow-wrap:anywhere}
+.weather-alert-list button:hover{background:var(--hover)}
+.weather-alert-list small{display:block;margin-top:4px;color:var(--muted)}
+.weather-alert-list .badge{justify-self:start;white-space:normal}
+@media(max-width:960px){.weather-alert-list button{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.weather-alert-list button{grid-template-columns:1fr;gap:6px}}
 .pmt-rank:hover,.pmt-rank[aria-pressed=true]{background:var(--hover)}
 .pmt-rank small:nth-child(5){grid-column:1/3}
 .pmt-rank small:last-child{grid-column:3/5;color:var(--mint-text);font-weight:650}

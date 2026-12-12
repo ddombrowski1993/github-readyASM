@@ -41,8 +41,8 @@ function dailyHighlights(rows) {
   return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(0, 7)
 }
 
-export default function Weather({ workspace, role, navigate, onExpired }) {
-  const [filters, setFilters] = useState(empty)
+export default function Weather({ workspace, role, navigate, onExpired, initial }) {
+  const [filters, setFilters] = useState({ ...empty, ...initial })
   const [severity, setSeverity] = useState(Object.keys(bands))
   const [page, setPage] = useState(1)
   const [hourly, setHourly] = useState(false)
@@ -61,6 +61,7 @@ export default function Weather({ workspace, role, navigate, onExpired }) {
 
   return <>
     <Panel title="Weather outlook" action={<Button onClick={() => navigate('BET Scheduler')}>Open BET Scheduler</Button>}>
+      {filters.coverage === 'dashboard' && <p>Dashboard coverage includes all active Brand Enhancement and Other teams. Reset weather filters to return to standard coverage.</p>}
       <div className="filterbar">
         {['Manager', 'Admin'].includes(role) && <Select label="Weather scope" value={scope}
           options={[{ value: 'workspace', label: 'Current workspace' }, { value: 'managed', label: 'All managed areas' }]}

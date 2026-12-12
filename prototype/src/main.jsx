@@ -181,7 +181,7 @@ function App() {
         {page === 'My profile' && <Suspense fallback={<p role="status">Loading profile…</p>}>
           <AccountProfile key={workspace} workspace={workspace} name={workspaceName} onExpired={expire} onSaved={loadSession} />
         </Suspense>}
-        {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} navigate={navigate} onExpired={expire} />}
+        {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />}
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace}
           kind={page.toLowerCase()} role={session.user.role} actor={session.user.id} onExpired={expire} onClaimsChanged={loadSession} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
@@ -195,7 +195,8 @@ function App() {
           <Reports key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'Weather' && <Suspense fallback={<p role="status">Loading weather…</p>}>
-          <Weather key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
+          <Weather key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
+            initial={drilldown?.workspace === workspace ? drilldown.filters : null} />
         </Suspense>}
         {page === 'Calibration' && <Suspense fallback={<p role="status">Loading Calibration scheduler…</p>}>
           <CalibrationPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />

@@ -448,14 +448,20 @@ def weather_alerts(team_df, start_date=None):
     forecast, errors = weekly_weather_for_brand_areas(team_df)
     if forecast.empty:
         return forecast, errors
-    forecast = add_rain_timeframes(forecast)
+    return upcoming_alerts(add_rain_timeframes(forecast), start_date), errors
+
+
+def upcoming_alerts(forecast, start_date):
+    """Shared dashboard selection and ordering after the hourly rain windows are known."""
+    if forecast.empty:
+        return forecast
     future_mask = forecast["Date"] >= start_date
     alert_mask = forecast["Weather Alert"] != "No Major Weather"
     rain_window_mask = ~forecast["Rain Timeframes"].isin(["Unavailable", "No clear rain window"])
     alerts = forecast[future_mask & (alert_mask | rain_window_mask)].copy()
     alerts["_alert_rank"] = alerts["Weather Alert"].apply(weather_alert_rank)
     alerts = alerts.sort_values(["_alert_rank", "Date", "City"], ascending=[True, True, True]).drop(columns=["_alert_rank"])
-    return alerts, errors
+    return alerts
 
 
 SEVERITY_ORDER = {

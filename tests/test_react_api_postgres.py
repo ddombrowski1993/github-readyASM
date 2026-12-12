@@ -4025,6 +4025,83 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
             assert conn.execute(text("select count(*) from fp_member.audit_log where action_type like 'Calibration % deleted'")).scalar_one() == 2
 
 
+def test_dashboard_alerts_and_weather_drilldown(api_environment, monkeypatch):
+    import pandas as pd
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    import json
+    from datetime import datetime, timedelta
+    from urllib.parse import parse_qs, urlsplit
+    from zoneinfo import ZoneInfo
+    from src import weather
+
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    dates = [(today + timedelta(days=i)).isoformat() for i in range(-1, 6)]
+
+    def provider(request, timeout):
+        url = urlsplit(request.full_url)
+        args = parse_qs(url.query)
+        if "geocoding" in url.netloc:
+            name = args["name"][0]
+            if name == "Missing City":
+                raise OSError("Unavailable")
+            payload = {"results": [{"name": name, "admin1": "Ohio", "country_code": "US",
+                                    "latitude": 40.1, "longitude": -82.4}]}
+        elif "daily" in args:
+            payload = {"daily": {"time": dates, "weather_code": [95, 0, 95, 61, 0, 0, 0],
+                                 "temperature_2m_max": [55]*7, "temperature_2m_min": [37]*7,
+                                 "precipitation_probability_max": [90, 0, 73, 70, 45, 0, 0],
+                                 "precipitation_sum": [0]*7, "wind_gusts_10m_max": [12]*7}}
+        else:
+            payload = {"hourly": {"time": [day+"T10:00" for day in dates],
+                                  "weather_code": [0]*7, "precipitation": [0]*7,
+                                  "precipitation_probability": [0, 0, 0, 0, 0, 40, 0]}}
+        return BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(weather, "urlopen", provider)
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            UPDATE fp_member.teams SET city='Fixture Columbus', state='OH';
+            INSERT INTO fp_member.teams (team_name, team_type, city, state, active, created_at, updated_at)
+            VALUES ('Extra team','Other','Fixture Lake','OH',true,now(),now()),
+                   ('Offline team','Other','Missing City','OH',true,now(),now()),
+                   ('Inactive team','Other','Hidden City','OH',false,now(),now());
+            INSERT INTO fp_outside.teams (team_name, team_type, city, state, active, created_at, updated_at)
+            VALUES ('Outside weather team','Brand Enhancement','Outside Erie','OH',true,now(),now());
+        """))
+        teams = pd.read_sql(text("""
+            select * from fp_member.teams where active=true and team_type in ('Brand Enhancement','Other')
+        """), conn)
+    alerts, failures = weather.weather_alerts(teams, today)
+    assert len(alerts) == 8 and len(failures) == 1
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/weather"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        for user in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
+            result = client.get(path, params={"view": "alerts"}).json()
+            assert result["covered"] == 2 and result["teams"] == 3 and result["expired"] == 2
+            assert result["failures"] == 1 and result["count"] == 8 and result["forecasts"] == 12
+            assert result["totals"] == {key: 2 for key in (
+                "Severe Weather Watch", "High Rain Chance", "Medium Rain Chance", "Small Rain Chance")}
+            assert [(row["Weather Alert"], row["City"], row["Date"][:10]) for row in result["rows"]] == [
+                (row["Weather Alert"], row["City"], row["Date"].isoformat()) for _, row in alerts.iterrows()]
+            scoped = {"coverage": "dashboard", "area": "Extra team", "start": dates[2], "end": dates[2]}
+            assert len(client.get(path, params=scoped).json()["rows"]) == 1
+            assert not client.get(path, params={"area": "Extra team"}).json()["rows"]
+            managed = client.get(path, params={"scope": "managed", "view": "alerts"})
+            if user == "member":
+                assert managed.status_code == 403
+            elif user == "manager":
+                assert managed.json()["count"] == 8 and "Outside Erie" not in managed.text
+                assert client.get(path.replace("/3/", "/4/") + "?view=alerts").status_code == 403
+            else:
+                assert managed.json()["count"] == 12 and "Outside Erie" in managed.text
+        monkeypatch.setattr(weather, "fetch_weekly_weather", lambda *args: pd.DataFrame())
+        missing = client.get(path + "?view=alerts").json()
+        assert not missing["forecasts"] and missing["covered"] == 0 and not missing["rows"]
+
+
 def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, monkeypatch):
     import json
     from urllib.parse import parse_qs, urlsplit

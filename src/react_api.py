@@ -1264,13 +1264,20 @@ def weather_forecast(request):
     from sqlalchemy import inspect
     import pandas as pd
     from src.pmt_schedule_reader import read_query
-    from src.react_weather import SORT_DIRECTIONS, SORT_OPTIONS, weather_window
+    from src.react_weather import SORT_DIRECTIONS, SORT_OPTIONS, dashboard_weather, weather_window
     from src.schedule_views import report_bytes
     from src.weather import brand_weather_team_query
 
     actor, _, schema = workspace_context(request)
     params = request.query_params
     scope = params.get("scope", "workspace")
+    alerts = params.get("view") == "alerts"
+    # The original dashboard includes every active Other team. The Weather page
+    # normally includes only Other teams with assigned Brand stores.
+    team_sql = brand_weather_team_query()
+    if alerts or params.get("coverage") == "dashboard":
+        team_sql = """select id, team_name, team_type, city, state, active from teams
+                      where active is true and team_type in ('Brand Enhancement', 'Other') order by team_name"""
     engine = request.app.state.engine
     allowed = allowed_accounts(engine, actor)
     if scope == "managed":
@@ -1292,13 +1299,18 @@ def weather_forecast(request):
             if not {"teams", "stores"}.issubset(inspect(session.connection()).get_table_names(schema=selected)):
                 unavailable.append(label)
                 continue
-            frame = read_query(brand_weather_team_query(), session=session)
+            frame = read_query(team_sql, session=session)
         frame["Managed Area"] = label
         teams.append(frame)
     try:
-        frame, options, errors, hourly = weather_window(pd.concat(teams, ignore_index=True) if teams else pd.DataFrame(), params)
+        teams = pd.concat(teams, ignore_index=True) if teams else pd.DataFrame()
+        frame, options, errors, hourly = weather_window(teams, {} if alerts else params)
     except ValueError as error:
         raise ApiError(400, str(error)) from None
+    if alerts:
+        rows, summary = dashboard_weather(frame, teams)
+        return JSONResponse({**summary, "rows": workflows.json_records(rows),
+                             "failures": len(errors), "unavailable": unavailable})
     format_name = params.get("format")
     if format_name:
         if format_name not in {"xlsx", "csv"}:

@@ -1,5 +1,6 @@
 """React weather filtering and reporting using the original forecast rules."""
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -16,6 +17,22 @@ EXPORT_COLUMNS = [
     "Severity", "High Temp", "Low Temp", "Rain Chance %", "Rain/Snow Total", "Max Wind Gust", "Rain Timeframes",
     "Area Latitude", "Area Longitude",
 ]
+
+
+def dashboard_weather(frame, teams):
+    from src.weather import upcoming_alerts
+
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    current = frame[frame["Date"].notna() & (frame["Date"] >= today)] if not frame.empty else frame
+    alerts = upcoming_alerts(current, today)
+    groups = ["Owner / Managed User", "Area / Team"]
+    return alerts.head(20), {
+        "totals": {str(k): int(v) for k, v in alerts["Weather Alert"].value_counts().items()},
+        "today": today.isoformat(), "count": len(alerts), "forecasts": len(current),
+        "covered": len(current[groups].drop_duplicates()),
+        "teams": len(teams), "expired": len(frame) - len(current),
+        "missing_windows": int(current["Rain Timeframes"].eq("Unavailable").sum()),
+    }
 
 
 def weather_window(teams, filters):
