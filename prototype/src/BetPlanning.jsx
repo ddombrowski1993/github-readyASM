@@ -376,7 +376,8 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
         const url = URL.createObjectURL(await response.blob())
         const link = document.createElement('a')
         link.href = url
-        link.download = action === 'manual-csv' ? 'brand_enhancement_manual_route.csv' : 'bet-draft.' + action
+        link.download = action === 'manual-csv' ? 'brand_enhancement_manual_route.csv' :
+          action === 'route-csv' ? 'brand_enhancement_draft_route.csv' : 'bet-draft.' + action
         link.click()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       }
@@ -454,7 +455,8 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
       {!!draft.rows.length && <>
         <div className="download-row"><Button onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide BET draft map' : 'Show BET draft map'}</Button>
           {['xlsx', 'pdf', 'csv', 'html'].map(format => <Button key={format} icon={Download} onClick={() => run(format)} disabled={busy}>
-            {({ xlsx: 'Draft Excel', pdf: 'Draft PDF', csv: 'Draft route CSV', html: 'Draft map HTML' })[format]}</Button>)}
+            {({ xlsx: 'Draft Excel', pdf: 'Draft PDF', csv: 'Full draft CSV', html: 'Draft map HTML' })[format]}</Button>)}
+          <Button icon={Download} onClick={() => run('route-csv')} disabled={busy}>Draft route CSV</Button>
         </div>
         {showMap && <Suspense fallback={<Pending />}><p>Dashed lines show stop order, not driving directions.</p>
           <GeographicMap title="BET draft stops" stores={draft.rows.map(row => ({ ...row, id: row.store_id }))}

@@ -5372,6 +5372,12 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
             ("101", "2027-01-11"), ("202", "2027-01-12"),
         ]
         signed = manual | {"signature": reviewed.json()["signature"], "confirm": True}
+        route_csv = client.post(path + "/route-csv", headers=headers, json=signed)
+        assert "brand_enhancement_draft_route.csv" in route_csv.headers["content-disposition"]
+        rows = list(csv.DictReader(route_csv.text.splitlines()))
+        assert [(r["route_stop"], r["store_number"], r["schedule_date"]) for r in rows] == [
+            ("1", "101", "2027-01-11"), ("2", "202", "2027-01-12")]
+        assert client.post(path + "/route-csv", headers=headers, json=manual).status_code == 409
         workbook = client.post(path + "/xlsx", headers=headers, json=signed)
         assert workbook.is_success, workbook.text[:400]
         assert load_workbook(BytesIO(workbook.content), read_only=True).active["C2"].value == "101"
@@ -5577,6 +5583,14 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
         assert updated.is_success, updated.text
         assert updated.json()["rows"][1]["schedule_date"].startswith("2027-01-12")
         signed = proposal | {"signature": updated.json()["signature"], "confirm": True}
+        import csv
+        route_csv = client.post(path + "/route-csv", headers=headers, json=signed)
+        assert "calibration_route.csv" in route_csv.headers["content-disposition"]
+        rows = list(csv.DictReader(route_csv.text.splitlines()))
+        assert [r["store_number"] for r in rows] == ["202", "101"]
+        assert rows[-1]["route_stop"] == "2" and rows[-1]["schedule_date"] == "2027-01-12"
+        assert float(rows[-1]["longitude"]) == -82.4
+        assert client.post(path.replace("/3/", "/4/") + "/route-csv", headers=headers, json=signed).status_code == 403
         workbook = client.post(path + "/xlsx", headers=headers, json=signed)
         assert workbook.is_success, workbook.text[:400]
         assert load_workbook(BytesIO(workbook.content), read_only=True).active["C3"].value == "101"

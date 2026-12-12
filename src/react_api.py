@@ -2545,7 +2545,7 @@ async def calibration_planning_action(request):
 def process_service_planning(request, data, adapter, prefix):
     actor, _, schema = workspace_context(request)
     operation = request.path_params["operation"]
-    if operation not in {"draft", "publish", "xlsx", "pdf", "csv", "html"} and not (
+    if operation not in {"draft", "publish", "xlsx", "pdf", "csv", "html", "route-csv"} and not (
         prefix == "bet" and operation in {"check", "area-route", "manual-csv"}
     ):
         raise ApiError(404, "Planning action not found.")
@@ -2578,6 +2578,15 @@ def process_service_planning(request, data, adapter, prefix):
         })
     import pandas as pd
     from src.schedule_views import report_bytes
+    if operation == "route-csv":
+        from src.maps import route_preview_rows, route_preview_table
+        mapped = route_preview_rows(pd.DataFrame(result["rows"]))
+        if mapped.empty:
+            raise ApiError(400, "No stops with coordinates are available for the route.")
+        mapped["schedule_date"] = pd.to_datetime(mapped["schedule_date"]).dt.date
+        filename = "brand_enhancement_draft_route.csv" if prefix == "bet" else "calibration_route.csv"
+        return Response(report_bytes(route_preview_table(mapped), "csv", "Route stops"), media_type="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
     mime = {"csv": "text/csv", "pdf": "application/pdf",
             "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}[operation]
     return Response(

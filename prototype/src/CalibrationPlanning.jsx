@@ -303,7 +303,8 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
         const url = URL.createObjectURL(await response.blob())
         const link = document.createElement('a')
         link.href = url
-        link.download = action === 'html' ? 'calibration_route_map.html' : 'calibration-draft.' + action
+        link.download = action === 'html' ? 'calibration_route_map.html' :
+          action === 'route-csv' ? 'calibration_route.csv' : 'calibration-draft.' + action
         link.click()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       }
@@ -380,6 +381,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
           {['xlsx', 'pdf', 'csv'].map(format => <Button key={format} icon={Download} disabled={busy} onClick={() => run(format)}>
             {({ xlsx: 'Draft Excel', pdf: 'Draft PDF', csv: 'Draft CSV' })[format]}</Button>)}
           <Button icon={Download} disabled={busy} onClick={() => run('html')}>Export Calibration route map</Button>
+          <Button icon={Download} disabled={busy} onClick={() => run('route-csv')}>Export Calibration route CSV</Button>
         </div>
         {editing && <DraftEditor draft={draft} statuses={options.data.statuses} busy={busy} save={changes => run('draft', changes)} />}
         {map && <Suspense fallback={<Pending />}><GeographicMap title="Calibration draft map"

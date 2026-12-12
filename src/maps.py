@@ -306,20 +306,25 @@ def route_preview_png(stores_df, width=1100, height=520):
     return _png_bytes(width, height, pixels)
 
 
-def render_route_preview(stores_df, height=520):
+def route_preview_rows(stores_df):
+    """Number the mapped stops in the same order for both route downloads."""
     route_df = stores_df.copy()
     if route_df.empty or not {"latitude", "longitude"}.issubset(route_df.columns):
-        st.info("No static backup preview could be drawn because coordinates are missing.")
-        return ""
+        return pd.DataFrame()
     route_df["latitude"] = pd.to_numeric(route_df["latitude"], errors="coerce")
     route_df["longitude"] = pd.to_numeric(route_df["longitude"], errors="coerce")
     route_df = route_df.dropna(subset=["latitude", "longitude"])
-    if route_df.empty:
-        st.info("No static backup preview could be drawn because coordinates are missing.")
-        return ""
     sort_cols = [col for col in ["schedule_date", "sequence_number", "store_number"] if col in route_df.columns]
     if sort_cols:
         route_df = route_df.sort_values(sort_cols)
+    return route_df
+
+
+def render_route_preview(stores_df, height=520):
+    route_df = route_preview_rows(stores_df)
+    if route_df.empty:
+        st.info("No static backup preview could be drawn because coordinates are missing.")
+        return ""
     png = route_preview_png(route_df, height=height)
     if png:
         cities = _unique_preview_values(route_df.get("city", pd.Series(dtype=str)), limit=6)
@@ -340,6 +345,13 @@ def render_route_preview(stores_df, height=520):
             + (f" | Start store: {first_store} | End store: {last_store}" if first_store or last_store else "")
         )
         st.image(png)
+    display = route_preview_table(route_df)
+    st.caption("Static backup route stops.")
+    render_plain_table(display, max_rows=250)
+    return display.to_csv(index=False)
+
+
+def route_preview_table(route_df):
     route_df = route_df.copy()
     route_df.insert(0, "route_stop", range(1, len(route_df) + 1))
     if "schedule_date" not in route_df and "planned_date" in route_df:
@@ -361,9 +373,7 @@ def render_route_preview(stores_df, height=520):
         ]
         if col in route_df.columns
     ]
-    st.caption("Static backup route stops.")
-    render_plain_table(route_df[display_cols], max_rows=250)
-    return route_df[display_cols].to_csv(index=False)
+    return route_df[display_cols]
 
 
 def _unique_preview_values(values, limit=6):
