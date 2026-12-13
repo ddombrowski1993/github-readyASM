@@ -942,6 +942,14 @@ def directory_comparison(page):
     if page == "Call-Off & PTO":
         return {"calendar":"Calendar/List", "summary":"Employee Summary", "monthly":"Monthly Report",
                 "exports":"Import/Export", "add":"Add Event"}.get(view)
+    if page == "Site Visits":
+        return {"year":"Year Plan", "plan":"Plan Visits", "complete":"Complete Visit", "list":"Visit List"}.get(view)
+    if page == "Brand Enhancement":
+        return {"overview":"Overview", "map":"Service Map", "log":"Log Service Completion",
+                "history":"Completed Stores / History"}.get(view)
+    if page == "Deferred Work Orders":
+        return {"scheduled":"Scheduled Work", "available":"Available Work", "assign":"Assign Work",
+                "completed":"Completed Work", "add":"Add Work Order", "import":"Upload WOs", "reports":"Reports"}.get(view)
     if page == "Employees":
         sections = {"teams":"Teams", "inactive":"Inactive Employees", "import":"Import Employees", "add":"Add Employee"}
         if st.session_state.get("account_role") in ("Manager", "Admin"):
@@ -949,6 +957,13 @@ def directory_comparison(page):
         return sections.get(view)
     if page == "Stores":
         return {"import":"Upload Stores", "add":"Add Individual Store Manually"}.get(view)
+
+
+def bet_comparison_year():
+    year = st.query_params.get("fp_year", "")
+    if (directory_comparison("Brand Enhancement") and len(year) == 4 and year.isascii()
+            and year.isdecimal() and 2000 <= int(year) <= 2200):
+        return int(year)
 
 
 def attendance_comparison_dates():
@@ -1031,10 +1046,12 @@ def hybrid_return_link(*, analytics_page=None):
     label = {"dashboard": "Dashboard", "equipment": "Equipment Reporting"}.get(page, page)
     workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
     params = {"page": page, "workspace": workspace or ""}
-    if page in ("Employees","Stores","Call-Off & PTO") and directory_comparison(page):
+    if directory_comparison(page):
         params["view"] = st.query_params["fp_view"]
         if page == "Call-Off & PTO":
             params.update(attendance_comparison_dates())
+        if page == "Brand Enhancement" and bet_comparison_year():
+            params["year"] = bet_comparison_year()
     if page == "Manager tools" and st.session_state.get("manager_rollup_active"):
         original = st.session_state.get("_hybrid_manager_return")
         if original:

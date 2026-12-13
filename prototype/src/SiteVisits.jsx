@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Download, MapPin } from 'lucide-react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, Stat } from './ui'
@@ -9,8 +9,9 @@ const fields = {
   equipment_audit: 'Equipment', pest_issues: 'Pest issues', fire_extinguishers: 'Fire extinguishers',
 }
 
-export default function SiteVisits({ workspace, role, onExpired }) {
-  const [tab, setTab] = useState('year')
+export default function SiteVisits({ workspace, role, onExpired, initial, rememberView }) {
+  const [tab, setTab] = useState(['plan','complete','list'].includes(initial?.view) ? initial.view : 'year')
+  useEffect(() => rememberView?.(tab === 'managed' ? '' : tab), [tab, rememberView])
   const [revision, setRevision] = useState(0)
   const tabs = { year: 'Year plan', plan: 'Plan visits', complete: 'Complete visit', list: 'Visit list' }
   if (['Admin', 'Manager'].includes(role)) tabs.managed = 'Managed areas'

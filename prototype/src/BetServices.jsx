@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { ClipboardCheck, Download } from 'lucide-react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, Select, Stat } from './ui'
@@ -9,17 +9,22 @@ const progressColumns = { owner_label: 'BET technician or team', assigned_stores
   power_washing: 'Power washed', lot_striping: 'Lot striped', both_complete: 'Both complete',
   total_services_completed: 'Services completed', remaining_services: 'Services remaining' }
 
-export default function BetServices({ workspace, onExpired, navigate }) {
-  const [year, setYear] = useState('')
-  const [tab, setTab] = useState('Overview')
+const sections = {overview:'Overview', log:'Log service completion', map:'Service map', history:'Completion history'}
+export default function BetServices({ workspace, onExpired, navigate, initial, rememberView }) {
+  const [year, setYear] = useState(initial?.year || '')
+  const [tab, setTab] = useState(Object.hasOwn(sections, initial?.view) ? sections[initial.view] : 'Overview')
   const [revision, setRevision] = useState(0)
   const [group, setGroup] = useState('teams')
   const [owner, setOwner] = useState('')
   const base = 'workspaces/' + workspace + '/bet-services'
   const { data, error } = useResource(base + '?' + new URLSearchParams({ ...(year && { year }), revision }), onExpired, true)
+  const selectedYear = year || data?.year
+  useEffect(() => {
+    rememberView?.(Object.keys(sections).find(key => sections[key] === tab), undefined, {year:selectedYear})
+  }, [tab, selectedYear, rememberView])
   return <><h1>BET Service Tracker</h1>
     <nav className="filterbar" aria-label="Related BET workflows">
-      <Button onClick={() => navigate('Areas & Maps')}>BET territories</Button>
+      <Button onClick={() => navigate('Areas & Maps', '', {layer:'bet'})}>BET territories</Button>
       <Button onClick={() => navigate('BET Scheduler')}>BET scheduling and routes</Button>
     </nav>
     <div className="filterbar">
@@ -30,7 +35,7 @@ export default function BetServices({ workspace, onExpired, navigate }) {
           required defaultValue={year || data?.year || new Date().getFullYear()} /></label>
         <Button type="submit">Load service year</Button>
       </form>
-      {['Overview', 'Log service completion', 'Service map', 'Completion history'].map(label => <Button key={label} aria-pressed={tab === label}
+      {Object.values(sections).map(label => <Button key={label} aria-pressed={tab === label}
         variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
     </div>
     {!data || (year && String(data.year) !== year) ? <Pending error={error} /> : tab === 'Overview' ? <>

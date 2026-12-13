@@ -60,6 +60,7 @@ const legacyUrl = (page, workspace, run, history = false, technician, manager, r
   ...(route?.month ? { fp_month: route.month } : {}),
   ...(route?.start ? { fp_start: route.start } : {}),
   ...(route?.end ? { fp_end: route.end } : {}),
+  ...(route?.year ? { fp_year: route.year } : {}),
   ...(technician && page === 'Carryover & Backlog' ? { fp_technician: technician } : {}),
   ...(manager && page === 'Manager tools' ? { fp_manager: manager } : {}),
   ...(directory ? {fp_view: directory} : {}),
@@ -68,7 +69,7 @@ function browserSelection() {
   const params = new URLSearchParams(window.location.search)
   return { page: params.get('page'), workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
     technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1',
-    month: params.get('month'), start: params.get('start'), end: params.get('end') }
+    month: params.get('month'), start: params.get('start'), end: params.get('end'), year: params.get('year') }
 }
 function scheduleDate(value) {
   if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return ''
@@ -163,6 +164,7 @@ function App() {
     if (route?.month) parameters.set('month', route.month)
     if (route?.start) parameters.set('start', route.start)
     if (route?.end) parameters.set('end', route.end)
+    if (route?.year) parameters.set('year', route.year)
     if (carryoverTech) parameters.set('technician', carryoverTech)
     if (manager) parameters.set('manager', manager)
     if (view && !['import','add'].includes(view)) parameters.set('view', view)
@@ -174,6 +176,10 @@ function App() {
     const requested = browserSelection()
     const allowed = current.workspaces.some(row => row.id === requested.workspace)
     setWorkspace(allowed ? requested.workspace : String(current.user.id))
+    if (allowed && ['Brand Enhancement','Site Visits','Deferred Work Orders'].includes(requested.page)) {
+      setDrilldown({workspace: requested.workspace, view: requested.view,
+        year: requested.page === 'Brand Enhancement' && /^(20\d\d|21\d\d|2200)$/.test(requested.year) ? requested.year : ''})
+    }
     if (allowed && requested.page === 'Call-Off & PTO') {
       const start = scheduleDate(requested.start)
       const end = scheduleDate(requested.end)
@@ -342,15 +348,15 @@ function App() {
           <Attendance key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />
         </Suspense>}
         {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]}
-          role={session.user.role} onExpired={expire} initial={context} />}
+          role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />}
         {page === 'Site Visits' && <Suspense fallback={<div className="panel">Loading site visits…</div>}>
-          <SiteVisits key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} />
+          <SiteVisits key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />
         </Suspense>}
         {page === 'Landscaping' && <Suspense fallback={<div className="panel">Loading landscaping…</div>}>
           <Landscaping key={workspace} workspace={workspace} onExpired={expire} />
         </Suspense>}
         {page === 'Brand Enhancement' && <Suspense fallback={<div className="panel">Loading BET service tracker…</div>}>
-          <BetServices key={workspace} workspace={workspace} onExpired={expire} navigate={navigate} />
+          <BetServices key={workspace} workspace={workspace} onExpired={expire} navigate={navigate} initial={context} rememberView={rememberView} />
         </Suspense>}
 
       </main>

@@ -11,7 +11,7 @@ from src.imports import import_deferred_work_orders, read_upload, sample_deferre
 from src.manager_rollup import manager_rollup_query
 from src.models import DeferredWorkOrder, Schedule, ScheduleItem
 from src.pdf_reports import build_pdf_report, pdf_bytes
-from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, persist_workflow_attachment, sidebar_nav
+from src.utils import apply_theme, directory_comparison, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, persist_workflow_attachment, sidebar_nav
 
 
 apply_theme()
@@ -73,7 +73,8 @@ if is_all_managed_view():
 ensure_database_or_stop()
 page_header("Deferred Work Orders", "Manage backup work, scheduled deferred work, assignments, completion notes, files, and reports.")
 
-tabs = st.tabs(["Scheduled Work", "Available Work", "Add Work Order", "Upload WOs", "Assign Work", "Completed Work", "Reports"])
+tabs = st.tabs(["Scheduled Work", "Available Work", "Add Work Order", "Upload WOs", "Assign Work", "Completed Work", "Reports"],
+               default=directory_comparison("Deferred Work Orders") or "Scheduled Work")
 stores = stores_for_select()
 employees = active_employees()
 team_df = teams()

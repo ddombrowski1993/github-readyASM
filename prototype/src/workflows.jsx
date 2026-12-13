@@ -2771,19 +2771,23 @@ const operationPages = {
   attendance: { title: 'Call-Off & PTO', columns: { employee_id: 'Employee ID', event_type: 'Event', event_date: 'Start', end_date: 'End', status: 'Status' } },
 }
 
-export function OperationsRegister({ workspace, register, role, onExpired, initial }) {
+export function OperationsRegister({ workspace, register, role, onExpired, initial, rememberView }) {
   const config = operationPages[register]
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState(null)
-  const [editing, setEditing] = useState(null)
+  const [editing, setEditing] = useState(register === 'deferred' && initial?.view === 'add' ? 'new' : null)
   const [manageLookups, setManageLookups] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
   const [queue, setQueue] = useState('all')
   const [managed, setManaged] = useState(Boolean(initial?.managed))
-  const [deferredView, setDeferredView] = useState('')
+  const [deferredView, setDeferredView] = useState(register === 'deferred' &&
+    ['scheduled','available','assign','completed','import','reports'].includes(initial?.view) ? initial.view : '')
+  useEffect(() => {
+    if (register === 'deferred') rememberView?.(managed ? '' : editing === 'new' ? 'add' : deferredView)
+  }, [register, managed, editing, deferredView, rememberView])
   const [filters, setFilters] = useState({})
   const base = 'workspaces/' + workspace + '/operations/' + register
   const params = new URLSearchParams({ q: query, page, revision })

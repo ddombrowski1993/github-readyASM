@@ -5503,6 +5503,11 @@ def test_hybrid_directory_browser(api_environment, tmp_path):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_hybrid_operations_browser(api_environment, tmp_path):
+    run_hybrid_browser(tmp_path, "hybrid_operations.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_hybrid_undo_browser(api_environment, tmp_path):
     from src.database import write_undo_snapshot
     with api_environment.begin() as conn:

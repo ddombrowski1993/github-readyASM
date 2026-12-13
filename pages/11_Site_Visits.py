@@ -12,7 +12,7 @@ from src.maps import render_plain_table
 from src.models import SiteVisit
 from src.pdf_reports import build_pdf_report, pdf_bytes
 from src.site_visit_planning import MANAGED_VISITS, plan_visit_dates, visits_needed_per_week
-from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, sidebar_nav
+from src.utils import apply_theme, directory_comparison, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, sidebar_nav
 
 
 apply_theme()
@@ -53,7 +53,7 @@ year_start = date(today.year, 1, 1)
 year_end = date(today.year, 12, 31)
 stores = stores_for_select()
 
-tabs = st.tabs(["Year Plan", "Plan Visits", "Complete Visit", "Visit List"])
+tabs = st.tabs(["Year Plan", "Plan Visits", "Complete Visit", "Visit List"], default=directory_comparison("Site Visits") or "Year Plan")
 
 with tabs[0]:
     summary = safe_query(

@@ -61,6 +61,31 @@ def test_directory_comparison_only_allows_authorized_sections(monkeypatch):
     assert utils.directory_comparison("Stores") is None
 
 
+def test_operations_comparison_rejects_unknown_tabs_and_unrelated_dates(monkeypatch):
+    monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
+    state = {"effective_user_id":3, "user_id":2, "account_role":"Manager"}
+    params = {"fp_workspace":"3","fp_year":"2025","fp_start":"2024-02-01","fp_end":"2024-02-29"}
+    monkeypatch.setattr(utils, "st", SimpleNamespace(session_state=state, query_params=params))
+    for page, view, title in (("Site Visits","complete","Complete Visit"),
+                              ("Deferred Work Orders","import","Upload WOs"),
+                              ("Brand Enhancement","map","Service Map"),
+                              ("Call-Off & PTO","calendar","Calendar/List")):
+        params.update(fp_page=page,fp_view=view)
+        assert utils.directory_comparison(page) == title
+        assert utils.bet_comparison_year() == (2025 if view=="map" else None)
+        assert bool(utils.attendance_comparison_dates()) == (view=="calendar")
+        params["fp_workspace"]="4"
+        assert utils.directory_comparison(page) is None
+        assert utils.bet_comparison_year() is None
+        assert not utils.attendance_comparison_dates()
+        params.update(fp_workspace="3",fp_view="unknown")
+        assert utils.directory_comparison(page) is None
+    params.update(fp_page="Brand Enhancement",fp_view="map",fp_year="2300")
+    assert utils.bet_comparison_year() is None
+    params.update(fp_page="Call-Off & PTO",fp_view="calendar",fp_end="2024-02-30")
+    assert not utils.attendance_comparison_dates()
+
+
 def test_pmt_comparison_uses_scoped_options_and_preserves_user_selection(monkeypatch):
     from streamlit.testing.v1 import AppTest
 
