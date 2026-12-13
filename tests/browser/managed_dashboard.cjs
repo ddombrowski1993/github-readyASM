@@ -50,6 +50,15 @@ const assert=require('node:assert/strict')
     const result=await response
     assert.equal(result.status(),200)
     assert.equal(new URL(result.url()).searchParams.get('reporting_manager'),'2')
+    if (endpoint==='attendance') {
+      await p.getByText(/Active staff count once/).waitFor()
+      await label('Managed attendance start').fill('2020-01-01')
+      await p.getByText('Select a date range up to one year.').waitFor()
+      await label('Managed attendance through').fill('2020-01-31')
+      await p.getByText('Today is outside the selected dates.').waitFor()
+      await button('Month to date').click()
+      await p.getByText(/Active staff count once/).waitFor()
+    }
     if (['stores','employees','attendance','schedules'].includes(endpoint)) {
       await p.locator('a[href*="managed-'+endpoint+'?"][href*="reporting_manager=2"][href*="format=xlsx"]').waitFor()
     }

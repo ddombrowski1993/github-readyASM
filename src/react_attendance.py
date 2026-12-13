@@ -43,10 +43,11 @@ def employees(session):
     return [dict(row) for row in rows.mappings()]
 
 
-def events(session, start=None, end=None, employee=None, category="", status=""):
-    stmt = """
+def events(session, start=None, end=None, employee=None, category="", status="", *, managed=False):
+    identity = ", e.employee_number, e.active" if managed else ""
+    stmt = f"""
         select c.id, e.full_name as employee, e.id as employee_id, t.team_name, c.event_type,
-               c.event_date, c.end_date, c.status, c.approved_by, c.notes, c.updated_at
+               c.event_date, c.end_date, c.status, c.approved_by, c.notes, c.updated_at{identity}
         from calloff_pto c
         join employees e on e.id = c.employee_id left join teams t on t.id = e.team_id
         where (:start is null or coalesce(c.end_date, c.event_date) >= :start)
@@ -162,6 +163,8 @@ def download(session, kind):
 
 def managed_rollup(engine, accounts, params, user_id):
     start, end = bounds(params)
+    today = date.today()
+    active_off = set()
     areas = {int(account["id"]): account for account in accounts}
     frames, unavailable = [], []
     for identifier, account in areas.items():
@@ -174,10 +177,15 @@ def managed_rollup(engine, accounts, params, user_id):
             if not {"calloff_pto", "employees", "teams"}.issubset(tables):
                 unavailable.append(label)
                 continue
-            frame = countable_attendance_events(events(session, start, end))
+            frame = countable_attendance_events(events(session, start, end, managed=True))
         if frame.empty:
             continue
-        frame = frame.drop(columns=["id", "employee_id", "updated_at"])
+        if start <= today <= end:
+            for event in frame.itertuples():
+                if event.active and event.event_date <= today <= (event.end_date or event.event_date):
+                    number = (event.employee_number or "").strip().casefold()
+                    active_off.add(number or (identifier, event.employee_id))
+        frame = frame.drop(columns=["id", "employee_id", "updated_at", "active", "employee_number"])
         frame.insert(0, "Roll-Up Manager", _rollup_manager_label(account, user_id, areas))
         frame.insert(1, "Managed Area", label)
         for heading, key in [("Managed Email", "email"), ("Managed Position", "position_title"),
@@ -185,7 +193,6 @@ def managed_rollup(engine, accounts, params, user_id):
             frame[heading] = account.get(key) or ""
         frames.append(frame)
     rows = add_event_days(pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(), start, end, "days_in_range")
-    today = date.today()
     off_today = 0
     if not rows.empty:
         event_start = pd.to_datetime(rows["event_date"], errors="coerce")
@@ -193,6 +200,7 @@ def managed_rollup(engine, accounts, params, user_id):
         off_today = rows.loc[(event_start <= pd.Timestamp(today)) & (event_end >= pd.Timestamp(today)), "employee"].nunique()
     return rows, {
         "areas": int(rows["Managed Area"].nunique()) if not rows.empty else 0,
+        "active_off_today": len(active_off) if start <= today <= end else None,
         "off_today": int(off_today), "call_off": event_days_total(rows, "Call Off", start, end),
         "pto": event_days_total(rows, "PTO", start, end), "unavailable": unavailable,
     }

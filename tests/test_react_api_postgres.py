@@ -2620,6 +2620,11 @@ def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):
             assert data["distinct"]["off"] == 1 and not data["unnumbered"].get("off")
             assert data["totals"]["Employees Off Today"] == (2 if name == "manager" else 3)
             assert all(r["Active employees off"] == 1 for r in data["rows"])
+            attendance = client.get("/api/managed-attendance")
+            assert attendance.json()["totals"]["active_off_today"] == 1
+            assert attendance.json()["totals"]["off_today"] == (1 if name == "manager" else 2)
+            assert "TECH1" not in attendance.text and "employee_number" not in attendance.text
+            assert client.get("/api/managed-attendance?start=2020-01-01&end=2020-01-31").json()["totals"]["active_off_today"] is None
             assert client.get(path + "?manager=4").status_code == 403
             if name == "manager":
                 assert [row["id"] for row in data["rows"]] == ["3"]

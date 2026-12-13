@@ -152,19 +152,25 @@ export function ManagedAttendance({ onExpired, scope = {} }) {
   const [end, setEnd] = useState(localDay)
   const params = { ...scope, start, end }
   const path = 'managed-attendance?' + new URLSearchParams(params)
-  const { data, error } = useResource(path, onExpired)
+  const invalid = start > end ? 'End date cannot be before the start date.' :
+    Date.parse(end) - Date.parse(start) > 370 * 86400000 ? 'Select a date range up to one year.' : ''
+  const { data, error } = useResource(invalid ? null : path, onExpired)
   const totals = data?.totals
   return <Panel title="Managed attendance" subtitle="Review attendance across managed workspaces. Choose an individual workspace to make changes.">
     <div className="attendance-fields">
       <Field label="Managed attendance start"><input type="date" value={start} onChange={e => e.target.value && setStart(e.target.value)} /></Field>
       <Field label="Managed attendance through"><input type="date" value={end} onChange={e => e.target.value && setEnd(e.target.value)} /></Field>
+      <Button onClick={() => { setStart(monthStart); setEnd(localDay) }}>Month to date</Button>
     </div>
-    {!data ? <Pending error={error} /> : <>
+    {!data ? <Pending error={invalid || error} /> : <>
       {!!totals.unavailable.length && <p role="status">Attendance unavailable for {totals.unavailable.join(', ')}.</p>}
       <div className="stats-grid">{[
-        ['Managed areas with records', totals.areas, 'teal'], ['Employees off today', totals.off_today, 'orange'],
+        ['Managed areas with records', totals.areas, 'teal'], ['Active employees off today', totals.active_off_today ?? '—', 'orange'],
         ['Call-off days', totals.call_off, 'blue'], ['PTO days', totals.pto, 'green'],
       ].map(([label, value, tone]) => <Stat key={label} label={label} value={value} icon={CalendarDays} tone={tone} />)}</div>
+      <p>{totals.active_off_today == null ? 'Today is outside the selected dates.' :
+        'Active staff count once per employee number. Unnumbered employees count separately. The legacy report counts ' +
+        totals.off_today + ' distinct names off today, including inactive staff.'}</p>
       <div className="attendance-tabs">{[['csv', 'CSV'], ['xlsx', 'Excel']].map(([format, label]) => (
         <a key={format} className="button secondary" href={'/api/managed-attendance?' + new URLSearchParams({ ...params, format })} download>
           <Download size={16} /> {label}
