@@ -2973,7 +2973,8 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
     params.set('queue', queue)
     appendFollowupFilters(params, filters)
   }
-  const { data, error } = useResource(managed ? null : base + '?' + params, onExpired, true)
+  const { data, error, pending } = useResource(managed ? null : base + '?' + params, onExpired, true)
+  const changing = pending || text !== query
   const filter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setPage(1) }
   const scopeSwitch = ['followups', 'deferred'].includes(register) && ['Admin', 'Manager'].includes(role) &&
     <Button onClick={() => setManaged(value => !value)}>{managed ? 'Return to workspace' : 'Managed areas'}</Button>
@@ -3020,12 +3021,11 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
         ]} onChange={value => { setQueue(value); setFilters({}); setPage(1) }} />
         <FollowupFilters choices={data?.choices} filters={filters} onChange={filter} />
         <Button onClick={() => { setFilters({}); setText(''); setPage(1) }}>Clear filters</Button>
-        {(queue === 'all' ? ['csv', 'xlsx', 'pdf'] : ['csv', 'xlsx']).map(format =>
+        {!changing && !error && (queue === 'all' ? ['csv', 'xlsx', 'pdf'] : ['csv', 'xlsx']).map(format =>
           <a key={format} className="button secondary" href={'/api/' + base + '?' + params + '&format=' + format}>
             <Download size={16} />{format === 'xlsx' ? 'Excel' : format.toUpperCase()}</a>)}
       </div>}
-      {error && data && <p role="alert">{error}</p>}
-      {data ? <><Grid rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <>
+      {data && !error && !changing ? <><Grid rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <>
         <Button onClick={() => { setEditing(row.id); setManageLookups(false); setDeferredView(''); setNotice('') }}>Edit {row.issue_title ?? row.title}</Button>
         <Button onClick={() => setSelected(row)}>Attachments</Button>
       </> : null} />
@@ -3166,10 +3166,11 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved }) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
   const query = new URLSearchParams({ revision, ...(range ?? {}) })
-  const { data, error } = useResource(base + '/' + view + '?' + query, onExpired, true)
+  const { data, error, pending } = useResource(base + '/' + view + '?' + query, onExpired, true)
   const toggle = id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id])
   const save = async event => {
     event.preventDefault()
+    if (busy || pending || error || !selected.length) return
     const fields = Object.fromEntries(new FormData(event.currentTarget))
     const ids = selected
     const payload = { ids, date: fields.date, notes: fields.notes }
@@ -3194,7 +3195,6 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved }) {
   }
   return <Panel title={assigning ? 'Assign deferred work' : 'Scheduled deferred work'}>
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
-    {error && data && <p role="alert">{error}</p>}
     {data ? <>
       {!assigning && <div className="filterbar">
         <Select label="Time period" value={period} options={['Today', 'This week', 'This month', 'Custom']} disabled={busy}
@@ -3210,6 +3210,7 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved }) {
           <Button type="submit" disabled={busy}>Apply date range</Button>
         </form>}
       </div>}
+      {pending || error ? <Pending error={error} /> : <>
       {!assigning && <>
         <DeferredMetrics metrics={data.metrics} labels={{ scheduled: 'Scheduled work orders', completed: 'Completed',
           active: 'Assigned or active', stores: 'Stores' }} />
@@ -3238,6 +3239,7 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved }) {
           <Button type="submit" variant="primary" disabled={!selected.length || busy}>{assigning ? 'Assign selected work' : 'Complete selected work'}</Button>
         </div>
       </form>
+      </>}
     </> : <Pending error={error} />}
   </Panel>
 }
@@ -3270,7 +3272,8 @@ export function ManagedFollowups({ onExpired, scope = {} }) {
   const params = new URLSearchParams({ ...scope, q: query, page })
   appendFollowupFilters(params, filters)
   const path = 'managed-followups?' + params
-  const { data, error } = useResource(path, onExpired, true)
+  const { data, error, pending } = useResource(path, onExpired, true)
+  const changing = pending || input !== query
   return <Panel title="Managed follow-ups" subtitle="Select an individual workspace to make changes."
     action={<SearchBox value={input} placeholder="Search managed follow-ups…" onChange={value => { setInput(value); setPage(1) }} />}>
     <div className="filterbar">
@@ -3278,11 +3281,10 @@ export function ManagedFollowups({ onExpired, scope = {} }) {
         setFilters(previous => ({ ...previous, [key]: value })); setPage(1)
       }} />
       <Button onClick={() => { setFilters({}); setInput(''); setPage(1) }}>Clear filters</Button>
-      {['csv', 'xlsx'].map(format => <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
+      {!changing && !error && ['csv', 'xlsx'].map(format => <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
         <Download size={16} />{format === 'csv' ? 'CSV' : 'Excel'}</a>)}
     </div>
-    {data ? <>
-      {error && <p role="alert">{error}</p>}
+    {data && !changing && !error ? <>
       {!!data.totals.unavailable.length && <p role="status">Follow-ups unavailable for {data.totals.unavailable.join(', ')}.</p>}
       <div className="stats">{[['areas', 'Managed areas'], ['open', 'Open follow-ups'], ['overdue', 'Overdue follow-ups'], ['completed', 'Completed']]
         .map(([key, label]) => <Stat key={key} label={label} value={data.totals[key]} icon={ClipboardList} tone={key === 'overdue' ? 'orange' : 'blue'} />)}</div>
@@ -3300,7 +3302,8 @@ export function ManagedDeferred({ onExpired, scope = {} }) {
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
   const path = 'managed-deferred?' + new URLSearchParams({ ...scope, q: query, status, page })
-  const { data, error } = useResource(path, onExpired, true)
+  const { data, error, pending } = useResource(path, onExpired, true)
+  const changing = pending || text !== query
   const columns = { 'Roll-Up Manager': 'Roll-up manager', 'Managed Area': 'Managed area',
     work_order_number: 'Work order', store_number: 'Store', city: 'City', title: 'Title', description: 'Description',
     priority: 'Priority', status: 'Status', date_created: 'Created', due_date: 'Due date',
@@ -3308,18 +3311,19 @@ export function ManagedDeferred({ onExpired, scope = {} }) {
   return <Panel title="Managed deferred work" subtitle="Select an individual workspace to make changes."
     action={<SearchBox value={text} placeholder="Search managed work orders…" onChange={value => { setText(value); setPage(1) }} />}>
     {data ? <>
-      {error && <p role="alert">{error}</p>}
-      {!!data.totals.unavailable.length && <p role="status">Deferred work unavailable for {data.totals.unavailable.join(', ')}.</p>}
-      <DeferredMetrics metrics={data.totals} labels={{ areas: 'Managed areas', available: 'Available',
-        in_progress: 'In progress', completed: 'Completed' }} />
       <div className="filterbar">
         <Select label="Managed work status" value={status} options={[{ value: '', label: 'All' }, ...data.choices.status]}
           onChange={value => { setStatus(value); setPage(1) }} />
-        <DeferredExports path={path} formats={['csv', 'xlsx']} />
+        {!changing && !error && <DeferredExports path={path} formats={['csv', 'xlsx']} />}
       </div>
+      {changing || error ? <Pending error={error} /> : <>
+      {!!data.totals.unavailable.length && <p role="status">Deferred work unavailable for {data.totals.unavailable.join(', ')}.</p>}
+      <DeferredMetrics metrics={data.totals} labels={{ areas: 'Managed areas', available: 'Available',
+        in_progress: 'In progress', completed: 'Completed' }} />
       <Grid columns={columns} rows={data.rows.map(row => ({ ...row, date_created: row.date_created?.slice(0, 10),
         due_date: row.due_date?.slice(0, 10), completed_date: row.completed_date?.slice(0, 10) }))} />
       <Pager page={page} total={data.total} setPage={setPage} />
+      </>}
     </> : <Pending error={error} />}
   </Panel>
 }
