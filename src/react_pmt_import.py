@@ -16,6 +16,7 @@ from src.models import AuditLog, Employee, PMTScheduleRun, Store
 from src.pmt_carryover import lock_import_writes
 from src.pmt_planning import add_months, first_workday, month_start
 from src.react_territories import TerritoryConflict
+from src.react_undo import track_schedule_changes
 from src.react_workflows import json_records
 
 
@@ -154,6 +155,7 @@ def finish(session, schema, actor, payload, options, result, normalized, store_i
         session.add(AuditLog(action_type=action, table_name=table, record_id=identifier,
                              description=f"{actor} · {description} · {len(result['problems'])} import warnings"))
 
+    track_schedule_changes(session, "Import existing PMT schedule", publication=True)
     saved = imports.import_existing_pmt_schedule(
         normalized, title, session_scope=lambda: nullcontext(session), log_action=audit, actor=actor[:160],
     )

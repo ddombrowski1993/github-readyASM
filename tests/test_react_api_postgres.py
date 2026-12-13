@@ -3742,6 +3742,17 @@ def test_pmt_import_existing_schedule(api_environment):
         assert overlap["mapping"]["status"] == ""
         assert "January cycle" in overlap["blocked"][0]
         assert upload({"confirm": True, "signature": overlap["signature"]}, name="test.csv", payload=csv).status_code == 409
+        _undo_operation(client, {"Origin": origin}, "Import existing PMT schedule")
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""
+                select r.status, s.status, i.schedule_source, i.status, i.completion_notes
+                from fp_member.schedule_items i join fp_member.schedules s on s.id=i.schedule_id
+                join fp_member.pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+                where r.id=:id order by i.schedule_date
+            """), {"id": saved.json()["run_id"]}).all() == [
+                ("Snapshot", "Snapshot", "PMT Reconciliation Old Schedule Snapshot", status, note)
+                for status, note in [("Scheduled", "Visit"), ("Completed", "Finished")]]
+        assert not upload(options | {"title": "Replacement cycle"}).json()["blocked"]
 
 
 def pmt_workbook_payload(extension, data):
@@ -5554,6 +5565,37 @@ def test_pmt_draft_ownership(api_environment, monkeypatch):
             assert conn.scalar(text("select new_employee_id from fp_member.pmt_assignment_changes order by id desc limit 1")) == 1
 
 
+def test_pmt_target_reversal_preserves_other_profiles(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3/pmt-planning"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
+        def save():
+            row = next(r for r in client.get(base).json()["technicians"] if r["id"] == 1)
+            body = {"confirm": True, "targets": [{"id": 1, "target": 7, "version": row["version"]}]}
+            assert client.post(base + "/targets", headers=headers, json=body).is_success
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.employees set monthly_pmt_store_target=9 where id=1"))
+        save()
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.employees set monthly_pmt_store_target=11 where id=2"))
+        _undo_operation(client, headers, "PMT Monthly targets saved")
+        with api_environment.connect() as conn:
+            assert conn.scalars(text("select monthly_pmt_store_target from fp_member.employees where id in (1,2) order by id")).all() == [9, 11]
+        save()
+        undo = "/api/workspaces/3/undo"
+        version = client.get(undo).json()["version"]
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.employees set monthly_pmt_store_target=12 where id=1"))
+        assert client.post(undo, headers=headers, json={"confirmation": "UNDO", "version": version}).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select monthly_pmt_store_target from fp_member.employees where id=1")) == 12
+
+
 def test_pmt_locations(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -5617,10 +5659,11 @@ def test_pmt_locations(api_environment, monkeypatch):
             "technicians": [{"id": 1}], "default_target": 5,
         }).json()
         assert draft["draft"][0]["distance_from_home"] == round(haversine_miles(40.3, -82.5, 40.1, -82.4), 1)
+        _undo_operation(client, headers, "PMT home coordinates saved")
+        assert len(client.get(base + "?locations=1").json()["missing"]) == 2
     with api_environment.connect() as conn:
         assert conn.execute(text("select home_address, home_city from fp_member.employees where id=1")).one() == (
-            "Private location", "Fixture")
-        assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
+            "Private location", None)
         audit = conn.scalar(text("select description from fp_member.audit_log where action_type='PMT home coordinates saved'"))
         assert audit and "Private" not in audit and "Fixture" not in audit
 

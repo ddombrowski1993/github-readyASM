@@ -9,7 +9,7 @@ import pandas as pd
 from sqlalchemy import select
 
 from src import pmt_planning as planning, pmt_schedule_writes as writes
-from src.database import write_undo_snapshot
+from src.react_undo import track_schedule_changes
 from src.models import AuditLog, Employee, PMTScheduleRun, Store, Team
 from src.pmt_carryover import carryover_records, lock_import_writes, priority_store_ids, validate_route_store_set
 from src.pmt_schedule_reader import current_assignments_from_database, read_query
@@ -352,7 +352,6 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         raise TerritoryConflict("The draft or saved schedules changed. Review publication again.")
     if payload["blocked"]:
         raise TerritoryConflict(payload["blocked"])
-    from src.react_undo import track_schedule_changes
     track_schedule_changes(session, "Publish PMT cycle", publication=True)
     if owner_changes:
         if data.get("confirm_assignments") is not True or payload["issues"]:
@@ -565,7 +564,7 @@ def save_locations(session, data, actor):
     employees = checked_profiles(session, items)
     if any(e.home_latitude is not None and e.home_longitude is not None for e in employees):
         raise TerritoryConflict("A home location is already saved. Reload before reviewing missing locations.")
-    write_undo_snapshot(session.connection(), ["employees"], "PMT home coordinates saved")
+    track_schedule_changes(session, "PMT home coordinates saved", pmt_run=[])
     for employee in employees:
         for field, value in values[employee.id].items():
             setattr(employee, field, value)
@@ -596,7 +595,7 @@ def save_targets(session, data, actor):
         raise ValueError("Confirm the monthly targets, each from 1 to 60 stores.")
     proposed = {item["id"]: item for item in items}
     employees = checked_profiles(session, items)
-    write_undo_snapshot(session.connection(), ["employees"], "PMT Monthly targets saved")
+    track_schedule_changes(session, "PMT Monthly targets saved", pmt_run=[])
     for employee in employees:
         employee.monthly_pmt_store_target = proposed[employee.id]["target"]
     session.add(AuditLog(action_type="PMT monthly targets saved", table_name="employees",
@@ -670,7 +669,6 @@ def priority_preview(session, data, actor=None):
 
     def apply_in_workspace(*args, before_write, **kwargs):
         def guard(active_session, prepared):
-            from src.react_undo import track_schedule_changes
 
             before_write(active_session, prepared)
             track_schedule_changes(active_session, "Apply PMT priority route", pmt_run=int(run.id))

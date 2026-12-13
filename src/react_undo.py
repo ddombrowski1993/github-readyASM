@@ -22,7 +22,7 @@ INCOMPATIBLE = "This undo point is not compatible with the current workspace. No
 SCOPED = "schedule_changes_v1"
 SCHEDULE_TABLES = {"schedules", "schedule_items", "stores", "deferred_work_orders"}
 PMT_TABLES = {"schedules", "schedule_items", "pmt_schedule_runs", "pmt_schedule_backlog", "teams", "stores",
-              "map_areas", "pmt_carryover_imports", "pmt_carryover_stores"}
+              "map_areas", "pmt_carryover_imports", "pmt_carryover_stores", "employees"}
 
 
 def _pmt_guard(session, run, changes):
@@ -100,6 +100,13 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False):
         active.flush()
         if publication and not pmt_run:
             raise TerritoryConflict("Could not identify the published cycle.")
+        if publication:
+            # Existing schedule workbooks insert stops in bulk, outside ORM flush events.
+            if original.get("pmt_schedule_runs", {}).get(pmt_run, False) is not None:
+                raise TerritoryConflict("Cannot archive an existing cycle as a new publication.")
+            for key in active.scalars(text("select id from schedule_items where pmt_schedule_run_id=:run"),
+                                      {"run": pmt_run}):
+                original.setdefault("schedule_items", {}).setdefault(key, None)
         # The importer merges existing evidence through the ORM but bulk inserts
         # new stores. Only the latter reference this transaction's new batch.
         batches = [key for key, prior in original.get("pmt_carryover_imports", {}).items() if prior is None]
