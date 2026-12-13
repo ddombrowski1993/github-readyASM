@@ -630,7 +630,8 @@ def inspect_settings_restore(engine, schema, payload, confirmation, actor):
     from io import BytesIO
     from zipfile import BadZipFile, ZipFile
     from openpyxl.utils.exceptions import InvalidFileException
-    from src.database import auto_complete_schedule_items, write_undo_snapshot
+    from src.database import auto_complete_schedule_items
+    from src.react_undo import track_workbook_merge
     from src.models import AuditLog
     from src.workspace_backup import AttachmentConflict, RESTORE_TABLES, merge_workspace_backup, workspace_restore_preview
 
@@ -670,9 +671,9 @@ def inspect_settings_restore(engine, schema, payload, confirmation, actor):
                 raise ApiError(409, "The workbook or destination changed. Preview it again before restoring.")
             if not preview["Ready"].all():
                 raise ApiError(400, "Correct the flagged workbook sheets before restoring.")
-            write_undo_snapshot(session.connection(), sorted(affected - {"audit_log"}), "Workspace workbook restored")
-            summary = merge_workspace_backup(session.connection(), BytesIO(payload), schema, names)
-            completed = auto_complete_schedule_items(session, date.today()) if "schedule_items" in tables else 0
+            with track_workbook_merge(session, affected - {"audit_log"}) as changes:
+                summary = merge_workspace_backup(session.connection(), BytesIO(payload), schema, names)
+                completed = auto_complete_schedule_items(session, date.today()) if "schedule_items" in tables else 0
             session.add(AuditLog(action_type="workspace restore imported", table_name="settings",
                                  description=f"Restored {len(summary)} workbook sheets by {actor}; {completed} stops auto-completed."))
             session.commit()
@@ -682,7 +683,7 @@ def inspect_settings_restore(engine, schema, payload, confirmation, actor):
         raise ApiError(409, "The workbook conflicts with workspace records. The merge was rolled back.") from None
     except (ValueError, BadZipFile, InvalidFileException, KeyError, SyntaxError, TypeError):
         raise ApiError(400, "The workbook could not be read as a Field Planner backup.") from None
-    return JSONResponse({"summary": summary, "completed": completed})
+    return JSONResponse({"summary": summary, "completed": completed, "undo_rows": sum(len(change["ids"]) for change in changes.values())})
 
 
 async def settings_anchor_write(request):

@@ -1,5 +1,6 @@
 """Review and restore a workspace's most recent operational snapshot."""
 import json
+from contextlib import contextmanager
 from hashlib import sha256
 
 from sqlalchemy import event, inspect, text
@@ -207,9 +208,42 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False, a
                    "payload": json.dumps({SCOPED: changes}, default=_json_default)})
 
 
+@contextmanager
+def track_workbook_merge(session, names):
+    """Called with the workspace restore locks held. Never rewind unrelated edits or attachments."""
+    from src.workspace_backup import RESTORE_TABLES
+    allowed = set(RESTORE_TABLES).intersection(ORDER)
+    if not names <= allowed:
+        raise TerritoryConflict(INCOMPATIBLE)
+    before = {name: {row["id"]: dict(row) for row in session.execute(
+        text(f'select * from "{name}"')).mappings()} for name in sorted(names)}
+    changes = {}
+    yield changes
+    session.flush()
+    for name, previous in before.items():
+        # The workbook merger only inserts or updates. Consume rows as we go.
+        updated, prior = {}, []
+        for row in session.execute(text(f'select * from "{name}"')).mappings():
+            key = row["id"]
+            old = previous.pop(key, None)
+            if old != row:
+                updated[key] = dict(row)
+                if old is not None:
+                    prior.append(old)
+        if previous:
+            raise TerritoryConflict("The merge unexpectedly removed records.")
+        if updated:
+            changes[name] = {"ids": sorted(updated), "before": prior, "after": _fingerprint(updated)}
+    if changes:
+        session.execute(text("""
+            insert into undo_snapshots(action_label, table_names, snapshot_json, created_at)
+            values ('Workspace workbook restored', :names, :payload, now() at time zone 'UTC')
+        """), {"names": ", ".join(sorted(changes)), "payload": json.dumps({SCOPED: changes}, default=_json_default)})
+
+
 def _plan(session, name, rows, digest, columns, slug, *, targeted=False):
     if targeted:
-        if name not in SCHEDULE_TABLES | PMT_TABLES | MAP_TABLES or not isinstance(rows, dict):
+        if name not in ORDER or not isinstance(rows, dict):
             raise TerritoryConflict(INCOMPATIBLE)
         ids, expected, rows = rows.get("ids"), rows.get("after"), rows.get("before")
         if not isinstance(ids, list) or not ids or any(type(key) is not int for key in ids):
@@ -411,6 +445,10 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
             runs = scope if isinstance(scope, list) else [scope]
             if (any(type(key) is not int or key <= 0 for key in runs)
                     or set(saved) - PMT_TABLES):
+                raise TerritoryConflict(INCOMPATIBLE)
+        elif row["action_label"] == "Workspace workbook restored":
+            from src.workspace_backup import RESTORE_TABLES
+            if set(saved) - set(RESTORE_TABLES):
                 raise TerritoryConflict(INCOMPATIBLE)
         elif set(saved) - SCHEDULE_TABLES:
             raise TerritoryConflict(INCOMPATIBLE)

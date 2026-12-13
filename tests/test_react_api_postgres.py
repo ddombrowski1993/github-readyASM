@@ -1002,12 +1002,19 @@ def test_restore_linked_records_and_protected_metadata(api_environment):
         conflict = restore(restore().json()["preview"])
         assert conflict.status_code == 409 and "attachment" in conflict.text
         undo = base + "undo"
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.stores set notes='Unrelated change after merge' where id=1")
+            c.exec_driver_sql("""insert into fp_member.uploaded_files
+                (id,related_table,related_id,file_name,file_path_or_url,uploaded_at)
+                values(99,'stores',1,'Unavailable.pdf','missing',now())""")
         preview = client.get(undo).json()
+        assert preview["targeted"]
         result = client.post(undo, json={"version":preview["version"], "confirmation":"UNDO"})
         assert result.is_success, result.text
         with api_environment.connect() as c:
             assert c.scalar(text("select count(*) from fp_member.audit_log where action_type='Imported activity'")) == 1
-            assert c.scalar(text("select notes from fp_member.stores where id=1")) == "Later edit"
+            assert c.scalar(text("select notes from fp_member.stores where id=1")) == "Unrelated change after merge"
+            assert c.scalar(text("select file_name from fp_member.uploaded_files where id=99")) == "Unavailable.pdf"
             for table in ("employees","stores","reports","custom_city_anchors","uploaded_files"):
                 assert c.scalar(text(f"select count(*) from fp_member.{table} where id between 51 and 57")) == 0
         book["uploaded_files"]["C2"] = 53
@@ -1020,6 +1027,10 @@ def test_restore_linked_records_and_protected_metadata(api_environment):
         with api_environment.connect() as c:
             assert c.scalar(text("select count(*) from fp_member.attachment_content where attachment_id=55")) == 1
             assert c.scalar(text("select count(*) from fp_member.uploaded_files where id=55 and related_id=53")) == 1
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.stores set notes='New edit' where id=53")
+        assert client.get(undo).status_code == 409
+        assert client.post(undo, json={"version":preview["version"], "confirmation":"UNDO"}).status_code == 409
 
 
 def test_settings_city_anchor_override_lookup_and_deactivation(api_environment):
@@ -5124,6 +5135,22 @@ def test_settings_browser_lifecycle(api_environment, monkeypatch):
         assert connection.scalar(text("select count(*) from fp_outside.stores")) == 0
         assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
         assert connection.scalar(text("select count(*) from fp_outside.audit_log where action_type='workspace data wiped'")) == 1
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_workbook_undo_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import Workbook
+    book = Workbook()
+    book.active.title = "stores"
+    book.active.append(["id", "store_number", "store_name", "active", "created_at", "updated_at"])
+    book.active.append([1, "101", "Merged", True, "2026-12-01T00:00:00", "2026-12-01T00:00:00"])
+    book.save(tmp_path / "restore.xlsx")
+    monkeypatch.setenv("TEST_RESTORE_SHEET", str(tmp_path / "restore.xlsx"))
+    run_browser_workflow(monkeypatch, "workbook_undo.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select store_name from fp_member.stores where id=1")) == "Member store"
+        assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 0
+        assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='workspace restore imported'")) == 2
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")

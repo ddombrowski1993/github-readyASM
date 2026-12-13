@@ -1,0 +1,30 @@
+const {chromium} = require('playwright')
+const assert = require('node:assert/strict')
+;(async()=>{
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({viewport:{width:1350,height:900}})
+    page.setDefaultTimeout(10000)
+    const button = name => page.getByRole('button',{name,exact:true})
+    await page.goto('http://127.0.0.1:'+Number(process.argv[2])+'/?page=Settings&workspace=3')
+    await page.locator('[name=identifier]').fill('admin')
+    await page.locator('[name=password]').fill('test-password')
+    await button('Sign in').click()
+    for (const result of [/Undo covers only the 1 affected/,/No reversible records changed/]) {
+      await button('Backup').click()
+      await page.getByLabel('Backup workbook').setInputFiles(process.env.TEST_RESTORE_SHEET)
+      await button('Preview restore').click()
+      await page.getByLabel(/Confirm merging/).waitFor()
+      assert.ok(await button('Apply workspace restore').isDisabled())
+      await page.getByLabel(/Confirm merging/).check()
+      await button('Apply workspace restore').click()
+      await page.getByText(result).waitFor()
+      await page.reload()
+    }
+    await button('Undo last change').click()
+    await page.getByText(/Only records changed by this action/).waitFor()
+    await page.getByLabel('Type UNDO to confirm').fill('UNDO')
+    await button('Run undo').click()
+    await page.getByText(/Restored the reviewed workspace/).waitFor()
+  } finally {await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

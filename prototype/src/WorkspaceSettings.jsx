@@ -364,6 +364,8 @@ function RestorePreview({ workspace, onExpired }) {
       <RestoreTable rows={preview.rows} />
     </>}
     {summary && <><p role="status">Restore saved. {summary.completed} eligible past stops marked completed.</p>
+      <p>{summary.undo_rows ? `Undo covers only the ${summary.undo_rows} affected record${summary.undo_rows === 1 ? '' : 's'}. A later edit to any affected record blocks reversal.`
+        : 'No reversible records changed. The previous undo point is unchanged.'}</p>
       <RestoreTable rows={summary.summary} /></>}
   </Panel>
 }
