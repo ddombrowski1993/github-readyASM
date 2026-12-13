@@ -1099,9 +1099,19 @@ function WorkOrderSchema({ path, onExpired }) {
 function WorkOrderReview({ path, filters, review, onExpired, activation }) {
   const [opened, setOpened] = useSectionLoad(activation)
   const [page, setPage] = useState(1)
+  const [summaryPage, setSummaryPage] = useState(1)
+  const [repeatPage, setRepeatPage] = useState(1)
+  const applyFilters = values => {
+    setApplied(values)
+    setPage(1)
+    setSummaryPage(1)
+    setRepeatPage(1)
+  }
   const [applied, setApplied] = useState({})
   const params = new URLSearchParams(filters)
   params.set('analysis', review)
+  if (summaryPage > 1) params.set('summary_page', summaryPage)
+  if (repeatPage > 1) params.set('repeat_page', repeatPage)
   params.set('size', 25)
   params.set('page', page)
   for (const [key, value] of Object.entries(applied)) if (value) params.set(key, value)
@@ -1123,8 +1133,8 @@ function WorkOrderReview({ path, filters, review, onExpired, activation }) {
         tone={['Below Expected Range', 'Above Expected Range', 'Invalid Duration', 'Missing Duration'].includes(row.status) ? 'orange' : 'blue'} />)}</div>
       <Panel title="Duration status"><EquipmentStack rows={durationRows} name="status" fields={{ total: ['Work orders', '#ff7a00'] }} /></Panel>
     </> : <>
-      <form className="filterbar" onReset={() => { setApplied({}); setPage(1) }} onSubmit={event => {
-        event.preventDefault(); setApplied(Object.fromEntries(new FormData(event.currentTarget))); setPage(1)
+      <form className="filterbar" onReset={() => applyFilters({})} onSubmit={event => {
+        event.preventDefault(); applyFilters(Object.fromEntries(new FormData(event.currentTarget)))
       }}>
         {Object.entries({ cancel_store_number: 'Cancellation store number', analysis_technician: 'Cancellation technician',
           cancel_work_order_id: 'Canceled work order', cancel_short_description: 'Cancellation notes or description' }).map(([key, label]) =>
@@ -1139,9 +1149,15 @@ function WorkOrderReview({ path, filters, review, onExpired, activation }) {
         <Stat label="Repeat cancellation stores" value={data.repeat_total} tone="blue" icon={ClipboardList} />
       </div>
       <Panel title="Stores with repeat cancellations"><EquipmentStack rows={data.repeats.map(row => ({ ...row, store_number: row.store_number ?? 'Blank' }))}
-        name="store_number" fields={{ canceled_count: ['Canceled', '#ef4444'] }} /></Panel>
+        name="store_number" fields={{ canceled_count: ['Canceled', '#ef4444'] }} />
+        {data.repeat_total > 30 && <nav aria-label="Repeat cancellation stores"><Pager page={repeatPage} total={data.repeat_total}
+          setPage={setRepeatPage} size={30} allowJump /></nav>}
+      </Panel>
+      <h3>Cancellations by store</h3>
       <Grid id="store_number" rows={data.summary} columns={{ store_number: 'Store', canceled_count: 'Canceled',
         technicians_involved: 'Technicians', oldest_created: 'Oldest created', newest_created: 'Newest created', work_orders: 'Work orders' }} />
+      {data.summary_total > 100 && <nav aria-label="Cancellation summaries"><Pager page={summaryPage}
+        total={data.summary_total} setPage={setSummaryPage} size={100} allowJump /></nav>}
       {data.repeat_total > 0 && <a className="button secondary" href={'/api/' + query + '&format=repeats'}>
         <Download size={16} />Export repeat cancellation stores</a>}
       </>}
@@ -1224,8 +1240,10 @@ function WorkOrderCategories({ path, filters, onExpired, activation }) {
   const [subcategory, setSubcategory] = useState('')
   const [limit, setLimit] = useState('20')
   const [page, setPage] = useState(1)
+  const [summaryPage, setSummaryPage] = useState(1)
   const params = new URLSearchParams(filters)
   params.set('analysis', 'category')
+  if (summaryPage > 1) params.set('summary_page', summaryPage)
   params.set('page', page)
   params.set('size', 25)
   if (mode) params.set('analysis_mode', mode)
@@ -1242,7 +1260,7 @@ function WorkOrderCategories({ path, filters, onExpired, activation }) {
   return <>
     <div className="filterbar">
       <Select label="Category work type" value={mode} options={[{ value: '', label: 'All work types' }, 'Planned Maintenance', 'Corrective']}
-        onChange={value => { setMode(value); setCategory(''); setSubcategory(''); setPage(1) }} />
+        onChange={value => { setMode(value); setCategory(''); setSubcategory(''); setPage(1); setSummaryPage(1) }} />
       <Select label="Top categories" value={limit} options={['10', '20', '50', 'All']} onChange={setLimit} />
       <Select label="Drill into category" value={category} options={[{ value: '', label: 'Choose category' }, ...categories.map(row => row.name)]}
         onChange={chooseCategory} />
@@ -1258,9 +1276,14 @@ function WorkOrderCategories({ path, filters, onExpired, activation }) {
           renderName={name => <Button onClick={() => chooseSubcategory(name)}>{name}</Button>} /></Panel>
         <Panel title="Line of service"><EquipmentStack rows={workOrderStacks(data.services).rows} name="name" fields={fields} /></Panel>
       </div>
+      <h3>All categories in the selected work type</h3>
       <Grid rows={data.summary} columns={{ category: 'Category', subcategory: 'Subcategory', service: 'Line of service',
         work_type_group: 'Work type', total: 'Work orders', completed: 'Completed', canceled: 'Canceled', open: 'Open',
         in_progress: 'In progress', technicians: 'Technicians' }} />
+      {data.summary_total > 100 && <nav aria-label="Category summaries"><Pager page={summaryPage}
+        total={data.summary_total} setPage={setSummaryPage} size={100} allowJump /></nav>}
+      <h3>{subcategory || category} work orders</h3>
+      {subcategory && <p>The workbook includes all subcategories in {category}.</p>}
       <Grid id="work_order_id" rows={data.rows} columns={workOrderDetailColumns} />
       <Pager page={page} total={data.total} setPage={setPage} />
       <OrderDownload data={data} path={exportPath}>Export category detail</OrderDownload>

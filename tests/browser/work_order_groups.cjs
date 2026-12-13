@@ -1,0 +1,55 @@
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const port = Number(process.argv[2])
+assert.ok(Number.isInteger(port) && port > 0 && port <= 65535)
+
+;(async () => {
+  const browser = await chromium.launch()
+  try {
+    for (const [width, user] of [[390, 'member'], [1440, 'manager'], [1280, 'admin']]) {
+      const p = await browser.newPage({ viewport: { width, height: 850 }, isMobile: width < 500, hasTouch: width < 500 })
+      const errors = []
+      p.on('pageerror', error => errors.push(error.message))
+      const label = name => p.getByLabel(name, { exact: true })
+      const button = name => p.getByRole('button', { name, exact: true })
+      await p.goto('http://127.0.0.1:' + port + '/?page=Work+Order+Analytics&workspace=3')
+      await p.locator('[name=identifier]').fill(user)
+      await p.locator('[name=password]').fill('test-password')
+      await button('Sign in').click()
+      const pager = name => p.getByRole('navigation', { name, exact: true })
+      const next = name => pager(name).getByRole('button', { name: 'Next', exact: true }).click()
+      const canceled = p.locator('#order-cancellations')
+      await canceled.locator('summary').click()
+      await button('Load cancellation analysis').click()
+      await next('Cancellation summaries')
+      await canceled.locator('table').first().getByRole('cell', { name: '1101', exact: true }).waitFor()
+      const repeat = pager('Repeat cancellation stores')
+      await repeat.getByRole('spinbutton').fill('4')
+      await repeat.getByRole('button', { name: 'Go to page' }).click()
+      await canceled.locator('.rankings').getByText('1101', { exact: true }).waitFor()
+      assert.equal(await pager('Cancellation summaries').getByRole('spinbutton').inputValue(), '2')
+      await label('Cancellation store number').fill('1001')
+      await button('Apply cancellation filters').click()
+      await canceled.locator('table').first().getByRole('cell', { name: '1001', exact: true }).waitFor()
+      assert.equal(await repeat.count(), 0)
+      await button('Clear cancellation filters').click()
+      assert.equal(await repeat.getByRole('spinbutton').inputValue(), '1')
+      const category = p.locator('#order-categories')
+      await category.locator('summary').click()
+      await button('Load category analysis').click()
+      await label('Drill into category').selectOption('Fixtures')
+      await label('Optional subcategory drill-down').selectOption('Group 1001')
+      await next('Category summaries')
+      await category.getByRole('cell', { name: 'Group 1101', exact: true }).waitFor()
+      await category.getByRole('cell', { name: 'cancel-1001-2', exact: true }).waitFor()
+      assert.equal(await label('Optional subcategory drill-down').inputValue(), 'Group 1001')
+      if (user === 'member') {
+        const [file] = await Promise.all([p.waitForEvent('download'),
+          category.getByRole('link', { name: 'Export category detail' }).click()])
+        await file.saveAs(process.env.FIELD_PLANNER_ORDER_FIXTURE)
+      }
+      assert.deepEqual(errors, [])
+      await p.close()
+    }
+  } finally { await browser.close() }
+})().catch(error => { console.error(error); process.exitCode = 1 })

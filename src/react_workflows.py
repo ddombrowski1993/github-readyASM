@@ -1341,6 +1341,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
                 params["cancel_" + key] = value
     base = "from scoped" + (" where " + " and ".join(conditions) if conditions else "")
     analysis = filters.get("analysis")
+    summary_start = (filters.get("summary_page", 1) - 1) * 100
     category_key = "coalesce(nullif(trim(category), ''), 'Blank')"
     subcategory_key = "coalesce(nullif(trim(subcategory), ''), 'Blank')"
     service_key = "coalesce(nullif(trim(line_of_service), ''), 'Blank')"
@@ -1371,15 +1372,20 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
                 {scoped} select {service_key} as name, normalized_status as status, count(*) as total
                 {base} group by 1, 2 order by 1, 2
             """), params)) if category else []
-            breakdown["summary"] = records(session.execute(text(f"""
+            params["summary_start"] = summary_start
+            summary = records(session.execute(text(f"""
                 {scoped} select {category_key} as category, {subcategory_key} as subcategory, {service_key} as service,
-                    work_type_group, count(*) as total, count(distinct pm_technician) as technicians,
+                    work_type_group, count(*) over () as group_total, count(*) as total, count(distinct pm_technician) as technicians,
                     count(*) filter (where normalized_status = 'Completed') as completed,
                     count(*) filter (where normalized_status = 'Canceled') as canceled,
                     count(*) filter (where normalized_status = 'Open') as open,
                     count(*) filter (where normalized_status = 'In Progress') as in_progress
-                {category_base} group by 1, 2, 3, 4 order by total desc, 1, 2, 3, 4 limit 100
+                {category_base} group by 1, 2, 3, 4 order by total desc, 1, 2, 3, 4 limit 100 offset :summary_start
             """), params))
+            breakdown["summary_total"] = summary[0]["group_total"] if summary else 0
+            for row in summary:
+                del row["group_total"]
+            breakdown["summary"] = summary
             count = session.scalar(text(f"{scoped} select count(*) {base}"), params)
             ordered = f"{scoped} select * {base} order by created_at_source desc nulls last, id desc"
             rows = work_order_page(session, ordered, params)
@@ -1416,7 +1422,9 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
             return work_order_workbook(("store_number", "Canceled Count"),
                                        ({"store_number": row["store_number"], "Canceled Count": row["canceled_count"]} for row in repeats))
         rows = work_order_page(session, ordered, params)
-        return {"summary": summary[:100], "repeats": repeats[:30], "repeat_total": len(repeats),
+        repeat_start = (filters.get("repeat_page", 1) - 1) * 30
+        return {"summary": summary[summary_start:summary_start + 100], "summary_total": len(summary),
+                "repeats": repeats[repeat_start:repeat_start + 30], "repeat_total": len(repeats),
                 "rows": rows, "total": sum(row["canceled_count"] for row in summary)}
     diagnostics_sql = scoped + """
         select original_status as status, normalized_status, count(*) as "Count"

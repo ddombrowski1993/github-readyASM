@@ -3667,6 +3667,11 @@ def work_order_register(request):
         filters.update({key: params[key] for key in keys if key in params})
     if len(request.scope["query_string"]) > 16384:
         raise ApiError(400, "Too many work-order filters.")
+    for key in ("summary_page", "repeat_page"):
+        if key in params:
+            if not re.fullmatch(r"[1-9][0-9]{0,7}", params[key]):
+                raise ApiError(400, "Choose a valid summary page.")
+            filters[key] = int(params[key])
     export = params.get("format")
     if export not in {None, "xlsx", "overview", "active", "diagnostics", "repeats"} or (export == "repeats" and filters.get("analysis") != "cancellations"):
         raise ApiError(400, "Choose Excel for work-order detail.")

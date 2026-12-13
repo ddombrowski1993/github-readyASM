@@ -11345,6 +11345,70 @@ def test_followup_create_complete_and_workspace_isolation(api_environment, monke
                                  {"id": identifier}) == 2
 
 
+def _seed_work_order_groups(engine):
+    with engine.begin() as connection:
+        connection.exec_driver_sql("""
+            INSERT INTO fp_member.pm_work_order_snapshots
+                (workspace_key, work_order_id, store_number, normalized_status, pm_technician,
+                 category, subcategory, work_type, first_seen_at, last_seen_at,
+                 present_in_latest_upload, created_at, updated_at)
+            SELECT 'member', 'cancel-' || n || '-' || i, n::text, 'Canceled',
+                   CASE WHEN i=1 THEN '' ELSE 'Field Technician' END,
+                   'Fixtures', 'Group ' || n, 'Planned Maintenance', now(), now(), true, now(), now()
+            FROM generate_series(1001,1101) n CROSS JOIN generate_series(1,3) i
+        """)
+
+
+def test_work_order_group_pages(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    _seed_work_order_groups(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/work-orders"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).status_code == 200
+        filters = {"analysis": "cancellations", "summary_page": 2, "repeat_page": 4}
+        result = client.get(path, params=filters).json()
+        assert result["summary_total"] == result["repeat_total"] == 101
+        assert result["total"] == 303 and len(result["rows"]) == 25
+        assert len(result["summary"]) == 1 and result["summary"][0]["store_number"] == "1101"
+        assert result["summary"][0]["technicians_involved"] == "Field Technician, Unassigned"
+        assert [row["store_number"] for row in result["repeats"]] == [str(n) for n in range(1091, 1102)]
+        download = client.get(path, params={**filters, "format": "repeats"})
+        rows = list(load_workbook(BytesIO(download.content), read_only=True)["Report"].values)
+        assert len(rows) == 102 and rows[-1] == ("1101", 3)
+        assert client.get(path.replace("/3/", "/4/"), params=filters).status_code == 403
+        for field in ("repeat_page", "summary_page"):
+            assert client.get(path, params={**filters, field: "0"}).status_code == 400
+        category = {"analysis": "category", "analysis_mode": "Planned Maintenance",
+                    "analysis_category": "Fixtures", "analysis_subcategory": "Group 1001", "summary_page": 2}
+        result = client.get(path, params=category).json()
+        assert result["total"] == 3 and result["summary_total"] == 101
+        assert result["summary"][0]["subcategory"] == "Group 1101"
+        download = client.get(path, params={**category, "format": "xlsx"})
+        assert len(list(load_workbook(BytesIO(download.content), read_only=True)["Report"].values)) == 4
+        # The category button deliberately omits the optional chart drill-down, as on Streamlit.
+        del category["analysis_subcategory"]
+        download = client.get(path, params={**category, "format": "xlsx"})
+        assert len(list(load_workbook(BytesIO(download.content), read_only=True)["Report"].values)) == 304
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_work_order_group_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+
+    _seed_work_order_groups(api_environment)
+    export = tmp_path / "category.xlsx"
+    monkeypatch.setenv("FIELD_PLANNER_ORDER_FIXTURE", str(export))
+    run_browser_workflow(monkeypatch, "work_order_groups.cjs", timeout=480)
+    headers, *rows = load_workbook(export, read_only=True)["Report"].values
+    assert len(rows) == 303
+    assert {row[headers.index("subcategory")] for row in rows} == {f"Group {n}" for n in range(1001, 1102)}
+
+
 def test_work_order_review_panels_and_exports(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
