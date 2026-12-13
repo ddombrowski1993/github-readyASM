@@ -309,7 +309,11 @@ function PmtProgress({ workspace, onExpired, navigate }) {
   const [scope, setScope] = useState('current')
   const { data, error } = useResource('workspaces/' + workspace + '/dashboard/pmt?' + new URLSearchParams({ month, scope }), onExpired)
   const rows = data?.technicians ?? []
-  const people = new Map((data?.trend ?? []).map(row => [String(row.employee_id), row.technician]))
+  const roster = data?.roster ?? []
+  const people = new Map([...roster, ...(data?.trend ?? [])].map(row => [String(row.employee_id), row.technician]))
+  const current = new Map(rows.map(row => [row.employee_id, row]))
+  const coverage = roster.filter(row => !employee || String(row.employee_id) === employee)
+  const gaps = coverage.filter(row => !current.has(row.employee_id))
   const visible = rows.filter(row => !employee || String(row.employee_id) === employee).sort(pmtSort[order])
   const trend = (data?.trend ?? []).filter(row => !employee || String(row.employee_id) === employee)
   const scheduled = visible.reduce((total, row) => total + row.scheduled, 0)
@@ -357,6 +361,22 @@ function PmtProgress({ workspace, onExpired, navigate }) {
           <br />{row.published_target ? row.completed_stores + ' / ' + row.published_target + ' stores · ' + Math.round(publishedAttainment(row) * 100) + '% of published target' : 'Published target unavailable'}</small>
       </button>)}</div>
       {!visible.length && <p className="empty">No recorded PMT stops match the selected month and technician.</p>}
+      {!!coverage.length && <details>
+        <summary>Current PMT roster · {coverage.length} technicians · {gaps.length} without stops in {data.month}</summary>
+        <p className="thresholds">Current assignments include active standard stores. Monthly figures count distinct linked stores per technician in the selected schedule scope. Technicians without stops are excluded from performance rankings.</p>
+        <div className="rankings">{coverage.map(person => {
+          const row = current.get(person.employee_id)
+          return <button key={person.employee_id} className="rank-row pmt-rank" aria-pressed={!!employee}
+            onClick={() => setEmployee(employee ? '' : String(person.employee_id))}>
+            <b>{person.technician}</b>
+            <small>{person.assigned} assigned now</small>
+            <small>{row ? row.scheduled_stores + ' scheduled stores' : 'No recorded stops'}</small>
+            <small>{row ? row.completed_stores + ' completed stores' : 'Completion unavailable'}</small>
+            <small>Current target · {person.profile_target ?? 'Unavailable'}</small>
+            <small>Published target · {row?.published_target ?? 'Unavailable'}</small>
+          </button>
+        })}</div>
+      </details>}
       <p className="thresholds">Targets compare distinct completed stores with the current profile and the target recorded at publication.
         Months with multiple plans or no saved target have no single published goal.
         Stops without completion include skipped and cancelled visits. Active stops follow the scheduler and exclude both.

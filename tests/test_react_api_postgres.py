@@ -2971,6 +2971,9 @@ def test_dashboard_recorded_travel_browser(api_environment, monkeypatch):
                 pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
             values (1,'2027-01-09',2,1,2,1,'PMT','Canceled',false,now(),now());
             update fp_member.employees set full_name='Field Technician' where id=2;
+            insert into fp_member.employees(full_name,role,monthly_pmt_store_target,active,created_at,updated_at)
+            values ('Pending route','PMT',8,true,now(),now()),('Inactive PMT','PMT',12,false,now(),now()),
+                   ('Other service','Calibration',10,true,now(),now());
             insert into fp_member.pm_work_order_snapshots(workspace_key, work_order_id, pm_technician,
                 actual_travel_duration_minutes, actual_work_duration_minutes, actual_work_start,
                 first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
@@ -3035,6 +3038,8 @@ def test_pmt_dashboard_trend_and_target_scope(api_environment):
             assert (current["scheduled"], current["completed"], current["exceptions"]) == (5, 2, 1)
             first, second = current["technicians"]
             assert (first["completed_stores"], first["profile_target"], first["cancelled"]) == (1, 2, 1)
+            assert first["scheduled_stores"] == 1 and first["scheduled"] == 4
+            assert [(row["employee_id"],row["assigned"]) for row in current["roster"]] == [(1,1),(2,0)]
             assert second["profile_target"] is None
             assert all(row["published_target"] is None for row in current["trend"])
             assert [row["month"] for row in current["trend"]] == ["2026-04", "2027-01", "2027-02", "2027-03", "2027-03"]

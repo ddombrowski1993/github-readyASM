@@ -1875,6 +1875,7 @@ def recorded_travel(session, slug, month):
 def pmt_dashboard_summary(session, month, scope="original"):
     from src.pmt_schedule_reader import PMT_ACTIVE_STATUSES, distinguish_technicians
     from src.schedule_views import CURRENT_SCHEDULE
+    from src.territory_assignments import employee_role_matches
 
     next_month = date(month.year + (month.month == 12), month.month % 12 + 1, 1)
     start = next_month.replace(year=next_month.year - 1)
@@ -1883,6 +1884,7 @@ def pmt_dashboard_summary(session, month, scope="original"):
         select si.employee_id, coalesce(e.full_name, 'Unassigned') as technician,
                to_char(si.schedule_date, 'YYYY-MM') as month,
                count(*) as scheduled, count(*) filter (where si.status = 'Completed') as completed,
+               count(distinct si.store_id) as scheduled_stores,
                count(distinct si.store_id) filter (where si.status = 'Completed') as completed_stores,
                case when count(si.pmt_schedule_run_id) = count(*)
                     and min(si.pmt_schedule_run_id) = max(si.pmt_schedule_run_id)
@@ -1899,9 +1901,23 @@ def pmt_dashboard_summary(session, month, scope="original"):
         order by month, scheduled desc, technician, si.employee_id
     """), {"start": start, "end": next_month, "today": date.today(), "active_statuses": sorted(PMT_ACTIVE_STATUSES)}))
     _published_goals(session, trend)
-    if trend:
-        labels = distinguish_technicians(pd.DataFrame(trend, columns=["employee_id", "technician"]))
-        for row, label in zip(trend, labels["technician"]):
+    # Match the planner's current assignment source and eligible receivers without
+    # loading store details or adding empty rows to historical performance.
+    profiles = records(session.execute(text("""
+        select e.id as employee_id, e.full_name as technician, e.role,
+               case when e.monthly_pmt_store_target > 0 then e.monthly_pmt_store_target end as profile_target,
+               count(s.id) as assigned
+        from employees e left join stores s on s.assigned_pmt_employee_id = e.id
+          and s.active is true and coalesce(s.service_type, 'Standard') = 'Standard'
+        where e.active is true
+        group by e.id, e.full_name, e.role, e.monthly_pmt_store_target
+        order by assigned desc, e.full_name, e.id
+    """)))
+    roster = [row for row in profiles if row["assigned"] or employee_role_matches(row["role"], "PMT")]
+    combined = trend + roster
+    if combined:
+        labels = distinguish_technicians(pd.DataFrame(combined, columns=["employee_id", "technician"]))
+        for row, label in zip(combined, labels["technician"]):
             row["technician"] = label
     month_key = month.strftime("%Y-%m")
     stats = [row for row in trend if row["month"] == month_key]
@@ -1914,6 +1930,7 @@ def pmt_dashboard_summary(session, month, scope="original"):
     """)))[0]
     return {
         "month": month_key, "technicians": stats, "backlog": counts, "trend": trend, "scope": scope,
+        "roster": roster,
         "scheduled": sum(row["scheduled"] for row in stats), "completed": sum(row["completed"] for row in stats),
         "exceptions": sum(row["exceptions"] for row in stats),
     }
