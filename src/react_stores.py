@@ -7,7 +7,7 @@ import pandas as pd
 from sqlalchemy import inspect, select, text
 
 from src.city_anchors import city_center_for, normalize_city, normalize_state
-from src.database import write_undo_snapshot
+from src.react_undo import track_directory_changes
 from src.geocoding import geocode_address, local_coordinate_estimate
 from src.imports import clean_store_number, import_stores
 from src.models import AuditLog, Store
@@ -246,8 +246,7 @@ def import_workbook(session, schema, actor, mapped, mode, replace, geocode, *, c
                               {"key": "store-import:" + schema})
     if not acquired:
         raise TerritoryConflict("Another store workbook is being imported here. Try again when it finishes.")
-    write_undo_snapshot(session.connection(),
-                        ["stores", "employees", "teams", "schedule_items", "pmt_schedule_backlog"], "Store workbook import")
+    track_directory_changes(session, "Store workbook import")
     has_assignments = any(column in mapped and mapped[column].str.strip().ne("").any()
                           for column in ("assigned_pmt", "assigned_brand", "assigned_calibration"))
     def validate(stores):
@@ -366,12 +365,11 @@ def save(session, data, actor, identifier=None):
     if leaving_field_service and data.get("confirm_service_change") is not True:
         raise ValueError("Confirm removal of field-service assignments, open stops, and backlog before saving.")
     if created:
-        write_undo_snapshot(session.connection(), ["stores"], "Manual store add")
+        track_directory_changes(session, "Manual store add")
         store = Store(store_number=normalized)
         session.add(store)
     else:
-        write_undo_snapshot(session.connection(), ["stores", "schedule_items", "pmt_schedule_backlog"]
-                            if leaving_field_service else ["stores"], "Store details updated")
+        track_directory_changes(session, "Store details updated")
     for key, value in values.items():
         if identifier is not None or created or value:
             setattr(store, key, value or None)

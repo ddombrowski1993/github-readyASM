@@ -5,7 +5,7 @@ from hashlib import sha256
 import pandas as pd
 from sqlalchemy import and_, or_, select, text
 
-from src.database import write_undo_snapshot
+from src.react_undo import track_directory_changes
 from src.employee_deactivation import deactivate_employee, technician_assignment_config
 from src.models import AuditLog, Employee, MapArea, Store, Team
 from src.record_dependencies import employee_dependency_counts, related_record_count
@@ -123,7 +123,7 @@ def import_employee_workbook(session, schema, actor, mapped, mode, geocode, defa
     if not session.scalar(text("select pg_try_advisory_xact_lock(hashtext(:key))"),
                           {"key": "employee-import:" + schema}):
         raise TerritoryConflict("Another employee workbook is being imported here.")
-    write_undo_snapshot(session.connection(), ["employees", "teams"], "Employee workbook import")
+    track_directory_changes(session, "Employee workbook import")
     result = import_employees(mapped, update_mode=mode, geocode_missing=geocode, default_role=default_role,
                               workspace_session=session, locate=workspace_geocoder(session) if geocode else None)
     session.add(AuditLog(action_type="employee import completed", table_name="employees",
@@ -278,7 +278,7 @@ def save_profile(session, identifier, payload, actor):
     sync_team = map_profile and role == "PMT" and active
     if sync_team and session.scalar(select(Team.id).where(Team.team_name == full_name, Team.team_type != role)):
         raise TerritoryConflict("This name already belongs to another service team.")
-    write_undo_snapshot(session.connection(), ["employees", "teams"] if sync_team else ["employees"], "Employee profile saved")
+    track_directory_changes(session, "Employee profile saved")
     if employee is None:
         employee = Employee(**values)
         session.add(employee)
@@ -315,8 +315,7 @@ def change_employee_status(session, identifier, payload, actor):
         if (impact["assignment_count"] != payload.get("assignment_count")
                 or impact["assignment_version"] != payload.get("assignment_version")):
             raise TerritoryConflict("Store assignments or areas changed. Reload before continuing.")
-    tables = ["employees", "stores", "map_areas", "teams"] if unassign else ["employees"]
-    write_undo_snapshot(session.connection(), tables, "Employee status changed")
+    track_directory_changes(session, "Employee status changed")
     cleared = 0
     if activate:
         employee.active = True
@@ -353,8 +352,7 @@ def pmt_transfer(session, identifier, payload, actor=None):
     reason = payload.get("reason", "")
     if not isinstance(reason, str) or len(reason) > 8000:
         raise ValueError("Enter a reason of up to 8,000 characters.")
-    write_undo_snapshot(session.connection(), ["employees", "stores", "teams", "map_areas",
-                        "schedule_items", "pmt_schedule_backlog"], "PMT territory redistributed")
+    track_directory_changes(session, "PMT territory redistributed")
     result = apply_pmt_removal_plan(session, identifier, preview, reason.strip())
     session.add(AuditLog(action_type="pmt technician removed and territory redistributed",
                          table_name="employees", record_id=identifier,
@@ -376,7 +374,7 @@ def delete_inactive_employee(session, identifier, payload, actor):
         raise TerritoryConflict("Only a current inactive employee record can be permanently deleted.")
     if related_employee_count(session, identifier):
         raise TerritoryConflict("This employee has related records. Keep the employee inactive to preserve their history.")
-    write_undo_snapshot(session.connection(), ["employees"], "Inactive employee permanently deleted")
+    track_directory_changes(session, "Inactive employee permanently deleted")
     session.delete(employee)
     session.add(AuditLog(action_type="employee permanently deleted", table_name="employees", record_id=identifier,
                          description=f"{employee.full_name}; deleted by {actor}."))
@@ -418,7 +416,7 @@ def save_team(session, identifier, payload, actor):
             raise ValueError("Confirm reactivation before saving this team.")
         if team and not values["notes"]:
             values["notes"] = team.notes
-    write_undo_snapshot(session.connection(), ["teams", "map_areas"] if calibration_area else ["teams"], "Team saved")
+    track_directory_changes(session, "Team saved")
     if team is None:
         team = Team(**values, active=True)
         session.add(team)

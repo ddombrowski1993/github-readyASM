@@ -24,6 +24,7 @@ SCOPED = "schedule_changes_v1"
 SCHEDULE_TABLES = {"schedules", "schedule_items", "stores", "deferred_work_orders"}
 OPERATION_TABLES = {"calloff_pto", "followup_options", "followups", "deferred_work_orders", "site_visits"}
 MAP_TABLES = {"stores", "teams", "employees", "map_areas", "pmt_assignment_changes"}
+DIRECTORY_TABLES = MAP_TABLES | {"schedule_items", "pmt_schedule_backlog"}
 PMT_TABLES = {"schedules", "schedule_items", "pmt_schedule_runs", "pmt_schedule_backlog", "teams", "stores",
               "map_areas", "pmt_carryover_imports", "pmt_carryover_stores", "employees"}
 
@@ -110,12 +111,32 @@ def track_operation(session, table, label):
     track_schedule_changes(session, label, operation=table)
 
 
-def track_schedule_changes(session, label, *, pmt_run=None, publication=False, assignment_import=False, territory=False, operation=None):
+def _directory_coverage(session, changes):
+    """Detect replacement routes or new backlog for the same stores after a reclassification."""
+    locations = changes.get("stores", {}).get("ids", [])
+    digest = sha256(_pmt_guard(session, [], changes).encode())
+    for sql in (
+        """select i.id, i.schedule_id, s.status, i.work_type, i.status, i.store_id, i.schedule_date,
+                  i.team_id, i.employee_id from schedule_items i join schedules s on s.id=i.schedule_id
+           where i.store_id=any(:ids) and lower(coalesce(s.status,'')) <> 'snapshot' order by i.id""",
+        """select id, store_id, employee_id, status, pmt_schedule_run_id from pmt_schedule_backlog
+           where store_id=any(:ids) order by id""",
+    ):
+        for row in session.execute(text(sql), {"ids": locations}):
+            digest.update(json.dumps(list(row), default=_json_default).encode())
+    return digest.hexdigest()
+
+
+def track_directory_changes(session, label):
+    track_schedule_changes(session, label, territory=True, directory=True)
+
+
+def track_schedule_changes(session, label, *, pmt_run=None, publication=False, assignment_import=False, territory=False, operation=None, directory=False):
     """Capture only ORM rows touched by this transaction, including intermediate flushes."""
     original = {}
     tables = PMT_TABLES if pmt_run is not None or publication else SCHEDULE_TABLES
     if territory:
-        tables = MAP_TABLES
+        tables = DIRECTORY_TABLES if directory else MAP_TABLES
     if operation:
         tables = {operation}
     if pmt_run is not None:
@@ -196,6 +217,8 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False, a
             names = ", ".join(sorted(changes))
             if territory:
                 changes["_territory"] = _map_guard(active, changes)
+                if directory and ("schedule_items" in changes or "pmt_schedule_backlog" in changes):
+                    changes["_coverage"] = _directory_coverage(active, changes)
             if pmt_run is not None:
                 scope = pmt_run
                 if isinstance(scope, list):
@@ -468,10 +491,14 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
         saved = saved[SCOPED]
     pmt = None
     territory = False
+    coverage = None
     if targeted and isinstance(saved, dict):
         if "_territory" in saved:
             territory = saved.pop("_territory")
-            if not isinstance(territory, str) or len(territory) != 64 or set(saved) - MAP_TABLES:
+            coverage = saved.pop("_coverage", None)
+            if coverage is not None and (not isinstance(coverage, str) or len(coverage) != 64):
+                raise TerritoryConflict(INCOMPATIBLE)
+            if not isinstance(territory, str) or len(territory) != 64 or set(saved) - (DIRECTORY_TABLES if coverage else MAP_TABLES):
                 raise TerritoryConflict(INCOMPATIBLE)
         elif "_pmt" in saved:
             pmt = saved.pop("_pmt")
@@ -505,6 +532,8 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
             guarded.update((PMT_TABLES & installed) | {"stores", "employees"})
         if territory:
             guarded.update(MAP_TABLES & installed)
+        if coverage:
+            guarded.update(PMT_TABLES & installed)
         if targeted and row["action_label"] == "Remove stop from today’s schedule":
             guarded.add("schedules")
         session.execute(text(f"lock table {', '.join(sorted(guarded))} in share row exclusive mode"))
@@ -521,6 +550,8 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
         raise TerritoryConflict("The PMT plan, store coverage or assignments have changed. Nothing was restored.")
     if territory and territory != _map_guard(session, saved):
         raise TerritoryConflict("A previous technician or team changed eligibility. No assignments were restored.")
+    if coverage and coverage != _directory_coverage(session, saved):
+        raise TerritoryConflict("Scheduled work or coverage changed after the directory update.")
     if not applying:
         return {"available": True, "label": row["action_label"], "created": row["created_at"],
                 "tables": summary, "version": digest.hexdigest(), **({"targeted": True} if targeted else {}),

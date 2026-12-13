@@ -5,7 +5,7 @@ import re
 
 from sqlalchemy import select, text
 
-from src.database import write_undo_snapshot
+from src.react_undo import track_directory_changes
 from src.models import AuditLog, Employee, MapArea, Store, Team
 from src.react_employees import BET_TEAM
 from src.react_territories import TerritoryConflict
@@ -81,7 +81,7 @@ def change(session, data, actor, identifier):
     if action == "retire":
         if data.get("confirmation") != "DELETE":
             raise ValueError("Review the affected stores and type DELETE.")
-        write_undo_snapshot(session.connection(), ["teams", "stores", "map_areas"], "Retire BET area")
+        track_directory_changes(session, "Retire BET area")
         team.active = False
         for store in session.scalars(select(Store).where(Store.assigned_brand_team_id == identifier)):
             store.assigned_brand_team_id = store.assigned_brand_employee_id = None
@@ -99,7 +99,7 @@ def change(session, data, actor, identifier):
         if not name or not city or not re.fullmatch("[A-Z]{2}", state):
             raise ValueError("Enter the area name, city and two-letter state.")
         team_name = available_name(session, name, identifier, not identifier)
-        write_undo_snapshot(session.connection(), ["teams", "map_areas"], "Save BET area")
+        track_directory_changes(session, "Save BET area")
         if not team:
             team = Team(team_type=GROUP, active=True)
             session.add(team)

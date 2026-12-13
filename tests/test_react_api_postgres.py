@@ -2532,9 +2532,23 @@ def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(a
         assert changed.is_success, changed.text
         assert changed.json()["removed_stops"] == 1
         assert client.get(base + "/1").json()["notes"] == "New fixture note"
-    with api_environment.connect() as connection:
-        assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) is None
-        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 3
+        with api_environment.begin() as connection:
+            assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) is None
+            assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 3
+            connection.exec_driver_sql("""update fp_member.stores set notes='Later update' where store_number='45201';
+                insert into fp_member.schedule_items(schedule_id,schedule_date,store_id,team_id,work_type,status,
+                    rain_delay,created_at,updated_at)
+                values(1,current_date,1,1,'Brand Enhancement','Scheduled',false,now(),now())""")
+        assert client.get("/api/workspaces/3/undo").status_code == 409
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("delete from fp_member.schedule_items where work_type='Brand Enhancement'")
+        _undo_operation(client, headers, "Store details updated")
+        _undo_operation(client, headers, "Store details updated")
+        with api_environment.connect() as connection:
+            assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
+            assert connection.scalar(text("select count(*) from fp_member.schedule_items where work_type='PMT'")) == 1
+            assert connection.scalar(text("select notes from fp_member.stores where store_number='45201'")) == "Later update"
+        assert client.get("/api/workspaces/3/undo").status_code == 409
 
 
 def _seed_dashboard_equipment(api_environment):
