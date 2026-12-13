@@ -7053,6 +7053,74 @@ def test_schedule_view_browser(api_environment, monkeypatch, tmp_path):
                 assert row["Same-Day Overlap"] == "01/10/2027: Brand Enhancement, Calibration, PMT"
 
 
+def seed_past_stops(engine):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update schedules set status='Published' where id=1;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,work_type,status,
+                                       rain_delay,created_at,updated_at)
+            select 1,current_date-(case when i=6 then 0 else 1 end),i,1,1,service,
+                   case when i=1 then 'In Progress' when i=5 then 'Skipped' else 'Scheduled' end,i=4,now(),now()
+            from generate_series(1,6) i cross join (values ('Brand Enhancement'),('Calibration')) s(service);
+        """)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires React and Playwright")
+def test_past_stops_browser(api_environment, monkeypatch):
+    seed_past_stops(api_environment)
+    run_browser_workflow(monkeypatch, "past_stops.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.schedule_items where status='Completed'")) == 6
+        assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 6
+
+
+def test_past_stops_review(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.database import auto_complete_schedule_items
+    from src.react_workflows import workspace_session
+    from datetime import date
+
+    seed_past_stops(api_environment)
+    with workspace_session(api_environment, "fp_member") as session:
+        assert auto_complete_schedule_items(session, date.today()) == 6
+        session.flush()
+        original = set(session.scalars(text("select id from schedule_items where status='Completed'")))
+        session.rollback()
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/schedule-view/past"
+    with TestClient(create_app(), base_url=origin) as client:
+        def post(url, **data):
+            return client.post(url, headers={"Origin": origin}, json=data)
+
+        assert post(path,group="bet").status_code == 401
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.post(path,json={"group":"bet"}).status_code == 403
+        assert post(path.replace("/3/","/4/"),group="bet").status_code == 403
+        assert post(path,group="pmt").status_code == 400
+        review = post(path,group="bet").json()
+        other = post(path,group="calibration").json()
+        assert {r["id"] for r in review["rows"] + other["rows"]} == original
+        item = review["rows"][0]["id"]
+        payload = dict(group="bet", selected=[item], version=review["version"])
+        assert post(path,**payload).status_code == 400
+        payload["confirmed"] = True
+        assert post(path,**(payload | {"selected":[other["rows"][0]["id"]]})).status_code == 409
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set completion_notes='Reviewed' where id=:id"),{"id":item})
+        assert post(path,**payload).status_code == 409
+        payload["version"] = post(path,group="bet").json()["version"]
+        assert post(path,**payload).json() == {"completed":1}
+        assert post(path,**payload).status_code == 409
+        undo = "/api/workspaces/3/undo"
+        assert post(undo,confirmation="UNDO",version=client.get(undo).json()["version"]).is_success
+        with api_environment.connect() as conn:
+            assert conn.execute(text("select status,completion_notes from fp_member.schedule_items where id=:id"),
+                                {"id":item}).one() == ("In Progress","Reviewed")
+
+
 def test_combined_schedule_lists_services_and_filters_owner(api_environment, monkeypatch):
     import csv
     from openpyxl import load_workbook

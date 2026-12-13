@@ -755,12 +755,19 @@ def log_action(action_type, table_name=None, record_id=None, description=""):
         pass
 
 
-def auto_complete_schedule_items(session, today):
-    items = session.scalars(select(ScheduleItem).where(
+def past_scheduled_items(today):
+    return select(ScheduleItem).where(
         ScheduleItem.work_type.in_(("Brand Enhancement", "Calibration")),
         ScheduleItem.status.in_(("Scheduled", "In Progress")),
         ScheduleItem.rain_delay.is_(False), ScheduleItem.schedule_date < today,
-    )).all()
+    )
+
+
+def auto_complete_schedule_items(session, today, *, reviewed_ids=None):
+    statement = past_scheduled_items(today)
+    if reviewed_ids is not None:
+        statement = statement.where(ScheduleItem.id.in_(reviewed_ids))
+    items = session.scalars(statement).all()
     for item in items:
         item.status = "Completed"
     return len(items)

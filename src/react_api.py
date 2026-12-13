@@ -1649,6 +1649,62 @@ def weather_forecast(request):
     })
 
 
+async def review_past_stops(request):
+    require_origin(request)
+    return await run_in_threadpool(past_stop_batch, request, await json_payload(request, limit=8192))
+
+
+def past_stop_batch(request, data):
+    from src.database import past_scheduled_items, auto_complete_schedule_items
+    from src.models import AuditLog, Employee, Schedule, ScheduleItem, Store, Team
+
+    actor, _, schema = workspace_context(request)
+    service = {"bet": "Brand Enhancement", "calibration": "Calibration"}.get(str(data.get("group")))
+    page = data.get("page", 1)
+    if not service or type(page) is not int or not 1 <= page <= 1000000:
+        raise ApiError(400, "Choose a valid service and page.")
+    save = "selected" in data
+    selected = data.get("selected")
+    if save and (data.get("confirmed") is not True or not isinstance(selected, list)
+                 or not 1 <= len(selected) <= 25 or any(type(key) is not int for key in selected)
+                 or len(set(selected)) != len(selected)):
+        raise ApiError(400, "Select and confirm completed stops from one page.")
+    today = date.today()
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        statement = (past_scheduled_items(today)
+            .join(Schedule, Schedule.id == ScheduleItem.schedule_id)
+            .outerjoin(Employee, Employee.id == ScheduleItem.employee_id)
+            .outerjoin(Team, Team.id == ScheduleItem.team_id)
+            .outerjoin(Store, Store.id == ScheduleItem.store_id)
+            .where(Schedule.status == "Published", ScheduleItem.work_type == service,
+                   ScheduleItem.pmt_schedule_run_id.is_(None), ScheduleItem.deferred_work_order_id.is_(None))
+            .add_columns(Schedule.schedule_name, Store.store_number, Employee.full_name, Team.team_name)
+            .order_by(ScheduleItem.schedule_date, ScheduleItem.id).limit(26).offset((page - 1) * 25))
+        if save:
+            session.execute(text("set local lock_timeout = '2s'"))
+            statement = statement.with_for_update(of=[Schedule, ScheduleItem])
+        results = session.execute(statement).all()
+        rows = [dict(id=item.id, date=item.schedule_date.isoformat(), plan=plan, store=store,
+                     technician=person, team=team, status=item.status, notes=item.completion_notes,
+                     order=item.sequence_number)
+                for item, plan, store, person, team in results[:25]]
+        revisions = [(i.schedule_id, i.employee_id, i.team_id, i.store_id, str(i.updated_at))
+                     for i, *_ in results[:25]]
+        version = sha256(json.dumps([schema, service, page, rows, revisions]).encode()).hexdigest()
+        if not save:
+            return JSONResponse({"rows": rows, "more": len(results) > 25, "version": version})
+        if data.get("version") != version or not set(selected) <= {row["id"] for row in rows}:
+            raise ApiError(409, "This list changed. Refresh and review the stops again.")
+        track_schedule_changes(session, service + " past stop completion")
+        count = auto_complete_schedule_items(session, today, reviewed_ids=selected)
+        if count != len(selected):
+            raise ApiError(409, "The selected stops changed. Review again.")
+        session.add(AuditLog(action_type="schedule items completed", table_name="schedule_items",
+                             description=f"{actor['username']} confirmed {service} stops {sorted(selected)}"))
+        session.commit()
+    return JSONResponse({"completed": count})
+
+
 def combined_schedule(request):
     from src import schedule_views
     from src.pmt_schedule_reader import read_query
@@ -4544,6 +4600,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/reports/{operation}", reports_generate, methods=["POST"]),
         Route("/api/workspaces/{workspace}/weather", weather_forecast),
         Route("/api/workspaces/{workspace}/schedule-view", combined_schedule),
+        Route("/api/workspaces/{workspace}/schedule-view/past", review_past_stops, methods=["POST"]),
         Route("/api/workspaces/{workspace}/published-schedules", schedule_runs),
         Route("/api/workspaces/{workspace}/pmt-history", pmt_history),
         Route("/api/workspaces/{workspace}/pmt-history/{run:int}", pmt_history),

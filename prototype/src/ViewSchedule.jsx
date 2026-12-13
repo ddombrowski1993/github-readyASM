@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useState } from 'react'
 import { Activity, CalendarDays, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
-import { Pending, useResource } from './live'
+import { Pending, post, useResource } from './live'
 import { Grid, Pager } from './workflows'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
@@ -187,6 +187,61 @@ export function ManagedSchedule({ onExpired, fixedGroup = '', scope = {}, preset
   </Panel>
 }
 
+function PastStops({ base, group, refresh, onExpired }) {
+  const [review, setReview] = useState(null)
+  const [selected, setSelected] = useState([])
+  const [confirmed, setConfirmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  async function load(page, save = false) {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await post(base + '/past', { group, page,
+        ...(save ? { selected, confirmed, version: review.version } : {}) })
+      if (save) {
+        setNotice(result.completed === 1 ? '1 stop marked completed.' : result.completed + ' stops marked completed.')
+        setReview(null)
+        refresh()
+      } else setReview({ ...result, page })
+    } catch (failure) {
+      setReview(null)
+      if (failure.status === 401) onExpired()
+      else setError(failure.message)
+    } finally {
+      setBusy(false); setSelected([]); setConfirmed(false)
+    }
+  }
+  return <details className="panel">
+    <summary>Review past {groups[group]} stops</summary>
+    <p>Across all dates and teams in this workspace. Only published stops before today marked Scheduled or In Progress without rain delays appear. Review deferred orders separately.</p>
+    <Button disabled={busy} onClick={() => load(1)}>Check past stops</Button>
+    {busy && <p role="status">Checking stops…</p>}
+    {error && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {review && <>
+      <div className="filterbar">
+        <Button disabled={busy || review.page === 1} onClick={() => load(review.page - 1)}>Previous stops</Button>
+        <span>Page {review.page} · {selected.length} selected</span>
+        <Button disabled={busy || !review.more} onClick={() => load(review.page + 1)}>Next stops</Button>
+      </div>
+      {!review.rows.length ? <p>No past stops on this page.</p> : <>
+        <Grid rows={review.rows} id="id" columns={{date:'Date', plan:'Plan', order:'Stop', store:'Store',
+          technician:'Technician', team:'Team', status:'Status', notes:'Notes'}}
+          action={row => <input type="checkbox" disabled={busy} aria-label={'Complete stop ' + row.order + ' at ' + row.store}
+            checked={selected.includes(row.id)} onChange={event => {
+              setSelected(event.target.checked ? [...selected,row.id] : selected.filter(id => id !== row.id))
+              setConfirmed(false)
+            }} />} />
+        <label className="checkbox-row"><input type="checkbox" disabled={busy || !selected.length}
+          checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />I verified the selected work was completed</label>
+        <Button variant="primary" disabled={busy || !confirmed || !selected.length}
+          onClick={() => load(review.page,true)}>Complete selected stops</Button>
+      </>}
+    </>}
+  </details>
+}
+
 function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
   const today = new Date()
   const monday = new Date(today)
@@ -203,8 +258,9 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
   const [page, setPage] = useState(1)
   const groupIsAll = group === 'all'
   const base = 'workspaces/' + workspace + '/schedule-view'
+  const [revision, setRevision] = useState(0)
   const [review, setReview] = useState({})
-  const query = { group, ...range, ...filters, ...review }
+  const query = { group, ...range, ...filters, ...review, revision }
   const { data, error } = useResource(base + '?' + new URLSearchParams(query), onExpired)
   const rows = (data?.rows ?? []).map((row, index) => groupIsAll ? {
     ...row, id: index + 1, store_number: row['Store Number'], latitude: row.Latitude, longitude: row.Longitude,
@@ -302,7 +358,9 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
         <Pager page={page} total={rows.length} setPage={setPage} allowJump />
       </Panel>
     </>}
-    {!groupIsAll && <ScheduleExceptions key={group} base={base} group={group} onExpired={onExpired} />}
+    {['bet','calibration'].includes(group) && <PastStops key={base+group} base={base} group={group} onExpired={onExpired}
+      refresh={() => { setPage(1); setRevision(n => n + 1) }} />}
+    {!groupIsAll && <ScheduleExceptions key={group+revision} base={base} group={group} onExpired={onExpired} />}
     {group === 'pmt' && <PMTRunRegister key={workspace} workspace={workspace} onExpired={onExpired} />}
   </>
 }
