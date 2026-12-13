@@ -1053,9 +1053,14 @@ def test_restore_linked_records_and_protected_metadata(api_environment):
     with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
         assert client.post("/api/login", json={"identifier":"admin","password":"test-password"}).is_success
 
+        # Preserve the previewed upload byte-for-byte. Re-saving a ZIP workbook
+        # can change its timestamps even when the worksheet values are identical.
+        content = BytesIO()
         def restore(token=None):
-            content = BytesIO()
-            book.save(content)
+            if not token:
+                content.seek(0)
+                content.truncate()
+                book.save(content)
             params = {"name":"linked.xlsx"}
             if token:
                 params.update(confirm="true", preview=token)

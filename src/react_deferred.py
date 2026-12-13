@@ -373,7 +373,9 @@ def save(session, data, actor, identifier=None, *, attaching=False):
     try:
         session.flush()
     except IntegrityError as error:
-        if getattr(error.orig, "sqlstate", None) == "23505":
+        # psycopg 3 uses sqlstate. psycopg2 exposes the same code as pgcode.
+        code = getattr(error.orig, "sqlstate", None) or getattr(error.orig, "pgcode", None)
+        if code == "23505":
             raise TerritoryConflict("This work order number already exists in the workspace.") from None
         raise
     session.add(AuditLog(action_type="deferred WO added" if created else "deferred WO updated",
