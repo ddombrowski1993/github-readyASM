@@ -217,7 +217,8 @@ function Plan({ plan, layers, navigate, ...actions }) {
     {tool === 'overview' && <Suspense fallback={<Pending />}><PmtOverview initial={technician} {...actions}
       rebuild={id => { setRebuildId(id); setTool('rebuild') }} /></Suspense>}
     {(tool === 'add' || additions) && <div hidden={tool !== 'add'}><Suspense fallback={<Pending />}>
-      <PmtAddStops plan={plan} review={additions} setReview={setAdditions} active={tool === 'add'} {...actions} />
+      <PmtAddStops plan={plan} initialTechnician={technician} initialMonth={allMonths ? '' : date}
+        review={additions} setReview={setAdditions} active={tool === 'add'} {...actions} />
     </Suspense></div>}
     {tool === 'health' && <Suspense fallback={<Pending />}><PmtHealth plan={plan} navigate={navigate}
       reviewConflicts={() => { conflictPanel.current?.focus(); conflictPanel.current?.scrollIntoView({ block: 'center' }) }}

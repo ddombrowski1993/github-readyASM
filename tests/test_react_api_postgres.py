@@ -4004,6 +4004,25 @@ def test_pmt_map_route_replacement(api_environment):
                     (1, 1), (4, 1), (3, 2), (2, 1)]
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_pmt_transfer_preview_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.stores set assigned_pmt_employee_id=2;
+            insert into fp_member.stores(store_number, latitude, longitude, assigned_pmt_employee_id, active, created_at, updated_at)
+            values ('202',40.1,-82.5,1,true,now(),now()),('303',40.3,-82.1,2,true,now(),now()),
+                   ('404',40.2,-82.2,2,true,now(),now());
+            insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-11',2,2,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-02-01',1,4,2,1,'PMT','Scheduled',false,now(),now());
+        """)
+    run_browser_workflow(monkeypatch, "pmt_transfer.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select employee_id from fp_member.schedule_items where store_id=1")) == 1
+        assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 3
+
+
 def test_pmt_add_transfer_and_fill(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
