@@ -436,6 +436,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
 }
 
 function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer, prior }) {
+  const [details, setDetails] = useState(false)
   const [destination, setDestination] = useState(null)
   function dropTarget(event, source) {
     const handle = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-draft-index]')
@@ -524,15 +525,21 @@ function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer,
       <Select label="Edit month" value={period} onChange={value => { setPeriod(value); setPage(1) }}
         options={[{ value: '', label: 'All months' }, ...periods]} />
       <Button type="button" onClick={() => { setSearch(''); setPerson(''); setPeriod(''); setPage(1) }}>Clear editor filters</Button>
+      <Button type="button" aria-pressed={details} onClick={() => setDetails(!details)}>{details ? 'Hide route details' : 'Show route details'}</Button>
     </div>
+    {details && <p className="thresholds">Locations and distances reflect the last applied draft. Apply your edits to recalculate the route.</p>}
     <p aria-live="polite">{matched.length} matching stops · {modified.length} changed across all pages. Applying includes hidden edits.</p>
     {!!invalid.length && <p role="alert">Check planned dates and unique stop positions for stores {invalid.map(row => row.store_number).join(', ')}.</p>}
     <Grid id="store_id" columns={{ technician: 'Technician', store: 'Store', month: 'Planned month', date: 'Scheduled date',
-      position: 'Stop order', status: 'Status', notes: 'Notes', estimate: 'Estimated drive time' }}
+      position: 'Stop order', status: 'Status', notes: 'Notes', estimate: 'Estimated drive time',
+      ...(details ? { address: 'Address', city: 'City', state: 'State', zip: 'ZIP', distance_from_home: 'Miles from home',
+        miles_from_previous_stop: 'Miles from previous stop', latitude: 'Latitude', longitude: 'Longitude',
+        home_latitude: 'Home latitude', home_longitude: 'Home longitude', work_type: 'Service', month_start: 'Month start',
+        employee_id: 'Technician ID', store_id: 'Store ID' } : {}) }}
       rows={matched.slice((currentPage - 1) * 25, currentPage * 25).map(row => {
         const index = row.index
         return {
-        store_id: row.store_id,
+        ...rows[index], month_start: rows[index].month_start.slice(0, 10),
         technician: allowTransfer ? <select aria-label={'Technician for store ' + row.store_number} value={row.target_employee_id}
           onChange={event => move(index, row.planned_month, null, Number(event.target.value))}>
           {targets.map(tech => <option value={tech.employee_id} key={tech.employee_id}>{tech.technician_name}</option>)}

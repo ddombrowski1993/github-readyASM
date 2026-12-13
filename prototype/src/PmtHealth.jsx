@@ -126,18 +126,20 @@ export default function PmtHealth({ plan, path, onExpired, navigate, onRebuild, 
       <Stat label="Protected" value={count(2)} icon={CheckCircle} tone="mint" detail="No repair recommended" />
     </div>
     <Grid id="employee_id" rows={team.map(row => ({ ...row,
+      published: plan.published_targets?.[row.employee_id] ?? 'Unavailable',
       Technician: <Button onClick={() => select(String(row.employee_id))}>{row.Technician}</Button>,
       status: <span className={'health-status ' + levels[row[action]].color}>{levels[row[action]].label}</span>,
     }))} columns={{ Technician: 'Technician', status: 'Next step', 'Current Assigned Stores': 'Assigned',
       'Future Scheduled Stores': 'Active assigned', Completed: 'Completed', 'Accounted For': 'Accounted for',
       'Missing From Schedule': 'Missing', 'Scheduled Not Assigned': 'Wrong owner', 'Assigned Elsewhere': 'Elsewhere',
-      'Monthly Target': 'Target', 'Months Over Target': 'Over target' }} />
+      'Monthly Target': 'Health target', published: 'Published target', 'Months Over Target': 'Over health target' }} />
     <div className="filterbar">
       <Select label="Check technician" value={id} onChange={select}
         options={team.map(row => ({ value: String(row.employee_id), label: row.Technician }))} />
       <strong className={'health-status ' + levels[current[action]].color}>{current[action]}</strong>
     </div>
-    <p>{current.Technician} · {current['Accounted For']} of {current['Current Assigned Stores']} assignments covered · Monthly target {current['Monthly Target']}</p>
+    <p>{current.Technician} · {current['Accounted For']} of {current['Current Assigned Stores']} assignments covered · Health target {current['Monthly Target']} · Published target {plan.published_targets?.[id] ?? 'unavailable'}</p>
+    <p className="thresholds">Health checks use the current technician target or the cycle default. The published target shows the monthly goal saved with this route. Older plans may lack this value.</p>
     {months.length ? <div className="filterbar">{months.map(([name, total]) =>
       <span key={name} className={'health-status ' + (total > current['Monthly Target'] ? 'orange' : 'blue')}>{name} · {total}</span>)}</div>
       : <p>No active stops in this cycle.</p>}
