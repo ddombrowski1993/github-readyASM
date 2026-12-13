@@ -9643,6 +9643,13 @@ def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment,
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_team_drawing_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.teams set city='Dallas', state='TX';
+            update fp_member.stores set city='Dallas', state='TX', latitude=32.78, longitude=-96.8;
+            insert into fp_member.teams(team_name,team_type,city,state,active,created_at,updated_at)
+            values ('Southern team','Brand Enhancement','Houston','TX',true,now(),now());
+        """)
     run_browser_workflow(monkeypatch, "team_drawing.cjs")
     with api_environment.connect() as conn:
         assert conn.execute(text("""select assigned_pmt_employee_id, assigned_brand_team_id, assigned_calibration_employee_id

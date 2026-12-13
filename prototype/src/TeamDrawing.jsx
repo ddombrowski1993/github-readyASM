@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Pending, post } from './live'
 import { Button, Select } from './ui'
-import { Grid, Pager } from './workflows'
+import { Grid, MapDownload, Pager } from './workflows'
 import GeographicMap from './GeographicMap'
 
 export default function TeamDrawing({ path, layer, stores, areas, colorFor, describe, onExpired, onSaved }) {
@@ -64,6 +64,8 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
     overlays.push({area_name:'Stretched selection',color:'#ff7a00',geometry:{type:'Polygon',
       coordinates:[[[w,s],[w,n],[e,n],[e,s],[w,s]]]}})
   }
+  const haloFor=s=>review?.reasons[s.id] ? included.has(s.id)?'#16a34a':'#ef4444':null
+  const details=s=>[...describe(s),review?.reasons[s.id]].filter(Boolean)
   return <div aria-busy={busy}>
     <p>Draw around the stores to assign. Click a marker after drawing to include it beyond the target. Changing map filters starts a new draft.</p>
     <div className="filterbar">
@@ -82,8 +84,7 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
           value={stretch[i]} disabled={busy} onChange={e=>{reset();setStretch(stretch.map((v,j)=>i===j?e.target.value:v))}}/></label>)}</div>
     </details>
     <GeographicMap title="Team assignment drawing" stores={stores} areas={overlays} focusStores fitKey={layer}
-      colorFor={colorFor} describe={s=>[...describe(s),review?.reasons[s.id]].filter(Boolean)}
-      haloFor={s=>review?.reasons[s.id] ? included.has(s.id)?'#16a34a':'#ef4444':null}
+      colorFor={colorFor} describe={details} haloFor={haloFor}
       onSelection={busy?undefined:(_,points,radius)=>{reset();setDrawing({points,radius});setExtras([])}}
       selected={extras} selectOnMarker onStore={drawing&&!busy?id=>{
         reset();setExtras(ids=>ids.includes(id)?ids.filter(v=>v!==id):[...ids,id])
@@ -100,6 +101,9 @@ export default function TeamDrawing({ path, layer, stores, areas, colorFor, desc
       {clearing ? <p>Remove only this team's outline. All store assignments will remain in place.</p>:<>
         <p role="status">{review.ids.length} included in green · {rows.length-review.ids.length} excluded in red · {review.added} added by stretch</p>
         <p>{review.replaces?'Replace the saved boundary':'Create a boundary'} and assign included stores. Other stores stay assigned.</p>
+        <MapDownload title={review.team+' assignment preview'} filename={layer+'_drawing.html'} stores={stores}
+          areas={overlays.map(a=>a.radius?{...a,geometry:review.geometry}:a)} color={colorFor} haloFor={haloFor}
+          label={s=>review.reasons[s.id]||'Outside selection'} details={details} selected={extras}>Download drawing preview</MapDownload>
         <Grid rows={rows.slice((page-1)*25,page*25)} id="id" columns={{store:'Store',city:'City',current:'Current',proposed:'Proposed',decision:'Selection'}}/>
         <Pager page={page} setPage={setPage} total={rows.length}/>
       </>}
