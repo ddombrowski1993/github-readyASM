@@ -6,6 +6,7 @@ import content from './helpContent.json'
 const guides = {
   Assignments: 'Areas & Maps', 'PMT Changes': 'PMT Monthly Scheduler',
   Schedules: 'View Schedule', Reports: 'Report generation',
+  Imports: 'Stores', 'Schedule Changes': 'BET Scheduler', 'Follow-Ups': 'Follow-Ups',
 }
 
 function emphasis(text) {
@@ -17,7 +18,7 @@ export default function Help({ playbook, navigate }) {
   const [search, setSearch] = useState('')
   const filter = search.trim().toLowerCase()
   const sections = content.sections.filter(section => [section.title, ...section.items.flatMap(Object.values)]
-    .some(text => text.toLowerCase().includes(filter)))
+    .some(text => text.replaceAll('**', '').toLowerCase().includes(filter)))
   return <>
     <h1>{playbook ? 'Manager Playbook' : 'Help / How To'}</h1>
     <Panel title="Field Planner guide" subtitle="Fast guide for stores, assignments, schedules, reports, and manager review."
@@ -29,7 +30,7 @@ export default function Help({ playbook, navigate }) {
     </Panel>
     <Panel title="Instructions">
       {!sections.length && <p className="empty">No instructions match your search.</p>}
-      {sections.map(section => <details key={section.title} className="help-section" open={filter ? true : undefined}>
+      {sections.map(section => <details key={section.title + Boolean(filter)} className="help-section" open={filter ? true : undefined}>
         <summary>{section.title}</summary>
         <div className="help-items">
           {section.items.map((item, index) => item.heading

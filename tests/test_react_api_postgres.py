@@ -4105,6 +4105,11 @@ def test_pmt_browser_lifecycle(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "pmt_lifecycle.cjs")
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_guide_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "guide.cjs")
+
+
 def run_browser_workflow(monkeypatch, filename):
     import socket
     import subprocess
