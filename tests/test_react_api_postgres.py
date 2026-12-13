@@ -12149,7 +12149,9 @@ def test_equipment_team_rankings_and_technician_drilldown(api_environment):
             select 1,'TEST-'||i,(800+i)::text,(800+i)::text,'PM','Tech Person '||i,'tech person '||i,true,'Area Manager','area manager',
              'Regional Manager','Director','Accepted','Accepted','Bean-to-Cup','','','','','','',''
             from generate_series(1,14) i""")
-        ordered = client.get(path, params={"view":"Highest workload", "rank":"Lowest completion"}).json()
+        assert client.get(path).json()["total"] == 1
+        ordered = client.get(path, params={"view":"Highest workload", "rank":"Lowest completion",
+                                          "population":"Field and unverified assignees (exclude management-held)"}).json()
         assert len(ordered["leaderboard"]) == 15
         assert ordered["leaderboard"][0]["completion"] == 0
         assert ordered["leaderboard"][-1]["technician"] == "Field Technician"
@@ -12210,3 +12212,60 @@ def test_equipment_incomplete_stores_and_reference_review(api_environment):
         assert review["has_reference"] and review["total"] == 1
         assert (review["rows"][0]["reference_pmt"], review["rows"][0]["technician"]) == ("Reference PMT", "Field Technician")
         assert client.get(root.replace("/3/", "/4/") + "/reference-review").status_code == 403
+
+
+def test_equipment_current_and_historical_roster(api_environment):
+    from src import react_workflows as reports
+    from src.equipment_reporting_store import save_configuration
+    from src.react_equipment_roster import HISTORICAL
+
+    with reports.workspace_session(api_environment, "fp_member") as session:
+        session.connection().exec_driver_sql("""
+            update employees set active=false where id=2;
+            insert into employees (full_name, role, active, created_at, updated_at)
+            values ('Shared Name','PMT',true,now(),now()), ('Shared Name','PMT',false,now(),now());
+            insert into equipment_reporting_work_orders
+            (snapshot_id,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+             raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp)
+            select 1, name,'101','101','PM',name,lower(name),name!='Assigned to Vendor','Area','area','Regional',
+                   'Director','Closed Complete','Closed Complete','Ice Maker','','','January','','','',''
+            from unnest(array['Field T','Second PMT','Shared Name','Assigned to Vendor']) name
+        """)
+        save_configuration(session, {"aliases": {"field technician": "field t"}})
+        session.flush()
+        snapshot = reports.reporting_snapshots(session)[0]
+        current = reports.equipment_team(session, snapshot, {}, {"technician": "Field Technician"}, 1)
+        assert current["total"] == 1 and current["ranked"][0]["completion"] == pytest.approx(2/3)
+        assert current["detail"]["total"] == 3
+        assert current["identity_review"] == [{"technician": "Shared Name", "directory_state": "Ambiguous", "orders": 1}]
+        comparison = reports.equipment_performance(session, snapshot, "", {}, {"group": "Technician", "roster": HISTORICAL}, 1)
+        assert comparison["total"] == 2 and comparison["benchmarks"]["completion"] == .75
+        assert comparison["rows"][0]["name"] == "Second PMT" and comparison["rows"][0]["completion"] == 1
+        assert reports.equipment_overview(session, snapshot, {}, "", 1)["totals"]["total"] == 6
+        session.execute(text("update employees set active=false"))
+        assert reports.equipment_team(session, snapshot, {}, {}, 1)["ranked"] == []
+
+
+def test_equipment_large_population_coverage(api_environment):
+    from src import react_workflows as reports
+
+    with reports.workspace_session(api_environment, "fp_member") as session:
+        session.connection().exec_driver_sql("""
+            insert into stores (store_number,active,created_at,updated_at)
+            select n::text,true,now(),now() from generate_series(1000,1499) n;
+            insert into equipment_reporting_work_orders
+            (snapshot_id,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+             raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp)
+            select 1,'Ice-'||n,(1000+mod(n,500))::text,(1000+mod(n,500))::text,'Ice Maker PM','Field Technician','field technician',
+                   true,'Area','area','Regional','Director',state,state,'Ice Maker','','','January','','','',''
+            from (select n, case when mod(n,4)=0 then 'Closed Complete' else 'Accepted' end state
+                  from generate_series(1,100000) n) source
+        """)
+        snapshot = reports.reporting_snapshots(session)[0]
+        data, _, tables = reports.equipment_outstanding(session, snapshot, {}, {
+            "population": reports.EQUIPMENT_POPULATIONS[-1], "category": "Ice Maker"}, 1)
+        ice = data["overall_equipment"][0]
+        assert [ice[k] for k in ("assigned", "completed", "open", "stores", "scheduled_stores", "completion")] == [
+            100000, 25000, 75000, 500, 0, .25]
+        assert data["totals"]["total"] == 100002
+        assert len(tables["Outstanding Work Orders"]) == 75000 and len(data["orders"]) == 25

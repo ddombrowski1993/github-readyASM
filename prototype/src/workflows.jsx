@@ -2070,11 +2070,15 @@ function EquipmentTeam({ activation, path, filters, thresholds, onExpired, onSto
   return <>
     <div className="filterbar">
       <Select label="Technician analysis schedule" value={data.source} options={data.sources} onChange={setSource} />
-      <Select label="Technician ranking population" value={settings.population || data.populations[0]} options={data.populations} onChange={v => update('population', v)} />
+      <Select label="Technician ranking population" value={settings.population || data.populations[0]} options={data.populations} onChange={v => update('population', v, {technician:'', store:''})} />
       <Select label="Technician view" value={settings.view} options={data.views} onChange={v =>
         update('view', v, ['Highest workload','Lowest completion'].includes(v) ? { rank: v } : {})} />
       <Select label="Team leaderboard order" value={settings.rank} options={data.ranks} onChange={v => update('rank', v)} />
     </div>
+    {!data.total && <p role="status">No technicians match this ranking. Check the directory, aliases, population and filters. Snapshot work orders are retained.</p>}
+    {!!data.identity_review.length && <details><summary>Review {data.identity_review.length} unresolved reporting names</summary>
+      <Grid id="technician" rows={data.identity_review} columns={{technician:'Reported name',directory_state:'Directory match',orders:'Work orders'}} />
+    </details>}
     <details><summary>Reporting assignee classifications</summary>
       <p>Unmatched names stay unverified until configured. Overall work-order totals retain every assignment. Set role overrides in Equipment reporting settings.</p>
       <Grid id="assignee_class" rows={data.classification} columns={{ assignee_class: 'Classification', assignees: 'Assignees',
@@ -2327,6 +2331,8 @@ function EquipmentPerformance({ activation, path, filters, thresholds, onExpired
   return <>
     <div className="filterbar">
       <Select label="Compare by" value={group} options={data.groups} onChange={value => update('group', value, { cohort: '' })} />
+      {group === 'Technician' && <Select label="Comparison technician population" value={settings.roster || data.rosters[0]}
+        options={data.rosters} onChange={value => update('roster', value)} />}
       <Select label="Comparison population" value={data.cohort} options={data.populations} onChange={value => update('cohort', value)} />
       <Select label="Sort comparisons" value={settings.sort} options={data.sorts} onChange={value => update('sort', value)} />
       <Select label="Comparison functional status" value={settings.status}
@@ -2451,6 +2457,14 @@ function EquipmentOutstanding({ activation, path, filters, referenceRevision, th
       <Select label="Analysis population" value={population} options={data.populations} onChange={setPopulation} />
       <small>Also used in generated equipment reports.</small>
     </div>
+    <details open><summary>All reported equipment in the filtered scope</summary>
+      <p>Counts are work orders, not assets. Scheduled stores are distinct reported stores in the selected schedule. The workbook does not identify individual assets.</p>
+      <Grid id="equipment" rows={data.overall_equipment.map(row => ({...row, completion: percent(row.completion),
+        scheduled_stores: data.source === 'none' ? 'No schedule' : row.scheduled_stores}))}
+        columns={{equipment:'Equipment', assigned:'Assigned WOs', completed:'Completed WOs', open:'Open WOs',
+          eligible:'Eligible WOs', completion:'Completion', stores:'Reported stores', scheduled_stores:'Scheduled stores'}} />
+    </details>
+    <h3>{population}</h3>
     <p>{data.totals.eligible} eligible work orders · {data.totals.closed} completed · {data.totals.open} remaining.
       Excluded from completion · {data.totals.cancelled} cancelled and {data.totals.unknown} unknown.</p>
     {data.totals.open ? <>
@@ -2827,6 +2841,8 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
       <Select label="Schedule source" value={data.source} options={data.sources} onChange={setSource} />
       <Select label="Completion measure" value={mode} options={['Work orders', 'Fully completed stores']} onChange={setMode} />
     </div>
+    {data.source !== 'none' && <p><strong>{data.coverage.scheduled_technicians} scheduled technicians · {data.coverage.scheduled_stores} stores</strong>
+      {' · '}{data.coverage.unmatched_scheduled_stores} stores without matching reporting records. Not Assigned applies only to this schedule.</p>}
     <p>Uses months from the PMT schedule. Stores without eligible reporting work orders are excluded from the store completion percentage.</p>
     {data.source !== 'none' && <Panel title="Operational priorities">
       <div className="stats">{Object.entries(data.priorities).map(([label, value]) =>
@@ -2845,10 +2861,10 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
         return <td key={month}>{row ? <button type="button" className="equipment-heatmap-cell" aria-pressed={selected}
           aria-label={`${technician}, ${formatReleaseMonth(month)} scheduled, ${value == null ? 'No reporting data' : value + '% complete'}`}
           onClick={() => { reset(); if (!selected) setSelection({ month, technician }) }}>
-          <strong>{value == null ? 'Missing data' : value + '%'}</strong>
+          <strong>{value == null ? 'No Reporting Data' : value + '%'}</strong>
           <Progress value={value} tone={completionTone(completion, thresholds)} />
           <small>{row.scheduled_stores} scheduled · {row.no_data} without data</small>
-        </button> : months.size ? '—' : 'No schedule found'}</td>
+        </button> : data.source === 'none' ? 'No schedule selected' : 'Not Assigned'}</td>
       })}</tr>)}</tbody>
     </table></div>
     {!!data.monthly.length && <EquipmentMonthlyStores key={data.source} monthly={data.monthly} />}
@@ -2970,9 +2986,12 @@ function EquipmentReleaseHeatmap({ data, release, onSelect }) {
     if (!technicians.has(row.technician)) technicians.set(row.technician, new Map())
     technicians.get(row.technician).set(row.release_month.slice(0, 10), row)
   }
+  const covered = new Set(data.released_progress.map(row => row.release_month.slice(0,10)))
+  const uncertain = new Set(data.undated_assignees)
+  const missing = (name, month) => !covered.has(month) || uncertain.has(name) ? 'No Reporting Data' : 'Not Assigned'
   const selectedRow = release && technicians.get(release.technician)?.get(release.month)
   return <Panel title="Work order completion by release month">
-    <p>Uses the workbook’s Month Dispatched field. Select a cell to inspect the underlying stores and work orders.</p>
+    <p>Uses the workbook’s Month Dispatched field, independent of schedule month. Not Assigned means no assignment in this filtered snapshot for a reported month. Missing or out-of-cycle dispatch dates leave attribution uncertain. Select a cell to inspect its work orders.</p>
     {!!technicians.size && <div className="filterbar">
       <Select label="Reported technician for release" value={release?.technician ?? ''}
         options={[{ value: '', label: 'All technicians' }, ...Array.from(technicians.keys()).filter(Boolean)]}
@@ -2983,7 +3002,7 @@ function EquipmentReleaseHeatmap({ data, release, onSelect }) {
     </div>}
     {release && (selectedRow ? <p role="status">{selectedRow.total} assigned · {selectedRow.closed} completed · {selectedRow.open} open · {selectedRow.stores} stores
       {' · '}{selectedRow.completion == null ? 'No eligible work orders' : storeRate(selectedRow.completion) + ' complete'}</p>
-      : <p>No release-month data for this selection.</p>)}
+      : <p>{missing(release.technician, release.month)}</p>)}
     {!technicians.size ? <p className="empty">No work orders have a release month in this cycle for the selected scope.</p> :
       <div className="table-wrap"><table><thead><tr><th scope="col">Reported technician</th>{data.release_months.map(month =>
         <th scope="col" key={month}>{formatReleaseMonth(month)}</th>)}</tr></thead>
@@ -2996,7 +3015,7 @@ function EquipmentReleaseHeatmap({ data, release, onSelect }) {
               onClick={() => onSelect(selected ? null : { technician, month })}>
               <strong>{row.completion == null ? 'No eligible WOs' : Math.round(row.completion * 100) + '%'}</strong>
               <Progress value={row.completion == null ? null : Math.round(row.completion * 100)} tone={completionTone(row.completion, data.thresholds)} />
-              <small>{row.open} open · {row.stores} stores</small></button> : months.size ? '—' : 'No release-month data'}</td>
+              <small>{row.open} open · {row.stores} stores</small></button> : missing(technician, month)}</td>
           })}</tr>)}</tbody>
       </table></div>}
   </Panel>

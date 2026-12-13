@@ -226,7 +226,8 @@ def released_monthly_progress(frame, cycle):
     if frame.empty:
         return pd.DataFrame(columns=columns)
     rows = frame.copy()
-    rows["release_month"] = rows["dispatched"].map(lambda value: release_month(value, cycle))
+    labels = {value: release_month(value, cycle) for value in rows["dispatched"].unique()}
+    rows["release_month"] = rows["dispatched"].map(labels)
     rows = rows[rows["release_month"].notna()]
     if rows.empty:
         return pd.DataFrame(columns=columns)

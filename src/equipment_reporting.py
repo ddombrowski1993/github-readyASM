@@ -436,7 +436,7 @@ def technician_comparison(scope, baseline, thresholds=Thresholds()):
     output["identity_review"] = output["asm_relationships"].gt(1).map(
         {True: "Listed under multiple ASMs; verify identity", False: ""}
     )
-    output["regional_total"] = output["technician_key"].map(regional_counts)
+    output["regional_total"] = pd.to_numeric(output["technician_key"].map(regional_counts))
     output["other_asm_workload"] = output["regional_total"] - output["total"]
     output["share_under_selection"] = output["total"] / output["regional_total"]
     team_average = totals(scope)["workload"]
