@@ -8760,12 +8760,14 @@ def test_workspace_report_types_preview_details_and_export(api_environment):
         assert preview["summary"]["Scheduled Items"] == 1
         detail = next(table for table in preview["tables"] if table["name"] == "Schedule Detail")
         assert detail["rows"][0]["store_number"] == "101"
+        payload = payload | {"revision": preview["revision"]}
         xlsx = client.post(path + "/xlsx", headers=headers, json=payload)
         assert xlsx.is_success, xlsx.text[:400]
         workbook = load_workbook(BytesIO(xlsx.content), read_only=True)
         assert dict(list(workbook["Summary"].values)[1:])["Scheduled Items"] == 1
         assert client.post(path + "/pdf", headers=headers, json=payload).content.startswith(b"%PDF")
         assert b"101" in client.post(path + "/csv", headers=headers, json=payload).content
+        payload.pop("revision")
         assert client.post(path + "/preview", headers=headers, json=base | {"type": "Individual Performance"}).status_code == 400
         assert client.post(path.replace("/3/", "/4/") + "/preview", headers=headers, json=payload).status_code == 403
         managed = payload | {"scope": "managed"}
@@ -8802,6 +8804,9 @@ def test_workspace_report_types_preview_details_and_export(api_environment):
                 SELECT 1, '2027-01-11', stop, 1, 1, 'PMT', 'Scheduled', false, now(), now()
                 FROM generate_series(1, 30) stop
             """))
+        stale = managed | {"revision": admin_report.json()["revision"], "table": "Schedule Detail", "page": 2}
+        for operation in ("detail", "xlsx", "pdf", "csv"):
+            assert client.post(path + "/" + operation, headers=headers, json=stale).status_code == 409
         page = client.post(path + "/detail", headers=headers, json=payload | {"table": "Schedule Detail", "page": 2})
         assert page.is_success, page.text
         data = page.json()

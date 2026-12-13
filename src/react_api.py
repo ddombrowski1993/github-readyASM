@@ -1611,6 +1611,8 @@ def process_reports(request, body):
                 report = react_reports.generate(react_reports.workspace_query(session), body, actor=name, label=slug)
     except ValueError as error:
         raise ApiError(400, str(error)) from None
+    if format_name != "preview" and "revision" in body and body["revision"] != react_reports.report_revision(report):
+        raise ApiError(409, "The report data changed. Generate the report again before continuing.")
     if format_name == "detail":
         try:
             return safe_json(react_reports.report_detail(report, body.get("table"), body.get("page")))

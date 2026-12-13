@@ -56,7 +56,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
       const result = await post(action('preview'), form)
       setReport(result)
       setDetail(null)
-      setRecipe(form)
+      setRecipe({ ...form, revision: result.revision })
       selectTable(result.tables.find(table => table.total)?.name ?? result.tables[0]?.name ?? '')
     } catch (failure) {
       if (failure.status === 401) onExpired()
@@ -143,7 +143,12 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
               onChange={event => change(key, event.target.value)} />
           </label>)}
         </div>
-        {guide && <p className="thresholds">{guide.answers} {guide.includes}</p>}
+        {guide && <div className="thresholds" aria-label="Report guide" role="group">
+          <strong>{guide.answers}</strong>
+          <p>{guide.use}</p>
+          <span>{guide.includes}</span>
+          {data.templates[template] && <p>Suggested date range for {template} · {data.templates[template][1]}</p>}
+        </div>}
         {form.type === 'PM Completion' && <p className="thresholds">PM work orders use the selected upload week independently of the schedule date range. Leave it blank to include every upload.</p>}
         <div className="filterbar">
           <Select label="Work group" value={form.work_group} options={data.groups} onChange={value => change('work_group', value)} />

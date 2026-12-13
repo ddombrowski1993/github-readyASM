@@ -115,9 +115,25 @@ def managed_query(engine, accounts, user_id):
     return query, unavailable, manager_data
 
 
+def report_revision(report):
+    """Bind paged details and downloads to the reviewed output, excluding generation time."""
+    import hashlib
+    import json
+
+    metadata = {key: value for key, value in report.items() if key not in {"tables", "generated_at"}}
+    digest = hashlib.sha256(json.dumps(metadata, default=str, sort_keys=True).encode())
+    for name, table in report["tables"].items():
+        digest.update(json.dumps([name, list(table.columns)], default=str).encode())
+        for start in range(0, len(table), 1000):
+            rows = table.iloc[start:start + 1000]
+            digest.update(rows.to_json(orient="values", date_format="iso", date_unit="ns", double_precision=15).encode())
+    return digest.hexdigest()
+
+
 def preview(report):
     return {
         **report,
+        "revision": report_revision(report),
         "tables": [report_detail(report, name, 1) for name in report["tables"]],
     }
 
