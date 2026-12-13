@@ -5863,6 +5863,41 @@ def test_hybrid_pmt_browser(api_environment, tmp_path):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_excel_mapping_hybrid_restart(api_environment, monkeypatch, tmp_path):
+    from openpyxl import Workbook
+    from deploy.workbook_mappings import prepare
+    from src import store_import_mapping as mappings
+
+    monkeypatch.setattr(mappings, "PATTERN_DIRECTORY", tmp_path / "old-instance")
+    mappings.save_local_store_pattern("fp_member", "Original", {"full_name":"Employee Name"}, "employees")
+    mappings.save_local_store_pattern("fp_member", "Original", {"store_number":"Store Number"}, "stores")
+    with api_environment.begin() as conn:
+        prepare(conn, apply=True, expected="react-test")
+    for kind, headers, values in [
+        ("Employee", ["Employee Name", "Employee Number", "Roster label"], ["First Person", "123", "Second Person"]),
+        ("Store", ["Store Number", "Store Name", "City", "State", "Latitude", "Longitude", "Location reference"],
+         ["42101", "Fixture", "Dallas", "TX", 32.9, -96.8, "42102"]),
+    ]:
+        book = Workbook()
+        book.active.append(headers)
+        book.active.append(values)
+        book.save(tmp_path / f"{kind}.xlsx")
+    monkeypatch.setenv("FIELD_PLANNER_MAPPING_FILES", str(tmp_path))
+    # Separate service processes, browser sessions and filesystems share only the test database.
+    for phase in ("save", "reload"):
+        root = tmp_path / phase
+        root.mkdir()
+        monkeypatch.setenv("FIELD_PLANNER_MAPPING_PHASE", phase)
+        run_hybrid_browser(root, "excel_restart.cjs", timeout=300, startup_timeout=120)
+        assert not list((root / "data" / "workspace_import_mappings").rglob("*.json"))
+    with api_environment.connect() as conn:
+        for kind in ("employee", "store"):
+            assert conn.scalar(text(f"select count(*) from public.react_{kind}_import_patterns where workspace_user_id=3")) == 2
+        assert conn.scalar(text("select count(*) from fp_member.employees")) == 2
+        assert conn.scalar(text("select count(*) from fp_member.stores")) == 1
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_hybrid_directory_browser(api_environment, tmp_path):
     run_hybrid_browser(tmp_path, "hybrid_directory.cjs")
 
@@ -5951,7 +5986,7 @@ def test_hybrid_equipment_browser(api_environment, tmp_path):
     run_hybrid_browser(tmp_path, "hybrid_equipment.cjs")
 
 
-def run_hybrid_browser(tmp_path, script, *, timeout=180):
+def run_hybrid_browser(tmp_path, script, *, timeout=180, startup_timeout=40):
     import shutil
     import socket
     import subprocess
@@ -5984,7 +6019,7 @@ def run_hybrid_browser(tmp_path, script, *, timeout=180):
                DATABASE_URL=os.environ["FIELD_PLANNER_REACT_TEST_URL"], FIELD_PLANNER_PYTHON=sys.executable)
     server = subprocess.Popen(["node", "deploy/serve.mjs"], cwd=tmp_path, env=env)
     try:
-        deadline = time.monotonic() + 40
+        deadline = time.monotonic() + startup_timeout
         while server.poll() is None and time.monotonic() < deadline:
             try:
                 with urlopen(origin + "/healthz", timeout=3) as response:

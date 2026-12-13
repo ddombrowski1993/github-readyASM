@@ -1,6 +1,6 @@
 # Workbook mapping storage
 
-**Installation approved after backup checks.** Keep the running service up until any temporary mappings have been backed up. A deployment or restart can erase the files. The PostgreSQL backup does not include them.
+**Production installation verified by the owner in the Render Shell.** The installer reported both libraries verified in PostgreSQL. Keep any private backups. The installation instructions below are for a future environment missing the tables. Do not repeat the installation on the current service.
 
 React and the same-origin Streamlit comparison forms share workspace-owned column mappings for Employees and Stores. The two optional tables preserve named mappings across Render restarts. Neither is created at startup. The independent Streamlit site keeps its own mapping file.
 
