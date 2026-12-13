@@ -6,7 +6,7 @@ const pages = [
   'Carryover & Backlog', 'Brand Enhancement', 'BET Scheduler', 'Calibration', 'Landscaping',
   'Employees', 'Call-Off & PTO', 'Stores', 'Areas & Maps', 'Site Visits', 'Follow-Ups',
   'Deferred Work Orders', 'Weather', 'Equipment Reporting', 'Work Order Analytics',
-  'Report generation', 'Admin controls', 'Manager tools', 'Manager Playbook', 'My profile',
+  'Report generation', 'Admin controls', 'Manager tools', 'My profile',
   'Settings', 'Help', 'Dashboard',
 ]
 
@@ -37,6 +37,7 @@ const pages = [
         }
       }
       await open()
+      assert.equal(await nav.getByText('Manager Playbook').count(),0)
       const visible = pages.filter(name => !(['Settings','Admin controls'].includes(name) && user !== 'admin')
         && !(name === 'Manager tools' && user === 'member'))
       assert.equal(await nav.locator('a[href*="/legacy"]').count(),0)
@@ -61,6 +62,7 @@ const pages = [
         assert.equal(legacy.searchParams.get('fp_page'),id,name)
         assert.equal(legacy.searchParams.get('fp_workspace'),'3',name)
         assert.deepEqual(errors,[],user + ' ' + name + ' ' + errors.join(', '))
+        if (process.env.FIELD_PLANNER_SCREENSHOTS) await page.screenshot({path:process.env.FIELD_PLANNER_SCREENSHOTS+'/'+user+'-'+name+'.png'})
         if (name !== 'Dashboard') await open()
       }
       await page.close()

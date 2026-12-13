@@ -12,7 +12,6 @@ const StoreImport = lazy(() => import('./StoreImport'))
 const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
 const EmployeeHomes = lazy(() => import('./EmployeeHomes'))
 const EmployeeTeams = lazy(() => import('./EmployeeTeams'))
-const EmployeeClaims = lazy(() => import('./EmployeeClaims'))
 
 export async function api(path, options) {
   const response = await fetch('/api/' + path, options)
@@ -445,7 +444,7 @@ function DirectoryTable({ rows, employees, inactive, order, onSort, onEdit }) {
 
 const directoryDefaults = { city: '', status: '', service: '', activity: 'active', role: '', team: '' }
 
-export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaimsChanged, initial, rememberView }) {
+export function LiveDirectory({ workspace, kind, role, onExpired, initial, rememberView }) {
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
@@ -453,7 +452,26 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   const [showImport, setShowImport] = useState(initial?.view === 'import')
   const [managed, setManaged] = useState(Boolean(initial?.managed))
   const [showTeams, setShowTeams] = useState(initial?.view === 'teams')
-  const [showClaims, setShowClaims] = useState(Boolean(initial?.claims || initial?.view === 'claims'))
+  const [folded, setFolded] = useState(false)
+  const [importMounted, setImportMounted] = useState(showImport)
+  const dirty = React.useRef(false)
+  const panel = React.useRef(null)
+  const editing = edit != null && !folded
+  function changeEdit(next) {
+    if (panel.current?.querySelector('button[type=submit]:disabled[data-saving]')) return
+    if (edit && next && edit.id === next.id) { setFolded(!folded); return }
+    if (dirty.current && !window.confirm('Discard unsaved changes to this record?')) return
+    dirty.current = false
+    setEdit(next)
+    setFolded(false)
+  }
+  useEffect(() => {
+    function beforeUnload(event) {
+      if (dirty.current) { event.preventDefault(); event.returnValue = true }
+    }
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => window.removeEventListener('beforeunload', beforeUnload)
+  }, [])
   const [inactiveEmployees, setInactiveEmployees] = useState(initial?.view === 'inactive')
   const [showHomes, setShowHomes] = useState(false)
   const [order, setOrder] = useState({ sort: '', direction: 'asc' })
@@ -468,8 +486,8 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   const scope = employees ? { activity: inactiveEmployees ? 'inactive' : filters.activity, team: filters.team, role: filters.role } : filters
   const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...scope, ...order })
   const path = 'workspaces/' + workspace + (employees ? '/employee-register' : '/store-register')
-  const browsing = !managed && !showTeams && !showClaims
-  const view = managed ? '' : showClaims ? 'claims' : showTeams ? 'teams' : edit?.id === null ? 'add'
+  const browsing = !managed && !showTeams
+  const view = managed ? '' : showTeams ? 'teams' : editing && edit?.id === null && !inactiveEmployees ? 'add'
     : showImport ? 'import' : inactiveEmployees ? 'inactive' : ''
   const [storage, setStorage] = useState(null)
   // Keep the same URL during the first response so the directory is not fetched twice.
@@ -498,49 +516,57 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
     <Button variant={managed ? 'primary' : 'secondary'} aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
   </div>
   if (managed && !employees) return <><div className="page-title"><h1>Stores</h1></div>{switcher}<ManagedStores onExpired={onExpired} /></>
-  const employeeViews = employees && <div className="filterbar" role="group" aria-label="Employee views">
+  const employeeViews = employees && <div className="directory-tabs" role="group" aria-label="Employee views">
     <Button variant={browsing && !inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={browsing && !inactiveEmployees}
-      onClick={() => { setShowClaims(false); setManaged(false); setShowTeams(false); setInactiveEmployees(false); setRequest(current => ({ ...current, page: 1 })) }}>Employee list</Button>
+      onClick={() => { setManaged(false); setShowTeams(false); setInactiveEmployees(false); setRequest(current => ({ ...current, page: 1 })) }}>Employee list</Button>
     <Button variant={showTeams ? 'primary' : 'secondary'} aria-pressed={showTeams}
-      onClick={() => { setShowClaims(false); setManaged(false); setShowTeams(true) }}>Teams</Button>
+      onClick={() => { setManaged(false); setShowTeams(true) }}>Teams</Button>
     <Button variant={browsing && inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={browsing && inactiveEmployees}
-      onClick={() => { setShowClaims(false); setManaged(false); setShowTeams(false); setInactiveEmployees(true); setRequest(current => ({ ...current, page: 1 })) }}>Inactive employees</Button>
+      onClick={() => { setManaged(false); setShowTeams(false); setInactiveEmployees(true); setRequest(current => ({ ...current, page: 1 })) }}>Inactive employees</Button>
     {['Manager', 'Admin'].includes(role) && <>
       <Button variant={managed ? 'primary' : 'secondary'} aria-pressed={managed}
-        onClick={() => { setShowClaims(false); setShowTeams(false); setManaged(true) }}>Managed areas</Button>
-      <Button variant={showClaims ? 'primary' : 'secondary'} aria-pressed={showClaims}
-        onClick={() => { setManaged(false); setShowTeams(false); setShowClaims(true) }}>User accounts</Button>
+        onClick={() => { setShowTeams(false); setManaged(true) }}>Managed areas</Button>
     </>}
   </div>
-  if (showClaims) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}
-    <Suspense fallback={<Pending />}><EmployeeClaims actor={actor} admin={role === 'Admin'} onExpired={onExpired} onChanged={onClaimsChanged} /></Suspense></>
-  if (managed) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}<ManagedEmployees onExpired={onExpired} /></>
-  if (showTeams) return <><div className="page-title"><h1>Employees</h1></div>{employeeViews}
-    <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense></>
+  const formVisible = browsing && editing && Boolean(edit?.inactive) === inactiveEmployees
+  const saved = message => {
+    dirty.current = false
+    setEdit(null)
+    setNotice(message || '')
+    setRevision(value => value + 1)
+  }
   return <><div className="page-title"><h1>{title}</h1></div>
     {switcher}
     {employeeViews}
     {notice && <p role="status">{notice}</p>}
-    <div className="filterbar">
-      <Button variant="primary" onClick={() => setEdit({ id: null })}>{employees ? 'Add employee' : 'Add store'}</Button>
-      <Button onClick={() => setShowImport(value => !value)}>Review {employees ? 'employee' : 'store'} workbook</Button>
+    {managed && <ManagedEmployees onExpired={onExpired} />}
+    {showTeams && <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense>}
+    {browsing && <div className="filterbar">
+      {!inactiveEmployees && <Button variant="primary" aria-expanded={formVisible && !edit?.id}
+        onClick={() => changeEdit({ id: null })}>
+        {formVisible && !edit?.id ? (employees ? '− Collapse Employee Form' : '− Collapse Store Form')
+          : (employees ? '+ Add Employee' : '+ Add Store')}</Button>}
+      {edit?.id && Boolean(edit.inactive) === inactiveEmployees && <Button aria-expanded={formVisible} onClick={() => setFolded(!folded)}>
+        {formVisible ? '− Collapse' : '+ Resume'} edit · {edit.full_name || edit.store_number || '#' + edit.id}</Button>}
+      <Button aria-expanded={showImport} onClick={() => { setImportMounted(true); setShowImport(!showImport) }}>
+        {showImport ? '− Collapse workbook review' : 'Review ' + (employees ? 'employee' : 'store') + ' workbook'}</Button>
       {employees && !inactiveEmployees && <Button aria-expanded={showHomes} onClick={() => setShowHomes(value => !value)}>Fix home coordinates</Button>}
-    </div>
-    {employees && !inactiveEmployees && showHomes && <Suspense fallback={<Pending />}>
+    </div>}
+    {browsing && employees && !inactiveEmployees && showHomes && <Suspense fallback={<Pending />}>
       <EmployeeHomes key={workspace} workspace={workspace} revision={revision} onExpired={onExpired}
         onSaved={() => setRevision(value => value + 1)} />
     </Suspense>}
-    {employees && edit && <Suspense fallback={<Pending />}><EmployeeProfile key={edit.id ?? 'new'} workspace={workspace}
-      identifier={edit.id} onExpired={onExpired} onClose={() => setEdit(null)}
-      onSaved={message => { setEdit(null); setNotice(message || ''); setRevision(value => value + 1) }} /></Suspense>}
-    {showImport && <Suspense fallback={<Pending />}><StoreImport key={workspace} workspace={workspace} employees={employees}
-      onStorage={setStorage}
-      onExpired={onExpired} onClose={() => setShowImport(false)} onImported={() => setRevision(value => value + 1)} /></Suspense>}
-    {!employees && edit && <StoreForm key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
-      onExpired={onExpired} onClose={() => setEdit(null)} onSaved={message => {
-        setEdit(null); setNotice(message); setRevision(value => value + 1)
-      }} />}
-    <Panel title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}
+    <div hidden={!formVisible} ref={panel} onChangeCapture={() => { dirty.current = true }}>
+      {edit && (employees ? <Suspense fallback={<Pending />}><EmployeeProfile key={edit.id ?? 'new'} workspace={workspace}
+        identifier={edit.id} onExpired={onExpired} onClose={() => changeEdit(null)} onSaved={saved} /></Suspense>
+        : <StoreForm key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
+          onExpired={onExpired} onClose={() => changeEdit(null)} onSaved={saved} />)}
+    </div>
+    {importMounted && <div hidden={!showImport || !browsing}><Suspense fallback={<Pending />}>
+      <StoreImport key={workspace} workspace={workspace} employees={employees} onStorage={setStorage}
+        onExpired={onExpired} onClose={() => {setShowImport(false);setImportMounted(false)}} onImported={() => setRevision(value => value + 1)} />
+    </Suspense></div>}
+    {browsing && <Panel title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}
       action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
       {employees && data?.options && <div className="filterbar">
         {!inactiveEmployees && <Select label="Directory status" value={filters.activity}
@@ -579,14 +605,14 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
       {updating && data && <p role="status">Updating directory…</p>}
       {error && data && <p role="alert">{error}</p>}
       {data ? <>
-      <DirectoryTable rows={data.rows} employees={employees} inactive={inactiveEmployees} order={order} onEdit={setEdit}
+      <DirectoryTable rows={data.rows} employees={employees} inactive={inactiveEmployees} order={order} onEdit={row => changeEdit({...row,inactive:inactiveEmployees})}
         onSort={sort => {
           setOrder({ sort, direction: sort === order.sort && order.direction === 'asc' ? 'desc' : 'asc' })
           setRequest(current => ({ ...current, page: 1 }))
         }} />
       <div className="pagination"><span>{data.total} results</span><div><Button icon={ChevronLeft} disabled={request.page === 1} onClick={() => setRequest({ ...request, page: request.page - 1 })}>Previous</Button><span>{request.page} / {pageCount}</span><Button icon={ChevronRight} disabled={request.page >= pageCount} onClick={() => setRequest({ ...request, page: request.page + 1 })}>Next</Button></div></div>
       </> : <Pending error={error} />}
-    </Panel>
+    </Panel>}
   </>
 }
 

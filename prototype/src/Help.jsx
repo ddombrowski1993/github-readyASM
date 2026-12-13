@@ -14,13 +14,13 @@ function emphasis(text) {
     part.startsWith('**') ? <strong key={index}>{part.slice(2, -2)}</strong> : part)
 }
 
-export default function Help({ playbook, navigate }) {
+export default function Help({ navigate }) {
   const [search, setSearch] = useState('')
   const filter = search.trim().toLowerCase()
   const sections = content.sections.filter(section => [section.title, ...section.items.flatMap(Object.values)]
     .some(text => text.replaceAll('**', '').toLowerCase().includes(filter)))
   return <>
-    <h1>{playbook ? 'Manager Playbook' : 'Help / How To'}</h1>
+    <h1>Help / How To</h1>
     <Panel title="Field Planner guide" subtitle="Fast guide for stores, assignments, schedules, reports, and manager review."
       action={<SearchBox value={search} onChange={setSearch} placeholder="Search the guide…" />}>
       <p className="help-notice">{content.notice}</p>

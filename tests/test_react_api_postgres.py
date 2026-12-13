@@ -12269,3 +12269,29 @@ def test_equipment_large_population_coverage(api_environment):
             100000, 25000, 75000, 500, 0, .25]
         assert data["totals"]["total"] == 100002
         assert len(tables["Outstanding Work Orders"]) == 75000 and len(data["orders"]) == 25
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_assignment_appearance_browser(api_environment, monkeypatch):
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into teams (team_name,team_type,active,created_at,updated_at)
+              values ('Field Technician','PMT',true,now(),now());
+            update stores set assigned_pmt_team_id=2;
+            insert into stores (store_number,latitude,longitude,assigned_pmt_employee_id,service_type,active,created_at,updated_at)
+              values ('102',40.1,-82.4,2,'Standard',true,now(),now()),
+                     ('103',40.4,-82.1,null,'Standard',true,now(),now()),
+                     ('104',39.8,-82.2,null,'CODO',true,now(),now());
+            insert into map_areas (area_name,area_type,employee_id,team_id,geometry_json,color,active,created_at,updated_at)
+              select name,layer,emp,team,'{"type":"Polygon","coordinates":[[[-83,40],[-82,40],[-82,41],[-83,40]]]}',
+                     '#ffffff',true,now(),now()
+              from (values ('North','PMT',null,2),('South','PMT',2,null),
+                           ('West','Brand Enhancement',null,1)) areas(name,layer,emp,team)
+        """)
+    run_browser_workflow(monkeypatch, "assignment_appearance.cjs")
+    with api_environment.connect() as connection:
+        assert connection.execute(text("select store_number, assigned_pmt_employee_id, assigned_pmt_team_id "
+                                      "from fp_member.stores order by id")).all() == [
+            ("101", 1, 2), ("102", 2, None), ("103", None, None), ("104", None, None)]
+        assert connection.scalar(text("select count(*) from fp_member.map_areas where color='#ffffff'")) == 3

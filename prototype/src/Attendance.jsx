@@ -115,8 +115,8 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
     {feedback && <p className="panel" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
     {tab === 'Managed areas' ? <ManagedAttendance onExpired={onExpired} initialRange={managedRange} rememberRange={setManagedRange} /> : needsEvents && !data ? <Pending error={error} /> : <>
     {tab === tabs[0] && <>
-      {!pending && !error && <div className="stats-grid">{['Call Off', 'PTO', 'Left Early', 'No Call No Show'].map((kind, index) =>
-        <Stat key={kind} label={kind} value={data.totals[kind]} detail="Days in the selected range" icon={CalendarDays} tone={['blue', 'green', 'orange', 'teal'][index]} />)}</div>}
+      {!pending && !error && <div className="stats-grid compact-summary">{['Call Off', 'PTO', 'Left Early', 'No Call No Show'].map((kind, index) =>
+        <Stat key={kind} label={kind === 'Call Off' ? 'Call-Off' : kind} value={data.totals[kind]} detail="Days in the selected range" icon={CalendarDays} tone={['red', 'blue', 'orange', 'purple'][index]} />)}</div>}
       <Panel title="Employee availability" action={<Button icon={Plus} variant="primary" onClick={() => openForm()}>Add event</Button>}>
         <div className="attendance-fields">
           <Field label="From"><input type="date" value={filters.start} onChange={e => e.target.value && filter('start')(e.target.value)} /></Field>

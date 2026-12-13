@@ -13,7 +13,7 @@ async function exercise(browser, user, view, modern, legacy) {
   await button('Sign in').click()
   await button('Employee list').waitFor()
   await page.getByText(/Workbook mappings are temporary/).waitFor()
-  if (user==='member') assert.equal(await button('User accounts').count(),0)
+  assert.equal(await button('User accounts').count(),0)
   async function compare(name, key) {
     await page.locator('a[href*="fp_view='+key+'"]').click()
     const back=page.getByRole('link',{name:'← Return to React '+name})
@@ -39,7 +39,7 @@ async function exercise(browser, user, view, modern, legacy) {
   const browser = await chromium.launch()
   try{
     await exercise(browser,'member','teams','Teams','Teams')
-    await exercise(browser,'manager','claims','User accounts','User Accounts')
+    await exercise(browser,'manager','teams','Teams','Teams')
     await exercise(browser,'admin','inactive','Inactive employees','Inactive Employees')
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

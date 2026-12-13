@@ -70,9 +70,9 @@ def events(session, start=None, end=None, employee=None, category="", status="",
                c.event_date, c.end_date, c.status, c.approved_by, c.notes, c.updated_at{identity}
         from calloff_pto c
         join employees e on e.id = c.employee_id left join teams t on t.id = e.team_id
-        where (:start is null or coalesce(c.end_date, c.event_date) >= :start)
-          and (:end is null or c.event_date <= :end)
-          and (:employee is null or e.id = :employee)
+        where (cast(:start as date) is null or coalesce(c.end_date, c.event_date) >= :start)
+          and (cast(:end as date) is null or c.event_date <= :end)
+          and (cast(:employee as integer) is null or e.id = :employee)
           and (:category = '' or c.event_type = :category)
           and (:status = '' or c.status = :status or
                (:status in ('Cancelled','Canceled') and lower(trim(c.status)) in ('cancelled','canceled')))

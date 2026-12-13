@@ -17,7 +17,7 @@ export default function EmployeeProfile({ workspace, identifier, onExpired, onCl
   const path = base + '/employee-profile' + (identifier ? '/' + identifier : '')
   const { data, error } = useResource(path, onExpired)
   return <Panel title={identifier ? 'Edit employee profile' : 'New employee'} action={<Button onClick={onClose}>Close employee form</Button>}>
-    {data ? <><ProfileFields data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} mapRole={mapRole} />
+    {data ? <><ProfileFields onClose={onClose} data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} mapRole={mapRole} />
       {data.employee && <EmployeeStatus row={data.employee} path={path} onExpired={onExpired} onSaved={onSaved} />}
       {data.employee?.role === 'PMT' && data.employee.assignment_count > 0 &&
         <PmtTransfer path={path + '/pmt-transfer'} onExpired={onExpired} onSaved={onSaved} />}</>
@@ -143,7 +143,7 @@ function EmployeeStatus({ row, path, onExpired, onSaved }) {
   </details>
 }
 
-function ProfileFields({ data, path, lookupPath, onExpired, onSaved, mapRole }) {
+function ProfileFields({ onClose, data, path, lookupPath, onExpired, onSaved, mapRole }) {
   const row = data.employee
   const [role, setRole] = useState(row?.role || mapRole || 'Brand Enhancement')
   const [team, setTeam] = useState(String(row?.team_id ?? ''))
@@ -184,7 +184,7 @@ function ProfileFields({ data, path, lookupPath, onExpired, onSaved, mapRole }) 
       setBusy(false)
     }
   }
-  return <form onSubmit={save}>
+  return <form className="employee-fields" onSubmit={save}>
     <h3>Employee information</h3>
     <div className="filterbar">
       <Inputs fields={identity} row={row} />
@@ -218,11 +218,15 @@ function ProfileFields({ data, path, lookupPath, onExpired, onSaved, mapRole }) 
       <Button type="submit" value="locate" formNoValidate disabled={busy}>Find home coordinates</Button>
       <label><input type="checkbox" name="geocode" defaultChecked={!row} /> Look up missing coordinates on save</label>
     </div>
+    <h3>Additional information</h3>
     <div className="filterbar">
       {!row && <label><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active employee</label>}
       {!active && <label className="select-control">Inactive reason<input name="inactive_reason" defaultValue={row?.inactive_reason ?? ''} /></label>}
       <label className="select-control">Employee notes<textarea name="notes" defaultValue={row?.notes ?? ''} /></label>
-      <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Working…' : 'Save employee'}</Button>
+    </div>
+    <div className="download-row">
+      <Button type="button" disabled={busy} onClick={onClose}>Cancel</Button>
+      <Button type="submit" variant="primary" data-saving={busy || undefined} disabled={busy}>{busy ? 'Working…' : 'Save employee'}</Button>
     </div>
     {error && <p role="alert">{error}</p>}
   </form>

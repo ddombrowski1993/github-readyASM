@@ -1,3 +1,4 @@
+import { PreferenceOwner, preference, remember } from './preferences'
 import React, { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import { LocateFixed, Maximize2, Minus, Pencil, Plus, RotateCcw } from 'lucide-react'
@@ -56,10 +57,21 @@ function validColor(value) {
 }
 
 export default function GeographicMap({
-  stores, areas = [], routes = [], describe, colorFor = () => '#2563eb', haloFor, title,
+  stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, title,
   onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, showMarkers = true,
   onLine, numberFor, bases = [], clusterStores = false, focusStores = false, clickTolerance,
 }) {
+  const account = React.useContext(PreferenceOwner)
+  const [offset, setOffset] = useState(() => {
+    const value = preference(account, 'markerOffset')
+    return Number.isInteger(value) && Math.abs(value) <= 6 ? value : 0
+  })
+  const [precision, setPrecision] = useState(true)
+  const [light, setLight] = useState(false)
+  function resize(value) {
+    setOffset(value)
+    remember(account, 'markerOffset', value)
+  }
   const container = useRef(null)
   const mapRef = useRef(null)
   const tiles = useRef(null)
@@ -84,6 +96,16 @@ export default function GeographicMap({
     setVertices([])
   }
   const [zoom, setZoom] = useState(5)
+  const diameter = drawing && precision ? 8 : Math.max(10, Math.min(26, 14 + Math.max(0, zoom - 7) + offset))
+  const overlaps = React.useMemo(() => {
+    const positions = new Map()
+    for (const row of stores.filter(located)) {
+      const key = [row.latitude,row.longitude].join(',')
+      if (!positions.has(key)) positions.set(key, [])
+      positions.get(key).push(row)
+    }
+    return [...positions.values()].filter(group => group.length > 1)
+  }, [stores])
   const lineActive = !!onLine && vertices !== null
 
   useEffect(() => {
@@ -122,12 +144,12 @@ export default function GeographicMap({
 
   useEffect(() => {
     const map = mapRef.current
-    if (!clusterStores || !map) return
+    if (!map) return
     const update = () => setZoom(map.getZoom())
     update()
     map.on('zoomend', update)
     return () => { map.off('zoomend', update) }
-  }, [clusterStores])
+  }, [])
 
   function fit(bounds) {
     if (bounds?.isValid()) mapRef.current?.fitBounds(bounds, { padding: [32, 32], maxZoom: 16 })
@@ -165,7 +187,7 @@ export default function GeographicMap({
     }
     routes.forEach((route, index) => {
       if (route.length > 1) L.polyline(route.map(([longitude, latitude]) => [latitude, longitude]), {
-        color: ROUTE_COLORS[index % ROUTE_COLORS.length], weight: 3, opacity: .85, dashArray: '7 6', interactive: false,
+        color: routeColors?.[index] || ROUTE_COLORS[index % ROUTE_COLORS.length], weight: 3, opacity: .85, dashArray: '7 6', interactive: false,
       }).addTo(layers.routes)
     })
     for (const base of bases.filter(located)) {
@@ -215,7 +237,12 @@ export default function GeographicMap({
       if (stop) {
         button.classList.add('route-number')
         button.textContent = String(stop)
+        if (routeColors) button.style.backgroundColor = validColor(colorFor(row))
       }
+      if (!stop && targetFor?.(row)) button.classList.add('target')
+      if (!stop && row.service_type === 'CODO') button.classList.add('diamond')
+      const size = stop ? Math.min(34, Math.max(24, diameter + 9)) : diameter
+      button.style.width = button.style.height = size + 'px'
       button.style.setProperty('--map-marker', validColor(colorFor(row)))
       const halo = haloFor?.(row)
       if (halo) {
@@ -223,7 +250,7 @@ export default function GeographicMap({
         button.style.setProperty('--map-halo', validColor(halo))
       }
       const marker = L.marker([row.latitude, row.longitude], {
-        icon: L.divIcon({ className: 'field-map-marker', html: button, iconSize: stop ? [28, 28] : [16, 16] }),
+        icon: L.divIcon({ className: 'field-map-marker', html: button, iconSize: [size, size] }),
         zIndexOffset: stop ? 500 : 0,
         title: 'Store ' + row.store_number, alt: 'Store ' + row.store_number, riseOnHover: true,
       })
@@ -247,7 +274,7 @@ export default function GeographicMap({
       }
       activeFit.current = fitKey
     }
-  }, [stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
+  }, [routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
 
   useEffect(() => {
     const map = mapRef.current
@@ -304,8 +331,15 @@ export default function GeographicMap({
 
   return <div className={'geographic-map' + (full ? ' geographic-map-expanded' : '')} ref={wrapper}>
     <div className="map-controls">
-      <Button icon={Minus} aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()} />
-      <Button icon={Plus} aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()} />
+      <span>Map zoom</span>
+      <Button type="button" icon={Minus} aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()} />
+      <Button type="button" icon={Plus} aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()} />
+      <span>Marker size</span>
+      <Button type="button" icon={Minus} aria-label="Decrease marker size" disabled={offset <= -6 || (drawing && precision)} onClick={() => resize(offset - 2)} />
+      <Button type="button" icon={Plus} aria-label="Increase marker size" disabled={offset >= 6 || (drawing && precision)} onClick={() => resize(offset + 2)} />
+      <Button type="button" disabled={!offset || (drawing && precision)} onClick={() => resize(0)}>Reset marker size</Button>
+      {drawing && <label className="checkbox-row"><input type="checkbox" checked={precision} onChange={e => setPrecision(e.target.checked)} />Precision mode</label>}
+      <Button type="button" aria-pressed={light} onClick={() => setLight(!light)}>{light ? 'Standard streets' : 'Light streets'}</Button>
       <Button icon={LocateFixed} onClick={() => fit(storeBounds())}>Fit stores</Button>
       {!!bases.length && <Button onClick={() => fit(storeBounds().extend(L.latLngBounds(bases.map(row => [row.latitude, row.longitude]))))}>Fit stores and bases</Button>}
       {!!areas.length && <Button onClick={() => fit(groups.current?.areas.getBounds())}>Fit territories</Button>}
@@ -347,6 +381,17 @@ export default function GeographicMap({
       <span>Some geographic tiles are unavailable. Store markers and saved territory boundaries remain visible.</span>
       <Button type="button" onClick={() => tiles.current?.redraw()}>Retry street map</Button>
     </div>}
-    <div className="leaflet-viewport" aria-label={title} role="region" ref={container} />
+    {showMarkers && overlaps.length > 0 && <details className="map-overlaps">
+      <summary>Stores sharing coordinates ({overlaps.length} locations)</summary>
+      {overlaps.map(rows => <div key={[rows[0].latitude,rows[0].longitude].join(',')} className="filterbar">
+        {rows.map(row => <Button key={row.id} type="button" aria-pressed={selected.includes(row.id)}
+          onClick={() => {
+            mapRef.current?.panTo([row.latitude,row.longitude])
+            if (!drawing && selectOnMarker && onStore) onStore(row.id)
+            else L.popup().setLatLng([row.latitude,row.longitude]).setContent(markerPopup(row,describe,drawing ? null : onStore,selected.includes(row.id))).openOn(mapRef.current)
+          }}>Store {row.store_number}{numberFor?.(row) ? ' · Stop ' + numberFor(row) : ''}</Button>)}
+      </div>)}
+    </details>}
+    <div className={'leaflet-viewport' + (light ? ' light-streets' : '')} aria-label={title} role="region" ref={container} />
   </div>
 }

@@ -24,6 +24,8 @@ const origin = 'http://127.0.0.1:' + port
    }
    const search=label('Search the guide…')
    await search.waitFor()
+   await p.waitForURL(current => current.searchParams.get('page') === 'Help')
+   await p.getByRole('heading',{name:'Help / How To'}).waitFor()
    const sections=p.locator('details.help-section')
    assert.equal(await sections.count(),content.sections.length)
    for(const [index,source] of content.sections.entries()){

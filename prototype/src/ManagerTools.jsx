@@ -1,3 +1,4 @@
+import EmployeeClaims from './EmployeeClaims'
 import React, { useState } from 'react'
 import { Building2, CalendarDays, ClipboardList, Store, Users } from 'lucide-react'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
@@ -249,15 +250,18 @@ function ManagedEquipment({ manager, onExpired, openEquipment }) {
 }
 
 
-export default function ManagerTools({ navigate, onExpired, openArea, openEquipment, workspace, manager, setManager }) {
+export default function ManagerTools({ actor, initialClaims, onClaimsChanged, navigate, onExpired, openArea, openEquipment, workspace, manager, setManager }) {
+  const [claims, setClaims] = useState(Boolean(initialClaims))
   const [accounts, setAccounts] = useState(false)
   const [revision, setRevision] = useState(0)
   const { data, error } = useResource('managed-dashboard?' + new URLSearchParams({ manager, revision }), onExpired)
   return <>
     <div className="hero"><div><p className="hero-label"><Building2 size={15} /> MANAGEMENT</p>
       <h1>Managed operations</h1><p>Compare the areas reporting to you. Choose an area to work in its dashboard.</p>
-      <Button variant="hero-button" onClick={() => navigate('Employees', '', { claims: true })}>Manage account claims</Button>
+      <Button variant="hero-button" aria-expanded={claims} onClick={() => setClaims(!claims)}>Manage account claims</Button>
     </div></div>
+    {claims && <EmployeeClaims actor={actor.id} admin={actor.role === 'Admin'} onExpired={onExpired}
+      onChanged={async () => { await onClaimsChanged(); setRevision(value => value + 1) }} />}
     <Panel title="Management scope" subtitle="Combined figures exclude the selected manager’s own workspace.">
       <div className="filterbar">
         {data && <Select label="Reporting manager" value={manager} onChange={value => { setManager(value); setAccounts(false) }}

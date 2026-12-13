@@ -1,3 +1,4 @@
+import { assignmentLayer } from './assignmentLayer'
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ClipboardList, Download } from 'lucide-react'
 import { api, post, useResource, Pending } from './live'
@@ -64,8 +65,6 @@ const BetMapCompletion = lazy(() => import('./BetServices').then(module => ({def
 const PmtSavedMap = lazy(() => import('./PmtSavedMap'))
 const TerritoryRebalance = lazy(() => import('./TerritoryRebalance'))
 const serviceLabels = { pmt: 'PMT', bet: 'Brand Enhancement', calibration: 'Calibration' }
-const palette = ['#2563eb', '#007d57', '#9b46d5', '#bd4c06', '#078392', '#b12667', '#386514', '#845121']
-const technicianColor = id => id == null ? '#64748b' : palette[Number(id) % palette.length]
 
 function exportSelection(rows, service) {
   const csvValue = raw => {
@@ -266,7 +265,6 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   const [showSummary, setShowSummary] = useState(showCoverage)
   const [showBases, setShowBases] = useState(false)
   const [groupMarkers, setGroupMarkers] = useState(true)
-  const [areaType, setAreaType] = useState('')
   const [overview,setOverview] = useState(initialLayer === 'overview')
   const [service, setService] = useState(Object.hasOwn(serviceLabels,initialLayer) ? initialLayer : 'pmt')
   const [includeUnassigned,setIncludeUnassigned] = useState(false)
@@ -288,30 +286,19 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   const baseResult = useResource(basesEnabled ? path + '?bases=' + service + '&rev=' + revision : null, onExpired)
   if (!data) return <><h1>Areas & Maps</h1><Pending error={error} /></>
   const bases = basesEnabled ? baseResult.data || [] : []
-  const idKey = service + '_id'
-  const teamKey = service + '_team_id'
-  const assigned = row => row[idKey] != null || row[teamKey] != null
-  const territoryOwners = data.areas.filter(area => area.area_type === serviceLabels[service]).flatMap(area => [
-    ...(area.employee_id != null && area.employee_name ? [{ value: String(area.employee_id),
-      label: area.employee_name, color: technicianColor(area.employee_id) }] : []),
-    ...(area.team_id != null && area.team_name ? [{ value: 'team:' + area.team_id,
-      label: area.team_name + ' (team)', color: technicianColor(area.team_id) }] : []),
-  ])
-  const technicians = [...new Map(territoryOwners.concat(data.stores.flatMap(row => [
-    ...(row[idKey] != null ? [{ value: String(row[idKey]), label: row[service], color: technicianColor(row[idKey]) }] : []),
-    ...(row[teamKey] != null ? [{ value: 'team:' + row[teamKey], label: row[service + '_team'] + ' (team)', color: technicianColor(row[teamKey]) }] : []),
-  ])).map(item => [item.value, item])).values()].sort((a, b) => a.label.localeCompare(b.label))
+  const {technicians, areas:layerAreas, owner, color, technicianColor} = assignmentLayer(data, service, serviceLabels[service])
   const search = query.trim().toLowerCase()
+  const unassigned = row => row.eligible && !owner(row)
   const visible = data.stores.filter(row => {
-    const matchesEmployee = !employee ? !hideUnassigned || assigned(row) : (employee === 'unassigned' ? !assigned(row)
-      : employee.startsWith('team:') ? 'team:' + row[teamKey] === employee : String(row[idKey]) === employee)
+    const matchesEmployee = !employee ? !hideUnassigned || !unassigned(row)
+      : employee === 'unassigned' ? unassigned(row) : owner(row) === employee
     if (search) return [row.store_number, row.store_name, row.address, row.city, row.state, row.zip]
       .some(value => String(value ?? '').toLowerCase().includes(search))
-    return matchesEmployee || (employee && employee !== 'unassigned' && includeUnassigned && !assigned(row))
+    return matchesEmployee || (employee && employee !== 'unassigned' && includeUnassigned && unassigned(row))
   })
-  const areas = data.areas.filter(area => (!areaType || area.area_type === areaType) &&
-    (!employee || (employee === 'unassigned' ? area.employee_id == null && area.team_id == null
-      : employee.startsWith('team:') ? 'team:' + area.team_id === employee : String(area.employee_id) === employee)))
+  const areas = layerAreas.filter(area => !employee || search ||
+    (employee === 'unassigned' ? !area.owner : area.owner === employee))
+  const visibleOwners = new Set([...visible.map(owner), ...areas.map(area => area.owner)])
   const selectedIds = new Set(selected)
   const selectedStores = data.stores.filter(row => selectedIds.has(row.id))
   const refresh = () => setRevision(value => value + 1)
@@ -323,7 +310,6 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   const recipientScope = service === 'bet' ? (teamSelected ? 'recipient' : 'employee') :
     (teamSelected ? 'team' : 'recipient')
   const shownBases = bases.filter(base => !employee || String(base.id) === employee)
-  const color = row => technicianColor(row[idKey] ?? row[teamKey])
   const haloFor = row => statuses.get(row.id)?.rings[display]
   const completionDetails = row => {
     const store = statuses.get(row.id)
@@ -333,7 +319,9 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
         : store[key+'_applicable'] ? 'Still needed' : 'Not applicable'))
   }
   const details = row => [row.store_name, row.address, [row.city, row.state, row.zip].filter(Boolean).join(' '),
-    'Service type · ' + row.service_type,
+    'Service type · ' + row.service_type + (row.service_type === 'CODO' ? ' · CODO store' : ''),
+    serviceLabels[service] + (row.eligible ? ' · Eligible' : ' · Excluded from field service'),
+    'Assigned territory · ' + (areas.filter(area => area.owner && area.owner === owner(row)).map(a => a.area_name).join(', ') || 'No linked boundary'),
     ...completionDetails(row),
     ...Object.entries(serviceLabels).map(([key, name]) => name + ': ' + ([row[key], row[key + '_team']].filter(Boolean).join(' · ') || 'Unassigned'))]
   if (overview) return <OverviewList path={path} stores={data.stores} revision={revision} refresh={refresh}
@@ -345,14 +333,12 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
       <Button disabled={Boolean(editor)} onClick={()=>setOverview(true)}>All stores overview</Button>
       <Select label="Assignment layer" value={service} disabled={Boolean(editor)} onChange={value => {
         setIncludeUnassigned(false)
-        setService(value); setEmployee(''); setAreaType(''); setShowBases(false); setHideUnassigned(false); setSelected([])
+        setService(value); setEmployee(''); setShowBases(false); setHideUnassigned(false); setSelected([])
       }}
         options={Object.entries(serviceLabels).map(([value, label]) => ({ value, label }))} />
       <Select label="Technician" value={employee} onChange={setEmployee}
-        options={[{ value: '', label: 'All technicians and teams' }, { value: 'unassigned', label: 'Unassigned stores' }, ...technicians]} />
-      <Select label="Territory type" value={areaType} onChange={setAreaType}
-        options={[{ value: '', label: 'All areas' }, ...new Set(data.areas.map(area => area.area_type).filter(Boolean))]} />
-      <Button onClick={() => { setEmployee(''); setAreaType(''); setQuery(''); setSelected([]); setHideUnassigned(false); setIncludeUnassigned(false) }}>Clear filters and selection</Button>
+        options={[{ value: '', label: service === 'bet' ? 'All teams' : 'All technicians' }, { value: 'unassigned', label: 'Unassigned stores' }, ...technicians]} />
+      <Button onClick={() => { setEmployee(''); setQuery(''); setSelected([]); setHideUnassigned(false); setIncludeUnassigned(false) }}>Clear filters and selection</Button>
       {employee && employee !== 'unassigned' && <label className="checkbox-row"><input type="checkbox" checked={includeUnassigned}
         onChange={event=>setIncludeUnassigned(event.target.checked)} /> Include unassigned stores</label>}
       {!employee && <label className="checkbox-row"><input type="checkbox" checked={!hideUnassigned}
@@ -364,7 +350,7 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
       <MapDownload title={serviceLabels[service] + ' assignments' + (completion.data ? ' · '+completion.data.year+' · '+display : '')}
         filename={service + '_assignment_map.html'} haloFor={haloFor}
         stores={visible} areas={areas} bases={shownBases} color={color} selected={selected} details={details}
-        disabled={(basesEnabled && !baseResult.data) || completion.pending} label={row => row[service] || row[service + '_team'] || 'Unassigned'}>
+        disabled={(basesEnabled && !baseResult.data) || completion.pending} label={row => !row.eligible ? 'Excluded' : row[service === 'bet' ? 'bet_team' : service] || 'Unassigned'}>
         Download visible map
       </MapDownload>
     </div>
@@ -394,20 +380,22 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
     }}>{teamDrawing?'Close team drawing':'Draw a team assignment'}</Button>
     {drawingNotice && <p role="status">{drawingNotice}</p>}
     <Suspense fallback={<Pending />}>{teamDrawing?<TeamDrawing
-      key={JSON.stringify([service,employee,areaType,search,hideUnassigned,includeUnassigned,revision])}
+      key={JSON.stringify([service,employee,search,hideUnassigned,includeUnassigned,revision])}
       path={path} layer={service} stores={visible} areas={areas.filter(a=>a.area_type===serviceLabels[service])}
       colorFor={color} describe={details} onExpired={onExpired}
       onSaved={message=>{setDrawingNotice(message);setTeamDrawing(false);setEmployee('');refresh()}}/>
     :<GeographicMap title="Workspace store and territory map"
       clusterStores={visible.length >= 500 && groupMarkers}
       areas={areas} stores={visible} focusStores={Boolean(search)}
-      fitKey={JSON.stringify([service, employee, areaType, search, hideUnassigned,includeUnassigned])} selected={selected} onSelection={setSelected} onStore={toggleStore}
-      colorFor={color} haloFor={haloFor} describe={details} bases={shownBases} />}</Suspense>
+      fitKey={JSON.stringify([service, employee,  search, hideUnassigned,includeUnassigned])} selected={selected} onSelection={setSelected} onStore={toggleStore}
+      targetFor={row => !row.eligible || !owner(row)} colorFor={color} haloFor={haloFor} describe={details} bases={shownBases} />}</Suspense>
     <div className="map-legend" aria-label="Technician legend">
       <Button aria-pressed={employee === 'unassigned'} onClick={() => setEmployee(employee === 'unassigned' ? '' : 'unassigned')}><i style={{ background: technicianColor(null) }} />Unassigned</Button>
-      {technicians.map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}
+      {technicians.filter(tech => visibleOwners.has(tech.value)).map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}
         onClick={() => setEmployee(employee === tech.value ? '' : tech.value)}><i style={{ background: tech.color }} />{tech.label}</Button>)}
     </div>
+    <p className="thresholds">{serviceLabels[service]} · Solid markers and linked boundaries use the assignment color.
+      Black targets are eligible and unassigned. Gray targets are excluded. Diamonds indicate CODO. Orange outlines indicate selection.</p>
     <div className="map-selection">
       <Button aria-expanded={showSummary} onClick={() => setShowSummary(value => !value)}>
         {showSummary ? 'Hide assignment summary' : 'Assignment summary and coverage'}
@@ -419,7 +407,7 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
         {showBrand ? 'Close team areas' : 'Manage team areas'}
       </Button>}
       <Select label="Edit saved territory" disabled={Boolean(editor)||teamDrawing} value={editor?.id ? String(editor.id) : ''}
-        options={[{ label: 'Choose territory', value: '' }, ...data.areas.map(area => ({ label: area.area_name + ' · ' + area.area_type, value: String(area.id) }))]}
+        options={[{ label: 'Choose territory', value: '' }, ...layerAreas.map(area => ({ label: area.area_name + ' · ' + area.area_type, value: String(area.id) }))]}
         onChange={value => setEditor(data.areas.find(area => String(area.id) === value) ?? null)} />
       {service !== 'bet' && <Button onClick={() => setShowRebalance(value => !value)}>Suggest territory rebalance</Button>}
       {service !== 'bet' && <Button aria-expanded={showTechs} onClick={() => setShowTechs(value => !value)}>
@@ -451,13 +439,13 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   {showBrand && service === 'bet' && <Suspense fallback={<Pending />}>
     <BrandAreas path={path} revision={revision} onExpired={onExpired}
       onSaved={() => { setEmployee(''); setSelected([]); setEditor(null); setShowAuto(false); refresh() }}
-      view={row => { setEmployee('team:' + row.id); setAreaType(serviceLabels.bet); setQuery(''); setSelected([]); mapStart.current.scrollIntoView() }}
+      view={row => { setEmployee('team:' + row.id); setQuery(''); setSelected([]); mapStart.current.scrollIntoView() }}
       edit={id => setEditor(data.areas.find(area => area.id === id))} />
   </Suspense>}
   {showTechs && service !== 'bet' && <Suspense fallback={<Pending />}>
     <MapTechnicians key={service} workspace={workspace} layer={service} group={serviceLabels[service]} revision={revision}
       onExpired={onExpired} onSaved={() => { setShowRebalance(false); setShowReplacement(false); refresh() }}
-      view={id => { setEmployee(String(id)); setAreaType(serviceLabels[service]); setQuery(''); mapStart.current.scrollIntoView() }} />
+      view={id => { setEmployee(String(id)); setQuery(''); mapStart.current.scrollIntoView() }} />
   </Suspense>}
   {showReplacement && service !== 'bet' && <Suspense fallback={<Pending />}>
     <TechnicianReplacement key={service} layer={service} group={serviceLabels[service]} path={path}
@@ -471,11 +459,11 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   </Suspense>}
   {showSplit && service === 'calibration' && <Suspense fallback={<Pending />}>
     <CalibrationSplit path={path} onExpired={onExpired} onSaved={() => {
-      setEditor(null); setSelected([]); setEmployee(''); setAreaType('Calibration'); refresh()
+      setEditor(null); setSelected([]); setEmployee(''); refresh()
     }} />
   </Suspense>}
   {showRefresh && service !== 'bet' && <AreaRefresh key={service} path={path} layer={service}
-    onSaved={() => { setEditor(null); setAreaType(serviceLabels[service]); setEmployee(''); refresh() }} onExpired={onExpired} />}
+    onSaved={() => { setEditor(null); setEmployee(''); refresh() }} onExpired={onExpired} />}
   {showSummary && <AssignmentSummary key={service + ':' + revision} service={service}
     path={path + '?summary=' + service + '&rev=' + revision} onExpired={onExpired} />}
   <Panel title="Assignment workbooks" subtitle="Assignment lists include active stores without coordinates. Geographic coverage uses mapped stores.">

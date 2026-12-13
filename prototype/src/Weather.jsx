@@ -103,7 +103,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
         <details open={hourly}><summary>Connection details</summary><ul>{data.errors.map((message, index) => <li key={index}>{message}</li>)}</ul></details>
       </Panel>}
       {!!data.unavailable.length && <p role="status">Unavailable workspaces: {data.unavailable.join(', ')}.</p>}
-      <div className="stats-grid">
+      <div className="stats-grid compact-summary">
         {Object.entries(bands).map(([value, [tone, label]]) => <Stat key={value} label={label}
           value={data.rows.length ? data.totals[value] ?? 0 : '—'} icon={tone === 'red' ? CloudLightning : Wind} tone={tone} />)}
       </div>
@@ -119,16 +119,18 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
           </div>)}
       </Panel>}
       {data.rows.length ? <Panel title="Highest risk by day">
-        <div className="stats-grid weather-cards">{(data.risk.daily||[]).map(index => {
+        <div className="weather-cards">{[...(data.risk.daily||[])]
+          .sort((a,b) => dateLabel(data.rows[a].Date).localeCompare(dateLabel(data.rows[b].Date))).map(index => {
           const row = data.rows[index]
           const date = dateLabel(row.Date)
           const Icon = conditionIcon(row.Forecast)
           const [tone, label] = bands[row.Severity]
           return <button className="stat clickable" type="button" key={date} onClick={() => focus(row)}>
             <div className="stat-top"><span className={'stat-icon ' + tone}><Icon size={21} /></span><b>{row.Day}</b></div>
-            <span className="stat-label">{date} · {row.City}{date < data.risk.today ? ' · Past' : ''}</span>
+            <span className="stat-label">{date} · {[row.City,row.State].filter(Boolean).join(', ')}{date < data.risk.today ? ' · Past' : ''}</span>
             <strong>{row['High Temp'] ?? '—'}°</strong>
             <small>{label} · {row['Rain Chance %'] ?? '—'}% rain · Low {row['Low Temp'] ?? '—'}°</small>
+            {row['Weather Alert'] && <small>{row['Weather Alert']}</small>}
             <small>{row.Forecast} · Gusts {row['Max Wind Gust'] ?? '—'} mph</small>
           </button>
         })}</div>

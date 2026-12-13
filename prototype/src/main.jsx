@@ -4,6 +4,7 @@ import { Activity, ArrowRight, BarChart3, Building2, CalendarDays, ChevronDown, 
 import { Brand, Button, IconButton, Select } from './ui'
 import { api, LiveDashboard, LiveDirectory, post } from './live'
 import { EquipmentReporting, OperationsRegister, PmtCarryover, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
+import { PreferenceOwner, preference, remember } from './preferences'
 import './styles.css'
 
 const Help = lazy(() => import('./Help'))
@@ -31,7 +32,7 @@ const groups = [
   { name: 'Planning', links: [['PMT Monthly Scheduler', CalendarDays], ['View Schedule', CalendarDays], ['Published schedules', CalendarDays], ['Schedule reconciliation', Activity], ['Carryover & Backlog', CalendarDays], ['Brand Enhancement', CalendarDays], ['BET Scheduler', CalendarDays], ['Calibration', CalendarDays], ['Landscaping', Map]] },
   { name: 'Field operations', links: [['Employees', Users], ['Call-Off & PTO', CalendarDays], ['Stores', Store], ['Areas & Maps', Map], ['Site Visits', Map], ['Follow-Ups', Activity], ['Deferred Work Orders', Activity], ['Weather', CloudSun]] },
   { name: 'Analytics', links: [['Equipment Reporting', BarChart3, 'equipment'], ['Work Order Analytics', Activity], ['Report generation', FileBarChart]] },
-  { name: 'Administration', links: [['Admin controls', Shield], ['Manager tools', Users], ['Manager Playbook', CircleHelp], ['My profile', Users], ['Settings', Activity], ['Help', CircleHelp]] },
+  { name: 'Administration', links: [['Admin controls', Shield], ['Manager tools', Users], ['My profile', Users], ['Settings', Activity], ['Help', CircleHelp]] },
 ]
 
 const legacyPaths = {
@@ -43,12 +44,12 @@ const legacyPaths = {
   'Follow-Ups': '/Follow_Ups', 'Deferred Work Orders': '/Deferred_Work_Orders', Weather: '/Weather',
   equipment: '/PM_Work_Order_Analytics', 'Work Order Analytics': '/PM_Work_Order_Analytics',
   'Report generation': '/Reports', 'Admin controls': '/Admin_Controls', 'Manager tools': '/',
-  'Manager Playbook': '/Help_How_It_Works', 'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
+  'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
 const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
+  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
-const comparisonPages = new Set(['dashboard', 'Manager tools', 'Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment', 'Carryover & Backlog'])
+const comparisonPages = new Set(['dashboard', 'Manager tools', 'Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment', 'Carryover & Backlog'])
 const planPages = new Set(['PMT Monthly Scheduler', 'Schedule reconciliation', 'Published schedules'])
 for (const page of planPages) comparisonPages.add(page)
 const legacyUrl = (page, workspace, run, history = false, technician, manager, route, directory) =>
@@ -68,7 +69,7 @@ const legacyUrl = (page, workspace, run, history = false, technician, manager, r
 })
 function browserSelection() {
   const params = new URLSearchParams(window.location.search)
-  return { page: params.get('page'), workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
+  return { page: params.get('page') === 'Manager Playbook' ? 'Help' : params.get('page'), workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
     technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1',
     month: params.get('month'), start: params.get('start'), end: params.get('end'), year: params.get('year'),
     snapshot:params.get('snapshot') }
@@ -120,6 +121,18 @@ function Login({ enter, startupError }) {
   </main>
 }
 
+function sidebarState(owner, page, previous) {
+  const saved = previous || preference(owner, 'sidebar') || {}
+  const expanded = {}
+  for (const group of groups) {
+    const active = group.links.some(([label, , id = label]) => id === page)
+    expanded[group.name] = Boolean(saved.expanded?.[group.name] || (active && page !== saved.page))
+  }
+  const state = { page, expanded }
+  remember(owner, 'sidebar', state)
+  return state.expanded
+}
+
 function App() {
   const [session, setSession] = useState(null)
   const [checkingSession, setCheckingSession] = useState(true)
@@ -130,7 +143,13 @@ function App() {
   const [mobile, setMobile] = useState(false)
   const [undo, setUndo] = useState(null)
   const [restored, setRestored] = useState(null)
-  const [expanded, setExpanded] = useState({ Analytics: true })
+  const [expanded, setExpanded] = useState({})
+  function toggleGroup(name) {
+    const next = { ...expanded, [name]: collapsed || !expanded[name] }
+    setCollapsed(false)
+    setExpanded(next)
+    remember(session.user.id, 'sidebar', { page, expanded: next })
+  }
   const [workspace, setWorkspace] = useState(null)
   const [profile, setProfile] = useState(false)
   const [scheduleLink, setScheduleLink] = useState(null)
@@ -154,6 +173,7 @@ function App() {
   const navigate = (target, run = '', context = null) => {
     setDrilldown(context ? { ...context, workspace } : null)
     setScheduleLink(run ? { workspace, run: String(run) } : null)
+    if (page !== target) setExpanded(sidebarState(session.user.id, target, {page, expanded}))
     setPage(target)
     setMobile(false)
     window.scrollTo({ top: 0 })
@@ -207,7 +227,10 @@ function App() {
       const views = ['import','add']
       if (requested.page === 'Employees') {
         views.push('teams','inactive')
-        if (['Manager','Admin'].includes(current.user.role)) views.push('claims')
+        if (requested.view === 'claims' && ['Manager','Admin'].includes(current.user.role)) {
+          requested.page = 'Manager tools'
+          setDrilldown({workspace: requested.workspace, claims: true})
+        }
       }
       if (views.includes(requested.view)) setDrilldown({workspace:requested.workspace, view:requested.view})
     }
@@ -234,7 +257,9 @@ function App() {
     setSession(current)
     const permitted = (!adminPages.has(requested.page) || current.user.role === 'Admin') &&
       (requested.page !== 'Manager tools' || ['Admin', 'Manager'].includes(current.user.role))
-    setPage(permitted && modernPages.has(requested.page) ? requested.page : 'dashboard')
+    const destination = permitted && modernPages.has(requested.page) ? requested.page : 'dashboard'
+    setExpanded(sidebarState(current.user.id, destination))
+    setPage(destination)
     setStartupError('')
   }, [])
   useEffect(() => {
@@ -253,13 +278,13 @@ function App() {
   const initials = session.user.name.split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase()
 
   const title = page === 'equipment' ? 'Equipment Reporting' : page === 'dashboard' ? 'Dashboard' : page
-  return <div className={'app' + (collapsed ? ' compact' : '') + (mobile ? ' menu-open' : '')}>
+  return <PreferenceOwner.Provider value={session.user.id}><div className={'app' + (collapsed ? ' compact' : '') + (mobile ? ' menu-open' : '')}>
     {mobile && <button className="mobile-overlay" aria-label="Close navigation" onClick={() => setMobile(false)} />}
     <aside className="sidebar">
       <div className="sidebar-header"><Brand compact={collapsed && !mobile} /><IconButton icon={X} className="icon-button mobile-close" label="Close navigation" onClick={() => setMobile(false)} /></div>
       <button className="workspace-shortcut" title="Current workspace" onClick={() => document.querySelector('.top-workspace select')?.focus()}><span><Building2 size={17} /></span><div><b>Field Operations</b><small>{workspaceName}</small></div><ChevronDown size={15} /></button>
       <nav aria-label="Main navigation"><p className="nav-label">WORKSPACE</p><button className={'nav-link ' + (page === 'dashboard' ? 'active' : '')} aria-current={page === 'dashboard' ? 'page' : undefined} title="Dashboard" onClick={() => navigate('dashboard')}><LayoutDashboard size={19} /><span>Dashboard</span></button>
-        {groups.map(group => <div className="nav-group" key={group.name}><button className="group-button" title={group.name} aria-expanded={!!expanded[group.name] && !collapsed} onClick={() => { if (collapsed) { setCollapsed(false); setExpanded({ ...expanded, [group.name]: true }) } else setExpanded({ ...expanded, [group.name]: !expanded[group.name] }) }}><span>{group.name}</span><ChevronDown size={15} /></button>{expanded[group.name] && group.links
+        {groups.map(group => <div className="nav-group" key={group.name}><button className="group-button" title={group.name} aria-expanded={!!expanded[group.name] && !collapsed} onClick={() => toggleGroup(group.name)}><span>{group.name}</span><ChevronDown size={15} /></button>{expanded[group.name] && group.links
           .filter(([label]) => (!adminPages.has(label) || session.user.role === 'Admin') &&
             (label !== 'Manager tools' || ['Manager', 'Admin'].includes(session.user.role)))
           .map(([label, Icon, id = label]) => modernPages.has(id)
@@ -319,7 +344,7 @@ function App() {
         </Suspense>}
         {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />}
         {page === 'Manager tools' && ['Manager', 'Admin'].includes(session.user.role) && <Suspense fallback={<p role="status">Loading managed areas…</p>}>
-          <ManagerTools workspace={workspace} navigate={navigate} onExpired={expire}
+          <ManagerTools actor={session.user} initialClaims={context?.claims} onClaimsChanged={loadSession} workspace={workspace} navigate={navigate} onExpired={expire}
             manager={manager} setManager={value => setDrilldown({workspace, manager: value})}
             openEquipment={source => {
               setWorkspace(source.workspace)
@@ -330,7 +355,7 @@ function App() {
         </Suspense>}
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace}
           initial={context} rememberView={rememberView}
-          kind={page.toLowerCase()} role={session.user.role} actor={session.user.id} onExpired={expire} onClaimsChanged={loadSession} />}
+          kind={page.toLowerCase()} role={session.user.role} onExpired={expire} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
           <PmtPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate}
             initialRun={initialRun} route={route} rememberRun={rememberRun} onExpired={expire} />
@@ -365,8 +390,8 @@ function App() {
           initial={context} rememberView={rememberView} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace}
           initial={context?.view} rememberView={rememberView} onExpired={expire} />}
-        {(page === 'Help' || page === 'Manager Playbook') && <Suspense fallback={<p role="status">Loading guide…</p>}>
-          <Help key={page} playbook={page === 'Manager Playbook'} navigate={navigate} />
+        {page === 'Help' && <Suspense fallback={<p role="status">Loading guide…</p>}>
+          <Help key={page} navigate={navigate} />
         </Suspense>}
         {page === 'Call-Off & PTO' && <Suspense fallback={<p role="status">Loading attendance…</p>}>
           <Attendance key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />
@@ -385,7 +410,7 @@ function App() {
 
       </main>
     </div>
-  </div>
+  </div></PreferenceOwner.Provider>
 }
 
 createRoot(document.getElementById('root')).render(<App />)
