@@ -48,17 +48,20 @@ function SavedRoute({ path, onExpired }) {
   </>
 }
 
-export default function PmtHistory({ workspace, initialRun, onExpired }) {
+export default function PmtHistory({ workspace, initialRun, onExpired, rememberRun }) {
   const [query, setQuery] = useState('')
   const [type, setType] = useState('')
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState(String(initialRun || ''))
   const path = 'workspaces/' + workspace + '/pmt-history'
   const { data, error } = useResource(path, onExpired)
-  if (!data) return <Pending error={error} />
-  const matches = data.filter(row => (!type || type === row['Schedule Type']) &&
+  const matches = (data || []).filter(row => (!type || type === row['Schedule Type']) &&
     Object.values(row).join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const run = matches.find(row => String(row.id) === selected) || matches[0]
+  React.useEffect(() => {
+    if (run) rememberRun?.(String(run.id))
+  }, [run, rememberRun])
+  if (!data) return <Pending error={error} />
   return <>
     <Panel title="Schedule history and revisions" subtitle="Read-only records include drafts, snapshots and inactive stops. These counts reflect the saved run.">
       <div className="filterbar">

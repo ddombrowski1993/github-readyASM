@@ -925,6 +925,7 @@ def revoke_hybrid_login():
 
 
 _PMT_COMPARISON_KEYS = {
+    "Published schedules": "view_schedule_pmt_export_run",
     "PMT Monthly Scheduler": "pmt_manage_selected_run",
     "Schedule reconciliation": "pmt_reconciliation_run_scope",
 }

@@ -13,7 +13,8 @@ from src.schedule_views import (
 from src.exports import download_table, excel_bytes
 from src.manager_rollup import manager_rollup_query
 from src.pdf_reports import build_pdf_report, pdf_bytes
-from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, section_header, sidebar_nav
+from src.utils import (apply_comparison_run, apply_theme, effective_rollup_user_id, ensure_database_or_stop,
+                       hybrid_session_active, is_all_managed_view, metric_help_card, page_header, section_header, sidebar_nav)
 
 
 apply_theme()
@@ -120,7 +121,9 @@ def scope_for(view):
 
 
 section_header("Section 1: Schedule View Selector", "Choose the work group schedule you want to review.", "blue")
-view = st.radio("Schedule view", ["Brand Enhancement", "PMT", "Calibration", "All-in-One"], horizontal=True)
+comparing_pmt = hybrid_session_active() and st.query_params.get("fp_page") == "Published schedules"
+view = st.radio("Schedule view", ["Brand Enhancement", "PMT", "Calibration", "All-in-One"],
+                index=1 if comparing_pmt else 0, horizontal=True)
 if view == "All-in-One":
     section_header(
         "Section 2: All-in-One Store Schedule",
@@ -342,6 +345,7 @@ if pmt_view:
     if pmt_runs.empty:
         st.info("No published PMT schedule runs are available to export yet.")
     else:
+        apply_comparison_run("Published schedules", pmt_runs["id"].tolist())
         selected_pmt_run = st.selectbox(
             "PMT schedule run",
             pmt_runs["id"].tolist(),

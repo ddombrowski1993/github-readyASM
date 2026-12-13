@@ -48,6 +48,21 @@ async function exercise(browser, user) {
   await page.getByRole('button',{name:'Download reconciliation workbook'}).waitFor()
   assert.equal(await label('Workspace').inputValue(), '3')
   assert.equal(await label('Published schedule').inputValue(),'1')
+  await page.goto(origin + '/?page=Published+schedules&workspace=3')
+  await label('Schedule run').selectOption('1')
+  await page.waitForURL(/run=1$/)
+  await page.reload()
+  assert.equal(await label('Schedule run').inputValue(),'1')
+  await legacy.click()
+  const exports = page.locator('[data-testid=stSelectbox]').filter({hasText:'PMT schedule run'}).first()
+  await exports.waitFor()
+  const exportInput = exports.locator('input').first()
+  await exportInput.waitFor()
+  assert.match([await exports.innerText(), await exportInput.inputValue(), await exportInput.getAttribute('aria-valuetext'),
+    await exportInput.getAttribute('aria-label'),await exports.locator('[title]').evaluateAll(nodes => nodes.map(n=>n.title).join())].join(' '),
+    /#1 - January cycle/)
+  await page.getByRole('link',{name:'← Return to React Published schedules'}).click()
+  assert.equal(await label('Schedule run').inputValue(),'1')
   await page.close()
 }
 ;(async()=>{

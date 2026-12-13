@@ -607,23 +607,30 @@ function AssignmentHistory({ path, options, onExpired }) {
 const PmtHistory = lazy(() => import('./PmtHistory'))
 const PmtExportReview = lazy(() => import('./PmtExportReview'))
 
-export function PublishedSchedules({ workspace, initialRun = '', navigate, onExpired }) {
+export function PublishedSchedules({ workspace, initialRun = '', rememberRun, navigate, onExpired }) {
   const [history, setHistory] = useState(false)
+  const [catalogRun] = useState(initialRun)
   const [selected, setSelected] = useState(String(initialRun))
   return <><h1>Published schedules</h1>
     <div className="filterbar">
       <Button aria-pressed={!history} onClick={() => setHistory(false)}>Published routes</Button>
       <Button aria-pressed={history} onClick={() => setHistory(true)}>Schedule history and revisions</Button>
     </div>
-    {history ? <Suspense fallback={<Pending />}><PmtHistory workspace={workspace} initialRun={selected} onExpired={onExpired} /></Suspense> :
-      <PublishedRoutes workspace={workspace} initialRun={initialRun} selected={selected} setSelected={setSelected} navigate={navigate} onExpired={onExpired} />}
+    {history ? <Suspense fallback={<Pending />}><PmtHistory workspace={workspace} initialRun={selected} rememberRun={rememberRun} onExpired={onExpired} /></Suspense> :
+      <PublishedRoutes workspace={workspace} initialRun={catalogRun} selected={selected} setSelected={setSelected} rememberRun={rememberRun} navigate={navigate} onExpired={onExpired} />}
   </>
 }
 
-function PublishedRoutes({ workspace, initialRun, selected, setSelected, navigate, onExpired }) {
+function PublishedRoutes({ workspace, initialRun, selected, setSelected, rememberRun, navigate, onExpired }) {
   const base = 'workspaces/' + workspace + '/published-schedules'
   const { data, error } = useResource(base + '?' + new URLSearchParams({ catalog: 'exports', selected: initialRun }), onExpired)
   const run = selected ? data?.find(row => String(row.id) === selected) : data?.[0]
+  useEffect(() => {
+    if (run) {
+      rememberRun(String(run.id))
+      if (!selected) setSelected(String(run.id))
+    }
+  }, [run, selected, setSelected, rememberRun])
   return <>
     {!data ? <Pending error={error} /> : !run && selected ? <Panel title="Schedule unavailable">
       <p role="alert">The selected schedule is no longer available in this workspace.</p>

@@ -49,7 +49,7 @@ const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores'
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment'])
-const planPages = new Set(['PMT Monthly Scheduler', 'Schedule reconciliation'])
+const planPages = new Set(['PMT Monthly Scheduler', 'Schedule reconciliation', 'Published schedules'])
 const legacyUrl = (page, workspace, run) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
   ...(run && planPages.has(page) ? { fp_run: run } : {}),
@@ -128,8 +128,9 @@ function App() {
   useEffect(() => {
     if (!session || !workspace) return
     const parameters = new URLSearchParams({ page, workspace })
+    if (page === 'Published schedules' && initialRun) parameters.set('run', initialRun)
     window.history.replaceState(null, '', '/?' + parameters)
-  }, [page, workspace, session])
+  }, [page, workspace, session, initialRun])
   const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null); setDrilldown(null) }, [])
   const loadSession = useCallback(async () => {
     const current = await api('session')
@@ -252,7 +253,7 @@ function App() {
           <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
             initial={context} />
         </Suspense>}
-        {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} navigate={navigate} onExpired={expire} />}
+        {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} role={session.user.role}
           initialLayer={context?.layer} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire}
