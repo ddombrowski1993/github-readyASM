@@ -1,3 +1,4 @@
+import { shade } from './assignmentLayer'
 import React, { lazy, Suspense, useState } from 'react'
 import PlanningScope from './PlanningScope'
 import PmtExportReview from './PmtExportReview'
@@ -145,6 +146,8 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
   const [overrides, setOverrides] = useState({})
   const [options, setOptions] = useState({ avoid_weekends: true, avoid_holidays: true, avoid_pto: true })
   const [draft, setDraft] = useState(null)
+  const reviewAnchor = React.useRef(null)
+  const [generating, setGenerating] = useState(false)
   const [review, setReview] = useState(null)
   const [edits, setEdits] = useState([])
   const [editorOpen, setEditorOpen] = useState(false)
@@ -202,12 +205,14 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
     if (busy || !ready) return
     invalidate()
     setBusy(true)
+    setGenerating(true)
     try {
       setDraft(await api(endpoint + '/draft', request(draftParameters())))
+      setNotice('Draft generated. Review stops and unscheduled work before publishing.')
     } catch (error) {
       if (error.status === 401) onExpired()
       else setProblem(error.message)
-    } finally { setBusy(false) }
+    } finally { setBusy(false); setGenerating(false) }
   }
   async function publish(save) {
     setBusy(true); setProblem(''); setNotice('')
@@ -285,7 +290,10 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
       else setProblem(error.message)
     } finally { setBusy(false) }
   }
-  return <Panel title="Build draft" subtitle="Choose the cycle, release stores, and review the generated stops and overflow.">
+  return <Panel title="Build draft" action={draft && <Button variant="primary" onClick={() => {
+    reviewAnchor.current?.focus()
+    reviewAnchor.current?.scrollIntoView({block:'start'})
+  }}>Review draft schedule</Button>} subtitle="Choose the cycle, release stores, and review the generated stops and overflow.">
     {!temporary && <Button icon={MapPin} disabled={busy} onClick={() => setLocations(!locations)}>
       {locations ? 'Close home locations' : 'Missing home locations'}
     </Button>}
@@ -358,7 +366,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
       </details>}
       <CycleCapacity months={months} rows={capacity} missingRelease={missingRelease} />
       <div className="inline-edit">
-        <Button type="submit" variant="primary" icon={CalendarDays} disabled={busy || !ready}>Generate draft</Button>
+        <Button type="submit" variant="primary" icon={CalendarDays} disabled={busy || !ready}>{generating ? 'Generating draft…' : 'Generate draft'}</Button>
         {!temporary && <>
           <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />Confirm saving targets to employee profiles</label>
           <Button type="button" disabled={busy || !targetsValid || !confirm} onClick={saveTargets}>Save monthly targets</Button>
@@ -369,6 +377,13 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
     {draft && <>
+      <div ref={reviewAnchor} tabIndex={-1} className="filterbar" aria-label="Generated draft summary">
+        <b>Draft · {start} – {end}</b>
+        <span>{capacity.length} technicians</span>
+        <span>{capacity.reduce((sum,row) => sum + row.assigned_stores,0)} released</span>
+        <span>{draft.draft.length} scheduled</span><span>{draft.unscheduled.length} unscheduled</span>
+        <span>Monthly targets · {[...new Set(capacity.map(row => row.monthly_target))].join(', ')}</span>
+      </div>
       <p className="thresholds">Draft preview · {draft.draft.length} stops proposed · {draft.unscheduled.length} unscheduled</p>
       {!!draft.routes.length && <>
         <h3>Route comparison</h3>
@@ -376,7 +391,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
         <Grid id="employee_id" rows={draft.routes} columns={{ technician: 'Technician', direction: 'Route choice',
           stops: 'Stops', within: 'Miles within months', miles: 'Full route miles', recommended: 'Recommended route miles' }} />
       </>}
-      {!!draft.draft.length && <SchedulePreview rows={draft.draft} months={draft.months} dateField="schedule_date"
+      {!!draft.draft.length && <SchedulePreview rows={draft.draft} overflow={draft.unscheduled} technicians={data.technicians} months={draft.months} dateField="schedule_date"
         orderField="sequence_number" technicianField="technician" download={downloadDraft} busy={busy || editorOpen}
         useRange={(first, last) => { setStart(first); setEnd(last); setRunName(''); invalidate() }} />}
       {!!draft.unscheduled.length && <Grid id="store_id" rows={draft.unscheduled.map(row => ({ ...row,
@@ -708,15 +723,20 @@ function PriorityRoute({ data, endpoint, onExpired, refresh }) {
   </Panel>
 }
 
-function SchedulePreview({ rows, dateField, orderField, technicianField, months, download, useRange, busy }) {
+function SchedulePreview({ rows, overflow = [], technicians = [], dateField, orderField, technicianField, months, download, useRange, busy }) {
   const [show, setShow] = useState(false)
   const [technician, setTechnician] = useState('')
   const [first, setFirst] = useState('')
   const [last, setLast] = useState('')
+  const [highlight, setHighlight] = useState(null)
+  const [hidden, setHidden] = useState([])
+  const [showRemaining, setShowRemaining] = useState(false)
+  const [showBases, setShowBases] = useState(false)
   const owner = row => String(row.employee_id ?? row[technicianField])
   const names = new Map(rows.map(row => [owner(row), row[technicianField]]))
   const selectedOwner = names.has(technician) ? technician : ''
   const scoped = rows.filter(row => !selectedOwner || owner(row) === selectedOwner)
+  if (months) scoped.sort((a,b) => a.month_start.localeCompare(b.month_start) || a[orderField] - b[orderField])
   const monthOf = row => (row.month_start || row[dateField])?.slice(0, 7)
   const dates = [...new Set(scoped.map(monthOf))].filter(Boolean).sort()
   const start = dates.includes(first) ? first : dates[0]
@@ -736,19 +756,46 @@ function SchedulePreview({ rows, dateField, orderField, technicianField, months,
     if (previous.has(row.employee_id)) full += row.bridge
     previous.add(row.employee_id)
   }
-  const routes = new Map()
-  if (show) for (const row of visible) {
-    if (!Number.isFinite(row.latitude) || !Number.isFinite(row.longitude)) continue
+  const byMonth = months && selectedOwner && start !== end
+  const keys = byMonth ? dates : [...names.keys()]
+  const paint = row => row.overflow ? '#717780' : shade(keys.indexOf(byMonth ? monthOf(row) : owner(row)))
+  const located = row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude)
+    && Math.abs(row.latitude) <= 90 && Math.abs(row.longitude) <= 180
+  const shown = visible.filter(row => !byMonth || !hidden.includes(monthOf(row)))
+  const missing = shown.filter(row => !located(row))
+  const inventory = new Map(technicians.flatMap(person => person.stores.map(store => [store.store_id,store])))
+  const remaining = overflow.filter(row => !selectedOwner || owner(row) === selectedOwner).map(row => ({
+    ...inventory.get(row.store_id), store_id:row.store_id, store_number:row['Store Number'],
+    technician:row.Technician, overflow:true, status:row.Reason
+  }))
+  const bases = new Map()
+  const routes = []
+  const routeColors = []
+  const prior = new Map()
+  for (const row of shown) {
     const key = owner(row)
-    if (!routes.has(key)) routes.set(key, [])
-    routes.get(key).push([row.longitude, row.latitude])
+    const previous = prior.get(key)
+    if (previous && located(previous) && located(row) && previous.routeOrder + 1 === row.routeOrder) {
+      routes.push([[previous.longitude,previous.latitude],[row.longitude,row.latitude]])
+      routeColors.push(paint(row))
+    }
+    prior.set(key,row)
+    if (showBases && !bases.has(key)) bases.set(key, {
+      name:names.get(key), latitude:row.home_latitude, longitude:row.home_longitude
+    })
+  }
+  const points = [...shown, ...(showRemaining ? remaining : [])].map(row => ({ ...row,id:row.store_id }))
+  function select(id) {
+    setHighlight(id)
+    setShow(true)
+    setHidden([])
   }
   const filters = { map_employee: Number(selectedOwner), map_start: start, map_end: end }
   return <>
     <div className="map-selection">
       <Select label="Preview technician" value={selectedOwner} options={[{ label: 'All technicians', value: '' },
         ...Array.from(names, ([value, label]) => ({ value, label }))]}
-        onChange={id => { setTechnician(id); setFirst(''); setLast('') }} />
+        onChange={id => { setTechnician(id); setFirst(''); setLast(''); setHidden([]); setHighlight(null) }} />
       {months && <>
         <Select label="Route start month" value={start} options={dates} onChange={value => {
           setFirst(value)
@@ -779,16 +826,31 @@ function SchedulePreview({ rows, dateField, orderField, technicianField, months,
       </div> : <p className="thresholds">Choose a technician to download their route map and stop list.</p>}
     </>}
     {show && <Suspense fallback={<Pending />}>
-      <p className="thresholds">Dashed lines show proposed stop order, not driving directions.</p>
-      <GeographicMap title="PMT draft route map" stores={visible.map(row => ({ ...row, id: row.store_id }))}
-        fitKey={[selectedOwner, start, end].join(':')} routes={[...routes.values()]}
-        numberFor={row => row.routeOrder}
+      <p role="status">{shown.length - missing.length} mapped · {missing.length} without usable coordinates · {visible.length - shown.length} hidden · {visible.length} scheduled in range</p>
+      {!!missing.length && <p>Unmapped stores · {missing.map(row=>row.store_number).join(', ')}</p>}
+      <div className="map-legend">
+        {keys.filter(key => !byMonth || inRange(key)).map(key => <label key={key} className="checkbox-row">
+          {byMonth && <input type="checkbox" checked={!hidden.includes(key)}
+            onChange={e => setHidden(e.target.checked ? hidden.filter(m=>m!==key) : [...hidden,key])} />}
+          <i style={{background:shade(keys.indexOf(key))}} />{byMonth ? key : names.get(key)}
+        </label>)}
+        {months && <label className="checkbox-row"><input type="checkbox" checked={showBases} onChange={e=>setShowBases(e.target.checked)} />Show technician bases</label>}
+        {!!remaining.length && <label className="checkbox-row"><input type="checkbox" checked={showRemaining} onChange={e=>setShowRemaining(e.target.checked)} />
+          Released but unscheduled · {remaining.filter(located).length} of {remaining.length} mappable</label>}
+      </div>
+      <p className="thresholds">Dashed lines show proposed stop order, not driving directions. Follow increasing numbers from first to final stop. Visibility affects only the map.</p>
+      <GeographicMap title="PMT draft route map" stores={points}
+        fitKey={[selectedOwner, start, end, showRemaining].join(':')} routes={routes} routeColors={routeColors}
+        colorFor={paint} numberFor={row => row.routeOrder} bases={[...bases.values()]} selected={highlight == null ? [] : [highlight]}
+        onStore={months ? id => {if (shown.some(row=>row.store_id===id)) setHighlight(id)} : undefined}
+        selectOnMarker={!!months}
         haloFor={row => !months && row.Priority && '#c2410c'}
-        describe={row => [row[technicianField], 'Route stop ' + row.routeOrder,
-          months && row.month + ' · Monthly stop ' + row[orderField], row[dateField]?.slice(0, 10),
-          row.address || row.store_address, row.city || row.store_city, !months && row.Reason].filter(Boolean)} />
+        describe={row => [row[technicianField], row.overflow ? 'Released · Unscheduled' : 'Route stop ' + row.routeOrder,
+          row.routeOrder===1 && 'First stop', row.routeOrder===positions.get(owner(row)) && 'Final stop',
+          months && !row.overflow && row.month + ' · Monthly stop ' + row[orderField], row[dateField]?.slice(0, 10),
+          row.address || row.store_address, row.city || row.store_city, row.status, !months && row.Reason].filter(Boolean)} />
     </Suspense>}
-    {months ? <DraftStops key={[selectedOwner, start, end].join(':')} rows={visible} /> :
+    {months ? <DraftStops highlight={highlight} select={select} key={[selectedOwner, start, end].join(':')} rows={visible} /> :
       <Grid id="store_id" rows={visible.map(row => ({ ...row, [dateField]: row[dateField]?.slice(0, 10),
         priorityLabel: row.Priority ? 'Priority' : 'Normal' }))}
         columns={{ routeOrder: 'Overall stop', store_number: 'Store', priorityLabel: 'Priority', Reason: 'Reason',
@@ -796,11 +858,15 @@ function SchedulePreview({ rows, dateField, orderField, technicianField, months,
   </>
 }
 
-function DraftStops({ rows }) {
+function DraftStops({ rows, highlight, select }) {
   const [search, setSearch] = useState('')
   const [full, setFull] = useState(false)
   const [page, setPage] = useState(1)
   const q = search.trim().toLowerCase()
+  React.useEffect(() => {
+    const index = rows.findIndex(row => row.store_id === highlight)
+    if (index >= 0) { setSearch(''); setPage(Math.floor(index / 25) + 1) }
+  }, [highlight])
   const matches = !q ? rows : rows.filter(row =>
     [row.technician, row.store_number, row.address, row.city, row.state, row.zip, row.status, row.notes]
       .some(value => String(value ?? '').toLowerCase().includes(q)))
@@ -812,7 +878,10 @@ function DraftStops({ rows }) {
       <Button aria-pressed={full} onClick={() => setFull(!full)}>{full ? 'Hide additional fields' : 'Show full draft fields'}</Button>
     </div>
     <p className="thresholds">Search filters this list only. Route numbers follow each technician across the selected months.</p>
-    <Grid id="store_id" rows={stops.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10),
+    <Grid id="store_id" rows={stops.map(row => ({ ...row,
+      routeOrder:<Button variant={highlight === row.store_id ? 'primary' : 'secondary'} aria-pressed={highlight === row.store_id}
+        aria-label={'Highlight store ' + row.store_number} onClick={() => select(row.store_id)}>{row.routeOrder}</Button>,
+      schedule_date: row.schedule_date?.slice(0, 10),
       month_start: row.month_start?.slice(0, 10), miles_from_previous_stop: row.miles_from_previous_stop?.toFixed(1),
     }))} columns={{ technician: 'Technician', routeOrder: 'Route stop', sequence_number: 'Monthly stop',
       store_number: 'Store', month: 'Month', schedule_date: 'Date', address: 'Address', city: 'City', state: 'State',
