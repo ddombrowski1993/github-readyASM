@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 from sqlalchemy import inspect, text
 
-from src.auth import account_db_path, accessible_accounts_for_current_user, list_app_users
+from src.auth import account_db_path, accessible_accounts, accessible_accounts_for_current_user, list_app_users, using_hosted_database
 from src.dashboard_schedule import LATEST_UNSCHEDULED_SQL
 
 
@@ -367,7 +367,14 @@ def workspace_operational_counts(account, session, schema, *, tables=None):
 
 def manager_rollup_accounts(current_user_id, include_self=False):
     accounts = accessible_accounts_for_current_user()
-    users_by_id = {int(user["id"]): user for user in list_app_users()}
+    if using_hosted_database():
+        # Admin comparison is restricted to the selected manager's reporting line.
+        if not any(row["id"] == current_user_id and row.get("account_role") == "Manager" for row in accounts):
+            return []
+        accounts = accessible_accounts(accounts, current_user_id, "Manager")
+        users_by_id = {int(user["id"]): user for user in accounts}
+    else:
+        users_by_id = {int(user["id"]): user for user in list_app_users()}
     managed = [
         account for account in accounts
         if (include_self and int(account["id"]) == int(current_user_id)) or int(account["id"]) != int(current_user_id)
@@ -378,8 +385,43 @@ def manager_rollup_accounts(current_user_id, include_self=False):
 
 
 def manager_rollup_dataframe(current_user_id, include_self=False):
+    if using_hosted_database():
+        from src.react_management import REQUIRED
+
+        rows = []
+        for account, session, schema in _hosted_areas(current_user_id, include_self):
+            tables = set(inspect(session.connection()).get_table_names(schema=schema))
+            if REQUIRED.issubset(tables):
+                rows.append(workspace_operational_counts(account, session, schema, tables=tables))
+            else:
+                _warn_unavailable(account)
+        return pd.DataFrame(rows)
     rows = [_workspace_counts(account) for account in manager_rollup_accounts(current_user_id, include_self=include_self)]
     return pd.DataFrame(rows)
+
+
+def _warn_unavailable(account):
+    import streamlit as st
+    st.warning("Reporting data unavailable for " + _account_label(account) + ". This area is excluded.")
+
+
+def _hosted_areas(current_user_id, include_self):
+    from src.database import get_engine
+    from src.react_workflows import workspace_session
+
+    accounts = manager_rollup_accounts(current_user_id, include_self)
+    engine = get_engine(schema="")
+    seen = set()
+    for account in accounts:
+        slug = account.get("account_slug")
+        if not slug or slug in seen:
+            _warn_unavailable(account)
+            continue
+        seen.add(slug)
+        schema = "fp_" + slug
+        with workspace_session(engine, schema) as session:
+            session.execute(text("set transaction read only"))
+            yield account, session, schema
 
 
 def manager_rollup_totals(df):
@@ -438,6 +480,22 @@ def manager_rollup_totals(df):
 
 def manager_rollup_query(current_user_id, sql, params=None, include_self=False):
     frames = []
+    if using_hosted_database():
+        from sqlalchemy.exc import SQLAlchemyError
+
+        for account, session, _ in _hosted_areas(current_user_id, include_self):
+            try:
+                df = pd.read_sql_query(text(sql), session.connection(), params=params or {})
+            except (SQLAlchemyError, pd.errors.DatabaseError):
+                _warn_unavailable(account)
+                continue
+            if not df.empty:
+                fields = {"Roll-Up Manager": account["rollup_manager"], "Managed Area": _account_label(account),
+                          "Managed Email": account["email"], "Managed Position": account.get("position_title", ""),
+                          "Managed S Number": account.get("s_number", ""), "Managed City": account.get("city", ""),
+                          "Managed State": account.get("state", "")}
+                frames.append(df.assign(**fields)[[*fields, *df.columns]])
+        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     for account in manager_rollup_accounts(current_user_id, include_self=include_self):
         db_path = account_db_path(account["account_slug"])
         if not db_path.exists():
@@ -445,7 +503,12 @@ def manager_rollup_query(current_user_id, sql, params=None, include_self=False):
         label = _account_label(account)
         conn = sqlite3.connect(db_path)
         try:
-            df = pd.read_sql_query(sql, conn, params=params or {})
+            from src.site_visit_planning import MANAGED_VISITS, managed_visits_sql
+            query = sql
+            if sql == MANAGED_VISITS:
+                fields = {row[1] for row in conn.execute("pragma table_info(site_visits)")}
+                query = managed_visits_sql("sv.followup_needed" if "followup_needed" in fields else "sv.next_action")
+            df = pd.read_sql_query(query, conn, params=params or {})
         except Exception:
             df = pd.DataFrame()
         finally:

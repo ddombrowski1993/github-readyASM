@@ -3521,6 +3521,49 @@ def test_managed_attendance_rollup_preserves_manager_scope(api_environment):
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+def test_hosted_legacy_manager_queries(api_environment, monkeypatch):
+    import ast
+    from src import database, manager_rollup as legacy
+    from src.react_management import managed_dashboard
+    from src.react_followups import followup_base_query
+    from src.schedule_views import MANAGED_PMT_RUNS
+    from src.weather import brand_weather_team_query
+
+    with api_environment.connect() as conn:
+        accounts = [dict(row) for row in conn.execute(text("""
+            select id, username, email, first_name, last_name, account_slug, manager_user_id,
+                   account_role, account_role as role from public.app_users where active=1
+        """)).mappings()]
+    monkeypatch.setattr(legacy, "using_hosted_database", lambda: True)
+    monkeypatch.setattr(legacy, "accessible_accounts_for_current_user", lambda: accounts)
+    monkeypatch.setattr(legacy, "list_app_users", lambda: accounts)
+    monkeypatch.setattr(legacy, "_warn_unavailable", lambda account: pytest.fail("Unexpected excluded workspace"))
+    monkeypatch.setattr(database, "get_engine", lambda schema: api_environment)
+    scoped = managed_dashboard(api_environment, accounts, 1, "2")
+    original = legacy.manager_rollup_dataframe(2)
+    assert original["Managed Area"].tolist() == ["member Sample"]
+    assert legacy.manager_rollup_totals(original) == scoped["totals"]
+    assert legacy.manager_rollup_dataframe(3).empty
+    from src.site_visit_planning import MANAGED_VISITS
+    queries = [MANAGED_PMT_RUNS, brand_weather_team_query(), followup_base_query(), MANAGED_VISITS]
+    for page in (Path(__file__).resolve().parents[1] / "pages").glob("*.py"):
+        tree = ast.parse(page.read_text(encoding="utf-8-sig"))
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "manager_rollup_query"
+                    and isinstance(node.args[1], ast.Constant)):
+                queries.append(node.args[1].value)
+    assert len(queries) >= 13
+    for sql in queries:
+        records = legacy.manager_rollup_query(2, sql, {
+            "start_date":"2027-01-01", "end_date":"2027-01-31", "year_start":"2027-01-01", "year_end":"2027-12-31",
+        })
+        assert records.empty or set(records["Managed Area"]) == {"member Sample"}
+    result = legacy.manager_rollup_query(2, "select current_setting('transaction_read_only') as mode, store_number from stores")
+    assert result["mode"].tolist() == ["on"] and result["store_number"].tolist() == ["101"]
+    accounts[:] = [row for row in accounts if row["id"] != 2]
+    assert legacy.manager_rollup_query(2, "select store_number from stores").empty
+
+
 def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, monkeypatch, tmp_path):
     import sqlite3
     import pandas as pd
@@ -3549,6 +3592,7 @@ def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, 
     by_name = {account["username"]: account for account in accounts}
     monkeypatch.setattr(manager_rollup, "list_app_users", lambda: accounts)
     monkeypatch.setattr(manager_rollup, "account_db_path", lambda slug: tmp_path / f"{slug}.db")
+    monkeypatch.setattr(manager_rollup, "using_hosted_database", lambda: False)
     monkeypatch.setattr(utils, "is_all_managed_view", lambda: True)
     for name in ("apply_theme", "sidebar_nav", "page_header"):
         monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)
@@ -5022,6 +5066,20 @@ def test_guide_browser(api_environment, monkeypatch):
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_hybrid_pmt_browser(api_environment, tmp_path):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('Newer plan','2028-01-01','2028-06-30',6,10,'Published',now(),now())
+        """)
+    run_hybrid_browser(tmp_path, "hybrid_pmt.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_hybrid_manager_browser(api_environment, tmp_path):
+    run_hybrid_browser(tmp_path, "hybrid_manager.cjs")
+
+
+def run_hybrid_browser(tmp_path, script):
     import shutil
     import socket
     import subprocess
@@ -5030,11 +5088,6 @@ def test_hybrid_pmt_browser(api_environment, tmp_path):
     from urllib.request import urlopen
     from contextlib import ExitStack
 
-    with api_environment.begin() as conn:
-        conn.exec_driver_sql("""
-            insert into fp_member.pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
-            values ('Newer plan','2028-01-01','2028-06-30',6,10,'Published',now(),now())
-        """)
     # Run the actual supervisor without developer secrets or production settings.
     for folder in ("src", "pages", "deploy"):
         (tmp_path / folder).mkdir()
@@ -5069,7 +5122,7 @@ def test_hybrid_pmt_browser(api_environment, tmp_path):
                 time.sleep(0.2)
         else:
             pytest.fail("Local hybrid gateway failed its health check")
-        subprocess.run(["node", "tests/browser/hybrid_pmt.cjs", ports[0]], check=True, timeout=180)
+        subprocess.run(["node", "tests/browser/" + script, ports[0]], check=True, timeout=180)
     finally:
         server.terminate()
         server.wait(timeout=20)
@@ -8872,6 +8925,7 @@ def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment,
     by_name = {account["username"]: account for account in accounts}
     monkeypatch.setattr(manager_rollup, "list_app_users", lambda: accounts)
     monkeypatch.setattr(manager_rollup, "account_db_path", lambda slug: tmp_path / f"{slug}.db")
+    monkeypatch.setattr(manager_rollup, "using_hosted_database", lambda: False)
     monkeypatch.setattr(utils, "is_all_managed_view", lambda: True)
     for name in ("apply_theme", "sidebar_nav", "page_header"):
         monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)
@@ -9434,6 +9488,7 @@ def test_managed_deferred_matches_streamlit_and_authorized_scope(api_environment
     by_name = {account["username"]: account for account in accounts}
     monkeypatch.setattr(manager_rollup, "list_app_users", lambda: accounts)
     monkeypatch.setattr(manager_rollup, "account_db_path", lambda slug: tmp_path / f"{slug}.db")
+    monkeypatch.setattr(manager_rollup, "using_hosted_database", lambda: False)
     monkeypatch.setattr(utils, "is_all_managed_view", lambda: True)
     for name in ("apply_theme", "sidebar_nav", "page_header"):
         monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)

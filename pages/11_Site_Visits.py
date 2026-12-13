@@ -11,7 +11,7 @@ from src.manager_rollup import manager_rollup_query
 from src.maps import render_plain_table
 from src.models import SiteVisit
 from src.pdf_reports import build_pdf_report, pdf_bytes
-from src.site_visit_planning import plan_visit_dates, visits_needed_per_week
+from src.site_visit_planning import MANAGED_VISITS, plan_visit_dates, visits_needed_per_week
 from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, sidebar_nav
 
 
@@ -26,19 +26,12 @@ if is_all_managed_view():
     year_end = date(today.year, 12, 31)
     visits_rollup = manager_rollup_query(
         effective_rollup_user_id(),
-        """
-        select s.store_number, s.address, s.city, s.state,
-               sv.visit_date, sv.scheduled_date, sv.status, sv.visit_type, sv.comments, sv.followup_needed
-        from site_visits sv
-        left join stores s on s.id = sv.store_id
-        where coalesce(sv.visit_date, sv.scheduled_date) between :year_start and :year_end
-        order by coalesce(sv.visit_date, sv.scheduled_date) desc
-        """,
+        MANAGED_VISITS,
         {"year_start": year_start.isoformat(), "year_end": year_end.isoformat()},
     )
     active_stores = manager_rollup_query(
         effective_rollup_user_id(),
-        "select store_number from stores where active = 1",
+        "select store_number from stores where active is true",
     )
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Managed Areas", active_stores["Managed Area"].nunique() if not active_stores.empty else 0)

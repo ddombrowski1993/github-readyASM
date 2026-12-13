@@ -50,16 +50,17 @@ const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores'
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment', 'Carryover & Backlog'])
 const planPages = new Set(['PMT Monthly Scheduler', 'Schedule reconciliation', 'Published schedules'])
-const legacyUrl = (page, workspace, run, history = false, technician) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
+const legacyUrl = (page, workspace, run, history = false, technician, manager) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
   ...(run && planPages.has(page) ? { fp_run: run } : {}),
   ...(history && page === 'Published schedules' ? { fp_history: '1' } : {}),
   ...(technician && page === 'Carryover & Backlog' ? { fp_technician: technician } : {}),
+  ...(manager && page === 'Manager tools' ? { fp_manager: manager } : {}),
 })
 function browserSelection() {
   const params = new URLSearchParams(window.location.search)
   return { page: params.get('page'), workspace: params.get('workspace'), run: params.get('run'),
-    technician: params.get('technician'), history: params.get('history') === '1' }
+    technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1' }
 }
 
 function Login({ enter, startupError }) {
@@ -122,6 +123,7 @@ function App() {
   const rememberRun = useCallback((run, history = false) => setScheduleLink(run ? { workspace, run: String(run), history } : null), [workspace])
   const [drilldown, setDrilldown] = useState(null)
   const context = drilldown?.workspace === workspace ? drilldown : null
+  const manager = page === 'Manager tools' ? context?.manager || '' : ''
   const rememberTechnician = useCallback((technician, scope) => {
     setDrilldown({ workspace, technician, scope })
   }, [workspace])
@@ -139,14 +141,19 @@ function App() {
     if (planPages.has(page) && initialRun) parameters.set('run', initialRun)
     if (savedHistory) parameters.set('history', '1')
     if (carryoverTech) parameters.set('technician', carryoverTech)
+    if (manager) parameters.set('manager', manager)
     window.history.replaceState(null, '', '/?' + parameters)
-  }, [page, workspace, session, initialRun, savedHistory, carryoverTech])
+  }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager])
   const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null); setDrilldown(null) }, [])
   const loadSession = useCallback(async () => {
     const current = await api('session')
     const requested = browserSelection()
     const allowed = current.workspaces.some(row => row.id === requested.workspace)
     setWorkspace(allowed ? requested.workspace : String(current.user.id))
+    if (allowed && requested.page === 'Manager tools' && ['Manager','Admin'].includes(current.user.role)
+        && /^[1-9]\d{0,9}$/.test(requested.manager) && Number(requested.manager) <= 2147483647) {
+      setDrilldown({workspace: requested.workspace, manager: requested.manager})
+    }
     if (allowed && requested.page === 'Carryover & Backlog' && /^[1-9]\d{0,9}$/.test(requested.technician)
         && Number(requested.technician) <= 2147483647) {
       setDrilldown({workspace: requested.workspace, technician: requested.technician, scope: 'assigned'})
@@ -216,7 +223,7 @@ function App() {
         {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
         <div className="legacy-toolbar">
           {!comparisonPages.has(page) && <small>Some actions on this page are still available only in the legacy interface.</small>}
-          <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
+          <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
@@ -232,6 +239,7 @@ function App() {
         {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />}
         {page === 'Manager tools' && ['Manager', 'Admin'].includes(session.user.role) && <Suspense fallback={<p role="status">Loading managed areas…</p>}>
           <ManagerTools workspace={workspace} navigate={navigate} onExpired={expire}
+            manager={manager} setManager={value => setDrilldown({workspace, manager: value})}
             openEquipment={source => {
               setWorkspace(source.workspace)
               navigate('equipment')

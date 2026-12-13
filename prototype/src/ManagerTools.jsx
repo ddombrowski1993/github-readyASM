@@ -249,9 +249,8 @@ function ManagedEquipment({ manager, onExpired, openEquipment }) {
 }
 
 
-export default function ManagerTools({ navigate, onExpired, openArea, openEquipment, workspace }) {
+export default function ManagerTools({ navigate, onExpired, openArea, openEquipment, workspace, manager, setManager }) {
   const [accounts, setAccounts] = useState(false)
-  const [manager, setManager] = useState('')
   const [revision, setRevision] = useState(0)
   const { data, error } = useResource('managed-dashboard?' + new URLSearchParams({ manager, revision }), onExpired)
   return <>

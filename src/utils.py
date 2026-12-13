@@ -987,6 +987,12 @@ def hybrid_return_link(*, analytics_page=None):
     label = {"dashboard": "Dashboard", "equipment": "Equipment Reporting"}.get(page, page)
     workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
     params = {"page": page, "workspace": workspace or ""}
+    if page == "Manager tools" and st.session_state.get("manager_rollup_active"):
+        original = st.session_state.get("_hybrid_manager_return")
+        if original:
+            params["workspace"] = original
+        if workspace and workspace != st.session_state.get("user_id"):
+            params["manager"] = workspace
     if page in _PMT_COMPARISON_KEYS and not st.session_state.get("manager_rollup_active"):
         if (page == "Published schedules" and st.query_params.get("fp_history") == "1"
                 and st.query_params.get("fp_workspace") == str(workspace)):
@@ -1035,9 +1041,22 @@ def sidebar_nav():
     account_role = st.session_state.get("account_role", "User")
     if hybrid_session_active():
         hint = st.query_params.get("fp_workspace")
-        if hint and st.session_state.get("_hybrid_workspace_hint") != hint:
-            st.session_state["_hybrid_workspace_hint"] = hint
+        comparison = st.query_params.get("fp_page") == "Manager tools"
+        requested_manager = st.query_params.get("fp_manager") if comparison else None
+        if comparison and account_role == "Manager" and not requested_manager:
+            requested_manager = str(st.session_state.get("user_id"))
+        selection = (hint, requested_manager)
+        if hint and st.session_state.get("_hybrid_workspace_hint") != selection:
+            st.session_state["_hybrid_workspace_hint"] = selection
+            st.session_state.pop("_hybrid_manager_return", None)
             target = next((row for row in accounts if str(row["id"]) == hint), None)
+            if target and requested_manager and account_role in {"Admin", "Manager"}:
+                manager = next((row for row in accounts if row["account_role"] == "Manager"
+                                and str(row["id"]) == requested_manager), None)
+                if manager and (account_role == "Admin" or manager["id"] == st.session_state.get("user_id")):
+                    st.session_state["_hybrid_manager_return"] = target["id"]
+                    switch_workspace(manager["account_slug"], "All Managed Users", manager_rollup_active=True,
+                                     effective_user_id=manager["id"])
             if target and target["account_slug"] != st.session_state.get("active_account_slug"):
                 for key in ("admin_impersonate_workspace_selector", "manager_workspace_selector", "sidebar_workspace_selector"):
                     st.session_state.pop(key, None)

@@ -100,7 +100,7 @@ if is_all_managed_view():
         left join teams pt on pt.id = s.assigned_pmt_team_id
         left join teams bt on bt.id = s.assigned_brand_team_id
         left join teams ct on ct.id = s.assigned_calibration_team_id
-        where s.active = 1
+        where s.active is true
         order by s.store_number
         """,
     )

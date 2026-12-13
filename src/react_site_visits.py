@@ -44,14 +44,10 @@ def year_dates(today):
 
 
 def managed_queue(engine, accounts, user_id, query, params):
+    from src.site_visit_planning import MANAGED_VISITS
+
     bounds = year_dates(date.today())
-    visits, unavailable = managed_workspace_frame(engine, accounts, user_id, """
-        select s.store_number, s.address, s.city, s.state, sv.visit_date, sv.scheduled_date, sv.status,
-               sv.visit_type, sv.comments, coalesce(to_jsonb(sv)->>'followup_needed', sv.next_action) as followup_needed
-        from site_visits sv left join stores s on s.id = sv.store_id
-        where coalesce(sv.visit_date, sv.scheduled_date) between :year_start and :year_end
-        order by coalesce(sv.visit_date, sv.scheduled_date) desc, sv.id
-    """, {"site_visits", "stores"}, bounds)
+    visits, unavailable = managed_workspace_frame(engine, accounts, user_id, MANAGED_VISITS, {"site_visits", "stores"}, bounds)
     stores, _ = managed_workspace_frame(engine, accounts, user_id,
                                         "select store_number from stores where active is true", {"stores"})
     totals = {
