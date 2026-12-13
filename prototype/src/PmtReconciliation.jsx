@@ -171,7 +171,7 @@ function PackagePreview({ workspace, run, snapshot, revision, onExpired }) {
   </>
 }
 
-export default function PmtReconciliation({ workspace, initialRun = '', navigate, onExpired }) {
+export default function PmtReconciliation({ workspace, initialRun = '', rememberRun, navigate, onExpired }) {
   const local = new Date()
   const today = new Date(local.getTime() - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
   const [date, setDate] = useState(today)
@@ -266,8 +266,10 @@ export default function PmtReconciliation({ workspace, initialRun = '', navigate
           onChange={event => {
             if (event.target.value) { setPreset(''); setDate(event.target.value); resetComparison() }
           }} /></label>
-        <Select label="Published schedule" value={run} disabled={busy} onChange={value => { setRun(value); resetComparison() }}
-          options={[{ value: '', label: 'All saved schedules' }, ...(data?.runs ?? []).map(row => ({
+        <Select label="Published schedule" value={run} disabled={busy} onChange={value => { setRun(value); rememberRun?.(value); resetComparison() }}
+          options={[{ value: '', label: 'All saved schedules' },
+            ...(run && !data ? [{value: run, label: '#' + run + (error ? ' · Unavailable' : ' · Loading…')}] : []),
+            ...(data?.runs ?? []).map(row => ({
             value: String(row.id), label: '#' + row.id + ' · ' + row.run_name,
           }))]} />
         <label className="checkbox-row"><input type="checkbox" disabled={busy} checked={allDates}

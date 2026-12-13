@@ -4340,6 +4340,61 @@ def test_guide_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "guide.cjs")
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_hybrid_pmt_browser(api_environment, tmp_path):
+    import shutil
+    import socket
+    import subprocess
+    import sys
+    import time
+    from urllib.request import urlopen
+    from contextlib import ExitStack
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('Newer plan','2028-01-01','2028-06-30',6,10,'Published',now(),now())
+        """)
+    # Run the actual supervisor without developer secrets or production settings.
+    for folder in ("src", "pages", "deploy"):
+        (tmp_path / folder).mkdir()
+        for source in Path(folder).iterdir():
+            if source.suffix in (".py", ".mjs"):
+                shutil.copy(source, tmp_path / source)
+    shutil.copy("app.py", tmp_path)
+    (tmp_path / "prototype").mkdir()
+    (tmp_path / "prototype/dist").symlink_to(Path(os.environ["FIELD_PLANNER_BROWSER_DIST"]).resolve())
+    with ExitStack() as scope:
+        ports = []
+        for _ in range(3):
+            sock = scope.enter_context(socket.socket())
+            sock.bind(("127.0.0.1", 0))
+            ports.append(str(sock.getsockname()[1]))
+    origin = "http://127.0.0.1:" + ports[0]
+    env = {k: os.environ[k] for k in ("PATH", "PYTHONPATH", "LD_LIBRARY_PATH", "LANG") if k in os.environ}
+    env.update(HOME=str(tmp_path), PORT=ports[0], FIELD_PLANNER_INTERNAL_API_PORT=ports[1],
+               STREAMLIT_GLOBAL_DEVELOPMENT_MODE="false",
+               FIELD_PLANNER_INTERNAL_LEGACY_PORT=ports[2], FIELD_PLANNER_API_ORIGIN=origin,
+               FIELD_PLANNER_DATABASE_INSTANCE_ID="react-test", FIELD_PLANNER_ENV="test",
+               DATABASE_URL=os.environ["FIELD_PLANNER_REACT_TEST_URL"], FIELD_PLANNER_PYTHON=sys.executable)
+    server = subprocess.Popen(["node", "deploy/serve.mjs"], cwd=tmp_path, env=env)
+    try:
+        deadline = time.monotonic() + 40
+        while server.poll() is None and time.monotonic() < deadline:
+            try:
+                with urlopen(origin + "/healthz", timeout=3) as response:
+                    assert response.read() == b"ok"
+                    break
+            except OSError:
+                time.sleep(0.2)
+        else:
+            pytest.fail("Local hybrid gateway failed its health check")
+        subprocess.run(["node", "tests/browser/hybrid_pmt.cjs", ports[0]], check=True, timeout=180)
+    finally:
+        server.terminate()
+        server.wait(timeout=20)
+
+
 def run_browser_workflow(monkeypatch, filename):
     import socket
     import subprocess

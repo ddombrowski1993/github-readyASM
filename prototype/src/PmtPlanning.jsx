@@ -41,7 +41,7 @@ export default function PmtPlanning({ role, ...props }) {
   </PlanningScope>
 }
 
-function WorkspacePlanning({ workspace, navigate, initialRun = '', onExpired }) {
+function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, onExpired }) {
   const endpoint = 'workspaces/' + workspace + '/pmt-planning'
   const [revision, setRevision] = useState(0)
   const [manage, setManage] = useState(Boolean(initialRun))
@@ -69,7 +69,7 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', onExpired }) 
       initialFile={scheduleFile} workspace={workspace} onExpired={onExpired}
       onSaved={() => { setRevision(value => value + 1); setManage(true) }} /></Suspense>}
     {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate}
-      layers={data?.technicians || []} initialRun={revision ? '' : initialRun} onExpired={onExpired} /></Suspense>}
+      layers={data?.technicians || []} initialRun={revision ? '' : initialRun} rememberRun={rememberRun} onExpired={onExpired} /></Suspense>}
     {error && data && <p role="alert">{error}</p>}
     {temporary ? <>
       <Panel title="Temporary assignment draft" subtitle="The workbook is used only while you stay on this page. Reloading clears the temporary draft.">

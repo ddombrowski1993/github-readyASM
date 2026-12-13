@@ -49,12 +49,14 @@ const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores'
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment'])
-const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
+const planPages = new Set(['PMT Monthly Scheduler', 'Schedule reconciliation'])
+const legacyUrl = (page, workspace, run) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
+  ...(run && planPages.has(page) ? { fp_run: run } : {}),
 })
 function browserSelection() {
   const params = new URLSearchParams(window.location.search)
-  return { page: params.get('page'), workspace: params.get('workspace') }
+  return { page: params.get('page'), workspace: params.get('workspace'), run: params.get('run') }
 }
 
 function Login({ enter, startupError }) {
@@ -113,6 +115,7 @@ function App() {
   const [profile, setProfile] = useState(false)
   const [scheduleLink, setScheduleLink] = useState(null)
   const initialRun = scheduleLink?.workspace === workspace ? scheduleLink.run : ''
+  const rememberRun = useCallback(run => setScheduleLink(run ? { workspace, run: String(run) } : null), [workspace])
   const [drilldown, setDrilldown] = useState(null)
   const context = drilldown?.workspace === workspace ? drilldown : null
   const navigate = (target, run = '', context = null) => {
@@ -131,7 +134,11 @@ function App() {
   const loadSession = useCallback(async () => {
     const current = await api('session')
     const requested = browserSelection()
-    setWorkspace(current.workspaces.some(row => row.id === requested.workspace) ? requested.workspace : String(current.user.id))
+    const allowed = current.workspaces.some(row => row.id === requested.workspace)
+    setWorkspace(allowed ? requested.workspace : String(current.user.id))
+    if (allowed && planPages.has(requested.page) && /^[1-9]\d{0,9}$/.test(requested.run) && Number(requested.run) <= 2147483647) {
+      setScheduleLink({workspace: requested.workspace, run: requested.run})
+    }
     setSession(current)
     const permitted = (!adminPages.has(requested.page) || current.user.role === 'Admin') &&
       (requested.page !== 'Manager tools' || ['Admin', 'Manager'].includes(current.user.role))
@@ -194,7 +201,7 @@ function App() {
         {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
         <div className="legacy-toolbar">
           {!comparisonPages.has(page) && <small>Some actions on this page are still available only in the legacy interface.</small>}
-          <a className="button" href={legacyUrl(page, workspace)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
+          <a className="button" href={legacyUrl(page, workspace, initialRun)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
@@ -221,10 +228,10 @@ function App() {
           initial={context}
           kind={page.toLowerCase()} role={session.user.role} actor={session.user.id} onExpired={expire} onClaimsChanged={loadSession} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
-          <PmtPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} initialRun={initialRun} onExpired={expire} />
+          <PmtPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} initialRun={initialRun} rememberRun={rememberRun} onExpired={expire} />
         </Suspense>}
         {page === 'Schedule reconciliation' && <Suspense fallback={<p role="status">Loading reconciliation…</p>}>
-          <PmtReconciliation key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} onExpired={expire} />
+          <PmtReconciliation key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} rememberRun={rememberRun} onExpired={expire} />
         </Suspense>}
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire} />}
         {page === 'Report generation' && <Suspense fallback={<p role="status">Loading report generation…</p>}>

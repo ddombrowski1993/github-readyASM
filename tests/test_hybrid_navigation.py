@@ -37,3 +37,47 @@ def test_legacy_comparison_links_return_to_source(monkeypatch):
     st.query_params = {"fp_page": "Admin controls"}
     utils.hybrid_return_link()
     assert parse_qs(links.pop().query)["page"] == ["View Schedule"]
+
+
+def test_pmt_comparison_uses_scoped_options_and_preserves_user_selection(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
+    for page, key in utils._PMT_COMPARISON_KEYS.items():
+        app = AppTest.from_string(f"""
+import streamlit as st
+from src.utils import apply_comparison_run
+st.session_state["effective_user_id"] = 3
+apply_comparison_run({page!r}, [1, 3])
+st.selectbox("Plan", [1, 3], key={key!r})
+""")
+        app.query_params.update(fp_page=page, fp_workspace="3", fp_run="3")
+        app.run()
+        assert not app.exception and app.selectbox[0].value == 3
+        app.selectbox[0].select(1).run()
+        assert not app.exception and app.selectbox[0].value == 1
+
+
+def test_pmt_comparison_scope_guards_and_return(monkeypatch):
+    monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
+    links, warnings = [], []
+    page = "PMT Monthly Scheduler"
+    st = SimpleNamespace(session_state={"effective_user_id": 3, "user_id": 2},
+                         context=SimpleNamespace(url="https://example.test/legacy/PMT_Monthly_Scheduler"),
+                         sidebar=SimpleNamespace(markdown=lambda message, **kwargs: links.append(unescape(message))),
+                         warning=warnings.append)
+    monkeypatch.setattr(utils, "st", st)
+    for workspace, value in [("4", "3"), ("3", "1e2"), ("3", "2147483648"), ("3", "999")]:
+        st.query_params = {"fp_page": page, "fp_workspace": workspace, "fp_run": value}
+        utils.apply_comparison_run(page, [1, 3])
+        assert "pmt_manage_selected_run" not in st.session_state
+    assert len(warnings) == 1
+    st.query_params.update(fp_run="3")
+    utils.hybrid_return_link()
+    assert "workspace=3&run=3" in links.pop()
+    st.session_state["pmt_manage_selected_run"] = 1
+    utils.hybrid_return_link()
+    assert "workspace=3&run=1" in links.pop()
+    st.session_state["manager_rollup_active"] = True
+    utils.hybrid_return_link()
+    assert "&run=" not in links.pop()

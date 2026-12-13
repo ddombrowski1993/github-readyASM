@@ -924,6 +924,41 @@ def revoke_hybrid_login():
     return True
 
 
+_PMT_COMPARISON_KEYS = {
+    "PMT Monthly Scheduler": "pmt_manage_selected_run",
+    "Schedule reconciliation": "pmt_reconciliation_run_scope",
+}
+
+
+def _comparison_run(page, workspace):
+    if (page not in _PMT_COMPARISON_KEYS or not workspace
+            or st.query_params.get("fp_workspace") != str(workspace)
+            or st.session_state.get("manager_rollup_active")):
+        return None
+    raw = st.query_params.get("fp_run", "")
+    if not raw or len(raw) > 10 or not raw.isascii() or not raw.isdecimal() or raw.startswith("0"):
+        return None
+    return int(raw) if int(raw) <= 2147483647 else None
+
+
+def apply_comparison_run(page, options):
+    """Seed only the requested selector, once, after the workspace query."""
+    if not hybrid_session_active() or st.query_params.get("fp_page") != page:
+        return
+    workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
+    run = _comparison_run(page, workspace)
+    if not run:
+        return
+    marker = (workspace, page, run)
+    if st.session_state.get("pmt_comparison_hint") == marker:
+        return
+    st.session_state["pmt_comparison_hint"] = marker
+    if run in options:
+        st.session_state[_PMT_COMPARISON_KEYS[page]] = run
+    else:
+        st.warning("The requested plan is unavailable. Check the selected schedule before editing.")
+
+
 def hybrid_return_link(*, analytics_page=None):
     path = urlsplit(st.context.url or "").path.rstrip("/").rsplit("/", 1)[-1]
     if (path == "PM_Work_Order_Analytics") != (analytics_page is not None):
@@ -948,7 +983,12 @@ def hybrid_return_link(*, analytics_page=None):
     page = requested if requested in available else defaults.get(path, next(iter(available)))
     label = {"dashboard": "Dashboard", "equipment": "Equipment Reporting"}.get(page, page)
     workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
-    destination = "/?" + urlencode({"page": page, "workspace": workspace or ""})
+    params = {"page": page, "workspace": workspace or ""}
+    if page in _PMT_COMPARISON_KEYS and not st.session_state.get("manager_rollup_active"):
+        run = st.session_state.get(_PMT_COMPARISON_KEYS[page], _comparison_run(page, workspace))
+        if run and str(run).isdecimal() and 0 < int(run) <= 2147483647:
+            params["run"] = str(run)
+    destination = "/?" + urlencode(params)
     link_container = st if analytics_page is not None else st.sidebar
     link_container.markdown(
         f'<a href="{escape(destination)}" target="_self">← Return to React {escape(label)}</a>', unsafe_allow_html=True,

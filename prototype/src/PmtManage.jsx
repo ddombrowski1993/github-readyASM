@@ -14,7 +14,7 @@ const key = row => String(row.schedule_item_id)
 const month = row => row.schedule_date.slice(0, 7)
 const choice = row => ({ value: key(row), label: '#' + row.sequence_number + ' · Store ' + row.store_number })
 
-export default function PmtManage({ workspace, navigate, initialRun = '', onExpired, layers }) {
+export default function PmtManage({ workspace, navigate, initialRun = '', rememberRun, onExpired, layers }) {
   const endpoint = 'workspaces/' + workspace + '/pmt-manage'
   const [revision, setRevision] = useState(0)
   const [selection, setSelection] = useState(initialRun)
@@ -22,7 +22,11 @@ export default function PmtManage({ workspace, navigate, initialRun = '', onExpi
   const [receipt, setReceipt] = useState(null)
   const runs = useResource(endpoint + '?rev=' + revision, onExpired)
   const selected = selection || String(runs.data?.[0]?.id || '')
-  const path = selected ? endpoint + '/' + selected : null
+  const available = runs.data?.some(run => String(run.id) === selected)
+  React.useEffect(() => {
+    if (runs.data) rememberRun?.(available ? selected : '')
+  }, [runs.data, available, selected, rememberRun])
+  const path = available ? endpoint + '/' + selected : null
   const detail = useResource(path && path + '?rev=' + revision, onExpired)
   function saved(result) {
     setReceipt(result.action === 'map' ? result : null)
@@ -63,12 +67,14 @@ export default function PmtManage({ workspace, navigate, initialRun = '', onExpi
     </details>}
     {!runs.data ? <Pending error={runs.error} /> : !selected ? <p>No published schedules yet.</p> : <>
       <div className="filterbar">
-        <Select label="Published PMT plan" value={selected}
-          options={runs.data.map(run => ({ value: String(run.id), label: run.run_name + ' · #' + run.id }))}
+        <Select label="Published PMT plan" value={available ? selected : ''}
+          options={[...(!available ? [{value: '', label: 'Choose an available plan'}] : []),
+            ...runs.data.map(run => ({ value: String(run.id), label: run.run_name + ' · #' + run.id }))]}
           onChange={id => { setMessage(''); setReceipt(null); setSelection(id) }} />
         <Button onClick={() => { setMessage(''); setReceipt(null); setRevision(value => value + 1) }}>Reload plan</Button>
       </div>
-      {!detail.data ? <Pending error={detail.error} /> :
+      {!available ? <p role="alert">This plan is no longer published in this workspace. Choose a plan to continue.</p> :
+        !detail.data ? <Pending error={detail.error} /> :
         <Plan key={selected + ':' + revision} plan={detail.data} layers={layers} path={path} navigate={navigate} onExpired={onExpired} onSaved={saved} />}
     </>}
   </Panel>

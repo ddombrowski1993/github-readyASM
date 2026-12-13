@@ -85,7 +85,7 @@ from src.pmt_run_reports import (
     historical_route, schedule_history, pmt_export_integrity, pmt_full_team_run_index,
     selected_full_team_rows, published_export_options,
 )
-from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, section_header, sidebar_nav, step_flow
+from src.utils import apply_comparison_run, apply_theme, effective_rollup_user_id, ensure_database_or_stop, hybrid_session_active, is_all_managed_view, metric_help_card, page_header, section_header, sidebar_nav, step_flow
 
 
 apply_theme()
@@ -1781,9 +1781,15 @@ carryover_landing = st.session_state.pop("pmt_cancelled_dashboard_employee", Non
 if carryover_landing is not None:
     st.session_state["pmt_cancelled_technician"] = carryover_landing
     st.session_state["pmt_landed_on_carryover"] = True
-tab_build, tab_carryover, tab_manage_fix, tab_export = st.tabs(
-    pmt_main_tabs, default=pmt_main_tabs[1] if st.session_state.get("pmt_landed_on_carryover") else pmt_main_tabs[0],
-)
+comparison_page = st.query_params.get("fp_page") if hybrid_session_active() else None
+compare_reconciliation = comparison_page == "Schedule reconciliation"
+compare_plan = comparison_page == "PMT Monthly Scheduler" and bool(st.query_params.get("fp_run"))
+landing = 0
+if st.session_state.get("pmt_landed_on_carryover") or comparison_page == "Carryover & Backlog":
+    landing = 1
+elif compare_reconciliation or compare_plan:
+    landing = 2
+tab_build, tab_carryover, tab_manage_fix, tab_export = st.tabs(pmt_main_tabs, default=pmt_main_tabs[landing])
 
 with tab_manage_fix:
     tab_health, tab_reconcile, tab_rebuild, tab_manage, tab_preview, tab_history = st.tabs([
@@ -1793,7 +1799,7 @@ with tab_manage_fix:
         "Manual Edit",
         "Preview Changes",
         "History & Revisions",
-    ])
+    ], default="Territory Reconciliation" if compare_reconciliation else "Manual Edit" if compare_plan else "Overview & Health")
 
 with tab_build:
     section_header("Build Step 1: Choose Assignment Source", "Use assignments already saved in the app, or upload a PMT assigned-store file. Employee home addresses come from Employees by default.", "blue", focus_key="pmt_focus_step", focus_value=1)
@@ -3384,6 +3390,7 @@ with tab_reconcile:
     else:
         reconciliation_effective_date = date.today()
     run_options = [None] + (reconcile_runs["id"].tolist() if not reconcile_runs.empty else [])
+    apply_comparison_run("Schedule reconciliation", run_options)
     selected_reconcile_run = recon_cols[1].selectbox(
         "Schedule run scope",
         run_options,
@@ -3867,6 +3874,7 @@ with tab_manage:
             )
 
         run_options = runs["id"].astype(int).tolist()
+        apply_comparison_run("PMT Monthly Scheduler", run_options)
         previous_selected_run = scalar_int(st.session_state.get("pmt_manage_selected_run"), 0)
         if previous_selected_run and previous_selected_run not in run_options:
             st.session_state["pmt_manage_previous_blocked_run"] = previous_selected_run

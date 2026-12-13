@@ -1998,7 +1998,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
     actor, _, schema = workspace_context(request)
     params = request.query_params
     run_id = params.get("run", "")
-    if run_id and (not run_id.isascii() or not run_id.isdecimal() or len(run_id) > 9):
+    if run_id and (not run_id.isascii() or not run_id.isdecimal() or len(run_id) > 10 or not 0 < int(run_id) <= 2147483647):
         raise ApiError(400, "Choose a valid schedule run.")
     try:
         start = date.fromisoformat(params["date"]) if params.get("date") else date.today()
