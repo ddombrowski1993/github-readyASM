@@ -17,6 +17,19 @@ const dayColumns = { Date: 'Date', Day: 'Day', 'Owner / Managed User': 'Area own
   'Rain Chance %': 'Rain %', 'Rain/Snow Total': 'Precipitation (in)', 'Max Wind Gust': 'Gusts (mph)', 'Rain Timeframes': 'Rain windows',
   'Area Latitude': 'Latitude', 'Area Longitude': 'Longitude' }
 const empty = { scope: 'workspace', sort: 'Severity', direction: 'Highest Risk First' }
+const locations = ['owner', 'area', 'city', 'state']
+const conditions = ['day', 'alert', 'forecast']
+
+function nextFilters(previous, key, value) {
+  const next = key === 'severity' ? { ...previous } : { ...previous, [key]: value }
+  if (locations.includes(key)) {
+    for (const field of locations.slice(locations.indexOf(key) + 1)) delete next[field]
+  }
+  if (locations.includes(key) || ['start', 'end', 'severity'].includes(key) || conditions.includes(key)) {
+    for (const field of conditions.slice(conditions.indexOf(key) + 1)) delete next[field]
+  }
+  return next
+}
 
 function conditionIcon(description = '') {
   if (/thunder|storm/i.test(description)) return CloudLightning
@@ -45,9 +58,9 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
     setHourly(false); setPage(1)
   }
   function set(key, value) {
-    setFilters(previous => ({ ...previous, [key]: value }))
+    setFilters(previous => nextFilters(previous, key, value))
     setPage(1)
-    if (key === 'city') setHourly(false)
+    if (['owner', 'area', 'city'].includes(key)) setHourly(false)
   }
   function reset(nextScope = 'workspace') {
     setFilters({ ...empty, scope: nextScope }); setPage(1); setSeverity(Object.keys(bands)); setHourly(false)
@@ -61,7 +74,9 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
           options={[{ value: 'workspace', label: 'Current workspace' }, { value: 'managed', label: 'All managed areas' }]}
           onChange={reset} />}
         {Object.entries(filterLabels).map(([key, label]) => <Select key={key} label={label} value={filters[key] ?? ''}
-          options={[{ value: '', label: 'All' }, ...(data?.options[key] ?? [])]} onChange={value => set(key, value)} />)}
+          options={[{ value: '', label: 'All' }, ...(data?.options[key] ?? []),
+            ...(filters[key] && !data?.options[key]?.includes(filters[key]) ? [{value: filters[key], label: filters[key] + ' (unavailable)'}] : [])]}
+          onChange={value => set(key, value)} />)}
         <label className="select-control">From <input aria-label="Weather from date" type="date" value={filters.start ?? ''}
           onChange={e => set('start', e.target.value)} /></label>
         <label className="select-control">Through <input aria-label="Weather through date" type="date" value={filters.end ?? ''}
@@ -73,6 +88,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
       <div className="filterbar" aria-label="Weather severity filters">
         {Object.keys(bands).map(value => <label className="checkbox-row" key={value}>
           <input type="checkbox" checked={severity.includes(value)} onChange={e => {
+            setFilters(previous => nextFilters(previous, 'severity'))
             setSeverity(e.target.checked ? [...severity, value] : severity.filter(item => item !== value)); setPage(1)
           }} /> {bands[value][1]}
         </label>)}
@@ -92,7 +108,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
       </div>
       {data.risk.worst && <Panel className="weather-risk" title={'Areas checked · ' + data.risk.areas} subtitle="Distinct area owners and cities in the filtered forecast">
         {!!data.risk.expired && <p role="status">{data.risk.expired} forecast records are past their date or undated.
-          <Button onClick={() => { setFilters(v => ({ ...v, start: data.risk.today, end: '' })); setPage(1) }}>Show current and upcoming dates</Button>
+          <Button onClick={() => { setFilters(v => nextFilters({ ...v, end: '' }, 'start', data.risk.today)); setPage(1) }}>Show current and upcoming dates</Button>
         </p>}
         {[[data.risk.worst, 'Highest risk area'], [data.risk.upcoming, 'Next high-risk day'],
           [data.risk.first?.Date < data.risk.today && data.risk.first, 'First high-risk day in selection (past)']]

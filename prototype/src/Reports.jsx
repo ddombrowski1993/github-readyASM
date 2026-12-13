@@ -19,13 +19,14 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
   const action = operation => path + '/' + operation + (manager ? '?' + new URLSearchParams(scope) : '')
   const [template, setTemplate] = useState('Custom')
   const [form, setForm] = useState({ ...initial, ...preset })
-  const { data, error } = useResource(path + '?' + new URLSearchParams({ ...scope, scope: form.scope }), onExpired, true)
+  const { data, error, pending } = useResource(path + '?' + new URLSearchParams({ ...scope, scope: form.scope }), onExpired, true)
   const [report, setReport] = useState(null)
   const [recipe, setRecipe] = useState(null)
   const [selectedTable, selectTable] = useState('')
   const [detail, setDetail] = useState(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  const [notice, setNotice] = useState('')
 
   function change(key, value) {
     setForm(previous => ({ ...previous, [key]: value, ...(key === 'type'
@@ -45,6 +46,9 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
 
   async function generate(event) {
     event.preventDefault()
+    if (busy || pending || error) return
+    setNotice('')
+    setReport(null)
     setBusy(true)
     setProblem('')
     try {
@@ -72,6 +76,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
   }
 
   async function download(format) {
+    setNotice('')
     setBusy(true)
     setProblem('')
     try {
@@ -88,6 +93,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
       link.href = url
       link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? ('field-planner-report.' + format)
       link.click()
+      setNotice('Download started for ' + link.download)
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (failure) {
       setProblem(failure.message)
@@ -105,7 +111,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
   }
   const guide = data.guides[form.type]
   const table = detail?.name === selectedTable ? detail : report?.tables.find(item => item.name === selectedTable)
-  const chartTable = report?.tables.find(item => item.total && item.columns.includes('Count'))
+  const chartTables = report?.tables.filter(item => item.total && item.columns.includes('Count'))
   return <>
     {!manager && <details className="panel"><summary>Upload weekly PM report</summary>
       <Suspense fallback={<Pending />}><WeeklyPmUpload path={path + '/weekly-pm'} onExpired={onExpired} /></Suspense>
@@ -114,11 +120,15 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
       action={<Button onClick={() => navigate('Work Order Analytics')}>Open Work Order Analytics</Button>}>
       {error && <Pending error={error} />}
       {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
-      <form onSubmit={generate}>
+      <form onSubmit={generate} aria-busy={busy || pending}>
         <div className="filterbar">
-          {['Manager', 'Admin'].includes(role) && <Select label="Report scope" value={form.scope}
+          {['Manager', 'Admin'].includes(role) && <Select label="Report scope" value={form.scope} disabled={busy}
             options={[{ value: 'workspace', label: 'Current workspace' }, { value: 'managed', label: 'All managed areas' }]}
             onChange={switchScope} />}
+        </div>
+        {pending && !error && <p role="status">Loading reporting filters…</p>}
+        <fieldset disabled={busy || pending || !!error} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        <div className="filterbar">
           <Select label="Report template" value={template} options={['Custom', ...Object.keys(data.templates)]} onChange={selectTemplate} />
           <Select label="Report type" value={form.type} options={data.types} onChange={value => {
             setTemplate('Custom'); change('type', value)
@@ -144,14 +154,17 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
             onChange={event => change('exceptions_only', event.target.checked)} /> Exceptions only</label>
         </div>
         <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Working…' : 'Generate report'}</Button>
+        </fieldset>
       </form>
     </Panel>
     {problem && <p role="alert">{problem}</p>}
     {report && <>
-      <Panel title={report.title} subtitle={report.date_range}
+      {notice && <p role="status">{notice}</p>}
+      <Panel title={report.title} subtitle={[report.scope, report.date_range, report.generated_at].filter(Boolean).join(' · ')}
         action={<div className="download-row">{['xlsx', 'pdf', 'csv'].map(format => <Button icon={Download} key={format}
           disabled={busy || (format === 'csv' && !report.tables.some(table => table.total))} onClick={() => download(format)}>
           {({ xlsx: 'Download Excel', pdf: 'Download PDF', csv: 'Download detail CSV' })[format]}</Button>)}</div>}>
+        <p>{report.purpose}</p>
         <div className="stats-grid">{Object.entries(report.summary).slice(0, 4).map(([label, value], index) => (
           <Stat key={label} label={label} value={value} icon={ClipboardList} tone={['green', 'blue', 'orange', 'teal'][index]} />
         ))}</div>
@@ -162,10 +175,13 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
         <Panel title="Key findings"><ul>{report.insights.map(item => <li key={item}>{item}</li>)}</ul></Panel>
         <Panel title="Recommended actions"><ul>{report.actions.map(item => <li key={item}>{item}</li>)}</ul></Panel>
       </div>
-      {chartTable && <Suspense fallback={<Pending />}><ReportChart table={chartTable} /></Suspense>}
+      {!!chartTables.length && <Suspense fallback={<Pending />}>
+        <ReportChart tables={chartTables} load={(table, page) => post(action('detail'), { ...recipe, table, page })}
+          onExpired={onExpired} />
+      </Suspense>}
       {table && <Panel title="Report details">
         <div className="filterbar">
-          <Select label="Detail table" value={selectedTable} options={report.tables.map(item => ({
+          <Select label="Detail table" disabled={busy} value={selectedTable} options={report.tables.map(item => ({
             value: item.name, label: item.name + ' · ' + item.total,
           }))} onChange={value => { setDetail(null); selectTable(value) }} />
           <span>{table.total.toLocaleString()} rows</span>

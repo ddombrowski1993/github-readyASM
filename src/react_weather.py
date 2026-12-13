@@ -42,12 +42,18 @@ def weather_window(teams, filters, *, summary=None):
     frame = prepare_weather(supplied)
     if frame.empty:
         return pd.DataFrame(columns=EXPORT_COLUMNS), {}, failures, []
-    options = {key: sorted({str(value) for value in frame[column].dropna() if str(value)})
-               for key, column in FILTERS.items()}
-    options["severity"] = list(SEVERITY_ORDER)
-    for key, column in FILTERS.items():
-        if filters.get(key):
-            frame = frame[frame[column].eq(filters[key])]
+    options = {"severity": list(SEVERITY_ORDER)}
+
+    def narrow(rows, keys):
+        # Each dropdown offers the values left by the preceding filters.
+        for key in keys:
+            column = FILTERS[key]
+            options[key] = sorted({str(value) for value in rows[column].dropna() if str(value)})
+            if filters.get(key):
+                rows = rows[rows[column].eq(filters[key])]
+        return rows
+
+    frame = narrow(frame, ("owner", "area", "city", "state"))
     severity = filters.get("severity")
     if severity is not None:
         frame = frame[frame["Severity"].isin(severity.split(","))]
@@ -58,6 +64,7 @@ def weather_window(teams, filters, *, summary=None):
                 frame = frame[frame["Date"].notna() & getattr(frame["Date"], operator)(boundary)]
     except ValueError:
         raise ValueError("Enter a valid forecast date range.") from None
+    frame = narrow(frame, ("day", "alert", "forecast"))
     sort_by = filters.get("sort", SORT_OPTIONS[0])
     direction = filters.get("direction", SORT_DIRECTIONS[0])
     if sort_by not in SORT_OPTIONS or direction not in SORT_DIRECTIONS:

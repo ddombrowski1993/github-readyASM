@@ -8623,6 +8623,12 @@ def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, m
         risk = daily.json()["risk"]
         assert risk["areas"] == 1 and risk["worst"]["City"] == "Fixture Columbus, Ohio"
         assert risk["first"]["Date"] == "2026-12-04"
+        friday = client.get(route, params={"end": "2026-12-04"}).json()
+        assert friday["options"]["day"] == [daily.json()["rows"][0]["Day"]]
+        assert friday["options"]["alert"] == [daily.json()["rows"][0]["Weather Alert"]]
+        assert len(friday["rows"]) == 1
+        no_severity = client.get(route, params={"severity": ""}).json()
+        assert no_severity["options"]["day"] == [] and no_severity["options"]["city"] == daily.json()["options"]["city"]
         assert client.get(route, params={"start":"2026-12-05","end":"2026-12-04"}).status_code == 400
         clear = client.get(route, params={"start":"2026-12-05"}).json()["risk"]
         assert clear["first"] is None and clear["worst"]["Severity"] == "Good / Low Concern"
@@ -8647,7 +8653,11 @@ def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, m
         assert client.post(reports + "/xlsx", headers=headers, params=scope, json=payload).status_code == 403
         assert client.post("/api/login", headers=headers, json={"identifier": "admin", "password": "test-password"}).is_success
         options = {"scope": "managed", **scope}
-        assert "Outside Erie" in client.get(route, params={"scope": "managed"}).text
+        all_areas = client.get(route, params={"scope": "managed"}).json()
+        assert any("Outside Erie" in city for city in all_areas["options"]["city"])
+        owner = next(row["Owner / Managed User"] for row in all_areas["rows"] if "Fixture Columbus" in row["City"])
+        scoped = client.get(route, params={"scope": "managed", "owner": owner}).json()
+        assert scoped["options"]["city"] == ["Fixture Columbus, Ohio"]
         outlook = client.get(route, params=options)
         assert "Outside Erie" not in outlook.text and "Fixture Columbus" in outlook.text
         forecast = client.get(route, params={**options, "format": "xlsx"})
@@ -8666,6 +8676,36 @@ def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, m
         assert client.get(reports, params=options).status_code == 403
         for action in ("preview", "detail", "xlsx", "pdf", "csv"):
             assert client.post(reports + "/" + action, headers=headers, params=scope, json=payload).status_code == 403
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_report_generation_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            with technicians as (
+                insert into fp_member.employees(full_name,role,active,created_at,updated_at)
+                select 'Territory tech ' || n,'PMT',true,now(),now() from generate_series(1,25) n
+                returning id
+            )
+            insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                work_type,status,rain_delay,created_at,updated_at)
+            select 1,'2027-01-11',1,1,id,'PMT','Scheduled',false,now(),now() from technicians
+        """)
+    monkeypatch.setenv("FIELD_PLANNER_REPORT_FIXTURE", str(tmp_path))
+    run_browser_workflow(monkeypatch, "report_generation.cjs")
+    for user in ("member", "manager", "admin"):
+        workbook = load_workbook(tmp_path / f"{user}.xlsx", read_only=True)
+        try:
+            assert dict(list(workbook["Summary"].values)[1:])["Scheduled Items"] == 26
+            assert len(list(workbook["Schedule By Owner"].values)) == 27
+        finally:
+            workbook.close()
+        assert "101" in (tmp_path / f"{user}.csv").read_text(encoding="utf-8-sig")
+        pdf = PdfReader(tmp_path / f"{user}.pdf")
+        assert "Executive Summary" in " ".join(page.extract_text() for page in pdf.pages)
 
 
 def test_workspace_report_types_preview_details_and_export(api_environment):
