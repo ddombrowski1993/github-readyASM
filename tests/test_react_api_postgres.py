@@ -3525,6 +3525,19 @@ def test_pmt_import_existing_schedule(api_environment):
         assert upload(name="bad.xls", payload=b"not a sheet").status_code == 400
         assert upload({"sheet": "Absent"}).status_code == 400
         assert upload().json()["missing"]
+        book = Workbook()
+        schedule_sheet = book.create_sheet("January")
+        schedule_sheet.append(["PMT schedule"])
+        for row in routes.values:
+            schedule_sheet.append(row)
+        file = BytesIO()
+        book.save(file)
+        empty = upload(payload=file.getvalue()).json()
+        assert empty["missing"] and empty["sheets"] == ["Sheet", "January"]
+        assert upload({"confirm": True}, payload=file.getvalue()).status_code == 400
+        for invalid in [0, True, 31, "2"]:
+            assert upload({"header_row": invalid}).status_code == 400
+        assert upload({"sheet": "January", "header_row": 2}, payload=file.getvalue()).json()["ready"] == 2
         options = {"sheet": "Routes", "title": "Prior cycle"}
         preview = upload(options)
         assert preview.is_success, preview.text

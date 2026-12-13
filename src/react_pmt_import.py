@@ -19,14 +19,16 @@ from src.react_territories import TerritoryConflict
 from src.react_workflows import json_records
 
 
-def read_sheet(filename, payload, selected):
+def read_sheet(filename, payload, selected, header_row=1):
+    if type(header_row) is not int or not 1 <= header_row <= 30:
+        raise ValueError("Choose a header row from 1 to 30.")
     ext = PurePath(filename).suffix.lower()
     if ext not in {".xlsx", ".xlsm", ".xls", ".csv"}:
         raise ValueError("Choose an XLSX, XLSM, XLS or CSV schedule.")
     try:
         if ext == ".csv":
             sheets = ["CSV file"]
-            frame = pd.read_csv(BytesIO(payload), dtype=str, nrows=20001)
+            frame = pd.read_csv(BytesIO(payload), dtype=str, nrows=20001, skiprows=header_row - 1)
         else:
             if ext != ".xls":
                 with ZipFile(BytesIO(payload)) as archive:
@@ -34,10 +36,10 @@ def read_sheet(filename, payload, selected):
                         raise ValueError()
             with pd.ExcelFile(BytesIO(payload), engine="xlrd" if ext == ".xls" else "openpyxl") as book:
                 sheets = book.sheet_names
-                frame = book.parse(selected or sheets[0], dtype=str, nrows=20001)
+                frame = book.parse(selected or sheets[0], dtype=str, nrows=20001, skiprows=header_row - 1)
     except Exception:
         raise ValueError("Cannot read this sheet. Check the format, sheet name and workbook size.") from None
-    if frame.empty or len(frame) > 20000 or len(frame.columns) > 250:
+    if len(frame) > 20000 or len(frame.columns) > 250:
         raise ValueError("Select a populated sheet with up to 20,000 rows and 250 columns.")
     frame.columns = frame.columns.map(str)
     if frame.columns.has_duplicates or (selected and selected not in sheets):
@@ -56,7 +58,13 @@ def schedule(session, schema, actor, filename, payload, options):
         _, choices, sheet, item = assignment_sheet(filename, payload, options.get("sheet"))
         raw, sheets = item["df"], list(choices)
     else:
-        raw, sheets, sheet = read_sheet(filename, payload, options.get("sheet"))
+        raw, sheets, sheet = read_sheet(filename, payload, options.get("sheet"), options.get("header_row", 1))
+        if raw.empty:
+            if save:
+                raise ValueError("Select a populated sheet before publishing.")
+            return {"sheets": sheets, "sheet": sheet, "columns": [], "mapping": {}, "total": 0,
+                    "header_row": options.get("header_row", 1),
+                    "missing": "No rows below the header. Choose another sheet or header row."}
     columns = raw.columns.tolist()
     fields = imports.SCHEDULE_COLUMN_CANDIDATES
     mapping = options.get("mapping")
@@ -71,6 +79,8 @@ def schedule(session, schema, actor, filename, payload, options):
         raise ValueError("Check the schedule column mapping.")
     mapped = [value for value in mapping.values() if value]
     result = {"sheets": sheets, "sheet": sheet, "columns": columns, "mapping": mapping, "total": len(raw)}
+    if handoff is None:
+        result["header_row"] = options.get("header_row", 1)
     if (not mapping.get("technician_name") or not mapping.get("store_number")
             or not (mapping.get("schedule_date") or mapping.get("schedule_month")) or len(set(mapped)) != len(mapped)):
         if save:

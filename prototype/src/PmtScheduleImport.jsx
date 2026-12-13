@@ -40,7 +40,7 @@ export default function PmtScheduleImport({ workspace, onExpired, onSaved, hando
         if (fileInput.current) fileInput.current.value = ''
         setReview(null); setSaved(result); setFile(null); setOptions({}); onSaved(result.run_id)
       } else {
-        change({ sheet: result.sheet, mapping: result.mapping, title: result.title })
+        change({ sheet: result.sheet, header_row: result.header_row, mapping: result.mapping, title: result.title })
         setReview(result); setDirty(false)
       }
     } catch (problem) {
@@ -58,6 +58,9 @@ export default function PmtScheduleImport({ workspace, onExpired, onSaved, hando
         disabled={busy} onChange={e => {
           setFile(e.target.files[0] || null); change({}); setReview(null); setSaved(null)
         }} /></label>
+      {file && file !== initialFile && <label className="select-control">Schedule header row<input type="number" min="1" max="30"
+        value={options.header_row ?? 1} disabled={busy} onChange={e => change({ sheet: options.sheet,
+          header_row: e.target.value === '' ? '' : Number(e.target.value), title: options.title })} /></label>}
       <Button variant="primary" disabled={busy || !file} onClick={() => send(false)}>{busy ? 'Processing…' : 'Preview schedule file'}</Button>
     </div>
     {error && <p role="alert">{error}</p>}
@@ -65,16 +68,16 @@ export default function PmtScheduleImport({ workspace, onExpired, onSaved, hando
     {review && <>
       <div className="filterbar">
         <Select label="Schedule sheet" value={options.sheet} disabled={busy} options={review.sheets}
-          onChange={sheet => { change({ sheet }); setReview(null); send(false, { sheet }) }} />
-        <strong>{review.total.toLocaleString()} source rows</strong>
+          onChange={sheet => { change({ sheet }); send(false, { sheet }) }} />
+        {!dirty && <strong>{review.total.toLocaleString()} source rows</strong>}
       </div>
-      <details open={!!review.missing || undefined}><summary>Match workbook columns</summary>
+      {options.mapping && review.columns.length > 0 && <details open={!!review.missing || undefined}><summary>Match workbook columns</summary>
         <div className="filterbar">{Object.entries(fields).map(([key, label]) =>
           <Select key={key} label={label} disabled={busy} value={options.mapping[key] || ''}
             options={[{ value: '', label: 'Not mapped' }, ...review.columns]}
             onChange={value => change({ ...options, mapping: { ...options.mapping, [key]: value } })} />)}
         </div>
-      </details>
+      </details>}
       <label className="select-control">Imported schedule run name<input maxLength={200} disabled={busy} value={options.title || ''}
         placeholder="Automatic from schedule dates" onChange={e => change({ ...options, title: e.target.value })} /></label>
       {dirty ? <p>Preview the file again to verify your changes.</p> : review.missing ? <p role="alert">{review.missing}</p> : <>
