@@ -1,0 +1,63 @@
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const port = Number(process.argv[2])
+assert.ok(Number.isInteger(port) && port > 0 && port <= 65535)
+const all = 'All outstanding work orders in reporting scope'
+const scheduled = 'All incomplete scheduled stores'
+
+;(async () => {
+  const browser = await chromium.launch()
+  try {
+    for (const [width, user] of [[390, 'member'], [1440, 'manager'], [1280, 'admin']]) {
+      const p = await browser.newPage({ viewport: { width, height: 850 }, isMobile: width < 500, hasTouch: width < 500 })
+      const errors = []
+      p.on('pageerror', error => errors.push(error.message))
+      const label = name => p.getByLabel(name, { exact: true })
+      const button = name => p.getByRole('button', { name, exact: true })
+      const jump = name => p.getByRole('navigation', { name: 'Equipment reporting sections' })
+        .getByRole('button', { name, exact: true }).click()
+      await p.goto('http://127.0.0.1:' + port + '/?page=equipment&workspace=3')
+      await p.locator('[name=identifier]').fill(user)
+      await p.locator('[name=password]').fill('test-password')
+      await button('Sign in').click()
+      await jump('Outstanding equipment')
+      assert.equal(await label('Analysis population').inputValue(), 'Partially completed stores only')
+      await label('Analysis population').selectOption(all)
+      const panel = p.locator('#equipment-outstanding')
+      const order = panel.getByRole('cell', { name: 'WO-open', exact: true })
+      await order.waitFor()
+      const search = label('Outstanding work order number')
+      await search.fill('absent')
+      assert.equal(await panel.getByRole('link', { name: 'Download Outstanding Equipment Excel' }).count(), 0)
+      await button('Find order').click()
+      await button('Clear order search').waitFor()
+      assert.equal(await label('Outstanding store to view').count(), 0)
+      await button('Clear order search').click()
+      await order.waitFor()
+      await search.fill('open')
+      await button('Find order').click()
+      await order.waitFor()
+      await jump('Generate reports')
+      assert.equal(await label('Equipment population').inputValue(), all)
+      await button('Preview equipment report').click()
+      const report = p.locator('#equipment-reports')
+      const excel = report.getByRole('link', { name: 'Download equipment Excel', exact: true })
+      await excel.waitFor()
+      assert.ok((await report.locator('p').allTextContents()).some(line => line.includes(all)))
+      if (user === 'member') {
+        const [file] = await Promise.all([p.waitForEvent('download'), excel.click()])
+        await file.saveAs(process.env.FIELD_PLANNER_ORDER_FIXTURE)
+      }
+      await label('Analysis population').selectOption(scheduled)
+      assert.equal(await excel.count(), 0)
+      assert.equal(await label('Equipment population').inputValue(), scheduled)
+      assert.equal(await search.inputValue(), '')
+      await label('Equipment population').selectOption(all)
+      assert.equal(await label('Analysis population').inputValue(), all)
+      assert.equal(await excel.count(), 0)
+      await order.waitFor()
+      assert.deepEqual(errors, [])
+      await p.close()
+    }
+  } finally { await browser.close() }
+})().catch(error => { console.error(error); process.exitCode = 1 })

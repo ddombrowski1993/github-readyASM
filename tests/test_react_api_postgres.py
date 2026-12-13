@@ -5545,6 +5545,19 @@ def test_equipment_browser_parts(api_environment, monkeypatch, tmp_path):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_equipment_population_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+
+    export = tmp_path / "equipment.xlsx"
+    monkeypatch.setenv("FIELD_PLANNER_ORDER_FIXTURE", str(export))
+    run_browser_workflow(monkeypatch, "equipment_population.cjs", timeout=480)
+    workbook = load_workbook(export, read_only=True)
+    values = [str(cell) for sheet in workbook for row in sheet.values for cell in row if cell is not None]
+    assert any("All outstanding work orders in reporting scope" in value for value in values)
+    assert any("Bean-to-Cup" in value for value in values)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_equipment_browser_lifecycle(api_environment, monkeypatch):
     from src.build_info import build_identifier
     monkeypatch.setenv("RENDER_GIT_COMMIT", "abcdef1234567890abcdef1234567890abcdef12")
@@ -9540,6 +9553,7 @@ def test_equipment_outstanding_populations_and_quick_exports(api_environment):
         assert expanded["technicians"][0]["team_backlog_share"] == 1
         assert expanded["orders"][0]["wo"] == "WO-unscheduled"
         assert expanded["stores"] == ["202"]
+        assert client.get(path, params={**params, "q": "no match"}).json()["stores"] == []
         assert client.get(path, params={**params, "q": "UNSCHE"}).json()["total"] == 1
         assert client.get(path, params={**params, "q": "WO-.*"}).json()["total"] == 0
         assert expanded["matrix"]["rows"][-1]["Bean-to-Cup"] == .5
@@ -9554,6 +9568,26 @@ def test_equipment_outstanding_populations_and_quick_exports(api_environment):
         assert "WO-unscheduled" in values and "WO-open" not in values
         pdf = client.get(path, params={**params, "format": "pdf"})
         assert pdf.content.startswith(b"%PDF") and pdf.content.rstrip().endswith(b"%%EOF")
+
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("""
+                UPDATE fp_member.equipment_reporting_work_orders SET equipment='Bean-to-Cup' WHERE wo='WO-unscheduled';
+                INSERT INTO fp_member.equipment_reporting_work_orders
+                    (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                     director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+                SELECT snapshot_id, 'WO-extra', store, store_raw, description, technician, technician_key, is_person, asm,
+                       asm_key, rsm, director, raw_status, status, equipment, priority, vendor, dispatched, al, ml,
+                       regional_director, zone_vp FROM fp_member.equipment_reporting_work_orders WHERE wo='WO-open';
+            """)
+        ranking = {"population": params["population"], "sort": "Highest percentage outstanding"}
+        ranked = client.get(path, params=ranking).json()
+        assert [(row["technician"], row["open"]) for row in ranked["technicians"]] == [
+            ("Second PMT", 1), ("Field Technician", 2)]
+        assert client.get(path, params={**ranking, "q": "extra"}).json()["stores"] == ["101"]
+        response = client.get(path, params={**ranking, "format": "xlsx", "review": ranked["parts"]["review"]})
+        sheet = load_workbook(BytesIO(response.content), read_only=True)["Outstanding Equipment by Techni"]
+        names = [cell for row in sheet.values for cell in row if cell in ("Second PMT", "Field Technician")]
+        assert names == ["Second PMT", "Field Technician"]
 
 
 def test_equipment_performance_comparison_cohorts_and_vendor_dispatch(api_environment):
