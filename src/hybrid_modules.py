@@ -108,7 +108,10 @@ def required(path, params):
     if root == "pmt-planning" and parts[1:2] in (["save-route"], ["discard-route"]):
         modules.add(ROUTES)
     if root in {"dashboard", "managed-dashboard"} and len(parts) > 1:
-        modules.add({"equipment": "equipment", "pmt": PMT, "readiness": PMT,
+        # Recorded travel comes entirely from the latest work order upload.
+        # Readiness can serve the weekly report independently of PMT planning.
+        pmt = ORDERS if root == "dashboard" and "travel" in params else PMT
+        modules.add({"equipment": "equipment", "pmt": pmt,
                      "open_followups": FOLLOW, "followups": FOLLOW, "deferred_available": DEFERRED,
                      "active_stores": "Stores", "active_employees": "Employees",
                      "active_off_today": ATTENDANCE}.get(parts[-1]))

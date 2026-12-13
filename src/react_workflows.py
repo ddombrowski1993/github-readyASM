@@ -1885,13 +1885,19 @@ def save_equipment_import(session, actor, filename, prepared, params):
     return {"id": snapshot_id, "created": created}
 
 
-def dashboard_readiness(session):
+def dashboard_readiness(session, *, pmt=True, carryover=True, reports=True):
     from src.dashboard_schedule import LATEST_UNSCHEDULED_SQL, PMT_READINESS_SQL, PM_SUMMARY_SQL, PM_TECH_SQL
 
-    readiness = dict(session.execute(text(PMT_READINESS_SQL)).mappings().one())
-    latest = session.execute(text(LATEST_UNSCHEDULED_SQL)).scalar_one()
-    backlog = session.execute(text("select count(*) from pmt_schedule_backlog where status='Not Scheduled'")).scalar_one()
-    readiness.update(latest_gap=latest, backlog=backlog, not_scheduled=max(latest, backlog))
+    result = {}
+    if pmt:
+        readiness = dict(session.execute(text(PMT_READINESS_SQL)).mappings().one())
+        if carryover:
+            latest = session.execute(text(LATEST_UNSCHEDULED_SQL)).scalar_one()
+            backlog = session.execute(text("select count(*) from pmt_schedule_backlog where status='Not Scheduled'")).scalar_one()
+            readiness.update(latest_gap=latest, backlog=backlog, not_scheduled=max(latest, backlog))
+        result["readiness"] = readiness
+    if not reports:
+        return result
     week = session.execute(text("select max(report_week) from pm_completion_report_rows")).scalar_one()
     weekly = None
     if week:
@@ -1901,7 +1907,7 @@ def dashboard_readiness(session):
         weekly.update(week=week.isoformat(), avg_days_open=None if days is None else round(float(days), 1),
                       completion=round(weekly["completed"] / weekly["assigned"] * 100, 1) if weekly["assigned"] else None,
                       technicians=records(session.execute(text(PM_TECH_SQL), params)))
-    return {"readiness": readiness, "weekly": weekly}
+    return {**result, "weekly": weekly}
 
 
 def _published_goals(session, rows):
@@ -1995,7 +2001,7 @@ def recorded_travel(session, slug, month):
     return {"month": month.strftime("%Y-%m"), "total": rows[0], "technicians": rows[1:]}
 
 
-def pmt_dashboard_summary(session, month, scope="original"):
+def pmt_dashboard_summary(session, month, scope="original", *, carryover=True):
     from src.pmt_schedule_reader import PMT_ACTIVE_STATUSES, distinguish_technicians
     from src.schedule_views import CURRENT_SCHEDULE
     from src.territory_assignments import employee_role_matches
@@ -2050,9 +2056,10 @@ def pmt_dashboard_summary(session, month, scope="original"):
                count(*) filter (where status = 'Overdue' or coalesce(cycles_missed, 0) >= 2) as overdue
         from pmt_schedule_backlog
         where status in ('Not Scheduled','Not Completed','Carryover','Overdue','Skipped')
-    """)))[0]
+    """)))[0] if carryover else None
     return {
-        "month": month_key, "technicians": stats, "backlog": counts, "trend": trend, "scope": scope,
+        "month": month_key, "technicians": stats, "trend": trend, "scope": scope,
+        **({"backlog": counts} if carryover else {}),
         "roster": roster,
         "scheduled": sum(row["scheduled"] for row in stats), "completed": sum(row["completed"] for row in stats),
         "exceptions": sum(row["exceptions"] for row in stats),

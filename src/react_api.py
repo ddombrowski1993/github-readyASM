@@ -1637,11 +1637,13 @@ def review_dashboard_removal(request, data):
 
 def dashboard_readiness(request):
     schema = workspace_schema(request)
+    enabled = request.state.modules
+    if not (enabled[modules.PMT] or enabled[modules.REPORTS]):
+        raise ApiError(403, "PMT planning and weekly reporting are disabled.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        result = workflows.dashboard_readiness(session)
-        if not request.state.modules[modules.REPORTS]:
-            result.pop("weekly", None)
-        return JSONResponse(result)
+        return JSONResponse(workflows.dashboard_readiness(
+            session, pmt=enabled[modules.PMT], carryover=enabled[modules.CARRYOVER], reports=enabled[modules.REPORTS],
+        ))
 
 
 def pmt_dashboard(request):
@@ -1668,7 +1670,9 @@ def pmt_dashboard(request):
                 ))
             except ValueError as error:
                 raise ApiError(400, str(error)) from None
-        return JSONResponse(workflows.pmt_dashboard_summary(session, start, scope))
+        return JSONResponse(workflows.pmt_dashboard_summary(
+            session, start, scope, carryover=request.state.modules[modules.CARRYOVER],
+        ))
 
 
 async def weekly_pm_report_upload(request):

@@ -101,8 +101,8 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
       {enabled('Weather') && <Suspense fallback={<Pending />}><DashboardWeather workspace={workspace} role={role} navigate={navigate} onExpired={onExpired} /></Suspense>}
       {enabled('PMT Monthly Scheduler') && <PmtProgress key={'progress' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />}
       {enabled('Carryover & Backlog') && <PriorCycle key={'carryover' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />}
-      {enabled('View Schedule') && <RecordedTravel key={'travel' + workspace} workspace={workspace} onExpired={onExpired} />}
-      {enabled('PMT Monthly Scheduler') && <PmtReadiness key={'readiness' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />}
+      {enabled('Work Order Analytics') && <RecordedTravel key={'travel' + workspace} workspace={workspace} onExpired={onExpired} />}
+      {(enabled('PMT Monthly Scheduler') || enabled('Report generation')) && <PmtReadiness key={'readiness' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />}
       {enabled('equipment') && <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>}
       <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
     </> : <Pending error={error} />}
@@ -212,7 +212,7 @@ function PmtReadiness({ workspace, onExpired, navigate }) {
     filters: { type: 'PM Completion', report_week: weekly?.week || '' },
   })
   return <>
-    <Panel title="PMT readiness" subtitle="Workspace-wide assignment and routing checks across all months."
+    {enabled('PMT Monthly Scheduler') && readiness && <Panel title="PMT readiness" subtitle="Workspace-wide assignment and routing checks across all months."
       action={<Button destination="PMT Monthly Scheduler" navigate={navigate}>Plan routes</Button>}>
       <div className="stats">
         <Stat icon={CalendarDays} tone="blue" label="Active PMT runs" value={readiness.active_runs}
@@ -226,11 +226,11 @@ function PmtReadiness({ workspace, onExpired, navigate }) {
       </div>
       {metric && <Suspense fallback={<Pending />}><CardRecords key={metric} metric={metric} workspace={workspace}
         navigate={navigate} onExpired={onExpired} close={() => setMetric('')} /></Suspense>}
-      <details><summary>Stores not scheduled · {readiness.not_scheduled}</summary>
+      {enabled('Carryover & Backlog') && readiness.backlog != null && <details><summary>Stores not scheduled · {readiness.not_scheduled}</summary>
         <p>The original dashboard uses the higher of two counts. The latest run’s date range has {readiness.latest_gap} assignments without a matching stop, and the backlog has {readiness.backlog} marked Not Scheduled. The latest run can be a draft.</p>
         <p>The all-dates check looks for any PMT stop marked Scheduled, Completed, Needs Rescheduled, Rescheduled or Rain Delay.</p>
-      </details>
-    </Panel>
+      </details>}
+    </Panel>}
     {enabled('Report generation') && <Panel title="Weekly PM completion" subtitle={weekly ? 'Work orders from the report dated ' + weekly.week : 'No weekly PM upload available.'}
       action={<Button onClick={report}>{weekly ? 'Open weekly PM report' : 'Upload weekly PM data'}</Button>}>
       {weekly && <>
@@ -314,6 +314,7 @@ function RecordedTravel({ workspace, onExpired }) {
 }
 
 function PmtProgress({ workspace, onExpired, navigate }) {
+  const enabled = useEnabled()
   const [detail, setDetail] = useState('')
   const [month, setMonth] = useState('')
   const [employee, setEmployee] = useState('')
@@ -396,7 +397,7 @@ function PmtProgress({ workspace, onExpired, navigate }) {
       {trend.length > 0 && <PmtTrend month={data.month} trend={trend} onMonth={setMonth} />}
       <div className="filterbar"><Button destination="PMT Monthly Scheduler" navigate={navigate}>Monthly scheduler</Button>
         <Button destination="Carryover & Backlog" navigate={navigate}>Workspace backlog</Button>
-        <span>{data.backlog.carryover} carryover · {data.backlog.not_scheduled} marked not scheduled in backlog · {data.backlog.overdue} overdue</span>
+        {enabled('Carryover & Backlog') && data.backlog && <span>{data.backlog.carryover} carryover · {data.backlog.not_scheduled} marked not scheduled in backlog · {data.backlog.overdue} overdue</span>}
       </div>
     </>}
   </Panel>

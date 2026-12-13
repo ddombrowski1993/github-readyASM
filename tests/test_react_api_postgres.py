@@ -12989,3 +12989,37 @@ def test_pmt_cycle_coverage_and_shortfall(api_environment):
             reversed_draft = result.json()
             assert reversed_draft["unscheduled"] == draft["unscheduled"]
             assert [row["store_id"] for row in reversed_draft["draft"]] == [row["store_id"] for row in draft["draft"]][::-1]
+
+
+def test_independent_dashboard_sources(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src import hybrid_modules as modules
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/dashboard/"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"admin","password":"test-password"}).is_success
+        choices = client.get("/api/modules").json()["choices"]
+
+        def disable(key):
+            response = client.post("/api/modules", json={"module":key,"enabled":False,"previous":choices})
+            assert response.is_success
+            choices.update(response.json()["choices"])
+
+        assert "backlog" in client.get(path+"pmt").json()
+        assert "backlog" in client.get(path+"readiness").json()["readiness"]
+        disable(modules.CARRYOVER)
+        summary = client.get(path+"pmt").json()
+        assert "backlog" not in summary and "technicians" in summary
+        checks = client.get(path+"readiness").json()["readiness"]
+        assert not {"not_scheduled", "backlog", "latest_gap"}.intersection(checks)
+        assert "unscheduled_pmt_stores" in checks
+        disable(modules.PMT)
+        assert client.get(path+"pmt").status_code == 403
+        assert client.get(path+"readiness").json() == {"weekly":None}
+        assert client.get(path+"pmt?travel=1").is_success
+        disable(modules.ORDERS)
+        assert client.get(path+"pmt?travel=1").status_code == 403
+        disable(modules.REPORTS)
+        assert client.get(path+"readiness").status_code == 403
