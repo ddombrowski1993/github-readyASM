@@ -85,6 +85,12 @@ def overview(session, params):
     }
 
 
+def _employee_days(frame, start, end):
+    counted = add_event_days(frame, start, end)
+    counted["kind"] = counted["event_type"].fillna("").astype(str).str.strip().str.lower()
+    return counted.groupby(["employee_id", "kind"])["days"].sum().to_dict()
+
+
 def report(session, month):
     start = date_input(month + "-01")
     if not 1900 <= start.year <= 9998:
@@ -92,6 +98,8 @@ def report(session, month):
     end = date(start.year + (start.month == 12), start.month % 12 + 1, 1) - timedelta(days=1)
     year_start, year_end = date(start.year, 1, 1), date(start.year, 12, 31)
     year = countable_attendance_events(events(session, year_start, year_end))
+    year_days = _employee_days(year, year_start, year_end)
+    month_days = _employee_days(year, start, end)
     month_rows = add_event_days(countable_attendance_events(events(session, start, end)), start, end)
     monthly = month_rows.groupby(["employee", "event_type"], dropna=False)["days"].sum().reset_index()
     late = dict(session.execute(text("""
@@ -103,11 +111,11 @@ def report(session, month):
     summary = []
     for entry in employees(session):
         identifier = entry["id"]
-        scoped = year[year["employee_id"] == identifier]
         row = {"employee": entry["full_name"], "id": identifier, "late_left_early_count": late.get(identifier, 0)}
         for event_type, column in [("Call Off", "call_off"), ("PTO", "pto"), ("No Call No Show", "no_call_no_show")]:
-            row[column + "_month"] = event_days_total(scoped, event_type, start, end)
-            row[column + "_year"] = event_days_total(scoped, event_type, year_start, year_end)
+            key = (identifier, event_type.lower())
+            row[column + "_month"] = int(month_days.get(key, 0))
+            row[column + "_year"] = int(year_days.get(key, 0))
         summary.append(row)
     return {"monthly": json_records(monthly), "summary": summary}
 

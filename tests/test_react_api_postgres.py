@@ -3632,6 +3632,29 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         assert client.get("/api/session").status_code == 401
 
 
+def test_attendance_summary_equivalence(api_environment):
+    from src.react_workflows import workspace_session
+    from src.react_attendance import events, report
+    from src.attendance import event_days_total
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""insert into fp_member.calloff_pto
+            (employee_id,event_type,event_date,end_date,status,created_at,updated_at)
+            values (1,' PTO ','2023-12-30','2024-02-01','Logged',now(),now()),
+                   (1,'PTO','2024-02-29',null,'Approved',now(),now()),
+                   (1,'PTO','2024-02-02',null,' Cancelled ',now(),now()),
+                   (1,'Call Off','2024-02-02','2024-03-01','Denied',now(),now()),
+                   (1,'Call Off','2024-02-25','2024-03-01','Approved',now(),now()),
+                   (1,'No Call No Show','2024-12-31','2025-01-02','Logged',now(),now())""")
+    with workspace_session(api_environment, 'fp_member') as session:
+        data = events(session)
+        result = report(session, '2024-02')
+        row = next(entry for entry in result['summary'] if entry['id'] == 1)
+        for category, key in [('PTO','pto'),('Call Off','call_off'),('No Call No Show','no_call_no_show')]:
+            assert row[key+'_month'] == event_days_total(data, category, date(2024,2,1), date(2024,2,29))
+            assert row[key+'_year'] == event_days_total(data, category, date(2024,1,1), date(2024,12,31))
+        assert report(session, '2022-01')['summary'][0]['pto_year'] == 0
+
+
 def test_attendance_create_edit_reports_and_workspace_permissions(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
