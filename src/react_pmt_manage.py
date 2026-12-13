@@ -740,12 +740,13 @@ def _validate_changes(session, current, updates, removals):
             month, order = next_month, edit["sequence_number"]
         key = (row["employee_id"], month, order)
         if key in positions and (identifier in changes or positions[key] in changes):
-            raise ValueError("Two stops share a position in this month. Review the route order.")
+            raise ValueError(f"Two stops share position {order} in {month}. Review the route order.")
         positions[key] = identifier
     if moved:
         existing = session.execute(writes.pmt_new_cycle_conflicts(
             [], date.fromisoformat(current["start"]), date.fromisoformat(current["end"]), list(moved),
         )).mappings()
         for item in existing:
-            if item["schedule_date"].isoformat()[:7] == moved[item["store_id"]] and item["item_id"] not in removals:
-                raise TerritoryConflict(f"Store {item['store_number']} already has PMT work in that month.")
+            month = item["schedule_date"].isoformat()[:7]
+            if month == moved[item["store_id"]] and item["item_id"] not in removals:
+                raise TerritoryConflict(f"Store {item['store_number']} already has PMT work in {month} on {item['saved_schedule']}.")

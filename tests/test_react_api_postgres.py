@@ -4130,6 +4130,36 @@ def test_pmt_outside_period_and_plan_cleanup(api_environment):
             assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
 
 
+def test_pmt_cross_month_moves_check_final_coverage(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.stores(store_number, assigned_pmt_employee_id, active, created_at, updated_at)
+            values ('202',1,true,now(),now());
+            insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-02-01',1,2,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-04-02',1,1,1,1,'PMT','Completed',false,now(),now()),
+                   (1,'2027-03-01',1,2,1,null,'PMT','Scheduled',false,now(),now())
+        """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-manage/1"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        version = client.get(base).json()["version"]
+        def review(first, second):
+            edits = [{"id": i, "date": day, "status":"Scheduled", "sequence": i} for i, day in enumerate([first,second],1)]
+            return client.post(base + "/review", json={"edits": edits, "version": version})
+        overlap = review("2027-03-01", "2027-03-05")
+        assert overlap.status_code == 409 and "Store 202" in overlap.text and "Published route" in overlap.text
+        completed = review("2027-04-01", "2027-05-05")
+        assert completed.status_code == 409 and "Store 101" in completed.text and "January cycle" in completed.text
+        assert review("2027-02-01", "2027-01-05").is_success
+        assert client.get(base).json()["version"] == version
+
+
 def test_pmt_published_manual_review_and_removal(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -4411,12 +4441,12 @@ def test_pmt_staged_previews_browser(api_environment, monkeypatch, role):
         """)
     run_browser_workflow(monkeypatch, "pmt_previews.cjs")
     with api_environment.connect() as conn:
-        assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
+        assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 3
         assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='pmt schedule rebuilt' and record_id=1")) == 1
         assert conn.execute(text("""
             select to_char(schedule_date,'YYYY-MM'),count(*) from fp_member.schedule_items
             where pmt_schedule_run_id=1 and employee_id=1 and status='Scheduled' group by 1 order by 1
-        """)).all() == [("2027-01",1),("2027-02",1),("2027-03",1)]
+        """)).all() == [("2027-01",2),("2027-02",1)]
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")

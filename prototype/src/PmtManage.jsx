@@ -178,8 +178,10 @@ function Plan({ plan, layers, navigate, ...actions }) {
   const route = rows.filter(row => String(row.employee_id) === technician)
   const months = [...new Set(route.map(month))].sort()
   const date = period || months[0]
-  const matches = route.filter(row => month(row) === date)
-  const editable = matches.filter(row => row.editable).sort((a, b) => a.sequence_number - b.sequence_number)
+  const allMonths = date === 'all'
+  const matches = allMonths ? route : route.filter(row => month(row) === date)
+  const editable = matches.filter(row => row.editable).sort((a, b) =>
+    month(a).localeCompare(month(b)) || a.sequence_number - b.sequence_number)
   const protectedRows = matches.filter(row => !row.editable)
   return <>
     <p>{plan.start} to {plan.end}</p>
@@ -228,12 +230,12 @@ function Plan({ plan, layers, navigate, ...actions }) {
       <div className="filterbar">
         <Select label="Scheduled PMT" value={technician} options={Array.from(people, ([value, label]) => ({ value, label }))}
           onChange={value => { setTechnician(value); setPeriod('') }} />
-        <Select label="Scheduled month" value={date} options={months} onChange={setPeriod} />
+        <Select label="Scheduled month" value={date} options={[...months, { value: 'all', label: 'All months' }]} onChange={setPeriod} />
       </div>
       {!!protectedRows.length && <details><summary>{protectedRows.length} completed or no longer assigned stops · Read only</summary>
         <Grid id="schedule_item_id" rows={protectedRows} columns={{ store_number: 'Store', schedule_date: 'Date', status: 'Status', notes: 'Notes' }} />
       </details>}
-      {editable.length ? <RouteEditor key={technician + ':' + date} rows={editable} plan={plan} setMoves={setMoves} {...actions} />
+      {editable.length ? <RouteEditor key={technician + ':' + date} rows={editable} allMonths={allMonths} plan={plan} setMoves={setMoves} {...actions} />
         : <p>No editable stops for this technician in this month.</p>}
     </> : <p>This plan has no active or completed routes.</p>}
     <Cleanup plan={plan} deleting {...actions} />
@@ -340,7 +342,7 @@ function Cleanup({ plan, path, onExpired, onSaved, deleting = false }) {
   </details>
 }
 
-function Completions({ rows, busy, edited, submit, reset }) {
+function Completions({ rows, busy, edited, submit, reset, allMonths }) {
   const [ids, setIds] = useState([])
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
@@ -355,7 +357,7 @@ function Completions({ rows, busy, edited, submit, reset }) {
     return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
   })
   return <details className="help-section">
-    <summary>Mark PMT stores completed · {rows[0].technician} · {month(rows[0])}</summary>
+    <summary>Mark PMT stores completed · {rows[0].technician} · {allMonths ? 'All months' : month(rows[0])}</summary>
     {edited ? <p>Save or discard pending route edits before recording completions.</p> : <>
       <p>Only select visits that took place. The original schedule date and previous notes will be retained.</p>
       <div className="filterbar">
@@ -372,12 +374,12 @@ function Completions({ rows, busy, edited, submit, reset }) {
       </div>
       {!!hidden && <p role="status">{hidden} selected outside this search. Review includes all selected stores.</p>}
       <Grid id="schedule_item_id" rows={matching.map(row => ({ ...row, done: <input type="checkbox" disabled={busy}
-        aria-label={'Mark completed ' + row.store_number} checked={ids.includes(row.schedule_item_id)}
+        aria-label={'Mark completed ' + row.store_number + (allMonths ? ' on ' + row.schedule_date : '')} checked={ids.includes(row.schedule_item_id)}
         onChange={event => {
           setIds(event.target.checked ? [...ids, row.schedule_item_id] : ids.filter(id => id !== row.schedule_item_id))
           reset()
         }} /> }))} columns={{ done: 'Complete', sequence_number: 'Stop', store_number: 'Store',
-        city: 'City', status: 'Recorded status', notes: 'Previous notes' }} />
+        ...(allMonths && { schedule_date: 'Scheduled date' }), city: 'City', status: 'Recorded status', notes: 'Previous notes' }} />
       <Button disabled={busy || !date || !ids.length} onClick={() => submit(false, ids.map(id => ({
         id, completed_on: date, note,
       })))}>Review completions ({ids.length})</Button>
@@ -386,7 +388,7 @@ function Completions({ rows, busy, edited, submit, reset }) {
 }
 
 
-function RouteEditor({ rows, plan, path, onExpired, onSaved, setMoves }) {
+function RouteEditor({ rows, plan, path, onExpired, onSaved, setMoves, allMonths }) {
   React.useEffect(() => () => setMoves(null), [setMoves])
   const [edits, setEdits] = useState({})
   const [review, setReview] = useState(null)
@@ -399,13 +401,20 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved, setMoves }) {
   const [after, setAfter] = useState('')
   const values = row => edits[key(row)] || { id: row.schedule_item_id, date: row.schedule_date,
     sequence: row.sequence_number, status: row.status || 'Scheduled', notes: row.notes || '', remove: false }
-  const ordered = [...rows].sort((a, b) => values(a).sequence - values(b).sequence)
+  const proposedMonth = row => values(row).date.slice(0, 7)
+  const ordered = [...rows].sort((a, b) =>
+    (allMonths && proposedMonth(a).localeCompare(proposedMonth(b))) || values(a).sequence - values(b).sequence)
+  const moveChoice = row => allMonths ? { value: key(row), label: proposedMonth(row) + ' · #' +
+    values(row).sequence + ' · Store ' + row.store_number } : choice(row)
   const visible = ordered.filter(row => {
     const item = values(row)
-    return !item.remove && item.date.slice(0, 7) === month(row) && !['Cancelled', 'Skipped'].includes(item.status)
+    return !item.remove && item.date && (allMonths || proposedMonth(row) === month(row)) && !['Cancelled', 'Skipped'].includes(item.status)
   })
   const segments = [[]]
+  let previousMonth
   if (show) for (const row of visible) {
+    if (previousMonth && previousMonth !== proposedMonth(row)) segments.push([])
+    previousMonth = proposedMonth(row)
     if (Number.isFinite(row.latitude) && Number.isFinite(row.longitude)) segments.at(-1).push([row.longitude, row.latitude])
     else segments.push([])
   }
@@ -413,7 +422,7 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved, setMoves }) {
     setMoves(Object.keys(next).length ? rows.map(row => {
       const proposed = next[key(row)] || { date: row.schedule_date, sequence: row.sequence_number }
       return { ...row, ...proposed, status: proposed.remove ? 'Remove' : proposed.status || row.status }
-    }).sort((a, b) => a.sequence - b.sequence) : null)
+    }).sort((a, b) => a.date.slice(0, 7).localeCompare(b.date.slice(0, 7)) || a.sequence - b.sequence) : null)
     setReview(null); setConfirmed(false); setProblem(''); setEdits(next)
   }
   function edit(row, updates) {
@@ -424,7 +433,20 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved, setMoves }) {
     const next = ordered.filter(row => key(row) !== from)
     const at = after ? next.findIndex(row => key(row) === after) + 1 : 0
     next.splice(at, 0, source)
-    stage(Object.fromEntries(next.map((row, index) => [key(row), { ...values(row), sequence: index + 1 }])))
+    const target = after ? next[at - 1] : ordered[0]
+    const destination = proposedMonth(target)
+    const origin = proposedMonth(source)
+    const proposed = { ...edits }
+    const positions = new Map()
+    for (const row of next) {
+      const period = row === source ? destination : proposedMonth(row)
+      if (allMonths && period !== origin && period !== destination) continue
+      const sequence = (positions.get(period) || 0) + 1
+      positions.set(period, sequence)
+      proposed[key(row)] = { ...values(row), sequence,
+        ...(allMonths && row === source && destination !== origin && { date: values(target).date }) }
+    }
+    stage(proposed)
     setPage(Math.floor(at / 25) + 1)
   }
   async function submit(save, batch = null) {
@@ -446,26 +468,27 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved, setMoves }) {
     <div className="filterbar">
       <Button icon={MapPin} onClick={() => setShow(!show)}>{show ? 'Hide route' : 'Show active route'}</Button>
       {rows.length > 1 && <>
-        <Select label="Move store" value={from} options={ordered.map(choice)} onChange={id => { setFrom(id); setAfter('') }} />
-        <Select label="Place after" value={after} options={[{ value: '', label: 'First stop' }, ...ordered.filter(row => key(row) !== from).map(choice)]}
+        <Select label="Move store" value={from} options={ordered.map(moveChoice)} onChange={id => { setFrom(id); setAfter('') }} />
+        <Select label="Place after" value={after} options={[{ value: '', label: 'First stop' }, ...ordered.filter(row => key(row) !== from).map(moveChoice)]}
           onChange={setAfter} />
-        <Button disabled={busy} onClick={move}>Preview move</Button>
+        <Button disabled={busy || (allMonths && ordered.some(row => !values(row).date || values(row).remove))} onClick={move}>Preview move</Button>
       </>}
     </div>
+    {allMonths && <p className="thresholds">Moving between months uses the destination stop’s date and renumbers both months. Review dates and stop numbers before saving.</p>}
     {show && <Suspense fallback={<Pending />}>
-      <p>Dashed lines show proposed stop order for {month(rows[0])}, not driving directions.
-        {' '}Removed, cancelled, skipped and out-of-month stops are excluded.</p>
+      <p>Dashed lines show proposed stop order within {allMonths ? 'each month' : month(rows[0])}. They do not show driving directions.
+        {' '}Removed, cancelled and skipped stops are excluded.</p>
       <GeographicMap title="Published PMT route" stores={visible.map(row => ({ ...row, id: row.schedule_item_id }))}
         routes={segments.filter(segment => segment.length > 1)} numberFor={row => values(row).sequence}
         describe={row => [values(row).date, 'Stop ' + values(row).sequence, row.city]} />
     </Suspense>}
-    <Completions rows={rows} busy={busy} edited={!!Object.keys(edits).length} submit={submit}
+    <Completions rows={rows} allMonths={allMonths} busy={busy} edited={!!Object.keys(edits).length} submit={submit}
       reset={() => { setReview(null); setConfirmed(false); setProblem('') }} />
     <p className="thresholds">Review changes before saving. Removing a stop leaves its store assignment intact. Reloading or switching plans, technicians or months discards pending edits.</p>
     <Grid id="id" columns={{ store: 'Store', date: 'Date', sequence: 'Stop', status: 'Status', notes: 'Notes', remove: 'Remove' }}
       rows={ordered.slice((page - 1) * 25, page * 25).map(row => {
         const item = values(row)
-        const label = ' for store ' + row.store_number
+        const label = ' for store ' + row.store_number + (allMonths ? ' on ' + row.schedule_date : '')
         return { id: key(row), store: <><strong>{row.store_number}</strong> · {[row.city, row.state].filter(Boolean).join(', ')}</>,
           date: <input type="date" aria-label={'Published date' + label} min={plan.start} max={plan.end}
             value={item.date} disabled={busy || item.remove} onChange={e => edit(row, { date: e.target.value })} />,
