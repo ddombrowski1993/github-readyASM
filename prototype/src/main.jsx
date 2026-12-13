@@ -191,6 +191,10 @@ function App() {
       setDrilldown({workspace: requested.workspace, view: requested.view,
         year: requested.page === 'Brand Enhancement' && /^(20\d\d|21\d\d|2200)$/.test(requested.year) ? requested.year : ''})
     }
+    if (allowed && requested.view === 'managed' && ['Admin','Manager'].includes(current.user.role)
+        && ['Site Visits','Follow-Ups','Deferred Work Orders','Areas & Maps','View Schedule','Weather','Report generation'].includes(requested.page)) {
+      setDrilldown({ workspace: requested.workspace, managed: true, view: 'managed', filters: {scope: 'managed'} })
+    }
     if (allowed && requested.page === 'Call-Off & PTO') {
       const start = scheduleDate(requested.start)
       const end = scheduleDate(requested.end)
@@ -288,8 +292,8 @@ function App() {
         </Suspense>}
         {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
         <div className="legacy-toolbar">
-          {page === 'Call-Off & PTO' && view === 'managed' &&
-            <small>Managed attendance is selected. The legacy comparison opens the individual workspace.</small>}
+          {view === 'managed' && session.user.role === 'Admin' &&
+            <small>All managed areas are selected. The legacy comparison opens the individual workspace.</small>}
           {page === 'Manager tools' && session.user.role === 'Admin' && !manager &&
             <small>Choose a reporting manager to compare a roll-up. Otherwise the legacy dashboard opens your selected workspace.</small>}
           {page === 'Manager tools' && session.user.role === 'Manager' && manager &&
@@ -338,11 +342,11 @@ function App() {
           initialTechnician={context?.technician} initialScope={context?.scope} rememberTechnician={rememberTechnician} />}
         {page === 'Report generation' && <Suspense fallback={<p role="status">Loading report generation…</p>}>
           <Reports key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
-            preset={context?.filters} />
+            preset={context?.filters} rememberView={rememberView} />
         </Suspense>}
         {page === 'Weather' && <Suspense fallback={<p role="status">Loading weather…</p>}>
           <Weather key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
-            initial={context?.filters} />
+            initial={context?.filters} rememberView={rememberView} />
         </Suspense>}
         {page === 'Calibration' && <Suspense fallback={<p role="status">Loading Calibration scheduler…</p>}>
           <CalibrationPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
@@ -352,7 +356,7 @@ function App() {
         </Suspense>}
         {page === 'View Schedule' && <Suspense fallback={<p role="status">Loading schedule views…</p>}>
           <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
-            initial={context} />
+            initial={context} rememberView={rememberView} />
         </Suspense>}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} role={session.user.role}

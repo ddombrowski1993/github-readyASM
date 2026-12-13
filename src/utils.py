@@ -985,8 +985,25 @@ def bet_comparison_year():
         return int(year)
 
 
+_MANAGED_COMPARISON_PAGES = frozenset({
+    "Call-Off & PTO", "Site Visits", "Follow-Ups", "Deferred Work Orders",
+    "Areas & Maps", "View Schedule", "Weather", "Report generation",
+})
+
+
+def _managed_comparison(page):
+    state = st.session_state
+    return (hybrid_session_active() and state.get("account_role") == "Manager"
+            and state.get("manager_rollup_active") and state.get("user_id")
+            and state.get("effective_user_id") == state["user_id"]
+            and state.get("_hybrid_manager_return")
+            and st.query_params.get("fp_workspace") == str(state["_hybrid_manager_return"])
+            and page in _MANAGED_COMPARISON_PAGES and st.query_params.get("fp_page") == page
+            and st.query_params.get("fp_view") == "managed")
+
+
 def attendance_comparison_dates():
-    view = directory_comparison("Call-Off & PTO")
+    view = "Calendar/List" if _managed_comparison("Call-Off & PTO") else directory_comparison("Call-Off & PTO")
     try:
         if view in ("Monthly Report", "Employee Summary"):
             value = st.query_params.get("fp_month", "")
@@ -1093,6 +1110,10 @@ def hybrid_return_link(*, analytics_page=None):
             params.update(attendance_comparison_dates())
         if page == "Brand Enhancement" and bet_comparison_year():
             params["year"] = bet_comparison_year()
+    if _managed_comparison(page):
+        params.update(workspace=st.session_state["_hybrid_manager_return"], view="managed")
+        if page == "Call-Off & PTO":
+            params.update(attendance_comparison_dates())
     if page == "Manager tools" and st.session_state.get("manager_rollup_active"):
         original = st.session_state.get("_hybrid_manager_return")
         if original:
@@ -1169,7 +1190,9 @@ def sidebar_nav():
         hint = st.query_params.get("fp_workspace")
         comparison = st.query_params.get("fp_page") == "Manager tools"
         requested_manager = st.query_params.get("fp_manager") if comparison else None
-        if comparison and account_role == "Manager" and not requested_manager:
+        managed_page = (st.query_params.get("fp_page") in _MANAGED_COMPARISON_PAGES
+                        and st.query_params.get("fp_view") == "managed")
+        if (comparison or managed_page) and account_role == "Manager" and not requested_manager:
             requested_manager = str(st.session_state.get("user_id"))
         selection = (hint, requested_manager)
         if hint and st.session_state.get("_hybrid_workspace_hint") != selection:

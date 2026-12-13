@@ -44,8 +44,9 @@ if is_all_managed_view():
     st.info("Read-only All Managed Users view. Select one managed person from the sidebar Viewing Workspace dropdown to manage that person's attendance records.")
     today = date.today()
     start_filter, end_filter = st.columns(2)
-    start_date = start_filter.date_input("Start", value=date(today.year, today.month, 1))
-    end_date = end_filter.date_input("End", value=today)
+    comparison = attendance_comparison_dates()
+    start_date = start_filter.date_input("Start", value=date.fromisoformat(comparison["start"]) if "start" in comparison else today.replace(day=1))
+    end_date = end_filter.date_input("End", value=date.fromisoformat(comparison["end"]) if "end" in comparison else today)
     pto_rollup = manager_rollup_query(
         effective_rollup_user_id(),
         """

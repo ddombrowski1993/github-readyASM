@@ -13,12 +13,13 @@ const initial = {
 }
 const readable = value => value.replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase())
 
-export default function Reports({ workspace, role, navigate, onExpired, preset, manager }) {
+export default function Reports({ workspace, role, navigate, onExpired, preset, manager, rememberView }) {
   const path = 'workspaces/' + workspace + '/reports'
   const scope = manager ? { reporting_manager: manager } : {}
   const action = operation => path + '/' + operation + (manager ? '?' + new URLSearchParams(scope) : '')
   const [template, setTemplate] = useState('Custom')
   const [form, setForm] = useState({ ...initial, ...preset })
+  React.useEffect(() => rememberView?.(form.scope === 'managed' ? 'managed' : ''), [form.scope, rememberView])
   const { data, error, pending } = useResource(path + '?' + new URLSearchParams({ ...scope, scope: form.scope }), onExpired, true)
   const [report, setReport] = useState(null)
   const [recipe, setRecipe] = useState(null)

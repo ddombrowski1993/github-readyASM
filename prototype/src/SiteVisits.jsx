@@ -10,8 +10,9 @@ const fields = {
 }
 
 export default function SiteVisits({ workspace, role, onExpired, initial, rememberView }) {
-  const [tab, setTab] = useState(['plan','complete','list'].includes(initial?.view) ? initial.view : 'year')
-  useEffect(() => rememberView?.(tab === 'managed' ? '' : tab), [tab, rememberView])
+  const [tab, setTab] = useState(initial?.managed && ['Admin', 'Manager'].includes(role) ? 'managed'
+    : ['plan','complete','list'].includes(initial?.view) ? initial.view : 'year')
+  useEffect(() => rememberView?.(tab), [tab, rememberView])
   const [revision, setRevision] = useState(0)
   const tabs = { year: 'Year plan', plan: 'Plan visits', complete: 'Complete visit', list: 'Visit list' }
   if (['Admin', 'Manager'].includes(role)) tabs.managed = 'Managed areas'

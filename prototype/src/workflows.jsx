@@ -157,7 +157,7 @@ const TechnicianReplacement = lazy(() => import('./TechnicianReplacement'))
 const MapTechnicians = lazy(() => import('./MapTechnicians'))
 
 export function WorkspaceMap({ role, ...props }) {
-  const [managed, setManaged] = useState(false)
+  const [managed, setManaged] = useState(props.initialLayer === 'managed' && ['Manager', 'Admin'].includes(role))
   if (!['Manager', 'Admin'].includes(role)) return <AssignmentEditor {...props} />
   return <>
     <div className="filterbar" role="group" aria-label="Map scope">
@@ -266,7 +266,7 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
     view:'territories',revision,...(serviceYear && {year:serviceYear})
   }) : null,onExpired)
   const statuses = React.useMemo(()=>new Map(completion.data?.stores.map(store=>[store.id,store])),[completion.data])
-  useEffect(() => { rememberView?.(managed ? '' : overview ? 'overview' : service) }, [managed, service, overview, rememberView])
+  useEffect(() => { rememberView?.(managed ? 'managed' : overview ? 'overview' : service) }, [managed, service, overview, rememberView])
   const [employee, setEmployee] = useState('')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState([])
@@ -2962,7 +2962,9 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
   const [deferredView, setDeferredView] = useState(register === 'deferred' &&
     ['scheduled','available','assign','completed','import','reports'].includes(initial?.view) ? initial.view : '')
   useEffect(() => {
-    if (register === 'deferred') rememberView?.(managed ? '' : editing === 'new' ? 'add' : deferredView)
+    if (managed) rememberView?.('managed')
+    else if (register === 'deferred') rememberView?.(editing === 'new' ? 'add' : deferredView)
+    else rememberView?.('')
   }, [register, managed, editing, deferredView, rememberView])
   const [filters, setFilters] = useState({})
   const base = 'workspaces/' + workspace + '/operations/' + register

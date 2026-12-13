@@ -5613,9 +5613,21 @@ def test_hybrid_undo_browser(api_environment, tmp_path):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_hybrid_attendance_browser(api_environment, tmp_path):
     with api_environment.begin() as conn:
+        conn.exec_driver_sql("create schema fp_manager; set local search_path to fp_manager")
+        Base.metadata.create_all(conn)
         conn.exec_driver_sql("""insert into fp_member.calloff_pto(employee_id,event_type,event_date,end_date,status,created_at,updated_at)
             values(1,'PTO','2024-02-28','2024-03-02','Approved',now(),now())""")
-    run_hybrid_browser(tmp_path, "hybrid_attendance.cjs")
+    run_hybrid_browser(tmp_path, "hybrid_attendance.cjs", timeout=480)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_hybrid_managed_sections_browser(api_environment, tmp_path):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("create schema fp_manager; set local search_path to fp_manager")
+        Base.metadata.create_all(conn)
+        EquipmentReportingBase.metadata.create_all(conn)
+        conn.exec_driver_sql("update fp_member.teams set active=false")
+    run_hybrid_browser(tmp_path, "hybrid_managed_sections.cjs", timeout=540)
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
@@ -5644,7 +5656,7 @@ def test_hybrid_equipment_browser(api_environment, tmp_path):
     run_hybrid_browser(tmp_path, "hybrid_equipment.cjs")
 
 
-def run_hybrid_browser(tmp_path, script):
+def run_hybrid_browser(tmp_path, script, *, timeout=180):
     import shutil
     import socket
     import subprocess
@@ -5687,7 +5699,7 @@ def run_hybrid_browser(tmp_path, script):
                 time.sleep(0.2)
         else:
             pytest.fail("Local hybrid gateway failed its health check")
-        subprocess.run(["node", "tests/browser/" + script, ports[0]], check=True, timeout=180)
+        subprocess.run(["node", "tests/browser/" + script, ports[0]], check=True, timeout=timeout)
     finally:
         server.terminate()
         server.wait(timeout=20)

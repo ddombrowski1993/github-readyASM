@@ -61,6 +61,30 @@ def test_directory_comparison_only_allows_authorized_sections(monkeypatch):
     assert utils.directory_comparison("Stores") is None
 
 
+def test_managed_attendance_comparison_requires_own_rollup(monkeypatch):
+    monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
+    state = dict(account_role="Manager", user_id=2, effective_user_id=2, manager_rollup_active=True,
+                 _hybrid_manager_return=3)
+    params = dict(fp_workspace="3", fp_page="Call-Off & PTO", fp_view="managed", fp_start="2024-02-28", fp_end="2024-02-29")
+    monkeypatch.setattr(utils, "st", SimpleNamespace(session_state=state, query_params=params))
+    assert utils.attendance_comparison_dates() == {"start":"2024-02-28", "end":"2024-02-29"}
+    for key, value in (("account_role","User"), ("account_role","Admin"), ("effective_user_id",3),
+                       ("manager_rollup_active",False), ("_hybrid_manager_return",4)):
+        original = state[key]
+        state[key] = value
+        assert not utils.attendance_comparison_dates()
+        state[key] = original
+    params["fp_start"] = "2022-02-28"
+    assert not utils.attendance_comparison_dates()
+    for page in ("Weather", "Report generation", "Follow-Ups", "Deferred Work Orders",
+                 "Site Visits", "Areas & Maps", "View Schedule"):
+        params.update(fp_page=page)
+        assert utils._managed_comparison(page)
+        assert not utils._managed_comparison("Call-Off & PTO")
+    params.update(fp_page="Admin controls")
+    assert not utils._managed_comparison("Admin controls")
+
+
 def test_operations_comparison_rejects_unknown_tabs_and_unrelated_dates(monkeypatch):
     monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
     state = {"effective_user_id":3, "user_id":2, "account_role":"Manager"}

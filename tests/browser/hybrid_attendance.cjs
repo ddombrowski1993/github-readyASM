@@ -7,7 +7,7 @@ const origin = 'http://127.0.0.1:' + Number(process.argv[2])
     for (const [user,view,tab,legacy] of [['member','monthly','Monthly Report','Monthly Report'],
       ['manager','summary','Employee Summary','Employee Summary'],['admin','calendar','Calendar & List','Calendar/List']]) {
       const page = await browser.newPage({viewport:{width:user==='member'?390:1400,height:890}})
-      page.setDefaultTimeout(15000)
+      page.setDefaultTimeout(45000)
       const calls = []
       page.on('request',r=>{if(r.url().includes('/attendance')) calls.push(new URL(r.url()).pathname)})
       await page.route('**/*',r=>r.request().url().startsWith(origin + '/') ? r.continue() : r.abort())
@@ -33,6 +33,19 @@ const origin = 'http://127.0.0.1:' + Number(process.argv[2])
       assert.equal(await page.locator('[data-testid=stException]').count(),0)
       await page.getByRole('link',{name:'← Return to React Call-Off & PTO'}).click()
       await check()
+      if (user === 'manager') {
+        await button('Managed areas').click()
+        await page.getByLabel('Managed attendance start').fill('2024-02-28')
+        await page.getByLabel('Managed attendance through').fill('2024-02-29')
+        await page.getByRole('cell',{name:'Field Technician',exact:true}).waitFor()
+        await page.locator('a[href*="fp_view=managed"]').click()
+        const pto = page.locator('[data-testid="stMetric"]').filter({hasText:'PTO Days'})
+        assert.equal(await pto.locator('[data-testid="stMetricValue"]').innerText(),'2')
+        await page.getByRole('link',{name:'← Return to React Call-Off & PTO'}).click()
+        assert.equal(await page.getByLabel('Workspace',{exact:true}).inputValue(),'3')
+        assert.equal(await page.getByLabel('Managed attendance start').inputValue(),'2024-02-28')
+        assert.equal(await page.getByLabel('Managed attendance through').inputValue(),'2024-02-29')
+      }
       await button('Add Event').click()
       const field = name => page.getByLabel(name,{exact:true})
       await field('Employee').selectOption({label:'Field Technician'})

@@ -42,12 +42,13 @@ function dateLabel(value) {
   return value?.slice(0, 10) ?? '—'
 }
 
-export default function Weather({ workspace, role, navigate, onExpired, initial, manager }) {
+export default function Weather({ workspace, role, navigate, onExpired, initial, manager, rememberView }) {
   const [filters, setFilters] = useState({ ...empty, ...initial })
   const [severity, setSeverity] = useState(Object.keys(bands))
   const [page, setPage] = useState(1)
   const [hourly, setHourly] = useState(false)
   const scope = filters.scope
+  React.useEffect(() => rememberView?.(scope === 'managed' ? 'managed' : ''), [scope, rememberView])
   const path = 'workspaces/' + workspace + '/weather'
   const base = { ...filters, ...(manager ? { reporting_manager: manager } : {}), severity: severity.join(',') }
   const { data, error, pending } = useResource(path + '?' + new URLSearchParams({ ...base, hourly }), onExpired, true)

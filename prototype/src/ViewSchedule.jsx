@@ -128,8 +128,9 @@ function PMTRunRegister({ workspace, onExpired }) {
   </Panel>
 }
 
-export default function ViewSchedule({ workspace, role, navigate, onExpired, initial }) {
+export default function ViewSchedule({ workspace, role, navigate, onExpired, initial, rememberView }) {
   const [managed, setManaged] = useState(Boolean(initial?.managed))
+  React.useEffect(() => rememberView?.(managed ? 'managed' : ''), [managed, rememberView])
   return <>
     {['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Schedule scope">
       <Button aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace schedule</Button>
