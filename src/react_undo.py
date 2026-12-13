@@ -22,6 +22,7 @@ INCOMPATIBLE = "This undo point is not compatible with the current workspace. No
 
 SCOPED = "schedule_changes_v1"
 SCHEDULE_TABLES = {"schedules", "schedule_items", "stores", "deferred_work_orders"}
+OPERATION_TABLES = {"calloff_pto", "followup_options", "followups", "deferred_work_orders", "site_visits"}
 MAP_TABLES = {"stores", "teams", "employees", "map_areas", "pmt_assignment_changes"}
 PMT_TABLES = {"schedules", "schedule_items", "pmt_schedule_runs", "pmt_schedule_backlog", "teams", "stores",
               "map_areas", "pmt_carryover_imports", "pmt_carryover_stores", "employees"}
@@ -103,12 +104,20 @@ def _map_guard(session, changes):
     ])
 
 
-def track_schedule_changes(session, label, *, pmt_run=None, publication=False, assignment_import=False, territory=False):
+def track_operation(session, table, label):
+    if table not in OPERATION_TABLES:
+        raise ValueError("Unsupported operational change.")
+    track_schedule_changes(session, label, operation=table)
+
+
+def track_schedule_changes(session, label, *, pmt_run=None, publication=False, assignment_import=False, territory=False, operation=None):
     """Capture only ORM rows touched by this transaction, including intermediate flushes."""
     original = {}
     tables = PMT_TABLES if pmt_run is not None or publication else SCHEDULE_TABLES
     if territory:
         tables = MAP_TABLES
+    if operation:
+        tables = {operation}
     if pmt_run is not None:
         # Keep read-only reconciliation snapshots outside the reversible rows.
         session.flush()
@@ -450,6 +459,8 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
             from src.workspace_backup import RESTORE_TABLES
             if set(saved) - set(RESTORE_TABLES):
                 raise TerritoryConflict(INCOMPATIBLE)
+        elif len(saved) == 1 and set(saved) <= OPERATION_TABLES:
+            pass
         elif set(saved) - SCHEDULE_TABLES:
             raise TerritoryConflict(INCOMPATIBLE)
     if not isinstance(saved, dict) or not saved or set(saved) - (set(ORDER) & installed):

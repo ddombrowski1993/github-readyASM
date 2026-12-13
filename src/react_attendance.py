@@ -6,7 +6,7 @@ import pandas as pd
 from sqlalchemy import Date, Integer, bindparam, inspect, select, text
 
 from src.attendance import EVENT_TYPES, EVENT_STATUSES, add_event_days, countable_attendance_events, event_days_total
-from src.database import write_undo_snapshot
+from src.react_undo import track_operation
 from src.exports import csv_bytes, excel_bytes
 from src.manager_rollup import _account_label, _rollup_manager_label
 from src.models import AuditLog, CalloffPTO, Employee
@@ -127,7 +127,7 @@ def save(session, data, actor, identifier=None):
     if data.get("remove") is True:
         if not event or data.get("confirm") is not True:
             raise ValueError("Confirm which attendance entry to remove.")
-        write_undo_snapshot(session.connection(), ["calloff_pto"], "Delete call off / PTO event")
+        track_operation(session, "calloff_pto", "Delete call off / PTO event")
         session.delete(event)
         session.add(AuditLog(action_type="calloff pto deleted", table_name="calloff_pto", record_id=identifier,
                              description=f"Attendance entry removed by {actor}."))
@@ -145,7 +145,7 @@ def save(session, data, actor, identifier=None):
     approved, notes = data.get("approved_by", ""), data.get("notes", "")
     if not isinstance(approved, str) or not isinstance(notes, str) or len(approved) > 160 or len(notes) > 3000:
         raise ValueError("Approved by or notes exceed the allowed length.")
-    write_undo_snapshot(session.connection(), ["calloff_pto"], "Update call off / PTO event")
+    track_operation(session, "calloff_pto", "Update call off / PTO event")
     created = event is None
     if created:
         event = CalloffPTO()

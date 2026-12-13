@@ -6,7 +6,7 @@ from io import BytesIO
 import pandas as pd
 from sqlalchemy import inspect, select, text
 
-from src.database import write_undo_snapshot
+from src.react_undo import track_operation
 from src.exports import csv_bytes, excel_bytes
 from src.models import AuditLog, Employee, Followup, FollowupOption, Store
 from src.pdf_reports import build_pdf_document
@@ -221,7 +221,7 @@ def save_option(session, kind, data):
         option.notes = " ".join(notes.split())
         option.active = True
         action = "followup dropdown option added"
-    write_undo_snapshot(session.connection(), ["followup_options"], "Change follow-up dropdown")
+    track_operation(session, "followup_options", "Change follow-up dropdown")
     session.flush()
     session.add(AuditLog(action_type=action, table_name="followup_options", record_id=option.id,
                          description=f"{kind}: {option.option_value}"))
@@ -284,7 +284,7 @@ def save(session, data, actor, identifier=None, *, attaching=False):
         values[field] = value
     created = record is None
     if not (created and attaching):
-        write_undo_snapshot(session.connection(), ["followups"], "Create follow-up" if created else "Edit follow-up")
+        track_operation(session, "followups", "Create follow-up" if created else "Edit follow-up")
     if created:
         record = Followup()
         session.add(record)

@@ -9,8 +9,7 @@ import pandas as pd
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
-from src.database import write_undo_snapshot
-from src.react_undo import track_schedule_changes
+from src.react_undo import track_operation, track_schedule_changes
 from src.models import AuditLog, DeferredWorkOrder, Employee, Schedule, ScheduleItem, Store, Team
 from src.exports import csv_bytes, excel_bytes
 from src.imports import apply_deferred_work_orders, normalize_columns, read_upload, sample_deferred_wo_template
@@ -112,7 +111,7 @@ def prepare_import(filename, content):
 
 
 def save_import(session, frame, actor):
-    write_undo_snapshot(session.connection(), ["deferred_work_orders"], "Import deferred orders")
+    track_operation(session, "deferred_work_orders", "Import deferred orders")
     summary = apply_deferred_work_orders(session, frame)
     session.add(AuditLog(action_type="deferred WO import completed", table_name="deferred_work_orders",
                          description=f"{actor}: {summary['created']} created, {summary['updated']} updated, "
@@ -324,8 +323,7 @@ def save(session, data, actor, identifier=None, *, attaching=False):
     values["store_id"] = store_id
     created = record is None
     if not (created and attaching):
-        write_undo_snapshot(session.connection(), ["deferred_work_orders"],
-                            "Create deferred order" if created else "Edit deferred order")
+        track_operation(session, "deferred_work_orders", "Create deferred order" if created else "Edit deferred order")
     if created:
         record = DeferredWorkOrder(status="Available", date_created=date.today())
         session.add(record)

@@ -3732,6 +3732,17 @@ def test_attendance_create_edit_reports_and_workspace_permissions(api_environmen
         assert client.post(f"{route}/{record}", headers=headers,
                            json={"remove": True, "confirm": True, "version": updated["rows"][0]["version"]}).is_success
         assert client.get(route, params=filters | {"category": ""}).json()["rows"] == []
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""insert into fp_member.calloff_pto
+                (employee_id,event_type,event_date,end_date,status,created_at,updated_at)
+                values(2,'Late','2027-02-01','2027-02-01','Logged',now(),now())""")
+        _undo_operation(client, headers, "Delete call off / PTO event")
+        _undo_operation(client, headers, "Update call off / PTO event")
+        assert client.get(route, params=filters).json()["rows"][0]["notes"] == body["notes"]
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.calloff_pto where employee_id=2")) == 1
+            conn.exec_driver_sql("update fp_member.calloff_pto set notes='Later edit' where employee_id=1")
+        assert client.get("/api/workspaces/3/undo").status_code == 409
 
 
 def test_managed_attendance_rollup_preserves_manager_scope(api_environment):
