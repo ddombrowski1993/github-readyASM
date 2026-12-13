@@ -61,7 +61,10 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
   const { data, error } = useResource(endpoint + '?rev=' + revision, onExpired, true)
   return <><h1>PMT Monthly Scheduler</h1>
     <Panel title="Planning workspace" subtitle="Generate a draft or review a carryover-priority route using current PMT assignments."
-      action={<div className="help-actions"><Button variant="primary" onClick={() => setManage(!manage)}>{manage ? 'Close schedule manager' : 'Manage published routes'}</Button>
+      action={<div className="help-actions"><Button variant="primary" onClick={() => {
+        if (manage) rememberRun('')
+        setManage(!manage)
+      }}>{manage ? 'Close schedule manager' : 'Manage published routes'}</Button>
         <Button onClick={() => setAssigning(!assigning)}>{assigning ? 'Close assignments' : 'Import PMT assignments'}</Button>
         <Button onClick={() => { setScheduleFile(null); setImporting(!importing) }}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>
         <Button onClick={() => setRotation(!rotation)}>{rotation ? 'Close rotation review' : 'Rotation gaps'}</Button>

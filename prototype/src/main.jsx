@@ -136,7 +136,7 @@ function App() {
   useEffect(() => {
     if (!session || !workspace) return
     const parameters = new URLSearchParams({ page, workspace })
-    if (page === 'Published schedules' && initialRun) parameters.set('run', initialRun)
+    if (planPages.has(page) && initialRun) parameters.set('run', initialRun)
     if (savedHistory) parameters.set('history', '1')
     if (carryoverTech) parameters.set('technician', carryoverTech)
     window.history.replaceState(null, '', '/?' + parameters)

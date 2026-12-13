@@ -6645,6 +6645,50 @@ def test_pmt_export_catalog_integrity_and_individual_downloads(api_environment, 
             for variant in ("route-report", "active", "raw", "table"):
                 assert client.get(base + "/5?variant=" + variant + "&format=xlsx").status_code == 409
         with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.employees set full_name='Field Technician' where id=2;
+                update fp_member.schedule_items set schedule_date='2027-01-11'
+                where pmt_schedule_run_id=4 and employee_id=2;
+            """)
+        names = {"Field Technician · PMT #1", "Field Technician · PMT #2"}
+        plan = client.get("/api/workspaces/3/pmt-manage/4").json()
+        assert {row["technician"] for row in plan["rows"]} == names
+        assert {row["technician_name"] for row in plan["people"]} == names
+        planning = "/api/workspaces/3/pmt-planning"
+        assert {row["name"] for row in client.get(planning).json()["technicians"]} == names
+        proposal = client.post(planning + "/draft", json={
+            "start": "2028-01", "end": "2028-02", "mode": "Monthly store list only",
+            "direction": "North to South", "technicians": [{"id": 1}, {"id": 2}], "default_target": 5,
+        }).json()
+        assert {row["technician"] for row in proposal["draft"]} == names
+        assert {row["technician_name"] for row in proposal["targets"]} == names
+        def preview_tagged(payload):
+            return client.post("/api/workspaces/3/pmt-schedule-import?name=routes.xlsx",
+                               headers={"Content-Type": "application/octet-stream"}, content=payload).json()
+
+        exported = client.get(base + "/4?variant=route-report&format=xlsx").content
+        checked = preview_tagged(exported)
+        assert checked["ready"] == 3 and checked["technicians"] == 2
+        assert checked["mapping"]["store_number"] == "Store/Site Number"
+        assert {r["technician"] for r in checked["rows"]} == names
+        changed = load_workbook(BytesIO(exported))
+        changed["Full Team"]["A2"] = "Field Technician · PMT #999"
+        changed["Full Team"]["A3"] = "Field Technician"
+        output = BytesIO()
+        changed.save(output)
+        checked = preview_tagged(output.getvalue())
+        assert checked["ready"] == 1
+        assert {issue["Problem"] for issue in checked["problems"]} == {
+            "Ambiguous technician name", "Technician not matched to an active employee"}
+        assert {r["technician"] for r in client.get(base + "/4").json()} == names
+        assert {r["technician"] for r in client.get("/api/workspaces/3/pmt-history/4").json()["rows"]} == names
+        for variant in ("route-report", "active"):
+            team = book("variant=" + variant)
+            assert {r[0] for r in list(team["Full Team"].values)[1:]} == names
+            assert len(team["January"]._images) == 2
+            content = client.get(base + "/4?variant=" + variant + "&format=pdf").content
+            assert b"PMT #1" in content and b"PMT #2" in content
+        with api_environment.begin() as conn:
             conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=2 where id=1")
         assert client.get(base + "/4?variant=route-report&format=xlsx&employee=2").status_code == 409
 

@@ -87,11 +87,12 @@ SCHEDULE_FIELDS = {
 
 
 def published_stops(session, run, start=None, end=None):
+    from src.pmt_schedule_reader import distinguish_technicians
     result = get_current_active_pmt_schedule_rows(
         run["id"], start_date=start, end_date=end, include_completed=True, session=session,
         include_snapshot=run["status"].strip().lower() in {"snapshot", "archived", "historical"},
     )
-    return result.reindex(columns=[*SCHEDULE_FIELDS, "schedule_item_id", "employee_id", "latitude", "longitude"])
+    return distinguish_technicians(result).reindex(columns=[*SCHEDULE_FIELDS, "schedule_item_id", "employee_id", "latitude", "longitude"])
 
 
 def saved_schedule_report(session, run, format_name, start=None, end=None, employee=None, checked=None):

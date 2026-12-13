@@ -1769,7 +1769,7 @@ def pmt_history(request):
     from src.pmt_reconciliation import pmt_manage_run_items
     from src.pmt_run_reports import historical_route, schedule_history
     from src.pmt_schedule_exports import pmt_excel_output_rows
-    from src.pmt_schedule_reader import read_query
+    from src.pmt_schedule_reader import distinguish_technicians, read_query
     from src.schedule_views import report_bytes
 
     schema = workspace_schema(request)
@@ -1781,7 +1781,7 @@ def pmt_history(request):
             return JSONResponse(workflows.json_records(schedule_history(query)))
         if not session.scalar(text("select 1 from pmt_schedule_runs where id=:id"), {"id": identifier}):
             raise ApiError(404, "This saved run is unavailable.")
-        items = pmt_manage_run_items(identifier, query=query)
+        items = distinguish_technicians(pmt_manage_run_items(identifier, query=query))
     output = params.get("format")
     formats = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                "pdf": "application/pdf", "csv": "text/csv"}

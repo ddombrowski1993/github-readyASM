@@ -12,7 +12,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import Image as ReportLabImage
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from src.pmt_schedule_reader import clean, normalize_schedule_status, pmt_active_item_mask, to_float
+from src.pmt_schedule_reader import clean, distinguish_technicians, normalize_schedule_status, pmt_active_item_mask, to_float
 from src.pmt_schedule_writes import scalar_date
 
 SAVED_ROUTE = "Saved Schedule Order"
@@ -350,7 +350,7 @@ def pmt_schedule_workbook_bytes(draft, *, saved_run=None):
 
     if saved_run is None:
         draft = canonicalize_pmt_export_draft(draft)
-    draft = pmt_excel_output_rows(draft)
+    draft = pmt_excel_output_rows(distinguish_technicians(draft))
     schedule_view, route_view = pmt_export_views(draft, saved_run=saved_run is not None)
     map_draft = draft
     buffer = io.BytesIO()
@@ -421,6 +421,7 @@ def pmt_schedule_workbook_bytes(draft, *, saved_run=None):
 
 
 def render_pmt_schedule_pdf(draft, destination, title, technician=None, *, saved_run=False):
+    draft = distinguish_technicians(draft)
     if not saved_run:
         draft = canonicalize_pmt_export_draft(draft)
     schedule_view, route_view = pmt_export_views(draft, saved_run=saved_run)

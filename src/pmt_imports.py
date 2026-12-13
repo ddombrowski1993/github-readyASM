@@ -155,7 +155,7 @@ ASSIGNMENT_COLUMN_CANDIDATES = {
 
 SCHEDULE_COLUMN_CANDIDATES = {
     "technician_name": ["PMT", "Technician", "Technician Name", "Tech", "Employee", "Employee Name", "Assigned PMT"],
-    "store_number": ["Site Number", "Store Number", "Store #", "Store", "Location Number", "Location", "Site", "STR", "STR #"],
+    "store_number": ["Store/Site Number", "Site Number", "Store Number", "Store #", "Store", "Location Number", "Location", "Site", "STR", "STR #"],
     "schedule_date": ["Schedule Date", "Scheduled Date", "Date", "Visit Date", "PMT Date", "Planned Date"],
     "schedule_month": ["Month", "Schedule Month", "PMT Month", "Cycle Month"],
     "sequence_number": ["Stop", "Stop Number", "Sequence", "Sequence Number", "Route Order", "Order"],
@@ -238,8 +238,11 @@ def normalize_existing_pmt_schedule_upload(raw_df, mapping, *, employees, query,
                     ambiguous.add(store_key)
                 store_lookup.setdefault(store_key, store_row)
     names = {}
-    if check_matches:
-        for employee_row in employees.to_dict("records"):
+    tagged = {}
+    for employee_row in employees.to_dict("records"):
+        label = f"{clean(employee_row['full_name'])} · PMT #{employee_row['id']}"
+        tagged[label.casefold()] = employee_row
+        if check_matches:
             for alias in employee_name_keys(employee_row["full_name"]):
                 names.setdefault(alias, set()).add(employee_row["id"])
     rows = []
@@ -250,8 +253,11 @@ def normalize_existing_pmt_schedule_upload(raw_df, mapping, *, employees, query,
         store_number = clean(source_row.get(mapping.get("store_number", ""), ""))
         if not tech_name and not store_number:
             continue
-        employee = match_employee_name(tech_name, employee_match)
-        if check_matches and employee:
+        # Export labels must match an active employee by both name and ID.
+        # Never let a stale label fall through to a fuzzy match on the name.
+        explicit = "· pmt #" in tech_name.casefold()
+        employee = tagged.get(tech_name.casefold()) if explicit else match_employee_name(tech_name, employee_match)
+        if check_matches and employee and not explicit:
             identifier = key(tech_name)
             matches = names.get(identifier) or {
                 i for alias, ids in names.items() if identifier in alias or alias in identifier for i in ids
@@ -292,7 +298,7 @@ def normalize_existing_pmt_schedule_upload(raw_df, mapping, *, employees, query,
         rows.append(
             {
                 "employee_id": int(employee["id"]),
-                "technician": employee["full_name"],
+                "technician": tech_name if explicit else employee["full_name"],
                 "store_id": int(store["store_id"]),
                 "store_number": clean(store["store_number"]),
                 "address": clean(store.get("address", "")),

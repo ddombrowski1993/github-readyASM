@@ -89,7 +89,7 @@ def plan_export(session, run_id):
     if not run or writes.normalize_run_status(run.status) != "published":
         raise TerritoryConflict("Choose a published plan.")
     frame = reader.get_current_active_pmt_schedule_rows(run_id, include_completed=True, session=session)
-    view = canonicalize_pmt_export_draft(frame).reindex(columns=PLAN_COLUMNS)
+    view = canonicalize_pmt_export_draft(reader.distinguish_technicians(frame)).reindex(columns=PLAN_COLUMNS)
     output = pmt_excel_output_rows(view)
     for key in output.select_dtypes(include=["object", "string"]):
         output[key] = output[key].map(lambda v: "'" + v if isinstance(v, str) and v.startswith("=") else v)
@@ -111,7 +111,7 @@ def route(session, run_id, *, lock=False):
     owner = dict(assignments[["store_id", "employee_id"]].itertuples(index=False, name=None))
     ids = set(active["store_id"].dropna())
     fields = ["schedule_item_id", "employee_id", "store_id", "latitude", "longitude", *PLAN_COLUMNS]
-    rows = json_records(frame.reindex(columns=fields).sort_values(
+    rows = json_records(reader.distinguish_technicians(frame).reindex(columns=fields).sort_values(
         ["employee_id", "schedule_date", "sequence_number", "schedule_item_id"]
     ))
     for row in rows:
@@ -124,7 +124,9 @@ def route(session, run_id, *, lock=False):
         "cleanup": cleanup_review(session, run),
         "target": run.default_monthly_target, "directions": [*TERRITORY_DIRECTIONS, "Store number"],
         "published_targets": writes.published_targets(run.notes),
-        "people": json_records(assignments[["employee_id", "technician_name"]].drop_duplicates()),
+        "people": json_records(reader.distinguish_technicians(assignments[["employee_id", "technician_name"]]
+                              .drop_duplicates().rename(columns={"technician_name": "technician"}))
+                              .rename(columns={"technician": "technician_name"})),
         "rows": rows, "statuses": STATUSES, "counts": {
             "stores": len(ids), "active": len(active), "technicians": int(active["employee_id"].nunique()),
             "missing": len(set(owner) - ids), "manual": manual, "other_completed": len(completed) - manual,

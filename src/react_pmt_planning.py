@@ -12,7 +12,7 @@ from src import pmt_planning as planning, pmt_schedule_writes as writes
 from src.react_undo import track_schedule_changes
 from src.models import AuditLog, Employee, PMTScheduleRun, Store, Team
 from src.pmt_carryover import carryover_records, lock_import_writes, priority_store_ids, validate_route_store_set
-from src.pmt_schedule_reader import current_assignments_from_database, read_query
+from src.pmt_schedule_reader import current_assignments_from_database, distinguish_technicians, read_query
 from src.react_territories import TerritoryConflict, assignment_changes
 from src.react_workflows import json_records
 from src.scheduler import TERRITORY_DIRECTIONS
@@ -53,6 +53,10 @@ def properties(session):
          "has_home": row.home_latitude is not None and row.home_longitude is not None}
         for row in profiles if row.id not in assigned and employee_role_matches(row.role, "PMT")
     ]
+    people = result["technicians"] + result["receivers"]
+    roster = pd.DataFrame([{"employee_id": p["id"], "technician": p["name"]} for p in people])
+    for person, label in zip(people, distinguish_technicians(roster).get("technician", [])):
+        person["name"] = label
     return result
 
 
@@ -112,6 +116,8 @@ def export_draft(draft, overflow, data, variant):
     from src import pmt_schedule_exports as exports
     from src.schedule_views import draft_map, report_bytes
 
+    draft = distinguish_technicians(draft)
+    overflow = distinguish_technicians(overflow)
     if variant == "unscheduled":
         if overflow.empty:
             raise ValueError("There are no unscheduled stores to export.")
@@ -275,6 +281,12 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
                 limit, available = planning.limited_workdays(mode, month, int(employee), query=query)
                 if not group["schedule_date"].isin(available).all() or group["schedule_date"].value_counts().max() > limit:
                     raise ValueError("Check availability and the daily stop limit for " + group.iloc[0]["technician"] + ".")
+    roster = distinguish_technicians(summary.rename(columns={"technician_name": "technician"}))
+    labels = roster.set_index("employee_id")["technician"]
+    summary["technician_name"] = roster["technician"]
+    for frame in (draft, overflow):
+        if not frame.empty and {"employee_id", "technician"} <= set(frame):
+            frame["technician"] = frame["employee_id"].map(labels).fillna(frame["technician"])
     payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow),
                "owner_changes": owner_changes}
     draft_version = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()

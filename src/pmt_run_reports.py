@@ -193,8 +193,10 @@ def export_catalog(session, runs, selected=None):
 
 def review_active_export(draft):
     """Compare original eligible rows before the workbook formatter can drop a conflict."""
+    from src.pmt_schedule_reader import distinguish_technicians
     from src.react_workflows import json_records
 
+    draft = distinguish_technicians(draft)
     active = draft[pmt_active_item_mask(draft)].copy() if not draft.empty else draft
     canonical = canonicalize_pmt_export_draft(active)
     integrity = pmt_export_integrity(canonical, active)

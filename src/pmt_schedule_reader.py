@@ -47,6 +47,25 @@ def current_assignments_from_database(session=None, use_cache=True):
     )
 
 
+def distinguish_technicians(frame):
+    """Use an unambiguous display label before grouping maps or filtering reports."""
+    if frame.empty or not {"employee_id", "technician"} <= set(frame):
+        return frame
+    names = frame["technician"].fillna("").astype(str).str.strip().str.casefold()
+    shared = frame["employee_id"].groupby(names).transform("nunique").gt(1) & frame["employee_id"].notna()
+    if not shared.any():
+        return frame
+    output = frame.copy()
+    labels = frame.loc[shared, "technician"].fillna("").astype(str).str.strip()
+    suffix = " · PMT #" + frame.loc[shared, "employee_id"].astype(int).astype(str)
+    labels = labels + suffix
+    reserved = set(names[~shared])
+    while labels.str.casefold().isin(reserved).any():
+        labels = labels + suffix
+    output.loc[shared, "technician"] = labels
+    return output
+
+
 def normalize_pmt_schedule_rows(df):
     if df.empty:
         return ensure_pmt_schedule_columns(df)
