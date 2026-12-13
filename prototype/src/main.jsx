@@ -143,7 +143,8 @@ function App() {
   const currentDirectory = directory?.workspace === workspace && directory.page === page ? directory : null
   const view = currentDirectory?.view
   const comparison = comparisonPages.has(page) || currentDirectory?.storage === 'database'
-  const route = page === 'Published schedules' && scheduleLink?.workspace === workspace ? scheduleLink.route : currentDirectory?.dates
+  const route = ['Published schedules','PMT Monthly Scheduler'].includes(page) && scheduleLink?.workspace === workspace
+    ? scheduleLink.route : currentDirectory?.dates
   const rememberView = useCallback((view, storage, dates) => setDirectory({workspace, page, view, storage, dates}), [workspace, page])
   const manager = page === 'Manager tools' ? context?.manager || '' : ''
   const rememberTechnician = useCallback((technician, scope) => {
@@ -215,7 +216,11 @@ function App() {
     }
     if (allowed && planPages.has(requested.page) && /^[1-9]\d{0,9}$/.test(requested.run) && Number(requested.run) <= 2147483647) {
       setScheduleLink({workspace: requested.workspace, run: requested.run, history: requested.history,
-        route: requested.page === 'Published schedules' ? {
+        route: requested.page==='PMT Monthly Scheduler' && /^[1-9]\d{0,9}$/.test(requested.technician)
+          && Number(requested.technician)<=2147483647 ? {
+            employee:requested.technician,
+            month:/^(all|\d{4}-(0[1-9]|1[0-2]))$/.test(requested.month)?requested.month:'',
+          } : requested.page === 'Published schedules' ? {
           employee: /^[1-9]\d{0,8}$/.test(requested.technician) ? requested.technician : '',
           ...(requested.history ? {month: /^\d{4}-(0[1-9]|1[0-2])$/.test(requested.month) ? requested.month : ''}
             : {start: scheduleDate(requested.start), end: scheduleDate(requested.end)}),
@@ -320,7 +325,8 @@ function App() {
           initial={context} rememberView={rememberView}
           kind={page.toLowerCase()} role={session.user.role} actor={session.user.id} onExpired={expire} onClaimsChanged={loadSession} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
-          <PmtPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} initialRun={initialRun} rememberRun={rememberRun} onExpired={expire} />
+          <PmtPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate}
+            initialRun={initialRun} route={route} rememberRun={rememberRun} onExpired={expire} />
         </Suspense>}
         {page === 'Schedule reconciliation' && <Suspense fallback={<p role="status">Loading reconciliation…</p>}>
           <PmtReconciliation key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} rememberRun={rememberRun} onExpired={expire} />

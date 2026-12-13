@@ -123,6 +123,25 @@ st.selectbox("Plan", [1, 3], key={key!r})
         assert not app.exception and app.selectbox[0].value == 1
 
 
+def test_pmt_management_hints_validate_plan_technician_and_month(monkeypatch):
+    monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
+    state = {"effective_user_id": 3, "user_id": 2}
+    params = {"fp_workspace":"3","fp_page":"PMT Monthly Scheduler","fp_run":"7","fp_technician":"2","fp_month":"2027-01"}
+    monkeypatch.setattr(utils,"st",SimpleNamespace(session_state=state,query_params=params))
+    assert utils.pmt_management_hint(7) == {"technician":"2","month":"2027-01"}
+    assert not utils.pmt_management_hint(8)
+    for key,value in (("fp_workspace","2"),("fp_page","Published schedules"),("fp_month","2027-13"),
+                      ("fp_month","202701"),("fp_technician","-1"),("fp_technician","2147483648")):
+        old=params[key]
+        params[key]=value
+        assert not utils.pmt_management_hint(7)
+        params[key]=old
+    params["fp_month"]="all"
+    assert utils.pmt_management_hint(7)["month"]=="all"
+    state["manager_rollup_active"]=True
+    assert not utils.pmt_management_hint(7)
+
+
 def test_pmt_comparison_scope_guards_and_return(monkeypatch):
     monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
     links, warnings = [], []

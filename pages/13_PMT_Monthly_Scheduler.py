@@ -4290,6 +4290,18 @@ with tab_manage:
             )
             all_pmt_people = active_pmt_employee_summary()[["employee_id", "technician_name"]].rename(columns={"technician_name": "technician"})
             tech_options = pd.concat([tech_options, all_pmt_people], ignore_index=True).dropna(subset=["employee_id"]).drop_duplicates("employee_id").sort_values("technician")
+            from src.utils import pmt_management_hint
+            hint = pmt_management_hint(selected_run)
+            marker = (selected_run, hint.get("technician"), hint.get("month"))
+            if hint and st.session_state.get("pmt_manage_hint") != marker:
+                st.session_state["pmt_manage_hint"] = marker
+                requested_month = next((item for item in manage_month_options(run_items)
+                                        if ("all" if item == "All months" else str(item)[:7]) == hint["month"]), None)
+                if int(hint["technician"]) in tech_options["employee_id"].values and requested_month is not None:
+                    st.session_state["pmt_manage_context_employee"] = int(hint["technician"])
+                    st.session_state["pmt_manage_context_month"] = requested_month
+                else:
+                    st.warning("The requested PMT or month is unavailable. Check the selection before editing.")
             selected_employee = context_cols[0].selectbox(
                 "PMT Technician",
                 tech_options["employee_id"].astype(int).tolist(),

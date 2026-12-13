@@ -1038,6 +1038,26 @@ def apply_comparison_run(page, options):
                    if page == "Carryover & Backlog" else "The requested plan is unavailable. Check the selected schedule before editing.")
 
 
+def pmt_management_hint(run):
+    page = "PMT Monthly Scheduler"
+    workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
+    if (not hybrid_session_active() or st.query_params.get("fp_page") != page
+            or str(_comparison_run(page, workspace)) != str(run)):
+        return {}
+    employee = st.query_params.get("fp_technician", "")
+    month = st.query_params.get("fp_month", "")
+    if not (employee.isascii() and employee.isdecimal() and len(employee) <= 10 and 0 < int(employee) <= 2147483647):
+        return {}
+    if month != "all":
+        try:
+            value = date.fromisoformat(month + "-01")
+            if value.isoformat()[:7] != month or not 1900 <= value.year <= 9997:
+                return {}
+        except ValueError:
+            return {}
+    return {"technician": employee, "month": month}
+
+
 def hybrid_return_link(*, analytics_page=None):
     path = urlsplit(st.context.url or "").path.rstrip("/").rsplit("/", 1)[-1]
     if (path == "PM_Work_Order_Analytics") != (analytics_page is not None):
@@ -1086,6 +1106,8 @@ def hybrid_return_link(*, analytics_page=None):
         run = st.session_state.get(_comparison_key(page), _comparison_run(page, workspace))
         if run and str(run).isdecimal() and 0 < int(run) <= 2147483647:
             params["technician" if page == "Carryover & Backlog" else "run"] = str(run)
+            if page == "PMT Monthly Scheduler":
+                params.update(pmt_management_hint(run))
             if (page == "Published schedules" and str(run) == st.query_params.get("fp_run")
                     and str(workspace) == st.query_params.get("fp_workspace")):
                 employee = st.query_params.get("fp_technician", "")

@@ -31,7 +31,7 @@ function CompletionEvidence({ plan, manual }) {
   </details>
 }
 
-export default function PmtManage({ workspace, navigate, initialRun = '', rememberRun, onExpired, layers }) {
+export default function PmtManage({ workspace, navigate, initialRun = '', rememberRun, route, onExpired, layers, receivers }) {
   const endpoint = 'workspaces/' + workspace + '/pmt-manage'
   const [revision, setRevision] = useState(0)
   const [selection, setSelection] = useState(initialRun)
@@ -41,8 +41,8 @@ export default function PmtManage({ workspace, navigate, initialRun = '', rememb
   const selected = selection || String(runs.data?.[0]?.id || '')
   const available = runs.data?.some(run => String(run.id) === selected)
   React.useEffect(() => {
-    if (runs.data) rememberRun?.(available ? selected : '')
-  }, [runs.data, available, selected, rememberRun])
+    if (runs.data && (!available || selected !== initialRun)) rememberRun?.(available ? selected : '')
+  }, [runs.data, available, selected, initialRun, rememberRun])
   const path = available ? endpoint + '/' + selected : null
   const detail = useResource(path && path + '?rev=' + revision, onExpired)
   function saved(result) {
@@ -93,7 +93,9 @@ export default function PmtManage({ workspace, navigate, initialRun = '', rememb
       </div>
       {!available ? <p role="alert">This plan is no longer published in this workspace. Choose a plan to continue.</p> :
         !detail.data ? <Pending error={detail.error} /> :
-        <Plan key={selected + ':' + revision} plan={detail.data} layers={layers} path={path} navigate={navigate} onExpired={onExpired} onSaved={saved} />}
+        <Plan key={selected + ':' + revision} plan={detail.data} layers={layers} receivers={receivers} path={path}
+          initialRoute={selected===initialRun?route:null} remember={(employee,month)=>rememberRun(selected,false,{employee,month})}
+          navigate={navigate} onExpired={onExpired} onSaved={saved} />}
     </>}
   </Panel>
 }
@@ -181,7 +183,7 @@ function ChangePreviews({ additions, rebuild, moves, open }) {
   </details>
 }
 
-function Plan({ plan, layers, navigate, ...actions }) {
+function Plan({ plan, layers, receivers, navigate, initialRoute, remember, ...actions }) {
   const conflictPanel = useRef(null)
   const [tool, setTool] = useState('')
   const [additions, setAdditions] = useState(null)
@@ -190,11 +192,15 @@ function Plan({ plan, layers, navigate, ...actions }) {
   const [rebuildId, setRebuildId] = useState('')
   const { counts, rows } = plan
   const people = new Map(rows.filter(row => row.employee_id != null).map(row => [String(row.employee_id), row.technician]))
-  const [technician, setTechnician] = useState(String(rows.find(row => row.editable)?.employee_id ?? people.keys().next().value ?? ''))
-  const [period, setPeriod] = useState('')
+  for(const person of plan.people) if(!people.has(String(person.employee_id))) people.set(String(person.employee_id),person.technician_name)
+  for(const person of receivers) if(!people.has(String(person.id))) people.set(String(person.id),person.name)
+  const [chosen, setTechnician] = useState(initialRoute?.employee || '')
+  const technician=chosen || String(rows.find(row => row.editable)?.employee_id ?? people.keys().next().value ?? '')
+  const [period, setPeriod] = useState(initialRoute?.month || '')
   const route = rows.filter(row => String(row.employee_id) === technician)
-  const months = [...new Set(route.map(month))].sort()
-  const date = period || months[0]
+  const months = [...new Set(rows.map(month))].sort()
+  const date = period || route.map(month).sort()[0] || 'all'
+  const eligible = plan.people.some(p=>String(p.employee_id)===technician)
   const allMonths = date === 'all'
   const matches = allMonths ? route : route.filter(row => month(row) === date)
   const editable = matches.filter(row => row.editable).sort((a, b) =>
@@ -227,14 +233,28 @@ function Plan({ plan, layers, navigate, ...actions }) {
     {!!plan.cleanup.conflicts.length && <div ref={conflictPanel} tabIndex={-1} aria-label="Plan conflicts" role="region">
       <Conflicts plan={plan} {...actions} />
     </div>}
+    {!!people.size && <div className="filterbar">
+      <Select label="Scheduled PMT" value={technician}
+        options={[...(!people.has(technician)?[{value:technician,label:'Unavailable technician'}]:[]),
+          ...Array.from(people, ([value, label]) => ({ value, label }))]}
+        onChange={value => {
+          const next=rows.filter(row=>String(row.employee_id)===value).map(month).sort()[0] || 'all'
+          setTechnician(value);setPeriod(next);remember(value,next)
+          if(!additions&&!rebuild)setTool('')
+        }} />
+      <Select label="Scheduled month" value={date}
+        options={[...(!allMonths&&!months.includes(date)?[date]:[]),...months,{value:'all',label:'All months'}]}
+        onChange={value=>{setPeriod(value);remember(technician,value);if(!additions&&!rebuild)setTool('')}} />
+      {!eligible && <p role="status">This PMT has no eligible store assignments. Select a PMT with assignments to build a route or add stops.</p>}
+    </div>}
     <div className="filterbar">
       <Button onClick={() => setTool(tool === 'records' ? '' : 'records')}>{tool === 'records' ? 'Close schedule rows' : 'View all schedule rows'}</Button>
       <Button onClick={() => setTool(tool === 'health' ? '' : 'health')}>{tool === 'health' ? 'Close health review' : 'Schedule health'}</Button>
       <Button onClick={() => setTool(tool === 'overview' ? '' : 'overview')}>{tool === 'overview' ? 'Close overview' : 'Technician overview'}</Button>
-      {!!plan.people.length && <Button variant="primary" onClick={() => setTool(tool === 'map' ? '' : 'map')}>
+      {!!plan.people.length && <Button disabled={!eligible} variant="primary" onClick={() => setTool(tool === 'map' ? '' : 'map')}>
         {tool === 'map' ? 'Close map builder' : 'Map Route Builder'}
       </Button>}
-      {!!plan.people.length && <Button onClick={() => setTool(tool === 'add' ? '' : 'add')}>{tool === 'add' ? 'Close add stores' : 'Add or transfer assigned stores'}</Button>}
+      {!!plan.people.length && <Button disabled={!eligible&&!additions} onClick={() => setTool(tool === 'add' ? '' : 'add')}>{tool === 'add' ? 'Close add stores' : 'Add or transfer assigned stores'}</Button>}
       {!!(plan.people.length || people.size) && <Button onClick={() => { setRebuildId(technician); setTool(tool === 'rebuild' ? '' : 'rebuild') }}>
         {tool === 'rebuild' ? 'Close rebuild' : 'Rebuild / Balance'}
       </Button>}
@@ -255,11 +275,6 @@ function Plan({ plan, layers, navigate, ...actions }) {
     </Suspense></div>}
     {tool === 'map' && <Suspense fallback={<Pending />}><PmtMapRoute plan={plan} layers={layers} initial={technician} {...actions} /></Suspense>}
     {people.size ? <>
-      <div className="filterbar">
-        <Select label="Scheduled PMT" value={technician} options={Array.from(people, ([value, label]) => ({ value, label }))}
-          onChange={value => { setTechnician(value); setPeriod('') }} />
-        <Select label="Scheduled month" value={date} options={[...months, { value: 'all', label: 'All months' }]} onChange={setPeriod} />
-      </div>
       {!!protectedRows.length && <details><summary>{protectedRows.length} completed or no longer assigned stops · Read only</summary>
         <Grid id="schedule_item_id" rows={protectedRows} columns={{ store_number: 'Store', schedule_date: 'Date', status: 'Status', notes: 'Notes' }} />
       </details>}
