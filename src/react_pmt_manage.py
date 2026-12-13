@@ -422,6 +422,7 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
         session, [anchor], notes, purpose="map route replacement" if replace else "adding PMT stops", actor=actor,
     ) != 1:
         raise TerritoryConflict("The previous run could not be preserved. No stops were added.")
+    track_schedule_changes(session, "PMT map route replacement" if replace else "PMT add or transfer", pmt_run=run_id)
 
     def audit(action, table, record, description):
         session.add(AuditLog(action_type=action, table_name=table, record_id=record,
@@ -524,6 +525,7 @@ def rebuild(session, run_id, data, actor, *, save):
             session, [int(raw.iloc[0]["schedule_item_id"])], reason, purpose="rebuild and balance", actor=actor,
         ) != 1:
             raise TerritoryConflict("Unable to preserve a snapshot. No changes were made.")
+        track_schedule_changes(session, "PMT rebuild and balance", pmt_run=run_id)
         return True
 
     result = rebuild_pmt_employee_from_current_assignments(

@@ -3843,6 +3843,12 @@ def test_pmt_rebuild_balance(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
             assert conn.scalar(text("select store_id from fp_member.pmt_schedule_backlog where pmt_schedule_run_id=1")) == 3
             assert conn.scalar(text("select assigned_brand_team_id from fp_member.stores where id=1")) == 1
+        _undo_operation(client, headers, "PMT rebuild and balance")
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_backlog")) == 0
+            assert conn.scalar(text("select count(*) from fp_member.teams where team_type='PMT'")) == 0
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=1")) == 4
 
 
 def test_pmt_rotation_and_completion(api_environment):
@@ -4135,6 +4141,8 @@ def test_pmt_map_route_replacement(api_environment):
             assert conn.execute(text("""select store_id,sequence_number from fp_member.schedule_items where pmt_schedule_run_id=1
                 and employee_id=1 and work_type='PMT' and status='Scheduled' order by schedule_date,sequence_number""")).all() == [
                     (1, 1), (4, 1), (3, 2), (2, 1)]
+        _undo_operation(client, headers, "PMT map route replacement")
+        assert client.get(url).json()["rows"] == plan["rows"]
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
@@ -4229,6 +4237,7 @@ def test_pmt_add_transfer_and_fill(api_environment):
         options = params | {"version": completed["version"], "include_active": True}
         assert preview(options).status_code == 409
         assert len(preview(options | {"manual": []}).json()["rows"]) == 2
+        assert client.get("/api/workspaces/3/undo").status_code == 409
 
 
 def test_pmt_outside_period_and_plan_cleanup(api_environment):
@@ -5101,7 +5110,8 @@ def test_priority_route_browser(api_environment, monkeypatch, tmp_path):
         ])
         (tmp_path / f"prior.{ext}").write_bytes(content.getvalue())
     monkeypatch.setenv("FIELD_PLANNER_PRIORITY_FIXTURE", str(tmp_path))
-    run_browser_workflow(monkeypatch, "priority_route.cjs")
+    with monkeypatch.context() as browser_env:
+        run_browser_workflow(browser_env, "priority_route.cjs")
     with api_environment.connect() as conn:
         rows = conn.execute(text("""
             select s.store_number, extract(month from i.schedule_date), i.sequence_number
@@ -5110,6 +5120,15 @@ def test_priority_route_browser(api_environment, monkeypatch, tmp_path):
         """)).all()
         assert rows == [("101",1,1),("45202",1,2),("404",2,1),("303",2,2)]
         assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_backlog where store_id=5")) == 1
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"admin","password":"test-password"}).is_success
+        _undo_operation(client, {"Origin":origin}, "Apply PMT priority route")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_backlog")) == 0
+        assert conn.execute(text("select store_id,status from fp_member.schedule_items where pmt_schedule_run_id=1")).all() == [(1,"Scheduled")]
 
 
 def test_prior_cycle_review_formats_and_paging(api_environment):

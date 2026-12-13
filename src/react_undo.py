@@ -21,14 +21,18 @@ INCOMPATIBLE = "This undo point is not compatible with the current workspace. No
 
 SCOPED = "schedule_changes_v1"
 SCHEDULE_TABLES = {"schedules", "schedule_items", "stores", "deferred_work_orders"}
-PMT_TABLES = {"schedules", "schedule_items", "pmt_schedule_runs"}
+PMT_TABLES = {"schedules", "schedule_items", "pmt_schedule_runs", "pmt_schedule_backlog", "teams"}
 
 
 def _pmt_guard(session, run, changes):
     """A deleted stop has no current row to fingerprint. Check its coverage and ownership too."""
-    before = changes.get("schedule_items", {}).get("before", [])
-    stores = sorted({row["store_id"] for row in before if row.get("store_id") is not None})
-    people = sorted({row["employee_id"] for row in before if row.get("employee_id") is not None})
+    affected = []
+    for name in ("schedule_items", "pmt_schedule_backlog"):
+        if name in changes:
+            affected.extend(changes[name]["before"])
+            affected.extend(_records(session, name, changes[name]["ids"]).values())
+    stores = sorted({row["store_id"] for row in affected if row.get("store_id") is not None})
+    people = sorted({row["employee_id"] for row in affected if row.get("employee_id") is not None})
     digest = sha256()
     for sql in (
         "select id, status, cycle_start, cycle_end, store_count from pmt_schedule_runs where id=:run",
@@ -267,7 +271,7 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
                                            "bet_service_expectations", "bet_service_completions", "map_areas",
                                            "store_landscaping_assignments"})
         if pmt:
-            guarded.update(PMT_TABLES | {"stores", "employees"})
+            guarded.update((PMT_TABLES & installed) | {"stores", "employees"})
         session.execute(text(f"lock table {', '.join(sorted(guarded))} in share row exclusive mode"))
     digest = sha256(f"{schema}/{slug}/{row['id']}/".encode())
     digest.update(row["snapshot_json"].encode())

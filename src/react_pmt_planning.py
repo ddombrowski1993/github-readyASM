@@ -670,9 +670,10 @@ def priority_preview(session, data, actor=None):
 
     def apply_in_workspace(*args, before_write, **kwargs):
         def guard(active_session, prepared):
+            from src.react_undo import track_schedule_changes
+
             before_write(active_session, prepared)
-            write_undo_snapshot(active_session.connection(), ["schedule_items", "pmt_schedule_runs", "pmt_schedule_backlog"],
-                                "Apply PMT priority route")
+            track_schedule_changes(active_session, "Apply PMT priority route", pmt_run=int(run.id))
         return writes.apply_pmt_manage_build_preview(
             *args, before_write=guard, session_scope=existing_transaction, log_action=audit, first_workday=workday, **kwargs,
         )
