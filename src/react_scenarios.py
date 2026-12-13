@@ -319,8 +319,13 @@ def run(session, workspace, actor, data):
     plan = record["layers"][layer]
     result = {}
     if action in ("view","export"):
-        other = read(session, prefix, data["compare"])["layers"][layer] if data.get("compare") else None
-        return {**{k:v for k,v in record.items() if k != "layers"}, **compare(session,stores,layer,plan,other)}
+        comparison = read(session, prefix, data["compare"]) if data.get("compare") else None
+        other = comparison["layers"][layer] if comparison else None
+        version = comparison["version"] if comparison else None
+        if action == "export" and version != data.get("compare_version"):
+            raise Conflict("The comparison changed. Review both scenarios again before exporting.")
+        return {**{k:v for k,v in record.items() if k != "layers"}, "compare_version": version,
+                **compare(session,stores,layer,plan,other)}
     if action in ("create","duplicate","rename"):
         if action == "duplicate":
             record.update(id=uuid4().hex, archived=False)

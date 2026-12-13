@@ -12561,7 +12561,20 @@ def test_draft_route_sequences(api_environment, monkeypatch):
         book = load_workbook(BytesIO(post("draft-xlsx",report_employee=1).content))
         assert [r[3] for r in list(book["Full Team"].values)[1:]] == expected
         pdf = post("draft-pdf",report_employee=1).content
-        assert pdf.startswith(b"%PDF") and all(n.encode() in pdf for n in expected)
+        def verify_pdf(content):
+            import re
+            assert content.startswith(b"%PDF")
+            # ReportLab emits each store table cell as its own text object.
+            cells = [value.decode() for value in re.findall(rb"\(([0-9]{3})\) Tj", content)]
+            assert [value for value in cells if value in expected][:len(expected)] == expected, cells[:20]
+
+        verify_pdf(pdf)
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=2 where id=1")
+        for stale in ("draft","draft-xlsx","publish-review"):
+            assert post(stale).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=1 where id=1")
         review = post("publish-review").json()
         assert not review["issues"] and not review["blocked"]
         assert post("publish-new-cycle",confirm=False,signature=review["signature"]).status_code == 409
@@ -12573,6 +12586,13 @@ def test_draft_route_sequences(api_environment, monkeypatch):
                 and employee_id=1 order by schedule_date,sequence_number"""),{"run":saved["run_id"]}).scalars().all()
             assert actual == filled["stores"]
             assert conn.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=1")) == 4
+        published = "/api/workspaces/3/published-schedules/" + str(saved["run_id"])
+        for selection in ("","&employee=1"):
+            query = published + "?variant=route-report" + selection + "&format="
+            workbook = load_workbook(BytesIO(client.get(query+"xlsx").content))
+            rows = list(workbook["Full Team"].values)[1:]
+            assert [r[3] for r in rows if r[3] in expected] == expected
+            verify_pdf(client.get(query+"pdf").content)
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
@@ -12790,3 +12810,70 @@ def test_all_modules_disabled_browser(api_environment, monkeypatch):
         conn.execute(text("update public.app_metadata set metadata_value=:value where metadata_key='hybrid.modules'"),
                      {"value": json.dumps({name:False for name in MODULES})})
     run_browser_workflow(monkeypatch, "no_modules.cjs", timeout=360)
+
+
+def test_scenario_layer_isolation_at_scale(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/map/scenarios"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into employees(full_name, role, active, created_at, updated_at)
+                values ('Cal West', 'Calibration', true, now(), now());
+            insert into teams(team_name, team_type, active, created_at, updated_at)
+                values ('West team', 'Brand Enhancement', true, now(), now());
+            insert into stores(store_number, active, assigned_pmt_employee_id, assigned_brand_team_id, created_at, updated_at)
+                select n::text, true, 1, 1, now(), now() from generate_series(1001,1500) n;
+        """)
+
+    def audit():
+        with api_environment.connect() as connection:
+            assert connection.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1 and store_id=1")) == 1
+            return connection.exec_driver_sql("""
+                select distinct assigned_pmt_employee_id,assigned_brand_team_id,assigned_calibration_employee_id
+                from fp_member.stores""").one()
+
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        def login(user):
+            assert client.post("/api/login", json={"identifier":user, "password":"test-password"}).is_success
+
+        def call(action, plan=None, **params):
+            response = client.post(path, json={**(plan or {}), "action":action, **params})
+            assert response.is_success, (action, response.status_code, response.text[:240])
+            return response.json()
+
+        login("member")
+        plan = call("create", name="Five hundred and one", initial="live")
+        ids = [item["id"] for item in call("view",plan)["stores"]]
+        assert len(ids) == 501
+        plan = call("assign",plan,layer="bet",target=2,stores=ids)
+        plan = call("assign",plan,layer="calibration",target=3,stores=ids)
+        assert audit() == (1,1,None)
+        login("manager")
+        assert client.post(path.replace("/3/","/4/"),json={"action":"list"}).status_code == 403
+        assert len(call("export",plan,layer="bet")["changes"]) == 501
+        login("outside")
+        for action in ("list","view","export","assign","review","publish","rollback-review","rollback","history"):
+            assert client.post(path,json={**plan,"action":action}).status_code == 403
+        login("member")
+        events = []
+        for layer, expected in (("bet",(1,2,None)),("calibration",(1,2,3))):
+            review = call("review",plan,layer=layer)
+            assert len(review["changes"]) == 501 and not review["blocked"]
+            assert len(review["schedules"]) == 1
+            plan = call("publish",plan,layer=layer,signature=review["signature"],confirm=True)
+            event = plan.pop("event")
+            assert event["layer"] == layer and len(event["before"]) == len(event["after"]) == 501
+            assert audit() == expected
+            events.append(event["id"])
+        login("admin")
+        assert len(call("list")["history"]) == 2
+        login("member")
+        for event, expected in zip(events, ((1,1,3),(1,1,None))):
+            rollback = call("rollback-review",event=event)
+            assert not rollback["blocked"]
+            call("rollback",event=event,signature=rollback["signature"],confirm=True)
+            assert audit() == expected

@@ -1,4 +1,5 @@
 import React, {lazy, Suspense, useEffect, useState} from 'react'
+import {useDraftGuard} from './draftGuard'
 import {useEnabled} from './availability'
 import {Pending, post} from './live'
 import {Button, Select, Panel, SearchBox} from './ui'
@@ -16,7 +17,7 @@ const name = row=>row.name+(typeof row.id==='string'?' (planning)':' · #'+row.i
 const input = event=>Object.fromEntries(new FormData(event.currentTarget))
 
 function Metadata({data, create, busy, submit, cancel}) {
-  return <form className="inline-edit" onSubmit={event=>{
+  return <form data-draft="details" className="inline-edit" onSubmit={event=>{
     event.preventDefault()
     submit({...input(event), action:create?'create':event.nativeEvent.submitter.value})
   }}>
@@ -34,7 +35,7 @@ function Metadata({data, create, busy, submit, cancel}) {
 function Profile({person, layer, recipients, run}) {
   const choices = recipients.filter(item=>typeof item.id==='number')
   return <details><summary>{person ? name(person) : '+ Add planning '+(layer==='bet'?'team':'technician')}</summary>
-    <form className="inline-edit" onSubmit={e=>{
+    <form data-draft={person?.id||'new'} className="inline-edit" onSubmit={e=>{
       e.preventDefault()
       const values=input(e)
       for (const key of ['target','latitude','longitude']) values[key]=values[key]?Number(values[key]):null
@@ -102,7 +103,7 @@ function PlanningMap({data, live, layer, run, comparing}) {
       <label className="checkbox-row"><input type="checkbox" checked={homes} onChange={e=>show(e.target.checked)}/>Show bases and include in map download</label>
       <MapDownload title={data.name+' · '+layers[layer]} filename={layer+'-scenario.html'} stores={mapped} areas={areas} bases={bases}
         color={color} selected={chosen} details={details} targetFor={row=>!owner(row)} label={row=>row.after}>Download planning map</MapDownload>
-      <Button onClick={async()=>{const fresh=await run({action:'export',compare:comparing});if(fresh)download(fresh,layer)}}>Download all proposed assignments</Button>
+      <Button onClick={async()=>{const fresh=await run({action:'export',compare:comparing,compare_version:data.compare_version});if(fresh)download(fresh,layer)}}>Download all proposed assignments</Button>
     </div>
     <Suspense fallback={<Pending/>}><GeographicMap title="Scenario assignment map" areas={areas} stores={mapped} bases={bases}
       selected={chosen} onSelection={choose} onStore={toggle} colorFor={color} targetFor={row=>!owner(row)} describe={details}
@@ -127,8 +128,13 @@ function PlanningMap({data, live, layer, run, comparing}) {
 }
 
 function Comparison({data}) {
+  const count=data.stores.length
+  const empty=data.distribution.find(row=>row.id==null)
+  const unassigned=empty?.after || 0
+  const previous=empty?.before || 0
   return <>
     <h3>{data.changes.length} proposed assignment changes</h3>
+    <p>Before · {count-previous} assigned · {previous} unassigned. Proposed · {count-unassigned} assigned · {unassigned} unassigned.</p>
     <Grid rows={data.distribution} columns={{name:'Recipient',before:'Before',after:'Proposed',gained:'Gained',lost:'Lost',target:'Monthly target',
       located:'Measured stores',miles:'Miles from base'}}/>
     <p>Distance sums straight-line trips from each available base to each assigned store. It excludes returns, routes and stores missing coordinates.</p>
@@ -178,6 +184,18 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
   const [review, inspect]=useState(null)
   const [event, history]=useState(null)
   const [editing, edit]=useState(false)
+  const drafts=React.useRef(new Set())
+  useDraftGuard(()=>drafts.current.size>0)
+  function mayDiscard(saving) {
+    return ![...drafts.current].some(key=>key!==saving) || window.confirm('Discard unsaved scenario form changes?')
+  }
+  function toggleDetails() {
+    if(editing && drafts.current.has('details')) {
+      if(!window.confirm('Discard the unsaved scenario details?')) return
+      drafts.current.delete('details')
+    }
+    edit(!editing)
+  }
   const endpoint=path+'/scenarios'
   const call=values=>post(endpoint,values)
   async function request(callback) {
@@ -192,13 +210,19 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
   useEffect(()=>{request(async()=>list(await call({action:'list'})))},[path])
   async function load(next,service=layer,other='') {
     const value = !next || next==='new' ? null : await call({action:'view',id:next,layer:service,compare:other})
+    drafts.current.clear()
     select(next); change(service); contrast(other); display(value); inspect(null); edit(false); history(null)
   }
   async function run(values) {
+    const saving=values.action==='placeholder' ? values.person||'new' :
+      ['create','duplicate','rename'].includes(values.action) ? 'details' : null
+    if(!['export','history'].includes(values.action) && !mayDiscard(saving)) return
     return request(async()=>{
       const result=await call({id,layer,version:data?.version,...values})
       if(values.action==='history') return history(result)
       if(values.action==='review'||values.action==='rollback-review') {
+        drafts.current.clear()
+        edit(false)
         inspect({...result,event:values.event})
         return
       }
@@ -214,14 +238,17 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
     })
   }
   function navigate(next,service,other) {
-    if((editing||id==='new') && !window.confirm('Discard the unsaved scenario form?')) return
+    if(!mayDiscard()) return
     request(()=>load(next,service,other))
   }
   const options=catalog.scenarios.map(row=>({value:row.id,label:row.name+(row.archived?' (archived)':'')}))
   const unresolved=data?.recipients.filter(person=>typeof person.id==='string') || []
   return <>
     <Panel title={review?'Review live changes':id?'Territory planning':'Live Assignment Map'}>
-      <fieldset disabled={busy} className="scenario-controls">
+      <fieldset disabled={busy} className="scenario-controls" onChangeCapture={e=>{
+        const key=e.target.form?.dataset.draft
+        if(key) drafts.current.add(key)
+      }}>
         <div className="filterbar">
           <Select label="Assignment map" value={id} disabled={locked||!!review}
             options={[{value:'',label:'Live Assignment Map'},...options,{value:'new',label:'Create New Scenario'}]}
@@ -231,7 +258,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
             <Select label="Planning service" value={layer} onChange={value=>navigate(id,value,compare)} options={layerOptions}/>
             <Select label="Compare with" value={compare} onChange={value=>navigate(id,layer,value)}
               options={[{value:'',label:'Live assignments'},...options.filter(item=>item.value!==id)]}/>
-            <Button onClick={()=>{if(!editing || window.confirm('Discard the unsaved scenario details?')) edit(!editing)}}>{editing?'Close details':'Edit or duplicate scenario'}</Button>
+            <Button onClick={toggleDetails}>{editing?'Close details':'Edit or duplicate scenario'}</Button>
             <Button onClick={()=>run({action:data.archived?'restore':'archive'})}>{data.archived?'Restore scenario':'Archive scenario'}</Button>
             {data.archived && <Button onClick={()=>{
               const entered=window.prompt('Delete this archived scenario? Enter its exact name to confirm.')
@@ -239,13 +266,13 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
             }}>Delete archived scenario</Button>}
           </>}
         </div>
-        {error && <p role="alert">{error} <Button onClick={()=>request(async()=>{
+        {error && <p role="alert">{error} <Button onClick={()=>mayDiscard() && request(async()=>{
           list(await call({action:'list'}));await load('')
         })}>Reload live assignments</Button></p>}
         {message && <p role="status">{message}</p>}
         {busy && <p role="status">Checking workspace assignments…</p>}
         {review ? <Review review={review} submit={run} close={()=>inspect(null)}/> : <>
-          {(id==='new'||editing) && <Metadata data={data} create={id==='new'} busy={busy} submit={run} cancel={()=>navigate(data?id:'')}/>}
+          {(id==='new'||editing) && <Metadata data={data} create={id==='new'} busy={busy} submit={run} cancel={()=>data?toggleDetails():navigate('')}/>}
           {data && <>
             <p>{data.description} {data.date && ' · Implementation planned for '+data.date} · {data.archived?'Archived':'Last saved by '+data.actor}
               {' · '}{new Date(data.time).toLocaleString()}</p>
@@ -254,7 +281,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
             {!compare && !data.archived && <>
               <h3>Planning profiles · {unresolved.length} unresolved</h3>
               <p>These people and teams exist only here. Resolve each to an active recipient before publication.</p>
-              {[...unresolved,null].map(row=><Profile key={(row?.id||'new')+layer+data.id} person={row} layer={layer}
+              {[...unresolved,null].map(row=><Profile key={(row?.id||'new')+layer+data.version} person={row} layer={layer}
                 recipients={data.recipients} run={run}/>)}
               {data.conflicts.map(row=><div key={row.id} className="scenario-review">
                 <p role="alert">Store {row.store} changed from {row.original} to {row.live}. Proposed · {row.proposed}</p>
@@ -264,7 +291,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
               </div>)}
               <Button variant="primary" onClick={()=>run({action:'review'})}>Review {layers[layer]} publication</Button>
             </>}
-            <PlanningMap key={id+layer+compare} data={data} live={live} layer={layer} run={run} comparing={!!compare}/>
+            <PlanningMap key={id+layer+compare} data={data} live={live} layer={layer} run={run} comparing={compare}/>
           </>}
           {catalog.history.length>0 && <details><summary>Assignment publications and rollback history</summary>
             <Grid rows={catalog.history.map(row=>({...row,kind:row.rollback_of?'Rollback':'Publication'}))}
