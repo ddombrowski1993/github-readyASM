@@ -4180,7 +4180,9 @@ def save_operation_form(request, target, register, service, data, attachment):
     actor, _, schema = target
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
-            identifier = service.save(session, data, actor["email"] or actor["username"], request.path_params.get("record"))
+            # A newly attached record cannot be removed without orphaning its file.
+            identifier = service.save(session, data, actor["email"] or actor["username"], request.path_params.get("record"),
+                                      attaching=attachment is not None)
             if identifier is None:
                 raise ApiError(404, "Record not found.")
             if attachment is not None:

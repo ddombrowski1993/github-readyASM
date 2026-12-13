@@ -1590,6 +1590,28 @@ def test_calibration_scheduler_team_and_area(api_environment):
                              dict(id=team_id)).one() == ("Dallas, TX", "#FF3300", "[2]")
 
 
+def test_undo_keeps_legacy_landscaping_links(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.database import write_undo_snapshot
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/undo"
+    with api_environment.begin() as c:
+        c.exec_driver_sql("set local search_path to fp_member")
+        write_undo_snapshot(c, ["stores"], "Store import")
+        c.exec_driver_sql("""
+            insert into stores(id,store_number,active,created_at,updated_at) values(91,'91',true,now(),now());
+            insert into store_landscaping_assignments(store_id,active,created_at,updated_at) values(91,true,now(),now());
+        """)
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        review = client.get(path).json()
+        response = client.post(path, json={"version":review["version"], "confirmation":"UNDO"})
+        assert response.status_code == 409 and "Linked records" in response.text
+        assert client.get(path).json()["version"] == review["version"]
+
+
 def test_undo_circular_store_and_employee_references(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -8520,6 +8542,23 @@ def test_site_visit_workspace_workflows_match_streamlit(api_environment, monkeyp
         assert visits[0] == visits[1] and len(visits[0]) == 2
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_site_visit_undo_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "visit_undo.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.site_visits")) == 0
+        assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='Workspace undo'")) == 6
+
+
+def _undo_operation(client, headers, label):
+    path = "/api/workspaces/3/undo"
+    review = client.get(path).json()
+    assert review["label"] == label
+    body = {"version": review["version"], "confirmation": "UNDO"}
+    saved = client.post(path, headers=headers, json=body)
+    assert saved.is_success, saved.text
+
+
 def test_site_visits_plan_and_complete_in_workspace(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
@@ -8818,9 +8857,14 @@ def test_deferred_import_preview_create_update_and_template(api_environment):
                               headers=headers, content=repeat)
         assert changed.json()["updated"] == 1 and changed.json()["created"] == 0
         assert client.get(register, params={"q": "Updated repair"}).json()["total"] == 1
-    with api_environment.connect() as connection:
-        assert connection.scalar(text("select store_id from fp_member.deferred_work_orders where title = 'Updated repair'")) == 1
-        assert connection.scalar(text("select store_id from fp_member.deferred_work_orders where title = 'Unmatched work order'")) is None
+        with api_environment.connect() as connection:
+            assert connection.scalar(text("select store_id from fp_member.deferred_work_orders where title = 'Updated repair'")) == 1
+            assert connection.scalar(text("select store_id from fp_member.deferred_work_orders where title = 'Unmatched work order'")) is None
+        _undo_operation(client, {"Origin":origin}, "Import deferred orders")
+        assert client.get(register, params={"q": "Matched work order"}).json()["total"] >= 1
+        assert client.get(register, params={"q": "Updated repair"}).json()["total"] == 0
+        _undo_operation(client, {"Origin":origin}, "Import deferred orders")
+        assert client.get(register).json()["total"] == 0
 
 
 def test_deferred_create_and_edit_with_attachment(api_environment):
@@ -8906,6 +8950,17 @@ def test_deferred_create_and_edit_with_attachment(api_environment):
         rows = list(load_workbook(BytesIO(schedule_sheet.content), read_only=True)["Report"].values)
         assert len(rows) == 3 and rows[0][:2] == ("schedule_item_id", "dwo_id")
         assert client.get(reports.replace("/3/", "/4/"), params={"format": "xlsx"}).status_code == 403
+        _undo_operation(client, headers, "Complete deferred orders")
+        assert client.get(scheduled).json()["metrics"]["active"] == 2
+        for remaining in (1, 0):
+            _undo_operation(client, headers, "Schedule deferred orders")
+            assert len(client.get(scheduled).json()["rows"]) == remaining
+        _undo_operation(client, headers, "Edit deferred order")
+        assert client.get(path).json()["values"]["notes"] == record["notes"]
+        assert client.get(f"{files}/{file['id']}").content == pdf[1]
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.schedules")) == 1
 
 
 def test_followup_create_complete_and_workspace_isolation(api_environment):
@@ -8981,9 +9036,17 @@ def test_followup_create_complete_and_workspace_isolation(api_environment):
         assert client.get(base, params=matching).json()["total"] == 0
         assert client.get(base, params={"queue": "completed"}).json()["rows"][0]["id"] == identifier
         assert client.get(base, params={"q": "Confirm cooler repair"}).json()["rows"][0]["id"] == identifier
+        with api_environment.connect() as connection:
+            assert connection.scalar(text("select completed_date from fp_member.followups where id = :id"),
+                                     {"id": identifier}) == date.today()
+        _undo_operation(client, headers, "Edit follow-up")
+        assert client.get(url).json()["values"]["status"] == "Open"
+        assert client.get(f"{attachment_url}/{files[0]['id']}").content == attachment[1]
+        _undo_operation(client, headers, "Change follow-up dropdown")
+        assert client.get(options).json()[0]["active"] is False
     with api_environment.connect() as connection:
         assert connection.scalar(text("select completed_date from fp_member.followups where id = :id"),
-                                 {"id": identifier}) == date.today()
+                                 {"id": identifier}) is None
         assert connection.scalar(text("select count(*) from fp_member.audit_log where record_id = :id and table_name = 'followups'"),
                                  {"id": identifier}) == 2
 

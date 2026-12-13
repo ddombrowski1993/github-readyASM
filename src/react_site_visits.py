@@ -5,6 +5,7 @@ from io import BytesIO
 import pandas as pd
 from sqlalchemy import select, text
 
+from src.database import write_undo_snapshot
 from src.exports import csv_bytes, excel_bytes
 from src.models import AuditLog, SiteVisit, Store
 from src.pdf_reports import build_pdf_document
@@ -153,6 +154,8 @@ def create_plan(session, data, actor, today):
     except OverflowError:
         raise ValueError("Choose an earlier start date.") from None
     stores = candidates(session, today)[:per_day * len(dates)]
+    if stores:
+        write_undo_snapshot(session.connection(), ["site_visits"], "Create site visit plan")
     session.add_all(SiteVisit(store_id=row["id"], scheduled_date=dates[index // per_day], status="Planned",
                               visit_type="Site Visit") for index, row in enumerate(stores))
     if stores:
@@ -188,6 +191,7 @@ def save_visit(session, data, actor):
             raise ValueError(f"Enter valid {field.replace('_', ' ')} text.")
         setattr(visit, field, value)
     visit.visit_date = when
+    write_undo_snapshot(session.connection(), ["site_visits"], "Save site visit")
     session.flush()
     session.add(AuditLog(action_type="site visit saved", table_name="site_visits", record_id=visit.id,
                          description=f"{visit.comments[:160]} Saved by {actor}."))

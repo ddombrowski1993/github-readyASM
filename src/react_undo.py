@@ -62,6 +62,7 @@ def _guard_removal(session, name, ids, installed):
         raise TerritoryConflict("This undo would remove a stored attachment. No changes were made.")
     if name == "stores":
         links.extend([("employees", "drop_ship_store_id", ""), ("pmt_carryover_stores", "store_id", ""),
+                      ("store_landscaping_assignments", "store_id", ""),
                       ("bet_service_expectations", "store_id", ""), ("bet_service_completions", "store_id", "")])
     if name == "employees":
         links.append(("bet_service_completions", "bet_employee_id", ""))
@@ -110,7 +111,8 @@ def latest(session, schema, actor, payload=None, *, slug=None):
     names = [name for name in ORDER if name in saved]
     if applying:
         guarded = set(names) | (installed & {"uploaded_files", "attachment_content", "employees", "pmt_carryover_stores",
-                                           "bet_service_expectations", "bet_service_completions", "map_areas"})
+                                           "bet_service_expectations", "bet_service_completions", "map_areas",
+                                           "store_landscaping_assignments"})
         session.execute(text(f"lock table {', '.join(sorted(guarded))} in share row exclusive mode"))
     digest = sha256(f"{schema}/{slug}/{row['id']}/".encode())
     digest.update(row["snapshot_json"].encode())

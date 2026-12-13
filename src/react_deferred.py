@@ -9,6 +9,7 @@ import pandas as pd
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
+from src.database import write_undo_snapshot
 from src.models import AuditLog, DeferredWorkOrder, Employee, Schedule, ScheduleItem, Store, Team
 from src.exports import csv_bytes, excel_bytes
 from src.imports import apply_deferred_work_orders, normalize_columns, read_upload, sample_deferred_wo_template
@@ -110,6 +111,7 @@ def prepare_import(filename, content):
 
 
 def save_import(session, frame, actor):
+    write_undo_snapshot(session.connection(), ["deferred_work_orders"], "Import deferred orders")
     summary = apply_deferred_work_orders(session, frame)
     session.add(AuditLog(action_type="deferred WO import completed", table_name="deferred_work_orders",
                          description=f"{actor}: {summary['created']} created, {summary['updated']} updated, "
@@ -231,6 +233,8 @@ def change_schedule(session, action, data, actor):
                     raise ValueError("Select an active technician and team from this workspace.")
         schedule = Schedule(schedule_name=f"Deferred Work {when}", team_id=team_id, employee_id=employee_id,
                             schedule_type="Deferred Work", start_date=when, end_date=when, status="Published", notes=note)
+        write_undo_snapshot(session.connection(), ["deferred_work_orders", "schedules", "schedule_items"],
+                            "Schedule deferred orders")
         session.add(schedule)
         session.flush()
         for stop, row in enumerate(orders, start=1):
@@ -249,6 +253,9 @@ def change_schedule(session, action, data, actor):
                                     .order_by(ScheduleItem.id).with_for_update()).all()
             if not any(item.work_type == "Deferred Work Order" for item in items):
                 raise TerritoryConflict("A selected work order has no linked deferred schedule.")
+            if not count:
+                write_undo_snapshot(session.connection(), ["deferred_work_orders", "schedule_items"],
+                                    "Complete deferred orders")
             row.status, row.completed_date, row.completed_team_id = "Completed", when, row.assigned_team_id
             if note:
                 row.notes = f"{row.notes or ''}\nCompleted note: {note}".strip()
@@ -281,7 +288,7 @@ def form(session, identifier=None):
                        for id_, number, city in stores]}
 
 
-def save(session, data, actor, identifier=None):
+def save(session, data, actor, identifier=None, *, attaching=False):
     record = (session.scalar(select(DeferredWorkOrder).where(DeferredWorkOrder.id == identifier).with_for_update())
               if identifier is not None else None)
     if identifier is not None and record is None:
@@ -317,6 +324,9 @@ def save(session, data, actor, identifier=None):
         raise TerritoryConflict("This work order has a linked schedule. Keep its existing store.")
     values["store_id"] = store_id
     created = record is None
+    if not (created and attaching):
+        write_undo_snapshot(session.connection(), ["deferred_work_orders"],
+                            "Create deferred order" if created else "Edit deferred order")
     if created:
         record = DeferredWorkOrder(status="Available", date_created=date.today())
         session.add(record)
