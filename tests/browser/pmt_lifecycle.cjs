@@ -48,6 +48,12 @@ const origin = 'http://127.0.0.1:' + port
  await notice.waitFor()
  const run=(await notice.innerText()).match(/#(\d+)/)[1]
  console.log('Published',user,run)
+ await button('Review and export saved plan').click()
+ await label('Schedule run').waitFor()
+ assert.equal(await label('Schedule run').inputValue(),run)
+ await button('Show route map').click()
+ await p.locator('[title="Store 101"] .route-number').waitFor()
+ await download(p.getByRole('link',{name:'Full team Excel · Run #'+run,exact:true}))
  await open('dashboard')
  await label('Month').fill(year+'-01')
  await label('Rank by').selectOption('Published goal attainment')
@@ -106,6 +112,8 @@ const origin = 'http://127.0.0.1:' + port
  await button('Schedule history and revisions').click()
  await label('Saved schedule').selectOption(run)
  await label('History technician').selectOption(next)
+ await button('Show saved route map').click()
+ await p.locator('[title="Store 101"] .route-number').waitFor()
  await p.getByRole('cell',{name:'101',exact:true}).first().waitFor()
  await download(p.getByRole('link',{name:'Saved route Excel'}))
 

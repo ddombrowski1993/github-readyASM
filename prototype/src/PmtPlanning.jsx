@@ -51,6 +51,13 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
   const [assignmentRevision, setAssignmentRevision] = useState(0)
   const [scheduleFile, setScheduleFile] = useState(null)
   const [temporary, setTemporary] = useState(null)
+  const [published, setPublished] = useState('')
+  function savedPlan(id) {
+    const run = String(id)
+    setPublished(run)
+    rememberRun(run)
+    setRevision(value => value + 1)
+  }
   const { data, error } = useResource(endpoint + '?rev=' + revision, onExpired, true)
   return <><h1>PMT Monthly Scheduler</h1>
     <Panel title="Planning workspace" subtitle="Generate a draft or review a carryover-priority route using current PMT assignments."
@@ -59,7 +66,13 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
         <Button onClick={() => { setScheduleFile(null); setImporting(!importing) }}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>
         <Button onClick={() => setRotation(!rotation)}>{rotation ? 'Close rotation review' : 'Rotation gaps'}</Button>
         <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>
-        <Button onClick={() => navigate('Published schedules')}>Published schedules</Button></div>} />
+        <Button onClick={() => navigate('Published schedules', initialRun)}>Published schedules</Button></div>} />
+    {published && <div className="filterbar">
+      <strong>Saved plan #{published}</strong>
+      <Button variant="primary" onClick={() => navigate('Published schedules', published)}>Review and export saved plan</Button>
+      <Button onClick={() => navigate('Schedule reconciliation', published)}>Reconcile saved plan</Button>
+      <Button onClick={() => setPublished('')}>Dismiss saved plan</Button>
+    </div>}
     {rotation && <Suspense fallback={<Pending />}><PmtRotation key={revision} workspace={workspace} endpoint={endpoint} onExpired={onExpired} /></Suspense>}
     {assigning && <Suspense fallback={<Pending />}><PmtAssignmentImport key={workspace} workspace={workspace} onExpired={onExpired}
       onPlan={source => { setTemporary(source); setAssignmentRevision(value => value + 1) }}
@@ -67,9 +80,9 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
       onSaved={() => { setTemporary(null); setRevision(value => value + 1); setAssignmentRevision(value => value + 1) }} /></Suspense>}
     {importing && <Suspense fallback={<Pending />}><PmtScheduleImport key={workspace + ':' + (scheduleFile?.lastModified || '')}
       initialFile={scheduleFile} workspace={workspace} onExpired={onExpired}
-      onSaved={() => { setRevision(value => value + 1); setManage(true) }} /></Suspense>}
+      onSaved={run => { savedPlan(run); setManage(true) }} /></Suspense>}
     {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate}
-      layers={data?.technicians || []} initialRun={revision ? '' : initialRun} rememberRun={rememberRun} onExpired={onExpired} /></Suspense>}
+      layers={data?.technicians || []} initialRun={initialRun} rememberRun={rememberRun} onExpired={onExpired} /></Suspense>}
     {error && data && <p role="alert">{error}</p>}
     {temporary ? <>
       <Panel title="Temporary assignment draft" subtitle="The workbook is used only while you stay on this page. Reloading clears the temporary draft.">
@@ -77,9 +90,10 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
         <Button onClick={() => setTemporary(null)}>Discard temporary draft</Button>
       </Panel>
       <DraftBuilder key={'temporary' + assignmentRevision} data={temporary.data} temporary={temporary}
-        endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />
+        endpoint={endpoint} onExpired={onExpired} onPublished={savedPlan} refresh={() => setRevision(value => value + 1)} />
     </> : !data ? <Pending error={error} /> : data.technicians.length ? <>
-      <DraftBuilder key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />
+      <DraftBuilder key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired}
+        onPublished={savedPlan} refresh={() => setRevision(value => value + 1)} />
       <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
         refresh={() => setRevision(value => value + 1)} onExpired={onExpired} />
     </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p></Panel>}
@@ -109,7 +123,7 @@ function CycleCapacity({ months, rows, missingRelease }) {
 
 const validTarget = value => Number.isInteger(value) && value >= 1 && value <= 60
 
-function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
+function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublished }) {
   const [locations, setLocations] = useState(false)
   const [start, setStart] = useState(currentMonth)
   const [end, setEnd] = useState(currentMonth)
@@ -201,7 +215,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary }) {
       if (save) {
         invalidate()
         if (review.owner_changes.length) { setStores({}); setReceiverIds([]) }
-        refresh()
+        onPublished(result.run_id)
         setNotice('Published PMT run #' + result.run_id + ' · ' + result.created + ' created · ' + result.skipped +
           ' duplicates skipped · ' + result.archived + ' archived · ' + result.completed_kept + ' completed stops preserved from the cycle.')
       } else {

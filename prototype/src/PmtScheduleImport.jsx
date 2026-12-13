@@ -36,7 +36,7 @@ export default function PmtScheduleImport({ workspace, onExpired, onSaved, initi
       })
       if (save) {
         if (fileInput.current) fileInput.current.value = ''
-        setReview(null); setSaved(result); setFile(null); setOptions({}); onSaved()
+        setReview(null); setSaved(result); setFile(null); setOptions({}); onSaved(result.run_id)
       } else {
         change({ sheet: result.sheet, mapping: result.mapping, title: result.title })
         setReview(result); setDirty(false)

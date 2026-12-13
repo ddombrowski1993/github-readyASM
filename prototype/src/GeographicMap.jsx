@@ -5,7 +5,7 @@ import { Button } from './ui'
 import 'leaflet/dist/leaflet.css'
 
 const STREET_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-const ROUTE_COLORS = ['#058260', '#2563eb', '#b54d14', '#8b5cf6']
+export const ROUTE_COLORS = ['#058260', '#2563eb', '#b54d14', '#8b5cf6']
 const FALLBACK_VIEW = [39.8, -84.9]
 const attributes = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>'
 export const located = row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude) &&

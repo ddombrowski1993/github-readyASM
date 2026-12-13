@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, ClipboardList, Download } from 'lucide-react'
 import { api, post, useResource, Pending } from './live'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
@@ -46,6 +46,7 @@ function useSearch() {
 }
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
+const PmtSavedMap = lazy(() => import('./PmtSavedMap'))
 const TerritoryRebalance = lazy(() => import('./TerritoryRebalance'))
 const serviceLabels = { pmt: 'PMT', bet: 'Brand Enhancement', calibration: 'Calibration' }
 const palette = ['#2563eb', '#007d57', '#9b46d5', '#bd4c06', '#078392', '#b12667', '#386514', '#845121']
@@ -649,17 +650,6 @@ function ScheduleRun({ run, base, navigate, onExpired }) {
   const fullCycle = !technician && range.start === run.cycle_start && range.end === run.cycle_end
   const { data, error } = useResource(path + '?' + params, onExpired)
   const visible = valid && data ? data.filter(row => !technician || String(row.employee_id) === technician) : []
-  const routes = useMemo(() => {
-    const groups = new Map()
-    for (const row of visible) {
-      if (!Number.isFinite(row.latitude) || !Number.isFinite(row.longitude)) continue
-      const key = row.employee_id + ':' + row.schedule_date.slice(0, 7)
-      if (!groups.has(key)) groups.set(key, [])
-      groups.get(key).push(row)
-    }
-    return [...groups.values()].map(rows => rows.sort((a, b) => a.schedule_date.localeCompare(b.schedule_date) || a.sequence_number - b.sequence_number)
-      .map(row => [row.longitude, row.latitude]))
-  }, [visible])
   return <Panel title={run.run_name} subtitle={'Run #' + run.id + ' · ' + run.status + ' · ' + run.cycle_start + ' to ' + run.cycle_end}>
     {published && (review.data ? <Suspense fallback={<Pending />}>
       <PmtExportReview review={review.data} path={path} manage={() => navigate('PMT Monthly Scheduler', String(run.id))} />
@@ -680,9 +670,7 @@ function ScheduleRun({ run, base, navigate, onExpired }) {
         href={'/api/' + path + '?' + new URLSearchParams({ ...range, format, variant: 'route-report', employee: technician })}>
         <Download size={16} />{format === 'xlsx' ? 'Route workbook' : 'Route report PDF'}</a>)}</div>}
       {showMap && <Suspense fallback={<Pending />}>
-        <p className="thresholds">Dashed lines connect stops in schedule order. They do not show driving directions.</p>
-        <GeographicMap title="PMT schedule route map" stores={visible} routes={routes} fitKey={technician + ":" + range.start + ":" + range.end}
-          describe={row => [`Stop ${row.sequence_number}`, row.technician, row.city, row.status]} />
+        <PmtSavedMap title="PMT schedule route map" rows={visible} fitKey={technician + ":" + range.start + ":" + range.end} />
       </Suspense>}
       <Grid rows={visible} id="schedule_item_id" columns={{ schedule_date: 'Date', sequence_number: 'Stop', technician: 'Technician', store_number: 'Store', city: 'City', status: 'Status' }} />
     </>}

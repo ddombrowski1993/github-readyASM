@@ -3,7 +3,7 @@ import { Button, Panel, SearchBox, Select } from './ui'
 import { Grid, Pager } from './workflows'
 import { Pending, useResource } from './live'
 
-const GeographicMap = lazy(() => import('./GeographicMap'))
+const PmtSavedMap = lazy(() => import('./PmtSavedMap'))
 const runColumns = {
   id: 'Run', run_name: 'Schedule', 'Schedule Type': 'Type', status: 'Status', cycle_start: 'Start', cycle_end: 'End',
   months: 'Months', technician_count: 'Technicians', store_count: 'Stores', unscheduled_count: 'Unscheduled',
@@ -25,7 +25,6 @@ function SavedRoute({ path, onExpired }) {
   const rows = data.rows.filter(row => !employee || String(row.employee_id) === employee)
   const months = [...new Set(rows.map(row => row.month))]
   const selected = month || months[0]
-  const mapped = rows.filter(row => row.month === selected && Number.isFinite(row.latitude) && Number.isFinite(row.longitude))
   return <>
     <div className="filterbar">
       <Select label="History technician" value={employee} onChange={value => {
@@ -40,11 +39,8 @@ function SavedRoute({ path, onExpired }) {
       </>}
     </div>
     {map && employee && <Suspense fallback={<Pending />}>
-      <p>Map for {selected} · {mapped.length} of {rows.filter(row => row.month === selected).length} stops located. Dashed lines show saved sequence only. The list and workbook cover all months for this technician.</p>
-      {!!mapped.length && <GeographicMap title="Saved PMT route" stores={mapped.map(row => ({ ...row, id: row.schedule_item_id }))}
-        numberFor={row => row.stop_number} fitKey={employee + ':' + selected}
-        describe={row => [row.technician, row.status, date(row.schedule_date), row.address, row.city]}
-        routes={[mapped.map(row => [row.longitude, row.latitude])]} />}
+      <p>Map for {selected} · The list and workbook cover all months for this technician.</p>
+      <PmtSavedMap title="Saved PMT route" rows={rows.filter(row => row.month === selected)} fitKey={employee + ':' + selected} />
     </Suspense>}
     <Grid columns={routeColumns} id="schedule_item_id" rows={rows.slice((page - 1) * 25, page * 25)
       .map(row => ({ ...row, schedule_date: date(row.schedule_date) }))} />
