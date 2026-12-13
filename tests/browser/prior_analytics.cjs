@@ -22,6 +22,13 @@ const path = require('node:path')
         await button(key === 'orders' ? 'Review prior work orders' : 'Review prior changes').click()
         await area.getByText('WO-member', {exact:true}).waitFor()
         await area.getByText(key === 'orders' ? 'Open' : '=1+1', {exact:true}).waitFor()
+        if (key === 'orders') {
+          await area.getByText('Completed', {exact:true}).waitFor()
+          await area.getByText('In latest upload', {exact:true}).waitFor()
+          await area.getByText('1 tracked difference', {exact:true}).click()
+          await area.getByText('newly completed', {exact:true}).waitFor()
+          assert.match(await area.locator('details').innerText(), /Open → Completed/)
+        }
         const search = area.getByPlaceholder('Search prior records…')
         await search.fill('WO-outside')
         await area.getByText('0 results').waitFor()

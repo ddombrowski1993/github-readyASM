@@ -11770,6 +11770,51 @@ def test_work_order_duration_rules_persist_and_are_workspace_scoped(api_environm
             assert conn.scalar(text("select rule_name from fp_member.pm_work_order_duration_rules")) == "Keep"
 
 
+def test_prior_analytics_current_comparison(api_environment):
+    from starlette.testclient import TestClient
+    from src.database import write_undo_snapshot
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update pm_work_order_snapshots set pm_technician='Previous technician',
+                actual_work_start='2026-03-01 15:20:35', actual_work_duration_minutes=55.5;
+            insert into pm_work_order_snapshots
+                (workspace_key,work_order_id,store_number,normalized_status,first_seen_at,last_seen_at,
+                 present_in_latest_upload,created_at,updated_at)
+            values ('member','WO-missing','102','Completed',now(),now(),true,now(),now()),
+                   ('member','WO-same','103','Open',now(),now(),true,now(),now());
+        """)
+        write_undo_snapshot(conn, ["pm_work_order_snapshots"], "PM work order upload")
+        conn.exec_driver_sql("""
+            update pm_work_order_snapshots set workspace_key='outside', pm_technician='Other area'
+                where work_order_id='WO-missing';
+            update pm_work_order_snapshots set pm_technician='Current technician',
+                actual_work_duration_minutes=66, present_in_latest_upload=false
+                where work_order_id='WO-member';
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/undo"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        version = client.get(path).json()["version"]
+        params = {"comparison":version, "section":"orders"}
+        response = client.get(path, params=params)
+        assert response.is_success and "Other area" not in response.text
+        rows = {row["work_order_id"]: row for row in response.json()["rows"]}
+        assert set(rows) == {"WO-member", "WO-same", "WO-missing"}
+        assert rows["WO-same"]["differences"] == []
+        assert rows["WO-missing"]["presence"] == "No current record"
+        assert rows["WO-missing"]["differences"] is None
+        changed = rows["WO-member"]
+        assert changed["presence"] == "Absent from latest upload"
+        assert changed["current_technician"] == "Current technician"
+        assert [event["event_type"] for event in changed["differences"]] == [
+            "TECHNICIAN_CHANGED", "WORK_DURATION_CHANGED"]
+        assert client.post(path, json={"confirmation":"UNDO","version":version}).status_code == 409
+
+
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_prior_analytics_recovery_browser(api_environment, monkeypatch, tmp_path):
     from openpyxl import load_workbook

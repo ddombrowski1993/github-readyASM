@@ -429,7 +429,52 @@ def _prior_owners(session, row, saved, slug, export, comparison=None, schedule=N
             "unmatched": sum(item["Comparison"] == "Unmatched" for item in rows)}
 
 
-def _analytics_review(row, saved, slug, export, comparison=None):
+def _compare_prior_orders(session, slug, prior, visible):
+    """Use the upload comparison rules on just this page of matching order IDs."""
+    import pandas as pd
+    from sqlalchemy import select
+    from src.models import PMWorkOrderSnapshot as Order
+    from src.pm_work_order_analytics import COMPARE_FIELDS, compare_records, normalize_value
+
+    keys = [item["work_order_id"] for item in prior]
+    if not keys:
+        return
+    if any(not isinstance(key, str) for key in keys) or len(set(keys)) != len(keys):
+        raise TerritoryConflict(INCOMPATIBLE)
+    fields = [field for field in COMPARE_FIELDS if field != "status"]
+    current = {item.work_order_id: item for item in session.execute(select(
+        Order.work_order_id, Order.store_number, Order.original_status, Order.present_in_latest_upload,
+        *(getattr(Order, field) for field in fields),
+    ).where(Order.workspace_key == slug, Order.work_order_id.in_(keys))).mappings()}
+
+    def comparable(item):
+        record = {field: item.get(field) for field in ["work_order_id", "store_number", *fields]}
+        record["status"] = item.get("original_status") or item.get("normalized_status")
+        for field in ("actual_work_start", "actual_work_end"):
+            if record[field] is not None:
+                record[field] = pd.Timestamp(record[field])
+        return record
+
+    pairs = [(comparable(item), comparable(current[item["work_order_id"]]))
+             for item in prior if item["work_order_id"] in current]
+    normalized = {normalize_value(key): key for key in keys}
+    if len(normalized) != len(keys):
+        raise TerritoryConflict(INCOMPATIBLE)
+    differences = {key: [] for key in keys}
+    if pairs:
+        for event in compare_records(pd.DataFrame([old for old, _ in pairs]), pd.DataFrame([new for _, new in pairs])):
+            differences[normalized[event["work_order_id"]]].append({key: event[key] for key in
+                ("event_type", "field_name", "previous_value", "new_value")})
+    for key, row in zip(keys, visible):
+        now = current.get(key)
+        row["current_status"] = now.normalized_status if now else None
+        row["current_technician"] = now.pm_technician if now else None
+        row["presence"] = ("No current record" if not now else "Upload presence unknown" if now.present_in_latest_upload is None
+                           else "In latest upload" if now.present_in_latest_upload else "Absent from latest upload")
+        row["differences"] = differences[key] if now else None
+
+
+def _analytics_review(session, row, saved, slug, export, comparison=None):
     """A legacy flush saved the run header before the undo point. Never replay a partial import."""
     from src.models import PMWorkOrderSnapshot, PMWorkOrderChangeEvent
     from src.react_workflows import WORK_ORDER_EXPORT_SIZE, work_order_workbook
@@ -462,9 +507,11 @@ def _analytics_review(row, saved, slug, export, comparison=None):
                 matching = [item for item in matching if any(
                     term in str(item.get(field) or "").casefold() for field in fields
                 )]
-            return {"total": len(matching), "rows": [
-                {field: item.get(field) for field in fields} for item in matching[(page - 1) * 25:page * 25]
-            ]}
+            prior = matching[(page - 1) * 25:page * 25]
+            visible = [{field: item.get(field) for field in fields} for item in prior]
+            if key == "orders":
+                _compare_prior_orders(session, slug, prior, visible)
+            return {"total": len(matching), "rows": visible}
         if matching and export is not None and export.startswith(f"{key}-{version}-"):
             part = export.removeprefix(f"{key}-{version}-")
             if not part.isascii() or not part.isdigit() or len(part) > 6 or int(part) < 1:
@@ -550,7 +597,7 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None, comp
             and "pm_work_order_snapshots" in saved):
         if applying:
             raise TerritoryConflict("The legacy undo point lacks upload history. Nothing was changed.")
-        return _analytics_review(row, saved, slug, export, comparison)
+        return _analytics_review(session, row, saved, slug, export, comparison)
     if export is not None or comparison is not None:
         raise TerritoryConflict("Review the current undo point before downloading.")
     targeted = isinstance(saved, dict) and set(saved) == {SCOPED}

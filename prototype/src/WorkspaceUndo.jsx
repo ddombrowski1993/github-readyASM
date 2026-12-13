@@ -28,7 +28,20 @@ function PriorWorkOrders({ path, data, onExpired }) {
       {section && <SearchBox placeholder="Search prior records…" value={text} onChange={value => { setText(value); setPage(1) }} />}
     </div>
     {section && (review.data ? <>
-      <Grid columns={columns} rows={review.data.rows} />
+      {section === 'orders' && <p>Compare saved values with the current register. Orders absent from the latest upload show their last recorded values.
+        Search and workbook downloads use the backup.</p>}
+      <Grid columns={section === 'orders' ? { ...columns, pm_technician: 'Backup technician', normalized_status: 'Backup status',
+        current_status: 'Current status', current_technician: 'Current technician', presence: 'Upload coverage' } : columns}
+        rows={review.data.rows} action={section === 'orders' ? row => {
+          if (!row.differences) return 'Unavailable'
+          if (!row.differences.length) return 'No tracked differences'
+          return <details key={row.work_order_id}><summary>{row.differences.length} tracked {row.differences.length === 1 ? 'difference' : 'differences'}</summary>
+            {row.differences.map(change => <p key={change.field_name}>
+              <strong>{change.event_type.toLowerCase().replaceAll('_', ' ')}</strong>
+              {' · '}{change.previous_value || '—'} → {change.new_value || '—'}
+            </p>)}
+          </details>
+        } : undefined} />
       <Pager page={page} total={review.data.total} setPage={setPage} allowJump />
     </> : <Pending error={review.error} />)}
   </section>
