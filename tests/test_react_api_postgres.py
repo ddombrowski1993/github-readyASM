@@ -9698,6 +9698,7 @@ def test_team_drawing_browser(api_environment, monkeypatch):
         assert conn.scalar(text("select count(*) from fp_member.map_areas where active and team_id=1")) == 1
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_map_completion_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "map_completion.cjs")
     with api_environment.connect() as conn:
@@ -10538,6 +10539,25 @@ def test_deferred_create_and_edit_with_attachment(api_environment):
         with api_environment.connect() as conn:
             assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 1
             assert conn.scalar(text("select count(*) from fp_member.schedules")) == 1
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_operation_edit_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.deferred_work_orders(title,status,created_at,updated_at)
+            values('Unclassified order','Available',now(),now());
+            update fp_member.followups set vendor='Fixture vendor' where id=1;
+        """)
+    run_browser_workflow(monkeypatch, "operation_edits.cjs")
+    with api_environment.connect() as conn:
+        assert conn.exec_driver_sql("""select followup_type,category,priority,organization,internal_notes
+            from fp_member.followups where id=1""").one() == (None,None,None,None,"Checked by admin")
+        assert conn.exec_driver_sql("""select work_order_type,priority,description,notes
+            from fp_member.deferred_work_orders""").one() == (None,None,None,"Updated by admin")
+        assert conn.scalar(text("""select count(*) from fp_member.followups where status='Completed'
+            and assigned_employee_id=1 and completed_date is not null and priority='Urgent'""")) == 3
+        assert conn.scalar(text("select count(*) from fp_member.uploaded_files where file_name='missing.png'")) == 1
 
 
 def test_followup_create_complete_and_workspace_isolation(api_environment):

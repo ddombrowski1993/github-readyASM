@@ -3358,6 +3358,11 @@ function OperationForm({ path, creating, register, onExpired, onClose, onSaved }
     setFailure('')
     try {
       const record = { ...values, version: data.values.version }
+      if (!creating) {
+        for (const key of Object.keys(selections)) {
+          if (record[key] === '' && data.values[key] === null) record[key] = null
+        }
+      }
       if (file?.name) {
         const body = new FormData()
         body.set('record', JSON.stringify(record))
@@ -3392,12 +3397,12 @@ function OperationForm({ path, creating, register, onExpired, onClose, onSaved }
             required={name === 'issue_title' || name === 'title'} defaultValue={data.values[name] ?? ''} />
         </label>)}
         {Object.entries(selections).map(([name, options]) => {
-          const optional = ['vendor'].includes(name)
           const existing = data.values[name]
+          const optional = name === 'vendor' || (!creating && !existing)
           const choices = existing && !options.includes(existing) ? [existing, ...options] : options
           return <label className="select-control" key={name}>{labels[name]}
             <select name={name} aria-label={labels[name]} defaultValue={existing ?? (optional ? '' : choices[0])}>
-              {optional && <option value="">None</option>}
+              {optional && <option value="">{name === 'vendor' ? 'None' : 'Not recorded'}</option>}
               {choices.map(value => <option key={value}>{value}</option>)}
             </select>
           </label>
@@ -3412,8 +3417,10 @@ function OperationForm({ path, creating, register, onExpired, onClose, onSaved }
           </label>)}
       </div>
       <div className="filterbar">
-        <label className="select-control">{deferred ? 'Description' : 'Comments / details'}<textarea name={description} defaultValue={data.values[description] ?? ''} /></label>
-        <label className="select-control">{deferred ? 'Notes' : 'Internal notes'}<textarea name={notes} defaultValue={data.values[notes] ?? ''} /></label>
+        <label className="select-control">{deferred ? 'Description' : 'Comments / details'}<textarea name={description}
+          aria-label={deferred ? 'Description' : 'Comments / details'} defaultValue={data.values[description] ?? ''} /></label>
+        <label className="select-control">{deferred ? 'Notes' : 'Internal notes'}<textarea name={notes}
+          aria-label={deferred ? 'Notes' : 'Internal notes'} defaultValue={data.values[notes] ?? ''} /></label>
         {creating && <label className="select-control">Attachment
           <input name="attachment" type="file" accept={deferred ? '.png,.jpg,.jpeg,.pdf' : '.png,.jpg,.jpeg,.pdf,.xlsx,.csv'} />
         </label>}

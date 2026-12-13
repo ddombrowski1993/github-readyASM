@@ -297,6 +297,9 @@ def save(session, data, actor, identifier=None, *, attaching=False):
     values = {}
     for field, maximum in TEXT_FIELDS.items():
         value = data.get(field, "")
+        if record and field != "title" and value in (None, "") and getattr(record, field) is None:
+            values[field] = None
+            continue
         if not isinstance(value, str) or len(value) > maximum:
             raise ValueError(f"Enter valid {field.replace('_', ' ')} text.")
         values[field] = value.strip()

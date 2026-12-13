@@ -96,10 +96,13 @@ def queue(session, query, page, params):
             return buffer.getvalue(), QUEUE_FILES[name]
         frame = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
         return (csv_bytes(frame) if output == "csv" else excel_bytes(frame)), QUEUE_FILES[name]
-    choices = {
-        field: list(session.scalars(text(f"select distinct {field} {base} and coalesce({field}, '') <> '' order by {field}"), args))
+    # All menus use the same unfiltered queue. Read it once per page.
+    projection = ", ".join(
+        f"array_agg(distinct {field} order by {field}) filter (where {field} <> '') as {field}"
         for field in FILTER_FIELDS
-    }
+    )
+    choices = {key: values or [] for key, values in
+               session.execute(text(f"select {projection} {base}"), args).mappings().one().items()}
     result = session.execute(text(ordered + " limit 25 offset :offset"), args)
     rows = [dict(row) for row in result.mappings()]
     total = session.scalar(text(f"select count(*) {scoped}"), args)
@@ -260,6 +263,9 @@ def save(session, data, actor, identifier=None, *, attaching=False):
     values = {}
     for field, maximum in TEXT_FIELDS.items():
         value = data.get(field, "")
+        if record and field != "issue_title" and value in (None, "") and getattr(record, field) is None:
+            values[field] = None
+            continue
         if not isinstance(value, str) or len(value) > maximum:
             raise ValueError(f"Enter valid {field.replace('_', ' ')} text.")
         values[field] = value.strip()
