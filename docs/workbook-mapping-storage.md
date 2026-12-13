@@ -45,6 +45,10 @@ The installer checks the database identity and runs only the missing mapping scr
 
 ## Verification and rollback
 
+Restore a saved library after installation without uploading a directory workbook. In the original workspace, open **Employees → Review employee workbook** or **Stores → Review store workbook**. Expand **Restore missing mappings to this workspace**. Choose the matching private JSON file and click **Review saved mappings**. The preview shows every name, the mapped column count and the action. **Keep existing** protects a different mapping with the same name. To keep both versions, use the individual workbook preview under Advanced column mapping and choose a new name.
+
+Check the count before confirming **Restore missing mappings**. Reload and verify that the mappings appear in the saved list. A changed preview or a conflict during the save cancels the whole restoration. Restoring formats does not update employee or store records.
+
 The first database-backed save for each workspace and workbook type copies its valid surviving local mappings without overwriting existing database entries. Preserve the original files until the saved choices have been verified. If a file was lost before installation, recreate its mapping from a source workbook. Never share a global mapping directory across accounts.
 
 If the table is absent, the form explicitly warns that server files are temporary. On failure, retain the database tables and files, roll back the application release if necessary and review the failure. Do not drop tables or restore over the live database.

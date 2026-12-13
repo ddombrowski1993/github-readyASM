@@ -36,4 +36,19 @@ module.exports = async function checkMappingBackup(page, user, record) {
   const patterns = await (await page.request.get(new URL('/api/workspaces/3/'+record+'-import/patterns',page.url()).href)).json()
   assert.equal(patterns[recovered][record==='store'?'store_number':'full_name'],header)
   assert.deepEqual(patterns['Vendor '+user],saved.patterns['Vendor '+user])
+  await page.getByText('Restore missing mappings to this workspace',{exact:true}).click()
+  const extra = 'Private copy '+user
+  const batch = {...saved,patterns:{[extra]:patterns[recovered],['Vendor '+user]:patterns[recovered]}}
+  await label('Saved mappings file').setInputFiles({name:'review.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify(batch))})
+  await button('Review saved mappings').click()
+  await page.getByText('Keep existing',{exact:true}).waitFor()
+  assert.ok(await button('Restore missing mappings').isDisabled())
+  await label('Confirm restoring 1 missing mapping').check()
+  await button('Restore missing mappings').click()
+  await page.getByText(/1 mapping restored/).waitFor()
+  await label('Saved mapping').selectOption(extra)
+  const latest = await (await page.request.get(new URL('/api/workspaces/3/'+record+'-import/patterns',page.url()).href)).json()
+  assert.deepEqual(latest[extra],patterns[recovered])
+  assert.deepEqual(latest['Vendor '+user],patterns['Vendor '+user])
 }

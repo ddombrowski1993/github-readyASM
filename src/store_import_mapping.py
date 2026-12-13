@@ -109,6 +109,51 @@ def save_store_pattern(connection, workspace_id, schema, name, mapping, kind="st
     return "file"
 
 
+def recover_patterns(connection, workspace, schema, kind, data):
+    """Recover missing named formats only. Never apply a mapping to a workbook here."""
+    backup = data.get("backup")
+    if (not isinstance(backup, dict) or set(backup) != {"version","record","workspace","patterns"}
+            or type(backup["version"]) is not int or backup["version"] != 1
+            or backup["workspace"] != str(workspace) or backup["record"] != kind[:-1]
+            or not isinstance(backup["patterns"], dict) or not backup["patterns"]):
+        raise ValueError("Choose the matching backup for this directory and workspace.")
+    checked = {}
+    for key, fields in backup["patterns"].items():
+        name, mapping = valid_store_pattern(key, fields, kind)
+        if name != key or any("\0" in value for value in mapping.values()):
+            raise ValueError("Check the mapping names and headers in this backup.")
+        checked[name] = mapping
+    library = store_patterns(connection, workspace, schema, kind, details=True)
+    if library["storage"] != "database":
+        raise PermissionError
+    table = PATTERN_TABLES[kind]
+    current = library["patterns"]
+    durable = set(connection.scalars(text(f"""
+        select name from public.{table} where workspace_user_id=:workspace
+    """), {"workspace":workspace}))
+    proposed = {key:value for key,value in checked.items() if key not in durable
+                and (key not in current or current[key] == value)}
+    review = [{"mapping":key, "columns":sum(bool(v) for v in checked[key].values()),
+               "action":"Restore" if key in proposed else
+                        "Already saved" if current.get(key) == checked[key] else "Keep existing"}
+              for key in sorted(checked)]
+    signature = sha256(json.dumps([backup,review],sort_keys=True).encode()).hexdigest()
+    if data.get("confirm") is not True:
+        return {"rows":review,"signature":signature,"missing":len(proposed)}
+    if not proposed or data.get("signature") != signature:
+        raise ValueError("Mappings changed. Review the backup again before restoring.")
+    count = connection.scalar(text(f"""
+        with inserted as (
+            insert into public.{table} (workspace_user_id, name, mapping)
+            select :workspace, key, value from jsonb_each(cast(:mappings as jsonb)) order by key
+            on conflict (workspace_user_id,name) do nothing returning name
+        ) select count(*) from inserted
+    """), {"workspace":workspace,"mappings":json.dumps(proposed)})
+    if count != len(proposed):
+        raise ValueError("A mapping was saved during review. Refresh and try again.")
+    return {"restored":count}
+
+
 def save_local_store_pattern(schema, name, mapping, kind):
     directory = PATTERN_DIRECTORY / schema
     if kind == "employees":

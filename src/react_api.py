@@ -894,6 +894,26 @@ def commit_store_import_pattern(request, data, kind):
     return JSONResponse({"saved": True, "storage": storage})
 
 
+async def recover_import_patterns(request, kind="stores"):
+    from src.store_import_mapping import recover_patterns
+
+    require_origin(request)
+    data = await json_payload(request, limit=5 * 1024 * 1024 + 1024)
+
+    def recover():
+        schema = workspace_schema(request)
+        try:
+            with request.app.state.engine.begin() as connection:
+                result = recover_patterns(connection, int(request.path_params["workspace"]), schema, kind, data)
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+        except (OSError, SQLAlchemyError):
+            raise ApiError(503, "Database mapping storage is unavailable. Nothing was restored.") from None
+        return safe_json(result)
+
+    return await run_in_threadpool(recover)
+
+
 def store_import_template(request, kind="stores"):
     from src.imports import sample_employee_template, sample_store_template
 
@@ -4613,11 +4633,13 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/store-register", store_register),
         Route("/api/workspaces/{workspace}/store-import/patterns", store_import_patterns),
         Route("/api/workspaces/{workspace}/store-import/patterns", store_import_pattern_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/store-import/patterns/recover", recover_import_patterns, methods=["POST"]),
         Route("/api/workspaces/{workspace}/store-import/{action}", store_import_preview, methods=["POST"]),
         Route("/api/workspaces/{workspace}/store-import/template", store_import_template),
         Route("/api/workspaces/{workspace}/store-import/bundled", store_import_bundled),
         Route("/api/workspaces/{workspace}/employee-import/patterns", partial(store_import_patterns, kind="employees")),
         Route("/api/workspaces/{workspace}/employee-import/patterns", partial(store_import_pattern_write, kind="employees"), methods=["POST"]),
+        Route("/api/workspaces/{workspace}/employee-import/patterns/recover", partial(recover_import_patterns, kind="employees"), methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-import/template", partial(store_import_template, kind="employees")),
         Route("/api/workspaces/{workspace}/employee-import/{action}", partial(store_import_preview, kind="employees"), methods=["POST"]),
         Route("/api/workspaces/{workspace}/stores", store_form_write, methods=["POST"]),

@@ -692,6 +692,48 @@ def test_admin_mapping_diagnostics(api_environment):
             assert conn.scalar(text("select count(*) from public.react_employee_import_patterns")) == 0
 
 
+@pytest.mark.parametrize("kind", ["employee","store"])
+def test_restore_missing_workbook_patterns(api_environment, monkeypatch, tmp_path, kind):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from deploy.workbook_mappings import prepare
+
+    monkeypatch.setattr("src.store_import_mapping.PATTERN_DIRECTORY", tmp_path)
+    origin = "https://field-planner.example.test"
+    route = "/api/workspaces/3/" + kind + "-import/patterns"
+    endpoint = route + "/recover"
+    header = "store_number" if kind=="store" else "full_name"
+    backup = {"workspace":"3", "version":1, "record":kind,
+              "patterns":{"One":{header:"First"}, "Two":{header:"Second"}}}
+    headers = {"Origin":origin}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post(endpoint, headers=headers, json={"backup":backup}).status_code == 401
+        assert client.post("/api/login", headers=headers, json={"identifier":"member","password":"test-password"}).is_success
+        assert client.post(endpoint, json={"backup":backup}).status_code == 403
+        assert client.post(endpoint.replace("/3/","/4/"), headers=headers, json={"backup":backup}).status_code == 403
+        def review(source, **values):
+            return client.post(endpoint, headers=headers, json={"backup":source, **values})
+        assert review(backup).status_code == 503
+        with api_environment.begin() as conn:
+            prepare(conn, apply=True, expected="react-test")
+        for invalid in ({"workspace":"4"},{"record":"wrong"},{"patterns":{"Bad":{"unexpected":"x"}}},
+                        {"patterns":{"One":{header:"First"},"Two":{header:100}}}):
+            assert review(backup|invalid).status_code == 400
+        first = review(backup).json()
+        assert first["missing"] == 2 and not client.get(route).json()
+        assert review(backup,confirm=True,signature="wrong").status_code == 400
+        assert client.post(route, headers=headers, json={"name":"One","mapping":{header:"Protected"}}).is_success
+        assert review(backup,confirm=True,signature=first["signature"]).status_code == 400
+        second = review(backup).json()
+        assert second["missing"] == 1
+        assert review(backup,confirm=True,signature=second["signature"]).json() == {"restored":1}
+        assert review(backup).json()["missing"] == 0
+        assert client.get(route).json() == {"One":{header:"Protected"},"Two":{header:"Second"}}
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.stores")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.employees")) == 2
+
+
 def test_mapping_installer_checks_identity_and_atomicity(api_environment, monkeypatch):
     from sqlalchemy.engine import URL
     from deploy import workbook_mappings as installer

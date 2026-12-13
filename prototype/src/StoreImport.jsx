@@ -46,6 +46,52 @@ function ImportResults({ result, employees }) {
   </section>
 }
 
+function RecoverLibrary({ base, busy, setBusy, onExpired, refresh, setMessage }) {
+  const [review, setReview] = useState(null)
+  const [confirmed, setConfirmed] = useState(false)
+  const [page, setPage] = useState(1)
+  const [failure, setFailure] = useState('')
+  const input = useRef(null)
+  async function recover(apply) {
+    setBusy(true); setFailure(''); setMessage(''); setConfirmed(false); setPage(1)
+    try {
+      const source = input.current.files[0]
+      if (!source || source.size > 5 * 1024 * 1024) throw new Error('Choose a backup up to 5 MB.')
+      const backup = JSON.parse(await source.text())
+      const result = await post(base + '/patterns/recover', {backup, confirm:apply, signature:review?.signature})
+      if (!apply) return setReview(result)
+      setReview(null)
+      input.current.value = ''
+      setMessage(result.restored + (result.restored === 1 ? ' mapping' : ' mappings') +
+        ' restored. No existing mappings or directory records changed.')
+      refresh()
+    } catch (err) {
+      if (err.status === 401) return onExpired()
+      setReview(null)
+      setFailure(err instanceof SyntaxError ? 'Choose a valid JSON mapping backup.' : err.message)
+    } finally { setBusy(false) }
+  }
+  return <details>
+    <summary>Restore missing mappings to this workspace</summary>
+    <p>Review a private backup from this directory. Existing names are protected. No workbook is needed.</p>
+    <div className="filterbar">
+      <label className="select-control">Saved mappings file<input ref={input} type="file" accept=".json" disabled={busy}
+        onChange={() => { setReview(null); setConfirmed(false); setFailure(''); setMessage('') }} /></label>
+      <Button disabled={busy} onClick={() => recover(false)}>Review saved mappings</Button>
+    </div>
+    {failure && <p role="alert">{failure}</p>}
+    {review && <>
+      <PreviewTable rows={review.rows.slice((page-1)*25, page*25)} />
+      {review.rows.length > 25 && <Pager page={page} total={review.rows.length} setPage={setPage} allowJump />}
+      {review.missing ? <div className="filterbar">
+        <label><input type="checkbox" disabled={busy} checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+          Confirm restoring {review.missing} missing {review.missing === 1 ? 'mapping' : 'mappings'}</label>
+        <Button variant="primary" disabled={busy || !confirmed} onClick={() => recover(true)}>Restore missing mappings</Button>
+      </div> : <p>All names already exist. No changes needed.</p>}
+    </>}
+  </details>
+}
+
 export default function StoreImport({ workspace, onExpired, onClose, onImported, employees = false }) {
   const record = employees ? 'employee' : 'store'
   const title = employees ? 'Employee' : 'Store'
@@ -68,6 +114,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const [patternName, setPatternName] = useState('')
   const [patternRevision, setPatternRevision] = useState(0)
   const [patternNotice, setPatternNotice] = useState('')
+  const [recoveryNotice, setRecoveryNotice] = useState('')
   const [backup, setBackup] = useState(null)
   const [backupName, setBackupName] = useState('')
   const { data: library, error: patternError } = useResource(base + '/patterns?details=1&rev=' + patternRevision, onExpired)
@@ -235,6 +282,9 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   return <Panel title={title + ' workbook review'} action={<Button onClick={onClose} disabled={busy}>Close workbook review</Button>}>
     <p>Check the sheet, columns, and rows before importing.</p>
     {patternError && <p role="alert">{patternError}</p>}
+    {recoveryNotice && <p role="status">{recoveryNotice}</p>}
+    {library?.storage === 'database' && <RecoverLibrary base={base} busy={busy} setBusy={setBusy} setMessage={setRecoveryNotice}
+      onExpired={onExpired} refresh={() => setPatternRevision(value => value + 1)} />}
     {library?.storage === 'temporary' && <p role="status">Saved mappings are temporary. Back them up before a server restart.</p>}
     {library?.storage === 'readonly' && <p role="status">Saved mappings are read only. You can apply or back them up and still import your workbook.</p>}
     {library?.storage === 'unavailable' && <p role="alert">Database mappings are unavailable. Check the detected columns before importing. Ask an administrator to review Settings → Status.</p>}
