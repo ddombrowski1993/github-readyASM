@@ -94,6 +94,7 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
       <WeeklyWork activity={data.activity} navigate={navigate} />
       <Suspense fallback={<Pending />}><DashboardWeather workspace={workspace} role={role} navigate={navigate} onExpired={onExpired} /></Suspense>
       <PmtProgress key={'progress' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />
+      <RecordedTravel key={'travel' + workspace} workspace={workspace} onExpired={onExpired} />
       <PmtReadiness key={'readiness' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />
       <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>
       <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
@@ -238,6 +239,43 @@ function PmtReadiness({ workspace, onExpired, navigate }) {
   </>
 }
 
+
+function RecordedTravel({ workspace, onExpired }) {
+  const [open, setOpen] = useState(false)
+  const [month, setMonth] = useState('')
+  const [name, setName] = useState('')
+  const { data, error } = useResource(open ? 'workspaces/' + workspace + '/dashboard/pmt?travel=1&month=' + month : null, onExpired)
+  const rows = data?.technicians ?? []
+  const filtered = rows.filter(row => (row.technician || 'Unassigned').toLowerCase().includes(name.trim().toLowerCase()))
+  const minutes = value => value == null ? 'Unavailable' : value.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' min'
+  const share = value => value == null ? 'Unavailable' : value + '%'
+  return <details className="panel" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>Recorded travel by PM technician</summary>
+    <div className="filterbar">
+      <label className="select-control">Work start month<input type="month" value={month || data?.month || ''}
+        onChange={e => setMonth(e.target.value)} /></label>
+      <SearchBox placeholder="Find uploaded technician…" value={name} onChange={setName} />
+    </div>
+    <p className="thresholds">Latest Work Order Analytics upload · grouped by PM technician name and actual work start month.
+      Travel share divides travel minutes by combined travel and work minutes. Only pairs with a positive total and each duration between 0 and 24 hours count.
+      This measures recorded time only. The cards cover the whole workspace.</p>
+    {!data ? <Pending error={error} /> : !data.total.orders ? <p>No work orders with a recorded start this month.</p> : <>
+      <div className="stats">
+        <Stat label="Recorded travel share" tone="blue" icon={CalendarDays} value={share(data.total.share)} />
+        <Stat label="Travel" tone="orange" icon={CalendarDays} value={minutes(data.total.travel)} />
+        <Stat label="Work" tone="mint" icon={CalendarCheck} value={minutes(data.total.work)} />
+        <Stat label="Orders with paired times" tone="violet" icon={ClipboardList} value={data.total.paired + ' / ' + data.total.orders} />
+      </div>
+      <div className="rankings">{filtered.map(row => <div className="rank-row service-coverage" key={JSON.stringify(row.technician)}>
+        <b>{row.technician || 'Unassigned'}</b>
+        {row.share == null ? <span /> : <Progress value={row.share} tone="blue" />}
+        <span>{share(row.share)}</span>
+        <small>{row.paired} / {row.orders} paired · Travel {minutes(row.travel)} · Work {minutes(row.work)}</small>
+      </div>)}</div>
+      {!filtered.length && <p>No matching technicians.</p>}
+    </>}
+  </details>
+}
 
 function PmtProgress({ workspace, onExpired, navigate }) {
   const [detail, setDetail] = useState('')

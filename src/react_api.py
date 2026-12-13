@@ -1430,7 +1430,7 @@ def dashboard_readiness(request):
 
 
 def pmt_dashboard(request):
-    schema = workspace_schema(request)
+    _, slug, schema = workspace_context(request)
     scope = request.query_params.get("scope", "original")
     if scope not in ("current", "original"):
         raise ApiError(400, "Choose a PMT schedule scope.")
@@ -1442,6 +1442,8 @@ def pmt_dashboard(request):
     if not 1900 <= start.year <= 9998:
         raise ApiError(400, "Choose a valid month.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if "travel" in request.query_params:
+            return safe_json(workflows.recorded_travel(session, slug, start))
         if "stops" in request.query_params:
             search, page = search_params(request)
             try:

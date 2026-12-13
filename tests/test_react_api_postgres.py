@@ -2804,6 +2804,44 @@ def test_dashboard_readiness_and_weekly_pm_report(api_environment, monkeypatch):
         assert client.get(endpoint).json()["readiness"]["not_scheduled"] == 3
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_dashboard_recorded_travel_browser(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.pm_work_order_snapshots(workspace_key, work_order_id, pm_technician,
+                actual_travel_duration_minutes, actual_work_duration_minutes, actual_work_start,
+                first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
+            select slug, wo, tech, travel, work, started::timestamp, now(), now(), present, now(), now()
+            from (values
+                ('member','a','North',20,80,'2027-01-01',true),
+                ('member','b','North',60,140,'2027-01-31 23:59',true),
+                ('member','c','South',0,100,'2027-01-02',true),
+                ('member','d','East',null,120,'2027-01-14',true),
+                ('member','e','East',0,0,'2027-01-14',true),
+                ('member','f','East',1600,20,'2027-01-14',true),
+                ('member','g','Later',10,10,'2027-02-01',true),
+                ('member','h','Prior',80,20,'2027-01-20',false),
+                ('outside','i','Excluded',80,20,'2027-01-15',true)
+            ) as source(slug,wo,tech,travel,work,started,present)
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/dashboard/pmt?travel=1&month="
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(path).status_code == 401
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403
+        assert client.get(path + "invalid").status_code == 400
+        assert client.get(path + "2027-03").json()["total"]["share"] is None
+        data = client.get(path + "2027-01").json()
+        assert data["total"]["share"] == 20 and data["total"]["paired"] == 3 and data["total"]["orders"] == 6
+        assert {row["technician"]: row["share"] for row in data["technicians"]} == {
+            "North": 26.7, "South": 0, "East": None}
+    run_browser_workflow(monkeypatch, "recorded_travel.cjs")
+
+
 def test_pmt_dashboard_trend_and_target_scope(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

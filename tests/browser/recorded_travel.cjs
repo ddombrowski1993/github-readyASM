@@ -1,0 +1,30 @@
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+;(async () => {
+  const browser = await chromium.launch()
+  try {
+    for (const [user, width] of [['member', 390], ['manager', 1440], ['admin', 1280]]) {
+      const page = await browser.newPage({viewport: {width, height: 860}, isMobile: width < 500})
+      page.setDefaultTimeout(10000)
+      await page.goto('http://127.0.0.1:' + Number(process.argv[2]) + '/?workspace=3&page=dashboard')
+      await page.locator('[name=identifier]').fill(user)
+      await page.locator('[name=password]').fill('test-password')
+      await page.getByRole('button', {name:'Sign in', exact:true}).click()
+      const panel = page.locator('details').filter({hasText:'Recorded travel by PM technician'})
+      await panel.locator('summary').click()
+      const month = panel.getByLabel('Work start month')
+      await month.fill('2027-01')
+      await panel.getByText('26.7%', {exact:true}).waitFor()
+      assert.match(await panel.innerText(), /3 \/ 6/)
+      await panel.getByPlaceholder('Find uploaded technician…').fill('east')
+      assert.equal(await panel.locator('.rank-row').count(),1)
+      assert.match(await panel.locator('.rank-row').innerText(), /Unavailable/)
+      await panel.getByRole('button', {name:'Clear search'}).click()
+      await month.fill('2027-02')
+      await panel.getByText('Later',{exact:true}).waitFor()
+      assert.match(await panel.innerText(), /50%/)
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+      await page.close()
+    }
+  } finally { await browser.close() }
+})().catch(error => { console.error(error); process.exitCode = 1 })

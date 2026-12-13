@@ -1832,6 +1832,32 @@ def pmt_dashboard_stops(session, month, scope, employee, status, search, page):
     return {**totals, "rows": stops}
 
 
+def recorded_travel(session, slug, month):
+    """Keep uploaded technician labels separate from employee IDs and schedule totals."""
+    rows = records(session.execute(text("""
+        with orders as (
+            select nullif(trim(pm_technician), '') as technician,
+                   actual_travel_duration_minutes as travel, actual_work_duration_minutes as work
+            from pm_work_order_snapshots
+            where workspace_key=:slug and present_in_latest_upload is true
+              and actual_work_start >= :month and actual_work_start < :month + interval '1 month'
+        ), timed as (
+            select *, travel between 0 and 1440 and work between 0 and 1440
+                      and travel + work > 0 as usable
+            from orders
+        )
+        select technician, grouping(technician) as team, count(*) as orders,
+               count(*) filter (where usable) as paired,
+               sum(travel) filter (where usable) as travel,
+               sum(work) filter (where usable) as work
+        from timed group by grouping sets ((technician), ())
+        order by team desc, travel desc nulls last, technician
+    """), {"slug": slug, "month": month}))
+    for row in rows:
+        row["share"] = round(100 * row["travel"] / (row["travel"] + row["work"]), 1) if row["paired"] else None
+    return {"month": month.strftime("%Y-%m"), "total": rows[0], "technicians": rows[1:]}
+
+
 def pmt_dashboard_summary(session, month, scope="original"):
     from src.schedule_views import CURRENT_SCHEDULE
 
