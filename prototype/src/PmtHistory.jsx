@@ -24,7 +24,7 @@ function SavedRoute({ path, onExpired }) {
   if (!data.rows.length) return <p>This run has no saved stops.</p>
   const rows = data.rows.filter(row => !employee || String(row.employee_id) === employee)
   const months = [...new Set(rows.map(row => row.month))]
-  const selected = month || months[0]
+  const selected = month || 'All months'
   return <>
     <div className="filterbar">
       <Select label="History technician" value={employee} onChange={value => {
@@ -32,15 +32,14 @@ function SavedRoute({ path, onExpired }) {
       }} options={[{value: '', label: 'All technicians'}, ...data.technicians.map(person => ({
         value: String(person.employee_id), label: person.technician + ' · #' + person.employee_id,
       }))]} />
-      <a className="button secondary" href={'/api/' + path + '?' + new URLSearchParams({employee, format: 'xlsx'})}>Saved route Excel</a>
-      {employee && <>
-        <Select label="Saved route month" options={months} value={selected} onChange={setMonth} />
-        <Button aria-pressed={map} onClick={() => setMap(!map)}>{map ? 'Hide saved route map' : 'Show saved route map'}</Button>
-      </>}
+      {Object.entries({ xlsx: 'Excel', pdf: 'PDF', csv: 'CSV' }).map(([format, label]) =>
+        <a key={format} className="button secondary" href={'/api/' + path + '?' + new URLSearchParams({employee, format})}>Saved route {label}</a>)}
+      <Select label="Saved route month" options={['All months', ...months]} value={selected} onChange={setMonth} />
+      <Button aria-pressed={map} onClick={() => setMap(!map)}>{map ? 'Hide saved route map' : 'Show saved route map'}</Button>
     </div>
-    {map && employee && <Suspense fallback={<Pending />}>
-      <p>Map for {selected} · The list and workbook cover all months for this technician.</p>
-      <PmtSavedMap title="Saved PMT route" rows={rows.filter(row => row.month === selected)} fitKey={employee + ':' + selected} />
+    {map && <Suspense fallback={<Pending />}>
+      <p>Map · {selected} · The list and downloads cover all months and include inactive stops.</p>
+      <PmtSavedMap title="Saved PMT route" rows={selected === 'All months' ? rows : rows.filter(row => row.month === selected)} fitKey={employee + ':' + selected} />
     </Suspense>}
     <Grid columns={routeColumns} id="schedule_item_id" rows={rows.slice((page - 1) * 25, page * 25)
       .map(row => ({ ...row, schedule_date: date(row.schedule_date) }))} />

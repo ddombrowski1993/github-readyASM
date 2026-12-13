@@ -1768,8 +1768,11 @@ def pmt_history(request):
         if not session.scalar(text("select 1 from pmt_schedule_runs where id=:id"), {"id": identifier}):
             raise ApiError(404, "This saved run is unavailable.")
         items = pmt_manage_run_items(identifier, query=query)
-    if params.get("format") not in (None, "xlsx"):
-        raise ApiError(400, "Choose Excel for saved route history.")
+    output = params.get("format")
+    formats = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+               "pdf": "application/pdf", "csv": "text/csv"}
+    if output is not None and output not in formats:
+        raise ApiError(400, "Choose Excel, PDF or CSV for saved route history.")
     if items.empty:
         if params.get("format"):
             raise ApiError(400, "This run has no saved stops.")
@@ -1781,10 +1784,10 @@ def pmt_history(request):
             raise ApiError(400, "Choose a technician with saved stops in this run.")
         items = items[items["employee_id"] == int(employee)]
     route = historical_route(items)
-    if params.get("format"):
-        return Response(report_bytes(pmt_excel_output_rows(route), "xlsx", "Saved PMT route"),
-                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition": f"attachment; filename=pmt_saved_route_{identifier}.xlsx"})
+    if output:
+        content = report_bytes(pmt_excel_output_rows(route), output, f"Saved PMT route #{identifier}")
+        return Response(content, media_type=formats[output],
+                        headers={"Content-Disposition": f"attachment; filename=pmt_saved_route_{identifier}.{output}"})
     route = route.join(items[["schedule_item_id", "latitude", "longitude", "employee_id"]])
     return JSONResponse({"rows": workflows.json_records(route), "technicians": workflows.json_records(people)})
 

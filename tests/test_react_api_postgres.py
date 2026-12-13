@@ -6251,6 +6251,15 @@ def test_pmt_saved_history_preserves_inactive_stops_and_workbook(api_environment
             assert client.get(path + "/2").json()["rows"] == []
             assert client.get(path + "/99").status_code == 404
             assert client.get(path + "/3?employee=999&format=xlsx").status_code == 400
+            assert client.get(path + "/3?format=html").status_code == 400
+            export = client.get(path + "/3?employee=1&format=csv")
+            assert export.status_code == 200 and "Archived" in export.text and "Skipped" not in export.text
+            pdf = client.get(path + "/3?employee=1&format=pdf")
+            assert pdf.status_code == 200
+            from pypdf import PdfReader
+            contents = " ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+            assert all(value in contents for value in ("Completed", "Cancelled", "Archived", "2025-02-01"))
+            assert "Skipped" not in contents
             stops = client.get(path + "/3").json()["rows"]
             assert [stop["status"] for stop in stops] == ["Completed", "Cancelled", "Archived", "Skipped"]
             assert [stop["stop_number"] for stop in stops] == [3, 4, 1, 2]
