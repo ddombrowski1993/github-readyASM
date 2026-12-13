@@ -118,7 +118,14 @@ def route(session, run_id, *, lock=False):
         row["schedule_date"] = row["schedule_date"][:10]
         row["editable"] = (row["employee_id"] is not None and owner.get(row["store_id"]) == row["employee_id"]
                            and reader.normalize_schedule_status(row["status"]) in reader.PMT_ACTIVE_STATUSES)
-    manual = int(completed["notes"].fillna("").astype(str).str.contains("completed on", case=False, regex=False).sum())
+    manual_mask = reader.pmt_manual_completed_item_mask(completed)
+    manual = int(manual_mask.sum())
+    evidence = completed.reindex(columns=["schedule_item_id", "schedule_source", "created_at", "updated_at"]).copy()
+    evidence["manual"] = manual_mask
+    evidence_by_id = {row["schedule_item_id"]: row for row in json_records(evidence)}
+    for row in rows:
+        row.update(evidence_by_id.get(row["schedule_item_id"], {}))
+    breakdown = frame["status"].map(reader.normalize_schedule_status).value_counts().to_dict() if not frame.empty else {}
     result = {
         "id": run.id, "name": run.run_name, "start": run.cycle_start.isoformat(), "end": run.cycle_end.isoformat(),
         "cleanup": cleanup_review(session, run),
@@ -130,6 +137,10 @@ def route(session, run_id, *, lock=False):
         "rows": rows, "statuses": STATUSES, "counts": {
             "stores": len(ids), "active": len(active), "technicians": int(active["employee_id"].nunique()),
             "missing": len(set(owner) - ids), "manual": manual, "other_completed": len(completed) - manual,
+            "assigned": writes.distinct_store_count(assignments), "breakdown": breakdown,
+            "cancelled": int(reader.pmt_canceled_item_mask(frame).sum()),
+            "saved": {"technicians": run.technician_count, "stores": run.store_count,
+                      "unscheduled": run.unscheduled_count},
         },
     }
     return {**result, "version": _version(result)}

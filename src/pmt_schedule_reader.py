@@ -311,6 +311,13 @@ def pmt_completed_item_mask(df):
     return statuses.isin(PMT_COMPLETED_STATUSES)
 
 
+def pmt_manual_completed_item_mask(df):
+    if df.empty:
+        return pd.Series(False, index=df.index)
+    notes = df.get("notes", pd.Series("", index=df.index)).fillna("").astype(str).str.lower()
+    return pmt_completed_item_mask(df) & notes.str.contains("completed on", regex=False)
+
+
 def pmt_canceled_item_mask(df):
     statuses = df.get("status", pd.Series([], dtype=str)).apply(normalize_schedule_status)
     return statuses.isin(PMT_CANCELED_STATUSES)

@@ -61,6 +61,7 @@ from src.pmt_schedule_reader import (
     pmt_active_item_mask,
     pmt_canceled_item_mask,
     pmt_completed_item_mask,
+    pmt_manual_completed_item_mask,
     to_float,
 )
 from src.scheduler import TERRITORY_DIRECTIONS, haversine_miles, is_company_holiday, order_territory_stores
@@ -622,15 +623,6 @@ def sort_pmt_schedule_display(df, sort_columns=None, warning_label=None):
 
 
 
-
-
-
-
-def pmt_manual_completed_item_mask(df):
-    if df.empty:
-        return pd.Series(False, index=df.index)
-    notes = df.get("notes", pd.Series("", index=df.index)).fillna("").astype(str).str.lower()
-    return pmt_completed_item_mask(df) & notes.str.contains("completed on", regex=False)
 
 
 

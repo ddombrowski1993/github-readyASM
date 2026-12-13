@@ -14,6 +14,23 @@ const key = row => String(row.schedule_item_id)
 const month = row => row.schedule_date.slice(0, 7)
 const choice = row => ({ value: key(row), label: '#' + row.sequence_number + ' · Store ' + row.store_number })
 
+function CompletionEvidence({ plan, manual }) {
+  const [page, setPage] = useState(1)
+  const [search, setSearch] = useState('')
+  const evidence = plan.rows.filter(row => row.manual === manual)
+  const rows = evidence.filter(row =>
+    [row.technician,row.store_number,row.schedule_date,row.notes].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
+  return <details>
+    <summary>{manual ? 'Manual completions counted' : 'Other completed statuses excluded'} · {evidence.length}</summary>
+    <SearchBox value={search} onChange={value => {setSearch(value); setPage(1)}} placeholder="Find completion evidence…" />
+    <Grid rows={rows.slice((page-1)*25,page*25)} id="schedule_item_id" columns={{
+      technician:'Technician', store_number:'Store', schedule_date:'Date', status:'Status', notes:'Completion notes',
+      schedule_source:'Source', created_at:'Created', updated_at:'Updated', employee_id:'Technician ID', schedule_item_id:'Stop ID',
+    }} />
+    <Pager page={page} setPage={setPage} total={rows.length} allowJump />
+  </details>
+}
+
 export default function PmtManage({ workspace, navigate, initialRun = '', rememberRun, onExpired, layers }) {
   const endpoint = 'workspaces/' + workspace + '/pmt-manage'
   const [revision, setRevision] = useState(0)
@@ -191,10 +208,20 @@ function Plan({ plan, layers, navigate, ...actions }) {
       <Stat label="Assigned without active stops" value={counts.missing} detail="Includes assigned stores already completed" icon={ClipboardList} tone="orange" />
       <Stat label="Manual completions" value={counts.manual} detail={counts.other_completed + ' other completed statuses'} icon={CheckCircle} tone="green" />
     </div>
-    <details><summary>All schedule records · {plan.cleanup.total}</summary>
-      <p>These totals also include historical statuses and stops outside this cycle.</p>
-      <Grid columns={{ status: 'Recorded status', count: 'Stops' }} id="status"
-        rows={Object.entries(plan.cleanup.breakdown).map(([status, count]) => ({ status, count }))} />
+    {counts.active !== counts.stores && <p role="alert">Active stops and unique stores differ. Review duplicate or unlinked stops before exporting or rebuilding.</p>}
+    {counts.active < counts.assigned / 2 && <p role="alert">This plan has {counts.active} active {counts.active === 1 ? 'stop' : 'stops'} against {counts.assigned} assigned stores. If you expected the full team, check the selected schedule.</p>}
+    <details><summary>Selected schedule summary · #{plan.id}</summary>
+      <div className="import-counts">{Object.entries({
+        'Current assigned stores': counts.assigned, 'Active stops': counts.active, 'Cancelled or skipped in current rows': counts.cancelled,
+        'All schedule records': plan.cleanup.total,
+        'Saved technicians': counts.saved.technicians, 'Saved stores': counts.saved.stores,
+        'Saved unscheduled': counts.saved.unscheduled,
+      }).map(([label,value]) => <span key={label}><b>{value ?? 'Unavailable'}</b>{label}</span>)}</div>
+      <p>Current rows use the selected cycle and one qualifying stop per store. Saved counts reflect the run record. Manual completions require a completed status and a “Completed on” note.</p>
+      <Grid columns={{status:'Status',current:'Current rows',raw:'All saved rows'}} id="status"
+        rows={Object.entries(plan.cleanup.breakdown).sort((a,b) => b[1]-a[1]).map(([status,raw]) =>
+          ({status,raw,current:counts.breakdown[status] ?? 0}))} />
+      {[true,false].map(manual => <CompletionEvidence key={plan.version + manual} plan={plan} manual={manual} />)}
     </details>
     {!!plan.cleanup.outside.length && <Cleanup plan={plan} {...actions} />}
     {!!plan.cleanup.conflicts.length && <div ref={conflictPanel} tabIndex={-1} aria-label="Plan conflicts" role="region">

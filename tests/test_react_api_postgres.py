@@ -4686,6 +4686,23 @@ def test_pmt_cross_month_moves_check_final_coverage(api_environment):
         assert client.get(base).json()["version"] == version
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires React and Playwright")
+def test_pmt_plan_summary_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into stores(store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('202',1,true,now(),now()),('303',1,true,now(),now()),('404',2,true,now(),now());
+            update pmt_schedule_runs set store_count=8 where id=1;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,completion_notes,rain_delay,created_at,updated_at)
+            values (1,'2027-01-11',2,2,1,1,'PMT','Completed','Completed on 2027-01-11',false,now(),now()),
+                   (1,'2027-02-01',1,3,1,1,'PMT','Completed','Prior status',false,now(),now()),
+                   (1,'2027-03-01',1,4,2,1,'PMT','Skipped','Deferred',false,now(),now());
+        """)
+    run_browser_workflow(monkeypatch, "pmt_summary.cjs")
+
+
 def test_pmt_published_manual_review_and_removal(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
