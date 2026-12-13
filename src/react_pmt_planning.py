@@ -10,8 +10,8 @@ from sqlalchemy import select
 
 from src import pmt_planning as planning, pmt_schedule_writes as writes
 from src.database import write_undo_snapshot
-from src.models import AuditLog, Employee, Store, Team
-from src.pmt_carryover import carryover_records, lock_import_writes, priority_store_ids
+from src.models import AuditLog, Employee, PMTScheduleRun, Store, Team
+from src.pmt_carryover import carryover_records, lock_import_writes, priority_store_ids, validate_route_store_set
 from src.pmt_schedule_reader import current_assignments_from_database, read_query
 from src.react_territories import TerritoryConflict, assignment_changes
 from src.react_workflows import json_records
@@ -612,7 +612,7 @@ def priority_preview(session, data, actor=None):
     direction = data.get("direction")
     if start < today or type(employee) is not int or direction not in TERRITORY_DIRECTIONS:
         raise ValueError("Choose an upcoming month, assigned technician and compass direction.")
-    run, territory, priority, handled, target, _, signature = planning.priority_route_context(session, employee, start, today)
+    run, territory, priority, handled, target, current, signature = planning.priority_route_context(session, employee, start, today)
     query = partial(read_query, session=session)
     history, backlog = planning.pmt_store_history(query)
     workday = lru_cache(maxsize=None)(partial(planning.first_workday, query=query))
@@ -621,20 +621,44 @@ def priority_preview(session, data, actor=None):
         territory, priority, handled, start, target, employee, direction,
         history=history, backlog=backlog, distribute=distribute,
     )
+    order = data.get("order")
+    if order is not None:
+        if (not isinstance(order, list) or not order or len(order) != len(route)
+                or any(type(item) is not int for item in order) or set(order) != set(route["store_id"])):
+            raise ValueError("Include every proposed store exactly once. Rebuild the preview if assignments changed.")
+        validate_route_store_set(territory["store_id"], order, overflow["store_id"], handled, priority)
+        positions = {identifier: i for i, identifier in enumerate(order, 1)}
+        route = distribute(route.assign(**{"Route Order": route["store_id"].map(positions)}), start, target, employee)
+    validation = writes.validate_pmt_schedule_proposal(
+        current, route, assignments=route, employee_id=employee, monthly_target=target,
+        effective_date=start, complete_replacement=True,
+    ) if not route.empty else None
+    issues = validation["failures"] + validation["warnings"] if validation else ["No routable stores remain."]
     proposed = json_records(route)
     omissions = json_records(overflow)
     signature_values = [sorted(map(repr, value)) if isinstance(value, frozenset) else value for value in signature]
-    review = sha256(json.dumps([int(run.id), employee, start.isoformat(), direction, signature_values, proposed, omissions],
+    status = session.scalar(select(PMTScheduleRun.status).where(PMTScheduleRun.id == int(run.id)))
+    review = sha256(json.dumps([int(run.id), run.run_name, status, employee, start.isoformat(), direction, signature_values, proposed, omissions],
                                sort_keys=True).encode()).hexdigest()
     if actor is None:
+        existing = {int(row.store_id): (row.schedule_date, row.sequence_number) for row in current.itertuples(index=False)}
+        planned = {row["store_id"]: (row["Proposed Date"], row["Proposed Stop"]) for row in route.to_dict("records")}
+        shared = existing.keys() & planned.keys()
+        unchanged = sum(existing[key] == planned[key] for key in shared)
         return {
-            "run_name": run.run_name, "monthly_target": target, "priority_count": len(priority),
+            "run_name": run.run_name, "run_id": int(run.id), "status": status,
+            "monthly_target": target, "priority_count": len(priority),
             "already_handled": len(handled), "route": proposed, "overflow": omissions, "review": review,
+            "current": json_records(current[["store_number", "schedule_date", "sequence_number", "status"]]),
+            "handled": json_records(territory.loc[territory.store_id.isin(handled), ["store_number", "store_city"]]),
+            "assigned": len(territory), "added": len(planned.keys() - existing.keys()),
+            "moved": len(shared) - unchanged, "unchanged": unchanged, "issues": issues,
+            "months": validation["month_counts"] if validation else {},
         }
     if data.get("confirm") is not True or data.get("review") != review:
         raise TerritoryConflict("The priority route changed or was not confirmed. Preview it again before applying.")
-    if route.empty:
-        raise ValueError("No eligible stops were proposed for this route.")
+    if issues:
+        raise ValueError(" · ".join(issues))
 
     @contextmanager
     def existing_transaction(_label):

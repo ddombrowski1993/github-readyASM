@@ -32,7 +32,7 @@ const publications = {
 const currentMonth = () => new Date().toISOString().slice(0, 7)
 const upcomingMonth = () => {
   const now = new Date()
-  return new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1)).toISOString().slice(0, 7)
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth() + (now.getDate() === 1 ? 0 : 1), 1)).toISOString().slice(0, 7)
 }
 
 export default function PmtPlanning({ role, ...props }) {
@@ -80,7 +80,8 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', onExpired }) 
         endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />
     </> : !data ? <Pending error={error} /> : data.technicians.length ? <>
       <DraftBuilder key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired} refresh={() => setRevision(value => value + 1)} />
-      <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired} />
+      <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
+        refresh={() => setRevision(value => value + 1)} onExpired={onExpired} />
     </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p></Panel>}
   </>
 }
@@ -561,22 +562,48 @@ function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer,
   </form>
 }
 
-function PriorityRoute({ data, endpoint, onExpired }) {
+export function CarryoverPlanner({ workspace, technician, onExpired, refresh }) {
+  const endpoint = 'workspaces/' + workspace + '/pmt-planning'
+  const { data, error } = useResource(endpoint, onExpired)
+  if (!data) return <Pending error={error} />
+  const technicians = data.technicians.filter(row => String(row.id) === technician)
+  if (!technicians.length) return <p role="alert">This technician has no active PMT assignments.</p>
+  return <PriorityRoute data={{ ...data, technicians }} endpoint={endpoint} onExpired={onExpired} refresh={refresh} />
+}
+
+function PriorityRoute({ data, endpoint, onExpired, refresh }) {
   const [employee, setEmployee] = useState(String(data.technicians[0].id))
   const [month, setMonth] = useState(upcomingMonth)
-  const [direction, setDirection] = useState(data.directions[1])
+  const [direction, setDirection] = useState(data.priority_directions[0])
+  const [edited, setEdited] = useState(null)
   const [preview, setPreview] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [success, setSuccess] = useState('')
+  const rows = edited || preview?.route || []
+  const priorityStops = rows.filter(row => row.Priority).length
+  function reset() {
+    setPreview(null); setEdited(null); setConfirm(false); setError(''); setSuccess('')
+  }
+  function canMove(from, to) {
+    return !busy && from !== to && !!rows[from] && !!rows[to] && rows[from].Priority === rows[to].Priority
+  }
+  function move(from, to) {
+    if (!canMove(from, to)) return
+    const next = rows.slice()
+    next.splice(to, 0, next.splice(from, 1)[0])
+    setEdited(next); setConfirm(false); setError('')
+  }
   async function apply() {
     setBusy(true); setError(''); setSuccess('')
     try {
       const result = await post(endpoint + '/apply-priority', {
         employee: Number(employee), start: month, direction, review: preview.review, confirm,
+        order: preview.route.map(row => row.store_id),
       })
-      setSuccess(result.saved + ' stops saved to the published schedule.')
+      setSuccess(result.saved + ' stops saved to ' + preview.run_name + ' · #' + preview.run_id + '.')
+      refresh()
       setPreview(null)
       setConfirm(false)
     } catch (error) {
@@ -584,34 +611,74 @@ function PriorityRoute({ data, endpoint, onExpired }) {
       else setError(error.message)
     } finally { setBusy(false) }
   }
-  async function submit(event) {
-    event.preventDefault()
-    setBusy(true); setError(''); setPreview(null); setConfirm(false); setSuccess('')
-    try { setPreview(await post(endpoint + '/priority', { employee: Number(employee), start: month, direction })) }
+  async function build(order) {
+    setBusy(true); setError(''); setConfirm(false); setSuccess('')
+    try {
+      setPreview(await post(endpoint + '/priority', { employee: Number(employee), start: month, direction, order }))
+      setEdited(null)
+    }
     catch (error) {
       if (error.status === 401) onExpired()
       else setError(error.message)
     } finally { setBusy(false) }
   }
   return <Panel title="Carryover priority route" subtitle="Preview prior-cycle carryover ahead of the rest of the technician’s eligible territory.">
-    <form className="inline-edit" onSubmit={submit}>
+    <form className="inline-edit" onSubmit={event => { event.preventDefault(); build() }}>
       <Select label="Priority technician" value={employee} options={data.technicians.map(row => ({ value: String(row.id), label: row.name }))}
-        onChange={value => { setEmployee(value); setPreview(null); setConfirm(false) }} />
-      <label>Priority start month<input type="month" value={month} required onChange={event => { setMonth(event.target.value); setPreview(null); setConfirm(false) }} /></label>
-      <Select label="Priority direction" value={direction} options={data.priority_directions} onChange={value => { setDirection(value); setPreview(null); setConfirm(false) }} />
-      <Button type="submit" disabled={busy} variant="primary">Preview priority route</Button>
+        disabled={busy} onChange={value => { setEmployee(value); reset() }} />
+      <label>Priority start month<input disabled={busy} type="month" value={month} required onChange={event => { setMonth(event.target.value); reset() }} /></label>
+      <Select label="Priority direction" disabled={busy} value={direction} options={data.priority_directions} onChange={value => { setDirection(value); reset() }} />
+      <Button type="submit" disabled={busy || !!edited} variant="primary">Preview priority route</Button>
     </form>
     {error && <p role="alert">{error}</p>}
     {success && <p role="status">{success}</p>}
     {preview && <>
-      <p className="thresholds">{preview.run_name} · {preview.monthly_target} stores/month · {preview.priority_count} priority stores · {preview.already_handled} already handled</p>
+      <p className="thresholds">{preview.run_name} · #{preview.run_id} · {preview.status} · {preview.assigned} assigned · {preview.monthly_target} stores/month · {preview.priority_count} priority stores · {preview.already_handled} already handled</p>
+      <div className="import-counts">
+        <span><b>{priorityStops}</b>Priority stops</span><span><b>{rows.length - priorityStops}</b>Normal stops</span>
+        <span><b>{preview.overflow.length}</b>Overflow</span>
+        {!edited && <><span><b>{preview.added}</b>Added</span><span><b>{preview.moved}</b>Moved</span>
+          <span><b>{preview.unchanged}</b>Unchanged</span></>}
+      </div>
+      <details><summary>Current future schedule and store coverage</summary>
+        <Grid columns={{store_number:'Store',schedule_date:'Current date',sequence_number:'Stop',status:'Status'}}
+          rows={preview.current.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0,10) }))} />
+        {!!preview.handled.length && <><h3>Completed or earlier upcoming</h3>
+          <Grid columns={{store_number:'Store',store_city:'City'}} rows={preview.handled} /></>}
+      </details>
+      {!!rows.length && <details>
+        <summary>Reorder priority route</summary>
+        <p>Drag a stop or use the arrows within its group. Priority stops stay first.</p>
+        <ol className="priority-stops">{rows.map((row, i) => <li key={row.store_id} draggable={!busy}
+          onDragStart={e => e.dataTransfer.setData('application/x-priority-stop', String(i))}
+          onDragOver={e => e.preventDefault()} onDrop={e => {
+            e.preventDefault()
+            const value = e.dataTransfer.getData('application/x-priority-stop')
+            if (value) move(Number(value), i)
+          }}>
+          <GripVertical size={16} aria-hidden="true" />
+          <span className={'badge ' + (row.Priority ? 'orange' : 'mint')}>{row.Priority ? 'Priority' : 'Normal'}</span>
+          <div><strong>{i+1}. Store {row.store_number}</strong><p>{row.Reason}</p></div>
+          <div className="help-actions">{[-1,1].map(step => <Button key={step}
+            icon={step < 0 ? ArrowUp : ArrowDown} disabled={!canMove(i,i+step)} onClick={() => move(i,i+step)}
+            aria-label={'Move store ' + row.store_number + (step < 0 ? ' up' : ' down')} />)}</div>
+        </li>)}</ol>
+      </details>}
+      {edited ? <div className="filterbar">
+        <Button variant="primary" disabled={busy} onClick={() => build(edited.map(row => row.store_id))}>Recalculate priority route</Button>
+        <Button disabled={busy} onClick={() => { setEdited(null); setError('') }}>Discard order changes</Button>
+      </div> : <>
+      {!!preview.issues.length && <p role="alert">{preview.issues.join(' · ')}</p>}
+      <div className="filterbar">{Object.entries(preview.months).map(([name,count]) =>
+        <span key={name} className="badge blue">{name} · {count} stops</span>)}</div>
       <SchedulePreview rows={preview.route} dateField="Proposed Date" orderField="Proposed Stop" technicianField="technician_name" />
-      {!!preview.overflow.length && <Grid id="store_id" rows={preview.overflow} columns={{ store_number: 'Store', Reason: 'Overflow reason' }} />}
-      {!!preview.route.length && <div className="inline-edit">
+      {!!preview.overflow.length && <Grid id="store_id" rows={preview.overflow} columns={{ store_number: 'Store', store_city: 'City', Reason: 'Overflow reason' }} />}
+      {!!preview.route.length && !preview.issues.length && <div className="inline-edit">
         <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />
           Confirm replacing this technician’s upcoming route with the reviewed stop order</label>
-        <Button variant="primary" onClick={apply} disabled={busy || !confirm}>Apply priority route to published schedule</Button>
+        <Button variant="primary" onClick={apply} disabled={busy || !confirm}>Apply priority route to {preview.status === 'Published' ? 'published' : 'active'} schedule</Button>
       </div>}
+      </>}
     </>}
   </Panel>
 }
@@ -691,12 +758,16 @@ function SchedulePreview({ rows, dateField, orderField, technicianField, months,
       <GeographicMap title="PMT draft route map" stores={visible.map(row => ({ ...row, id: row.store_id }))}
         fitKey={[selectedOwner, start, end].join(':')} routes={[...routes.values()]}
         numberFor={row => row.routeOrder}
+        haloFor={row => !months && row.Priority && '#c2410c'}
         describe={row => [row[technicianField], 'Route stop ' + row.routeOrder,
-          months && row.month + ' · Monthly stop ' + row[orderField], row[dateField]?.slice(0, 10), row.address, row.city]} />
+          months && row.month + ' · Monthly stop ' + row[orderField], row[dateField]?.slice(0, 10),
+          row.address || row.store_address, row.city || row.store_city, !months && row.Reason].filter(Boolean)} />
     </Suspense>}
     {months ? <DraftStops key={[selectedOwner, start, end].join(':')} rows={visible} /> :
-      <Grid id="store_id" rows={visible.map(row => ({ ...row, [dateField]: row[dateField]?.slice(0, 10) }))}
-        columns={{ [technicianField]: 'Technician', [dateField]: 'Date', [orderField]: 'Stop', store_number: 'Store' }} />}
+      <Grid id="store_id" rows={visible.map(row => ({ ...row, [dateField]: row[dateField]?.slice(0, 10),
+        priorityLabel: row.Priority ? 'Priority' : 'Normal' }))}
+        columns={{ routeOrder: 'Overall stop', store_number: 'Store', priorityLabel: 'Priority', Reason: 'Reason',
+          [technicianField]: 'Technician', 'Proposed Month': 'Month', [dateField]: 'Date', [orderField]: 'Stop' }} />}
   </>
 }
 

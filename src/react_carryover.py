@@ -17,8 +17,8 @@ DETAIL_COLUMNS = [
 ]
 
 
-def overview(session, technician=None, scope="all", search=""):
-    summary, details, unresolved, _, _ = carryover.load_backlog(session, date.today(), include_completion=True)
+def overview(session, technician=None, scope="all", search="", *, include_map=False):
+    summary, details, unresolved, assignments, _ = carryover.load_backlog(session, date.today(), include_completion=True)
     query = search.strip().casefold()
     searchable = ("Store", "Address", "City", "Current PMT", "Previous PM Tech")
     visible = [
@@ -26,10 +26,29 @@ def overview(session, technician=None, scope="all", search=""):
         and (scope == "all" or (scope == "unassigned") == (row["employee_id"] is None))
         and (not query or any(query in str(row[key] or "").casefold() for key in searchable))
     ]
-    return {
+    result = {
         "summary": summary, "details": visible, "unresolved": unresolved,
         "totals": carryover.backlog_totals(summary, details),
     }
+    if include_map:
+        from src.maps import stable_color
+
+        points = []
+        colors = {row["Current PMT"]: stable_color(row["Current PMT"]) for row in summary}
+        if scope != "unassigned":
+            for row in assignments.itertuples(index=False):
+                if technician is not None and row.employee_id != technician:
+                    continue
+                if query and not any(query in str(value or "").casefold() for value in
+                                     (row.store_number, row.store_address, row.store_city, row.technician_name)):
+                    continue
+                if carryover.coordinates_available(row):
+                    points.append({"id": int(row.store_id), "store_number": row.store_number,
+                                   "latitude": row.latitude, "longitude": row.longitude,
+                                   "Address": row.store_address, "City": row.store_city, "Current PMT": row.technician_name})
+        result["territory"] = points
+        result["colors"] = colors
+    return result
 
 
 def review_options(session):

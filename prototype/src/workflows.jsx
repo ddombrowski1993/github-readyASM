@@ -3330,8 +3330,39 @@ function EquipmentImport({ path, onImported, onExpired }) {
 }
 
 const CARRYOVER_STATUSES = ['Open Carryover', 'Resolved / Completed', 'Excluded / Invalid']
+const CarryoverPlanner = lazy(() => import('./PmtPlanning').then(module => ({ default: module.CarryoverPlanner })))
+
+function CarryoverMap({ data, fitKey }) {
+  const [only, setOnly] = useState(false)
+  const points = new Map((only ? [] : data.territory).map(row => [row.id, row]))
+  for (const row of data.details) {
+    if (row.Coordinates === 'Available') points.set(row.store_id, {
+      ...row, id: row.store_id, store_number: row.Store, evidence: true,
+    })
+  }
+  const stores = Array.from(points.values())
+  const color = name => data.colors[name] || '#9ca3af'
+  return <>
+    <div className="filterbar">
+      <label className="checkbox-row"><input type="checkbox" checked={only} onChange={event => setOnly(event.target.checked)} />
+        Show carryover only</label>
+      <span>{stores.length} mapped stores · Orange ring indicates prior-cycle carryover</span>
+      {Array.from(new Set(stores.map(row => row['Current PMT']))).sort().map(name =>
+        <span className="legend" key={name}><i style={{background:color(name)}} />{name}</span>)}
+    </div>
+    {stores.length ? <Suspense fallback={<Pending />}><GeographicMap title="PMT carryover map" stores={stores}
+      fitKey={fitKey + only} colorFor={row => color(row['Current PMT'])} haloFor={row => row.evidence && '#c2410c'}
+      describe={row => [row.Address, row.City, row['Current PMT'], ...(row.evidence ? [
+        'Source cycle · ' + row['Source Cycle'], 'Cancelled WOs · ' + row['Cancelled WOs'],
+        'Previous PMT · ' + (row['Previous PM Tech'] || '—'), row['Current Schedule Status'],
+        row.Priority ? 'Routing priority' : 'Priority paused',
+      ] : ['Normal current-cycle store'])].filter(Boolean)} /></Suspense>
+      : <p>No stores with usable coordinates match this view.</p>}
+  </>
+}
 
 export function PmtCarryover({ workspace, onExpired }) {
+  const [planning, setPlanning] = useState(false)
   const endpoint = 'workspaces/' + workspace + '/pmt-carryover'
   const [technician, setTechnician] = useState('')
   const [scope, setScope] = useState('all')
@@ -3341,7 +3372,7 @@ export function PmtCarryover({ workspace, onExpired }) {
   const [imports, setImports] = useState(false)
   const [revision, setRevision] = useState(0)
   const params = { q: query, scope, ...(technician ? { technician } : {}) }
-  const { data, error } = useResource(endpoint + '?' + new URLSearchParams({ ...params, rev: revision }), onExpired, true)
+  const { data, error, pending } = useResource(endpoint + '?' + new URLSearchParams({ ...params, map: showMap, rev: revision }), onExpired, true)
   const rows = data?.details ?? []
   return <>
     <h1>Carryover &amp; Backlog</h1>
@@ -3352,33 +3383,43 @@ export function PmtCarryover({ workspace, onExpired }) {
       <Panel title="Current technician backlog" subtitle="Prior-cycle cancelled work orders matched to current stores and assignments">
         <Grid rows={data.summary} id="employee_id" columns={{
           'Current PMT': 'Technician', 'Assigned Stores': 'Assigned', 'Carryover Stores': 'Carryover',
-          'Cancelled WOs': 'Cancelled WOs', 'Carryover Scheduled': 'Scheduled', '% Carryover': 'Carryover %',
-        }} />
+          'Cancelled WOs': 'Cancelled WOs', 'Normal Stores': 'Normal stores', 'Carryover Scheduled': 'Scheduled', '% Carryover': 'Carryover %',
+        }} action={row => <Button onClick={() => {
+          setScope('assigned'); setTechnician(String(row.employee_id)); setPlanning(false); setInput('')
+        }}>Review {row['Current PMT']}</Button>} />
       </Panel>
       <Panel title="Carryover store evidence" action={<SearchBox value={input} onChange={setInput} placeholder="Find store or technician…" />}>
         <div className="filterbar">
-          <Select label="Technician" value={technician} onChange={setTechnician} options={[
+          <Select label="Technician" value={technician} onChange={value => { setTechnician(value); setPlanning(false) }} options={[
             { value: '', label: 'All technicians' }, ...data.summary.map(row => ({ value: String(row.employee_id), label: row['Current PMT'] })),
           ]} />
           <Select label="Assignment status" value={scope} onChange={value => { setScope(value); setTechnician('') }}
             options={[{ value: 'all', label: 'All stores' }, { value: 'assigned', label: 'Assigned' }, { value: 'unassigned', label: 'Unassigned' }]} />
           <Button onClick={() => setShowMap(value => !value)}>{showMap ? 'Hide carryover map' : 'Show carryover map'}</Button>
           <Button onClick={() => setReviews(value => !value)}>{reviews ? 'Close carryover review' : 'Review status and routing priority'}</Button>
+          <Button disabled={!Number(technician)} onClick={() => setPlanning(value => !value)}>
+            {planning && technician ? 'Close priority planner' : 'Build priority route'}
+          </Button>
+          {!technician && <small>Select a technician to build a priority route.</small>}
         </div>
         <div className="download-row">{['xlsx', 'pdf'].map(format => <a key={format} className="button"
           href={'/api/' + endpoint + '?' + new URLSearchParams({ ...params, format })}>
           <Download size={15} />{format === 'xlsx' ? 'Carryover Excel' : 'Carryover PDF'}
         </a>)}</div>
-        {showMap && <Suspense fallback={<Pending />}><GeographicMap title="PMT carryover map"
-          stores={rows.map(row => ({ ...row, id: row.store_id, store_number: row.Store }))}
-          colorFor={row => row.Status === 'Scheduled' ? '#007d57' : '#bd4c06'}
-          describe={row => [row.Address, row['Current PMT'], row['Current Schedule Status'], row['Source Cycle']]} /></Suspense>}
-        <Grid rows={rows} id="store_id" columns={{ Store: 'Store', Address: 'Address', City: 'City', 'Current PMT': 'Technician',
+        {showMap && (data.territory && !error ? <CarryoverMap data={data} fitKey={JSON.stringify(params)} /> : pending && <Pending />)}
+        <Grid rows={rows.map(row => ({ ...row, Priority: row.Priority ? 'Priority' : 'Normal' }))} id="store_id"
+          columns={{ Store: 'Store', Address: 'Address', City: 'City', 'Current PMT': 'Technician',
           'Cancelled WOs': 'Cancelled WOs', 'Source Cycle': 'Source cycle', 'Current Schedule Status': 'Schedule status',
-          'Last Completed': 'Last completed', 'Previous PM Tech': 'Previous PMT', 'WO Numbers': 'Work orders' }} />
+          'Last Completed': 'Last completed', 'Previous PM Tech': 'Previous PMT', 'WO Numbers': 'Work orders',
+          Priority: 'Priority', Status: 'Status', Coordinates: 'Coordinates' }} />
       </Panel>
+      {planning && !!Number(technician) && <Suspense fallback={<Pending />}>
+        <CarryoverPlanner key={technician} workspace={workspace} technician={technician} onExpired={onExpired}
+          refresh={() => setRevision(value => value + 1)} />
+      </Suspense>}
       {!!data.unresolved.length && <Panel title="Unmatched or out-of-scope evidence">
-        <Grid rows={data.unresolved} columns={{ Store: 'Store', 'Source Cycle': 'Source cycle', 'Raw Store Value': 'Original value', Reason: 'Reason' }} />
+        <Grid rows={data.unresolved} columns={{ Store: 'Store', 'Source Cycle': 'Source cycle', 'Raw Store Value': 'Original value',
+          Location: 'Location', 'Previous PM Tech': 'Previous PMT', 'Cancelled WOs': 'Cancelled WOs', Reason: 'Reason' }} />
       </Panel>}
       <Panel title="Prior-cycle workbook uploads">
         <Button onClick={() => setImports(value => !value)}>{imports ? 'Close workbook import' : 'Import cancelled PM work orders'}</Button>
@@ -3444,17 +3485,19 @@ function CarryoverImport({ endpoint, onExpired, revision, onSave }) {
   const { data, error } = useResource(endpoint + '?rev=' + revision, onExpired, true)
   const [file, setFile] = useState(null)
   const [cycle, setCycle] = useState('')
-  const [dates, setDates] = useState({ start: '', end: '' })
+  const [customDates, setDates] = useState(null)
+  const dates = customDates || data?.previous || { start: '', end: '' }
   const [preview, setPreview] = useState(null)
   const [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null)
-  const valid = !!file && !!dates.start && !!dates.end && dates.start <= dates.end
+  const invalidRange = dates.start && dates.end && (dates.start > dates.end || dates.end > data?.latest)
+  const valid = !!file && !!dates.start && !!dates.end && !invalidRange
   function resetReview() { setPreview(null); setConfirmed(false); setMessage(null) }
   function chooseCycle(value) {
     setCycle(value)
     const run = data.cycles.find(item => String(item.id) === value)
-    setDates({ start: run?.start ?? '', end: run?.end ?? '' })
+    setDates(run ? { start: run.start, end: run.end } : null)
     resetReview()
   }
   async function run(save, scope, page = 1) {
@@ -3492,14 +3535,15 @@ function CarryoverImport({ endpoint, onExpired, revision, onSave }) {
           options={[{ value: '', label: 'Enter prior cycle dates' }, ...data.cycles.map(run => ({
             value: String(run.id), label: run.name + ' · ' + run.start + ' to ' + run.end,
           }))]} />
-        <label>Cycle start<input type="date" value={dates.start} readOnly={!!cycle || busy}
+        <label>Cycle start<input type="date" max={data.latest} value={dates.start} readOnly={!!cycle || busy}
           onChange={event => { setDates({ ...dates, start: event.target.value }); resetReview() }} /></label>
-        <label>Cycle end<input type="date" value={dates.end} readOnly={!!cycle || busy}
+        <label>Cycle end<input type="date" max={data.latest} value={dates.end} readOnly={!!cycle || busy}
           onChange={event => { setDates({ ...dates, end: event.target.value }); resetReview() }} /></label>
         <label>Cancelled work order workbook<input type="file" accept=".xlsx,.xls,.csv" disabled={busy}
           onChange={event => { setFile(event.target.files[0] ?? null); resetReview() }} /></label>
         <Button variant="primary" disabled={!valid || busy} onClick={() => run(false)}>Preview cancelled work orders</Button>
       </div>
+      {invalidRange && <p role="alert">Choose a cycle ending before today and on or after its start date.</p>}
       {busy && <p role="status">Checking the workbook against current assignments…</p>}
       {preview && <>
         <div className="import-counts">{Object.entries(preview.counts).map(([label,value]) => <span key={label}><b>{value}</b>{label}</span>)}</div>

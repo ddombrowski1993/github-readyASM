@@ -1,5 +1,5 @@
 """Workspace-scoped HTTP adapter for the original cancelled work-order importer."""
-from datetime import date
+from datetime import date, timedelta
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -21,7 +21,9 @@ def choices(session, today):
     cycles = session.scalars(select(PMTScheduleRun).where(PMTScheduleRun.cycle_end < today)
                              .order_by(PMTScheduleRun.cycle_end.desc(), PMTScheduleRun.id.desc())).all()
     history = session.scalars(select(PMTCarryoverImport).order_by(PMTCarryoverImport.id.desc())).all()
+    previous = today.replace(day=1) - timedelta(days=1)
     return {
+        "latest": today - timedelta(days=1), "previous": {"start": previous.replace(day=1), "end": previous},
         "cycles": [{"id": row.id, "name": row.run_name, "start": row.cycle_start, "end": row.cycle_end} for row in cycles],
         "history": [{
             "id": row.id, "file": row.filename, "imported": row.created_at, "actor": row.imported_by,

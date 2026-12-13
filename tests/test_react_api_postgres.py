@@ -2942,9 +2942,15 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         assert priority.status_code == 200, priority.text
         reviewed = priority.json()
         assert [row["store_number"] for row in reviewed["route"]] == ["45555", "101"]
+        order = [row["store_id"] for row in reviewed["route"]]
+        assert not reviewed["issues"] and reviewed["assigned"] == 2 and reviewed["added"] == 1
+        assert sum(reviewed["months"].values()) == 2 and reviewed["current"][0]["store_number"] == "101"
+        for invalid in (order[::-1], [order[0]] * 2, [order[0]], [order[0], True], ["999", "101"]):
+            assert client.post(planner + "/priority", json=request | {"order":invalid}, headers=headers).status_code == 400
+        assert client.post(planner.replace("/3/", "/4/") + "/priority", json=request, headers=headers).status_code == 403
         assert client.post(planner + "/apply-priority", json={**request, "review": reviewed["review"]},
                            headers=headers).status_code == 409
-        apply = {**request, "review": reviewed["review"], "confirm": True}
+        apply = {**request, "review": reviewed["review"], "confirm": True, "order": order}
         applied = client.post(planner + "/apply-priority", json=apply, headers=headers)
         assert applied.status_code == 200, applied.text
         assert applied.json() == {"saved": 2, "superseded": 1}
@@ -4573,6 +4579,39 @@ def test_pmt_home_and_daily_routes(api_environment):
         assert preview.is_success, preview.text
         assert [(row["store"], row["date"]) for row in preview.json()["rows"]] == [
             (row["store_number"], row["schedule_date"][:10]) for row in route["draft"]]
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_priority_route_browser(api_environment, monkeypatch, tmp_path):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update pmt_schedule_runs set cycle_start='2035-01-01',cycle_end='2035-06-30' where id=1;
+            update pmt_schedule_runs set status='Archived' where id=2;
+            update schedule_items set schedule_date='2035-01-02' where id=1;
+            update employees set monthly_pmt_store_target=2 where id=1;
+            update pmt_carryover_stores set source_start='2024-01-01', source_end='2024-06-30';
+            insert into stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('45202',40.5,-82.4,1,true,now(),now()),('303',40.3,-82.4,1,true,now(),now()),
+                   ('404',40.2,-82.4,1,true,now(),now()),('505',null,null,1,true,now(),now())
+        """)
+    for ext in ("csv", "xlsx", "xls"):
+        content = pmt_workbook_payload(ext, [
+            ["Number","Site Number","State","Work type","PM Technician","Location"],
+            ["WO-"+ext,"45202","Canceled","PM","Previous technician","Test location"],
+            ["R-"+ext,"303","Canceled","Corrective","Previous technician","Ignored"],
+        ])
+        (tmp_path / f"prior.{ext}").write_bytes(content.getvalue())
+    monkeypatch.setenv("FIELD_PLANNER_PRIORITY_FIXTURE", str(tmp_path))
+    run_browser_workflow(monkeypatch, "priority_route.cjs")
+    with api_environment.connect() as conn:
+        rows = conn.execute(text("""
+            select s.store_number, extract(month from i.schedule_date), i.sequence_number
+            from fp_member.schedule_items i join fp_member.stores s on i.store_id=s.id
+            where i.pmt_schedule_run_id=1 and i.status='Scheduled' order by i.schedule_date, i.sequence_number
+        """)).all()
+        assert rows == [("101",1,1),("45202",1,2),("404",2,1),("303",2,2)]
+        assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_backlog where store_id=5")) == 1
 
 
 def test_prior_cycle_review_formats_and_paging(api_environment):
