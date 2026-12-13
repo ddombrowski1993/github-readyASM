@@ -864,12 +864,12 @@ def commit_store_import_pattern(request, data, kind):
     schema = workspace_schema(request)
     try:
         with request.app.state.engine.begin() as connection:
-            save_store_pattern(connection, int(request.path_params["workspace"]), schema, data.get("name"), data.get("mapping"), kind)
+            storage = save_store_pattern(connection, int(request.path_params["workspace"]), schema, data.get("name"), data.get("mapping"), kind)
     except ValueError as error:
         raise ApiError(400, str(error)) from None
     except OSError:
         raise ApiError(503, "Saved workbook mappings are unavailable.") from None
-    return JSONResponse({"saved": True})
+    return JSONResponse({"saved": True, "storage": storage})
 
 
 def store_import_template(request, kind="stores"):

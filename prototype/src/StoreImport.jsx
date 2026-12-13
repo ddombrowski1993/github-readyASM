@@ -82,9 +82,10 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
     setError('')
     setPatternNotice('')
     try {
-      await post(base + '/patterns', { name: patternName.trim(), mapping: preview.mapping })
+      const saved = await post(base + '/patterns', { name: patternName.trim(), mapping: preview.mapping })
       setPatternRevision(value => value + 1)
-      setPatternNotice('Workbook mapping saved for this workspace.')
+      setPatternNotice(saved.storage === 'database' ? 'Workbook mapping saved for this workspace.'
+        : 'Mapping saved on this server only. It may be lost when the service restarts or redeploys.')
       setPatternName('')
     } catch (failure) {
       if (failure.status === 401) onExpired()

@@ -43,11 +43,18 @@ def valid_store_pattern(name, mapping, kind="stores"):
     return name.strip(), mapping
 
 
+def pattern_table(connection, kind):
+    # Only identifiers from this fixed allowlist may be interpolated into SQL.
+    table = {"stores": "react_store_import_patterns", "employees": "react_employee_import_patterns"}[kind]
+    return table if inspect(connection).has_table(table, schema="public") else None
+
+
 def store_patterns(connection, workspace_id, schema, kind="stores"):
     patterns = local_store_patterns(schema, kind)
-    if kind == "stores" and inspect(connection).has_table("react_store_import_patterns", schema="public"):
-        result = connection.execute(text("""
-            select name, mapping from public.react_store_import_patterns where workspace_user_id = :workspace
+    table = pattern_table(connection, kind)
+    if table:
+        result = connection.execute(text(f"""
+            select name, mapping from public.{table} where workspace_user_id = :workspace
         """), {"workspace": workspace_id})
         patterns.update(dict(result.tuples().all()))
     return patterns
@@ -55,15 +62,16 @@ def store_patterns(connection, workspace_id, schema, kind="stores"):
 
 def save_store_pattern(connection, workspace_id, schema, name, mapping, kind="stores"):
     name, mapping = valid_store_pattern(name, mapping, kind)
-    if kind == "stores" and inspect(connection).has_table("react_store_import_patterns", schema="public"):
-        statement = """
-            insert into public.react_store_import_patterns (workspace_user_id, name, mapping)
+    table = pattern_table(connection, kind)
+    if table:
+        statement = f"""
+            insert into public.{table} (workspace_user_id, name, mapping)
             values (:workspace, :name, cast(:mapping as jsonb))
             on conflict (workspace_user_id, name)
         """
-        for local_name, local_mapping in local_store_patterns(schema).items():
+        for local_name, local_mapping in local_store_patterns(schema, kind).items():
             try:
-                local_name, local_mapping = valid_store_pattern(local_name, local_mapping)
+                local_name, local_mapping = valid_store_pattern(local_name, local_mapping, kind)
             except ValueError:
                 continue
             connection.execute(text(statement + " do nothing"), {
@@ -72,8 +80,9 @@ def save_store_pattern(connection, workspace_id, schema, name, mapping, kind="st
         connection.execute(text(statement + " do update set mapping = excluded.mapping"), {
             "workspace": workspace_id, "name": name, "mapping": json.dumps(mapping),
         })
-        return
+        return "database"
     save_local_store_pattern(schema, name, mapping, kind)
+    return "file"
 
 
 def save_local_store_pattern(schema, name, mapping, kind):

@@ -1230,9 +1230,20 @@ def test_employee_workbook_review_apply_and_patterns(api_environment, monkeypatc
         assert "Duplicate employee" in client.post(path + "/preview", headers=headers,
             params={**params, "format": "csv"}, content=payload).text
         pattern = {"name": "Fixture format", "mapping": data["mapping"]}
-        assert client.post(path + "/patterns", headers={"Origin": origin}, json=pattern).is_success
+        assert client.post(path + "/patterns", headers={"Origin": origin}, json=pattern).json()["storage"] == "file"
         assert client.get(path + "/patterns").json() == {pattern["name"]: pattern["mapping"]}
         assert client.get(path.replace("employee-import", "store-import") + "/patterns").json() == {}
+        migration = Path("database_migrations/react_employee_import_patterns.sql").read_text()
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql(migration)
+            connection.exec_driver_sql(migration)
+        second = {"name": "Other mapping", "mapping": {"full_name": "Name"}}
+        assert client.post(path + "/patterns", headers={"Origin": origin}, json=second).json()["storage"] == "database"
+        (tmp_path / "fp_member").rename(tmp_path / "previous-deployment")
+        assert client.get(path + "/patterns").json() == {pattern["name"]: pattern["mapping"], second["name"]: second["mapping"]}
+        assert client.get(path.replace("employee-import", "store-import") + "/patterns").json() == {}
+        assert client.get(path.replace("/3/", "/4/") + "/patterns").status_code == 403
+        assert client.post(path.replace("/3/", "/4/") + "/patterns", headers={"Origin": origin}, json=second).status_code == 403
         params.update(sheet=data["sheet"], mapping=json.dumps(data["mapping"]), fingerprint=data["fingerprint"], default_role="PMT")
         assert client.post(path.replace("/3/", "/4/") + "/apply", params=params, headers=headers, content=payload).status_code == 403
         assert client.post(path + "/apply", params=params, headers=headers, content=payload.replace(b"E410", b"E411")).status_code == 409
@@ -4175,6 +4186,24 @@ def test_store_browser_lifecycle(api_environment, monkeypatch, tmp_path):
             assert list(headers) == data.fieldnames
             assert values[headers.index("store_number")] == row["store_number"] == str(number)
             assert values[headers.index("store_name")] == row["store_name"] == "Edited " + user
+        finally:
+            book.close()
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_employee_import_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql(Path("database_migrations/react_employee_import_patterns.sql").read_text())
+    monkeypatch.setattr("src.store_import_mapping.PATTERN_DIRECTORY", tmp_path)
+    monkeypatch.setenv("FIELD_PLANNER_EMPLOYEE_FIXTURE", str(tmp_path))
+    run_browser_workflow(monkeypatch, "employee_import.cjs")
+    for user in ("member", "manager", "admin"):
+        book = load_workbook(tmp_path / f"{user}-employees.xlsx", read_only=True)
+        try:
+            header, row = book.active.values
+            assert row[header.index("full_name")] == "Imported " + user
+            assert row[header.index("role")] == "Calibration"
         finally:
             book.close()
 
