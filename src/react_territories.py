@@ -273,10 +273,12 @@ def team_auto_assignment(session, data, actor):
     team_field, employee_field = config["team_field"], config["employee_field"]
     save = data.get("apply") is True
     action = data.get("action", "assign")
-    if action not in ("assign", "options", "anchor", "clear"):
+    if action not in ("assign", "options", "anchor", "clear", "drawing", "erase-outline"):
         raise ValueError("Choose a map action.")
     if save and data.get("confirm") is not True:
         raise ValueError("Confirm the reviewed changes.")
+    if action in ("drawing", "erase-outline") and save:
+        session.execute(text("lock table employees, stores, teams, map_areas in share row exclusive mode"))
 
     def records(model, condition):
         stmt = select(model).where(condition).order_by(model.id)
@@ -306,6 +308,9 @@ def team_auto_assignment(session, data, actor):
     stores = records(Store, True if action == "clear" else Store.active.is_(True))
     areas = records(MapArea, MapArea.active.is_(True) & (MapArea.area_type == group))
     versions = [[(obj.id, str(obj.updated_at)) for obj in collection] for collection in (teams, stores, areas)]
+    if action in ("drawing", "erase-outline"):
+        from src.react_area_draft import review
+        return review(session, data, actor, group, teams, stores, areas, versions, save)
     batch = uuid4().hex
     if action == "clear":
         affected = [s for s in stores if getattr(s, team_field) or getattr(s, employee_field)]

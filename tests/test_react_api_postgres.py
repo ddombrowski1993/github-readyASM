@@ -2188,6 +2188,67 @@ def test_brand_area_team_management(api_environment):
             assert conn.execute(query).one() == (1,3,1,2)
 
 
+def test_drawn_team_assignment(api_environment):
+    import json
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into teams(team_name,team_type,city,state,active,created_at,updated_at)
+            values ('South','Brand Enhancement','Dallas','TX',true,now(),now()),
+                   ('North','PMT','Dallas','TX',true,now(),now()),
+                   ('Calibration group','Calibration','Dallas','TX',true,now(),now());
+            insert into map_areas(area_type,area_name,team_id,employee_id,geometry_json,active,created_at,updated_at)
+            values ('PMT','North',3,2,'{}',true,now(),now());
+            update stores set latitude=32.79, longitude=-96.8;
+            insert into stores(store_number,latitude,longitude,active,created_at,updated_at)
+            values ('202',32.96,-96.8,true,now(),now()), ('303',32.78,-96.8,true,now(),now()),
+                   ('404',33.1,-96.8,true,now(),now()), ('505',34.1,-96.8,true,now(),now());
+            update stores set service_type='Not Serviced' where id=4;
+        """)
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier":"member","password":"test-password"}).is_success
+        draft = dict(action="drawing", layer="bet", team=2, count=1, visible=[1,2,3,4,5], extras=[5],
+                     points=[[-97,32.70],[-97,33],[-96,33],[-96,32.70]], stretch=[10,0,0,0])
+
+        def submit(workspace=3, **opts):
+            versions = sorted(client.get("/api/workspaces/3/map").json()["stores"], key=lambda s:s["id"])
+            draft["versions"] = [s["updated_at"] for s in versions]
+            return client.post(f"/api/workspaces/{workspace}/map/auto", headers=headers, json={**draft, **opts})
+
+        assert submit(workspace=4).status_code == 403
+        assert submit(team=3).status_code == 400
+        assert submit(stretch=[251]*4).status_code == 400
+        assert submit(visible=[1,2,3]).status_code == 400
+        assert submit(versions=[]).status_code == 409
+        assert submit(points=[[0,0]]).status_code == 400
+        assert submit(points=[[-96.8,32.78]], radius=500, stretch=[0]*4).json()["ids"] == [3,5]
+        preview = submit().json()
+        assert preview["ids"] == [3,5] and preview["added"] == 1
+        assert preview["reasons"] == {"1":"Moving disabled","2":"Outside target","3":"Included",
+                                      "4":"Not serviced","5":"Extra"}
+        assert submit(apply=True, signature=preview["signature"]).status_code == 400
+        assert submit(apply=True, confirm=True, move=True, signature=preview["signature"]).status_code == 409
+        for layer, team in [("bet",2), ("pmt",3), ("calibration",4)]:
+            opts = dict(layer=layer, team=team, move=True, count=None)
+            plan = submit(**opts).json()
+            assert plan["ids"] == [1,2,3,5]
+            save = dict(**opts, apply=True, confirm=True, signature=plan["signature"])
+            assert submit(**save).json() == {"saved":4}
+            assert submit(**save).status_code == 409
+        clear = submit(action="erase-outline").json()
+        assert submit(action="erase-outline", apply=True, confirm=True, signature=clear["signature"]).is_success
+    with api_environment.connect() as conn:
+        assert conn.execute(text("""select assigned_pmt_employee_id,assigned_pmt_team_id,assigned_brand_team_id,
+            assigned_calibration_team_id from fp_member.stores where id=1""")).one() == (2,3,2,4)
+        assert conn.scalar(text("select assigned_brand_team_id from fp_member.stores where id=4")) is None
+        assert json.loads(conn.scalar(text("select geometry_json from fp_member.map_areas where team_id=2")))["coordinates"] == [[]]
+
+
 def test_team_auto_assignment_and_clear(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -9581,6 +9642,14 @@ def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment,
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_team_drawing_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "team_drawing.cjs")
+    with api_environment.connect() as conn:
+        assert conn.execute(text("""select assigned_pmt_employee_id, assigned_brand_team_id, assigned_calibration_employee_id
+            from fp_member.stores""")).one() == (1,1,None)
+        assert conn.scalar(text("select count(*) from fp_member.map_areas where active and team_id=1")) == 1
+
+
 def test_map_completion_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "map_completion.cjs")
     with api_environment.connect() as conn:

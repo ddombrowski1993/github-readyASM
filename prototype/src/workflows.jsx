@@ -151,6 +151,7 @@ function UnassignedStores({ path, service, onExpired }) {
 const ManagedMap = lazy(() => import('./ManagedMap'))
 const CalibrationSplit = lazy(() => import('./CalibrationSplit'))
 const TeamAutoAssign = lazy(() => import('./TeamAutoAssign'))
+const TeamDrawing = lazy(() => import('./TeamDrawing'))
 const BrandAreas = lazy(() => import('./BrandAreas'))
 const TechnicianReplacement = lazy(() => import('./TechnicianReplacement'))
 const MapTechnicians = lazy(() => import('./MapTechnicians'))
@@ -239,6 +240,8 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   const [showRefresh, setShowRefresh] = useState(false)
   const [showSplit, setShowSplit] = useState(false)
   const [showAuto, setShowAuto] = useState(false)
+  const [teamDrawing,setTeamDrawing] = useState(false)
+  const [drawingNotice,setDrawingNotice] = useState('')
   const [showReplacement, setShowReplacement] = useState(false)
   const [showTechs, setShowTechs] = useState(false)
   const [showBrand, setShowBrand] = useState(false)
@@ -372,11 +375,20 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
     {error && <p role="alert">{error}</p>}
     {visible.length >= 500 && <label className="checkbox-row"><input type="checkbox" checked={groupMarkers}
       onChange={e => setGroupMarkers(e.target.checked)} /> Group nearby stores when zoomed out. Orange rings mark groups with selections.</label>}
-    <Suspense fallback={<Pending />}><GeographicMap title="Workspace store and territory map"
+    <Button aria-expanded={teamDrawing} disabled={Boolean(editor)} onClick={()=>{
+      setDrawingNotice('');setSelected([]);setTeamDrawing(!teamDrawing)
+    }}>{teamDrawing?'Close team drawing':'Draw a team assignment'}</Button>
+    {drawingNotice && <p role="status">{drawingNotice}</p>}
+    <Suspense fallback={<Pending />}>{teamDrawing?<TeamDrawing
+      key={JSON.stringify([service,employee,areaType,search,hideUnassigned,includeUnassigned,revision])}
+      path={path} layer={service} stores={visible} areas={areas.filter(a=>a.area_type===serviceLabels[service])}
+      colorFor={color} describe={details} onExpired={onExpired}
+      onSaved={message=>{setDrawingNotice(message);setTeamDrawing(false);setEmployee('');refresh()}}/>
+    :<GeographicMap title="Workspace store and territory map"
       clusterStores={visible.length >= 500 && groupMarkers}
       areas={areas} stores={visible} focusStores={Boolean(search)}
       fitKey={JSON.stringify([service, employee, areaType, search, hideUnassigned,includeUnassigned])} selected={selected} onSelection={setSelected} onStore={toggleStore}
-      colorFor={color} haloFor={haloFor} describe={details} bases={shownBases} /></Suspense>
+      colorFor={color} haloFor={haloFor} describe={details} bases={shownBases} />}</Suspense>
     <div className="map-legend" aria-label="Technician legend">
       <Button aria-pressed={employee === 'unassigned'} onClick={() => setEmployee(employee === 'unassigned' ? '' : 'unassigned')}><i style={{ background: technicianColor(null) }} />Unassigned</Button>
       {technicians.map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}
@@ -387,12 +399,12 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
         {showSummary ? 'Hide assignment summary' : 'Assignment summary and coverage'}
       </Button>
       <Button disabled={!visible.length} onClick={() => setSelected(visible.map(row => row.id))}>Select visible stores</Button>
-      <Button disabled={Boolean(editor)} onClick={() => setEditor({area_type:serviceLabels[service]})}>New territory</Button>
+      <Button disabled={Boolean(editor)||teamDrawing} onClick={() => setEditor({area_type:serviceLabels[service]})}>New territory</Button>
       {editor && <small>Save or close the territory editor before changing layers.</small>}
       {service === 'bet' && <Button aria-expanded={showBrand} onClick={() => setShowBrand(value => !value)}>
         {showBrand ? 'Close team areas' : 'Manage team areas'}
       </Button>}
-      <Select label="Edit saved territory" disabled={Boolean(editor)} value={editor?.id ? String(editor.id) : ''}
+      <Select label="Edit saved territory" disabled={Boolean(editor)||teamDrawing} value={editor?.id ? String(editor.id) : ''}
         options={[{ label: 'Choose territory', value: '' }, ...data.areas.map(area => ({ label: area.area_name + ' · ' + area.area_type, value: String(area.id) }))]}
         onChange={value => setEditor(data.areas.find(area => String(area.id) === value) ?? null)} />
       {service !== 'bet' && <Button onClick={() => setShowRebalance(value => !value)}>Suggest territory rebalance</Button>}

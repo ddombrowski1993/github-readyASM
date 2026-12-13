@@ -993,36 +993,10 @@ def stores_within_adjusted_bounds(stores_df, drawings, north_miles=0, south_mile
     ].copy()
 
 
-def limit_area_assignment_candidates(candidates, target_count, selected_target_team, group_teams, anchor_source):
-    if candidates is None or candidates.empty:
-        return candidates
-    limited = candidates.copy()
-    if selected_target_team and group_teams is not None and not group_teams.empty:
-        team_row = group_teams[group_teams["id"].astype(int) == int(selected_target_team)]
-        if not team_row.empty:
-            center, issue = team_anchor_center(team_row.iloc[0], anchor_source)
-            if center:
-                limited["_target_distance"] = limited.apply(
-                    lambda row: haversine_miles(float(center[0]), float(center[1]), float(row["latitude"]), float(row["longitude"]))
-                    if pd.notna(row.get("latitude")) and pd.notna(row.get("longitude"))
-                    else 999999,
-                    axis=1,
-                )
-                limited = limited.sort_values(["_target_distance", "store_number"], na_position="last")
-            else:
-                limited = limited.sort_values("store_number", na_position="last")
-        else:
-            limited = limited.sort_values("store_number", na_position="last")
-    else:
-        limited = limited.sort_values("store_number", na_position="last")
-    return limited.head(int(target_count)).drop(columns=["_target_distance"], errors="ignore")
-
-
 def limit_area_draft_candidates(candidates, target_count, team_id, teams, stores, drawn_ids, extra_ids):
-    drawn = candidates[candidates["id"].isin(drawn_ids)]
-    limited = limit_area_assignment_candidates(drawn, target_count, team_id, teams, stores)
-    extras = candidates[candidates["id"].isin(extra_ids)]
-    return pd.concat([limited, extras], ignore_index=True).drop_duplicates(subset=["id"])
+    return territory_auto_assign.limit_area_draft_candidates(
+        candidates, target_count, team_id, teams, stores, drawn_ids, extra_ids, resolve=team_anchor_center
+    )
 
 
 def technician_color_lookup(stores_df, group):
