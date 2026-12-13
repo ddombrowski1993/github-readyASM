@@ -4062,7 +4062,8 @@ def bet_service_tracker(request):
                         "Content-Disposition": f'attachment; filename="bet_service_{kind}_{year}.csv"',
                     })
                 return safe_json(result)
-            return safe_json(react_bet_services.tracker(session, year, react_bet_services.actor_for(user)))
+            return safe_json(react_bet_services.tracker(session, year, react_bet_services.actor_for(user),
+                                                        territories=request.query_params.get("view") == "territories"))
     except BetSchemaRequired:
         raise ApiError(503, "BET Service Tracker storage is unavailable for this workspace.") from None
     except ValueError as error:

@@ -56,6 +56,8 @@
       const entry = labels.get(store.label) || { total: 0, color: color(store.color) }
       entry.total++
       labels.set(store.label, entry)
+      if (store.halo) L.circleMarker(store.point, {radius:store.selected ? 14 : 11, color:color(store.halo),
+        interactive:false, weight:3, fill:false}).addTo(pins)
       L.circleMarker(store.point, { radius: store.selected ? 9 : 6, color: store.selected ? '#101828' : '#fff',
         weight: 2, fillOpacity: .95, fillColor: entry.color })
         .bindTooltip(text(store.name + ' · ' + store.label)).bindPopup(popup(store)).addTo(pins)

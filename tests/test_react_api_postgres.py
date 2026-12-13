@@ -9580,6 +9580,17 @@ def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment,
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_map_completion_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "map_completion.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("""select count(*) from fp_member.bet_service_completions
+            where source='Map entry' and active is false""")) == 3
+        assert conn.execute(text("""select assigned_pmt_employee_id, assigned_brand_team_id, assigned_calibration_employee_id
+            from fp_member.stores""")).one() == (1,1,None)
+        assert conn.scalar(text("select count(*) from fp_member.schedule_items where status='Scheduled'")) == 1
+
+
 def test_bet_tracker_uses_existing_assignments_and_preserves_completion_history(api_environment, monkeypatch):
     from contextlib import contextmanager
 

@@ -46,6 +46,7 @@ function useSearch() {
 }
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
+const BetMapCompletion = lazy(() => import('./BetServices').then(module => ({default:module.Completion})))
 const PmtSavedMap = lazy(() => import('./PmtSavedMap'))
 const TerritoryRebalance = lazy(() => import('./TerritoryRebalance'))
 const serviceLabels = { pmt: 'PMT', bet: 'Brand Enhancement', calibration: 'Calibration' }
@@ -252,6 +253,16 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   const [overview,setOverview] = useState(initialLayer === 'overview')
   const [service, setService] = useState(Object.hasOwn(serviceLabels,initialLayer) ? initialLayer : 'pmt')
   const [includeUnassigned,setIncludeUnassigned] = useState(false)
+  const [showCompletion,setShowCompletion] = useState(false)
+  const [completionNotice,setCompletionNotice] = useState('')
+  const [serviceYear,setServiceYear] = useState('')
+  const [display,setDisplay] = useState('Overall Completion')
+  const betBase = 'workspaces/' + workspace + '/bet-services'
+  const enabled = !managed && !overview && service === 'bet' && showCompletion
+  const completion = useResource(enabled ? betBase+'?'+new URLSearchParams({
+    view:'territories',revision,...(serviceYear && {year:serviceYear})
+  }) : null,onExpired)
+  const statuses = React.useMemo(()=>new Map(completion.data?.stores.map(store=>[store.id,store])),[completion.data])
   useEffect(() => { rememberView?.(managed ? '' : overview ? 'overview' : service) }, [managed, service, overview, rememberView])
   const [employee, setEmployee] = useState('')
   const [query, setQuery] = useState('')
@@ -296,8 +307,17 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
     (teamSelected ? 'team' : 'recipient')
   const shownBases = bases.filter(base => !employee || String(base.id) === employee)
   const color = row => technicianColor(row[idKey] ?? row[teamKey])
+  const haloFor = row => statuses.get(row.id)?.rings[display]
+  const completionDetails = row => {
+    const store = statuses.get(row.id)
+    if (!store) return []
+    return Object.entries(completion.data.services).map(([key,label])=>label+' · '+completion.data.year+' · '+
+      (store[key+'_complete'] ? 'Completed '+(store[key+'_date']||'')+' · '+store[key+'_credited_to']
+        : store[key+'_applicable'] ? 'Still needed' : 'Not applicable'))
+  }
   const details = row => [row.store_name, row.address, [row.city, row.state, row.zip].filter(Boolean).join(' '),
     'Service type · ' + row.service_type,
+    ...completionDetails(row),
     ...Object.entries(serviceLabels).map(([key, name]) => name + ': ' + ([row[key], row[key + '_team']].filter(Boolean).join(' · ') || 'Unassigned'))]
   if (overview) return <OverviewList path={path} stores={data.stores} revision={revision} refresh={refresh}
     onExpired={onExpired} details={details} close={()=>setOverview(false)} />
@@ -322,12 +342,30 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
         onChange={event => setHideUnassigned(!event.target.checked)} /> Show unassigned stores</label>}
       {service !== 'bet' && <label className="checkbox-row"><input type="checkbox" checked={showBases}
         onChange={event => setShowBases(event.target.checked)} /> Show technician home bases and include in map downloads</label>}
-      <MapDownload title={serviceLabels[service] + ' assignments'} filename={service + '_assignment_map.html'}
+      {service==='bet' && <label className="checkbox-row"><input type="checkbox" checked={showCompletion}
+        onChange={event=>{setShowCompletion(event.target.checked);setCompletionNotice('')}} /> Show BET service completion halos</label>}
+      <MapDownload title={serviceLabels[service] + ' assignments' + (completion.data ? ' · '+completion.data.year+' · '+display : '')}
+        filename={service + '_assignment_map.html'} haloFor={haloFor}
         stores={visible} areas={areas} bases={shownBases} color={color} selected={selected} details={details}
-        disabled={basesEnabled && !baseResult.data} label={row => row[service] || row[service + '_team'] || 'Unassigned'}>
+        disabled={(basesEnabled && !baseResult.data) || completion.pending} label={row => row[service] || row[service + '_team'] || 'Unassigned'}>
         Download visible map
       </MapDownload>
     </div>
+    {enabled && <div className="filterbar">
+      <form className="filterbar" key={serviceYear || completion.data?.year} onSubmit={event=>{
+        event.preventDefault();setCompletionNotice('');setServiceYear(new FormData(event.currentTarget).get('year'))
+      }}>
+        <label className="select-control">BET service year<input type="number" min="2000" max="2200" name="year" required
+          defaultValue={serviceYear||completion.data?.year} /></label>
+        <Button type="submit">Load service year</Button>
+      </form>
+      {completion.data ? <>
+        <Select label="BET completion display" value={display} onChange={setDisplay}
+          options={['Overall Completion',...Object.values(completion.data.services)]} />
+        <span>{display==='Overall Completion'?'Yellow ring · one complete. Green ring · both complete.':'Green ring · '+display+' complete.'}</span>
+        <span>Select one store to log or correct service.</span>
+      </> : <Pending error={completion.error && 'BET service status unavailable. You can still use the assignment map.'}/>}
+    </div>}
     {search && (employee || hideUnassigned) && <p role="status">Searching all mapped stores. Clear search to restore assignment filters.</p>}
     {basesEnabled && (!baseResult.data ? <Pending error={baseResult.error} /> :
       <p className="thresholds">{shownBases.length} mapped bases in this view. Map downloads with bases contain private location information.</p>)}
@@ -338,7 +376,7 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
       clusterStores={visible.length >= 500 && groupMarkers}
       areas={areas} stores={visible} focusStores={Boolean(search)}
       fitKey={JSON.stringify([service, employee, areaType, search, hideUnassigned,includeUnassigned])} selected={selected} onSelection={setSelected} onStore={toggleStore}
-      colorFor={color} describe={details} bases={shownBases} /></Suspense>
+      colorFor={color} haloFor={haloFor} describe={details} bases={shownBases} /></Suspense>
     <div className="map-legend" aria-label="Technician legend">
       <Button aria-pressed={employee === 'unassigned'} onClick={() => setEmployee(employee === 'unassigned' ? '' : 'unassigned')}><i style={{ background: technicianColor(null) }} />Unassigned</Button>
       {technicians.map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}
@@ -379,6 +417,11 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
       <Button icon={Download} onClick={() => exportSelection(selectedStores, service)}>Export selected stores</Button>
       <Button onClick={() => setSelected([])}>Clear selection</Button></div>}
   </Panel>
+  {enabled && completionNotice && <p role="status">{completionNotice}</p>}
+  {completion.data && selectedStores.length===1 && statuses.has(selectedStores[0].id) &&
+    <Suspense fallback={<Pending />}><BetMapCompletion key={selectedStores[0].id+':'+completion.data.year}
+      data={completion.data} base={betBase} selectedStore={selectedStores[0].id} onExpired={onExpired}
+      onSaved={message=>{setCompletionNotice('Store '+selectedStores[0].store_number+' · '+message);refresh()}} /></Suspense>}
   {showBrand && service === 'bet' && <Suspense fallback={<Pending />}>
     <BrandAreas path={path} revision={revision} onExpired={onExpired}
       onSaved={() => { setEmployee(''); setSelected([]); setEditor(null); setShowAuto(false); refresh() }}

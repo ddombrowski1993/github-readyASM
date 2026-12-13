@@ -5,13 +5,13 @@ import viewer from './assignmentMapViewer.js?raw'
 
 // The file runs independently of the login session. Store values are inert JSON,
 // never HTML, JavaScript source, remote asset URLs or external map parameters.
-export function downloadMap({ title, filename, stores, areas = [], bases = [], color, label, details, selected = [] }) {
+export function downloadMap({ title, filename, stores, areas = [], bases = [], color, label, details, selected = [], haloFor }) {
   const checked = new Set(selected)
   const content = {
     title,
     stores: stores.map(row => ({
       point: [row.latitude, row.longitude], name: 'Store ' + row.store_number, label: label(row),
-      color: color(row), selected: checked.has(row.id), lines: details(row).filter(Boolean),
+      color: color(row), halo: haloFor?.(row), selected: checked.has(row.id), lines: details(row).filter(Boolean),
     })),
     areas: areas.filter(area => ['Polygon', 'MultiPolygon'].includes(area.geometry?.type))
       .map(area => ({ name: area.area_name, color: area.color,

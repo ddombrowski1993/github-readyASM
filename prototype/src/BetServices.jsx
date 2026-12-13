@@ -257,7 +257,7 @@ function ServiceMap({ data, base, revision, onExpired, onSaved }) {
   </Panel>
 }
 
-function Completion({ data, base, selectedStore, scopedStores, onExpired, onSaved }) {
+export function Completion({ data, base, selectedStore, scopedStores, onExpired, onSaved }) {
   const [query, setQuery] = useState('')
   const [identifier, setIdentifier] = useState('')
   const [busy, setBusy] = useState(false)
@@ -281,9 +281,10 @@ function Completion({ data, base, selectedStore, scopedStores, onExpired, onSave
     setNotice(null)
     try {
       const result = await post(base, payload)
-      setNotice({ text: correcting ? 'Completion voided. The original entry remains in history.'
-        : `Saved ${result.created.length} new service completions.` })
-      onSaved()
+      const text = correcting ? 'Completion voided. The original entry remains in history.'
+        : `Saved ${result.created.length} new service completions.`
+      setNotice({ text })
+      onSaved(text)
     } catch (failure) {
       if (failure.status === 401) onExpired()
       else setNotice({ error: true, text: failure.message })

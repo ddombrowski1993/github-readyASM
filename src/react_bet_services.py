@@ -148,7 +148,7 @@ def dashboard(session, params):
             "credit": daily_productivity(records)}
 
 
-def tracker(session, year, actor):
+def tracker(session, year, actor, *, territories=False):
     data = read_bet_service_data(session, year)
     rows = service_status_rows(data)
     assigned = [row for row in rows if row["bet_assigned"] and row["field_service"]]
@@ -157,16 +157,24 @@ def tracker(session, year, actor):
     corrections = [{"id": row["id"], "store_id": row["store_id"], "type": row["service_type"], "date": row["completed_date"]}
                    for row in data["completions"] if row["active"] and (can_override or row["entered_by_user_id"] == actor.user_id)]
     roles = {"brand", "brand enhancement", "bet", "afm", "brand technician", "brand enhancement technician"}
-    return {
+    common = {
         "year": year, "today": today, "services": SERVICES, "stores": rows,
-        "totals": service_totals(assigned), "teams": team_progress(assigned), "technicians": team_progress(assigned, by="technician"),
-        "today_credit": daily_productivity(completion_report(data, today, today)),
-        "annual_credit": daily_productivity([row for row in data["completions"] if row["active"]]),
         "corrections": corrections, "can_override": can_override,
         "credit_technicians": [row for row in data["employees"] if row["active"]
                                and str(row["role"] or "").strip().lower() in roles] if can_override else [],
         "credit_teams": [row for row in data["teams"] if row["active"] and row["type"] == "Brand Enhancement"] if can_override else [],
     }
+    if territories:
+        fields = {"id", "store_number", "owner_label", "bet_assigned", "total_services_completed", "remaining_services"}
+        fields.update(service + suffix for service in SERVICES for suffix in ("_date","_applicable","_complete","_credited_to"))
+        modes = ["Overall Completion", *SERVICES.values()]
+        common["stores"] = [{**{key: row[key] for key in fields},
+                             "rings": {mode: completion_halo_color(row, mode) for mode in modes}} for row in rows]
+        return common
+    return {**common,
+            "totals": service_totals(assigned), "teams": team_progress(assigned), "technicians": team_progress(assigned, by="technician"),
+            "today_credit": daily_productivity(completion_report(data, today, today)),
+            "annual_credit": daily_productivity([row for row in data["completions"] if row["active"]])}
 
 
 def write_completion(session, actor, payload):
