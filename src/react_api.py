@@ -3358,6 +3358,7 @@ def equipment_snapshot(request):
             session, snapshot, filters, query, page, release_month, technician,
             order_technician=assignee, open_only=scope == "open",
             orders_only=request.query_params.get("orders_only") == "1",
+            schedule_source=request.query_params.get("source"),
             profile=" ".join(str(actor.get(key) or "") for key in ("first_name", "last_name")),
         ))
 

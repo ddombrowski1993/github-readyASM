@@ -319,7 +319,7 @@ def dashboard_equipment(session, snapshot, filters, detailed):
 def _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, open_only, query, page):
     if release_month in release_months:
         if technician is not None:
-            frame = frame[frame["technician"].eq(technician)]
+            frame = frame[frame["release_technician"].eq(technician)]
         months = {value: equipment_schedule.release_month(value, cycle) for value in frame["dispatched"].unique()}
         dispatched_month = frame["dispatched"].map(months)
         frame = frame[dispatched_month.astype(str).eq(release_month)]
@@ -340,22 +340,28 @@ def _equipment_orders(frame, cycle, release_months, release_month, technician, o
 
 
 def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None,
-                       *, order_technician=None, open_only=False, profile="", orders_only=False):
+                       *, order_technician=None, open_only=False, profile="", orders_only=False, schedule_source=None):
     cycle = snapshot["cycle"].replace("-H", " H")
     try:
         release_months = [month.isoformat() for month in metrics.cycle_months(cycle)]
     except ValueError:
         release_months = []
     if orders_only:
-        # Paging the register needs neither employee classifications nor staffing and hierarchy metrics.
-        frame = equipment_storage.work_orders(session, snapshot["id"], columns=[*metrics.DETAIL_COLUMNS, "director", "rsm"])
+        # Only a release drill-down needs directory alias resolution on register pages.
+        frame = equipment_storage.work_orders(session, snapshot["id"], columns=[*metrics.DETAIL_COLUMNS, "director", "rsm", "technician_key", "is_person"])
         metrics.normalize_reporting_names(frame)
+        if technician is not None:
+            names = roster.release_labels(session, frame, equipment_storage.configuration(session))
+            frame["release_technician"] = frame.technician_key.map(names)
         frame["open"] = frame["status"].isin(metrics.OPEN)
         for key in (*ORG_FILTERS, "status", "technician"):
             if key in filters:
                 frame = frame[frame[key].eq(filters[key])]
         return _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, open_only, query, page)
     frame, configuration = equipment_reporting_data(session, snapshot)
+    release_labels = roster.release_labels(session, frame, configuration)
+    frame["release_technician"] = frame.technician_key.map(release_labels)
+    regional_orders = frame
     profile_key = metrics.person_key(profile)
     matches = frame.loc[frame["asm_key"].eq(profile_key), "asm"].dropna().unique()
     my_team = matches[0] if profile_key and len(matches) == 1 else None
@@ -411,10 +417,29 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
                  for key in (*ORG_FILTERS, "technician")}
     filtered = frame
     undated = set()
+    expected = {}
+    released = filtered.assign(technician=filtered.release_technician,
+                               technician_key=filtered.release_technician.map(metrics.person_key))
+    if release_months and schedule_source and schedule_source != "none":
+        sources, _ = equipment_schedule_choices(session, cycle)
+        if any(option["value"] == schedule_source for option in sources):
+            _, _, plan = equipment_schedule_source(session, cycle, schedule_source)
+            _, _, plan = equipment_schedule_scope(session, cycle, regional_orders, filters, plan)
+            aliases = configuration.get("aliases") or {}
+            selected_names = set(released.technician) if "technician" in filters else None
+            for stop in plan.itertuples():
+                key = metrics.person_key(stop.scheduled_technician)
+                if not key:
+                    continue
+                name = release_labels.get(key, release_labels.get(aliases.get(key), stop.scheduled_technician))
+                if selected_names is not None and name not in selected_names:
+                    continue
+                expected.setdefault(name, set()).add(str(stop.scheduled_month)[:10])
     if release_months:
         invalid = {label for label in filtered.dispatched.unique() if not equipment_schedule.release_month(label, cycle)}
-        undated = set(filtered.loc[filtered.dispatched.isin(invalid), "technician"])
+        undated = set(released.loc[released.dispatched.isin(invalid), "technician"])
     return {
+        "scheduled_evidence": {name: sorted(values) for name, values in expected.items()},
         "undated_assignees": sorted(undated),
         "thresholds": metrics.configured_completion_thresholds(configuration), "totals": json_records(pd.DataFrame([totals]))[0],
         "filters": choices, "summary": summaries,
@@ -431,8 +456,8 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         "benchmarks": json_records(pd.DataFrame([benchmark]))[0],
         "criteria": {"heavy": thresholds.heavy, "low": thresholds.low, "gap": thresholds.gap},
         "release_months": release_months,
-        "reported_people": _options(filtered[filtered["is_person"]], "technician"),
-        "released_progress": json_records(equipment_schedule.released_monthly_progress(filtered, cycle)) if release_months else [],
+        "reported_people": _options(released[released["is_person"]], "technician"),
+        "released_progress": json_records(equipment_schedule.released_monthly_progress(released, cycle)) if release_months else [],
         **_equipment_orders(filtered, cycle, release_months, release_month, technician, order_technician, open_only, query, page),
     }
 
@@ -447,6 +472,10 @@ def equipment_schedule_choices(session, cycle):
                 "start": str(run.cycle_start), "end": str(run.cycle_end),
                 "revised": str(run.updated_at or run.created_at or "")[:10], "stores": run.store_count,
                 "technicians": run.technician_count} for run in runs]
+    current = [run for run in runs if run.status.strip().casefold() in equipment_schedule.CURRENT_SCHEDULES]
+    if len(current) > 1:
+        sources.append({"value": "combined", "label": f"Combined current schedules · {len(current)} runs",
+                        "runs": [run.id for run in current]})
     if reference_count:
         sources.append({"value": "reference", "label": "Imported schedule reference"})
     sources.append({"value": "none", "label": "No schedule selected"})
@@ -460,6 +489,9 @@ def equipment_schedule_source(session, cycle, source):
         raise ValueError("That schedule source is unavailable in this reporting cycle.")
     if source == "none":
         plan = equipment_schedule.reference_schedule([])
+    elif source == "combined":
+        current = [run for run in runs if run.status.strip().casefold() in equipment_schedule.CURRENT_SCHEDULES]
+        plan = equipment_schedule.read_schedules(session, current, cycle)
     elif source == "reference":
         plan = equipment_schedule.reference_schedule(equipment_storage.reference(session, cycle, "schedule"))
     else:

@@ -22,7 +22,8 @@ REFERENCE_FIELDS = {
 SCHEDULE_COLUMNS = ["store", "scheduled_technician", "scheduled_month", "address", "current_pmt", "ambiguous_schedule"]
 STORE_METRICS = ["total", "eligible", "closed", "open", "wip", "cancelled", "unknown", "other"]
 HISTORICAL = ("snapshot", "historical", "archived")
-SCHEDULE_STATUSES = ("published", "imported", *HISTORICAL)
+CURRENT_SCHEDULES = ("published", "active", "current", "imported")
+SCHEDULE_STATUSES = (*CURRENT_SCHEDULES, *HISTORICAL)
 MISSING = "No Matching Data"
 COMPLETE = "Fully Complete"
 PARTIAL = "Partially Complete"
@@ -88,14 +89,30 @@ def schedule_runs(session, cycle, store_ids=None):
 
 
 def read_schedule(session, run, cycle, store_ids=None):
-    if run is None:
+    return read_schedules(session, [run] if run is not None else [], cycle, store_ids)
+
+
+def read_schedules(session, runs, cycle, store_ids=None):
+    """Filter each run to the reporting cycle before breaking ties across stores."""
+    if not runs:
         return pd.DataFrame(columns=SCHEDULE_COLUMNS)
-    historical = run.status.strip().casefold() in HISTORICAL
-    # The canonical reader supplies the same tie-breaking as the PMT scheduler.
-    all_rows = get_current_active_pmt_schedule_rows(
-        run.id, include_completed=True, session=session, deduplicate=False, include_snapshot=historical,
-        allowed_store_ids=store_ids,
-    )
+    historical = runs[0].status.strip().casefold() in HISTORICAL
+    if len(runs) > 1 and any(run.status.strip().casefold() not in CURRENT_SCHEDULES for run in runs):
+        raise ValueError("Compare historical versions separately from current schedules.")
+    months = cycle_months(cycle)
+    last = months[-1]
+    end = last.replace(day=calendar.monthrange(last.year, last.month)[1])
+    parts = []
+    for run in runs:
+        rows = get_current_active_pmt_schedule_rows(
+            run.id, start_date=months[0], end_date=end, include_completed=True, session=session,
+            deduplicate=False, include_snapshot=historical, allowed_store_ids=store_ids,
+        )
+        if not rows.empty:
+            parts.append(rows)
+    if not parts:
+        return pd.DataFrame(columns=SCHEDULE_COLUMNS)
+    all_rows = pd.concat(parts, ignore_index=True)
     selected = canonicalize_current_pmt_rows(
         all_rows, include_completed=True, include_snapshot=historical,
     )
@@ -207,8 +224,12 @@ def release_month(value, cycle):
     for month in months:
         names[month.strftime("%B").casefold()] = month
         names[month.strftime("%b").casefold()] = month
-    if text.casefold() in names:
-        return names[text.casefold()]
+    normalized = re.sub(r"^sept\b", "sep", text.casefold()).rstrip(".")
+    if normalized in names:
+        return names[normalized]
+    numeric = re.fullmatch(r"(0?[1-9]|1[0-2])(?:\.0+)?", normalized)
+    if numeric:
+        return next((month for month in months if month.month == int(numeric.group(1))), None)
     match = re.fullmatch(r"(20\d{2})[-/](\d{1,2})", text)
     if match:
         candidate = pd.to_datetime(f"{match.group(1)}-{int(match.group(2)):02d}-01", errors="coerce")

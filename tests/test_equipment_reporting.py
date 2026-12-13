@@ -187,6 +187,9 @@ def test_dispatched_month_progress_uses_release_month_not_schedule_month():
     assert angel_july["total"] == 2 and angel_july["closed"] == 1 and angel_july["open"] == 1
     assert angel_july["completion"] == .5
     assert schedule.release_month("August", "2026 H2") == date(2026, 8, 1)
+    for label in ("Sept", "SEPT.", "Sep.", "Sept 2026", "09", "9.0", "2026-09-25"):
+        assert schedule.release_month(label, "2026 H2") == date(2026, 9, 1)
+    assert schedule.release_month("2025-09-01", "2026 H2") is None
 
 
 def test_all_reported_store_progress_does_not_depend_on_schedule_coverage():

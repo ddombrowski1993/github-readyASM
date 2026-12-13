@@ -50,3 +50,17 @@ def ranking(frame, mode):
     rows["technician_key"] = rows.directory_id.astype(int).astype(str)
     rows["technician"] = rows.directory_name
     return metrics.assignee_population(rows, mode)
+
+
+def release_labels(session, frame, config):
+    """Map unambiguous reporting aliases to one label while keeping source rows intact."""
+    identities = identify(session, frame[["technician_key", "technician", "is_person"]].drop_duplicates(), config)
+    resolved = identities.directory_id.notna() & identities.is_person
+    labels = identities.technician.copy()
+    labels.loc[resolved] = identities.loc[resolved, "directory_name"]
+    # Two different employee numbers can identify different technicians of the same name.
+    counts = identities[resolved].groupby("directory_name")["directory_id"].nunique()
+    ambiguous = resolved & labels.isin(counts[counts.gt(1)].index)
+    for index in identities.index[ambiguous]:
+        labels.loc[index] += f" (#{int(identities.at[index, 'directory_id'])})"
+    return dict(zip(identities.technician_key, labels))

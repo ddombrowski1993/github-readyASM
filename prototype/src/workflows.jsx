@@ -1740,7 +1740,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial, reme
   const scheduleFilters = { ...filters, ...(overviewTech && { overview_technician: overviewTech }) }
   const root = base + '/' + snapshot.id + '?'
   const [defaults, setDefaults] = useState(() => ({ ...orderFilters, ...releaseFilters }))
-  const { data, error, pending } = useResource(root + new URLSearchParams({ ...scope, ...defaults }), onExpired, true)
+  const { data, error, pending } = useResource(root + new URLSearchParams({ ...scope, ...defaults, source:selectedRun?.value || 'none', rev:referenceRevision }), onExpired, true)
   const separateOrders = release || query || page !== 1 || defaults.order_technician !== assignee || defaults.order_scope !== orderFilters.order_scope || (defaults.dispatch_month || '') !== dispatch
   const register = useResource(separateOrders && !pending && !error ? root + new URLSearchParams({
     ...scope, ...releaseFilters, ...orderFilters, q: query, page, orders_only: 1,
@@ -2830,6 +2830,9 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
       <Select label="Schedule source" value={data.source} options={data.sources} onChange={setSource} />
       <Select label="Completion measure" value={mode} options={['Work orders', 'Fully completed stores']} onChange={setMode} />
     </div>
+    {data.source === 'combined' && <p>Current runs {data.sources.find(s=>s.value==='combined').runs.map(id=>'#'+id).join(', ')}.
+      Each store counts once using the scheduler’s active-stop, current-owner and recency rules. Review duplicate stops in the store details.
+      Historical versions and reference uploads are separate.</p>}
     {data.source !== 'none' && <p><strong>{data.coverage.scheduled_technicians} scheduled technicians · {data.coverage.scheduled_stores} stores</strong>
       {' · '}{data.coverage.unmatched_scheduled_stores} stores without matching reporting records. Not Assigned applies only to this schedule.</p>}
     <p>Uses months from the PMT schedule. Stores without eligible reporting work orders are excluded from the store completion percentage.</p>
@@ -2975,12 +2978,15 @@ function EquipmentReleaseHeatmap({ data, release, onSelect }) {
     if (!technicians.has(row.technician)) technicians.set(row.technician, new Map())
     technicians.get(row.technician).set(row.release_month.slice(0, 10), row)
   }
+  for (const name of Object.keys(data.scheduled_evidence)) {
+    if (!technicians.has(name)) technicians.set(name,new Map())
+  }
   const covered = new Set(data.released_progress.map(row => row.release_month.slice(0,10)))
   const uncertain = new Set(data.undated_assignees)
-  const missing = (name, month) => !covered.has(month) || uncertain.has(name) ? 'No Reporting Data' : 'Not Assigned'
+  const missing = (name, month) => !covered.has(month) || uncertain.has(name) || data.scheduled_evidence[name]?.includes(month) ? 'No Reporting Data' : 'Not Assigned'
   const selectedRow = release && technicians.get(release.technician)?.get(release.month)
   return <Panel title="Work order completion by release month">
-    <p>Uses the workbook’s Month Dispatched field, independent of schedule month. Not Assigned means no assignment in this filtered snapshot for a reported month. Missing or out-of-cycle dispatch dates leave attribution uncertain. Select a cell to inspect its work orders.</p>
+    <p>Uses the workbook’s Month Dispatched field, independent of schedule month. Not Assigned means no assignment in this filtered snapshot for a reported month. Scheduled work without a matching release, missing months and unclear dispatch dates show No Reporting Data. Schedule dates never supply a release date. Select a cell to inspect its work orders.</p>
     {!!technicians.size && <div className="filterbar">
       <Select label="Reported technician for release" value={release?.technician ?? ''}
         options={[{ value: '', label: 'All technicians' }, ...Array.from(technicians.keys()).filter(Boolean)]}

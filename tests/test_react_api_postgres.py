@@ -12244,7 +12244,16 @@ def test_equipment_current_and_historical_roster(api_environment):
         comparison = reports.equipment_performance(session, snapshot, "", {}, {"group": "Technician", "roster": HISTORICAL}, 1)
         assert comparison["total"] == 2 and comparison["benchmarks"]["completion"] == .75
         assert comparison["rows"][0]["name"] == "Second PMT" and comparison["rows"][0]["completion"] == 1
-        assert reports.equipment_overview(session, snapshot, {}, "", 1)["totals"]["total"] == 6
+        session.execute(text("update equipment_reporting_work_orders set dispatched='01' where wo like 'WO-%'"))
+        overview = reports.equipment_overview(session, snapshot, {}, "", 1, schedule_source="1")
+        assert overview["totals"]["total"] == 6
+        january = [row for row in overview["released_progress"] if row["technician"] == "Field Technician"]
+        assert len(january) == 1 and january[0]["completion"] == pytest.approx(2/3)
+        for only in (False, True):
+            release = reports.equipment_overview(session, snapshot, {}, "", 1, "2027-01-01", "Field Technician",
+                                                 orders_only=only)
+            assert {row["wo"] for row in release["orders"]} == {"WO-complete", "WO-open", "Field T"}
+        assert overview["scheduled_evidence"] == {"Field Technician":["2027-01-01"]}
         session.execute(text("update employees set active=false"))
         assert reports.equipment_team(session, snapshot, {}, {}, 1)["ranked"] == []
 
@@ -12562,3 +12571,50 @@ def test_draft_route_sequences(api_environment, monkeypatch):
 def test_pmt_sequences_browser(api_environment, monkeypatch):
     seed_draft_routes(api_environment)
     run_browser_workflow(monkeypatch, "pmt_sequences.cjs", timeout=480)
+
+
+def test_equipment_combined_cycle_scope(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into stores (store_number, active, created_at, updated_at)
+            values ('202',true,now(),now()),('303',true,now(),now()),('404',true,now(),now());
+            insert into pmt_schedule_runs
+                (run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('Overflow','2027-01-01','2027-12-31',12,8,'Current',now(),now()),
+                   ('Other route','2027-01-01','2027-06-30',6,8,'Active',now(),now()),
+                   ('Original','2027-01-01','2027-06-30',6,8,'Historical',now(),now());
+            insert into schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                 pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-01',1,2,2,3,'PMT','Completed',false,now(),now()),
+                   (1,'2027-09-01',1,2,1,3,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-04-01',1,1,2,4,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-05-01',1,3,2,4,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-05-02',1,4,2,5,'PMT','Scheduled',false,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/1/planned"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        assert client.get(path).json()["source"] == "1"
+        current = client.get(path, params={"source":"3"}).json()["stores"]
+        assert len(current) == 1 and current[0]["store"] == "202" and not current[0]["ambiguous_schedule"]
+        response = client.get(path, params={"source":"combined"})
+        assert response.is_success, response.text
+        report = response.json()
+        assert report["coverage"]["scheduled_technicians"] == 2
+        assert report["coverage"]["scheduled_stores"] == 3
+        assert report["coverage"]["unmatched_scheduled_stores"] == 2
+        stores = {row["store"]:row for row in report["stores"]}
+        assert set(stores) == {"101","202","303"}
+        assert stores["101"]["scheduled_technician"] == "Field Technician"
+        assert stores["101"]["ambiguous_schedule"]
+        assert stores["202"]["scheduled_month"].startswith("2027-01")
+        assert stores["303"]["completion_status"] == "No Matching Data"
+        evidence = client.get(path.removesuffix("/planned"), params={"source":"combined"}).json()["scheduled_evidence"]
+        assert evidence == {"Field Technician":["2027-01-01"], "Second PMT":["2027-01-01", "2027-05-01"]}
+        assert client.get(path.replace("/3/", "/4/"), params={"source":"combined"}).status_code == 403
