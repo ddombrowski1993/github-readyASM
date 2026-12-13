@@ -1145,6 +1145,9 @@ function WorkOrderImport({ path, onExpired, onImported }) {
       </details>}
     </details>}
     {digest && <Panel title="Work-order validation preview">
+      {preview.previous_upload && <p>Comparing against upload #{preview.previous_upload}.</p>}
+      {preview.same_worksheet && <p role="alert">This file and worksheet match the latest upload.
+        Importing again creates another history entry. Check the mapping before continuing.</p>}
       <div className="import-counts">{[
         ['Rows', validation.rows], ['Unique work orders', validation.unique_work_orders],
         ['Duplicate rows', validation.duplicate_row_count], ['Repeated work order IDs', validation.duplicate_unique_work_order_ids],

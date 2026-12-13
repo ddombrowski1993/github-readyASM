@@ -1172,11 +1172,14 @@ def work_order_import(session, slug, actor, filename, payload, params):
     if params.get("confirm") == "true" and session.get_bind().dialect.name == "postgresql":
         # Keep the reviewed duration bounds stable through the importer’s second read.
         session.execute(text("set local lock_timeout = '2s'"))
+        orders.lock_work_order_import(session, slug)
         session.execute(text("lock table pm_work_order_duration_rules in share mode"))
     rules = orders.duration_rules(session, slug)
     normalized = orders.apply_duration_rules(orders.normalize_records(incoming, mapping), rules)
     validation = orders.validate_normalized(normalized, mapping, ambiguous)
-    metadata = json.dumps([slug, filename, sheet, mapping, rules], sort_keys=True).encode()
+    previous = orders.latest_upload_run(session, slug)
+    previous_id = previous.id if previous else None
+    metadata = json.dumps([slug, filename, sheet, mapping, rules, previous_id], sort_keys=True).encode()
     digest = sha256(metadata + b"\0" + payload).hexdigest()
     ids = normalized["work_order_id"]
     duplicates = normalized[ids.ne("") & ids.duplicated(keep=False)]
@@ -1189,12 +1192,15 @@ def work_order_import(session, slug, actor, filename, payload, params):
         return work_order_workbook(columns, rows)
     if params.get("confirm") == "true":
         if digest != params.get("digest") or not validation["can_import"]:
-            raise ValueError("Validate this workbook, worksheet, and mapping before importing.")
+            raise ValueError("Validate this workbook again. The file, mapping, duration rules or latest upload may have changed.")
         return orders.import_work_order_snapshot(session, slug, actor, normalized, filename, payload, sheet)
     preview_fields = ["work_order_id", "record_number", "store_number", "created_at", "status", "normalized_status",
                       "category", "subcategory", "line_of_service", "work_type", "pm_technician", "closed_by",
                       "actual_work_duration_minutes", "duration_status"]
     return {"sheets": sheets, "sheet": sheet, "columns": columns, "mapping": mapping,
+            "previous_upload": previous_id,
+            "same_worksheet": bool(previous and previous.worksheet_name == sheet
+                                   and previous.file_hash == sha256(payload).hexdigest()),
             "fields": [{"key": key, "label": orders.FIELD_LABELS.get(key, key)} for key in orders.NORMALIZED_FIELDS],
             "validation": validation, "digest": digest, "rows": json_records(normalized[preview_fields].head(50)),
             "duplicate_preview_count": len(duplicates),

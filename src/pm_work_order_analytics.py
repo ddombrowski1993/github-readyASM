@@ -634,10 +634,14 @@ def import_and_compare(df, filename, file_bytes, worksheet_name):
         return import_work_order_snapshot(session, key, current_user_label(), df, filename, file_bytes, worksheet_name)
 
 
-def import_work_order_snapshot(session, key, actor, df, filename, file_bytes, worksheet_name):
+def lock_work_order_import(session, key):
     if session.bind.dialect.name == "postgresql":
         session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext(:key))"),
                         {"key": f"work-order-import:{key}"})
+
+
+def import_work_order_snapshot(session, key, actor, df, filename, file_bytes, worksheet_name):
+    lock_work_order_import(session, key)
     now = datetime.utcnow()
     current = apply_duration_rules(dedupe_work_orders(df[df["work_order_id"].ne("")].copy()), duration_rules(session, key))
     file_hash = hashlib.sha256(file_bytes).hexdigest()

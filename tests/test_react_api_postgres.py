@@ -10021,6 +10021,12 @@ def test_work_order_import_persists_baseline_and_changes(api_environment, monkey
         second = workbook("Closed Complete")
         assert client.post(path, params=confirm, headers=headers, content=second).status_code == 400
         assert client.post(path, params=confirm, headers=headers, content=first).json()["baseline"]
+        replay = client.post(path, params=confirm, headers=headers, content=first)
+        assert replay.status_code == 400 and "latest upload" in replay.text
+        repeat = client.post(path, params=params, headers=headers, content=first).json()
+        assert repeat["same_worksheet"] and repeat["previous_upload"] == 1
+        assert repeat["digest"] != confirm["digest"]
+        assert client.get(path.replace("/import", "/history")).json()["total"] == 1
         second_digest = client.post(path, params=params, headers=headers, content=second).json()["digest"]
         updated = client.post(path, params={**confirm, "digest": second_digest}, headers=headers, content=second)
         assert updated.status_code == 200 and updated.json()["newly_closed_count"] == 1
