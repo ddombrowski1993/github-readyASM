@@ -1,6 +1,34 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Pending, post, useResource } from './live'
-import { Button, Panel } from './ui'
+import { Button, Panel, SearchBox, Select } from './ui'
+import { Pager } from './workflows'
+
+function PriorAssignments({ path, data, onExpired }) {
+  const [page, setPage] = useState(1)
+  const [status, setStatus] = useState('')
+  const [text, setText] = useState('')
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(text), 250)
+    return () => clearTimeout(timer)
+  }, [text])
+  const first = !status && !query && page === 1
+  const params = new URLSearchParams({ comparison: data.version, q: query, status, page })
+  const review = useResource(first || query !== text ? null : path + '?' + params, onExpired)
+  const results = first ? { rows: data.priorOwners, total: data.total } : review.data
+  return <section aria-label="Store comparisons">
+    <div className="filterbar">
+      <SearchBox placeholder="Search store or PMT…" value={text} onChange={value => { setText(value); setPage(1) }} />
+      <Select label="Assignment comparison" value={status} onChange={value => { setStatus(value); setPage(1) }}
+        options={[{value:'',label:'All comparisons'}, 'Changed', 'Same', 'Unmatched']} />
+    </div>
+    {query !== text || !results ? <Pending error={review.error} /> : <>
+      <ul>{results.rows.map((item, i) => <li key={i}><strong>Store {item.Store}</strong> · {item.Comparison}
+        {' · '}{item['Previous PMT']} → {item['Current PMT']}</li>)}</ul>
+      <Pager page={page} total={results.total} setPage={setPage} allowJump />
+    </>}
+  </section>
+}
 
 export default function WorkspaceUndo({ workspace, name, onExpired, onClose, onRestored }) {
   const path = 'workspaces/' + workspace + '/undo'
@@ -30,8 +58,7 @@ export default function WorkspaceUndo({ workspace, name, onExpired, onClose, onR
       <p role="alert">This older backup omits the published route. Automatic undo is blocked to keep assignments and schedules together.</p>
       <p><strong>{data.changed} changed</strong> · {data.unmatched} unmatched · {data.total} stores in the backup.
         Comparison uses current employee names and includes later edits.</p>
-      <ul>{data.priorOwners.map((item, i) => <li key={i}><strong>Store {item.Store}</strong> · {item.Comparison}
-        {' · '}{item['Previous PMT']} → {item['Current PMT']}</li>)}</ul>
+      <PriorAssignments key={data.version} path={path} data={data} onExpired={onExpired} />
       <a className="button" download href={'/api/' + path + '?recovery=assignments-' + data.version + '-1'}>
         Download all PMT comparisons · Excel</a>
     </> : data.analytics ? <>

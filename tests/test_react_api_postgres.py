@@ -11473,6 +11473,13 @@ def seed_prior_assignments(engine):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_prior_assignments_browser(api_environment, monkeypatch):
     seed_prior_assignments(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.undo_snapshots set snapshot_json = jsonb_set(snapshot_json::jsonb, '{stores}',
+                (snapshot_json::jsonb->'stores') || (select jsonb_agg(jsonb_build_object(
+                 'id', n, 'store_number', 'Lost-' || n, 'assigned_pmt_employee_id', null))
+                 from generate_series(200,228) n))::text
+        """)
     run_browser_workflow(monkeypatch, "prior_assignments.cjs")
 
 
@@ -11487,6 +11494,13 @@ def test_prior_assignments(api_environment):
         assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
         data = client.get(path).json()
         assert data["changed"] == data["unmatched"] == 1
+        params = {"comparison": data["version"], "status": "Changed", "q": "field TECH"}
+        matches = client.get(path, params=params).json()
+        assert matches["total"] == 1 and matches["rows"][0]["Store"] == "101"
+        assert client.get(path, params=params | {"page": 2}).json()["rows"] == []
+        assert client.get(path, params=params | {"status": "Unmatched"}).json()["total"] == 0
+        assert client.get(path, params=params | {"status": "invalid"}).status_code == 400
+        assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403
         link = path + "?recovery=assignments-" + data["version"] + "-1"
         assert client.get(link.replace("/3/", "/1/")).status_code in (403,404)
         sheet = load_workbook(BytesIO(client.get(link).content)).active
@@ -11498,6 +11512,7 @@ def test_prior_assignments(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
             conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=null")
         assert client.get(link).status_code == 409
+        assert client.get(path, params=params).status_code == 409
         assert client.get(path).json()["changed"] == 0
 
 

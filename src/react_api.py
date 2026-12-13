@@ -1135,7 +1135,13 @@ def workspace_undo(request, payload=None):
             if payload is not None:
                 actor = confirm_workspace_access(request, session, actor, slug)
             export = request.query_params.get("recovery") if payload is None else None
-            result = latest(session, schema, actor, payload, slug=slug, export=export)
+            comparison = None
+            if "comparison" in request.query_params:
+                status = request.query_params.get("status", "")
+                if payload is not None or export is not None or status not in ("", "Changed", "Same", "Unmatched"):
+                    raise ApiError(400, "Choose a valid PMT comparison.")
+                comparison = (request.query_params["comparison"], *search_params(request), status)
+            result = latest(session, schema, actor, payload, slug=slug, export=export, comparison=comparison)
             if export is not None:
                 name = export.split("-", 1)[0]
                 return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

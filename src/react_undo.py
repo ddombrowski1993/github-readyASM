@@ -347,7 +347,7 @@ def _guard_removal(session, name, ids, installed):
                 raise TerritoryConflict("A map area still references a store that would be removed.")
 
 
-def _prior_owners(session, row, saved, slug, export):
+def _prior_owners(session, row, saved, slug, export, comparison=None):
     """Compare only identifiable stores. The old snapshot never captured a route."""
     from src.react_workflows import work_order_workbook
 
@@ -381,7 +381,17 @@ def _prior_owners(session, row, saved, slug, export):
         if export != f"assignments-{version}-1":
             raise TerritoryConflict("Refresh the review before downloading the latest comparison.")
         return work_order_workbook(list(rows[0]), rows)
-    return {"available": True, "priorOwners": rows[:10], "version": version, "total": len(rows),
+    if comparison is not None:
+        expected, query, page, status = comparison
+        if expected != version:
+            raise TerritoryConflict("Assignments changed. Refresh the undo review.")
+        if status not in ("", "Changed", "Same", "Unmatched"):
+            raise ValueError("Invalid comparison filter.")
+        query = query.casefold()
+        matches = [item for item in rows if (not status or item["Comparison"] == status)
+                   and (not query or any(query in item[key].casefold() for key in ("Store", "Previous PMT", "Current PMT")))]
+        return {"rows": matches[(page - 1) * 25:page * 25], "total": len(matches)}
+    return {"available": True, "priorOwners": rows[:25], "version": version, "total": len(rows),
             "changed": sum(item["Comparison"] == "Changed" for item in rows),
             "unmatched": sum(item["Comparison"] == "Unmatched" for item in rows)}
 
@@ -448,7 +458,7 @@ def _check_dashboard_stop(session, changes):
             raise TerritoryConflict("The same store is already scheduled for this date and service.")
 
 
-def latest(session, schema, actor, payload=None, *, slug=None, export=None):
+def latest(session, schema, actor, payload=None, *, slug=None, export=None, comparison=None):
     applying = payload is not None
     inspector = inspect(session.connection())
     installed = set(inspector.get_table_names(schema=schema))
@@ -463,6 +473,9 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
         from undo_snapshots where coalesce(action_label,'') not in ('Archived work order reversal','Work order data part v1')
         order by id desc limit 1
     """)).mappings().first() if "undo_snapshots" in installed else None
+    if comparison is not None and (not row or row["action_label"] != "PMT cycle assignment changes"
+                                   or applying or export is not None):
+        raise TerritoryConflict("The latest undo point changed. Refresh the undo review.")
     if not row:
         if applying or export is not None:
             raise TerritoryConflict("No undo point remains. Refresh the list.")
@@ -478,7 +491,7 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
         raise TerritoryConflict(INCOMPATIBLE) from None
     if row["action_label"] == "PMT cycle assignment changes":
         if not applying and isinstance(saved, dict) and saved.get("stores"):
-            return _prior_owners(session, row, saved, slug, export)
+            return _prior_owners(session, row, saved, slug, export, comparison)
         raise TerritoryConflict("This older undo point omits the published route. Review the schedule and assignments together.")
     if (row["action_label"] == "PM work order upload" and isinstance(saved, dict)
             and "pm_work_order_snapshots" in saved):

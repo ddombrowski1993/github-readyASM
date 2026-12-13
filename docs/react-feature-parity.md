@@ -30,6 +30,8 @@ Baseline `main` at `b0ed16c` against the deployed hybrid baseline at `b336ac1`. 
 
 ### Shared workspace controls
 
+- **Previous PMT ownership.** In Undo last change, every store from a legacy PMT owner-only snapshot is reviewable directly in React. Search by store or technician and filter by changed, unchanged or unmatched ownership. PostgreSQL verified workspace denial, invalid filters, a stale comparison, preserved Excel and blocked reversal. Three-role Chromium exercised mobile and desktop paging, filtering and download for 31 stores. Missing route data still prevents a safe automatic reversal.
+
 - **Map audit history.** React can search and page beyond the old 100-event window. Includes bulk assignments, clears, team anchors and technician deactivations. PostgreSQL and mobile/desktop Chromium verified all three roles against 105 map events, excluding an unrelated settings record. Verified workspace denial, invalid pages, PMT filters and both PMT assignment workbooks. The map history options request skips the older duplicate preview queries.
 - **Deferred report measurement.** Isolated PostgreSQL, 10,000 synthetic completed orders, one warmup and median of three reads with Python allocation tracing. Page one returned 25 rows in 221 ms with 350 KiB peak traced allocations. A one-match search took 280.7 ms and 87 KiB. Process peak was 237,732 KiB. These measurements cover the Python report function and local database only.
 
