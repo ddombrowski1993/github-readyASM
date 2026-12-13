@@ -428,12 +428,20 @@ def build_landscaping_preview(incoming, mapping, *, stores=None):
     return preview, summary
 
 
+def lock_assignments(conn):
+    if conn.dialect.name == "postgresql":
+        from sqlalchemy import text
+        conn.execute(text("select pg_advisory_xact_lock(hashtextextended(current_schema() || :suffix, 0))"),
+                     {"suffix": ":landscaping"})
+
+
 def apply_landscaping_import(preview, file_name, imported_by="", safe_update=True):
     from src.database import ensure_workspace_schema, get_database_url, get_engine
 
     ensure_landscaping_tables()
     engine = get_engine(get_database_url(), schema=ensure_workspace_schema())
     with engine.begin() as conn:
+        lock_assignments(conn)
         return write_landscaping_import(conn, preview, file_name, imported_by, safe_update)
 
 
@@ -682,6 +690,7 @@ def manual_assign_store(store_id, vendor_name, schedule="", source="Manual corre
     ensure_landscaping_tables()
     engine = get_engine(get_database_url(), schema=ensure_workspace_schema())
     with engine.begin() as conn:
+        lock_assignments(conn)
         apply_manual_assignment(conn, store_id, vendor_name, schedule, source)
 
 

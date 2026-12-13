@@ -19,14 +19,14 @@ export default function Landscaping({ workspace, onExpired }) {
   const [revision, setRevision] = useState(0)
   const base = 'workspaces/' + workspace + '/landscaping'
   const path = base + '?' + new URLSearchParams({ ...filters, q: query, revision })
-  const { data, error } = useResource(path, onExpired, true)
+  const { data, error } = useResource(path, onExpired)
   const change = (key, value) => { setFilters(current => ({ ...current, [key]: value })); setPage(1) }
   const columns = { 'Landscaping Vendor': 'Vendor', Stores: 'Stores', '% of Landscaping Stores': 'Share of stores' }
   const largest = data?.summary.find(row => row['Landscaping Vendor'] !== 'Unassigned')
   return <><h1>Landscaping</h1>
     <details className="panel"><summary>Import landscaping assignments</summary>
       <LandscapingImport path={base + '/import'} onExpired={onExpired} onSaved={() => {
-        setPage(1); setRevision(value => value + 1)
+        setEditing(null); setPage(1); setRevision(value => value + 1)
       }} />
     </details>
     {data && <div className="stats">{[
@@ -53,11 +53,10 @@ export default function Landscaping({ workspace, onExpired }) {
         {Object.entries({ territories: 'Vendor territory shading', labels: 'Vendor labels', unassigned: 'Unassigned stores' })
           .map(([key, label]) => <label key={key}><input type="checkbox" checked={filters[key]}
             onChange={event => change(key, event.target.checked)} /> {label}</label>)}
-        {['csv', 'xlsx'].map(format => <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
+        {data && ['csv', 'xlsx'].map(format => <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
           <Download size={16} />{format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
       </div>
       {query && <p>Store search includes all active stores in this workspace.</p>}
-      {error && data && <p role="alert">{error}</p>}
       {data ? <>
         {editing && <AssignmentForm key={editing.id} row={editing} vendors={data.choices.vendor}
           path={base + '/' + editing.id} onExpired={onExpired} onClose={() => setEditing(null)}
@@ -111,7 +110,10 @@ function LandscapingImport({ path, onExpired, onSaved }) {
       else { setResult(data); setPreview(null); onSaved() }
     } catch (failure) {
       if (failure.status === 401) onExpired()
-      else setError(failure.message)
+      else {
+        if (failure.status === 409) setPreview(null)
+        setError(failure.message)
+      }
     } finally {
       setBusy(false)
     }
@@ -144,8 +146,11 @@ function LandscapingImport({ path, onExpired, onSaved }) {
         invalid_store_rows: 'Invalid store numbers', blank_vendor_rows: 'Blank vendors',
       }} />
       <p>Blank vendors preserve current assignments.</p>
-      <Grid rows={preview.rows} columns={{ Store: 'Store', ...diagnosticColumns,
-        'Landscaping Schedule': 'Schedule', 'Match Status': 'Match', Location: 'Location' }} />
+      <ImportIssues key={preview.token} rows={preview.rows} columns={{ Store: 'Store',
+        'Current vendor': 'Current vendor',
+        'Current schedule': 'Current schedule', 'Landscaping Schedule': 'Uploaded schedule',
+        'Match Status': 'Match', Location: 'Location', ...diagnosticColumns,
+        'Landscaping Vendor': 'Uploaded vendor' }} />
       {!!preview.unmatched.length && <details open><summary>Unmatched store diagnostics</summary>
         <ImportIssues key={preview.token} rows={preview.unmatched} columns={diagnosticColumns} />
       </details>}
@@ -171,12 +176,13 @@ function ImportCounts({ counts, labels }) {
 function ImportIssues({ rows, columns }) {
   const [page, setPage] = useState(1)
   return <><Grid rows={rows.slice((page - 1) * 25, page * 25)} columns={columns} />
-    <Pager page={page} total={rows.length} setPage={setPage} />
+    {rows.length > 25 && <Pager page={page} total={rows.length} setPage={setPage} allowJump />}
   </>
 }
 
 function AssignmentForm({ row, vendors, path, onExpired, onClose, onSaved }) {
   const [busy, setBusy] = useState(false)
+  const [stale, setStale] = useState(false)
   const [error, setError] = useState('')
   async function save(event) {
     event.preventDefault()
@@ -184,11 +190,14 @@ function AssignmentForm({ row, vendors, path, onExpired, onClose, onSaved }) {
     setBusy(true)
     setError('')
     try {
-      await post(path, { vendor: fields.get('new_vendor').trim() || fields.get('vendor'), schedule: fields.get('schedule') })
+      await post(path, { version: row.version, vendor: fields.get('new_vendor').trim() || fields.get('vendor'), schedule: fields.get('schedule') })
       onSaved()
     } catch (failure) {
       if (failure.status === 401) onExpired()
-      else setError(failure.message)
+      else {
+        if (failure.status === 409) setStale(true)
+        setError(failure.message)
+      }
     } finally {
       setBusy(false)
     }
@@ -202,8 +211,9 @@ function AssignmentForm({ row, vendors, path, onExpired, onClose, onSaved }) {
       <label className="select-control">New vendor name<input name="new_vendor" maxLength={180} /></label>
       <label className="select-control">Landscaping schedule<input name="schedule" maxLength={180}
         defaultValue={row.landscaping_schedule ?? ''} /></label>
-      <Button type="submit" disabled={busy} variant="primary">Save landscaping assignment</Button>
+      <Button type="submit" disabled={busy || stale} variant="primary">Save landscaping assignment</Button>
     </form>
     {error && <p role="alert">{error}</p>}
+    {stale && <Button onClick={onSaved}>Reload assignment</Button>}
   </Panel>
 }

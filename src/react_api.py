@@ -4270,6 +4270,8 @@ def save_landscaping_assignment(request, data):
         actor = confirm_workspace_access(request, session, actor, slug)
         try:
             saved = save_assignment(session, request.path_params["store"], data)
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
         except ValueError as error:
             raise ApiError(400, str(error)) from None
         if not saved:

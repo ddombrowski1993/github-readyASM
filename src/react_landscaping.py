@@ -21,9 +21,15 @@ EXPORT_FIELDS = {
 }
 
 
-def lock_assignments(session):
-    session.execute(text("select pg_advisory_xact_lock(hashtextextended(current_schema() || :suffix, 0))"),
-                    {"suffix": ":landscaping"})
+ASSIGNMENT_JOINS = """
+    left join store_landscaping_assignments a on a.store_id = s.id
+    left join landscaping_vendors v on v.id = a.landscaping_vendor_id
+"""
+# Compare exactly the assignment that was reviewed, including inactive records
+# that would be reactivated by the original write routines.
+ASSIGNMENT_VERSION = """md5(jsonb_build_array(current_schema(), s.id, s.store_number,
+    a.id, a.active, a.landscaping_vendor_id, a.landscaping_schedule, a.updated_at,
+    v.vendor_name, v.active)::text)"""
 
 
 def scan_upload(filename, content):
@@ -70,20 +76,31 @@ def import_upload(session, scans, filename, content, params, actor):
             or any(key not in details["mapping"] or value not in ["", *details["columns"]] for key, value in mapping.items())):
         raise ValueError("Choose valid Store Number and Landscaping Vendor columns.")
     if stage == "apply":
-        lock_assignments(session)
-    stores = pd.read_sql_query("select id, store_number, latitude, longitude from stores where active is true", session.connection())
+        landscaping.lock_assignments(session.connection())
+    stores = pd.read_sql_query(f"""
+        select s.id, s.store_number, s.latitude, s.longitude, {ASSIGNMENT_VERSION} as version,
+               case when a.active and v.active then v.vendor_name end as current_vendor,
+               case when a.active then a.landscaping_schedule end as current_schedule
+        from stores s {ASSIGNMENT_JOINS} where s.active is true order by s.id
+    """, session.connection())
     preview, summary = landscaping.build_landscaping_preview(item["df"], mapping, stores=stores)
     digest = sha256(content)
     digest.update(json.dumps([filename, sheet, mapping], sort_keys=True).encode())
     digest.update(preview.to_json(orient="records").encode())
+    if not preview.empty:
+        current = stores.set_index("id")
+        digest.update(preview["store_id"].map(current["version"]).to_json(orient="values").encode())
     token = digest.hexdigest()
     if stage == "preview":
         visible = preview.drop(columns=["store_id"], errors="ignore")
+        if not preview.empty:
+            visible["Current vendor"] = preview["store_id"].map(current["current_vendor"])
+            visible["Current schedule"] = preview["store_id"].map(current["current_schedule"])
         unmatched = visible.loc[visible["Match Status"] == "Unmatched"] if not visible.empty else visible
-        return {"token": token, "summary": summary, "rows": json_records(visible.head(100)),
+        return {"token": token, "summary": summary, "rows": json_records(visible),
                 "unmatched": json_records(unmatched)}
     if params.get("token") != token:
-        raise TerritoryConflict("The workbook or store matches changed. Preview the import again.")
+        raise TerritoryConflict("The workbook, store matches or assignments changed. Preview the import again.")
     result = landscaping.write_landscaping_import(session.connection(), preview, filename, actor)
     session.add(AuditLog(action_type="landscaping import", table_name="store_landscaping_assignments",
                          description=f"{filename}: {result['updated_assignments']} updated, {result['unmatched_stores']} unmatched."))
@@ -94,12 +111,16 @@ def save_assignment(session, store, data):
     values = [data.get(key, "") for key in ("vendor", "schedule")]
     if any(not isinstance(value, str) or len(value) > 180 for value in values):
         raise ValueError("Vendor and schedule must be text up to 180 characters.")
-    lock_assignments(session)
-    number = session.scalar(text("""
-        select store_number from stores where id = :store and active is true for update
-    """), {"store": store})
-    if number is None:
+    landscaping.lock_assignments(session.connection())
+    reviewed = session.execute(text(f"""
+        select s.store_number, {ASSIGNMENT_VERSION} as version from stores s {ASSIGNMENT_JOINS}
+        where s.id = :store and s.active is true for update of s
+    """), {"store": store}).first()
+    if reviewed is None:
         return False
+    number, version = reviewed
+    if data.get("version") != version:
+        raise TerritoryConflict("This store or its landscaping assignment changed. Reload the assignment before saving.")
     landscaping.apply_manual_assignment(session.connection(), store, *values, "Manual correction")
     session.add(AuditLog(action_type="landscaping assignment manually updated",
                          table_name="store_landscaping_assignments", record_id=store,
@@ -110,10 +131,12 @@ def save_assignment(session, store, data):
 def map_view(session, query, params, kind):
     tables = set(inspect(session.connection()).get_table_names(schema=session.scalar(text("select current_schema()"))))
     ready = {"store_landscaping_assignments", "landscaping_vendors"}.issubset(tables)
-    assignment = ("v.vendor_name as landscaping_vendor, v.display_color, a.landscaping_schedule"
-                  if ready else "null as landscaping_vendor, null as display_color, null as landscaping_schedule")
-    joins = """left join store_landscaping_assignments a on a.store_id = s.id and a.active is true
-               left join landscaping_vendors v on v.id = a.landscaping_vendor_id and v.active is true""" if ready else ""
+    assignment = (f"""case when a.active and v.active then v.vendor_name end as landscaping_vendor,
+                    case when a.active and v.active then v.display_color end as display_color,
+                    case when a.active then a.landscaping_schedule end as landscaping_schedule,
+                    {ASSIGNMENT_VERSION} as version""" if ready else
+                  "null as landscaping_vendor, null as display_color, null as landscaping_schedule, null as version")
+    joins = ASSIGNMENT_JOINS if ready else ""
     result = session.execute(text(f"""
         select s.id, s.store_number, s.address, s.city, s.state, s.zip, s.market, s.latitude, s.longitude, {assignment}
         from stores s {joins} where s.active is true order by s.store_number, s.id

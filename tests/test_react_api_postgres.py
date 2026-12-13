@@ -10331,7 +10331,7 @@ def test_landscaping_filtered_map_and_exports_match_streamlit(api_environment, m
         return shapes
 
     monkeypatch.setattr(landscaping, "territory_shapes", record_shapes)
-    page = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "pages/20_Landscaping_Map.py")).run()
+    page = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "pages/20_Landscaping_Map.py"), default_timeout=30).run()
     assert not page.exception
     next(control for control in page.selectbox if control.label == "State").select("OH").run()
     assert not page.exception
@@ -10357,6 +10357,22 @@ def test_landscaping_filtered_map_and_exports_match_streamlit(api_environment, m
         excel = client.get(route, params={"state": "OH", "format": "xlsx"})
         rows = lambda content: list(load_workbook(BytesIO(content), read_only=True).active.values)
         assert rows(excel.content) == rows(downloads["landscaping_assignments.xlsx"])
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_landscaping_edits_browser(api_environment, monkeypatch):
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            update fp_member.stores set store_number='42101' where id=1;
+            insert into fp_member.stores (store_number, store_name, active, created_at, updated_at)
+                select n::text, 'Fixture', true, now(), now() from generate_series(42102,42201) n;
+        """)
+    run_browser_workflow(monkeypatch, "landscaping_edits.cjs", timeout=480)
+    with api_environment.connect() as connection:
+        assert connection.scalar(text("select count(*) from fp_member.landscaping_import_runs")) == 1
+        assert connection.scalar(text("select count(*) from fp_member.store_landscaping_assignments")) == 101
+        assert connection.scalar(text("select count(*) from fp_member.landscaping_vendors where vendor_name='Stale Vendor'")) == 0
+        assert connection.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
 
 
 def test_landscaping_map_filters_and_export_are_workspace_scoped(api_environment):
@@ -10387,14 +10403,18 @@ def test_landscaping_map_filters_and_export_are_workspace_scoped(api_environment
         assert rows[1][rows[0].index("Landscaping Vendor")] == "Test vendor"
         assert client.get(route.replace("/3/", "/4/")).status_code == 403
         headers = {"Origin": origin}
-        change = {"vendor": "Fixture Lawn", "schedule": "Friday"}
+        change = {"vendor": "Fixture Lawn", "schedule": "Friday", "version": data["stores"][0]["version"]}
         assert client.post(route.replace("/3/", "/4/") + "/1", headers=headers, json=change).status_code == 403
         assert client.post(route + "/1", headers=headers, json=change).is_success
         changed = client.get(route).json()["stores"][0]
         assert (changed["landscaping_vendor"], changed["landscaping_schedule"]) == ("Fixture Lawn", "Friday")
-        assert client.post(route + "/1", headers=headers, json={"vendor": "", "schedule": ""}).is_success
+        assert client.post(route + "/1", headers=headers, json=change).status_code == 409
+        assert client.post(route + "/1", headers=headers, json={"vendor": ""}).status_code == 409
+        assert client.post(route + "/1", headers=headers, json={"vendor": "", "schedule": "",
+                                                                "version": changed["version"]}).is_success
         changed = client.get(route).json()["stores"][0]
         assert (changed["vendor_label"], changed["landscaping_schedule"]) == ("Unassigned", "Friday")
+        change["version"] = changed["version"]
         assert client.post(route + "/1", headers=headers, json=change).is_success
         with api_environment.begin() as connection:
             connection.exec_driver_sql("update fp_member.stores set store_number = '42101' where id = 1")
@@ -10437,6 +10457,15 @@ def test_landscaping_map_filters_and_export_are_workspace_scoped(api_environment
         review = client.post(upload, headers=headers, params={**params, "stage": "preview"}, content=raw).json()
         assert review["unmatched"][0]["Address From Upload"] == "Unmatched fixture street"
         assert review["unmatched"][0]["Normalized Uploaded Store Number"] == "99999"
+        assert review["rows"][0]["Current vendor"] == "Fixture Lawn"
+        assert review["rows"][0]["Current schedule"] == "Friday"
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update fp_member.store_landscaping_assignments set landscaping_schedule='Tuesday' where store_id=1")
+        stale = client.post(upload, headers=headers, params={**params, "stage": "apply", "token": review["token"]},
+                            content=raw)
+        assert stale.status_code == 409
+        review = client.post(upload, headers=headers, params={**params, "stage": "preview"}, content=raw).json()
+        assert review["rows"][0]["Current schedule"] == "Tuesday"
         confirmed = client.post(upload, headers=headers, params={**params, "stage": "apply", "token": review["token"]},
                                 content=raw)
         assert confirmed.is_success, confirmed.text
