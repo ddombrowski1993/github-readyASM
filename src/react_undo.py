@@ -347,7 +347,7 @@ def _guard_removal(session, name, ids, installed):
                 raise TerritoryConflict("A map area still references a store that would be removed.")
 
 
-def _prior_owners(session, row, saved, slug, export, comparison=None):
+def _prior_owners(session, row, saved, slug, export, comparison=None, schedule=None):
     """Compare only identifiable stores. The old snapshot never captured a route."""
     from src.react_workflows import work_order_workbook
 
@@ -362,6 +362,7 @@ def _prior_owners(session, row, saved, slug, export, comparison=None):
         return "Unassigned" if key is None else f"{names.get(key, 'Former employee')} (#{key})"
 
     rows, seen = [], set()
+    matched_owners = {}
     for item in saved["stores"]:
         if (not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] in seen
                 or not isinstance(item.get("store_number"), str) or not item["store_number"].strip()
@@ -372,13 +373,44 @@ def _prior_owners(session, row, saved, slug, export, comparison=None):
         prior = item["assigned_pmt_employee_id"]
         now = current.get(item["id"])
         matched = now is not None and now.store_number == item["store_number"]
+        if matched:
+            matched_owners[item["id"]] = (prior, now.owner)
         rows.append({"Store": item["store_number"], "Previous PMT": owner(prior),
                      "Current PMT": owner(now.owner) if matched else "Unavailable",
                      "Comparison": ("Changed" if now.owner != prior else "Same") if matched else "Unmatched"})
     rows.sort(key=lambda item: (item["Comparison"], item["Store"]))
     version = sha256(json.dumps([slug, row["id"], rows]).encode()).hexdigest()
+    if schedule:
+        from pandas import isna
+        from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows
+        from src.react_workflows import published_runs
+
+        run_id, expected = schedule
+        if expected != version:
+            raise TerritoryConflict("Assignments changed. Refresh the undo review.")
+        run = next((item for item in published_runs(session) if item["id"] == run_id), None)
+        if run is None:
+            raise TerritoryConflict("This saved schedule is unavailable in this workspace.")
+        # A separately selected plan is evidence for review only. Never infer the omitted route.
+        stops = get_current_active_pmt_schedule_rows(
+            run_id, session=session, include_completed=True, deduplicate=False,
+            include_snapshot=run["status"].strip().lower() != "published",
+        )
+        label = f"#{run_id} · {run['run_name']} · {run['status']}"
+        rows = []
+        for stop in stops.sort_values(["schedule_date", "sequence_number", "schedule_item_id"]).itertuples():
+            pair = matched_owners.get(stop.store_id)
+            technician = None if isna(stop.employee_id) else int(stop.employee_id)
+            rows.append({"Store": stop.store_number or "Unavailable",
+                         "Previous PMT": owner(pair[0]) if pair else "Unavailable",
+                         "Current PMT": owner(current[stop.store_id].owner) if stop.store_id in current else "Unavailable",
+                         "Comparison": ("Changed" if pair[0] != pair[1] else "Same") if pair else "Unmatched",
+                         "Scheduled PMT": owner(technician), "Date": stop.schedule_date.isoformat(),
+                         "Stop": None if isna(stop.sequence_number) else int(stop.sequence_number),
+                         "Status": stop.status, "Selected plan": label})
+        version = sha256(json.dumps([version, run_id, label, rows]).encode()).hexdigest()
     if export is not None:
-        if export != f"assignments-{version}-1":
+        if not rows or export != f"assignments-{version}-1":
             raise TerritoryConflict("Refresh the review before downloading the latest comparison.")
         return work_order_workbook(list(rows[0]), rows)
     if comparison is not None:
@@ -388,8 +420,9 @@ def _prior_owners(session, row, saved, slug, export, comparison=None):
         if status not in ("", "Changed", "Same", "Unmatched"):
             raise ValueError("Invalid comparison filter.")
         query = query.casefold()
+        keys = ("Store", "Previous PMT", "Current PMT") + (("Scheduled PMT", "Date", "Status") if schedule else ())
         matches = [item for item in rows if (not status or item["Comparison"] == status)
-                   and (not query or any(query in item[key].casefold() for key in ("Store", "Previous PMT", "Current PMT")))]
+                   and (not query or any(query in str(item[key]).casefold() for key in keys))]
         return {"rows": matches[(page - 1) * 25:page * 25], "total": len(matches)}
     return {"available": True, "priorOwners": rows[:25], "version": version, "total": len(rows),
             "changed": sum(item["Comparison"] == "Changed" for item in rows),
@@ -474,7 +507,7 @@ def _check_dashboard_stop(session, changes):
             raise TerritoryConflict("The same store is already scheduled for this date and service.")
 
 
-def latest(session, schema, actor, payload=None, *, slug=None, export=None, comparison=None):
+def latest(session, schema, actor, payload=None, *, slug=None, export=None, comparison=None, schedule=None):
     applying = payload is not None
     inspector = inspect(session.connection())
     installed = set(inspector.get_table_names(schema=schema))
@@ -489,6 +522,9 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None, comp
         from undo_snapshots where coalesce(action_label,'') not in ('Archived work order reversal','Work order data part v1')
         order by id desc limit 1
     """)).mappings().first() if "undo_snapshots" in installed else None
+    if schedule and (applying or not row or row["action_label"] != "PMT cycle assignment changes"
+                     or (comparison and comparison[0] != "assignments")):
+        raise TerritoryConflict("Refresh the prior assignment review.")
     if comparison is not None:
         expected = "PMT cycle assignment changes" if comparison[0] == "assignments" else "PM work order upload"
         if not row or row["action_label"] != expected or applying or export is not None:
@@ -508,7 +544,7 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None, comp
         raise TerritoryConflict(INCOMPATIBLE) from None
     if row["action_label"] == "PMT cycle assignment changes":
         if not applying and isinstance(saved, dict) and saved.get("stores"):
-            return _prior_owners(session, row, saved, slug, export, comparison[1:] if comparison else None)
+            return _prior_owners(session, row, saved, slug, export, comparison[1:] if comparison else None, schedule)
         raise TerritoryConflict("This older undo point omits the published route. Review the schedule and assignments together.")
     if (row["action_label"] == "PM work order upload" and isinstance(saved, dict)
             and "pm_work_order_snapshots" in saved):

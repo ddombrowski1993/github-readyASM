@@ -11836,6 +11836,13 @@ def test_prior_assignments_browser(api_environment, monkeypatch):
     seed_prior_assignments(api_environment)
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
+            insert into fp_member.schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,employee_id,pmt_schedule_run_id,
+                 work_type,status,rain_delay,created_at,updated_at)
+            select 1,'2027-01-10',n,1,2,1,'PMT','Completed',false,now(),now()
+            from generate_series(2,26) n;
+        """)
+        conn.exec_driver_sql("""
             update fp_member.undo_snapshots set snapshot_json = jsonb_set(snapshot_json::jsonb, '{stores}',
                 (snapshot_json::jsonb->'stores') || (select jsonb_agg(jsonb_build_object(
                  'id', n, 'store_number', 'Lost-' || n, 'assigned_pmt_employee_id', null))
@@ -11875,6 +11882,60 @@ def test_prior_assignments(api_environment):
         assert client.get(link).status_code == 409
         assert client.get(path, params=params).status_code == 409
         assert client.get(path).json()["changed"] == 0
+
+
+def test_prior_assignment_plan_review(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_prior_assignments(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,employee_id,pmt_schedule_run_id,
+                 work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-02-10',2,1,2,1,'PMT','Completed',false,now(),now()),
+                   (1,'2027-02-11',3,1,2,1,'PMT','Cancelled',false,now(),now()),
+                   (1,'2027-02-12',4,1,2,1,'Calibration','Scheduled',false,now(),now()),
+                   (1,'2027-08-15',5,1,2,1,'PMT','Scheduled',false,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/undo"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        owners = client.get(path).json()["version"]
+        params = {"prior_run": "1", "owners_version": owners}
+        review = client.get(path, params=params).json()
+        assert review["total"] == review["changed"] == 2
+        first, second = review["priorOwners"]
+        assert first["Scheduled PMT"] == first["Current PMT"] == "Field Technician (#1)"
+        assert second["Scheduled PMT"] == "Second PMT (#2)" and second["Previous PMT"] == "Unassigned"
+        assert second["Date"] == "2027-02-10" and second["Status"] == "Completed"
+        query = dict(params, comparison=review["version"], q="second")
+        assert client.get(path, params=query).json()["rows"] == [second]
+        assert client.get(path, params=dict(query, page=2)).json()["rows"] == []
+        assert client.get(path, params=dict(params, prior_run=2)).status_code == 409
+        assert client.get(path, params=dict(params, prior_run=-1)).status_code == 400
+        assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403
+        assert client.post(path, params=params, json={"confirmation":"UNDO","version":owners}).status_code == 400
+        export = dict(params, recovery="assignments-" + review["version"] + "-1")
+        sheet = load_workbook(BytesIO(client.get(path, params=export).content)).active
+        assert list(sheet.values)[2] == tuple(second.values())
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set schedule_date='2027-01-15' where id=1")
+        assert client.get(path, params=export).status_code == 409
+        assert client.get(path, params=query).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Snapshot' where id=1")
+        history = client.get(path, params=params).json()
+        assert history["total"] == 2 and history["priorOwners"][0]["Selected plan"].endswith("Snapshot")
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=2")
+        assert client.get(path, params=params).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 5
 
 
 def test_legacy_undo_incompatible_snapshots_are_preserved(api_environment):

@@ -1152,6 +1152,14 @@ def workspace_undo(request, payload=None):
             if payload is not None:
                 actor = confirm_workspace_access(request, session, actor, slug)
             export = request.query_params.get("recovery") if payload is None else None
+            schedule = None
+            if "prior_run" in request.query_params:
+                run = request.query_params["prior_run"]
+                owners = request.query_params.get("owners_version", "")
+                if (payload is not None or not re.fullmatch(r"[1-9][0-9]{0,9}", run) or int(run) > 2147483647
+                        or not re.fullmatch(r"[0-9a-f]{64}", owners)):
+                    raise ApiError(400, "Choose a saved schedule from the assignment review.")
+                schedule = (int(run), owners)
             comparison = None
             if "comparison" in request.query_params:
                 status = request.query_params.get("status", "")
@@ -1161,7 +1169,8 @@ def workspace_undo(request, payload=None):
                 if section not in ("assignments", "orders", "events") or (section != "assignments" and status):
                     raise ApiError(400, "Choose a valid recovery section.")
                 comparison = (section, request.query_params["comparison"], *search_params(request), status)
-            result = latest(session, schema, actor, payload, slug=slug, export=export, comparison=comparison)
+            result = latest(session, schema, actor, payload, slug=slug, export=export, comparison=comparison,
+                            schedule=schedule)
             if export is not None:
                 name = export.split("-", 1)[0]
                 return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

@@ -34,7 +34,7 @@ function PriorWorkOrders({ path, data, onExpired }) {
   </section>
 }
 
-function PriorAssignments({ path, data, onExpired }) {
+function PriorAssignments({ path, data, onExpired, schedule = '' }) {
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('')
   const [text, setText] = useState('')
@@ -45,20 +45,55 @@ function PriorAssignments({ path, data, onExpired }) {
   }, [text])
   const first = !status && !query && page === 1
   const params = new URLSearchParams({ comparison: data.version, q: query, status, page })
+  if (schedule) params.set('prior_run', schedule.id)
+  if (schedule) params.set('owners_version', schedule.owners)
   const review = useResource(first || query !== text ? null : path + '?' + params, onExpired)
   const results = first ? { rows: data.priorOwners, total: data.total } : review.data
-  return <section aria-label="Store comparisons">
+  return <section aria-label={schedule ? 'Scheduled stop comparisons' : 'Store comparisons'}>
     <div className="filterbar">
-      <SearchBox placeholder="Search store or PMT…" value={text} onChange={value => { setText(value); setPage(1) }} />
-      <Select label="Assignment comparison" value={status} onChange={value => { setStatus(value); setPage(1) }}
+      <SearchBox placeholder={schedule ? 'Search stops, dates or PMTs…' : 'Search store or PMT…'} value={text} onChange={value => { setText(value); setPage(1) }} />
+      <Select label={schedule ? 'Stop ownership comparison' : 'Assignment comparison'} value={status} onChange={value => { setStatus(value); setPage(1) }}
         options={[{value:'',label:'All comparisons'}, 'Changed', 'Same', 'Unmatched']} />
     </div>
     {query !== text || !results ? <Pending error={review.error} /> : <>
-      <ul>{results.rows.map((item, i) => <li key={i}><strong>Store {item.Store}</strong> · {item.Comparison}
-        {' · '}{item['Previous PMT']} → {item['Current PMT']}</li>)}</ul>
+      {schedule ? <Grid rows={results.rows} columns={{ Store: 'Store', Date: 'Date', Stop: 'Stop', Status: 'Status',
+        'Scheduled PMT': 'Scheduled PMT', 'Previous PMT': 'Backup owner', 'Current PMT': 'Current owner',
+        Comparison: 'Owner change' }} /> :
+        <ul>{results.rows.map((item, i) => <li key={i}><strong>Store {item.Store}</strong> · {item.Comparison}
+          {' · '}{item['Previous PMT']} → {item['Current PMT']}</li>)}</ul>}
       <Pager page={page} total={results.total} setPage={setPage} allowJump />
     </>}
   </section>
+}
+
+function PriorSchedule({ workspace, path, owners, onExpired }) {
+  const [id, setId] = useState('')
+  const plans = useResource('workspaces/' + workspace + '/published-schedules', onExpired)
+  const query = new URLSearchParams({ prior_run: id, owners_version: owners })
+  const review = useResource(id ? path + '?' + query : null, onExpired)
+  if (!plans.data) return <Pending error={plans.error} />
+  if (!plans.data.length) return <p>No saved PMT plans are available for comparison.</p>
+  const plan = plans.data.find(row => String(row.id) === id)
+  return <>
+    <Select label="Compare ownership with a saved PMT plan" value={id} onChange={setId}
+      options={[{ value: '', label: 'Select a plan or historical snapshot' }, ...plans.data.map(row => ({
+        value: String(row.id), label: '#' + row.id + ' · ' + row.run_name + ' · ' + row.status + ' · ' + row.cycle_start + ' to ' + row.cycle_end,
+      }))]} />
+    {plan && <Panel title="Scheduled stops and ownership">
+      <p>This separately saved plan may differ from the missing route. Owner changes compare the backup with current assignments.
+        Unmatched stops have no verified store match in the backup.</p>
+      {!review.data ? <Pending error={review.error} /> : <>
+        <PriorAssignments key={review.data.version} path={path} data={review.data} onExpired={onExpired} schedule={{ id, owners }} />
+        <div className="filterbar">
+          {review.data.total > 0 && <a className="button" download href={'/api/' + path + '?' + query + '&recovery=assignments-' + review.data.version + '-1'}>
+            Download all stop comparisons · Excel</a>}
+          {plan.status.trim().toLowerCase() === 'published' && <a className="button secondary"
+            href={'/?' + new URLSearchParams({ page: 'Schedule reconciliation', workspace, run: id })}>
+            Review this plan in reconciliation</a>}
+        </div>
+      </>}
+    </Panel>}
+  </>
 }
 
 export default function WorkspaceUndo({ workspace, name, onExpired, onClose, onRestored }) {
@@ -92,6 +127,7 @@ export default function WorkspaceUndo({ workspace, name, onExpired, onClose, onR
       <PriorAssignments key={data.version} path={path} data={data} onExpired={onExpired} />
       <a className="button" download href={'/api/' + path + '?recovery=assignments-' + data.version + '-1'}>
         Download all PMT comparisons · Excel</a>
+      <PriorSchedule key={data.version + '-' + revision} workspace={workspace} path={path} owners={data.version} onExpired={onExpired} />
     </> : data.analytics ? <>
       <h3>Work order upload · {new Date(data.created + 'Z').toLocaleString()}</h3>
       <p role="alert">This legacy backup lacks upload history. Restoring it would leave reports inconsistent.
