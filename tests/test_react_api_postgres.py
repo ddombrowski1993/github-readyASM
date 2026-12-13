@@ -3878,6 +3878,15 @@ def test_pmt_selected_conflicts(api_environment):
             """)).all() == [(1, 1, 1, "Scheduled"), (2, 2, 1, "Transferred"), (3, 1, 2, "Completed"),
                             (4, 2, 1, "Scheduled"), (5, 2, 5, "Scheduled"), (6, 2, 5, "Scheduled"), (7, 2, 6, "Scheduled")]
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+        _undo_operation(client, headers, "Resolve PMT schedule conflicts")
+        assert client.get(base).json()["cleanup"]["conflicts"] == [duplicate, mismatch, blocked]
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""
+                select id,employee_id,sequence_number,status from fp_member.schedule_items
+                where pmt_schedule_run_id=1 order by id
+            """)).all() == [(1, 1, 1, "Scheduled"), (2, 2, 1, "Scheduled"), (3, 1, 2, "Completed"),
+                            (4, 1, 5, "Scheduled"), (5, 2, 5, "Scheduled"), (6, 2, 5, "Scheduled"), (7, 2, 6, "Scheduled")]
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
 
 
 def test_pmt_rebuild_balance(api_environment):

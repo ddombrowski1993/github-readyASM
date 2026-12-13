@@ -582,6 +582,7 @@ def resolve_conflicts(session, run_id, data, actor):
         session.add(AuditLog(action_type=action, table_name=table, record_id=record,
                              description=f"{actor} · {description} {notes}"))
 
+    track_schedule_changes(session, "Resolve PMT schedule conflicts", pmt_run=run_id)
     result = resolve_pmt_conflicts_keep_assigned(
         run_id, ids, notes, session_scope=lambda _: nullcontext(session), log_action=audit,
     )
