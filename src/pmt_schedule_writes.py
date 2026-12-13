@@ -988,6 +988,23 @@ def create_pmt_reconciliation_snapshots(session, selected_ids, reason="", purpos
     return snapshots_created
 
 
+TARGET_PREFIX = "Monthly PMT targets: "
+
+
+def published_targets(notes):
+    """Read only structured publication data. Older plans have no recorded overrides."""
+    lines = (notes or "").splitlines()
+    if len(lines) < 2 or not lines[1].startswith(TARGET_PREFIX):
+        return {}
+    try:
+        values = json.loads(lines[1][len(TARGET_PREFIX):])
+    except (ValueError, RecursionError):
+        return {}
+    if not isinstance(values, dict):
+        return {}
+    return {key: value for key, value in values.items() if key.isdecimal() and type(value) is int and value > 0}
+
+
 def publish_draft(
     session, actor,
     preview, unscheduled_preview, run_name, start_month, months, default_target, direction, schedule_mode,
@@ -1054,6 +1071,14 @@ def publish_draft(
         )
         for item in existing_items:
             item.status = "Superseded"
+    notes = cycle_label
+    if monthly_targets:
+        targets = {str(employee): int(monthly_targets[employee]) for employee in employee_ids
+                   if monthly_targets.get(employee) is not None}
+        notes += "\n" + TARGET_PREFIX + json.dumps(targets, sort_keys=True)
+    # Keep directions last. The existing reconciliation reader parses the entire suffix.
+    if isinstance(direction, dict):
+        notes += f"\nRoute directions: {json.dumps(direction, sort_keys=True)}"
     run = PMTScheduleRun(
         run_name=run_name,
         cycle_start=start_month,
@@ -1067,7 +1092,7 @@ def publish_draft(
         store_count=len(preview),
         unscheduled_count=len(unscheduled_preview) if unscheduled_preview is not None else 0,
         created_by=actor,
-        notes=f"{cycle_label}\nRoute directions: {json.dumps(direction, sort_keys=True)}" if isinstance(direction, dict) else cycle_label,
+        notes=notes,
     )
     session.add(run)
     session.flush()

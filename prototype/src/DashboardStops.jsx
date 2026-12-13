@@ -20,11 +20,12 @@ export default function DashboardStops({ workspace, month, scope, employee, stop
     </div>
     {!data ? <Pending error={error} /> : <>
       <h3>{month} · {data.total} stops · {data.stores} distinct linked stores</h3>
-      <p className="thresholds">Run default is the saved plan’s monthly target before individual overrides. Historical technician overrides are unavailable.</p>
+      <p className="thresholds">Run default is the plan target before overrides. Published target includes the technician’s override when recorded.</p>
       <Grid id="id" rows={data.rows} columns={{
         schedule_date: 'Date', sequence_number: 'Order', technician: 'Technician', store_number: 'Store',
         store_name: 'Location', city: 'City', state: 'State', status: 'Stop status', completion_notes: 'Notes',
         run_name: 'Plan', run_status: 'Plan status', default_monthly_target: 'Run default',
+        published_target: 'Published target',
       }} action={row => row.run_status?.trim().toLowerCase() === 'published' &&
         <Button onClick={() => navigate('PMT Monthly Scheduler', row.run_id)}>Manage plan</Button>} />
       {data.total > 25 && <Pager page={page} total={data.total} setPage={setPage} allowJump />}

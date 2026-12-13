@@ -147,7 +147,9 @@ const pmtSort = {
   'Highest workload': (a, b) => b.scheduled - a.scheduled,
   'Most remaining': (a, b) => (b.scheduled - b.completed) - (a.scheduled - a.completed),
   'Monthly goal attainment': (a, b) => attainment(b) - attainment(a),
+  'Published goal attainment': (a, b) => publishedAttainment(b) - publishedAttainment(a),
 }
+const publishedAttainment = row => row.published_target ? row.completed_stores / row.published_target : -1
 function PmtTrend({ month, trend, onMonth }) {
   const [year, number] = month.split('-').map(Number)
   const periods = Array.from({ length: 12 }, (_, index) => {
@@ -287,10 +289,12 @@ function PmtProgress({ workspace, onExpired, navigate }) {
         <b>{row.technician}</b><Progress value={Math.round(completion(row) * 100)} />
         <span>{Math.round(completion(row) * 100)}%</span><small>{row.completed} / {row.scheduled}</small>
         <small>{row.scheduled - row.completed} remaining · {row.exceptions + row.cancelled} exceptions</small>
-        <small>{row.profile_target ? row.completed_stores + ' / ' + row.profile_target + ' stores · ' + Math.round(attainment(row) * 100) + '% of current target' : 'Profile target unavailable'}</small>
+        <small>{row.profile_target ? row.completed_stores + ' / ' + row.profile_target + ' stores · ' + Math.round(attainment(row) * 100) + '% of current target' : 'Profile target unavailable'}
+          <br />{row.published_target ? row.completed_stores + ' / ' + row.published_target + ' stores · ' + Math.round(publishedAttainment(row) * 100) + '% of published target' : 'Published target unavailable'}</small>
       </button>)}</div>
       {!visible.length && <p className="empty">No recorded PMT stops match the selected month and technician.</p>}
-      <p className="thresholds">Targets compare distinct completed stores with the technician’s current profile. Historical overrides are unavailable.
+      <p className="thresholds">Targets compare distinct completed stores with the current profile and the target recorded at publication.
+        Months with multiple plans or no saved target have no single published goal.
         Carryover statuses include not completed, needs rescheduling, rescheduled, rain delay and skipped. Exceptions also include cancellations.</p>
       {trend.length > 0 && <PmtTrend month={data.month} trend={trend} onMonth={setMonth} />}
       <div className="filterbar"><Button onClick={() => navigate('PMT Monthly Scheduler')}>Monthly scheduler</Button>

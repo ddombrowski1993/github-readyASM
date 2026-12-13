@@ -2750,6 +2750,7 @@ def test_pmt_dashboard_trend_and_target_scope(api_environment):
             first, second = current["technicians"]
             assert (first["completed_stores"], first["profile_target"], first["cancelled"]) == (1, 2, 1)
             assert second["profile_target"] is None
+            assert all(row["published_target"] is None for row in current["trend"])
             assert [row["month"] for row in current["trend"]] == ["2026-04", "2027-01", "2027-02", "2027-03", "2027-03"]
             assert current["trend"][2]["exceptions"] == 1
             def details(status, suffix="", scope="current"):
@@ -5079,7 +5080,7 @@ def test_pmt_append_and_replace_with_individual_routes(api_environment):
     base = "/api/workspaces/3/pmt-planning/"
     params = {"start": "2027-01", "end": "2027-02", "default_target": 2,
               "mode": "Monthly schedule with daily stops", "direction": "Recommended Route",
-              "technicians": [{"id": 1, "direction": "North to South"}, {"id": 2, "direction": "East to West"}],
+              "technicians": [{"id": 1, "direction": "North to South"}, {"id": 2, "direction": "East to West", "target": 5}],
               "publication": "add-missing", "name": "January additions"}
     with TestClient(create_app(), base_url=origin) as client:
         def post(action, data):
@@ -5113,6 +5114,18 @@ def test_pmt_append_and_replace_with_individual_routes(api_environment):
             assert conn.scalar(text("select direction from fp_member.pmt_schedule_runs where id=:id"),
                                {"id": result.json()["run_id"]}) == "Per technician"
             conn.execute(text("update fp_member.schedule_items set status='Completed' where id=1"))
+            conn.execute(text("update fp_member.employees set monthly_pmt_store_target=9 where id=2"))
+            notes = conn.scalar(text("select notes from fp_member.pmt_schedule_runs where id=:id"),
+                                {"id": result.json()["run_id"]})
+            import json
+            assert json.loads(notes.partition("\nRoute directions: ")[2])["2"] == "East to West"
+        dashboard = "/api/workspaces/3/dashboard/pmt?month=2027-01&scope=current"
+        goals = {r["employee_id"]: r for r in client.get(dashboard).json()["technicians"]}
+        assert goals[1]["published_target"] is None  # two overlapping plans
+        assert goals[2]["published_target"] == 5 and goals[2]["profile_target"] == 9
+        details = client.get(dashboard + "&stops=scheduled&employee=2").json()["rows"]
+        assert len(details) == 2 and all(r["published_target"] == 5 and r["default_monthly_target"] == 2 for r in details)
+        assert all("notes" not in r for r in details)
         replace = params | {"technicians": params["technicians"][:1], "name": "Team one replacement",
                             "publication": "replace-unfinished"}
         review = post("publish-review", replace).json()

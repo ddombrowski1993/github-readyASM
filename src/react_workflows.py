@@ -1762,6 +1762,19 @@ def dashboard_readiness(session):
     return {"readiness": readiness, "weekly": weekly}
 
 
+def _published_goals(session, rows):
+    from src.pmt_schedule_writes import published_targets
+
+    runs = {row["run_id"] for row in rows if row["run_id"]}
+    targets = {}
+    if runs:
+        targets = {run: published_targets(notes) for run, notes in session.execute(text(
+            "select id, notes from pmt_schedule_runs where id = any(:runs) and lower(trim(status)) != 'snapshot'"
+        ), {"runs": list(runs)})}
+    for row in rows:
+        row["published_target"] = targets.get(row["run_id"], {}).get(str(row["employee_id"]))
+
+
 def pmt_dashboard_stops(session, month, scope, employee, status, search, page):
     from src.schedule_views import CURRENT_SCHEDULE
 
@@ -1799,10 +1812,11 @@ def pmt_dashboard_stops(session, month, scope, employee, status, search, page):
               "employee": employee_id}
     totals = session.execute(text("select count(*) as total, count(distinct si.store_id) as stores " + source), params).mappings().one()
     stops = records(session.execute(text("""
-        select si.id, si.schedule_date, si.sequence_number, si.status, si.completion_notes,
+        select si.id, si.employee_id, si.schedule_date, si.sequence_number, si.status, si.completion_notes,
                coalesce(e.full_name,'Unassigned') as technician, s.store_number, s.store_name, s.city, s.state,
                r.id as run_id, r.run_name, r.status as run_status, r.default_monthly_target
     """ + source + " order by si.schedule_date, technician, si.sequence_number, si.id limit 25 offset :offset"), params))
+    _published_goals(session, stops)
     return {**totals, "rows": stops}
 
 
@@ -1817,6 +1831,9 @@ def pmt_dashboard_summary(session, month, scope="original"):
                to_char(si.schedule_date, 'YYYY-MM') as month,
                count(*) as scheduled, count(*) filter (where si.status = 'Completed') as completed,
                count(distinct si.store_id) filter (where si.status = 'Completed') as completed_stores,
+               case when count(si.pmt_schedule_run_id) = count(*)
+                    and min(si.pmt_schedule_run_id) = max(si.pmt_schedule_run_id)
+                    then min(si.pmt_schedule_run_id) end as run_id,
                count(*) filter (where si.status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped')) as exceptions,
                count(*) filter (where si.status = 'Cancelled') as cancelled,
                count(*) filter (where si.schedule_date < :today and si.status in ('Scheduled','Rescheduled')
@@ -1827,6 +1844,7 @@ def pmt_dashboard_summary(session, month, scope="original"):
         group by si.employee_id, e.full_name, e.active, e.monthly_pmt_store_target, to_char(si.schedule_date, 'YYYY-MM')
         order by month, scheduled desc, technician, si.employee_id
     """), {"start": start, "end": next_month, "today": date.today()}))
+    _published_goals(session, trend)
     month_key = month.strftime("%Y-%m")
     stats = [row for row in trend if row["month"] == month_key]
     counts = records(session.execute(text("""
