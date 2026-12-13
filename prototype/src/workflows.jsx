@@ -889,10 +889,13 @@ export function WorkOrderRegister({ workspace, onExpired, initial, rememberView 
   const [changeRun, setChangeRun] = useState(null)
   const [changeOpened, setChangeOpened] = useState(false)
   const [overviewDetailOpen, setOverviewDetailOpen] = useState(false)
+  const unapplied = JSON.stringify(draft) !== JSON.stringify(filters)
   const changePanel = useRef(null)
   const base = 'workspaces/' + workspace + '/work-orders'
   const path = base + '?' + params + '&rev=' + revision
-  const { data, error, pending } = useResource(path, onExpired, true)
+  const { data, error, pending: fetching } = useResource(path, onExpired, true)
+  const pending = fetching || text !== query
+  const exportReady = !pending && !error && !unapplied
   function visit(section){
     const panel=document.getElementById('order-'+section)
     if(!panel) return
@@ -984,7 +987,7 @@ export function WorkOrderRegister({ workspace, onExpired, initial, rememberView 
         {pending || error ? <Pending error={error} /> : <>
           <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns} />
           <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} allowJump />
-          <OrderDownload data={data} path={path + '&format=active'}>Download matching work orders</OrderDownload>
+          {exportReady && <OrderDownload data={data} path={path + '&format=active'}>Download matching work orders</OrderDownload>}
         </>}
       </Panel>}
       <Panel title="Work order overview" id="order-overview">
@@ -1009,7 +1012,7 @@ export function WorkOrderRegister({ workspace, onExpired, initial, rememberView 
             <Grid rows={data.rows} id="work_order_id" columns={workOrderDetailColumns} />
             <Pager page={page} total={data.total} size={data.page_size} setPage={resetPage} />
           </>}
-          {!pending && !error && <OrderDownload data={data} path={path + '&format=overview'}>Export filtered work orders from overview</OrderDownload>}
+          {exportReady && <OrderDownload data={data} path={path + '&format=overview'}>Export filtered work orders from overview</OrderDownload>}
         </details>
         <details><summary>Status diagnostics</summary>
           <Grid rows={data.diagnostics} columns={{ status: 'Source status', normalized_status: 'Normalized status', Count: 'Work orders' }} />
@@ -1031,11 +1034,12 @@ export function WorkOrderRegister({ workspace, onExpired, initial, rememberView 
           <div className="filterbar">{Object.entries(searches).map(([key, label]) => <label className="select-control" key={key}>{label}
             <input type={key.startsWith('created_') ? 'date' : 'text'} maxLength={250} value={draft[key] ?? ''}
               onChange={event => update(key, event.target.value)} /></label>)}</div>
+          {unapplied && <p role="status">Apply or clear the changed filters before exporting. Results still show the applied filters.</p>}
           <div className="filterbar"><Button type="submit" variant="primary">Apply filters</Button>
             <Button type="button" onClick={clearFilters}>Clear filters</Button>
             <Select label="Rows per page" options={['50', '100', '250']} value={size} onChange={value => { setSize(value); resetPage(1) }} />
-            {!pending && !error && <OrderDownload data={data} path={path + '&format=xlsx'}>Export filtered Excel detail</OrderDownload>}
-            {!pending && !error && active && <OrderDownload data={data} path={path + '&format=active'}>Export active filter detail</OrderDownload>}
+            {exportReady && <OrderDownload data={data} path={path + '&format=xlsx'}>Export filtered Excel detail</OrderDownload>}
+            {exportReady && active && <OrderDownload data={data} path={path + '&format=active'}>Export active filter detail</OrderDownload>}
           </div>
         </form>
         {pending || error ? <Pending error={error} /> : <>
@@ -2329,11 +2333,11 @@ function EquipmentDownloads({ parts, query, label }) {
     const path = '/api/' + query + '&format=' + format
     const limit = parts?.limits?.[format]
     const text = 'Download ' + label + ' ' + kind
-    if (!limit || parts.total <= limit) return <a key={format} className="button secondary" href={path}>
+    const href = new URL(path, window.location.origin)
+    if (parts?.review) href.searchParams.set('review', parts.review)
+    if (!limit || parts.total <= limit) return <a key={format} className="button secondary" href={href.pathname + href.search}>
       <Download size={16} />{text}</a>
     const count = Math.ceil(parts.total / limit)
-    const href = new URL(path, window.location.origin)
-    href.searchParams.set('review', parts.review)
     return <details key={format + parts.review}><summary>{text} · {count} parts</summary>
       <p>Each part covers the listed rows across report sections. Charts reflect that part only.</p>
       <div className="filterbar">{Array.from({ length: count }, (_, index) =>
@@ -2512,7 +2516,7 @@ function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevisio
     </form>
     {(scope.equipment || scope.status) && <p>Store scope · {[scope.equipment, scope.status].filter(Boolean).join(' · ')}
       <Button onClick={() => { setScope({}); setMode('all'); setPage(1) }}>Show all store orders</Button></p>}
-    {store && (data ? <>
+    {store && input.trim() !== store ? <p role="status">Search for the new store number before viewing or exporting orders.</p> : store && (data ? <>
       <h3>Store {data.number}</h3>
       {data.location && <p>{data.location.address} · Current PMT: {data.location.current_pmt || 'Unassigned'}</p>}
       <div className="filterbar">

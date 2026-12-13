@@ -9221,6 +9221,9 @@ def test_equipment_store_detail_and_quick_exports(api_environment):
         filtered = client.get(path, params=params).json()
         assert filtered["total"] == 1 and filtered["orders"][0]["wo"] == "WO-open"
         assert filtered["totals"]["total"] == 2
+        for fmt in ("xlsx", "pdf"):
+            assert client.get(path, params={**params, "format": fmt, "review": all_orders["parts"]["review"]}).status_code == 409
+        params["review"] = filtered["parts"]["review"]
         excel = client.get(path, params={**params, "format": "xlsx"})
         workbook = load_workbook(BytesIO(excel.content), read_only=True)
         values = {str(value) for row in workbook["Work Orders"].values for value in row}
@@ -9266,6 +9269,8 @@ def test_equipment_outstanding_populations_and_quick_exports(api_environment):
         assert client.get(path, params={**params, "q": "UNSCHE"}).json()["total"] == 1
         assert client.get(path, params={**params, "q": "WO-.*"}).json()["total"] == 0
         assert expanded["matrix"]["rows"][-1]["Bean-to-Cup"] == .5
+        assert client.get(path, params={**params, "format": "xlsx", "review": default["parts"]["review"]}).status_code == 409
+        params["review"] = expanded["parts"]["review"]
         assert client.get(path, params={"asm": "Unknown scope"}).json()["total"] == 0
         assert client.get(path, params={**params, "category": "Unknown category"}).status_code == 400
         assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403

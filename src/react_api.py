@@ -3179,8 +3179,6 @@ def equipment_parts(title, context, tables, revision=None):
     # Keep wide, styled Excel tables within the same memory budget as narrower reports.
     width = max((len(frame.columns) for frame in tables.values() if len(frame)), default=1)
     limits = {**EQUIPMENT_EXPORT_LIMITS, "xlsx": min(EQUIPMENT_EXPORT_LIMITS["xlsx"], 300000 // max(width, 1))}
-    if total <= min(limits.values()):
-        return {}
     return {"total": total, "limits": limits,
             "review": revision or workflows.equipment_report_revision(title, context, tables)}
 
@@ -3190,6 +3188,8 @@ def equipment_document(title, context, tables, output, filename, params, parts):
 
     limit = parts.get("limits", EQUIPMENT_EXPORT_LIMITS)[output]
     total = parts.get("total", 0)
+    if "review" in params and params["review"] != parts["review"]:
+        raise ApiError(409, "The equipment results changed. Refresh the report before downloading.")
     if total > limit:
         if params.get("review") != parts["review"]:
             raise ApiError(409, "Refresh the report and download all parts from the same preview.")
