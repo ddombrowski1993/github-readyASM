@@ -424,3 +424,14 @@ td:last-child{border-radius:0 8px 8px 0}
 .module-choice p{margin:3px 0;color:var(--muted)}
 .module-choice button{min-width:96px}
 @media(max-width:600px){.legacy-toolbar small{flex-basis:100%}}
+
+.team-exports { display:flex; flex-wrap:wrap; gap:.625rem; align-items:center; margin-top:1rem }
+.team-exports .button { min-height:42px; height:auto; white-space:normal; text-align:left }
+.team-exports .button:last-child:nth-child(n+3):has(svg.lucide-file-spreadsheet) { margin-left:auto }
+.excel-options { width:min(680px,94vw); max-height:90dvh; overflow:auto; padding:1.25rem; border:1px solid var(--track); background:var(--surface); color:inherit; border-radius:10px }
+.excel-options::backdrop { background:rgba(5,21,40,.5) }
+.excel-options h2 { margin-top:0 }
+.excel-fields { display:grid; gap:4px; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); margin:.75rem 0 }
+.excel-options label { display:flex; align-items:center; gap:8px; min-height:42px; font-size:.9rem }
+.excel-options input[type=checkbox] { width:18px; height:18px; accent-color:#087758; flex-shrink:0 }
+@media(max-width:650px) { .team-exports .button {width:100%} }

@@ -32,7 +32,7 @@ function CompletionEvidence({ plan, manual }) {
   </details>
 }
 
-export default function PmtManage({ workspace, navigate, initialRun = '', rememberRun, route, onExpired, layers, receivers }) {
+export default function PmtManage({ onPlanChanged, workspace, navigate, initialRun = '', rememberRun, route, onExpired, layers, receivers }) {
   const enabled = useEnabled()
   const endpoint = 'workspaces/' + workspace + '/pmt-manage'
   const [revision, setRevision] = useState(0)
@@ -51,6 +51,7 @@ export default function PmtManage({ workspace, navigate, initialRun = '', rememb
   const path = available ? endpoint + '/' + selected : null
   const detail = useResource(path && path + '?rev=' + revision, onExpired)
   function saved(result) {
+    onPlanChanged?.()
     setReceipt(result.action === 'map' ? result : null)
     if (result.action === 'delete-plan') {
       setMessage('Deleted ' + result.name + ' · ' + result.count + ' stops removed.' +

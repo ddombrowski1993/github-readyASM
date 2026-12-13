@@ -345,13 +345,40 @@ def pmt_excel_output_rows(rows):
     return output
 
 
-def pmt_schedule_workbook_bytes(draft, *, saved_run=None):
+# The saved schedule and Recommended Routes sheets use different labels for the same fields.
+SCHEDULE_COLUMNS = ("Technician", "Month", "Stop Number", "Store/Site Number", "Address", "City",
+                    "State", "ZIP", "Schedule Date", "Status")
+ROUTE_EXTRAS = ("Distance From Home", "Distance From Previous Stop", "Estimated Drive Time", "Route Type", "Notes")
+ROUTE_ALIASES = {"Route Order": "Stop Number", "Store Number": "Store/Site Number", "Store Address": "Address"}
+WORKBOOK_COLUMNS = SCHEDULE_COLUMNS + ROUTE_EXTRAS
+
+
+def selected_workbook_columns(columns):
+    if not columns or len(columns) != len(set(columns)) or not set(columns).issubset(WORKBOOK_COLUMNS):
+        raise ValueError("Select at least one valid column without duplicates.")
+    return [name for name in WORKBOOK_COLUMNS if name in columns]
+
+
+def pmt_schedule_workbook_bytes(draft, *, saved_run=None, columns=None):
     from openpyxl.utils import get_column_letter
 
     if saved_run is None:
         draft = canonicalize_pmt_export_draft(draft)
     draft = pmt_excel_output_rows(distinguish_technicians(draft))
     schedule_view, route_view = pmt_export_views(draft, saved_run=saved_run is not None)
+    restrict = columns is not None and len(selected_workbook_columns(columns)) != len(WORKBOOK_COLUMNS)
+    if restrict:
+        if saved_run is None or len(schedule_view) != len(draft) or len(route_view) != len(draft):
+            raise ValueError("The workbook row count changed. Review this published schedule before exporting.")
+        route_columns = [key for key in route_view if ROUTE_ALIASES.get(key, key) in columns]
+        schedule_columns = [key for key in schedule_view if key in columns]
+        # An export of just route metrics still needs one row per stop and the original month tabs.
+        if not schedule_columns:
+            schedule_view = route_view
+            schedule_columns = route_columns
+        route_view = route_view[route_columns]
+    else:
+        schedule_columns = list(schedule_view)
     map_draft = draft
     buffer = io.BytesIO()
     used_sheets = set()
@@ -365,7 +392,7 @@ def pmt_schedule_workbook_bytes(draft, *, saved_run=None):
             schedule_view.to_excel(writer, index=False, sheet_name="Schedule")
         else:
             full_team_sheet = safe_sheet_name("Full Team", used_sheets)
-            schedule_view.to_excel(writer, index=False, sheet_name=full_team_sheet)
+            schedule_view[schedule_columns].to_excel(writer, index=False, sheet_name=full_team_sheet)
             if saved_run is not None:
                 pd.DataFrame([
                     ("Run ID", saved_run["id"]),
@@ -383,7 +410,10 @@ def pmt_schedule_workbook_bytes(draft, *, saved_run=None):
             for month in month_sort.sort_values("_month_sort")["month"].tolist():
                 month_df = schedule_view[schedule_view["Month"] == month]
                 sheet_name = safe_sheet_name(str(month).split()[0], used_sheets)
-                month_df.to_excel(writer, index=False, sheet_name=sheet_name)
+                month_df[schedule_columns].to_excel(writer, index=False, sheet_name=sheet_name)
+                if restrict:
+                    # Map labels can expose unselected technician names, stop numbers and locations.
+                    continue
                 sheet = writer.sheets[sheet_name]
                 for column_letter, width in {
                     "A": 22, "B": 16, "C": 12, "D": 18, "E": 32, "F": 18, "G": 10, "H": 12,
@@ -411,8 +441,16 @@ def pmt_schedule_workbook_bytes(draft, *, saved_run=None):
                     image.height = 360
                     sheet.add_image(image, f"{map_column}{image_row}")
                     image_row += 22
-        route_view.to_excel(writer, index=False, sheet_name=safe_sheet_name("Recommended Routes", used_sheets))
+        if not restrict or len(route_view.columns):
+            route_view.to_excel(writer, index=False, sheet_name=safe_sheet_name("Recommended Routes", used_sheets))
         for sheet in writer.sheets.values():
+            if columns is not None and sheet.title != "Schedule Details":
+                names = list(route_view) if sheet.title == "Recommended Routes" else schedule_columns
+                sheet.freeze_panes = "A2"
+                sheet.auto_filter.ref = f"A1:{get_column_letter(len(names))}{sheet.max_row}"
+                for position, name in enumerate(names, start=1):
+                    width = {"Address": 34, "Store Address": 34, "Notes": 46, "Technician": 26}.get(name, 17)
+                    sheet.column_dimensions[get_column_letter(position)].width = max(width, len(name) + 5)
             for row in sheet.iter_rows():
                 for cell in row:
                     if cell.data_type == "f":

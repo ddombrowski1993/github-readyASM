@@ -2123,7 +2123,19 @@ def schedule_stops(request):
                 raise ApiError(400, "This page is no longer available. Return to the first page.")
             return JSONResponse({"rows": workflows.json_records(frame), "total": total})
         checked = None
+        columns = None
         published = run["status"].strip().lower() == "published"
+        if "column" in params:
+            from src.pmt_schedule_exports import selected_workbook_columns
+
+            if (variant != "route-report" or download != "xlsx" or not published or employee or start or end):
+                raise ApiError(400, "Column selection applies to a full published team workbook only.")
+            try:
+                columns = selected_workbook_columns(params.getlist("column"))
+            except ValueError as error:
+                raise ApiError(400, str(error)) from None
+        if "version" in params and not published:
+            raise ApiError(409, "The selected run is no longer published. Reload the schedule.")
         if variant in {"active", "raw"} and not published:
             raise ApiError(400, "Active exports require a published plan.")
         if published and (variant in {"active", "raw", "route-report"} or download):
@@ -2134,8 +2146,21 @@ def schedule_stops(request):
                 active, review = review_active_export(checked)
             except ValueError as error:
                 raise ApiError(400, str(error)) from None
-            if not download:
-                return JSONResponse(review)
+            if not download or "version" in params:
+                from src.pmt_schedule_exports import WORKBOOK_COLUMNS
+
+                identity = json.dumps(run, sort_keys=True, default=str) + checked.to_json(
+                    orient="records", date_format="iso", date_unit="us", double_precision=15)
+                version = sha256(identity.encode()).hexdigest()
+                if "version" in params and version != params["version"]:
+                    raise ApiError(409, "This schedule was revised. Reload the export center and rebuild the file.")
+                if not download:
+                    review.update(version=version, columns=WORKBOOK_COLUMNS)
+                    if request.state.modules[modules.RECONCILE] and params.get("snapshots") == "1":
+                        snapshots, linked = reconciliation_snapshots(session, workflows.published_runs(session), run["id"])
+                        review.update(snapshots=[{"id": row["id"], "run_name": row["run_name"]} for row in snapshots],
+                                      linked_snapshots=linked)
+                    return JSONResponse(review, headers={"Cache-Control": "no-store"})
             if not review["valid"]:
                 raise ApiError(409, "Resolve duplicate or incorrectly assigned stops in this run before exporting.")
             if variant in {"active", "raw"}:
@@ -2147,8 +2172,11 @@ def schedule_stops(request):
                 except ValueError as error:
                     raise ApiError(400, str(error)) from None
         if variant == "route-report":
-            content = workflows.saved_schedule_report(session, run, download, start, end,
-                                                      int(employee) if employee else None, checked=checked)
+            try:
+                content = workflows.saved_schedule_report(session, run, download, start, end,
+                                                          int(employee) if employee else None, checked=checked, columns=columns)
+            except ValueError as error:
+                raise ApiError(400, str(error)) from None
             if content is None:
                 raise ApiError(400, "No stops match this technician and date range.")
         elif variant == "table":

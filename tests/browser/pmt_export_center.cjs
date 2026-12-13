@@ -1,0 +1,73 @@
+const {chromium} = require('playwright')
+const assert = require('node:assert/strict')
+const origin = 'http://127.0.0.1:' + Number(process.argv[2])
+;(async()=>{
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({viewport:{width:1380,height:900}})
+    page.setDefaultTimeout(60000)
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    await page.route('**/*',r=>r.request().url().startsWith(origin+'/') ? r.continue() : r.abort())
+    const url=origin+'/?page=PMT+Monthly+Scheduler&workspace=3'
+    const button=name=>page.getByRole('button',{name,exact:true})
+    const check=name=>page.getByRole('checkbox',{name,exact:true})
+    const run=page.getByLabel('New or updated schedule',{exact:true})
+    const save=async(name,file)=>{
+      const [download]=await Promise.all([page.waitForEvent('download'),button(name).click()])
+      await download.saveAs(process.env.TEAM_TEST_OUTPUT+'/'+file)
+    }
+    await page.goto(url)
+    await page.locator('[name=identifier]').fill('member')
+    await page.locator('[name=password]').fill('test-password')
+    await button('Sign in').click()
+    await run.selectOption('1')
+    await button('Download Full Team Excel').click()
+    await page.getByText('15 of 15 columns selected').waitFor()
+    await button('Clear All').click()
+    assert.equal(await button('Download Excel').isDisabled(),true)
+    await button('Basic Schedule').click()
+    await check('Remember My Selection').check()
+    await save('Download Excel','basic.xlsx')
+    await page.reload()
+    await run.selectOption('1')
+    await button('Download Full Team Excel').click()
+    await page.getByText('3 of 15 columns selected').waitFor()
+    await check('Status').check()
+    await save('Download Excel','custom.xlsx')
+    await button('Download Full Team Excel').click()
+    await button('Full Schedule').click()
+    await save('Download Excel','full.xlsx')
+    assert.equal(await button('Download Full Team PDF').count(),0)
+    await button('Build Full Team PDF').click()
+    await save('Download Full Team PDF','team.pdf')
+    await save('Export Reconciliation Schedule Package','package.xlsx')
+    const intercept = '**/published-schedules/1?variant=route-report&format=pdf*'
+    let release
+    const wait=new Promise(resolve=>{release=resolve})
+    await page.route(intercept, async route=>{
+      await wait
+      await route.fulfill({status:200,body:'%PDF-stale'}).catch(()=>{})
+    })
+    await Promise.all([page.waitForRequest(intercept),button('Build Full Team PDF').click()])
+    assert.equal(await button('Building PDF…').isDisabled(),true)
+    await run.selectOption('3')
+    release()
+    await button('Build Full Team PDF').waitFor()
+    assert.equal(await button('Download Full Team PDF').count(),0)
+    await page.setViewportSize({width:390,height:844})
+    await button('Download Full Team Excel').click()
+    const dialog=page.getByRole('dialog')
+    assert.equal(await dialog.evaluate(el=>el.scrollWidth>el.clientWidth),false)
+    await button('Cancel').click()
+    await page.route('**/published-schedules/3?variant=route-report&format=pdf*',r=>r.fulfill({
+      status:409,json:{error:'Schedule revised. Reload and retry.'}
+    }), {times:1})
+    await button('Build Full Team PDF').click()
+    await page.getByText(/Schedule revised/).waitFor()
+    assert.equal(await button('Download Full Team PDF').count(),0)
+    await button('Build Full Team PDF').click()
+    await button('Download Full Team PDF').waitFor()
+    assert.deepEqual(errors,[])
+  } finally { await browser.close() }
+})().catch(error=>{console.error(error);process.exitCode=1})

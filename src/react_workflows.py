@@ -96,7 +96,7 @@ def published_stops(session, run, start=None, end=None):
     return distinguish_technicians(result).reindex(columns=[*SCHEDULE_FIELDS, "schedule_item_id", "employee_id", "latitude", "longitude"])
 
 
-def saved_schedule_report(session, run, format_name, start=None, end=None, employee=None, checked=None):
+def saved_schedule_report(session, run, format_name, start=None, end=None, employee=None, checked=None, columns=None):
     from src.pmt_schedule_exports import pmt_schedule_workbook_bytes, render_pmt_schedule_pdf
 
     if checked is None:
@@ -116,7 +116,7 @@ def saved_schedule_report(session, run, format_name, start=None, end=None, emplo
     if stops.empty:
         return None
     if format_name == "xlsx":
-        return pmt_schedule_workbook_bytes(stops, saved_run=run)
+        return pmt_schedule_workbook_bytes(stops, saved_run=run, columns=columns)
     output = BytesIO()
     render_pmt_schedule_pdf(stops, output, run["run_name"], saved_run=True)
     return output.getvalue()

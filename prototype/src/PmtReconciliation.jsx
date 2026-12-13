@@ -151,10 +151,14 @@ const conflictColumns = {
   resolution: 'Resolution', schedule_item_id: 'Item ID',
 }
 
-function PackagePreview({ workspace, run, snapshot, revision, onExpired }) {
+function LoadPackagePreview({ workspace, run, snapshot, revision, onExpired }) {
   const { data, error } = useResource('workspaces/' + workspace + '/pmt-reconciliation/' + run + '/history?' +
     new URLSearchParams({ format: 'preview', snapshot, revision }), onExpired)
   if (!data) return <Pending error={error} />
+  return <PackagePreview data={data} />
+}
+
+export function PackagePreview({data}) {
   return <>
     <div className="import-counts" aria-label="Reconciled package totals">
       <span><b>{data.new}</b>New schedule rows</span>
@@ -312,7 +316,7 @@ export default function PmtReconciliation({ workspace, initialRun = '', remember
           {enabled('PMT Monthly Scheduler') && <Button disabled={busy} onClick={() => navigate('PMT Monthly Scheduler', run)}>Manage this schedule</Button>}
           {enabled('Published schedules') && <Button disabled={busy} onClick={() => navigate('Published schedules', run)}>Full schedule exports</Button>}
         </div>
-        <PackagePreview workspace={workspace} run={run} snapshot={snapshot} revision={revision} onExpired={onExpired} />
+        <LoadPackagePreview workspace={workspace} run={run} snapshot={snapshot} revision={revision} onExpired={onExpired} />
       </Panel>}
       <Panel title="Schedule conflicts">
         <Conflicts data={data} selection={selection} choose={choose} filters={filters}

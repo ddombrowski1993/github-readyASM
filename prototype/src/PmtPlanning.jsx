@@ -9,6 +9,7 @@ import { api, Pending, post, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
+const PmtExportCenter = lazy(() => import('./PmtExportCenter'))
 const PmtManage = lazy(() => import('./PmtManage'))
 const PmtRotation = lazy(() => import('./PmtRotation'))
 const PmtScheduleImport = lazy(() => import('./PmtScheduleImport'))
@@ -47,6 +48,7 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
   const enabled = useEnabled()
   const endpoint = 'workspaces/' + workspace + '/pmt-planning'
   const [revision, setRevision] = useState(0)
+  const [exportRevision, refreshExports] = useState(0)
   const [manage, setManage] = useState(Boolean(initialRun))
   const [rotation, setRotation] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -87,7 +89,7 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
     {enabled('PMT schedule import') && importing && <Suspense fallback={<Pending />}><PmtScheduleImport key={workspace + ':' + (scheduleFile?.revision || 0)}
       handoff={scheduleFile} workspace={workspace} onExpired={onExpired}
       onSaved={run => { savedPlan(run); setManage(true) }} /></Suspense>}
-    {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate}
+    {manage && <Suspense fallback={<Pending />}><PmtManage onPlanChanged={()=>refreshExports(value=>value+1)} key={revision} workspace={workspace} navigate={navigate}
       layers={data?.technicians || []} receivers={data?.receivers || []} initialRun={initialRun} route={route}
       rememberRun={rememberRun} onExpired={onExpired} /></Suspense>}
     {error && data && <p role="alert">{error}</p>}
@@ -104,6 +106,10 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
       {enabled('Carryover & Backlog') && <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
         refresh={() => setRevision(value => value + 1)} onExpired={onExpired} />}
     </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p></Panel>}
+    {enabled('Published schedules') && <Suspense fallback={<Pending/>}>
+      <PmtExportCenter key={[workspace,initialRun,revision,exportRevision,manage].join(':')} workspace={workspace}
+        managing={manage} initialRun={initialRun} onExpired={onExpired}/>
+    </Suspense>}
   </>
 }
 

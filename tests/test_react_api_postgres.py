@@ -12364,3 +12364,88 @@ def test_hybrid_module_controls_browser(api_environment, tmp_path):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("delete from public.app_metadata where metadata_key='hybrid.modules'")
     run_hybrid_browser(tmp_path, "hybrid_modules.cjs", startup_timeout=120, timeout=360)
+
+
+def test_team_export_columns_and_revision(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.pmt_schedule_exports import WORKBOOK_COLUMNS
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/published-schedules/1"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.stores (store_number,address,city,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('303','Hidden address','Review',40,-83,2,true,now(),now());
+            insert into fp_member.schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,employee_id,pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-02-11',1,2,2,1,'PMT','Completed',false,now(),now())
+        """)
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        info = client.get(path + "?variant=active&snapshots=1").json()
+        assert info["columns"] == list(WORKBOOK_COLUMNS)
+        assert info["saved"] == 2 and info["export_rows"] == 1
+        params = {"variant": "route-report", "format": "xlsx", "version": info["version"]}
+
+        def book(selected):
+            response = client.get(path, params={**params, "column": selected})
+            assert response.status_code == 200, response.text[:180] if response.status_code != 200 else ""
+            return load_workbook(BytesIO(response.content))
+
+        basic = book(["Store/Site Number", "Technician", "Month"])
+        assert list(basic["Full Team"].values) == [
+            ("Technician", "Month", "Store/Site Number"), ("Field Technician", "January 2027", "101"),
+            ("Second PMT", "February 2027", "303")]
+        for sheet in basic:
+            if sheet.title == "Schedule Details":
+                assert dict(list(sheet.values)[1:])["Stops in Workbook"] == 2
+                continue
+            assert sheet.max_column == 3 and sheet.auto_filter.ref and not sheet._images
+            assert sheet.max_row == (2 if sheet.title in {"January", "February"} else 3)
+            assert all(cell.value != "Hidden address" for row in sheet for cell in row)
+        custom = book(["Status", "Store/Site Number"])
+        assert list(custom["Full Team"].values) == [("Store/Site Number", "Status"), ("101", None), ("303", "Completed")]
+        assert list(custom["Recommended Routes"].values) == [("Store Number",), ("101",), ("303",)]
+        assert list(book(["Route Type"])["Full Team"].values) == [("Route Type",), ("Saved Schedule Order",), ("Saved Schedule Order",)]
+        full = book(list(WORKBOOK_COLUMNS))
+        assert full["Full Team"].max_row == 3 and full["Full Team"].max_column == 10
+        assert full["January"]._images and full["February"]._images
+        for invalid in ("", "bad", ["Month", "Month"]):
+            assert client.get(path, params={**params, "column": invalid}).status_code == 400
+        assert client.get(path, params={**params, "column": "Month", "employee": 1}).status_code == 400
+        assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403
+        pdf = {**params, "format": "pdf"}
+        assert client.get(path, params=pdf).content.startswith(b"%PDF")
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set sequence_number=3, updated_at=now() where id=1")
+        assert client.get(path, params=pdf).status_code == 409
+        assert client.get(path, params=params).status_code == 409
+        assert client.get(path + "?variant=active").json()["version"] != info["version"]
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_team_export_center_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.pmt_schedule_runs
+                (run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('February cycle','2028-02-01','2028-05-31',4,8,'Published',now(),now());
+            insert into fp_member.schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,employee_id,pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2028-02-11',1,1,1,3,'PMT','Scheduled',false,now(),now())
+        """)
+    monkeypatch.setenv("TEAM_TEST_OUTPUT", str(tmp_path))
+    run_browser_workflow(monkeypatch, "pmt_export_center.cjs", timeout=420)
+    for name, width in (("basic", 3), ("custom", 4), ("full", 10)):
+        workbook = load_workbook(tmp_path / (name + ".xlsx"))
+        assert workbook["Full Team"].max_column == width
+        assert workbook["Full Team"].max_row == 2
+        assert "101" in list(workbook["January"].values)[1]
+        assert dict(list(workbook["Schedule Details"].values)[1:])["Run ID"] == 1
+    package = load_workbook(tmp_path / "package.xlsx")
+    assert any("101" in map(str, row) for sheet in package for row in sheet.values)
+    pdf = (tmp_path / "team.pdf").read_bytes()
+    assert pdf.startswith(b"%PDF") and len(pdf) > 1000
