@@ -10846,7 +10846,54 @@ def test_deferred_create_and_edit_with_attachment(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.schedules")) == 1
 
 
-@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_deferred_paginated_totals_and_export(api_environment):
+    import csv
+    from io import StringIO
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/operations/deferred/schedule/"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier":"member","password":"test-password"}).is_success
+        empty = client.get(base + "reports").json()
+        assert empty["rows"] == empty["by_type"] == empty["by_team"] == []
+        assert empty["metrics"] == {"total": 0, "completed": 0, "active": 0, "types": 0}
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.deferred_work_orders
+                    (work_order_number,title,work_order_type,status,assigned_team_id,created_at,updated_at)
+                select 'Test-' || n, 'Repair', case when n <= 25 then 'Cleaning' end,
+                       case when n <= 51 then 'Completed' when n=52 then 'Cancelled' else 'Available' end,
+                       case when mod(n,2)=0 then 1 end, now(), now() from generate_series(1,81) n
+            """)
+        for view, total in (("reports",81), ("completed",51), ("available",29)):
+            numbers = []
+            for page in range(1, 6):
+                result = client.get(base + view, params={"page": page}).json()
+                assert result["total"] == total
+                assert len(result["rows"]) == min(25, max(0, total - (page - 1) * 25))
+                numbers.extend(row["work_order_number"] for row in result["rows"])
+                if view == "reports":
+                    assert result["metrics"] == {"total":81, "completed":51, "active":29, "types":2}
+                    assert sum(r["count"] for r in result["by_team"]) == 81
+                    assert sum(r["count"] for r in result["by_type"] if r["status"] == "Completed") == 51
+                elif view == "completed":
+                    assert {r["work_order_type"]:r["count"] for r in result["by_type"]} == {"Other":26, "Cleaning":25}
+            assert len(set(numbers)) == total
+            term = "Test-81" if view == "available" else "Test-51"
+            filtered = client.get(base + view, params={"q": term.lower()}).json()
+            assert filtered["total"] == 1 and filtered["rows"][0]["work_order_number"] == term
+            if view == "reports":
+                assert filtered["metrics"] == {"total":1, "completed":1, "active":0, "types":1}
+                assert filtered["by_team"][0]["count"] == 1
+                filtered_csv = client.get(base + view, params={"q": term, "format":"csv"})
+                assert [r["work_order_number"] for r in csv.DictReader(StringIO(filtered_csv.text))] == [term]
+                response = client.get(base + view, params={"page": 3, "format":"csv"})
+                assert [r["work_order_number"] for r in csv.DictReader(StringIO(response.text))] == numbers
+
+
 def test_same_name_assignment_choices_and_exports(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -10892,6 +10939,18 @@ def test_same_name_assignment_choices_and_exports(api_environment):
         assert client.get(schedule.replace("/3/", "/4/") + "/assign").status_code == 403
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_deferred_pages_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.deferred_work_orders(work_order_number,title,status,created_at,updated_at)
+            select 'Order-' || n, 'Floor service', case when n <= 28 then 'Available' else 'Completed' end,
+                   now(), now() from generate_series(1,56) n
+        """)
+    run_browser_workflow(monkeypatch, "deferred_pages.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_operation_edit_browser(api_environment, monkeypatch):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""

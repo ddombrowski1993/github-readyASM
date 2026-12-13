@@ -3136,8 +3136,9 @@ function DeferredMetrics({ metrics, labels }) {
 
 function DeferredWorkView({ base, view, revision, onExpired }) {
   const [page, setPage] = useState(1)
-  const path = base + '/' + view + '?' + new URLSearchParams({ page, revision })
-  const { data, error } = useResource(path, onExpired)
+  const [text, setText, query] = useSearch()
+  const path = base + '/' + view + '?' + new URLSearchParams({ page, revision, q: query })
+  const { data, error } = useResource(text === query ? path : null, onExpired)
   const titles = { available: 'Available deferred work', completed: 'Completed deferred work', reports: 'Deferred work order report' }
   const shared = { work_order_number: 'Work order', store_number: 'Store', title: 'Title', work_order_type: 'Type' }
   const details = {
@@ -3148,8 +3149,9 @@ function DeferredWorkView({ base, view, revision, onExpired }) {
     reports: { ...shared, city: 'City', priority: 'Priority', assigned_to: 'Technician', assigned_team: 'Assigned team',
       completed_team: 'Completed team', status: 'Status', due_date: 'Due date', completed_date: 'Completed on' },
   }
-  return <Panel title={titles[view]}>
-    {data ? <>
+  return <Panel title={titles[view]} action={<SearchBox value={text} placeholder="Search deferred work…"
+    onChange={value => { setText(value); setPage(1) }} />}>
+    {data && text === query ? <>
       {data.metrics && <DeferredMetrics metrics={data.metrics} labels={{ total: 'Total work orders', completed: 'Completed',
         active: 'Open or active', types: 'Work order types' }} />}
       {view === 'reports' && <DeferredExports path={path} formats={['csv', 'xlsx', 'pdf']} />}
@@ -3163,7 +3165,7 @@ function DeferredWorkView({ base, view, revision, onExpired }) {
       </Panel>}
       <Grid rows={data.rows.map(row => ({ ...row, due_date: row.due_date?.slice(0, 10),
         completed_date: row.completed_date?.slice(0, 10) }))} columns={details[view]} />
-      <Pager page={page} total={data.total} setPage={setPage} />
+      <Pager page={page} total={data.total} setPage={setPage} allowJump />
     </> : <Pending error={error} />}
   </Panel>
 }

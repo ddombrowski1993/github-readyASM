@@ -30,6 +30,8 @@ Baseline `main` at `b0ed16c` against the deployed hybrid baseline at `b336ac1`. 
 
 ### Shared workspace controls
 
+- **Deferred work queues.** Available, completed and report views now search all matching records, load 25 rows from PostgreSQL at a time and support direct page selection. Totals and downloads use the entire filtered set. PostgreSQL verified empty results, 81 records across four pages, missing categories, cancelled items, team totals, individual filters and full CSV. The Streamlit comparison matched assignment, completion and workbook contents. Mobile and desktop Chromium verified direct page selection, search, clearing filters and downloading filtered results for User, Manager and Admin.
+
 - **Assignment identity.** Local follow-up and deferred assignment menus, saved rows and exports distinguish identical employee names by employee number, falling back to role and a directory ordinal. Managed views keep the original name-only projection. PostgreSQL verified filtering, CSV contents, assignment, retention of inactive owners on existing records and workspace denial. Chromium exercised labeled selection, save and review for all three roles.
 
 - **PDF detail preservation.** Follow-up, deferred work order and site visit reports include all selected records and fields. Generate Reports preserves detail beyond the former 40-row cutoff and 30-row per-manager cutoff. Repeated row numbers link field groups and note continuations. Isolated PostgreSQL API tests parsed 85 records per operational export, including the end of a long multiline note, and denied outside workspace access. Separate PDF tests parsed 87 records across two managers in executive and roll-up templates.

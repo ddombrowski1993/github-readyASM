@@ -4273,7 +4273,7 @@ def deferred_schedule_read(request):
     allowed_formats = {"csv", "xlsx", "pdf"} if action == "reports" else ({"csv", "xlsx"} if action == "scheduled" else set())
     if kind is not None and kind not in allowed_formats:
         raise ApiError(400, "Choose a supported report format.")
-    _, page = search_params(request)
+    query, page = search_params(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
             if action == "assign":
@@ -4281,7 +4281,7 @@ def deferred_schedule_read(request):
             elif action == "scheduled":
                 data = react_deferred.scheduled(session, request.query_params, kind)
             else:
-                data = react_deferred.work_view(session, action, page, kind)
+                data = react_deferred.work_view(session, action, page, kind, query)
         except ValueError as error:
             raise ApiError(400, str(error)) from None
     if kind:

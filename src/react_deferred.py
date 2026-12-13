@@ -32,7 +32,6 @@ DEFERRED_REPORT = f"""
     left join {ASSIGNEES} e on e.id = d.assigned_employee_id
     left join teams at on at.id = d.assigned_team_id
     left join teams ct on ct.id = d.completed_team_id
-    order by d.status, d.due_date nulls last, d.id
 """
 DEFERRED_COMPLETED = f"""
     select d.work_order_number, s.store_number, d.title, d.completed_date, d.notes,
@@ -43,7 +42,6 @@ DEFERRED_COMPLETED = f"""
     left join teams at on at.id = d.assigned_team_id
     left join teams ct on ct.id = d.completed_team_id
     where d.status = 'Completed'
-    order by d.completed_date desc nulls last, d.id
 """
 DEFERRED_AVAILABLE = """
     select d.id, d.work_order_number, s.store_number, s.city, d.title,
@@ -56,9 +54,18 @@ DEFERRED_AVAILABLE = """
           select 1 from schedule_items si where si.deferred_work_order_id = d.id
             and si.work_type = 'Deferred Work Order' and si.status not in ('Cancelled', 'Skipped')
       )
-    order by d.priority desc nulls last, d.due_date nulls last, d.id
 """
 DEFERRED_VIEWS = {"available": DEFERRED_AVAILABLE, "completed": DEFERRED_COMPLETED, "reports": DEFERRED_REPORT}
+VIEW_ORDER = {
+    "available": "d.priority desc nulls last, d.due_date nulls last, d.id",
+    "completed": "d.completed_date desc nulls last, d.id",
+    "reports": "d.status, d.due_date nulls last, d.id",
+}
+SEARCH_FIELDS = {
+    "available": "d.description, s.city, d.priority, d.status, d.due_date",
+    "completed": "d.notes, d.completed_date, ct.team_name, e.full_name",
+    "reports": "s.city, d.priority, d.status, d.due_date, d.completed_date, ct.team_name, e.full_name",
+}
 IMPORT_LIMIT = 10 * 1024 * 1024
 
 
@@ -129,23 +136,47 @@ def report_file(frame, kind):
     return excel_bytes(safe) if kind == "xlsx" else csv_bytes(safe)
 
 
-def work_view(session, view, page, kind):
-    result = session.execute(text(DEFERRED_VIEWS[view]))
-    frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
+def work_view(session, view, page, kind, query=""):
+    source = DEFERRED_VIEWS[view]
+    params = {}
+    if query:
+        source += " where " if view == "reports" else " and "
+        source += f"""strpos(lower(concat_ws(' ', d.work_order_number, s.store_number, d.title,
+            coalesce(d.work_order_type, 'Other'), at.team_name, {SEARCH_FIELDS[view]})), lower(:query)) > 0"""
+        params["query"] = query
+    ordered = source + " order by " + VIEW_ORDER[view]
     if kind:
+        result = session.execute(text(ordered), params)
+        frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
         return report_file(frame, kind), "deferred_work_orders"
-    output = {"rows": json_records(frame.iloc[(page - 1) * 25:page * 25]), "total": len(frame)}
+    result = session.execute(text(ordered + " limit 25 offset :offset"), {**params, "offset": (page - 1) * 25})
+    output = {"rows": json_records(pd.DataFrame(result.fetchall(), columns=list(result.keys())))}
+    if view == "available":
+        output["total"] = session.scalar(text(f"select count(*) from ({source}) available"), params)
     if view == "completed":
-        output["by_type"] = json_records(frame.groupby("work_order_type", dropna=False).size().reset_index(name="count"))
+        groups = session.execute(text(f"""
+            select work_order_type, count(*) as count from ({source}) completed group by 1 order by 1
+        """), params)
+        output["by_type"] = [dict(row) for row in groups.mappings()]
+        output["total"] = sum(row["count"] for row in output["by_type"])
     if view == "reports":
-        output["metrics"] = {"total": len(frame), "completed": int(frame["status"].eq("Completed").sum()),
-                             "active": int((~frame["status"].isin(("Completed", "Cancelled"))).sum()),
-                             "types": int(frame["work_order_type"].nunique())}
-        output["by_type"] = json_records(frame.groupby(["work_order_type", "status"], dropna=False).size().reset_index(name="count"))
-        teams = frame.assign(assigned_team=frame["assigned_team"].fillna("Unassigned"),
-                             completed_team=frame["completed_team"].fillna("Not completed"))
-        keys = ["assigned_team", "completed_team", "work_order_type", "status"]
-        output["by_team"] = json_records(teams.groupby(keys, dropna=False).size().reset_index(name="count"))
+        groups = session.execute(text(f"""
+            select coalesce(assigned_team, 'Unassigned') as assigned_team,
+                   coalesce(completed_team, 'Not completed') as completed_team,
+                   work_order_type, status, count(*) as count
+            from ({source}) report
+            group by 1,2,3,4 order by 1,2,3,4
+        """), params)
+        teams = pd.DataFrame(groups.fetchall(), columns=list(groups.keys()))
+        output["total"] = int(teams["count"].sum())
+        output["metrics"] = {
+            "total": output["total"],
+            "completed": int(teams.loc[teams.status.eq("Completed"), "count"].sum()),
+            "active": int(teams.loc[~teams.status.isin(("Completed", "Cancelled")), "count"].sum()),
+            "types": int(teams.work_order_type.nunique()),
+        }
+        output["by_type"] = json_records(teams.groupby(["work_order_type", "status"], dropna=False)["count"].sum().reset_index())
+        output["by_team"] = json_records(teams)
     return output
 
 
