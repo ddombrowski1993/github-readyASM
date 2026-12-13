@@ -10881,6 +10881,65 @@ def test_deferred_create_and_edit_with_attachment(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.schedules")) == 1
 
 
+def seed_sorted_operations(engine):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.followups(issue_title,status,created_at,updated_at)
+                select 'Fixture-' || n,'Open',now(),now() from generate_series(101,131) n;
+            insert into fp_member.deferred_work_orders(work_order_number,title,status,created_at,updated_at)
+                select 'WO-' || n, 'Fixture-' || n, case when n < 132 then 'Available' else 'Completed' end,
+                       now(),now() from generate_series(101,162) n;
+            insert into fp_member.site_visits(store_id,visit_type,status,visit_date,comments,lot_striping,created_at,updated_at)
+                select 1,'Site Visit','Completed',current_date,'Fixture-' || n,
+                    case when n=131 then 'Critical' else 'Good' end,now(),now() from generate_series(101,131) n;
+        """)
+
+
+def test_sorted_operations_and_exports(api_environment):
+    import csv
+    from io import StringIO
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_sorted_operations(api_environment)
+    origin = "https://field-planner.example.test"
+    root = "/api/workspaces/3/"
+    deferred = root + "operations/deferred"
+    visits = root + "site-visits/list"
+    followups = root + "operations/followups"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        for user in ("member", "manager"):
+            assert client.post("/api/login", json={"identifier":user,"password":"test-password"}).is_success
+            cases = [(followups, "issue_title", 131), (visits,"comments",131), (deferred,"title",162),
+                     (deferred+"/schedule/reports","title",162), (deferred+"/schedule/available","title",131),
+                     (deferred+"/schedule/completed","title",162)]
+            if user == "manager":
+                cases += [("/api/managed-site-visits","comments",131), ("/api/managed-deferred","title",162),
+                          ("/api/managed-followups","issue_title",131)]
+            else:
+                assert client.get("/api/managed-site-visits?order=comments").status_code == 403
+                assert client.get(visits.replace("/3/","/4/")+"?order=comments").status_code == 403
+            for path, key, last in cases:
+                params = {"q":"Fixture-", "order":"-"+key}
+                first = client.get(path, params=params).json()
+                assert first["rows"][0][key] == f"Fixture-{last}", path
+                second = client.get(path, params=params | {"page":2}).json()
+                assert second["rows"][0][key] == f"Fixture-{last-25}", path
+                assert client.get(path, params={"order":"not_a_column"}).status_code == 400
+                if path != deferred and not path.endswith(("/available","/completed")):
+                    export = client.get(path, params=params | {"format":"csv","page":2})
+                    records = list(csv.DictReader(StringIO(export.content.decode("utf-8-sig"))))
+                    assert len(records) == first["total"] and records[0][key] == f"Fixture-{last}"
+            assert client.get(visits, params={"q":"Critical"}).json()["total"] == 1
+            assert client.get(root + "site-visits/year?order=-last_completed_visit").is_success
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_sorted_operations_browser(api_environment, monkeypatch):
+    seed_sorted_operations(api_environment)
+    run_browser_workflow(monkeypatch, "sorted_operations.cjs")
+
+
 def test_deferred_paginated_totals_and_export(api_environment):
     import csv
     from io import StringIO

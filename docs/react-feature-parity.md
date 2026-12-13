@@ -30,6 +30,8 @@ Baseline `main` at `b0ed16c` against the deployed hybrid baseline at `b336ac1`. 
 
 ### Shared workspace controls
 
+- **Operational sorting.** Follow-ups, deferred orders (register, available, completed and reports), site visits and their managed lists sort across the full filtered set before paging. Select a header for ascending, descending and original order. Site visit search now includes checklist findings and dates. PostgreSQL verified ordering across pages, authorized CSV ordering, invalid sort fields and denied scopes. Chromium verified all three roles, mobile and desktop, page resets and CSV order. Site visit planning, completion and workbook comparisons against Streamlit and the three-role operational editing browser test passed.
+
 - **Prior work order review.** Older backups without upload history support direct React search and paging of previous order summaries and change details. Three-role Chromium verified both views, searching and clearing results, and six Excel downloads. PostgreSQL verified workspace filtering inside the same schema, stale versions, invalid sections and denied access to other workspaces. Replay still requires complete upload history.
 
 - **Previous PMT ownership.** In Undo last change, every store from a legacy PMT owner-only snapshot is reviewable directly in React. Search by store or technician and filter by changed, unchanged or unmatched ownership. PostgreSQL verified workspace denial, invalid filters, a stale comparison, preserved Excel and blocked reversal. Three-role Chromium exercised mobile and desktop paging, filtering and download for 31 stores. Missing route data still prevents a safe automatic reversal.

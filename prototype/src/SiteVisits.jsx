@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Download, MapPin } from 'lucide-react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, Stat } from './ui'
-import { Grid, Pager } from './workflows'
+import { Grid, Pager, useReportOrder } from './workflows'
 
 const fields = {
   visit_type: 'Visit type', status: 'Status', lot_striping: 'Lot striping', landscaping: 'Landscaping',
@@ -35,7 +35,8 @@ function VisitReport({ base, view, revision, onExpired }) {
   const [query, setQuery] = useState('')
   const [input, setInput] = useState('')
   const [page, setPage] = useState(1)
-  const params = new URLSearchParams({ q: query, page, revision })
+  const sorting = useReportOrder(setPage)
+  const params = new URLSearchParams({ q: query, page, revision, order: sorting.order })
   const path = base + '?' + params
   const { data, error } = useResource(path, onExpired)
   const unapplied = query !== input.trim()
@@ -74,7 +75,7 @@ function VisitReport({ base, view, revision, onExpired }) {
         <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
           <Download size={16} />{format === 'xlsx' ? 'Excel' : format.toUpperCase()}</a>)}
     </form>
-    {data ? <><Grid id="id" rows={managed ? data.rows.map(row => ({ ...row,
+    {data ? <><Grid {...sorting} id="id" rows={managed ? data.rows.map(row => ({ ...row,
       visit_date: row.visit_date?.slice(0, 10), scheduled_date: row.scheduled_date?.slice(0, 10) })) : data.rows} columns={columns[view]} />
       <Pager page={page} total={data.total} setPage={setPage} allowJump />
     </> : <Pending error={error} />}

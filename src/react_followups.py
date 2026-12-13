@@ -12,7 +12,7 @@ from src.exports import csv_bytes, excel_bytes
 from src.models import AuditLog, Employee, Followup, FollowupOption, Store
 from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
-from src.react_workflows import managed_workspace_frame
+from src.react_workflows import managed_workspace_frame, report_order
 
 STATUSES = ("Open", "Waiting on Vendor", "Waiting on Store", "Waiting on Internal Team",
             "Scheduled", "Completed", "Cancelled")
@@ -87,7 +87,11 @@ def queue(session, query, page, params):
     if params.get("overdue") == "true":
         conditions.append("status not in ('Completed', 'Cancelled') and due_date < :today")
     scoped = base + "".join(f" and ({condition})" for condition in conditions)
-    ordered = f"select * {scoped} order by {QUEUE_ORDER[name]}, id desc"
+    ordering = report_order(params.get("order"), (
+        "issue_title", "type", "store_number", "category", "priority", "owner", "person", "organization",
+        "vendor", "date_opened", "next_followup_date", "due_date", "completed_date", "status",
+    ), QUEUE_ORDER[name] + ", id desc")
+    ordered = f"select * {scoped} order by {ordering}"
     if output:
         result = session.execute(text(ordered), args)
         frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))

@@ -1634,14 +1634,26 @@ OPERATION_REGISTERS = {
 }
 
 
-def operations_register(session, register, query, page):
+def report_order(order, allowed, default):
+    """Sort all matches before paging. Only accept known column names."""
+    if not order:
+        return default
+    field = order.removeprefix("-")
+    if field not in allowed:
+        raise ValueError("Choose a displayed column to sort.")
+    direction = "desc" if order.startswith("-") else "asc"
+    return f'"{field}" {direction} nulls last, {default}'
+
+
+def operations_register(session, register, query, page, order=""):
     table, fields, searchable = OPERATION_REGISTERS[register]
+    ordering = report_order(order, fields[1:], "id desc")
     condition = "where strpos(lower(concat_ws(' ', " + ", ".join(searchable) + ")), lower(:query)) > 0" if query else ""
     args = {"query": query, "offset": (page - 1) * 25}
     available = session.scalar(text(f"select count(*) from {table} {condition}"), args)
     rows = records(session.execute(text(f"""
         select {", ".join(fields)} from {table} {condition}
-        order by id desc limit 25 offset :offset
+        order by {ordering} limit 25 offset :offset
     """), args))
     return {"rows": rows, "total": available}
 

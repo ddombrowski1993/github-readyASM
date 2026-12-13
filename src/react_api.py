@@ -3999,6 +3999,12 @@ def managed_operation_response(request, queue, filename, *, map_points=False):
         raise ApiError(400, "Choose CSV or Excel.")
     accounts, root = managed_register_scope(request, user)
     frame, totals, choices = queue(engine, accounts, root, query, request.query_params)
+    if order := request.query_params.get("order"):
+        field = order.removeprefix("-")
+        if field not in frame.columns and not frame.empty:
+            raise ApiError(400, "Choose a displayed column to sort.")
+        if not frame.empty:
+            frame = frame.sort_values(field, ascending=not order.startswith("-"), kind="stable", na_position="last")
     if kind:
         mime = "text/csv" if kind == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         return Response(react_attendance.managed_download(frame, kind), media_type=mime, headers={
@@ -4070,7 +4076,10 @@ def operation_register(request):
                 return Response(content, media_type=mime,
                                 headers={"Content-Disposition": f'attachment; filename="{filename}.{kind}"'})
             return safe_json(result)
-        return safe_json(workflows.operations_register(session, register, query, page))
+        try:
+            return safe_json(workflows.operations_register(session, register, query, page, request.query_params.get("order")))
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
 
 
 def operation_form_service(register):
@@ -4225,7 +4234,11 @@ def site_visit_options(request):
         if kind not in {None, "csv", "xlsx", "pdf"} or (action == "year" and kind == "pdf"):
             raise ApiError(400, "Choose a supported site visit export format.")
         with workflows.workspace_session(request.app.state.engine, schema) as session:
-            data = react_site_visits.read_report(session, date.today(), action == "year", query, page, kind)
+            try:
+                data = react_site_visits.read_report(session, date.today(), action == "year", query, page, kind,
+                                                     request.query_params.get("order"))
+            except ValueError as error:
+                raise ApiError(400, str(error)) from None
         if kind:
             filename = "site_visit_coverage" if action == "year" else "site_visits"
             mime = {"csv": "text/csv", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -4292,7 +4305,7 @@ def deferred_schedule_read(request):
             elif action == "scheduled":
                 data = react_deferred.scheduled(session, request.query_params, kind)
             else:
-                data = react_deferred.work_view(session, action, page, kind, query)
+                data = react_deferred.work_view(session, action, page, kind, query, request.query_params.get("order"))
         except ValueError as error:
             raise ApiError(400, str(error)) from None
     if kind:

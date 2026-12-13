@@ -16,7 +16,7 @@ from src.exports import csv_bytes, excel_bytes
 from src.imports import apply_deferred_work_orders, normalize_columns, read_upload, sample_deferred_wo_template
 from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
-from src.react_workflows import json_records, managed_workspace_frame
+from src.react_workflows import json_records, managed_workspace_frame, report_order
 
 TYPES = ("Maintenance", "Landscaping", "Pest", "Cleaning", "Repair", "Inspection", "Vendor", "Other")
 PRIORITIES = ("Low", "Medium", "High", "Critical")
@@ -136,7 +136,7 @@ def report_file(frame, kind):
     return excel_bytes(safe) if kind == "xlsx" else csv_bytes(safe)
 
 
-def work_view(session, view, page, kind, query=""):
+def work_view(session, view, page, kind, query="", order=""):
     source = DEFERRED_VIEWS[view]
     params = {}
     if query:
@@ -144,7 +144,14 @@ def work_view(session, view, page, kind, query=""):
         source += f"""strpos(lower(concat_ws(' ', d.work_order_number, s.store_number, d.title,
             coalesce(d.work_order_type, 'Other'), at.team_name, {SEARCH_FIELDS[view]})), lower(:query)) > 0"""
         params["query"] = query
-    ordered = source + " order by " + VIEW_ORDER[view]
+    columns = ("work_order_number", "store_number", "title", "work_order_type", "assigned_team")
+    if view != "completed":
+        columns += ("city", "priority", "status", "due_date")
+    if view != "available":
+        columns += ("completed_date", "assigned_to", "completed_team")
+    if view != "reports":
+        columns += ("description" if view == "available" else "notes",)
+    ordered = source + " order by " + report_order(order, columns, VIEW_ORDER[view])
     if kind:
         result = session.execute(text(ordered), params)
         frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))

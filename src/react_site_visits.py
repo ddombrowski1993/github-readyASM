@@ -10,7 +10,7 @@ from src.exports import csv_bytes, excel_bytes
 from src.models import AuditLog, SiteVisit, Store
 from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
-from src.react_workflows import managed_workspace_frame
+from src.react_workflows import managed_workspace_frame, report_order
 from src.site_visit_planning import plan_visit_dates, visits_needed_per_week
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -78,14 +78,17 @@ def annual_metrics(session, today):
     return metrics
 
 
-def read_report(session, today, coverage, query, page, kind):
+def read_report(session, today, coverage, query, page, kind, order=""):
     if coverage:
         source, ordering = STORE_COVERAGE, "last_completed_visit nulls first, store_number, id"
         columns = "store_number, address, city, state"
     else:
         source, ordering = VISIT_LIST, "coalesce(visit_date, scheduled_date) desc nulls last, store_number, id"
         columns = "store_number, address, city, state, status, visit_type, comments, next_action"
-    scope = f"from ({source}) report where strpos(lower(concat_ws(' ', {columns})), lower(:query)) > 0"
+    additional = ("last_completed_visit", "next_planned_visit") if coverage else ("scheduled_date", "visit_date", *CHECKLIST)
+    fields = (*columns.split(", "), *additional)
+    ordering = report_order(order, fields, ordering)
+    scope = f"from ({source}) report where strpos(lower(concat_ws(' ', {', '.join(fields)})), lower(:query)) > 0"
     params = {"today": today, "query": query, "offset": (page - 1) * 25}
     sql = f"select * {scope} order by {ordering}"
     if kind:

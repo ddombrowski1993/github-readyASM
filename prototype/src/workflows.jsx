@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, ClipboardList, Download } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ClipboardList, Download } from 'lucide-react'
 import { api, post, useResource, Pending } from './live'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
@@ -11,8 +11,22 @@ const workOrderDetailColumns = {
   created_at_source: 'Created',
 }
 
-export function Grid({ columns, rows, id, action }) {
-  return <div className="table-wrap"><table><thead><tr>{Object.values(columns).map(name => <th scope="col" key={name}>{name}</th>)}{action && <th scope="col">Actions</th>}</tr></thead>
+export function useReportOrder(setPage) {
+  const [order, setOrder] = useState('')
+  return { order, onOrder: value => { setOrder(value); setPage(1) } }
+}
+
+export function Grid({ columns, rows, id, action, order, onOrder }) {
+  return <div className="table-wrap"><table><thead><tr>{Object.entries(columns).map(([key, name]) => {
+    const asc = order === key, desc = order === '-' + key
+    const Icon = asc ? ArrowUp : desc ? ArrowDown : ArrowUpDown
+    return <th scope="col" key={key} aria-sort={asc ? 'ascending' : desc ? 'descending' : undefined}>
+      {onOrder ? <button type="button" aria-label={'Sort by ' + name}
+        title={asc ? 'Sort descending' : desc ? 'Restore original order' : 'Sort ascending'}
+        onClick={() => onOrder(asc ? '-' + key : desc ? '' : key)}>
+        {name}<Icon size={14} aria-hidden="true" /></button> : name}
+    </th>
+  })}{action && <th scope="col">Actions</th>}</tr></thead>
     <tbody>{rows.map((row, index) => <tr key={row[id] ?? index}>{Object.keys(columns).map(key => <td key={key}>{row[key] ?? '—'}</td>)}{action && <td>{action(row)}</td>}</tr>)}</tbody></table>
     {!rows.length && <p className="empty">No records match this view.</p>}</div>
 }
@@ -2968,6 +2982,7 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
   const config = operationPages[register]
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
+  const sorting = useReportOrder(setPage)
   const [selected, setSelected] = useState(null)
   const [editing, setEditing] = useState(register === 'deferred' && initial?.view === 'add' ? 'new' : null)
   const [manageLookups, setManageLookups] = useState(false)
@@ -2987,13 +3002,14 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
   const [filters, setFilters] = useState({})
   const base = 'workspaces/' + workspace + '/operations/' + register
   const params = new URLSearchParams({ q: query, page, revision })
+  if (sorting.order) params.set('order', sorting.order)
   if (register === 'followups') {
     params.set('queue', queue)
     appendFollowupFilters(params, filters)
   }
   const { data, error, pending } = useResource(managed ? null : base + '?' + params, onExpired, true)
   const changing = pending || text !== query
-  useEffect(() => { setSelected(null) }, [text, page, queue, filters, managed, deferredView, editing])
+  useEffect(() => { setSelected(null) }, [text, page, queue, filters, managed, deferredView, editing, sorting.order])
   const filter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setPage(1) }
   const scopeSwitch = ['followups', 'deferred'].includes(register) && ['Admin', 'Manager'].includes(role) &&
     <Button onClick={() => setManaged(value => !value)}>{managed ? 'Return to workspace' : 'Managed areas'}</Button>
@@ -3044,7 +3060,7 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
           <a key={format} className="button secondary" href={'/api/' + base + '?' + params + '&format=' + format}>
             <Download size={16} />{format === 'xlsx' ? 'Excel' : format.toUpperCase()}</a>)}
       </div>}
-      {data && !error && !changing ? <><Grid rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <>
+      {data && !error && !changing ? <><Grid {...sorting} rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <>
         <Button onClick={() => { setEditing(row.id); setManageLookups(false); setDeferredView(''); setNotice('') }}>Edit {row.issue_title ?? row.title}</Button>
         <Button onClick={() => setSelected(row)}>Attachments</Button>
       </> : null} />
@@ -3146,8 +3162,9 @@ function DeferredMetrics({ metrics, labels }) {
 
 function DeferredWorkView({ base, view, revision, onExpired }) {
   const [page, setPage] = useState(1)
+  const sorting = useReportOrder(setPage)
   const [text, setText, query] = useSearch()
-  const path = base + '/' + view + '?' + new URLSearchParams({ page, revision, q: query })
+  const path = base + '/' + view + '?' + new URLSearchParams({ page, revision, q: query, order: sorting.order })
   const { data, error } = useResource(text === query ? path : null, onExpired)
   const titles = { available: 'Available deferred work', completed: 'Completed deferred work', reports: 'Deferred work order report' }
   const shared = { work_order_number: 'Work order', store_number: 'Store', title: 'Title', work_order_type: 'Type' }
@@ -3173,7 +3190,7 @@ function DeferredWorkView({ base, view, revision, onExpired }) {
         <Grid rows={data.by_team} columns={{ assigned_team: 'Assigned team', completed_team: 'Completed team',
           work_order_type: 'Work order type', status: 'Status', count: 'Count' }} />
       </Panel>}
-      <Grid rows={data.rows.map(row => ({ ...row, due_date: row.due_date?.slice(0, 10),
+      <Grid {...sorting} rows={data.rows.map(row => ({ ...row, due_date: row.due_date?.slice(0, 10),
         completed_date: row.completed_date?.slice(0, 10) }))} columns={details[view]} />
       <Pager page={page} total={data.total} setPage={setPage} allowJump />
     </> : <Pending error={error} />}
@@ -3291,7 +3308,8 @@ export function ManagedFollowups({ onExpired, scope = {} }) {
   const [input, setInput, query] = useSearch()
   const [page, setPage] = useState(1)
   const [filters, setFilters] = useState({})
-  const params = new URLSearchParams({ ...scope, q: query, page })
+  const sorting = useReportOrder(setPage)
+  const params = new URLSearchParams({ ...scope, q: query, page, order: sorting.order })
   appendFollowupFilters(params, filters)
   const path = 'managed-followups?' + params
   const { data, error, pending } = useResource(path, onExpired, true)
@@ -3310,7 +3328,7 @@ export function ManagedFollowups({ onExpired, scope = {} }) {
       {!!data.totals.unavailable.length && <p role="status">Follow-ups unavailable for {data.totals.unavailable.join(', ')}.</p>}
       <div className="stats">{[['areas', 'Managed areas'], ['open', 'Open follow-ups'], ['overdue', 'Overdue follow-ups'], ['completed', 'Completed']]
         .map(([key, label]) => <Stat key={key} label={label} value={data.totals[key]} icon={ClipboardList} tone={key === 'overdue' ? 'orange' : 'blue'} />)}</div>
-      <Grid rows={data.rows.map(row => ({ ...row, date_opened: row.date_opened?.slice(0, 10),
+      <Grid {...sorting} rows={data.rows.map(row => ({ ...row, date_opened: row.date_opened?.slice(0, 10),
         next_followup_date: row.next_followup_date?.slice(0, 10), due_date: row.due_date?.slice(0, 10),
         completed_date: row.completed_date?.slice(0, 10) }))} columns={{ 'Roll-Up Manager': 'Roll-up manager', 'Managed Area': 'Managed area',
         ...operationPages.followups.columns }} />
@@ -3323,7 +3341,8 @@ export function ManagedDeferred({ onExpired, scope = {} }) {
   const [text, setText, query] = useSearch()
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
-  const path = 'managed-deferred?' + new URLSearchParams({ ...scope, q: query, status, page })
+  const sorting = useReportOrder(setPage)
+  const path = 'managed-deferred?' + new URLSearchParams({ ...scope, q: query, status, page, order: sorting.order })
   const { data, error, pending } = useResource(path, onExpired, true)
   const changing = pending || text !== query
   const columns = { 'Roll-Up Manager': 'Roll-up manager', 'Managed Area': 'Managed area',
@@ -3342,7 +3361,7 @@ export function ManagedDeferred({ onExpired, scope = {} }) {
       {!!data.totals.unavailable.length && <p role="status">Deferred work unavailable for {data.totals.unavailable.join(', ')}.</p>}
       <DeferredMetrics metrics={data.totals} labels={{ areas: 'Managed areas', available: 'Available',
         in_progress: 'In progress', completed: 'Completed' }} />
-      <Grid columns={columns} rows={data.rows.map(row => ({ ...row, date_created: row.date_created?.slice(0, 10),
+      <Grid {...sorting} columns={columns} rows={data.rows.map(row => ({ ...row, date_created: row.date_created?.slice(0, 10),
         due_date: row.due_date?.slice(0, 10), completed_date: row.completed_date?.slice(0, 10) }))} />
       <Pager page={page} total={data.total} setPage={setPage} />
       </>}
