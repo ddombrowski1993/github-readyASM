@@ -37,7 +37,7 @@ from src import react_workflows as workflows
 from src import react_territories as territories
 from src.react_undo import track_schedule_changes
 from src import react_brand_schedule, react_calibration_schedule, react_attendance, react_carryover, react_carryover_import, react_pmt_planning, react_pmt_manage
-from src.shared_web_session import COOKIE, revoke_session, user_for_session
+from src.shared_web_session import COOKIE, locked_session_user, revoke_session, user_for_session
 
 SESSION_SECONDS = 8 * 60 * 60
 DUMMY_HASH = hash_password(secrets.token_hex(24))
@@ -621,18 +621,17 @@ def commit_settings_sample(request, payload):
 async def settings_restore_preview(request):
     require_origin(request)
     actor = admin_actor(request)
-    schema = workspace_schema(request)
+    _, slug, schema = workspace_context(request)
     filename, payload = await read_file(request, 10 * 1024 * 1024)
     if Path(filename).suffix.lower() not in {".xlsx", ".xlsm"}:
         raise ApiError(400, "Choose a Field Planner Excel backup.")
     confirmation = request.query_params.get("preview") if request.url.path.endswith("/restore-apply") else None
     if request.url.path.endswith("/restore-apply") and (not confirmation or request.query_params.get("confirm") != "true"):
         raise ApiError(400, "Review the backup and confirm the restore before applying.")
-    return await run_in_threadpool(inspect_settings_restore, request.app.state.engine, schema, payload,
-                                   confirmation, actor["username"])
+    return await run_in_threadpool(inspect_settings_restore, request, slug, schema, payload, confirmation, actor)
 
 
-def inspect_settings_restore(engine, schema, payload, confirmation, actor):
+def inspect_settings_restore(request, slug, schema, payload, confirmation, actor):
     from io import BytesIO
     from zipfile import BadZipFile, ZipFile
     from openpyxl.utils.exceptions import InvalidFileException
@@ -645,7 +644,8 @@ def inspect_settings_restore(engine, schema, payload, confirmation, actor):
         with ZipFile(BytesIO(payload)) as archive:
             if sum(item.file_size for item in archive.infolist()) > 64 * 1024 * 1024:
                 raise ApiError(413, "The expanded workbook exceeds the preview limit.")
-        with workflows.workspace_session(engine, schema) as session:
+        with workflows.workspace_session(request.app.state.engine, schema) as session:
+            current = confirm_workspace_access(request, session, actor, slug)
             inspector = inspect(session.connection())
             tables = set(inspector.get_table_names(schema=schema))
             if confirmation:
@@ -681,12 +681,14 @@ def inspect_settings_restore(engine, schema, payload, confirmation, actor):
                 summary = merge_workspace_backup(session.connection(), BytesIO(payload), schema, names)
                 completed = auto_complete_schedule_items(session, date.today()) if "schedule_items" in tables else 0
             session.add(AuditLog(action_type="workspace restore imported", table_name="settings",
-                                 description=f"Restored {len(summary)} workbook sheets by {actor}; {completed} stops auto-completed."))
+                                 description=f"Restored {len(summary)} workbook sheets by {current['username']}; {completed} stops auto-completed."))
             session.commit()
     except AttachmentConflict as error:
         raise ApiError(409, str(error)) from None
     except (IntegrityError, DataError):
         raise ApiError(409, "The workbook conflicts with workspace records. The merge was rolled back.") from None
+    except SQLAlchemyError:
+        raise ApiError(409, "The workspace could not be locked or restored. Nothing was saved. Review the workbook again.") from None
     except (ValueError, BadZipFile, InvalidFileException, KeyError, SyntaxError, TypeError):
         raise ApiError(400, "The workbook could not be read as a Field Planner backup.") from None
     return JSONResponse({"summary": summary, "completed": completed, "undo_rows": sum(len(change["ids"]) for change in changes.values())})
@@ -1090,6 +1092,34 @@ async def undo_write(request):
     return await run_in_threadpool(workspace_undo, request, await json_payload(request))
 
 
+def confirm_workspace_access(request, session, actor, slug):
+    """Recheck and lock only the account path that authorizes this transaction."""
+    session.execute(text("set local lock_timeout = '2s'"))
+    current = locked_session_user(session.connection(), request.cookies.get(COOKIE))
+    if not current or current["id"] != actor["id"]:
+        raise ApiError(401, "Sign in to continue.")
+    if current["account_role"] != actor["account_role"]:
+        raise ApiError(403, "Your permissions changed. Reload the workspace.")
+    workspace = int(request.path_params["workspace"])
+    key = workspace
+    chain = []
+    seen = set()
+    while key and key not in seen:
+        account = session.execute(text("""
+            select id, account_slug, manager_user_id from public.app_users where id=:key for share
+        """), {"key": key}).mappings().first()
+        if not account or (key == workspace and account["account_slug"] != slug):
+            raise ApiError(403, "The selected workspace changed. Reload the workspace.")
+        chain.append(account)
+        seen.add(key)
+        if current["account_role"] != "Manager" or key == current["id"]:
+            break
+        key = account["manager_user_id"]
+    if not any(row["id"] == workspace for row in accessible_accounts(chain, current["id"], current["account_role"])):
+        raise ApiError(403, "You no longer have access to this workspace.")
+    return current
+
+
 def workspace_undo(request, payload=None):
     from src.react_undo import latest
 
@@ -1098,6 +1128,8 @@ def workspace_undo(request, payload=None):
         raise ApiError(400, "Type UNDO to confirm.")
     try:
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            if payload is not None:
+                actor = confirm_workspace_access(request, session, actor, slug)
             export = request.query_params.get("recovery") if payload is None else None
             result = latest(session, schema, actor, payload, slug=slug, export=export)
             if export is not None:

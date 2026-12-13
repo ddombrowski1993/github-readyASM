@@ -886,7 +886,7 @@ def test_workspace_settings_status_and_sample_actions(api_environment, tmp_path,
         assert connection.scalar(text("select count(*) from fp_member.stores")) == 1
 
 
-def test_workspace_backup_exports_only_selected_schema(api_environment):
+def test_workspace_backup_exports_only_selected_schema(api_environment, monkeypatch):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -942,6 +942,24 @@ def test_workspace_backup_exports_only_selected_schema(api_environment):
         assert client.post(apply, params=params, headers=upload_headers, content=content).status_code == 400
         assert client.post(apply, params={**params, "preview": "stale", "confirm": "true"}, headers=upload_headers,
                            content=content).status_code == 409
+        from src import react_api
+        read_file = react_api.read_file
+
+        async def demote_during_upload(request, limit):
+            upload = await read_file(request, limit)
+            with api_environment.begin() as connection:
+                connection.exec_driver_sql("update public.app_users set account_role='Manager' where id=1")
+            return upload
+
+        with monkeypatch.context() as patch:
+            patch.setattr(react_api, "read_file", demote_during_upload)
+            rejected = client.post(apply, params={**params, "preview": preview["preview"], "confirm": "true"},
+                                   headers=upload_headers, content=content)
+            assert rejected.status_code == 403
+        with api_environment.begin() as connection:
+            assert connection.scalar(text("select store_name from fp_member.stores where id=1")) == "Member store"
+            assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 0
+            connection.exec_driver_sql("update public.app_users set account_role='Admin' where id=1")
         restored = client.post(apply, params={**params, "preview": preview["preview"], "confirm": "true"},
                                headers=upload_headers, content=content)
         assert restored.is_success, restored.text
@@ -1925,6 +1943,51 @@ def test_undo_circular_store_and_employee_references(api_environment):
                     on e.drop_ship_store_id=s.id and s.assigned_pmt_employee_id=e.id where e.id=50""")) == expected
                 assert c.scalar(text("select count(*) from fp_member.employees where id=50")) == expected
                 assert c.scalar(text("select count(*) from fp_member.stores where id=50")) == expected
+
+
+def test_workspace_undo_authorization_at_write(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src import react_api
+    from src.database import write_undo_snapshot
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    path = "/api/workspaces/3/undo"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("set local search_path to fp_member")
+        write_undo_snapshot(conn, ["stores"], "Store edit")
+        conn.exec_driver_sql("update stores set store_name='Keep me' where id=1")
+    original = react_api.workspace_context
+    with TestClient(react_api.create_app(), base_url=origin) as client:
+        for change, expected in (
+            ("update public.app_users set manager_user_id=null where id=3", 403),
+            ("update public.app_users set account_role='User' where id=2", 403),
+            ("update public.app_users set active=0 where id=2", 401),
+            ("delete from public.fp_react_sessions where user_id=2", 401),
+        ):
+            assert client.post("/api/login", headers=headers,
+                               json={"identifier": "manager", "password": "test-password"}).is_success
+            body = {"version": client.get(path).json()["version"], "confirmation": "UNDO"}
+
+            def after_access_check(request):
+                context = original(request)
+                with api_environment.begin() as other:
+                    other.exec_driver_sql(change)
+                return context
+
+            with monkeypatch.context() as patch:
+                patch.setattr(react_api, "workspace_context", after_access_check)
+                assert client.post(path, headers=headers, json=body).status_code == expected
+            with api_environment.begin() as conn:
+                assert conn.scalar(text("select store_name from fp_member.stores where id=1")) == "Keep me"
+                assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
+                conn.exec_driver_sql("update public.app_users set manager_user_id=2 where id=3")
+                conn.exec_driver_sql("update public.app_users set account_role='Manager',active=1 where id=2")
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "manager", "password": "test-password"}).is_success
+        assert client.post(path, headers=headers, json=body).is_success
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select store_name from fp_member.stores where id=1")) == "Member store"
 
 
 def test_workspace_undo_review_and_protection(api_environment):

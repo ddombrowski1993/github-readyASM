@@ -17,7 +17,17 @@ def user_for_session(engine, token, expected_instance=None):
     if digest is None:
         return None
     with engine.connect() as connection:
-        user = connection.execute(text("""
+        return _session_user(connection, digest, expected_instance)
+
+
+def locked_session_user(connection, token):
+    """Keep the session and signed-in account valid through a protected write."""
+    digest = token_digest(token)
+    return _session_user(connection, digest, lock=True) if digest else None
+
+
+def _session_user(connection, digest, expected_instance=None, *, lock=False):
+    query = """
             select u.id, u.username, u.email, u.first_name, u.last_name, u.account_slug,
                    coalesce(u.account_role, 'User') as account_role, u.manager_user_id,
                    to_jsonb(u)->>'position_title' as position_title, to_jsonb(u)->>'s_number' as s_number,
@@ -31,8 +41,10 @@ def user_for_session(engine, token, expected_instance=None):
                   select 1 from public.app_metadata
                   where metadata_key = 'database_instance_id' and metadata_value = :instance
               ))
-        """), {"digest": digest, "instance": expected_instance}).mappings().first()
-    return user
+        """
+    if lock:
+        query += " for share of u, s"
+    return connection.execute(text(query), {"digest": digest, "instance": expected_instance}).mappings().first()
 
 
 def revoke_session(engine, token):
