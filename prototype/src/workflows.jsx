@@ -611,26 +611,28 @@ export function PublishedSchedules({ workspace, initialRun = '', initialHistory,
   const [history, setHistory] = useState(initialHistory)
   const [catalogRun] = useState(initialRun)
   const [selected, setSelected] = useState(initialHistory ? '' : String(initialRun))
+  const [filters, setFilters] = useState(initialHistory ? null : route)
   return <><h1>Published schedules</h1>
     <div className="filterbar">
-      <Button aria-pressed={!history} onClick={() => setHistory(false)}>Published routes</Button>
-      <Button aria-pressed={history} onClick={() => setHistory(true)}>Schedule history and revisions</Button>
+      <Button aria-pressed={!history} onClick={() => {
+        if (history) { rememberRun(selected, false, filters); setHistory(false) }
+      }}>Published routes</Button>
+      <Button aria-pressed={history} onClick={() => {
+        if (!history) { setFilters(route); rememberRun(selected, true, {}); setHistory(true) }
+      }}>Schedule history and revisions</Button>
     </div>
     {history ? <Suspense fallback={<Pending />}><PmtHistory workspace={workspace} initialRun={initialRun} route={route} rememberRun={rememberRun} onExpired={onExpired} /></Suspense> :
-      <PublishedRoutes workspace={workspace} initialRun={catalogRun} selected={selected} setSelected={setSelected} rememberRun={rememberRun} navigate={navigate} onExpired={onExpired} />}
+      <PublishedRoutes workspace={workspace} initialRun={catalogRun} selected={selected} setSelected={setSelected} route={selected === initialRun ? route : null} rememberRun={rememberRun} navigate={navigate} onExpired={onExpired} />}
   </>
 }
 
-function PublishedRoutes({ workspace, initialRun, selected, setSelected, rememberRun, navigate, onExpired }) {
+function PublishedRoutes({ workspace, initialRun, selected, setSelected, route, rememberRun, navigate, onExpired }) {
   const base = 'workspaces/' + workspace + '/published-schedules'
   const { data, error } = useResource(base + '?' + new URLSearchParams({ catalog: 'exports', selected: initialRun }), onExpired)
   const run = selected ? data?.find(row => String(row.id) === selected) : data?.[0]
   useEffect(() => {
-    if (run) {
-      rememberRun(String(run.id))
-      if (!selected) setSelected(String(run.id))
-    }
-  }, [run, selected, setSelected, rememberRun])
+    if (run && !selected) setSelected(String(run.id))
+  }, [run, selected, setSelected])
   return <>
     {!data ? <Pending error={error} /> : !run && selected ? <Panel title="Schedule unavailable">
       <p role="alert">The selected schedule is no longer available in this workspace.</p>
@@ -639,14 +641,19 @@ function PublishedRoutes({ workspace, initialRun, selected, setSelected, remembe
       <Panel title="PMT schedule runs"><Select label="Schedule run" value={String(run.id)} options={data.map(row => ({ value: String(row.id),
         label: '#' + row.id + ' · ' + row.run_name + ' · ' + row.cycle_start + ' to ' + row.cycle_end + ' · ' + row.status +
           (row.active_people != null ? ' · ' + row.active_people + ' PMTs · ' + row.active_stores + ' active stores' : '') }))}
-        onChange={setSelected} /></Panel><ScheduleRun key={run.id} run={run} base={base} navigate={navigate} onExpired={onExpired} />
+        onChange={setSelected} /></Panel><ScheduleRun key={run.id} run={run} base={base} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={onExpired} />
     </> : <Panel title="PMT schedule runs"><p className="empty">No published or historical PMT schedules are available.</p></Panel>}
   </>
 }
 
-function ScheduleRun({ run, base, navigate, onExpired }) {
-  const [range, setRange] = useState({ start: run.cycle_start, end: run.cycle_end })
-  const [technician, setTechnician] = useState('')
+function ScheduleRun({ run, base, route, rememberRun, navigate, onExpired }) {
+  const [range, setRange] = useState({ start: route?.start || run.cycle_start, end: route?.end || run.cycle_end })
+  const [technician, setTechnician] = useState(route?.employee || '')
+  useEffect(() => {
+    rememberRun(run.id, false, { employee: technician,
+      start: range.start === run.cycle_start ? '' : range.start,
+      end: range.end === run.cycle_end ? '' : range.end })
+  }, [run.id, run.cycle_start, run.cycle_end, range, technician, rememberRun])
   const [page, setPage] = useState(1)
   const [sort, setSort] = useState('Route order')
   const [query, setQuery] = useState('')
@@ -662,7 +669,7 @@ function ScheduleRun({ run, base, navigate, onExpired }) {
   const [selectedName, setSelectedName] = useState('')
   const people = new Map((data ?? []).filter(row => row.technician && row.employee_id != null)
     .map(row => [String(row.employee_id), { value: String(row.employee_id), label: row.technician }]))
-  if (technician && !people.has(technician)) people.set(technician, { value: technician, label: selectedName })
+  if (technician && !people.has(technician)) people.set(technician, { value: technician, label: selectedName || 'Selected technician · no stops in range' })
   const visible = valid && data ? data.filter(row => !technician || String(row.employee_id) === technician) : []
   const term = query.trim().toLowerCase()
   const matches = visible.filter(row => !term || [row.store_number, row.city, row.status, row.technician, row.schedule_date]

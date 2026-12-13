@@ -57,6 +57,8 @@ const legacyUrl = (page, workspace, run, history = false, technician, manager, r
   ...(history && page === 'Published schedules' ? { fp_history: '1' } : {}),
   ...(route?.employee ? { fp_technician: route.employee } : {}),
   ...(route?.month ? { fp_month: route.month } : {}),
+  ...(route?.start ? { fp_start: route.start } : {}),
+  ...(route?.end ? { fp_end: route.end } : {}),
   ...(technician && page === 'Carryover & Backlog' ? { fp_technician: technician } : {}),
   ...(manager && page === 'Manager tools' ? { fp_manager: manager } : {}),
 })
@@ -64,7 +66,12 @@ function browserSelection() {
   const params = new URLSearchParams(window.location.search)
   return { page: params.get('page'), workspace: params.get('workspace'), run: params.get('run'),
     technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1',
-    month: params.get('month') }
+    month: params.get('month'), start: params.get('start'), end: params.get('end') }
+}
+function scheduleDate(value) {
+  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return ''
+  const date = new Date(value)
+  return Number.isFinite(date.valueOf()) && date.toISOString().startsWith(value) ? value : ''
 }
 
 function Login({ enter, startupError }) {
@@ -124,7 +131,7 @@ function App() {
   const [scheduleLink, setScheduleLink] = useState(null)
   const initialRun = scheduleLink?.workspace === workspace ? scheduleLink.run : ''
   const savedHistory = page === 'Published schedules' && scheduleLink?.workspace === workspace && scheduleLink?.history === true
-  const route = savedHistory ? scheduleLink.route : null
+  const route = page === 'Published schedules' && scheduleLink?.workspace === workspace ? scheduleLink.route : null
   const rememberRun = useCallback((run, history = false, route) => setScheduleLink(run ? { workspace, run: String(run), history, route } : null), [workspace])
   const [drilldown, setDrilldown] = useState(null)
   const context = drilldown?.workspace === workspace ? drilldown : null
@@ -147,6 +154,8 @@ function App() {
     if (savedHistory) parameters.set('history', '1')
     if (route?.employee) parameters.set('technician', route.employee)
     if (route?.month) parameters.set('month', route.month)
+    if (route?.start) parameters.set('start', route.start)
+    if (route?.end) parameters.set('end', route.end)
     if (carryoverTech) parameters.set('technician', carryoverTech)
     if (manager) parameters.set('manager', manager)
     window.history.replaceState(null, '', '/?' + parameters)
@@ -167,9 +176,10 @@ function App() {
     }
     if (allowed && planPages.has(requested.page) && /^[1-9]\d{0,9}$/.test(requested.run) && Number(requested.run) <= 2147483647) {
       setScheduleLink({workspace: requested.workspace, run: requested.run, history: requested.history,
-        route: requested.history ? {
+        route: requested.page === 'Published schedules' ? {
           employee: /^[1-9]\d{0,8}$/.test(requested.technician) ? requested.technician : '',
-          month: /^\d{4}-(0[1-9]|1[0-2])$/.test(requested.month) ? requested.month : '',
+          ...(requested.history ? {month: /^\d{4}-(0[1-9]|1[0-2])$/.test(requested.month) ? requested.month : ''}
+            : {start: scheduleDate(requested.start), end: scheduleDate(requested.end)}),
         } : undefined})
     }
     setSession(current)

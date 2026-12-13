@@ -112,6 +112,8 @@ def saved_schedule_report(session, run, format_name, start=None, end=None, emplo
             stops = stops[stops["schedule_date"] <= end]
         if employee:
             stops = stops[stops["employee_id"] == employee]
+    if stops.empty:
+        return None
     if format_name == "xlsx":
         return pmt_schedule_workbook_bytes(stops, saved_run=run)
     output = BytesIO()

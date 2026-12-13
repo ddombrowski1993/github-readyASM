@@ -1008,13 +1008,22 @@ def hybrid_return_link(*, analytics_page=None):
         run = st.session_state.get(_comparison_key(page), _comparison_run(page, workspace))
         if run and str(run).isdecimal() and 0 < int(run) <= 2147483647:
             params["technician" if page == "Carryover & Backlog" else "run"] = str(run)
-            if params.get("history") and str(run) == st.query_params.get("fp_run"):
+            if (page == "Published schedules" and str(run) == st.query_params.get("fp_run")
+                    and str(workspace) == st.query_params.get("fp_workspace")):
                 employee = st.query_params.get("fp_technician", "")
                 month = st.query_params.get("fp_month", "")
                 if employee.isascii() and employee.isdecimal() and len(employee) <= 9:
                     params["technician"] = employee
-                if len(month) == 7 and month[4] == "-" and month.replace("-", "").isdigit():
+                if params.get("history") and len(month) == 7 and month[4] == "-" and month.replace("-", "").isdigit():
                     params["month"] = month
+                if not params.get("history"):
+                    for field in ("start", "end"):
+                        value = st.query_params.get("fp_" + field, "")
+                        try:
+                            if len(value) == 10 and date.fromisoformat(value).isoformat() == value:
+                                params[field] = value
+                        except ValueError:
+                            continue
     destination = "/?" + urlencode(params)
     link_container = st if analytics_page is not None else st.sidebar
     link_container.markdown(

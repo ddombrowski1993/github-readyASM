@@ -1957,6 +1957,8 @@ def schedule_stops(request):
         if variant == "route-report":
             content = workflows.saved_schedule_report(session, run, download, start, end,
                                                       int(employee) if employee else None, checked=checked)
+            if content is None:
+                raise ApiError(400, "No stops match this technician and date range.")
         elif variant == "table":
             frame = workflows.published_stops(session, run, start, end)
             if employee:

@@ -6207,6 +6207,7 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         assert list(workbook["Full Team"].values)[1][3] == "101"
         assert dict(list(workbook["Schedule Details"].values)[1:])["Run ID"] == snapshots[0]["id"]
         assert client.get(historical, params=params | {"format": "pdf"}).content.startswith(b"%PDF")
+        assert client.get(historical, params=params | {"employee": 999}).status_code == 400
         assert client.get(historical.replace("/3/", "/4/"), params=params).status_code == 403
         with api_environment.connect() as conn:
             assert conn.execute(text("select status from fp_member.schedule_items where id=1")).scalar_one() == "Archived"
@@ -6908,6 +6909,11 @@ def test_pmt_export_catalog_integrity_and_individual_downloads(api_environment, 
                 return load_workbook(BytesIO(response.content))
 
             saved = book("variant=route-report")
+            for extension in ("xlsx", "pdf"):
+                empty = client.get(base + "/4?variant=route-report&employee=2&end=2027-01-31&format=" + extension)
+                assert empty.status_code == 400 and "No stops match" in empty.text
+            scoped = book("variant=route-report&employee=1&start=2027-01-01&end=2027-01-11")
+            assert {row[3] for row in list(scoped["Full Team"].values)[1:]} == {"101"}
             headers, *stops = book("variant=table&employee=1").active.values
             assert [stop[headers.index("Store")] for stop in stops] == ["101", "404"]
             assert client.get(base + "/4?employee=2&end=2027-01-31&format=xlsx").status_code == 400
