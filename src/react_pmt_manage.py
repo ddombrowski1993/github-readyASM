@@ -16,6 +16,7 @@ from src.pmt_reconciliation import (
     pmt_schedule_conflicts, resolve_pmt_conflicts_keep_assigned, schedule_health, schedule_month_counts,
 )
 from src.react_territories import TerritoryConflict
+from src.react_undo import track_schedule_changes
 from src.react_workflows import json_records
 from src.scheduler import TERRITORY_DIRECTIONS, order_territory_stores
 
@@ -624,6 +625,7 @@ def cleanup(session, run_id, data, actor, action):
     )
     if ids and snapshots != 1:
         raise TerritoryConflict("The schedule could not be preserved. No changes were made.")
+    track_schedule_changes(session, "PMT plan deletion" if deleting else "PMT out-of-period cleanup", pmt_run=run_id)
     count = (writes.delete_pmt_schedule_run_in_session(session, run_id) if deleting
              else writes.archive_outside_period_in_session(session, run_id, ids, notes))
     if count != len(ids):
@@ -709,6 +711,7 @@ def change(session, run_id, data, actor, *, save):
     )
     if snapshots != 1:
         raise TerritoryConflict("The previous schedule could not be preserved. Refresh before editing.")
+    track_schedule_changes(session, "PMT published stop changes", pmt_run=run_id)
     count = writes.save_manual_pmt_schedule_edits_in_session(session, pd.DataFrame(updates))
     deleted = writes.delete_pmt_schedule_items_in_session(session, removals) if removals else 0
     if count + deleted != len(preview):

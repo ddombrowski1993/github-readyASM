@@ -4280,6 +4280,17 @@ def test_pmt_outside_period_and_plan_cleanup(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where status='Completed'")) == 2
             assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
+        undo = "/api/workspaces/3/undo"
+        for label in ("PMT plan deletion", "PMT out-of-period cleanup"):
+            point = client.get(undo).json()
+            assert point["label"] == label and point["targeted"]
+            body = {"version":point["version"], "confirmation":"UNDO"}
+            assert client.post(undo, headers=headers, json=body).is_success
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=1")) == 3
+            assert conn.scalar(text("select status from fp_member.schedule_items where id=3")) == "Scheduled"
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where work_type='Calibration'")) == 1
 
 
 def test_pmt_cross_month_moves_check_final_coverage(api_environment):
@@ -4379,6 +4390,34 @@ def test_pmt_published_manual_review_and_removal(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where work_type='Brand Enhancement'")) == 1
             assert conn.scalar(text("select count(*) from fp_member.audit_log where record_id=1 and table_name='pmt_schedule_runs'")) == 2
         assert client.get(base + "/3").status_code == 409
+
+        undo = "/api/workspaces/3/undo"
+        point = client.get(undo).json()
+        assert point["label"] == "PMT published stop changes"
+        body = {"version":point["version"], "confirmation":"UNDO"}
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-01-12',1,2,1,'PMT','Scheduled',false,now(),now())
+            """)
+        assert client.post(undo, headers=headers, json=body).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("delete from fp_member.schedule_items where work_type='PMT' and pmt_schedule_run_id is null and store_id=2")
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=2 where id=2")
+        assert client.post(undo, headers=headers, json=body).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=1 where id=2")
+            conn.exec_driver_sql("update fp_member.schedule_items set completion_notes='Other service' where id=4")
+        assert client.post(undo, headers=headers, json=body).is_success
+        assert client.get(base + "/1").json()["counts"]["active"] == 3
+        point = client.get(undo).json()
+        assert client.post(undo, headers=headers, json={**body, "version":point["version"]}).is_success
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select schedule_date from fp_member.schedule_items where id=1")) == date(2027,1,10)
+            assert conn.scalar(text("select completion_notes from fp_member.schedule_items where id=4")) == "Other service"
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
@@ -4615,7 +4654,12 @@ def test_pmt_import_browser(api_environment, monkeypatch):
         """)
     run_browser_workflow(monkeypatch, "pmt_import.cjs")
     with api_environment.connect() as conn:
-        assert conn.scalar(text("select count(*) from fp_member.schedule_items where completion_notes like '%Imported note%'")) == 3
+        assert conn.execute(text("""
+            select r.status, count(*) from fp_member.schedule_items i
+            join fp_member.pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+            where i.completion_notes like '%Imported note%' and extract(day from i.schedule_date)=18
+            group by r.status order by r.status
+        """)).all() == [("Published", 3), ("Snapshot", 3)]
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")

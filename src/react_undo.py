@@ -21,6 +21,29 @@ INCOMPATIBLE = "This undo point is not compatible with the current workspace. No
 
 SCOPED = "schedule_changes_v1"
 SCHEDULE_TABLES = {"schedules", "schedule_items", "stores", "deferred_work_orders"}
+PMT_TABLES = {"schedules", "schedule_items", "pmt_schedule_runs"}
+
+
+def _pmt_guard(session, run, changes):
+    """A deleted stop has no current row to fingerprint. Check its coverage and ownership too."""
+    before = changes.get("schedule_items", {}).get("before", [])
+    stores = sorted({row["store_id"] for row in before if row.get("store_id") is not None})
+    people = sorted({row["employee_id"] for row in before if row.get("employee_id") is not None})
+    digest = sha256()
+    for sql in (
+        "select id, status, cycle_start, cycle_end, store_count from pmt_schedule_runs where id=:run",
+        "select id, active, assigned_pmt_employee_id, service_type from stores where id=any(:stores) order by id",
+        "select id, active, role from employees where id=any(:people) order by id",
+        """select i.id, i.employee_id, i.store_id, i.schedule_date, i.sequence_number, i.status,
+                  i.pmt_schedule_run_id, i.schedule_id, r.status as run_status
+           from schedule_items i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+           where i.pmt_schedule_run_id=:run or (i.work_type='PMT' and i.store_id=any(:stores)
+               and coalesce(lower(trim(r.status)), '') not in ('draft','deleted','snapshot','archived','historical'))
+           order by i.id""",
+    ):
+        for row in session.execute(text(sql), {"run": run, "stores": stores, "people": people}):
+            digest.update(json.dumps(list(row), default=_json_default).encode())
+    return digest.hexdigest()
 
 
 def _records(session, name, ids):
@@ -33,16 +56,20 @@ def _fingerprint(records):
     return sha256(json.dumps(records, default=_json_default, sort_keys=True).encode()).hexdigest()
 
 
-def track_schedule_changes(session, label):
+def track_schedule_changes(session, label, *, pmt_run=None):
     """Capture only ORM rows touched by this transaction, including intermediate flushes."""
     original = {}
+    tables = PMT_TABLES if pmt_run else SCHEDULE_TABLES
+    if pmt_run:
+        # Keep read-only reconciliation snapshots outside the reversible rows.
+        session.flush()
 
     @event.listens_for(session, "before_flush")
     def remember(active, context, instances):
         pending = {}
         for obj in active.dirty.union(active.deleted):
             name = obj.__table__.name
-            if name in SCHEDULE_TABLES and obj.id not in original.get(name, {}):
+            if name in tables and obj.id not in original.get(name, {}):
                 pending.setdefault(name, set()).add(obj.id)
         for name, ids in pending.items():
             original.setdefault(name, {}).update(_records(active, name, ids))
@@ -51,7 +78,7 @@ def track_schedule_changes(session, label):
     def created(active, context):
         for obj in active.new:
             name = obj.__table__.name
-            if name in SCHEDULE_TABLES:
+            if name in tables:
                 original.setdefault(name, {}).setdefault(obj.id, None)
 
     @event.listens_for(session, "before_commit")
@@ -67,16 +94,19 @@ def track_schedule_changes(session, label):
                     "after": _fingerprint({key: current[key] for key in ids if key in current}),
                 }
         if changes:
+            names = ", ".join(sorted(changes))
+            if pmt_run:
+                changes["_pmt"] = {"run": pmt_run, "guard": _pmt_guard(active, pmt_run, changes)}
             active.execute(text("""
                 insert into undo_snapshots(action_label, table_names, snapshot_json, created_at)
                 values (:label, :names, :payload, now() at time zone 'UTC')
-            """), {"label": label, "names": ", ".join(sorted(changes)),
+            """), {"label": label, "names": names,
                    "payload": json.dumps({SCOPED: changes}, default=_json_default)})
 
 
 def _plan(session, name, rows, digest, columns, slug, *, targeted=False):
     if targeted:
-        if name not in SCHEDULE_TABLES or not isinstance(rows, dict):
+        if name not in SCHEDULE_TABLES | PMT_TABLES or not isinstance(rows, dict):
             raise TerritoryConflict(INCOMPATIBLE)
         ids, expected, rows = rows.get("ids"), rows.get("after"), rows.get("before")
         if not isinstance(ids, list) or not ids or any(type(key) is not int for key in ids):
@@ -214,6 +244,15 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
     targeted = isinstance(saved, dict) and set(saved) == {SCOPED}
     if targeted:
         saved = saved[SCOPED]
+    pmt = None
+    if targeted and isinstance(saved, dict):
+        if "_pmt" in saved:
+            pmt = saved.pop("_pmt")
+            if (not isinstance(pmt, dict) or type(pmt.get("run")) is not int or pmt["run"] <= 0
+                    or set(saved) - PMT_TABLES):
+                raise TerritoryConflict(INCOMPATIBLE)
+        elif set(saved) - SCHEDULE_TABLES:
+            raise TerritoryConflict(INCOMPATIBLE)
     if not isinstance(saved, dict) or not saved or set(saved) - (set(ORDER) & installed):
         raise TerritoryConflict(INCOMPATIBLE)
     if row["table_names"] and set(map(str.strip, row["table_names"].split(","))) != set(saved):
@@ -227,6 +266,8 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
         guarded = set(names) | (installed & {"uploaded_files", "attachment_content", "employees", "pmt_carryover_stores",
                                            "bet_service_expectations", "bet_service_completions", "map_areas",
                                            "store_landscaping_assignments"})
+        if pmt:
+            guarded.update(PMT_TABLES | {"stores", "employees"})
         session.execute(text(f"lock table {', '.join(sorted(guarded))} in share row exclusive mode"))
     digest = sha256(f"{schema}/{slug}/{row['id']}/".encode())
     digest.update(row["snapshot_json"].encode())
@@ -235,6 +276,8 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
         columns = {column["name"] for column in inspector.get_columns(name, schema=schema)}
         counts, changes[name] = _plan(session, name, saved[name], digest, columns, slug, targeted=targeted)
         summary.append(counts)
+    if pmt and pmt.get("guard") != _pmt_guard(session, pmt["run"], saved):
+        raise TerritoryConflict("The PMT plan, store coverage or assignments have changed. Nothing was restored.")
     if not applying:
         return {"available": True, "label": row["action_label"], "created": row["created_at"],
                 "tables": summary, "version": digest.hexdigest(), **({"targeted": True} if targeted else {})}
