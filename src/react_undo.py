@@ -64,8 +64,8 @@ def _fingerprint(records):
 def track_schedule_changes(session, label, *, pmt_run=None, publication=False):
     """Capture only ORM rows touched by this transaction, including intermediate flushes."""
     original = {}
-    tables = PMT_TABLES if pmt_run or publication else SCHEDULE_TABLES
-    if pmt_run:
+    tables = PMT_TABLES if pmt_run is not None or publication else SCHEDULE_TABLES
+    if pmt_run is not None:
         # Keep read-only reconciliation snapshots outside the reversible rows.
         session.flush()
 
@@ -84,7 +84,7 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False):
         nonlocal pmt_run
         for obj in active.new:
             name = obj.__table__.name
-            if publication or pmt_run:
+            if publication or pmt_run is not None:
                 if name in {"pmt_schedule_runs", "schedules"} and obj.status == "Snapshot":
                     continue
                 if name == "schedule_items" and obj.schedule_source == "PMT Reconciliation Old Schedule Snapshot":
@@ -122,8 +122,19 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False):
                 }
         if changes:
             names = ", ".join(sorted(changes))
-            if pmt_run:
-                changes["_pmt"] = {"run": pmt_run, "guard": _pmt_guard(active, pmt_run, changes)}
+            if pmt_run is not None:
+                scope = pmt_run
+                if isinstance(scope, list):
+                    # Period gap reviews may span several plans or only unplanned stores.
+                    runs = set(scope)
+                    for table in ("schedule_items", "pmt_schedule_backlog"):
+                        if table in changes:
+                            rows = changes[table]
+                            runs.update(row["pmt_schedule_run_id"] for row in
+                                        [*rows["before"], *_records(active, table, rows["ids"]).values()]
+                                        if row["pmt_schedule_run_id"])
+                    scope = sorted(runs)
+                changes["_pmt"] = {"run": scope, "guard": _pmt_guard(active, scope, changes)}
             active.execute(text("""
                 insert into undo_snapshots(action_label, table_names, snapshot_json, created_at)
                 values (:label, :names, :payload, now() at time zone 'UTC')
@@ -279,7 +290,7 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
             pmt = saved.pop("_pmt")
             scope = pmt.get("run") if isinstance(pmt, dict) else None
             runs = scope if isinstance(scope, list) else [scope]
-            if (not runs or any(type(key) is not int or key <= 0 for key in runs)
+            if (any(type(key) is not int or key <= 0 for key in runs)
                     or set(saved) - PMT_TABLES):
                 raise TerritoryConflict(INCOMPATIBLE)
         elif set(saved) - SCHEDULE_TABLES:

@@ -3945,6 +3945,18 @@ def test_pmt_rotation_and_completion(api_environment):
             assert conn.scalar(text("select status from fp_member.schedule_items where id=3")) == "Completed"
             assert conn.scalar(text("select status from fp_member.schedule_items where id=4")) == "Scheduled"
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
+        _undo_operation(client, headers, "Save PMT rotation gaps")
+        with api_environment.connect() as conn:
+            assert conn.execute(text("select pmt_schedule_run_id from fp_member.pmt_schedule_backlog where store_id=4")).one() == (None,)
+        _undo_operation(client, headers, "Edit PMT carryover")
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select status from fp_member.schedule_items where id=3")) == "Rain Delay"
+            assert conn.scalar(text("select status from fp_member.pmt_schedule_backlog where store_id=3")) == "Not Completed"
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
+        _undo_operation(client, headers, "Save PMT rotation gaps")
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_backlog")) == 0
+            assert conn.scalar(text("select status from fp_member.schedule_items where id=1")) == "Completed"
 
 
 def test_pmt_cancelled_rotation_preserves_open_work(api_environment):

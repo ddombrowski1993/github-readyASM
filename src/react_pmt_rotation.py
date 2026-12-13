@@ -14,6 +14,7 @@ from src.pmt_schedule_writes import create_pmt_reconciliation_snapshots, normali
 from src.react_pmt_manage import _version
 from src.react_pmt_planning import calendar_month
 from src.react_territories import TerritoryConflict
+from src.react_undo import track_schedule_changes
 from src.react_workflows import json_records
 
 STATUSES = ("Not Scheduled", "Not Completed", "Carryover", "Overdue", "Skipped", "Completed", "Cancelled", "Scheduled")
@@ -70,6 +71,8 @@ def review(session, data, operation, actor):
         return pmt_report_excel(combined)
     if not saving:
         raise ValueError("Choose a rotation operation.")
+    label = "Edit PMT carryover" if operation == "rotation-edit" else "Save PMT rotation gaps"
+    track_schedule_changes(session, label, pmt_run=[run_id] if run_id else [])
     try:
         if operation == "rotation-edit":
             counts = edit_backlog(session, json_records(backlog), data.get("edits"), actor)
