@@ -21,6 +21,7 @@ INCOMPATIBLE = "This undo point is not compatible with the current workspace. No
 
 SCOPED = "schedule_changes_v1"
 SCHEDULE_TABLES = {"schedules", "schedule_items", "stores", "deferred_work_orders"}
+MAP_TABLES = {"stores", "teams", "employees", "map_areas", "pmt_assignment_changes"}
 PMT_TABLES = {"schedules", "schedule_items", "pmt_schedule_runs", "pmt_schedule_backlog", "teams", "stores",
               "map_areas", "pmt_carryover_imports", "pmt_carryover_stores", "employees"}
 
@@ -80,10 +81,33 @@ def _fingerprint(records):
     return sha256(json.dumps(records, default=_json_default, sort_keys=True).encode()).hexdigest()
 
 
-def track_schedule_changes(session, label, *, pmt_run=None, publication=False, assignment_import=False):
+def _map_guard(session, changes):
+    """A previous owner can become ineligible without a change to the store itself."""
+    owners, teams = set(), set()
+    for table in ("stores", "map_areas"):
+        for row in changes.get(table, {}).get("before", []):
+            for field, key in row.items():
+                if key is None or not (field.startswith("assigned_") or field in ("employee_id", "team_id")):
+                    continue
+                if field.endswith("employee_id"):
+                    owners.add(key)
+                elif field.endswith("team_id"):
+                    teams.add(key)
+    return _fingerprint([
+        [list(row) for row in session.execute(text(sql), {"ids": sorted(ids)})] if ids else []
+        for ids, sql in (
+            (owners, "select id, active, role from employees where id=any(:ids) order by id"),
+            (teams, "select id, active, team_type from teams where id=any(:ids) order by id"),
+        )
+    ])
+
+
+def track_schedule_changes(session, label, *, pmt_run=None, publication=False, assignment_import=False, territory=False):
     """Capture only ORM rows touched by this transaction, including intermediate flushes."""
     original = {}
     tables = PMT_TABLES if pmt_run is not None or publication else SCHEDULE_TABLES
+    if territory:
+        tables = MAP_TABLES
     if pmt_run is not None:
         # Keep read-only reconciliation snapshots outside the reversible rows.
         session.flush()
@@ -160,6 +184,8 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False, a
                 }
         if changes:
             names = ", ".join(sorted(changes))
+            if territory:
+                changes["_territory"] = _map_guard(active, changes)
             if pmt_run is not None:
                 scope = pmt_run
                 if isinstance(scope, list):
@@ -183,14 +209,14 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False, a
 
 def _plan(session, name, rows, digest, columns, slug, *, targeted=False):
     if targeted:
-        if name not in SCHEDULE_TABLES | PMT_TABLES or not isinstance(rows, dict):
+        if name not in SCHEDULE_TABLES | PMT_TABLES | MAP_TABLES or not isinstance(rows, dict):
             raise TerritoryConflict(INCOMPATIBLE)
         ids, expected, rows = rows.get("ids"), rows.get("after"), rows.get("before")
         if not isinstance(ids, list) or not ids or any(type(key) is not int for key in ids):
             raise TerritoryConflict(INCOMPATIBLE)
         current_rows = _records(session, name, ids)
         if _fingerprint(current_rows) != expected:
-            raise TerritoryConflict("These schedule records have since changed. No records were overwritten.")
+            raise TerritoryConflict("These records have since changed. No records were overwritten.")
     if not isinstance(rows, list) or "id" not in columns:
         raise TerritoryConflict(INCOMPATIBLE)
     scoped = name == "pm_work_order_duration_rules"
@@ -324,8 +350,13 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
     if targeted:
         saved = saved[SCOPED]
     pmt = None
+    territory = False
     if targeted and isinstance(saved, dict):
-        if "_pmt" in saved:
+        if "_territory" in saved:
+            territory = saved.pop("_territory")
+            if not isinstance(territory, str) or len(territory) != 64 or set(saved) - MAP_TABLES:
+                raise TerritoryConflict(INCOMPATIBLE)
+        elif "_pmt" in saved:
             pmt = saved.pop("_pmt")
             scope = pmt.get("run") if isinstance(pmt, dict) else None
             runs = scope if isinstance(scope, list) else [scope]
@@ -349,6 +380,8 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
                                            "store_landscaping_assignments"})
         if pmt:
             guarded.update((PMT_TABLES & installed) | {"stores", "employees"})
+        if territory:
+            guarded.update(MAP_TABLES & installed)
         session.execute(text(f"lock table {', '.join(sorted(guarded))} in share row exclusive mode"))
     digest = sha256(f"{schema}/{slug}/{row['id']}/".encode())
     digest.update(row["snapshot_json"].encode())
@@ -359,11 +392,22 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
         summary.append(counts)
     if pmt and pmt.get("guard") != _pmt_guard(session, pmt["run"], saved, assignment_import=pmt.get("assignment_import")):
         raise TerritoryConflict("The PMT plan, store coverage or assignments have changed. Nothing was restored.")
+    if territory and territory != _map_guard(session, saved):
+        raise TerritoryConflict("A previous technician or team changed eligibility. No assignments were restored.")
     if not applying:
         return {"available": True, "label": row["action_label"], "created": row["created_at"],
-                "tables": summary, "version": digest.hexdigest(), **({"targeted": True} if targeted else {})}
+                "tables": summary, "version": digest.hexdigest(), **({"targeted": True} if targeted else {}),
+                **({"territory": True} if territory else {})}
     if payload.get("version") != digest.hexdigest():
         raise TerritoryConflict("Workspace records changed. Review the latest undo point again.")
+    if territory and "pmt_assignment_changes" in changes:
+        # Exclude reversed transfers from operational reports, preserving the audit trail.
+        session.execute(text("""
+            insert into audit_log(action_type, table_name, record_id, description, created_at)
+            select 'Reversed PMT assignment', 'pmt_assignment_changes', id,
+                   cast(:username as text) || ' reversed ' || row_to_json(c)::text, now() at time zone 'UTC'
+            from pmt_assignment_changes c where id=any(:ids)
+        """), {"username": actor["username"], "ids": changes["pmt_assignment_changes"][1]})
     if pmt and "stores" in changes:
         from src.models import Store
         from src.territory_assignments import record_pmt_assignment_change

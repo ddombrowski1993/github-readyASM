@@ -5163,8 +5163,10 @@ def test_map_browser_lifecycle(api_environment, monkeypatch, tmp_path):
     run_browser_workflow(monkeypatch, "map_lifecycle.cjs")
     with api_environment.connect() as conn:
         assert conn.scalar(text("""select count(*) from fp_member.stores where city='Sample'
-            and assigned_pmt_employee_id=1 and assigned_brand_team_id is null
+            and assigned_pmt_employee_id is null and assigned_brand_team_id is null
             and assigned_calibration_employee_id is null""")) == 520
+        assert conn.scalar(text("""select count(*) from fp_member.audit_log
+            where action_type='Reversed PMT assignment'""")) == 3 * 520
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
@@ -6554,6 +6556,12 @@ def test_map_store_layer_editor(api_environment):
         change.update(confirm=True, signature=response["signature"])
         assert client.post(path + "/assign", json=change).is_success
         assert assignment() == (None,3,None)
+        version = client.get(undo).json()["version"]
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.employees set active=false where id=1")
+        refused = client.post(undo, json={"version":version, "confirmation":"UNDO"})
+        assert refused.status_code == 409 and "eligibility" in refused.text
+        assert assignment() == (None,3,None)
 
 
 def test_large_territory_batch(api_environment):
@@ -6589,23 +6597,31 @@ def test_large_territory_batch(api_environment):
         payload = batch()
         assert len(client.post(base + "/preview", headers=headers, json=payload).json()) == 125
         with api_environment.begin() as c:
+            prior_timestamp = c.scalar(text("select updated_at from fp_member.stores where id=126"))
             c.exec_driver_sql("update fp_member.stores set updated_at=now() where id=126")
         assert client.post(base + "/assign", headers=headers, json=payload).status_code == 409
-        with api_environment.connect() as c:
+        undo = "/api/workspaces/3/undo"
+        assert client.get(undo).status_code == 409
+        with api_environment.begin() as c:
+            c.execute(text("update fp_member.stores set updated_at=:ts where id=126"), {"ts":prior_timestamp})
             assert c.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=2")) == 125
         assert len(client.post(base + "/assign", headers=headers, json=batch()).json()) == 125
         with api_environment.connect() as c:
             assert c.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=1 and assigned_brand_team_id=1")) == 126
             assert c.scalar(text("select count(*) from fp_member.pmt_assignment_changes")) == 250
-        undo = "/api/workspaces/3/undo"
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.stores set city='Later edit' where id=1")
         for expected in (125, 0):
             review = client.get(undo).json()
+            assert review["targeted"] and review["territory"]
             response = client.post(undo, headers=headers, json={"version": review["version"], "confirmation": "UNDO"})
             assert response.is_success, response.text
             with api_environment.connect() as c:
                 assert c.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=2")) == expected
                 assert c.scalar(text("select count(*) from fp_member.stores where assigned_brand_team_id=1")) == 126
                 assert c.scalar(text("select count(*) from fp_member.pmt_assignment_changes")) == expected
+                assert c.scalar(text("select city from fp_member.stores where id=1")) == 'Later edit'
+                assert c.scalar(text("select count(*) from fp_member.audit_log where action_type='Reversed PMT assignment'")) == 250 - expected
                 assert c.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
@@ -6720,8 +6736,10 @@ def test_technician_area_refresh(api_environment, monkeypatch):
             else:
                 assert review["rows"][0]["geometry"]["coordinates"][0][0] == [-83.05, 40.95]
             assert client.post(endpoint, json=save | {"layer": layer, "signature": review["signature"]}).is_success
+            # Repeating an identical PMT refresh preserves the earlier undo point.
+            with api_environment.connect() as conn:
+                assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == (1 if layer == "pmt" else 2)
         with api_environment.connect() as conn:
-            assert conn.exec_driver_sql("select count(*) from fp_member.undo_snapshots").scalar_one() == 3
             rows = conn.exec_driver_sql("select employee_id, assigned_store_ids from fp_member.map_areas order by employee_id")
             assert [(owner, json.loads(ids)) for owner, ids in rows] == [(1, [1, 2, 3]), (2, [4]), (3, [2, 3])]
             assert conn.exec_driver_sql("""

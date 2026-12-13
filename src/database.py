@@ -671,7 +671,7 @@ def restore_latest_undo_snapshot():
             slug = context.get("effective_account_slug")
             username = context.get("authenticated_account_slug")
             if not username or not slug or schema != "fp_" + slug or conn.dialect.name != "postgresql":
-                return False, "Select the original workspace to review this schedule change."
+                return False, "Select the original workspace to review this change."
             actor = {"username": username}
             try:
                 with Session(bind=conn, join_transaction_mode="create_savepoint") as active:
@@ -681,11 +681,11 @@ def restore_latest_undo_snapshot():
                         return False, "The latest change has changed. Review it again."
                     review = latest(active, schema, actor, slug=slug)
                     if not review.get("targeted"):
-                        return False, "This schedule change cannot be restored."
+                        return False, "This change cannot be restored."
                     latest(active, schema, actor, {"version": review["version"], "confirmation": "UNDO"}, slug=slug)
                     active.commit()
             except (ValueError, SQLAlchemyError, PermissionError):
-                return False, "A later edit or linked record prevents this schedule undo. No changes were made."
+                return False, "A later edit or linked record prevents this undo. No changes were made."
             return True, f"Undid last change: {row['action_label']}"
         table_names = [name for name in sorted_names if name in snapshot]
         st.session_state["_undo_restore_active"] = True

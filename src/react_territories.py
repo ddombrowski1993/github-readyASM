@@ -9,7 +9,6 @@ from uuid import uuid4
 import pandas as pd
 from sqlalchemy import inspect, select, text
 
-from src.database import write_undo_snapshot
 from src.exports import excel_bytes
 from src.geo_coverage import geographic_coverage_summary
 from src.pmt_schedule_reader import read_query
@@ -40,6 +39,12 @@ def options(session):
     }
     result["bet"] = [{"id": team.id, "name": team.team_name} for team in teams]
     return {key: sorted(items, key=lambda item: item["name"].casefold()) for key, items in result.items()}
+
+
+def track_map_changes(session, label):
+    from src.react_undo import track_schedule_changes
+
+    track_schedule_changes(session, label, territory=True)
 
 
 def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None, change_source=None):
@@ -109,15 +114,8 @@ def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None,
         saved_areas = session.scalars(select(MapArea).where(
             MapArea.area_type == group, MapArea.active.is_(True), area_owner.in_(affected - {None})
         ).order_by(MapArea.id).with_for_update()).all()
-        tables = ["stores"]
-        if saved_areas:
-            tables.append("map_areas")
-        if recipient and layer != "bet":
-            tables.append("teams")
-        if layer == "pmt":
-            tables.append("pmt_assignment_changes")
         if snapshot:
-            write_undo_snapshot(session.connection(), tables, f"{group} map assignment")
+            track_map_changes(session, f"{group} map assignment")
         team = recipient if layer == "bet" else ensure_technician_team(session, recipient, group)
         team_id = team.id if team else None
         batch = batch or uuid4().hex
@@ -162,10 +160,7 @@ def manual_assignment(session, data, actor, *, save):
         return {"changes": changes, "areas": summary, "signature": signature}
     if not changes or data.get("signature") != signature:
         raise TerritoryConflict("Assignments or boundaries changed. Review the map again before saving.")
-    tables = ["stores", "teams", "map_areas"]
-    if layer == "pmt":
-        tables.append("pmt_assignment_changes")
-    write_undo_snapshot(session.connection(), tables, f"{LAYERS[layer]} map assignment and boundary refresh")
+    track_map_changes(session, f"{LAYERS[layer]} map assignment and boundary refresh")
     saved = assignment_changes(session, data, actor, save=True, snapshot=False)
     session.flush()
     refreshed = refresh_areas(session, {"layer": layer, "apply": True, "confirm": True},
@@ -203,12 +198,7 @@ def store_layers(session, data, actor, *, save):
         return {"changes": changes, "areas": areas, "signature": signature}
     if not plans or data.get("signature") != signature:
         raise TerritoryConflict("Review the current service assignments and boundaries again.")
-    tables = ["stores", "map_areas"]
-    if set(plans) - {"bet"}:
-        tables.append("teams")
-    if "pmt" in plans:
-        tables.append("pmt_assignment_changes")
-    write_undo_snapshot(session.connection(), tables, "Store map service assignments")
+    track_map_changes(session, "Store map service assignments")
     store = session.get(Store, stores[0]["id"])
     for layer, plan in plans.items():
         # All versions were checked before writing. Earlier layers can advance updated_at.
@@ -253,7 +243,7 @@ def edit_territory(session, data, identifier, actor):
         geometry = polygon_geometry(data["vertices"]) if "vertices" in data else None
         if not area and (geometry is None or not isinstance(data.get("type"), str) or data["type"] not in GROUPS):
             raise ValueError("Choose a service and draw the new boundary.")
-    write_undo_snapshot(session.connection(), ["map_areas"], "Map territory edited")
+    track_map_changes(session, "Map territory edited")
     if remove:
         area.active = False
         action = "territory removed"
@@ -307,7 +297,7 @@ def team_auto_assignment(session, data, actor):
         if (not isinstance(city, str) or not 0 < len(city.strip()) <= 120 or not isinstance(state, str)
                 or not re.fullmatch("[a-zA-Z]{2}", state.strip())):
             raise ValueError("Enter a city and two-letter state.")
-        write_undo_snapshot(session.connection(), ["teams"], "Team city anchor")
+        track_map_changes(session, "Team city anchor")
         team.city, team.state = city.strip(), state.strip().upper()
         session.add(AuditLog(action_type="Team anchor updated", table_name="teams", record_id=team.id,
                              description=f"Updated {group} team anchor. Actor: {actor}"))
@@ -316,7 +306,6 @@ def team_auto_assignment(session, data, actor):
     stores = records(Store, True if action == "clear" else Store.active.is_(True))
     areas = records(MapArea, MapArea.active.is_(True) & (MapArea.area_type == group))
     versions = [[(obj.id, str(obj.updated_at)) for obj in collection] for collection in (teams, stores, areas)]
-    tables = ["stores", "map_areas"] + (["pmt_assignment_changes"] if layer == "pmt" else [])
     batch = uuid4().hex
     if action == "clear":
         affected = [s for s in stores if getattr(s, team_field) or getattr(s, employee_field)]
@@ -325,7 +314,7 @@ def team_auto_assignment(session, data, actor):
             return {"stores": len(affected), "areas": len(areas), "signature": signature}
         if data.get("text") != "CLEAR" or signature != data.get("signature"):
             raise TerritoryConflict("Review current counts and type CLEAR to confirm.")
-        write_undo_snapshot(session.connection(), tables, f"Clear {group} assignments")
+        track_map_changes(session, f"Clear {group} assignments")
         for store in affected:
             if layer == "pmt":
                 apply_pmt_assignment_change(store, None, None, "PMT Map", "Removed", batch, actor=actor)
@@ -400,7 +389,7 @@ def team_auto_assignment(session, data, actor):
         return dict(rows=rows, anchors=anchors, signature=signature, excluded=[], missing=len(candidates)-len(rows))
     if data.get("signature") != signature:
         raise TerritoryConflict("Assignments or teams changed. Review again.")
-    write_undo_snapshot(session.connection(), tables, f"{group} bulk auto assignment")
+    track_map_changes(session, f"{group} bulk auto assignment")
     previous_teams = {getattr(candidates[row["id"]], team_field) for row in rows}
     for row in rows:
         store, team_id = candidates[row["id"]], row["target"]
@@ -481,7 +470,7 @@ def calibration_split(session, data, actor):
             return {"rows": rows, "signature": signature, "excluded": excluded}
         if not rows or signature != data.get("signature"):
             raise TerritoryConflict("Calibration technicians or areas changed. Review the team list again.")
-        write_undo_snapshot(session.connection(), ["teams", "map_areas"], "Prepare Calibration areas")
+        track_map_changes(session, "Prepare Calibration areas")
         for anchor in anchors:
             person, area = recipients[anchor["team_name"]]
             team = ensure_technician_team(session, person, "Calibration")
@@ -538,7 +527,7 @@ def calibration_split(session, data, actor):
         return dict(rows=rows, anchors=anchors, signature=signature, excluded=excluded, missing=len(candidates)-len(rows))
     if data.get("signature") != signature:
         raise TerritoryConflict("The split has changed. Preview it again before saving.")
-    write_undo_snapshot(session.connection(), ["teams", "stores", "map_areas"], "Calibration area split")
+    track_map_changes(session, "Calibration area split")
     saved = {}
     for anchor in anchors:
         person, area = recipients[anchor["team_name"]]
@@ -634,7 +623,7 @@ def refresh_areas(session, data, actor, *, reviewed_rebalance=False, pending=Non
     if not reviewed_rebalance and (not rows or data.get("signature") != signature):
         raise TerritoryConflict("Assignments or boundaries changed. Review the refresh again.")
     if not reviewed_rebalance:
-        write_undo_snapshot(session.connection(), ["teams", "stores", "map_areas"], f"{group} areas synced")
+        track_map_changes(session, f"{group} areas synced")
     for employee, area, geometry, assigned in updates:
         team = ensure_technician_team(session, employee, group)
         for store in assigned:
@@ -698,10 +687,7 @@ def technician_replacement(session, data, actor):
                 "workbook": b64encode(report_bytes(report, "xlsx", "Store changes")).decode("ascii")}
     if data.get("signature") != signature:
         raise TerritoryConflict("The technician or territory changed. Review the replacement again.")
-    tables = ["employees", "stores", "map_areas", "teams"]
-    if layer == "pmt":
-        tables.append("pmt_assignment_changes")
-    write_undo_snapshot(session.connection(), tables, f"{group} technician deactivated")
+    track_map_changes(session, f"{group} technician deactivated")
     employee.active = False
     team = ensure_technician_team(session, replacement, group) if replacement else None
     batch = uuid4().hex
@@ -1059,10 +1045,7 @@ def apply_rebalance(session, data, actor):
     if not rows:
         raise ValueError("Choose at least one store to move.")
     layer = data["layer"]
-    tables = ["stores", "teams", "map_areas"]
-    if layer == "pmt":
-        tables.append("pmt_assignment_changes")
-    write_undo_snapshot(session.connection(), tables, f"{LAYERS[layer]} territory rebalance")
+    track_map_changes(session, f"{LAYERS[layer]} territory rebalance")
     grouped = {}
     for row in rows:
         grouped.setdefault(row["proposed_employee_id"], []).append({"id": row["store_id"], "version": row["version"]})
