@@ -48,8 +48,8 @@ def _scalar(conn, table_name, sql, params=None):
         return 0
 
 
-def _operational_counts(account, scalar, rows, table_exists):
-    today = date.today()
+def _operational_counts(account, scalar, rows, table_exists, *, today=None):
+    today = today or date.today()
     week_start = today - timedelta(days=today.weekday())
     week_end = week_start + timedelta(days=7)
     current_month_start = date(today.year, today.month, 1)
@@ -328,8 +328,10 @@ def _workspace_counts(account):
         conn.close()
 
 
-def workspace_operational_counts(account, session, schema):
-    tables = set(inspect(session.connection()).get_table_names(schema=schema))
+def workspace_operational_counts(account, session, schema, *, tables=None):
+    if tables is None:
+        tables = set(inspect(session.connection()).get_table_names(schema=schema))
+    today = date.today()
 
     def rows(sql, parameters=()):
         segments = sql.split("?")
@@ -337,10 +339,30 @@ def workspace_operational_counts(account, session, schema):
         statement = segments[0] + "".join(f":value_{index}" + suffix for index, suffix in enumerate(segments[1:]))
         return session.execute(text(statement), bindings).all()
 
-    def scalar(table, sql, params=()):
-        return (rows(sql, params)[0][0] or 0) if table in tables else 0
+    # Collect the original count statements without running them. One
+    # PostgreSQL statement then provides a consistent snapshot of all counts.
+    queries = {}
+    def collect(table, sql, params=()):
+        if table in tables:
+            queries[sql, params] = None
+        return 0
 
-    return _operational_counts(account, scalar, rows, tables.__contains__)
+    _operational_counts(account, collect, lambda *_: [], tables.__contains__, today=today)
+    if queries:
+        statement = "select " + ", ".join(f"({sql}) as count_{index}"
+                                         for index, (sql, _) in enumerate(queries))
+        bindings = [value for _, params in queries for value in params]
+        queries = dict(zip(queries, rows(statement, bindings)[0], strict=True))
+
+    def scalar(table, sql, params=()):
+        if table not in tables:
+            return 0
+        # Preserve any conditional counts added to the shared report later.
+        if (sql, params) not in queries:
+            return rows(sql, params)[0][0] or 0
+        return queries[sql, params] or 0
+
+    return _operational_counts(account, scalar, rows, tables.__contains__, today=today)
 
 
 def manager_rollup_accounts(current_user_id, include_self=False):

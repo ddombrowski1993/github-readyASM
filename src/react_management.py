@@ -42,10 +42,11 @@ def managed_dashboard(engine, accounts, actor_id, selected):
         schema = "fp_" + slug
         try:
             with workspace_session(engine, schema) as session:
-                if not REQUIRED.issubset(inspect(session.connection()).get_table_names(schema=schema)):
+                tables = set(inspect(session.connection()).get_table_names(schema=schema))
+                if not REQUIRED.issubset(tables):
                     unavailable.append(label)
                     continue
-                counts = workspace_operational_counts(account, session, schema)
+                counts = workspace_operational_counts(account, session, schema, tables=tables)
                 # IDs are local to each schema. Compare business numbers only, never names or local IDs.
                 numbers = session.execute(text("""
                     select 'stores', store_number from stores where active is true
@@ -57,17 +58,23 @@ def managed_dashboard(engine, accounts, actor_id, selected):
                         and assigned_brand_team_id is null and assigned_pmt_team_id is null
                         and assigned_calibration_team_id is null and assigned_pmt_employee_id is null
                         and assigned_calibration_employee_id is null
-                """)).all()
+                """), execution_options={"yield_per": 500})
+                area_numbers = defaultdict(set)
+                blanks = defaultdict(int)
+                for group, value in numbers:
+                    key = (value or "").strip().casefold()
+                    if key:
+                        area_numbers[group].add(key)
+                    else:
+                        blanks[group] += 1
         except SQLAlchemyError:
             unavailable.append(label)
             continue
         seen.add(slug)
-        for group, value in numbers:
-            key = (value or "").strip().casefold()
-            if key:
-                identifiers[group].add(key)
-            else:
-                unnumbered[group] += 1
+        for group, keys in area_numbers.items():
+            identifiers[group].update(keys)
+        for group, count in blanks.items():
+            unnumbered[group] += count
         # Keep account metadata, schema names and individual business numbers off the wire.
         metrics = {key: value for key, value in counts.items() if isinstance(value, (int, float))}
         rows.append({**metrics, "id": str(identifier), "Managed Area": label, "Database Status": counts["Database Status"],

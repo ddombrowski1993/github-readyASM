@@ -7,11 +7,11 @@ import ManagedAccountSummary from './ManagedAccountSummary'
 
 const sections = {
   Operations: ['Active Stores', 'Active Employees', 'Employees Off Today', 'Deferred WOs Available',
-    'Open Follow-Ups', 'Overdue Follow-Ups', 'Schedule Problems', 'Needs Rescheduled'],
+    'Deferred WOs Completed', 'Open Follow-Ups', 'Overdue Follow-Ups', 'Completed Follow-Ups', 'Schedule Problems', 'Needs Rescheduled'],
   'PMT progress': ['PMT Scheduled This Month', 'PMT Completed This Month', 'PMT Remaining This Month',
-    'PMT Carryover Stores', 'PMT Stores Not Scheduled', 'PMT Overdue Stores', 'PMT Expected By Today', 'PMT Technicians Behind Pace'],
-  'Field teams': ['Brand Scheduled Today', 'Brand Completed This Week', 'Brand Delayed',
-    'Calibration Scheduled Today', 'Calibration Completed This Week', 'Calibration Delayed'],
+    'PMT Not Completed This Month', 'PMT Carryover Stores', 'PMT Stores Not Scheduled', 'PMT Overdue Stores', 'PMT Expected By Today', 'PMT Technicians Behind Pace'],
+  'Field teams': ['Brand Scheduled Today', 'Brand Completed This Week', 'Brand Remaining This Week', 'Brand Delayed',
+    'Calibration Scheduled Today', 'Calibration Completed This Week', 'Calibration Remaining This Week', 'Calibration Delayed'],
   'Schedule health': ['Duplicate Open Schedule Items', 'Inactive Stores Scheduled', 'Paused Schedules',
     'PMTs Missing Home', 'PMTs With Zero Stores', 'Calibration Techs With Zero Stores', 'Calibration Missing Start'],
   'Store coverage': ['Brand Scheduled', 'PMT Scheduled', 'Calibration Scheduled', 'Missing Coordinates', 'Unassigned Stores', 'Database Status'],
@@ -59,12 +59,13 @@ function Comparison({ data, openArea }) {
 function Overview({ data, navigate, openArea, nested }) {
   const { distinct, unnumbered, totals: t } = data
   const managed = page => nested ? undefined : () => navigate(page, '', { managed: true })
-  const detail = key => unnumbered[key] ? 'Plus ' + unnumbered[key] + ' unnumbered records' : 'Distinct numbers'
+  const total = key => distinct[key] + (unnumbered[key] || 0)
+  const detail = key => unnumbered[key] ? distinct[key] + ' distinct numbers · ' + unnumbered[key] + ' unnumbered' : 'Distinct numbers'
   return <>
     {data.unavailable.length > 0 && <p className="panel" role="alert">Excluded unavailable workspaces · {data.unavailable.join(', ')}</p>}
     {!t ? <Panel title="No managed data available"><p>Review the account assignments and workspace availability.</p></Panel> : <>
       <div className="stats">
-        <Stat label="Active stores" icon={Store} tone="blue" value={distinct.stores} detail={detail('stores')} onClick={managed('Stores')} />
+        <Stat label="Active stores" icon={Store} tone="blue" value={total('stores')} detail={detail('stores')} onClick={managed('Stores')} />
         <Stat label="Active employee records" icon={Users} tone="mint" value={distinct.employees + (unnumbered.employees || 0)}
           detail={distinct.employees + ' distinct numbers · ' + (unnumbered.employees || 0) + ' unnumbered'} onClick={managed('Employees')} />
         <Stat label="Deferred WOs available" icon={ClipboardList} tone="orange" value={distinct.deferred + (unnumbered.deferred || 0)}
@@ -82,19 +83,21 @@ function Overview({ data, navigate, openArea, nested }) {
             <section className={service === 'Brand' ? 'weekly-service' : 'weekly-service calibration'} key={service}>
               <h3>{service === 'Brand' ? 'Brand Enhancement' : service}</h3>
               <div><strong>{t[service + ' Scheduled Today']}</strong> scheduled today</div>
-              <p>{t[service + ' Completed This Week']} completed this week · {t[service + ' Delayed']} delayed</p>
+              <p>{t[service + ' Completed This Week']} completed this week · {t[service + ' Remaining This Week']} remaining this week</p>
+              <p>{t[service + ' Delayed']} delayed or rescheduled across all dates</p>
               <p>{t[service + ' Scheduled']} open scheduled stops</p>
             </section>)}
           <section className="weekly-service deferred"><h3>PMT this month</h3>
             <div><strong>{scheduled(t) ? t['PMT Month Progress'] + '%' : '—'}</strong> completion</div>
             <p>{done(t)} completed of {scheduled(t)} scheduled · {t['PMT Scheduled']} open across all dates</p>
+            <p>{t['PMT Remaining This Month']} remaining this month · {t['PMT Not Completed This Month']} missed or delayed</p>
             <p>{t['PMT Carryover Stores']} carryover · {t['PMT Stores Not Scheduled']} not scheduled · {t['PMT Overdue Stores']} overdue</p>
           </section>
         </div>
         <details><summary>Assignment and schedule readiness</summary>
           <div className="import-counts">
-            <span><b>{distinct.missing}</b>Stores missing coordinates</span>
-            <span><b>{distinct.unassigned}</b>Unassigned stores</span>
+            <span><b>{total('missing')}</b>Stores missing coordinates</span>
+            <span><b>{total('unassigned')}</b>Unassigned stores</span>
             {sections['Schedule health'].map(key => <span key={key}><b>{t[key]}</b>{key}</span>)}
           </div>
           <p>Schedule problems count inactive scheduled stores, duplicate open stops and stops needing rescheduling. Unnumbered records remain separate because names alone cannot establish identity.</p>

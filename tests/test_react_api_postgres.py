@@ -2359,6 +2359,69 @@ def test_managed_equipment_distinct_periods_and_scope(api_environment):
                 assert empty["totals"]["completion"] is None and not empty["rankings"]["asm"]
 
 
+def test_large_manager_counts_match_unbatched_report(api_environment):
+    import time
+    import tracemalloc
+    from sqlalchemy import event
+    from src.manager_rollup import _operational_counts, workspace_operational_counts
+    from src.react_management import managed_dashboard
+    from src.react_workflows import workspace_session
+
+    account = dict(id=3, role="User", account_slug="member", email="member@example.test", manager_user_id=2)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.stores(store_number, active, created_at, updated_at)
+            select i::text, true, now(), now() from generate_series(10000,14999) i;
+            insert into fp_member.schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,employee_id,work_type,status,rain_delay,created_at,updated_at)
+            select 1, current_date, id, id, 1+mod(id,2),
+                (array['PMT','Brand Enhancement','Calibration'])[1+mod(id,3)],
+                (array['Scheduled','Completed','Rescheduled','Rain Delay','Not Completed'])[1+mod(id,5)],
+                false,now(),now() from fp_member.stores;
+        """)
+    with workspace_session(api_environment, "fp_member") as session:
+        conn = session.connection()
+        tables = set(inspect(conn).get_table_names(schema="fp_member"))
+        statements = []
+        event.listen(conn, "before_cursor_execute", lambda *args: statements.append(1))
+
+        def rows(sql, params=()):
+            return conn.exec_driver_sql(sql.replace("?", "%s"), tuple(map(date.fromisoformat, params))).all()
+
+        def scalar(table, sql, params=()):
+            return rows(sql, params)[0][0] or 0
+
+        expected = _operational_counts(account, scalar, rows, tables.__contains__)
+        before = len(statements)
+        statements.clear()
+        actual = workspace_operational_counts(account, session, "fp_member", tables=tables)
+        assert actual == expected
+        assert before > 30 and len(statements) == 2
+        print("Manager count statements", before, len(statements))
+    tracemalloc.start()
+    try:
+        start = time.perf_counter()
+        dashboard = managed_dashboard(api_environment, [account], 2, None)
+        print("Manager seconds and peak Python bytes", time.perf_counter()-start, tracemalloc.get_traced_memory()[1])
+    finally:
+        tracemalloc.stop()
+    assert dashboard["distinct"]["stores"] == 5001
+    assert dashboard["distinct"]["missing"] == dashboard["distinct"]["unassigned"] == 5000
+    assert dashboard["rows"][0]["PMT Completed This Month"] == expected["PMT Completed This Month"]
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_managed_dashboard_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.stores(store_number,active,created_at,updated_at) values (' ',true,now(),now());
+            insert into fp_member.schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,employee_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,current_date,1,1,1,'Brand Enhancement','Scheduled',false,now(),now());
+        """)
+    run_browser_workflow(monkeypatch, 'managed_dashboard.cjs')
+
+
 def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

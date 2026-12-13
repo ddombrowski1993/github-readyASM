@@ -1,0 +1,74 @@
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+;(async()=>{
+ const b=await chromium.launch({args:['--no-sandbox']})
+ try{
+ for(const [width,user] of [[390,'member'],[390,'manager'],[1450,'manager'],[1280,'admin']]){
+ const p=await b.newPage({viewport:{width,height:850},isMobile:width<500,hasTouch:width<500})
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ p.setDefaultTimeout(8000)
+ const label=s=>p.getByLabel(s,{exact:true}), button=name=>p.getByRole('button',{name,exact:true})
+ await p.route('https://tile.openstreetmap.org/**',r=>r.abort())
+ await p.goto('http://127.0.0.1:'+Number(process.argv[2])+'/?page=Manager+tools&workspace=3')
+ await p.locator('[name=identifier]').fill(user)
+ await p.locator('[name=password]').fill('test-password')
+ await button('Sign in').click(); if(user!=='member')await p.getByText('Managed operations',{exact:true}).waitFor()
+ if(user==='member'){
+  await p.getByText('Operations overview',{exact:true}).waitFor()
+  assert.equal(await button('Compare managed areas').count(),0)
+  assert.equal(await p.getByText('Managed operations',{exact:true}).count(),0)
+  assert.deepEqual(errors,[])
+  console.log(user,width,"manager page denied"); await p.close()
+  continue
+ }
+ const landing=async()=>{
+   await button('Compare managed areas').click()
+   await label('Reporting manager').waitFor()
+ }
+ const back=async()=>{
+   await p.goto('http://127.0.0.1:'+Number(process.argv[2])+'/?page=Manager+tools&workspace=3')
+   await label('Reporting manager').waitFor()
+ }
+ await label('Reporting manager').waitFor()
+ await p.getByText(/1 remaining this week/).first().waitFor()
+ assert.match(await p.getByRole('button',{name:/Active stores/i}).first().innerText(),/\b2\b/)
+ await p.getByText('Managed area comparison',{exact:true}).waitFor()
+ assert.equal(await button('Open area').count(),user==='manager'?1:2)
+ assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ if(user==='admin'){
+  await label('Reporting manager').selectOption('2')
+  await button('Open area').waitFor()
+  assert.equal(await button('Open area').count(),1)
+  await button('All managed areas').click()
+  await button('Manager roll-up report').waitFor()
+ }
+ await label('Area ranking').selectOption('Most scheduled')
+ await label('Find area or manager…').fill('member')
+ for (const section of ['Schedule health','PMT progress','Field teams','Store coverage']){
+  await label('Comparison columns').selectOption(section)
+  assert.equal(await button('Open area').count(),1)
+ }
+ await button('Open area').click()
+ await p.getByText('Operations overview',{exact:true}).waitFor()
+ assert.equal(await label('Workspace').inputValue(),'3')
+ await landing()
+ for (const [target,title] of [[/Off today/,'Managed attendance'],[/Schedule problems/,'Managed schedule'],[/Open follow-ups/,'Managed follow-ups'],[/Deferred WOs available/,'Managed deferred work'],[/Active stores/,'Stores across managed areas'],[/Active employee records/,'Employees across managed areas'],[/Manage account claims/,'User account claims']]){
+  await p.getByRole('button',{name:target}).first().click()
+  await p.getByText(title,{exact:true}).first().waitFor()
+  assert.ok(!p.url().includes('/legacy'))
+  await back()
+ }
+ await button('Manager roll-up report').click()
+ assert.equal(await label('Report scope').inputValue(),'managed')
+ assert.equal(await label('Report type').inputValue(),'Manager Roll-Up')
+ await button('Generate report').click()
+ const [result]=await Promise.all([p.waitForEvent('download'),button('Download Excel').click()])
+ assert.equal(require('fs').readFileSync(await result.path()).subarray(0,2).toString(),'PK')
+ assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ assert.deepEqual(errors,[])
+ console.log(user,width,'PMT manageddash passed')
+ await p.close()
+ }
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})
