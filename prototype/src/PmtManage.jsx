@@ -38,7 +38,8 @@ export default function PmtManage({ workspace, navigate, initialRun = '', rememb
   const [message, setMessage] = useState('')
   const [receipt, setReceipt] = useState(null)
   const routeGuard = useRef(null)
-  const canLeaveRoute = () => !routeGuard.current || routeGuard.current()
+  const editGuard = useRef(null)
+  const canLeaveRoute = () => (!routeGuard.current || routeGuard.current()) && (!editGuard.current || editGuard.current())
   const runs = useResource(endpoint + '?rev=' + revision, onExpired)
   const selected = selection || String(runs.data?.[0]?.id || '')
   const available = runs.data?.some(run => String(run.id) === selected)
@@ -95,7 +96,7 @@ export default function PmtManage({ workspace, navigate, initialRun = '', rememb
       </div>
       {!available ? <p role="alert">This plan is no longer published in this workspace. Choose a plan to continue.</p> :
         !detail.data ? <Pending error={detail.error} /> :
-        <Plan key={selected + ':' + revision} plan={detail.data} layers={layers} receivers={receivers} path={path} routeGuard={routeGuard}
+        <Plan key={selected + ':' + revision} plan={detail.data} layers={layers} receivers={receivers} path={path} routeGuard={routeGuard} editGuard={editGuard}
           initialRoute={selected===initialRun?route:null} remember={(employee,month)=>rememberRun(selected,false,{employee,month})}
           navigate={navigate} onExpired={onExpired} onSaved={saved} />}
     </>}
@@ -185,7 +186,7 @@ function ChangePreviews({ additions, rebuild, moves, open }) {
   </details>
 }
 
-function Plan({ plan, layers, receivers, navigate, initialRoute, remember, routeGuard, ...actions }) {
+function Plan({ plan, layers, receivers, navigate, initialRoute, remember, routeGuard, editGuard, ...actions }) {
   const conflictPanel = useRef(null)
   const [tool, switchTool] = useState('')
   function setTool(next) {
@@ -194,6 +195,17 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, route
   const [additions, setAdditions] = useState(null)
   const [rebuild, setRebuild] = useState(null)
   const [moves, setMoves] = useState(null)
+  const pendingMoves = Boolean(moves)
+  React.useEffect(() => {
+    if (!pendingMoves) return
+    editGuard.current = () => window.confirm('Discard unsaved changes to published stops?')
+    function warn(event) { event.preventDefault(); event.returnValue = true }
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      editGuard.current = null
+      window.removeEventListener('beforeunload', warn)
+    }
+  }, [pendingMoves, editGuard])
   const [rebuildId, setRebuildId] = useState('')
   const { counts, rows } = plan
   const people = new Map(rows.filter(row => row.employee_id != null).map(row => [String(row.employee_id), row.technician]))
@@ -243,13 +255,18 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, route
         options={[...(!people.has(technician)?[{value:technician,label:'Unavailable technician'}]:[]),
           ...Array.from(people, ([value, label]) => ({ value, label }))]}
         onChange={value => {
+          if (editGuard.current && !editGuard.current()) return
           const next=rows.filter(row=>String(row.employee_id)===value).map(month).sort()[0] || 'all'
           setTechnician(value);setPeriod(next);remember(value,next)
           if(!additions&&!rebuild)setTool('')
         }} />
       <Select label="Scheduled month" value={date} disabled={tool === 'map'}
         options={[...(!allMonths&&!months.includes(date)?[date]:[]),...months,{value:'all',label:'All months'}]}
-        onChange={value=>{setPeriod(value);remember(technician,value);if(!additions&&!rebuild)setTool('')}} />
+        onChange={value => {
+          if (editGuard.current && !editGuard.current()) return
+          setPeriod(value); remember(technician,value)
+          if (!additions && !rebuild) setTool('')
+        }} />
       {!eligible && <p role="status">This PMT has no eligible store assignments. Select a PMT with assignments to build a route or add stops.</p>}
     </div>}
     <div className="filterbar">
