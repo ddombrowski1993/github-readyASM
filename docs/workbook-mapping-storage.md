@@ -28,14 +28,20 @@ SELECT to_regclass('public.react_store_import_patterns'),
 
 ## Approved installation
 
-Use the existing Render shell with the verified internal database environment. Run only the command for each approved missing table. These commands pass the URL through the process environment and stop on SQL errors.
+For the two approved libraries together, open the existing Render web service → Shell. Run this read-only check at the repository root. The helper uses the service's existing internal URL. Do not paste credentials into the shell.
 
 ```bash
-PGDATABASE="$DATABASE_URL" psql -X -v ON_ERROR_STOP=1 --single-transaction -f database_migrations/react_store_import_patterns.sql
-PGDATABASE="$DATABASE_URL" psql -X -v ON_ERROR_STOP=1 --single-transaction -f database_migrations/react_employee_import_patterns.sql
+python -m deploy.workbook_mappings
 ```
 
-Each file creates one table referencing the existing application account. No production data is rewritten. Use the application role for creation or verify its SELECT, INSERT and UPDATE privileges before using the forms.
+If both results are `database`, skip installation. If the only other result is `temporary`, proceed **only after the fresh archive and private mapping backups have been verified**. Other results require review. Run the following commands manually in the same shell.
+
+```bash
+python -m deploy.workbook_mappings --install-after-verified-backups
+python -m deploy.workbook_mappings
+```
+
+The installer checks the database identity and runs only the missing mapping scripts in one transaction. It checks both definitions and the application's access before commit. It never runs at build or startup. After installation both results should say `database`. In Settings → Status choose Recheck database access. Confirm each library says Database privileges verified. Test saving and reusing each mapping after reloading. Do not rerun the initial session or attachment installation.
 
 ## Verification and rollback
 

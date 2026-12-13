@@ -692,6 +692,44 @@ def test_admin_mapping_diagnostics(api_environment):
             assert conn.scalar(text("select count(*) from public.react_employee_import_patterns")) == 0
 
 
+def test_mapping_installer_checks_identity_and_atomicity(api_environment, monkeypatch):
+    from sqlalchemy.engine import URL
+    from deploy import workbook_mappings as installer
+    from src.store_import_mapping import save_store_pattern, store_patterns
+
+    internal = URL.create("postgresql", username="test", password="fixture", host="dpg-test-a",
+                          database="fieldplanner")
+    settings = {"FIELD_PLANNER_ENV":"production","FIELD_PLANNER_DATABASE_INSTANCE_ID":installer.PRODUCTION_ID}
+    def endpoint(url):
+        return installer.verified_endpoint({**settings, "DATABASE_URL":url.render_as_string(hide_password=False)})
+    assert endpoint(internal).drivername == "postgresql+psycopg"
+    for invalid in [internal.set(host="dpg-test-a.example.org"), internal.set(database="other"),
+                    internal.update_query_dict({"host":"other"}), internal.set(port=15432)]:
+        with pytest.raises(RuntimeError):
+            endpoint(invalid)
+    pending = {"employees":"temporary","stores":"temporary"}
+    ready = {"employees":"database","stores":"database"}
+    with api_environment.begin() as conn:
+        assert installer.prepare(conn,expected="react-test") == pending
+        assert conn.scalar(text("show transaction_read_only")) == "on"
+    with pytest.raises(ValueError), api_environment.begin() as conn:
+        installer.prepare(conn,apply=True)
+    with monkeypatch.context() as altered:
+        altered.setitem(installer.FILES,"employees","missing.sql")
+        with pytest.raises(FileNotFoundError), api_environment.begin() as conn:
+            installer.prepare(conn,apply=True,expected="react-test")
+    with api_environment.begin() as conn:
+        assert installer.prepare(conn,expected="react-test") == pending
+    with api_environment.begin() as conn:
+        assert installer.prepare(conn,apply=True,expected="react-test") == ready
+        save_store_pattern(conn,3,"fp_member","Test",{"full_name":"Person"},"employees")
+        save_store_pattern(conn,3,"fp_member","Test",{"store_number":"Site"})
+    with api_environment.begin() as conn:
+        assert installer.prepare(conn,apply=True,expected="react-test") == ready
+        assert store_patterns(conn,3,"fp_member","employees")["Test"] == {"full_name":"Person"}
+        assert store_patterns(conn,3,"fp_member")["Test"] == {"store_number":"Site"}
+
+
 def test_restricted_mapping_and_preview_permissions(api_environment, monkeypatch, tmp_path):
     from uuid import uuid4
     from sqlalchemy.orm import Session
@@ -5274,6 +5312,11 @@ def test_hybrid_pmt_browser(api_environment, tmp_path):
                    (1,'2027-03-10',1,1,2,2,'PMT','Scheduled',false,now(),now())
         """)
     run_hybrid_browser(tmp_path, "hybrid_pmt.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_hybrid_directory_browser(api_environment, tmp_path):
+    run_hybrid_browser(tmp_path, "hybrid_directory.cjs")
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")

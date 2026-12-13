@@ -932,6 +932,22 @@ _PMT_COMPARISON_KEYS = {
 }
 
 
+def directory_comparison(page):
+    """Return an authorized directory section without sending form values in URLs."""
+    workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
+    if (not hybrid_session_active() or st.session_state.get("manager_rollup_active")
+            or st.query_params.get("fp_page") != page or st.query_params.get("fp_workspace") != str(workspace)):
+        return None
+    view = st.query_params.get("fp_view")
+    if page == "Employees":
+        sections = {"teams":"Teams", "inactive":"Inactive Employees", "import":"Import Employees", "add":"Add Employee"}
+        if st.session_state.get("account_role") in ("Manager", "Admin"):
+            sections["claims"] = "User Accounts"
+        return sections.get(view)
+    if page == "Stores":
+        return {"import":"Upload Stores", "add":"Add Individual Store Manually"}.get(view)
+
+
 def _comparison_run(page, workspace):
     if (page not in _PMT_COMPARISON_KEYS or not workspace
             or st.query_params.get("fp_workspace") != str(workspace)
@@ -995,6 +1011,8 @@ def hybrid_return_link(*, analytics_page=None):
     label = {"dashboard": "Dashboard", "equipment": "Equipment Reporting"}.get(page, page)
     workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
     params = {"page": page, "workspace": workspace or ""}
+    if page in ("Employees","Stores") and directory_comparison(page):
+        params["view"] = st.query_params["fp_view"]
     if page == "Manager tools" and st.session_state.get("manager_rollup_active"):
         original = st.session_state.get("_hybrid_manager_return")
         if original:
@@ -1025,9 +1043,11 @@ def hybrid_return_link(*, analytics_page=None):
                         except ValueError:
                             continue
     destination = "/?" + urlencode(params)
-    link_container = st if analytics_page is not None else st.sidebar
-    link_container.markdown(
-        f'<a href="{escape(destination)}" target="_self">← Return to React {escape(label)}</a>', unsafe_allow_html=True,
+    # The sidebar is collapsed by default on phones.
+    st.markdown(
+        f'<a href="{escape(destination)}" target="_self" style="display:inline-block;margin-top:3.25rem;'
+        'padding:.7rem 1rem;border-radius:.7rem;background:#064e3b;color:white;text-decoration:none;font-weight:650">'
+        f'← Return to React {escape(label)}</a>', unsafe_allow_html=True,
     )
 
 

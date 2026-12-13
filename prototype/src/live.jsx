@@ -445,16 +445,16 @@ function DirectoryTable({ rows, employees, inactive, order, onSort, onEdit }) {
 
 const directoryDefaults = { city: '', status: '', service: '', activity: 'active', role: '', team: '' }
 
-export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaimsChanged, initial }) {
+export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaimsChanged, initial, rememberView }) {
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
-  const [edit, setEdit] = useState(null)
-  const [showImport, setShowImport] = useState(false)
+  const [edit, setEdit] = useState(initial?.view === 'add' ? {id: null} : null)
+  const [showImport, setShowImport] = useState(initial?.view === 'import')
   const [managed, setManaged] = useState(Boolean(initial?.managed))
-  const [showTeams, setShowTeams] = useState(false)
-  const [showClaims, setShowClaims] = useState(Boolean(initial?.claims))
-  const [inactiveEmployees, setInactiveEmployees] = useState(false)
+  const [showTeams, setShowTeams] = useState(initial?.view === 'teams')
+  const [showClaims, setShowClaims] = useState(Boolean(initial?.claims || initial?.view === 'claims'))
+  const [inactiveEmployees, setInactiveEmployees] = useState(initial?.view === 'inactive')
   const [showHomes, setShowHomes] = useState(false)
   const [order, setOrder] = useState({ sort: '', direction: 'asc' })
   const [request, setRequest] = useState({ query: '', page: 1 })
@@ -469,6 +469,9 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...scope, ...order })
   const path = 'workspaces/' + workspace + (employees ? '/employee-register' : '/store-register')
   const browsing = !managed && !showTeams && !showClaims
+  const view = managed ? '' : showClaims ? 'claims' : showTeams ? 'teams' : edit?.id === null ? 'add'
+    : showImport ? 'import' : inactiveEmployees ? 'inactive' : ''
+  useEffect(() => { rememberView(view) }, [view, rememberView])
   const { data, pending, error } = useResource(browsing ? path + '?' + params : null, onExpired, browsing)
   const updating = pending || query !== request.query
   const canDownload = data?.total > 0 && !error && !updating
@@ -532,7 +535,7 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
     <Panel title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}
       action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
       {employees && data?.options && <div className="filterbar">
-        {!inactiveEmployees && <Select label="Employee status" value={filters.activity}
+        {!inactiveEmployees && <Select label="Directory status" value={filters.activity}
           onChange={value => {
             setFilters(current => ({...current, activity:value, team:'', role:''}))
             setRequest(current => ({...current, page:1}))

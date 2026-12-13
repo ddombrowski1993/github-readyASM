@@ -23,7 +23,7 @@ from src.smart_import import (
     scan_issue_rows,
     scan_workbook,
 )
-from src.utils import apply_theme, df_search, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, sidebar_nav
+from src.utils import apply_theme, df_search, directory_comparison, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, sidebar_nav
 
 
 LOCAL_STORE_CSV = "data/stores.csv"
@@ -143,6 +143,10 @@ if is_all_managed_view():
 page_header("Stores", "Master store database, uploads, store details, location data, and one-off store adds.")
 
 store_sections = ["Store List", "Upload Stores", "Store Details", "Add Individual Store Manually"]
+comparison_section = directory_comparison("Stores")
+if comparison_section and st.session_state.get("_store_comparison") != comparison_section:
+    st.session_state["_store_comparison"] = comparison_section
+    st.session_state["stores_section"] = comparison_section
 try:
     requested_section = st.query_params.get("stores_section")
     if isinstance(requested_section, list):

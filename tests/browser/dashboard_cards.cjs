@@ -30,7 +30,7 @@ const assert = require('node:assert/strict')
      await panel.getByRole('button',{name:'Close records'}).click()
    }
    await page.getByRole('button',{name:/^Active employees 2/}).click()
-   assert.equal(await page.getByLabel('Employee status',{exact:true}).inputValue(),'active')
+   assert.equal(await page.getByLabel('Directory status',{exact:true}).inputValue(),'active')
    await page.getByText('2 results',{exact:true}).waitFor()
    await page.getByRole('button',{name:'Reset directory filters'}).click()
    await page.getByRole('cell',{name:'Retired staff',exact:true}).waitFor()

@@ -30,6 +30,7 @@ const origin = 'http://127.0.0.1:' + port
  await button('Reconcile assignments').click()
  const loaded=async()=>button('Download reconciliation workbook').waitFor()
  await loaded()
+ assert.equal(await comparison.innerText(),'View Legacy Interface')
  const params = new URL(await comparison.getAttribute('href'),origin).searchParams
  assert.equal(params.get('fp_page'),'Schedule reconciliation')
  assert.equal(params.get('fp_run'),'1')

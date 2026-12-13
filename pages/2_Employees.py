@@ -26,7 +26,7 @@ from src.smart_import import (
     scan_issue_rows,
     scan_workbook,
 )
-from src.utils import apply_theme, df_search, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, section_header, sidebar_nav
+from src.utils import apply_theme, df_search, directory_comparison, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, section_header, sidebar_nav
 
 
 apply_theme()
@@ -192,7 +192,7 @@ tab_names = ["Employee List", "Add Employee", "Teams", "Import Employees", "Inac
 show_user_accounts = st.session_state.get("account_role") in ("Admin", "Manager")
 if show_user_accounts:
     tab_names.append("User Accounts")
-tabs = st.tabs(tab_names)
+tabs = st.tabs(tab_names, default=directory_comparison("Employees") or tab_names[0])
 tab_list, tab_add, tab_teams, tab_import, tab_inactive = tabs[:5]
 tab_user_accounts = tabs[5] if show_user_accounts else None
 

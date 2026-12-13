@@ -23,7 +23,7 @@ const origin = 'http://127.0.0.1:' + port
  const edit=()=>row.getByRole('button',{name:'Edit'}).click()
  const status=async()=>{
    await edit()
-   await p.getByText('Employee status',{exact:true}).click()
+   await p.locator('summary').filter({hasText:/^Employee status$/}).click()
  }
  await button('Add employee').click()
  await label('First name').fill('Fixture')

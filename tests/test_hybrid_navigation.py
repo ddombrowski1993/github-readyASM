@@ -39,6 +39,28 @@ def test_legacy_comparison_links_return_to_source(monkeypatch):
     assert parse_qs(links.pop().query)["page"] == ["View Schedule"]
 
 
+def test_directory_comparison_only_allows_authorized_sections(monkeypatch):
+    monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
+    state = {"effective_user_id":3, "user_id":2, "account_role":"User"}
+    params = {"fp_page":"Employees", "fp_workspace":"3", "fp_view":"claims"}
+    monkeypatch.setattr(utils, "st", SimpleNamespace(session_state=state, query_params=params))
+    assert utils.directory_comparison("Employees") is None
+    state["account_role"] = "Manager"
+    assert utils.directory_comparison("Employees") == "User Accounts"
+    for page, view, expected in (("Employees","import","Import Employees"), ("Employees","add","Add Employee"),
+                                 ("Stores","add","Add Individual Store Manually"), ("Stores","import","Upload Stores")):
+        params.update(fp_page=page, fp_view=view)
+        assert utils.directory_comparison(page) == expected
+        state["manager_rollup_active"] = True
+        assert utils.directory_comparison(page) is None
+        state["manager_rollup_active"] = False
+        params["fp_workspace"] = "4"
+        assert utils.directory_comparison(page) is None
+        params["fp_workspace"] = "3"
+    params["fp_view"] = "claims"
+    assert utils.directory_comparison("Stores") is None
+
+
 def test_pmt_comparison_uses_scoped_options_and_preserves_user_selection(monkeypatch):
     from streamlit.testing.v1 import AppTest
 
@@ -64,7 +86,7 @@ def test_pmt_comparison_scope_guards_and_return(monkeypatch):
     page = "PMT Monthly Scheduler"
     st = SimpleNamespace(session_state={"effective_user_id": 3, "user_id": 2},
                          context=SimpleNamespace(url="https://example.test/legacy/PMT_Monthly_Scheduler"),
-                         sidebar=SimpleNamespace(markdown=lambda message, **kwargs: links.append(unescape(message))),
+                         markdown=lambda message, **kwargs: links.append(unescape(message)),
                          warning=warnings.append)
     monkeypatch.setattr(utils, "st", st)
     for workspace, value in [("4", "3"), ("3", "1e2"), ("3", "2147483648"), ("3", "999")]:

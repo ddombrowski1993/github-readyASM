@@ -49,10 +49,9 @@ const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores'
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['dashboard', 'Manager tools', 'Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment', 'Carryover & Backlog'])
-comparisonPages.add('PMT Monthly Scheduler')
-comparisonPages.add('Published schedules')
 const planPages = new Set(['PMT Monthly Scheduler', 'Schedule reconciliation', 'Published schedules'])
-const legacyUrl = (page, workspace, run, history = false, technician, manager, route) =>
+for (const page of planPages) comparisonPages.add(page)
+const legacyUrl = (page, workspace, run, history = false, technician, manager, route, directory) =>
   '/legacy' + legacyPaths[history && page === 'Published schedules' ? 'PMT Monthly Scheduler' : page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
   ...(run && planPages.has(page) ? { fp_run: run } : {}),
@@ -63,10 +62,11 @@ const legacyUrl = (page, workspace, run, history = false, technician, manager, r
   ...(route?.end ? { fp_end: route.end } : {}),
   ...(technician && page === 'Carryover & Backlog' ? { fp_technician: technician } : {}),
   ...(manager && page === 'Manager tools' ? { fp_manager: manager } : {}),
+  ...(directory ? {fp_view: directory} : {}),
 })
 function browserSelection() {
   const params = new URLSearchParams(window.location.search)
-  return { page: params.get('page'), workspace: params.get('workspace'), run: params.get('run'),
+  return { page: params.get('page'), workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
     technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1',
     month: params.get('month'), start: params.get('start'), end: params.get('end') }
 }
@@ -137,6 +137,9 @@ function App() {
   const rememberRun = useCallback((run, history = false, route) => setScheduleLink(run ? { workspace, run: String(run), history, route } : null), [workspace])
   const [drilldown, setDrilldown] = useState(null)
   const context = drilldown?.workspace === workspace ? drilldown : null
+  const [directory, setDirectory] = useState(null)
+  const view = directory?.workspace === workspace && directory.page === page ? directory.view : ''
+  const rememberView = useCallback(view => setDirectory({workspace, page, view}), [workspace, page])
   const manager = page === 'Manager tools' ? context?.manager || '' : ''
   const rememberTechnician = useCallback((technician, scope) => {
     setDrilldown({ workspace, technician, scope })
@@ -160,14 +163,23 @@ function App() {
     if (route?.end) parameters.set('end', route.end)
     if (carryoverTech) parameters.set('technician', carryoverTech)
     if (manager) parameters.set('manager', manager)
+    if (view && !['import','add'].includes(view)) parameters.set('view', view)
     window.history.replaceState(null, '', '/?' + parameters)
-  }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager, route])
+  }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager, route, view])
   const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null); setDrilldown(null) }, [])
   const loadSession = useCallback(async () => {
     const current = await api('session')
     const requested = browserSelection()
     const allowed = current.workspaces.some(row => row.id === requested.workspace)
     setWorkspace(allowed ? requested.workspace : String(current.user.id))
+    if (allowed && ['Stores','Employees'].includes(requested.page)) {
+      const views = ['import','add']
+      if (requested.page === 'Employees') {
+        views.push('teams','inactive')
+        if (['Manager','Admin'].includes(current.user.role)) views.push('claims')
+      }
+      if (views.includes(requested.view)) setDrilldown({workspace:requested.workspace, view:requested.view})
+    }
     if (allowed && requested.page === 'Manager tools' && ['Manager','Admin'].includes(current.user.role)
         && /^[1-9]\d{0,9}$/.test(requested.manager) && Number(requested.manager) <= 2147483647) {
       setDrilldown({workspace: requested.workspace, manager: requested.manager})
@@ -251,10 +263,9 @@ function App() {
             <small>The legacy dashboard supports your own managed roll-up. Nested comparisons stay in React.</small>}
           {!comparisonPages.has(page) && <small>{['Employees','Stores'].includes(page)
             ? 'Check mapping storage before relying on saved workbook formats. Legacy import tools remain available.'
-            : page === 'Schedule reconciliation'
-              ? 'Check preview access in the scan. Legacy reconciliation remains available.'
-              : 'Additional actions are available in the legacy interface.'}</small>}
-          <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
+            : 'Additional actions are available in the legacy interface.'}</small>}
+          {['import','add'].includes(view) && <small>Unsaved fields and files do not transfer.</small>}
+          <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
@@ -279,7 +290,7 @@ function App() {
             openArea={id => { setWorkspace(id); navigate('dashboard') }} />
         </Suspense>}
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace}
-          initial={context}
+          initial={context} rememberView={rememberView}
           kind={page.toLowerCase()} role={session.user.role} actor={session.user.id} onExpired={expire} onClaimsChanged={loadSession} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
           <PmtPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} initialRun={initialRun} rememberRun={rememberRun} onExpired={expire} />
