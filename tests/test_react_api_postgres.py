@@ -10392,6 +10392,42 @@ def _undo_operation(client, headers, label):
     assert saved.is_success, saved.text
 
 
+def test_operational_pdf_rows_and_fields(api_environment):
+    from pypdf import PdfReader
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.followups(issue_title,organization,vendor,status,created_at,updated_at)
+            select 'Issue' || n,'Office' || n,'Vendor' || n,'Open',now(),now() from generate_series(101,185) n;
+            insert into fp_member.deferred_work_orders(work_order_number,title,status,created_at,updated_at)
+            select 'WO' || n, 'Service' || n, 'Completed', now(),now() from generate_series(101,185) n;
+            insert into fp_member.site_visits(store_id,visit_type,status,comments,next_action,created_at,updated_at)
+            select 1, 'Visit' || n, 'Completed',
+                case when n=101 then repeat('A<&>', 1200) || repeat(chr(10),90) || 'EndOfNote' else 'Checked' end,
+                'Action' || n,now(),now() from generate_series(101,185) n
+        """)
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin":origin},
+                           json={"identifier":"member","password":"test-password"}).is_success
+        for path, prefixes in (("operations/followups", ("Issue", "Vendor")),
+                               ("operations/deferred/schedule/reports", ("WO", "Service")),
+                               ("site-visits/list", ("Visit", "Action"))):
+            response = client.get("/api/workspaces/3/" + path, params={"format":"pdf"})
+            assert response.is_success, response.content[:100]
+            pdf = PdfReader(BytesIO(response.content))
+            contents = " ".join(page.extract_text() for page in pdf.pages)
+            for prefix in prefixes:
+                assert all(contents.count(f"{prefix}{n}") == 1 for n in range(101,186)), prefix
+            if path == "site-visits/list":
+                assert "EndOfNote" in contents
+            if path == "operations/deferred/schedule/reports":
+                assert contents.count("Completed") >= 85
+            assert client.get("/api/workspaces/4/" + path, params={"format":"pdf"}).status_code == 403
+
+
 def test_site_visits_plan_and_complete_in_workspace(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient

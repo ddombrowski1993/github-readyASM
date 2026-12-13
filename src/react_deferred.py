@@ -122,7 +122,7 @@ def save_import(session, frame, actor):
 def report_file(frame, kind):
     if kind == "pdf":
         buffer = BytesIO()
-        build_pdf_document(buffer, "Deferred Work Order Report", frame)
+        build_pdf_document(buffer, "Deferred Work Order Report", frame, max_rows=None)
         return buffer.getvalue()
     safe = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
     return excel_bytes(safe) if kind == "xlsx" else csv_bytes(safe)

@@ -11,7 +11,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 from src.geo_coverage import geographic_coverage_summary
 from src.manager_rollup import manager_rollup_totals
-from src.pdf_reports import fit_pdf_dataframe, fit_pdf_table
+from src.pdf_reports import ReportDetails, fit_pdf_table
 
 
 REPORT_ORDER = [
@@ -239,10 +239,10 @@ def pdf_report_bytes(report):
         if report["title"] == "Manager Roll-Up" and "Roll-Up Manager" in df.columns:
             for manager_name, manager_df in df.groupby("Roll-Up Manager", dropna=False):
                 story.extend([Spacer(1, 10), Paragraph(escape(f"{name} - {manager_name}"), h2)])
-                story.append(fit_pdf_dataframe(manager_df, doc.width, max_columns=8, max_rows=30, font_size=6, header_color="#334155"))
+                story.append(ReportDetails(manager_df, doc.width))
         else:
             story.extend([Spacer(1, 10), Paragraph(escape(name), h2)])
-            story.append(fit_pdf_dataframe(df, doc.width, max_columns=8, max_rows=40, font_size=6, header_color="#334155"))
+            story.append(ReportDetails(df, doc.width))
     doc.build(story)
     return buffer.getvalue()
 

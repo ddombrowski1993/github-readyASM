@@ -92,7 +92,7 @@ def queue(session, query, page, params):
         frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
         if output == "pdf":
             buffer = BytesIO()
-            build_pdf_document(buffer, "Follow-Up Report", frame)
+            build_pdf_document(buffer, "Follow-Up Report", frame, max_rows=None)
             return buffer.getvalue(), QUEUE_FILES[name]
         frame = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
         return (csv_bytes(frame) if output == "csv" else excel_bytes(frame)), QUEUE_FILES[name]

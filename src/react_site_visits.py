@@ -93,7 +93,7 @@ def read_report(session, today, coverage, query, page, kind):
         frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
         if kind == "pdf":
             destination = BytesIO()
-            build_pdf_document(destination, "Site Visits", frame)
+            build_pdf_document(destination, "Site Visits", frame, max_rows=None)
             return destination.getvalue()
         safe = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
         return excel_bytes(safe) if kind == "xlsx" else csv_bytes(safe)
