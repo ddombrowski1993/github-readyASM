@@ -47,7 +47,16 @@ def read_sheet(filename, payload, selected):
 
 def schedule(session, schema, actor, filename, payload, options):
     save = options.get("confirm") is True
-    raw, sheets, sheet = read_sheet(filename, payload, options.get("sheet"))
+    handoff = options.get("assignment")
+    if handoff is not None:
+        from src.react_pmt_assignments import assignment_sheet
+
+        if not isinstance(handoff, dict) or set(handoff) - {"technician_name", "store_number"}:
+            raise ValueError("Check the assignment workbook columns.")
+        _, choices, sheet, item = assignment_sheet(filename, payload, options.get("sheet"))
+        raw, sheets = item["df"], list(choices)
+    else:
+        raw, sheets, sheet = read_sheet(filename, payload, options.get("sheet"))
     columns = raw.columns.tolist()
     fields = imports.SCHEDULE_COLUMN_CANDIDATES
     mapping = options.get("mapping")
@@ -55,6 +64,8 @@ def schedule(session, schema, actor, filename, payload, options):
         mapping = {field: imports.best_column(columns, field, "schedule") for field in fields}
         if imports.column_key(mapping["status"]) == "state":
             mapping["status"] = ""
+        if handoff:
+            mapping.update(handoff)
     if (not isinstance(mapping, dict) or not set(mapping).issubset(fields)
             or any(v not in ["", *columns] for v in mapping.values())):
         raise ValueError("Check the schedule column mapping.")

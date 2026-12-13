@@ -16,7 +16,6 @@ from src.database import write_undo_snapshot
 from src.models import AuditLog, Employee, MapArea, Store, Team
 from src.pmt_carryover import lock_import_writes
 from src.pmt_schedule_reader import read_query
-from src.react_pmt_import import read_sheet
 from src.react_territories import TerritoryConflict
 from src.react_workflows import json_records
 from src.smart_import import scan_workbook, scan_issue_rows
@@ -41,7 +40,7 @@ def mapped_frame(frame, mapping):
     return imports.apply_column_mapping(pd.DataFrame(index=frame.index), frame, mapping).fillna("")
 
 
-def scan(filename, payload, options):
+def assignment_sheet(filename, payload, selected):
     suffix = PurePath(filename).suffix.lower()
     if suffix not in {".xlsx", ".xls", ".xlsm", ".csv"}:
         raise ValueError("Choose an Excel workbook or CSV file.")
@@ -58,17 +57,28 @@ def scan(filename, payload, options):
     choices = {item["sheet"]: item for item in scans if not item["df"].empty}
     if not choices:
         raise ValueError("No usable assignment sheet found. Check the headers and visible rows.")
-    sheet = options.get("sheet") or next(iter(choices))
-    if sheet not in choices:
+    sheet = selected or next(iter(choices))
+    if not isinstance(sheet, str) or sheet not in choices:
         raise ValueError("Select a valid assignment sheet.")
     item = choices[sheet]
     frame = item["df"]
     if len(frame) > 20000 or len(frame.columns) > 250:
         raise ValueError("Use an assignment sheet with up to 20,000 rows and 250 columns.")
+    return scans, choices, sheet, item
+
+
+def scan(filename, payload, options):
+    scans, choices, sheet, item = assignment_sheet(filename, payload, options.get("sheet"))
+    frame = item["df"]
     cols = frame.columns.tolist()
     smart = {key: match.column for key, match in item["mapping"].items()}
     suggested = {field: smart.get(alias) for field, alias in SMART.items()}
-    suggested["technician_name"] = suggested["technician_name"] or smart.get("assigned_pmt")
+    # A person's name in Notes can score higher than the actual assignment column.
+    suggested["technician_name"] = (
+        imports.default_from_candidates(cols, ["Assigned PMT", "PMT"])
+        or imports.default_from_candidates(cols, imports.ASSIGNMENT_COLUMN_CANDIDATES["technician_name"])
+        or smart.get("assigned_pmt") or suggested["technician_name"]
+    )
     mapping = mapping_for(cols, suggested, imports.ASSIGNMENT_COLUMN_CANDIDATES, options.get("mapping"), "assignment")
     home = options.get("home", "")
     if not isinstance(home, str) or (home and home not in choices):
@@ -80,7 +90,9 @@ def scan(filename, payload, options):
         return result, None
     mapped = mapped_frame(frame, mapping)
     if home:
-        addresses, _, _ = read_sheet(filename, payload, home)
+        addresses = choices[home]["df"]
+        if len(addresses) > 20000 or len(addresses.columns) > 250:
+            raise ValueError("Use a home address sheet with up to 20,000 rows and 250 columns.")
         columns = addresses.columns.tolist()
         address_map = mapping_for(columns, {}, imports.ADDRESS_COLUMN_CANDIDATES, options.get("addresses"), "address")
         result.update({"addresses": address_map, "homeColumns": columns})

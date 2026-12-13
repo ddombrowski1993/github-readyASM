@@ -9,11 +9,12 @@ const fields = {
   schedule_month: 'Month if no date', sequence_number: 'Stop or sequence', status: 'Status', notes: 'Notes',
 }
 
-export default function PmtScheduleImport({ workspace, onExpired, onSaved, initialFile }) {
+export default function PmtScheduleImport({ workspace, onExpired, onSaved, handoff }) {
+  const initialFile = handoff?.file
   const fileInput = useRef(null)
   const [file, setFile] = useState(initialFile || null)
   const [review, setReview] = useState(null)
-  const [options, setOptions] = useState({})
+  const [options, setOptions] = useState(handoff ? { sheet: handoff.sheet } : {})
   const [saved, setSaved] = useState(null)
   const [accept, setAccept] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
@@ -28,7 +29,8 @@ export default function PmtScheduleImport({ workspace, onExpired, onSaved, initi
     setBusy(true); setError(''); setConfirmed(false)
     try {
       const suffix = file.name.split('.').pop().toLowerCase()
-      const input = save ? { ...params, confirm: true, signature: review.signature, acceptWarnings: accept } : params
+      const input = save ? { ...params, confirm: true, signature: review.signature, acceptWarnings: accept } : { ...params }
+      if (file === initialFile) input.assignment = params.sheet === handoff.sheet ? handoff.assignment : {}
       const result = await api('workspaces/' + workspace + '/pmt-schedule-import?name=schedule.' + encodeURIComponent(suffix), {
         method: 'POST', body: file, headers: {
           'Content-Type': 'application/octet-stream', 'X-PMT-Options': encodeURIComponent(JSON.stringify(input)),
@@ -50,7 +52,7 @@ export default function PmtScheduleImport({ workspace, onExpired, onSaved, initi
   const warnings = review?.problems || []
   const ready = review && !dirty && review.ready > 0
   return <Panel title="Import an existing PMT schedule" subtitle="Create a separate published run from Excel or CSV. Store ownership stays unchanged.">
-    {file && file === initialFile && <p>Using the assignment workbook · {file.name}</p>}
+    {file && file === initialFile && <p>Using the assignment workbook · {file.name} · {options.sheet}</p>}
     <div className="filterbar">
       <label className="select-control">Schedule workbook<input ref={fileInput} type="file" accept=".xlsx,.xlsm,.xls,.csv"
         disabled={busy} onChange={e => {

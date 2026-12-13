@@ -41,6 +41,9 @@ export default function PmtAssignmentImport({ workspace, onExpired, openSchedule
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(null)
   const [schedule, setSchedule] = useState(null)
+  const handoff = () => ({ file, sheet: options.sheet, assignment: {
+    technician_name: options.mapping.technician_name || '', store_number: options.mapping.store_number || '',
+  } })
   function change(values) {
     setOptions(values); setChecks({}); setDirty(true); setError('')
   }
@@ -55,7 +58,7 @@ export default function PmtAssignmentImport({ workspace, onExpired, openSchedule
         },
       })
       if (save) {
-        if (review.dated) setSchedule(file)
+        if (review.dated) setSchedule(handoff())
         setSaved(result); setFile(null); setReview(null); change({}); onSaved()
         if (input.current) input.current.value = ''
       } else {
@@ -85,7 +88,7 @@ export default function PmtAssignmentImport({ workspace, onExpired, openSchedule
     {saved && <p role="status">Saved {saved.stores} stores for {saved.technicians} technicians · {saved.created} new employees · {saved.locations} locations added.</p>}
     {(schedule || review?.dated) && <div className="filterbar">
       <strong>This file appears to include schedule dates.</strong>
-      <Button disabled={busy} onClick={() => openSchedule(schedule || file)}>Use file for schedule import</Button>
+      <Button disabled={busy} onClick={() => openSchedule(schedule || handoff())}>Use file for schedule import</Button>
     </div>}
     {review && <>
       <div className="filterbar">

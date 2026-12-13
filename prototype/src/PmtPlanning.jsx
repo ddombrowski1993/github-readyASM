@@ -76,10 +76,10 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
     {rotation && <Suspense fallback={<Pending />}><PmtRotation key={revision} workspace={workspace} endpoint={endpoint} onExpired={onExpired} /></Suspense>}
     {assigning && <Suspense fallback={<Pending />}><PmtAssignmentImport key={workspace} workspace={workspace} onExpired={onExpired}
       onPlan={source => { setTemporary(source); setAssignmentRevision(value => value + 1) }}
-      openSchedule={file => { setScheduleFile(file); setImporting(true); setAssigning(false) }}
+      openSchedule={source => { setScheduleFile(previous => ({ ...source, revision: (previous?.revision || 0) + 1 })); setImporting(true); setAssigning(false) }}
       onSaved={() => { setTemporary(null); setRevision(value => value + 1); setAssignmentRevision(value => value + 1) }} /></Suspense>}
-    {importing && <Suspense fallback={<Pending />}><PmtScheduleImport key={workspace + ':' + (scheduleFile?.lastModified || '')}
-      initialFile={scheduleFile} workspace={workspace} onExpired={onExpired}
+    {importing && <Suspense fallback={<Pending />}><PmtScheduleImport key={workspace + ':' + (scheduleFile?.revision || 0)}
+      handoff={scheduleFile} workspace={workspace} onExpired={onExpired}
       onSaved={run => { savedPlan(run); setManage(true) }} /></Suspense>}
     {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate}
       layers={data?.technicians || []} initialRun={initialRun} rememberRun={rememberRun} onExpired={onExpired} /></Suspense>}

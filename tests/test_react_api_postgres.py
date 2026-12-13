@@ -3351,6 +3351,40 @@ def test_managed_followups_matches_streamlit_and_manager_scope(api_environment, 
             assert client.post(route, headers=headers, json={}).status_code == 405
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_pmt_assignment_schedule_handoff_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import Workbook
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.stores(store_number, latitude, longitude, assigned_pmt_employee_id,
+                assigned_calibration_employee_id, assigned_brand_team_id, active, created_at, updated_at)
+            values ('202',40.1,-82.5,1,1,1,true,now(),now()),('303',40.3,-82.1,1,1,1,true,now(),now()),
+                   ('404',40.2,-82.2,1,1,1,true,now(),now())
+        """)
+    for user, number in zip(("member", "manager", "admin"), ("202", "303", "404")):
+        book = Workbook()
+        book.active.title = "Addresses"
+        book.active.append(["Location reference"])
+        book.active.append(["Name", "Address", "Home Latitude", "Home Longitude"])
+        book.active.append(["New Tech " + user, "1 Test Street", 40.1, -82.1])
+        sheet = book.create_sheet("Route")
+        sheet.append(["Preliminary assignments"])
+        sheet.append(["Store Number", "Assigned PMT", "Schedule Date", "Notes"])
+        sheet.append([number, "New Tech " + user, "2031-03-11", "Reviewed " + user])
+        book.save(tmp_path / (user + ".xlsx"))
+    monkeypatch.setenv("FIELD_PLANNER_ASSIGNMENT_FIXTURE", str(tmp_path))
+    run_browser_workflow(monkeypatch, "pmt_assignment_schedule.cjs")
+    with api_environment.connect() as conn:
+        rows = conn.execute(text("""
+            select s.store_number, e.full_name, e.home_latitude, s.assigned_brand_team_id, s.assigned_calibration_employee_id
+            from fp_member.stores s join fp_member.employees e on s.assigned_pmt_employee_id=e.id
+            join fp_member.schedule_items i on i.store_id=s.id and i.employee_id=e.id
+            where i.schedule_date='2031-03-11' order by s.store_number
+        """)).all()
+        assert rows == [(n, "New Tech " + u, 40.1, 1, 1) for n, u in zip(("202", "303", "404"), ("member", "manager", "admin"))]
+
+
 def test_pmt_assignment_workbook(api_environment):
     import json
     from urllib.parse import quote
@@ -3571,7 +3605,7 @@ def test_pmt_assignment_formats(api_environment, extension):
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
-    payload = pmt_workbook_payload(extension, [["Store Number", "Assigned PMT"], ["101", "Second PMT"]])
+    payload = pmt_workbook_payload(extension, [["Store Number", "Notes", "Assigned PMT"], ["101", "Field Technician", "Second PMT"]])
     origin = "https://field-planner.example.test"
     path = "/api/workspaces/3/pmt-assignment-import?name=assignments." + extension
     with TestClient(create_app(), base_url=origin) as client:
@@ -3581,6 +3615,7 @@ def test_pmt_assignment_formats(api_environment, extension):
         preview = client.post(path, headers=headers, content=payload.getvalue())
         assert preview.is_success, preview.text
         assert preview.json()["rows"][0]["next"] == "Second PMT"
+        assert preview.json()["mapping"]["technician_name"] == "Assigned PMT"
         assert preview.json()["temporary"]["technicians"][0]["id"] == 2
         headers["X-PMT-Options"] = quote(json.dumps({"confirm": True, "acceptWarnings": True,
                                                      "signature": preview.json()["signature"]}))
