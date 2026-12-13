@@ -56,9 +56,9 @@ export default function PmtHistory({ workspace, initialRun, onExpired, rememberR
   const { data, error } = useResource(path, onExpired)
   const matches = (data || []).filter(row => (!type || type === row['Schedule Type']) &&
     Object.values(row).join(' ').toLowerCase().includes(query.trim().toLowerCase()))
-  const run = matches.find(row => String(row.id) === selected) || matches[0]
+  const run = selected ? matches.find(row => String(row.id) === selected) : matches[0]
   React.useEffect(() => {
-    if (run) rememberRun?.(String(run.id))
+    if (run) rememberRun?.(String(run.id), true)
   }, [run, rememberRun])
   if (!data) return <Pending error={error} />
   return <>
@@ -72,6 +72,9 @@ export default function PmtHistory({ workspace, initialRun, onExpired, rememberR
         cycle_start: date(row.cycle_start), cycle_end: date(row.cycle_end), created_at: row.created_at?.replace('T',' ').slice(0,19),
       }))} action={row => <Button aria-pressed={row.id === run?.id} onClick={() => setSelected(String(row.id))}>View #{row.id}</Button>} />
       <Pager page={page} setPage={setPage} total={matches.length} allowJump />
+      {selected && !run && <p role="status">{data.some(row => String(row.id) === selected)
+        ? 'Filters hide the selected schedule. Clear them or choose a matching run above.'
+        : 'This schedule is unavailable in this workspace. Choose a saved run above.'}</p>}
     </Panel>
     {run && <Panel title="Saved route" subtitle={format(run)}>
       <Select label="Saved schedule" options={matches.map(row => ({value: String(row.id), label: format(row)}))}

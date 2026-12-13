@@ -986,6 +986,9 @@ def hybrid_return_link(*, analytics_page=None):
     workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
     params = {"page": page, "workspace": workspace or ""}
     if page in _PMT_COMPARISON_KEYS and not st.session_state.get("manager_rollup_active"):
+        if (page == "Published schedules" and st.query_params.get("fp_history") == "1"
+                and st.query_params.get("fp_workspace") == str(workspace)):
+            params["history"] = "1"
         run = st.session_state.get(_PMT_COMPARISON_KEYS[page], _comparison_run(page, workspace))
         if run and str(run).isdecimal() and 0 < int(run) <= 2147483647:
             params["run"] = str(run)

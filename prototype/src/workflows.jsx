@@ -607,16 +607,16 @@ function AssignmentHistory({ path, options, onExpired }) {
 const PmtHistory = lazy(() => import('./PmtHistory'))
 const PmtExportReview = lazy(() => import('./PmtExportReview'))
 
-export function PublishedSchedules({ workspace, initialRun = '', rememberRun, navigate, onExpired }) {
-  const [history, setHistory] = useState(false)
+export function PublishedSchedules({ workspace, initialRun = '', initialHistory, rememberRun, navigate, onExpired }) {
+  const [history, setHistory] = useState(initialHistory)
   const [catalogRun] = useState(initialRun)
-  const [selected, setSelected] = useState(String(initialRun))
+  const [selected, setSelected] = useState(initialHistory ? '' : String(initialRun))
   return <><h1>Published schedules</h1>
     <div className="filterbar">
       <Button aria-pressed={!history} onClick={() => setHistory(false)}>Published routes</Button>
       <Button aria-pressed={history} onClick={() => setHistory(true)}>Schedule history and revisions</Button>
     </div>
-    {history ? <Suspense fallback={<Pending />}><PmtHistory workspace={workspace} initialRun={selected} rememberRun={rememberRun} onExpired={onExpired} /></Suspense> :
+    {history ? <Suspense fallback={<Pending />}><PmtHistory workspace={workspace} initialRun={initialRun} rememberRun={rememberRun} onExpired={onExpired} /></Suspense> :
       <PublishedRoutes workspace={workspace} initialRun={catalogRun} selected={selected} setSelected={setSelected} rememberRun={rememberRun} navigate={navigate} onExpired={onExpired} />}
   </>
 }
