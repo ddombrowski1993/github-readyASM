@@ -6941,6 +6941,12 @@ def seed_map_audit(engine):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_react_navigation_browser(api_environment, monkeypatch):
+    seed_weather_provider(api_environment, monkeypatch)
+    run_browser_workflow(monkeypatch, "react_navigation.cjs", timeout=480)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_map_audit_browser(api_environment, monkeypatch):
     seed_map_audit(api_environment)
     run_browser_workflow(monkeypatch, "map_audit.cjs")

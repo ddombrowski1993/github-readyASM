@@ -60,6 +60,8 @@ Baseline `main` at `b0ed16c` against the deployed hybrid baseline at `b336ac1`. 
 
 ## Verification gates
 
+- **Cross-application navigation.** `test_react_navigation_browser` used the production React build, isolated PostgreSQL and Chromium. It selected every permitted sidebar destination as mobile User (24), desktop Manager (25) and desktop Admin (27). All 76 visits stayed in React with the corresponding page and workspace on the comparison link. The test checks restricted menu items, rendered headings, visible loading states and API errors. Weather used a fixture and external map tiles were blocked. This test covers navigation only. See individual workflow tests above for edits, calculations and downloads.
+
 - For each workflow, test User, Manager, and Admin visibility plus direct API access. Test nested workspace access and cross-workspace denial on disposable PostgreSQL.
 - Exercise imports and exports with fixture files. Compare scheduling outputs and report calculations to the original Python behavior. Upload and download attachments without changing historical metadata.
 - Verify geographic context, assigned and unassigned store display, attribution, touch and keyboard navigation, polygon selection, route-order labeling, and provider failure. Basemap requests send tile coordinates and the site origin to OpenStreetMap. Store and employee details are rendered locally.
