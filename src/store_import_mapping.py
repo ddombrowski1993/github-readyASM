@@ -49,6 +49,25 @@ def pattern_table(connection, kind):
     return table if inspect(connection).has_table(table, schema="public") else None
 
 
+def mapping_storage_status(connection, kind):
+    """Inspect the existing deployment without opening a mapping or writing a test row."""
+    table = pattern_table(connection, kind)
+    if not table:
+        return "temporary"
+    catalog = inspect(connection)
+    columns = catalog.get_columns(table, schema="public")
+    types = {col["name"]: str(col["type"]) for col in columns if not col["nullable"]}
+    if (types != {"workspace_user_id": "INTEGER", "name": "TEXT", "mapping": "JSONB"}
+            or catalog.get_pk_constraint(table, schema="public")["constrained_columns"] != ["workspace_user_id", "name"]):
+        return "definition"
+    privileges = connection.scalar(text("""
+        select has_table_privilege(c.oid, 'SELECT') and has_table_privilege(c.oid, 'INSERT')
+           and has_table_privilege(c.oid, 'UPDATE') and not row_security_active(c.oid)
+        from pg_class c where c.oid=to_regclass(:table) and c.relkind='r'
+    """), {"table": "public." + table})
+    return "database" if privileges else "permissions"
+
+
 def store_patterns(connection, workspace_id, schema, kind="stores"):
     patterns = local_store_patterns(schema, kind)
     table = pattern_table(connection, kind)

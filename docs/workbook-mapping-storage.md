@@ -4,6 +4,8 @@ The React import forms use separate, workspace-owned mappings for Employees and 
 
 ## Before any production change
 
+An Admin can inspect **Settings → Status** on the existing website. Employee and store workbook mappings are checked separately. **Temporary server files** means the corresponding optional table is absent. **Database privileges verified** confirms the expected column types, primary key and application role privileges. Test a saved mapping after reload to verify actual persistence. Review other results before changing the database. **Recheck database access** refreshes these read-only checks and the PMT reconciliation TEMP permission.
+
 1. Obtain approval for each missing table. Keep external database access blocked. Use the existing internal connection and verify the app's database identity guard succeeds for `field-planner-production`.
 2. Create a current Render PostgreSQL backup and verify its archive listing. Before restarting the service, preserve any surviving workspace mapping files under `data/workspace_import_mappings` in approved private storage outside Git. The database backup cannot recover those files.
 3. Check both table names with the read-only query below. Review an existing table's definition before reusing it.

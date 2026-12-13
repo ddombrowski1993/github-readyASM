@@ -602,6 +602,29 @@ def test_managed_account_summary_counts_and_workspace_scope(api_environment):
                     member["open_followups"], member["deferred_orders"]) == (1, 2, 1, 3, 1)
 
 
+def test_admin_mapping_diagnostics(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/settings/status"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(path).status_code == 401
+        for user in ("member", "manager", "admin"):
+            assert client.post("/api/login", json={"identifier": user, "password": "test-password"}).is_success
+            if user != "admin":
+                assert client.get(path).status_code == 403
+        result = client.get(path).json()
+        assert result["reconciliation_temp"] is True
+        assert result["mapping_storage"] == {"employees": "temporary", "stores": "temporary"}
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql(Path("database_migrations/react_employee_import_patterns.sql").read_text())
+            conn.exec_driver_sql("create table public.react_store_import_patterns (name text)")
+        assert client.get(path).json()["mapping_storage"] == {"employees": "database", "stores": "definition"}
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from public.react_employee_import_patterns")) == 0
+
+
 def test_workspace_settings_status_and_sample_actions(api_environment, tmp_path, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -4202,6 +4225,7 @@ def test_admin_browser_lifecycle(api_environment, monkeypatch):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_settings_browser_lifecycle(api_environment, monkeypatch):
     with api_environment.begin() as connection:
+        connection.exec_driver_sql(Path("database_migrations/react_store_import_patterns.sql").read_text())
         connection.exec_driver_sql("""
             insert into fp_member.stores (store_number, store_name, active, created_at, updated_at)
             values ('45201', 'Disposable fixture', true, now(), now());

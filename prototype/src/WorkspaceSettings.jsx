@@ -141,6 +141,13 @@ function HardDelete({ workspace, onExpired }) {
   </Panel>
 }
 
+const mappingStatus = {
+  database: 'Database privileges verified',
+  temporary: 'Temporary server files',
+  definition: 'Review table definition',
+  permissions: 'Review access or row policies',
+}
+
 function WorkspaceStatus({ workspace, onExpired }) {
   const path = 'workspaces/' + workspace + '/settings/'
   const [revision, setRevision] = useState(0)
@@ -186,8 +193,17 @@ function WorkspaceStatus({ workspace, onExpired }) {
         Database: data.database, 'Workspace schema': data.schema, 'Active schema': data.active_schema,
         Stores: data.stores, Schedules: data.schedules, 'Login accounts': data.users,
         'Attachment storage': data.attachments_ready ? 'Available' : 'Unavailable', 'App version': data.version,
+        'PMT reconciliation TEMP permission': data.reconciliation_temp ? 'Granted' : 'Missing',
+        'Employee workbook mappings': mappingStatus[data.mapping_storage.employees],
+        'Store workbook mappings': mappingStatus[data.mapping_storage.stores],
       }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? 'Unavailable'}</dd></div>)}
     </dl>}
+    {data && <>
+      {!data.reconciliation_temp && <p role="alert">Schedule reconciliation needs permission to use temporary tables.</p>}
+      {Object.values(data.mapping_storage).includes('temporary') && <p role="status">Mappings in temporary files can disappear on restart. Preserve them before redeploying. Workspace table maintenance does not install mapping storage.</p>}
+      <p className="thresholds">Read-only checks use the current application connection. No workbook data is opened and no changes are saved.</p>
+      <Button disabled={busy} onClick={() => setRevision(value => value + 1)}>Recheck database access</Button>
+    </>}
     <details><summary>Folder status</summary>
       <p>These working folders are shared by the server and may reset on deploy. Attachment content is stored in PostgreSQL.</p>
       {folderError && <p role="alert">{folderError}</p>}

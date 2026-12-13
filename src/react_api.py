@@ -372,6 +372,8 @@ def create_settings_folders(request, payload):
 
 
 def settings_status(request):
+    from src.store_import_mapping import mapping_storage_status
+
     admin_actor(request)
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -384,6 +386,9 @@ def settings_status(request):
             "schema": schema, "active_schema": session.scalar(text("select current_schema()")),
             "users": session.scalar(text("select count(*) from public.app_users")),
             "attachments_ready": "attachment_content" in tables,
+            "reconciliation_temp": reconciliation_preview_available(session),
+            "mapping_storage": {kind: mapping_storage_status(session.connection(), kind)
+                                for kind in ("employees", "stores")},
             "folders": workspace_folders(),
             "version": "0.1.0",
         })
