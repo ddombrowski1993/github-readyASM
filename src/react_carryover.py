@@ -7,7 +7,7 @@ import pandas as pd
 from sqlalchemy import select, text
 
 from src import pmt_carryover as carryover
-from src.database import write_undo_snapshot
+from src.react_undo import track_schedule_changes
 from src.models import AuditLog, PMTCarryoverStore
 from src.pdf_reports import build_pdf_document
 from src.react_territories import TerritoryConflict
@@ -113,7 +113,7 @@ def save_review(session, identifier, data, actor):
     record = session.scalar(select(PMTCarryoverStore).where(PMTCarryoverStore.id == identifier).with_for_update())
     if record is None or not record.updated_at or record.updated_at.isoformat() != data.get("version"):
         raise TerritoryConflict("The carryover record changed. Reload it before saving.")
-    write_undo_snapshot(session.connection(), ["pmt_carryover_stores"], "Review imported PMT carryover")
+    track_schedule_changes(session, "Review imported PMT carryover", pmt_run=[])
     carryover.review_carryover(session, identifier, status, priority, reason, actor[:160])
     session.add(AuditLog(action_type="PMT carryover reviewed", table_name="pmt_carryover_stores", record_id=identifier,
                          description=f"{status}: {reason.strip()} (reviewed by {actor})"))

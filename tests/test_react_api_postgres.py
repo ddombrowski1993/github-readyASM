@@ -2957,6 +2957,65 @@ def test_weekly_workday_dashboard(api_environment):
                 assert client.get(endpoint.replace("/3/", "/4/")).status_code == 403
 
 
+def test_prior_cycle_evidence_undo(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    workspace = "/api/workspaces/3"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers, json={"identifier":"member","password":"test-password"}).is_success
+        backlog = workspace + "/pmt-carryover"
+        evidence = client.get(backlog + "/records").json()[0]
+        review = {"status": "Resolved / Completed", "priority": False, "reason": "Completion evidence",
+                  "version": evidence["version"]}
+        assert client.post(backlog + "/records/1", json=review, headers=headers).status_code == 400
+        assert client.post(backlog + "/records/1", json={**review, "confirm": True}, headers=headers).status_code == 200
+        assert client.post(backlog + "/records/1", json={**review, "confirm": True}, headers=headers).status_code == 409
+        assert client.get(backlog).json()["totals"]["Carryover Stores"] == 0
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("insert into fp_member.stores (store_number, assigned_pmt_employee_id, active, created_at, updated_at) values ('45555', 2, true, now(), now())")
+        importer = backlog + "/imports"
+        dates = {"name": "cancelled.csv", "start": "2025-01-01", "end": "2025-01-31"}
+        upload = (b"Number,Site Number,State,Work type,PM Technician\n"
+                  b"CWO-101,45555,Cancelled,Planned Maintenance,Prior PMT\n"
+                  b"CWO-101,45555,Cancelled,Planned Maintenance,Prior PMT\n"
+                  b"OTHER,45555,Cancelled,Corrective,Prior PMT\n")
+        upload_headers = {**headers, "Content-Type": "application/octet-stream"}
+        review = client.post(importer, params=dates, content=upload, headers=upload_headers)
+        assert review.status_code == 200
+        assert review.json()["counts"]["Matched stores"] == 1
+        assert review.json()["counts"]["Duplicate work orders"] == 1
+        params = {**dates, "confirm": "true", "review": review.json()["review"]}
+        assert client.post(importer, params={**params, "end": "2025-02-01"},
+                           content=upload, headers=upload_headers).status_code == 409
+        assert client.post(importer.replace("/3/", "/4/"), params=params,
+                           content=upload, headers=upload_headers).status_code == 403
+        saved = client.post(importer, params=params, content=upload, headers=upload_headers)
+        assert saved.status_code == 200 and saved.json()["created"]
+        assert client.post(importer, params=params, content=upload, headers=upload_headers).json() == {
+            "id": saved.json()["id"], "created": False,
+        }
+        assert client.get(backlog).json()["details"][0]["WO Numbers"] == "CWO-101"
+        # Merge the existing store and create a second row in the same upload.
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("insert into fp_member.stores (store_number,active,created_at,updated_at) values ('45556',true,now(),now())")
+        mixed = upload.replace(b"CWO-101", b"CWO-102") + b"CWO-103,45556,Cancelled,Planned Maintenance,Prior PMT\n"
+        check = client.post(importer, params=dates, content=mixed, headers=upload_headers).json()
+        assert client.post(importer, params=params | {"review":check["review"]},
+                           content=mixed, headers=upload_headers).json()["created"]
+        assert len(client.get(backlog).json()["details"]) == 2
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update fp_member.pmt_carryover_stores set review_reason='Later entry' where id=1")
+        _undo_operation(client, headers, "Import prior-cycle cancelled PM work orders")
+        assert [r["WO Numbers"] for r in client.get(backlog).json()["details"]] == ["CWO-101"]
+        _undo_operation(client, headers, "Import prior-cycle cancelled PM work orders")
+        assert client.get(workspace + "/undo").status_code == 409
+        with api_environment.connect() as connection:
+            assert connection.scalar(text("select review_reason from fp_member.pmt_carryover_stores where id=1")) == "Later entry"
+
+
 def test_real_login_dashboard_and_workspace_isolation(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -4619,6 +4678,29 @@ def test_employee_import_browser(api_environment, monkeypatch, tmp_path):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_employee_browser_lifecycle(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "employee_lifecycle.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_carryover_review_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+    monkeypatch.setenv("FIELD_PLANNER_ROTATION_DIR", str(tmp_path))
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into stores(store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('45556',2,true,now(),now());
+            insert into pmt_carryover_stores(import_id,store_id,source_start,source_end,source_store_key,
+                store_number,cancelled_wo_count,source_detail,status,routing_priority,priority_reason,created_at,updated_at)
+            values (1,2,'2026-07-01','2026-12-31','45556','45556',2,'{}','Open Carryover',true,'Prior PM',now(),now())
+        """)
+    run_browser_workflow(monkeypatch, "carryover_review.cjs")
+    for user in ("member","manager","admin"):
+        book = load_workbook(tmp_path / f"{user}.xlsx", read_only=True)
+        assert [r[0] for r in list(book["Carryover stores"].values)[1:]] == ["101"]
+        book.close()
+        contents = " ".join(page.extract_text() for page in PdfReader(tmp_path / f"{user}.pdf").pages)
+        assert "101" in contents and "45556" not in contents
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")

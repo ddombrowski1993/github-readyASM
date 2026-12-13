@@ -12,7 +12,7 @@ from sqlalchemy import select
 from xlrd import XLRDError
 
 from src import pmt_carryover
-from src.database import write_undo_snapshot
+from src.react_undo import track_schedule_changes
 from src.models import PMTCarryoverImport, PMTScheduleRun
 from src.react_territories import TerritoryConflict
 
@@ -77,8 +77,7 @@ def review_or_save(session, preview, params, actor, today):
         ))
         if duplicate is not None:
             return {"id": duplicate, "created": False}
-        write_undo_snapshot(session.connection(), ["pmt_carryover_imports", "pmt_carryover_stores"],
-                            "Import prior-cycle cancelled PM work orders")
+        track_schedule_changes(session, "Import prior-cycle cancelled PM work orders", pmt_run=[])
         identifier, created = pmt_carryover.save_cancelled_import(session, preview, start, end, actor[:160], today)
         session.commit()
         return {"id": identifier, "created": created}
