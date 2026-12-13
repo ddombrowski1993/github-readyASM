@@ -197,6 +197,7 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
   const year = { start: today.getFullYear() + '-01-01', end: today.getFullYear() + '-12-31' }
   const [group, setGroup] = useState(initial?.group || 'all')
   const [range, setRange] = useState(initial?.range || year)
+  const [keepDates, setKeepDates] = useState(Boolean(initial?.range))
   const [filters, setFilters] = useState({ status: '', employee: '', team: '', problems: false, active: false })
   const [map, setMap] = useState(false)
   const [page, setPage] = useState(1)
@@ -226,11 +227,14 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
       <div className="filterbar">
         <Select label="Schedule group" value={group} options={Object.entries(groups).map(([value, label]) => ({ value, label }))}
           onChange={value => {
-            setGroup(value); setRange(value === 'all' ? year : weeks); setPage(1); setReview({})
+            setGroup(value); setPage(1); setReview({})
+            if (!keepDates) setRange(value === 'all' ? year : weeks)
             setFilters({ status: '', employee: '', team: '', problems: false, active: false })
           }} />
         <label className="select-control">Start date <input type="date" value={range.start} onChange={e => setDate('start', e.target.value)} /></label>
         <label className="select-control">End date <input type="date" value={range.end} onChange={e => setDate('end', e.target.value)} /></label>
+        <label className="checkbox-row"><input type="checkbox" checked={keepDates} onChange={e => setKeepDates(e.target.checked)} />
+          Keep dates across services</label>
         {groupIsAll ? <label className="checkbox-row"><input type="checkbox" checked={filters.active} onChange={e => setFilter('active', e.target.checked)} />
           Include all active stores</label> : <>
           <Select label="Status" value={filters.status} options={[{ value: '', label: 'All statuses' }, ...(data?.filters.status ?? [])]}
@@ -295,10 +299,7 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
             <Download size={16} /> {({ csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' })[format]}
           </a>)}</div>
         <Grid columns={groupIsAll ? combinedColumns : agendaColumns} id="id" rows={rows.slice((page - 1) * 25, page * 25)} />
-        <div className="pagination"><span>Page {page}</span><div>
-          <Button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
-          <Button disabled={page * 25 >= rows.length} onClick={() => setPage(page + 1)}>Next</Button>
-        </div></div>
+        <Pager page={page} total={rows.length} setPage={setPage} allowJump />
       </Panel>
     </>}
     {!groupIsAll && <ScheduleExceptions key={group} base={base} group={group} onExpired={onExpired} />}

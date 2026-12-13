@@ -5628,6 +5628,52 @@ def test_pmt_run_register_preview_and_exports(api_environment):
         assert client.get(endpoint.replace("/3/", "/4/") + "/3", params=params).status_code == 403
 
 
+def seed_combined_schedule(api_environment):
+    with api_environment.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO fp_member.stores (store_number, store_name, active, created_at, updated_at)
+            VALUES ('202','Unscheduled fixture',true,now(),now());
+            INSERT INTO fp_member.schedule_items (schedule_id, schedule_date, sequence_number, store_id,
+                                         employee_id, team_id, work_type, status, rain_delay, created_at, updated_at)
+            VALUES (1,'2027-01-10',1,1,null,1,'Brand Enhancement','Needs Rescheduled',false,now(),now()),
+                   (1,'2027-01-10',1,1,2,null,'Calibration','Completed',false,now(),now()),
+                   (1,'2027-01-11',1,1,2,null,'PMT','Scheduled',false,now(),now());
+            UPDATE fp_member.schedule_items SET pmt_schedule_run_id=2 WHERE schedule_date='2027-01-11';
+            UPDATE fp_member.schedule_items SET completion_notes='Revisit' WHERE work_type='Brand Enhancement';
+        """))
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_schedule_view_browser(api_environment, monkeypatch, tmp_path):
+    import csv
+    from openpyxl import load_workbook
+    reader = pytest.importorskip("pypdf").PdfReader
+    seed_combined_schedule(api_environment)
+    monkeypatch.setenv("FIELD_PLANNER_VIEW_FIXTURE", str(tmp_path))
+    run_browser_workflow(monkeypatch, "view_schedule.cjs")
+    for user in ("member", "manager", "admin"):
+        for group, service in (("all", None), ("pmt", "PMT"), ("bet", "Brand Enhancement"), ("calibration", "Calibration")):
+            prefix = tmp_path / f"{user}-{group}"
+            with prefix.with_suffix(".csv").open(encoding="utf-8-sig") as f:
+                data = csv.DictReader(f)
+                row, = data
+            book = load_workbook(prefix.with_suffix(".xlsx"), read_only=True)
+            try:
+                headers, values = book.active.values
+                assert list(headers) == data.fieldnames
+                key = "store_number" if service else "Store Number"
+                assert values[headers.index(key)] == row[key] == "101"
+            finally:
+                book.close()
+            if service:
+                assert row["work_type"] == service
+                pages = reader(prefix.with_suffix(".pdf")).pages
+                report = " ".join(page.extract_text() for page in pages)
+                assert service in report and "101" in report
+            else:
+                assert row["Same-Day Overlap"] == "01/10/2027: Brand Enhancement, Calibration, PMT"
+
+
 def test_combined_schedule_lists_services_and_filters_owner(api_environment, monkeypatch):
     import csv
     from openpyxl import load_workbook
@@ -5642,19 +5688,7 @@ def test_combined_schedule_lists_services_and_filters_owner(api_environment, mon
 
     monkeypatch.setattr(react_api, "date", FixtureDate)
     monkeypatch.setattr(rl_config, "pageCompression", 0)
-
-    with api_environment.begin() as conn:
-        conn.execute(text("""
-            INSERT INTO fp_member.stores (store_number, store_name, active, created_at, updated_at)
-            VALUES ('202','Unscheduled fixture',true,now(),now());
-            INSERT INTO fp_member.schedule_items (schedule_id, schedule_date, sequence_number, store_id,
-                                         employee_id, team_id, work_type, status, rain_delay, created_at, updated_at)
-            VALUES (1,'2027-01-10',1,1,null,1,'Brand Enhancement','Needs Rescheduled',false,now(),now()),
-                   (1,'2027-01-10',1,1,2,null,'Calibration','Completed',false,now(),now()),
-                   (1,'2027-01-11',1,1,2,null,'PMT','Scheduled',false,now(),now());
-            UPDATE fp_member.schedule_items SET pmt_schedule_run_id=2 WHERE schedule_date='2027-01-11';
-            UPDATE fp_member.schedule_items SET completion_notes='Revisit' WHERE work_type='Brand Enhancement';
-        """))
+    seed_combined_schedule(api_environment)
     origin = "https://field-planner.example.test"
     headers = {"Origin": origin}
     endpoint = "/api/workspaces/3/schedule-view"
