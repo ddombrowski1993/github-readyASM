@@ -3653,7 +3653,8 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
   const [revision, setRevision] = useState(0)
   const params = { q: query, scope, ...(technician ? { technician } : {}) }
   const { data, error, pending } = useResource(endpoint + '?' + new URLSearchParams({ ...params, map: showMap, rev: revision }), onExpired, true)
-  const missing = technician && data && !data.summary.some(row => String(row.employee_id) === technician)
+  const changing = pending || input !== query
+  const missing = technician && data && !pending && !error && !data.summary.some(row => String(row.employee_id) === technician)
   useEffect(() => {
     if (data && !pending && !error) rememberTechnician(missing ? '' : technician, scope)
   }, [rememberTechnician, data, pending, error, missing, technician, scope])
@@ -3694,16 +3695,18 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
           </Button>
           {!technician && <small>Select a technician to build a priority route.</small>}
         </div>
-        <div className="download-row">{['xlsx', 'pdf'].map(format => <a key={format} className="button"
+        {changing || error ? (!error && <Pending />) : <>
+        {!missing && <div className="download-row">{['xlsx', 'pdf'].map(format => <a key={format} className="button"
           href={'/api/' + endpoint + '?' + new URLSearchParams({ ...params, format })}>
           <Download size={15} />{format === 'xlsx' ? 'Carryover Excel' : 'Carryover PDF'}
-        </a>)}</div>
-        {showMap && (data.territory && !error ? <CarryoverMap data={data} fitKey={JSON.stringify(params)} /> : pending && <Pending />)}
+        </a>)}</div>}
+        {showMap && data.territory && <CarryoverMap data={data} fitKey={JSON.stringify(params)} />}
         <Grid rows={rows.map(row => ({ ...row, Priority: row.Priority ? 'Priority' : 'Normal' }))} id="store_id"
           columns={{ Store: 'Store', Address: 'Address', City: 'City', 'Current PMT': 'Technician',
           'Cancelled WOs': 'Cancelled WOs', 'Source Cycle': 'Source cycle', 'Current Schedule Status': 'Schedule status',
           'Last Completed': 'Last completed', 'Previous PM Tech': 'Previous PMT', 'WO Numbers': 'Work orders',
           Priority: 'Priority', Status: 'Status', Coordinates: 'Coordinates' }} />
+        </>}
       </Panel>
       {planning && !!Number(technician) && <Suspense fallback={<Pending />}>
         <CarryoverPlanner key={technician} workspace={workspace} technician={technician} onExpired={onExpired}

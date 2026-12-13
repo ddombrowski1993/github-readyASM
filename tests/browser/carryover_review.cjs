@@ -18,6 +18,15 @@ const path = require('node:path')
       await button('Sign in').click()
       await button('Review Field Technician').click()
       await page.locator('a[href*="technician=1"]').first().waitFor()
+      let release
+      const gate = new Promise(resolve => { release = resolve })
+      const search = page.waitForRequest(r => r.url().includes('pmt-carryover?') && new URL(r.url()).searchParams.get('q') === '101')
+      await page.route('**/pmt-carryover?*', async route => { await gate; await route.continue() }, {times:1})
+      await label('Find store or technician…').fill('101')
+      await search
+      const excel = page.getByRole('link',{name:'Carryover Excel'})
+      try { assert.equal(await excel.count(),0) } finally { release() }
+      assert.match(await excel.getAttribute('href'),/q=101/)
       for (const [name,extension] of [['Excel','xlsx'],['PDF','pdf']]) {
         const [file] = await Promise.all([page.waitForEvent('download'),
           page.getByRole('link', {name:'Carryover ' + name}).click()])

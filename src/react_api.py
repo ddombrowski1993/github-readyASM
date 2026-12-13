@@ -4177,6 +4177,15 @@ def site_visit_options(request):
         raise ApiError(404, "Site visit action not found.")
     reader = react_site_visits.planning_options if action == "plan" else react_site_visits.completion_options
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if action == "complete" and "visit" in request.query_params:
+            raw = request.query_params.getlist("visit")
+            if (len(raw) != 1 or not raw[0].isascii() or not raw[0].isdigit() or len(raw[0]) > 10
+                    or not 1 <= int(raw[0]) <= 2147483647):
+                raise ApiError(400, "Choose a planned visit.")
+            visit = react_site_visits.editable_visit(session, int(raw[0]))
+            if not visit:
+                raise ApiError(404, "This visit is no longer open. Reload the visit list.")
+            return safe_json(visit)
         return safe_json(reader(session, date.today()))
 
 

@@ -123,13 +123,21 @@ def planning_options(session, today):
 
 
 def completion_options(session, today):
-    plans = session.execute(select(SiteVisit.id, SiteVisit.scheduled_date, SiteVisit.updated_at, Store.store_number)
+    plans = session.execute(select(SiteVisit.id, SiteVisit.status, SiteVisit.scheduled_date, SiteVisit.updated_at, Store.store_number)
                             .join(Store).where(SiteVisit.status.in_(("Planned", "In Progress")))
                             .order_by(SiteVisit.scheduled_date, Store.store_number, SiteVisit.id))
     stores = session.execute(select(Store.id, Store.store_number, Store.city).where(Store.active.is_(True))
                              .order_by(Store.store_number, Store.id))
     return {"today": today, "visits": [dict(row) for row in plans.mappings()], "stores": [dict(row) for row in stores.mappings()],
             "types": VISIT_TYPES, "statuses": STATUSES, "checklist": CHECKLIST}
+
+
+def editable_visit(session, identifier):
+    columns = [SiteVisit.id, SiteVisit.updated_at, SiteVisit.visit_date, SiteVisit.visit_type, SiteVisit.status,
+               SiteVisit.comments, SiteVisit.next_action, *(getattr(SiteVisit, key) for key in CHECKLIST)]
+    row = session.execute(select(*columns).join(Store).where(
+        SiteVisit.id == identifier, SiteVisit.status.in_(("Planned", "In Progress")))).mappings().one_or_none()
+    return dict(row) if row else None
 
 
 def parse_date(value):

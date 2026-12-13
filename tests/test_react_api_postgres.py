@@ -10222,7 +10222,7 @@ def test_site_visit_undo_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "visit_undo.cjs")
     with api_environment.connect() as conn:
         assert conn.scalar(text("select count(*) from fp_member.site_visits")) == 0
-        assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='Workspace undo'")) == 6
+        assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='Workspace undo'")) == 9
 
 
 def _undo_operation(client, headers, label):
@@ -10259,11 +10259,24 @@ def test_site_visits_plan_and_complete_in_workspace(api_environment):
         assert [row["scheduled_date"] for row in options["visits"]] == ["2027-01-04", "2027-01-06"]
         assert {row["store_number"] for row in options["stores"]} == {"101", "102"}
         visit = options["visits"][0]
+        detail = base + "/complete?visit=" + str(visit["id"])
+        assert "comments" not in visit and client.get(detail).json()["status"] == "Planned"
+        assert client.get(detail.replace("/3/", "/4/")).status_code == 403
+        for invalid in ("0", "abc", "2147483648", "1&visit=2", ""):
+            assert client.get(base + "/complete?visit=" + invalid).status_code == 400
         complete = {"visit_id": visit["id"], "version": visit["updated_at"], "visit_date": date.today().isoformat(),
                     "visit_type": "Full Store Audit", "status": "Completed", "lot_striping": "Good",
                     "landscaping": "Needs Attention", "equipment_audit": "Good", "pest_issues": "No Issue",
                     "fire_extinguishers": "Current", "comments": "Check parking lot", "next_action": "Call the vendor"}
+        assert client.post(base + "/complete", headers=headers, json={**complete, "status": "In Progress"}).is_success
+        current = client.get(detail).json()
+        assert current["status"] == "In Progress"
+        for key in ("visit_date", "comments", "next_action", "visit_type", "landscaping"):
+            assert current[key] == complete[key]
+        assert client.post(base + "/complete", headers=headers, json=complete).status_code == 409
+        complete["version"] = current["updated_at"]
         assert client.post(base + "/complete", headers=headers, json=complete).json() == {"id": visit["id"]}
+        assert client.get(detail).status_code == 404
         assert client.post(base + "/complete", headers=headers, json=complete).status_code == 409
         assert client.get(base + "/plan").json()["total"] == 1
         year = client.get(base + "/year").json()

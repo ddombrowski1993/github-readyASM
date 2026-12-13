@@ -15,10 +15,12 @@ const combinedColumns = { 'Store Number': 'Store', City: 'City', 'PMT Service Mo
   'Calibration Date': 'Calibration date', 'Calibration Technician': 'Calibration technician', 'Same-Day Overlap': 'Same-day overlap',
   Address: 'Address', State: 'State', ZIP: 'ZIP', Latitude: 'Latitude', Longitude: 'Longitude' }
 
-function AgendaControls({ group, title, review, onChange }) {
+function AgendaControls({ group, title, review, onChange, onDraft }) {
   const [term, setTerm] = useState('')
   return <form className="filterbar" onSubmit={e => { e.preventDefault(); onChange({ ...review, search: term.trim() }) }}>
-    <label className="select-control">Search {title}<input value={term} onChange={e => setTerm(e.target.value)}
+    <label className="select-control">Search {title}<input value={term} onChange={e => {
+      setTerm(e.target.value); onDraft?.(e.target.value.trim())
+    }}
       maxLength={120} placeholder="Store, address or owner" /></label>
     <Select label={'Sort ' + title} value={review.order || ''} options={[
       { value: '', label: 'Original order' }, { value: 'store', label: 'Store number' }, { value: 'city', label: 'City' },
@@ -28,7 +30,7 @@ function AgendaControls({ group, title, review, onChange }) {
     <label className="checkbox-row"><input type="checkbox" disabled={!review.order} checked={!!review.descending}
       onChange={e => onChange({ ...review, descending: e.target.checked })} />Descending</label>
     <Button type="submit">Search {title}</Button>
-    <Button type="button" onClick={() => { setTerm(''); onChange({}) }}>Reset {title} search and sort</Button>
+    <Button type="button" onClick={() => { setTerm(''); onDraft?.(''); onChange({}) }}>Reset {title} search and sort</Button>
   </form>
 }
 
@@ -261,6 +263,8 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
   const base = 'workspaces/' + workspace + '/schedule-view'
   const [revision, setRevision] = useState(0)
   const [review, setReview] = useState({})
+  const [draftSearch, setDraftSearch] = useState('')
+  const unapplied = draftSearch !== (review.search || '')
   const query = { group, ...range, ...filters, ...review, revision }
   const { data, error } = useResource(base + '?' + new URLSearchParams(query), onExpired)
   const rows = (data?.rows ?? []).map((row, index) => groupIsAll ? {
@@ -284,7 +288,7 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
       <div className="filterbar">
         <Select label="Schedule group" value={group} options={Object.entries(groups).map(([value, label]) => ({ value, label }))}
           onChange={value => {
-            setGroup(value); setPage(1); setReview({})
+            setGroup(value); setPage(1); setReview({}); setDraftSearch('')
             if (!keepDates) setRange(value === 'all' ? year : weeks)
             setFilters({ status: '', employee: '', team: '', problems: false, active: false })
           }} />
@@ -305,7 +309,9 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
         </>}
         <Button onClick={() => setMap(!map)}>{map ? 'Hide schedule map' : 'Show schedule map'}</Button>
       </div>
-      <AgendaControls key={group} title="agenda" group={group} review={review} onChange={v => { setPage(1); setReview(v) }} />
+      <AgendaControls key={group} title="agenda" group={group} review={review} onDraft={setDraftSearch}
+        onChange={v => { setPage(1); setReview(v) }} />
+      {unapplied && <p role="status">Apply or reset the agenda search before downloading this schedule.</p>}
       {!groupIsAll && <div className="filterbar" role="group" aria-label="Agenda week">
         <Button variant="secondary" onClick={() => selectWeek(-1)}>Previous week</Button>
         <Button variant="secondary" onClick={() => selectWeek(0, weeks.start)}>This week</Button>
@@ -351,10 +357,10 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
             row.status || row['Same-Day Overlap']].filter(Boolean)} />
       </Suspense></Panel>}
       <Panel title={groups[group] + ' schedule'}>
-        <div className="download-row">{(groupIsAll ? ['csv', 'xlsx'] : ['csv', 'xlsx', 'pdf']).map(format =>
+        {!unapplied && <div className="download-row">{(groupIsAll ? ['csv', 'xlsx'] : ['csv', 'xlsx', 'pdf']).map(format =>
           <a key={format} className="button" href={'/api/' + base + '?' + new URLSearchParams({ ...query, format })}>
             <Download size={16} /> {({ csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' })[format]}
-          </a>)}</div>
+          </a>)}</div>}
         <Grid columns={groupIsAll ? combinedColumns : agendaColumns} id="id" rows={rows.slice((page - 1) * 25, page * 25)} />
         <Pager page={page} total={rows.length} setPage={setPage} allowJump />
       </Panel>

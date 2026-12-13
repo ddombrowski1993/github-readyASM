@@ -33,10 +33,12 @@ export default function SiteVisits({ workspace, role, onExpired, initial, rememb
 
 function VisitReport({ base, view, revision, onExpired }) {
   const [query, setQuery] = useState('')
+  const [input, setInput] = useState('')
   const [page, setPage] = useState(1)
   const params = new URLSearchParams({ q: query, page, revision })
   const path = base + '?' + params
-  const { data, error } = useResource(path, onExpired, true)
+  const { data, error } = useResource(path, onExpired)
+  const unapplied = query !== input.trim()
   const coverage = view === 'year'
   const managed = view === 'managed'
   const stores = { store_number: 'Store', address: 'Address', city: 'City', state: 'State' }
@@ -60,17 +62,18 @@ function VisitReport({ base, view, revision, onExpired }) {
     {!!totals?.unavailable?.length && <p role="status">Site visits unavailable for {totals.unavailable.join(', ')}.</p>}
     <form className="filterbar" onSubmit={event => {
       event.preventDefault()
-      setQuery(String(new FormData(event.currentTarget).get('search')).trim())
+      setQuery(input.trim())
       setPage(1)
     }}>
-      <label className="select-control">{coverage ? 'Find a store' : 'Find a visit'}<input name="search" maxLength={120} /></label>
+      <label className="select-control">{coverage ? 'Find a store' : 'Find a visit'}<input name="search" maxLength={120}
+        value={input} onChange={event => setInput(event.target.value)} /></label>
       <Button type="submit">Search</Button>
-      <Button type="reset" onClick={() => { setQuery(''); setPage(1) }}>Clear search</Button>
-      {(view === 'list' ? ['csv', 'xlsx', 'pdf'] : ['csv', 'xlsx']).map(format =>
+      <Button type="button" onClick={() => { setInput(''); setQuery(''); setPage(1) }}>Clear search</Button>
+      {unapplied && <span role="status">Apply or clear your search before downloading.</span>}
+      {data && !unapplied && (view === 'list' ? ['csv', 'xlsx', 'pdf'] : ['csv', 'xlsx']).map(format =>
         <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
           <Download size={16} />{format === 'xlsx' ? 'Excel' : format.toUpperCase()}</a>)}
     </form>
-    {error && data && <p role="alert">{error}</p>}
     {data ? <><Grid id="id" rows={managed ? data.rows.map(row => ({ ...row,
       visit_date: row.visit_date?.slice(0, 10), scheduled_date: row.scheduled_date?.slice(0, 10) })) : data.rows} columns={columns[view]} />
       <Pager page={page} total={data.total} setPage={setPage} allowJump />
@@ -79,12 +82,15 @@ function VisitReport({ base, view, revision, onExpired }) {
 }
 
 function VisitForm({ base, planning, revision, onSaved, onExpired }) {
-  const { data, error } = useResource(base + '?revision=' + revision, onExpired, true)
+  const { data, error } = useResource(base + '?revision=' + revision, onExpired)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
   const [visit, setVisit] = useState('')
+  const detail = useResource(visit ? base + '?' + new URLSearchParams({ visit, revision }) : null, onExpired)
+  const saved = detail.data
   const save = async event => {
     event.preventDefault()
+    if (busy || (visit && !saved)) return
     const form = new FormData(event.currentTarget)
     const payload = Object.fromEntries(form)
     if (planning) {
@@ -94,7 +100,7 @@ function VisitForm({ base, planning, revision, onSaved, onExpired }) {
     } else {
       payload.visit_id = visit ? Number(visit) : null
       payload.store_id = payload.store_id ? Number(payload.store_id) : null
-      payload.version = data.visits.find(row => row.id === payload.visit_id)?.updated_at
+      payload.version = saved?.updated_at
     }
     setNotice(null)
     setBusy(true)
@@ -126,26 +132,37 @@ function VisitForm({ base, planning, revision, onSaved, onExpired }) {
         <Grid id="id" rows={data.rows} columns={{ store_number: 'Store', address: 'Address', city: 'City', state: 'State' }} />
       </> : <>
         <div className="filterbar">
-          <label className="select-control">Planned visit<select aria-label="Planned visit" value={visit} onChange={event => setVisit(event.target.value)}>
+          <label className="select-control">Planned visit<select aria-label="Planned visit" value={visit} disabled={busy}
+            onChange={event => { setNotice(null); setVisit(event.target.value) }}>
             <option value="">No planned visit selected</option>
-            {data.visits.map(row => <option key={row.id} value={row.id}>#{row.id} · Store {row.store_number} · {row.scheduled_date ?? 'No date'}</option>)}
+            {data.visits.map(row => <option key={row.id} value={row.id}>#{row.id} · Store {row.store_number} · {row.scheduled_date ?? 'No date'} · {row.status}</option>)}
           </select></label>
-          <label className="select-control">Unscheduled store<select name="store_id" aria-label="Unscheduled store" disabled={!!visit} required={!visit}>
+          <label className="select-control">Unscheduled store<select key={visit} name="store_id" aria-label="Unscheduled store" disabled={!!visit || busy} required={!visit}>
             <option value="">Choose a store</option>
             {data.stores.map(row => <option key={row.id} value={row.id}>{row.store_number}{row.city ? ' · ' + row.city : ''}</option>)}
           </select></label>
-          <label className="select-control">Visit date<input name="visit_date" type="date" defaultValue={data.today} required /></label>
+        </div>
+        {visit && !saved ? <Pending error={detail.error} /> : <React.Fragment key={visit}>
+        <div className="filterbar">
+          <label className="select-control">Visit date<input name="visit_date" type="date" defaultValue={saved?.visit_date || data.today} required /></label>
           {Object.entries({ visit_type: data.types, status: data.statuses, ...data.checklist }).map(([key, options]) =>
             <label className="select-control" key={key}>{fields[key]}
-              <select name={key} aria-label={fields[key]}>{options.map(option => <option key={option}>{option}</option>)}</select>
+              <select name={key} aria-label={fields[key]} required
+                defaultValue={!saved?.[key] || (key === 'status' && saved.status === 'Planned') ? options[0]
+                  : options.includes(saved[key]) ? saved[key] : ''}>
+                {saved?.[key] && !options.includes(saved[key]) && key !== 'status' &&
+                  <option value="" disabled>Previously {saved[key]} · Choose a value</option>}
+                {options.map(option => <option key={option}>{option}</option>)}
+              </select>
             </label>)}
         </div>
         <div className="filterbar">
-          <label className="select-control">Visit comments<textarea name="comments" maxLength={8000} /></label>
-          <label className="select-control">Next action / follow-up needed<textarea name="next_action" maxLength={8000} /></label>
+          <label className="select-control">Visit comments<textarea name="comments" maxLength={8000} defaultValue={saved?.comments || ''} /></label>
+          <label className="select-control">Next action / follow-up needed<textarea name="next_action" maxLength={8000} defaultValue={saved?.next_action || ''} /></label>
         </div>
+        </React.Fragment>}
       </>}
-      <Button type="submit" variant="primary" disabled={busy || (planning && !data.total)}>
+      <Button type="submit" variant="primary" disabled={busy || (!!visit && !saved) || (planning && !data.total)}>
         {planning ? 'Create visit plan' : 'Save site visit'}
       </Button>
     </form> : <Pending error={error} />}
