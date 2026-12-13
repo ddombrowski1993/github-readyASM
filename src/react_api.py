@@ -1094,7 +1094,7 @@ def workspace_undo(request, payload=None):
             export = request.query_params.get("recovery") if payload is None else None
             result = latest(session, schema, actor, payload, slug=slug, export=export)
             if export is not None:
-                name = "orders" if export.startswith("orders-") else "events"
+                name = export.split("-", 1)[0]
                 return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                 headers={"Content-Disposition": f'attachment; filename="prior_{name}_{int(export.split("-")[-1])}.xlsx"'})
             if payload is not None:

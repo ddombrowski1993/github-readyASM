@@ -280,6 +280,45 @@ def _guard_removal(session, name, ids, installed):
                 raise TerritoryConflict("A map area still references a store that would be removed.")
 
 
+def _prior_owners(session, row, saved, slug, export):
+    """Compare only identifiable stores. The old snapshot never captured a route."""
+    from src.react_workflows import work_order_workbook
+
+    tables = {"stores", "teams", "map_areas", "pmt_assignment_changes"}
+    if (not slug or not isinstance(saved, dict) or set(saved) != tables
+            or any(not isinstance(items, list) for items in saved.values()) or not saved["stores"]):
+        raise TerritoryConflict(INCOMPATIBLE)
+    current = {item.id: item for item in session.execute(text(
+        "select id, store_number, assigned_pmt_employee_id as owner from stores order by id"))}
+    names = dict(session.execute(text("select id, full_name from employees order by id")).all())
+    def owner(key):
+        return "Unassigned" if key is None else f"{names.get(key, 'Former employee')} (#{key})"
+
+    rows, seen = [], set()
+    for item in saved["stores"]:
+        if (not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] in seen
+                or not isinstance(item.get("store_number"), str) or not item["store_number"].strip()
+                or "assigned_pmt_employee_id" not in item
+                or (item["assigned_pmt_employee_id"] is not None and type(item["assigned_pmt_employee_id"]) is not int)):
+            raise TerritoryConflict(INCOMPATIBLE)
+        seen.add(item["id"])
+        prior = item["assigned_pmt_employee_id"]
+        now = current.get(item["id"])
+        matched = now is not None and now.store_number == item["store_number"]
+        rows.append({"Store": item["store_number"], "Previous PMT": owner(prior),
+                     "Current PMT": owner(now.owner) if matched else "Unavailable",
+                     "Comparison": ("Changed" if now.owner != prior else "Same") if matched else "Unmatched"})
+    rows.sort(key=lambda item: (item["Comparison"], item["Store"]))
+    version = sha256(json.dumps([slug, row["id"], rows]).encode()).hexdigest()
+    if export is not None:
+        if export != f"assignments-{version}-1":
+            raise TerritoryConflict("Refresh the review before downloading the latest comparison.")
+        return work_order_workbook(list(rows[0]), rows)
+    return {"available": True, "priorOwners": rows[:10], "version": version, "total": len(rows),
+            "changed": sum(item["Comparison"] == "Changed" for item in rows),
+            "unmatched": sum(item["Comparison"] == "Unmatched" for item in rows)}
+
+
 def _analytics_review(row, saved, slug, export):
     """A legacy flush saved the run header before the undo point. Never replay a partial import."""
     from src.models import PMWorkOrderSnapshot, PMWorkOrderChangeEvent
@@ -346,6 +385,8 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
     except (ValueError, TypeError):
         raise TerritoryConflict(INCOMPATIBLE) from None
     if row["action_label"] == "PMT cycle assignment changes":
+        if not applying and isinstance(saved, dict) and saved.get("stores"):
+            return _prior_owners(session, row, saved, slug, export)
         raise TerritoryConflict("This older undo point omits the published route. Review the schedule and assignments together.")
     if (row["action_label"] == "PM work order upload" and isinstance(saved, dict)
             and "pm_work_order_snapshots" in saved):

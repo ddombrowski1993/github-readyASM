@@ -25,7 +25,16 @@ export default function WorkspaceUndo({ workspace, name, onExpired, onClose, onR
 
   return <Panel title="Undo last change" subtitle={name}
     action={<Button disabled={saving} onClick={onClose}>Close review</Button>}>
-    {!data ? <Pending error={error} /> : !data.available ? <p>No undo point saved yet.</p> : data.analytics ? <>
+    {!data ? <Pending error={error} /> : !data.available ? <p>No undo point saved yet.</p> : data.priorOwners ? <>
+      <h3>Previous PMT assignments</h3>
+      <p role="alert">This older backup omits the published route. Automatic undo is blocked to keep assignments and schedules together.</p>
+      <p><strong>{data.changed} changed</strong> · {data.unmatched} unmatched · {data.total} stores in the backup.
+        Comparison uses current employee names and includes later edits.</p>
+      <ul>{data.priorOwners.map((item, i) => <li key={i}><strong>Store {item.Store}</strong> · {item.Comparison}
+        {' · '}{item['Previous PMT']} → {item['Current PMT']}</li>)}</ul>
+      <a className="button" download href={'/api/' + path + '?recovery=assignments-' + data.version + '-1'}>
+        Download all PMT comparisons · Excel</a>
+    </> : data.analytics ? <>
       <h3>Work order upload · {new Date(data.created + 'Z').toLocaleString()}</h3>
       <p role="alert">This legacy backup lacks upload history. Restoring it would leave reports inconsistent.
         You can download the prior records for review. Your current reports stay unchanged.</p>

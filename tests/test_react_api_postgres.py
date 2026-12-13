@@ -10640,6 +10640,47 @@ def test_prior_analytics_recovery_browser(api_environment, monkeypatch, tmp_path
         assert conn.scalar(text("select count(*) from fp_member.pm_work_order_snapshots where normalized_status='Completed'")) == 2
 
 
+def seed_prior_assignments(engine):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""insert into fp_member.undo_snapshots
+            (action_label,table_names,snapshot_json,created_at)
+            values ('PMT cycle assignment changes','stores, teams, map_areas, pmt_assignment_changes',
+            '{"stores":[{"id":1,"store_number":"101","assigned_pmt_employee_id":null},
+            {"id":99,"store_number":"=1+1","assigned_pmt_employee_id":42}],
+            "teams":[],"map_areas":[],"pmt_assignment_changes":[]}',now())""")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_prior_assignments_browser(api_environment, monkeypatch):
+    seed_prior_assignments(api_environment)
+    run_browser_workflow(monkeypatch, "prior_assignments.cjs")
+
+
+def test_prior_assignments(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    seed_prior_assignments(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/undo"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        data = client.get(path).json()
+        assert data["changed"] == data["unmatched"] == 1
+        link = path + "?recovery=assignments-" + data["version"] + "-1"
+        assert client.get(link.replace("/3/", "/1/")).status_code in (403,404)
+        sheet = load_workbook(BytesIO(client.get(link).content)).active
+        assert sheet["A2"].value == "101" and sheet["B2"].value == "Unassigned"
+        assert sheet["A3"].data_type == "s" and sheet["D3"].value == "Unmatched"
+        assert client.post(path, json={"confirmation":"UNDO", "version":data["version"]}).status_code == 409
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=null")
+        assert client.get(link).status_code == 409
+        assert client.get(path).json()["changed"] == 0
+
+
 def test_legacy_undo_incompatible_snapshots_are_preserved(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
