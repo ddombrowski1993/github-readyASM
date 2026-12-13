@@ -113,7 +113,12 @@ export default function PmtSequence({rows, owner, choice, target, pending, persi
           routes={lines} routeColors={lines.map((_,i)=>color({id:ids[i+1]}))}
           bases={showBase && hasHome ? [base] : []} colorFor={color} selected={highlight==null?[]:[highlight]}
           numberFor={row=>order.has(row.id)?order.get(row.id)+1:null} selectOnMarker onStore={pick}
-          describe={row=>[base.name,order.has(row.id)?'Stop '+(order.get(row.id)+1)+' · '+rows[order.get(row.id)].month:'Remaining',row.address,row.city,row.state]}/>
+          describe={row=>{
+            const i=order.get(row.id), slot=rows[i]
+            return [base.name,slot ? 'Stop '+(i+1)+' · '+slot.month+' · '+slot.schedule_date.slice(0,10) : 'Remaining',
+              i===0 && 'First stop', i===ids.length-1 && !remaining.length && 'Final stop',
+              row.address,row.city,row.state,row.status,(row.imported_carryover || row.front_of_line_carryover) && 'Carryover'].filter(Boolean)
+          }}/>
         </Suspense>
         {failure ? <p role="alert">{failure}</p> : result ? <Comparison result={result}/> : <p role="status">Checking the sequence and travel…</p>}
         {custom && !!remaining.length && <div className="planning-store-list">

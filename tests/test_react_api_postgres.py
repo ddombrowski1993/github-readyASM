@@ -12949,3 +12949,43 @@ def test_profile_security_browser(api_environment, monkeypatch):
     with api_environment.connect() as connection:
         for width in (390,1280):
             assert connection.scalar(text(f"select count(*) from fp_fixture{width}.employees")) == 0
+
+
+def test_pmt_cycle_coverage_and_shortfall(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_draft_routes(api_environment)
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+            select (1000+i)::text,40.0 + i*0.01,-82,1,true,now(),now() from generate_series(1,30) i;
+            insert into stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('Missing',null,null,1,true,now(),now()), ('Invalid',95,-82,1,true,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        path = "/api/workspaces/3/pmt-planning"
+        options = client.get(path).json()
+        stores = next(person["stores"] for person in options["technicians"] if person["id"] == 1)
+        inventory = {row["store_id"] for row in stores}
+        assert len(inventory) == 36
+        for end, counts in (("2030-06", [10,10,10,4]), ("2030-04", [10,10])):
+            params = {"start":"2030-03", "end":end, "default_target":10, "direction":"North to South",
+                      "mode":"Monthly store list only", "technicians":[{"id":1}]}
+            result = client.post(path+"/draft", json=params)
+            assert result.is_success, result.text[:300]
+            draft = result.json()
+            assert [month["stops"] for month in draft["months"]] == counts
+            assert draft["targets"][0]["assigned_stores"] == 36
+            assert len(draft["unscheduled"]) == 36 - sum(counts)
+            assert {row["Store Number"] for row in draft["unscheduled"] if "latitude" in row["Reason"]} == {"Missing","Invalid"}
+            assert {row["store_id"] for row in draft["draft"]+draft["unscheduled"]} == inventory
+            result = client.post(path+"/draft", json={**params, "source_version":draft["draft_version"],
+                                 "route_choices":[{"employee_id":1,"mode":"reverse"}]})
+            assert result.is_success, result.text[:300]
+            reversed_draft = result.json()
+            assert reversed_draft["unscheduled"] == draft["unscheduled"]
+            assert [row["store_id"] for row in reversed_draft["draft"]] == [row["store_id"] for row in draft["draft"]][::-1]
