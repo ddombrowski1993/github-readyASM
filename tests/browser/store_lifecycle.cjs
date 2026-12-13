@@ -1,0 +1,70 @@
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+const port = Number(process.argv[2])
+assert.ok(Number.isInteger(port) && port > 0 && port <= 65535)
+const origin = 'http://127.0.0.1:' + port
+;(async()=>{
+ const b=await chromium.launch()
+ try{
+ for(const [width,user] of [[390,'member'],[1440,'manager'],[1280,'admin']]){
+ const p=await b.newPage({viewport:{width,height:850},isMobile:width<500,hasTouch:width<500})
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ p.setDefaultTimeout(20000)
+ const label=s=>p.getByLabel(s,{exact:true}), button=name=>p.getByRole('button',{name,exact:true})
+ await p.route('https://tile.openstreetmap.org/**',r=>r.abort())
+ await p.goto(origin + '/?page=Stores&workspace=3')
+ await p.locator('[name=identifier]').fill(user)
+ await p.locator('[name=password]').fill('test-password')
+ await button('Sign in').click()
+
+ const download=async(control,file)=>{
+   const [result]=await Promise.all([p.waitForEvent('download'),control.click()])
+   await result.saveAs(require('node:path').join(process.env.FIELD_PLANNER_STORE_FIXTURE,user+'-'+file))
+ }
+ const number={member:'3001',manager:'3002',admin:'3003'}[user]
+ const row=number+',Sample '+user+',Dallas,TX,32.9,-96.8\n'
+ async function scan(){
+   await button('Review store workbook').click()
+   await label('Store workbook').setInputFiles({name:'fixture.csv',mimeType:'text/csv',buffer:Buffer.from('Store Number,Store Name,City,State,Latitude,Longitude\n'+row+row)})
+   await button('Scan workbook').click()
+   await label('Mapping name').waitFor()
+ }
+ await scan()
+ await label('Mapping name').fill('Vendor '+user)
+ await button('Save workbook mapping').click()
+ await p.getByText('Workbook mapping saved for this workspace.').waitFor()
+ await p.reload()
+ await scan()
+ await label('Saved mapping').selectOption('Vendor '+user)
+ await button('Apply saved mapping').click()
+ await download(button('Download review CSV'),'review.csv')
+ await button('Import stores').click()
+ const report=p.getByRole('region',{name:'Import results'})
+ await report.getByText('Import details').click()
+ await report.getByText('Duplicates').waitFor()
+ await p.reload()
+ await p.getByRole('row').filter({hasText:'Sample '+user}).getByRole('button',{name:'Edit'}).click()
+ await label('Store name').fill('Edited '+user)
+ await button('Save store').click()
+ const cell=p.getByRole('cell',{name:'Edited '+user,exact:true})
+ await cell.waitFor()
+ await p.reload()
+ await cell.waitFor()
+ await label('City').selectOption('Dallas')
+ await label('Search stores…').fill(number)
+ await p.getByText('1 results',{exact:true}).waitFor()
+ for(const [name,ext] of [['Download Excel','xlsx'],['Download CSV','csv']]){
+   await download(p.getByRole('link',{name,exact:true}),'list.'+ext)
+ }
+ await label('Search stores…').fill('no matching fixture')
+ await p.getByText('No matching records.').waitFor()
+ await button('Reset directory filters').click()
+ await cell.waitFor()
+ assert.equal(await label('City').inputValue(),'')
+ assert.equal(await label('Search stores…').inputValue(),'')
+ assert.deepEqual(errors,[])
+ await p.close()
+ }
+ }finally{await b.close()}
+})().catch(error=>{console.error(error); process.exitCode=1})

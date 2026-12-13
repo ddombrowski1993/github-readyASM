@@ -347,6 +347,8 @@ function DirectoryTable({ rows, employees, inactive, order, onSort, onEdit }) {
 }
 
 
+const directoryDefaults = { city: '', status: '', service: '', activity: 'active', role: '', team: '' }
+
 export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaimsChanged, initial }) {
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
@@ -360,7 +362,7 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   const [showHomes, setShowHomes] = useState(false)
   const [order, setOrder] = useState({ sort: '', direction: 'asc' })
   const [request, setRequest] = useState({ query: '', page: 1 })
-  const [filters, setFilters] = useState({ city: '', status: '', service: '', activity: 'active', role: '', team: '' })
+  const [filters, setFilters] = useState(directoryDefaults)
   useEffect(() => {
     const timer = setTimeout(() => setRequest(current => current.query === query ? current : { query, page: 1 }), 250)
     return () => clearTimeout(timer)
@@ -370,7 +372,13 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...scope, ...order })
   const path = 'workspaces/' + workspace + (employees ? '/employee-register' : '/store-register')
   const browsing = !managed && !showTeams && !showClaims
-  const { data, error } = useResource(browsing ? path + '?' + params : null, onExpired, browsing)
+  const { data, pending, error } = useResource(browsing ? path + '?' + params : null, onExpired, browsing)
+  const updating = pending || query !== request.query
+  const canDownload = data?.total > 0 && !error && !updating
+  const resetFilters = () => {
+    setQuery(''); setFilters(directoryDefaults); setOrder({ sort: '', direction: 'asc' })
+    setRequest({ query: '', page: 1 })
+  }
   const changeFilter = key => value => {
     setFilters(current => ({ ...current, [key]: value }))
     setRequest(current => ({ ...current, page: 1 }))
@@ -433,7 +441,8 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
         <Select label="Team" value={filters.team} onChange={changeFilter('team')} options={[
           { label: 'All teams', value: '' }, ...data.options.teams,
         ]} />
-        {data.total > 0 && <><a className="button secondary" href={exportUrl('xlsx')}>Download Excel</a>
+        <Button onClick={resetFilters}>Reset directory filters</Button>
+        {canDownload && <><a className="button secondary" href={exportUrl('xlsx')}>Download Excel</a>
           <a className="button secondary" href={exportUrl('csv')}>Download CSV</a></>}
       </div>}
       {!employees && data?.options && <div className="filterbar">
@@ -450,9 +459,11 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
           { label: 'Active stores', value: 'active' }, { label: 'Inactive stores', value: 'inactive' },
           { label: 'All stores', value: 'all' },
         ]} />
-        {data.total > 0 && <><a className="button secondary" href={exportUrl('xlsx')}>Download Excel</a>
+        <Button onClick={resetFilters}>Reset directory filters</Button>
+        {canDownload && <><a className="button secondary" href={exportUrl('xlsx')}>Download Excel</a>
           <a className="button secondary" href={exportUrl('csv')}>Download CSV</a></>}
       </div>}
+      {updating && data && <p role="status">Updating directory…</p>}
       {error && data && <p role="alert">{error}</p>}
       {data ? <>
       <DirectoryTable rows={data.rows} employees={employees} inactive={inactiveEmployees} order={order} onEdit={setEdit}

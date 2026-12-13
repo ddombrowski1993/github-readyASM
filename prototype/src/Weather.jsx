@@ -103,7 +103,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial 
         {Object.entries(bands).map(([value, [tone, label]]) => <Stat key={value} label={label}
           value={data.rows.length ? data.totals[value] ?? 0 : '—'} icon={tone === 'red' ? CloudLightning : Wind} tone={tone} />)}
       </div>
-      {data.risk.worst && <Panel title={'Areas checked · ' + data.risk.areas} subtitle="Distinct area owners and cities in the filtered forecast">
+      {data.risk.worst && <Panel className="weather-risk" title={'Areas checked · ' + data.risk.areas} subtitle="Distinct area owners and cities in the filtered forecast">
         {!!data.risk.expired && <p role="status">{data.risk.expired} forecast records are past their date or undated.
           <Button onClick={() => { setFilters(v => ({ ...v, start: data.risk.today, end: '' })); setPage(1) }}>Show current and upcoming dates</Button>
         </p>}

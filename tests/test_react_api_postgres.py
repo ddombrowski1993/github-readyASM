@@ -1134,6 +1134,74 @@ def test_employee_pmt_transfer_preview_export_and_apply(api_environment):
         assert connection.scalar(text("select active from fp_member.employees where id=1")) is True
 
 
+def test_employee_template_matches_streamlit(api_environment, monkeypatch):
+    from contextlib import contextmanager
+    import pandas as pd
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+    from starlette.testclient import TestClient
+    from src import database, exports, imports, smart_import, utils
+    from src.react_api import create_app
+    from src.react_workflows import workspace_session
+
+    @contextmanager
+    def legacy_session():
+        with workspace_session(api_environment, "fp_outside") as session:
+            yield session
+            session.commit()
+
+    def legacy_query(sql, params=None, **kwargs):
+        with legacy_session() as session:
+            return pd.read_sql_query(text(sql), session.connection(), params=params)
+
+    def uploader(*args, **kwargs):
+        stream = BytesIO(workbook)
+        stream.name = "template.xlsx"
+        return stream
+
+    monkeypatch.setattr(database, "safe_query", legacy_query)
+    monkeypatch.setattr(database, "session_scope", legacy_session)
+    monkeypatch.setattr(database, "log_action", lambda *args, **kwargs: None)
+    monkeypatch.setattr(exports, "download_table", lambda *args, **kwargs: None)
+    monkeypatch.setattr(imports, "session_scope", legacy_session)
+    monkeypatch.setattr(imports, "log_action", lambda *args, **kwargs: None)
+    monkeypatch.setattr(smart_import, "load_saved_mappings", lambda: {})
+    monkeypatch.setattr(st, "file_uploader", uploader)
+    monkeypatch.setattr(utils, "is_all_managed_view", lambda: False)
+    for name in ("apply_theme", "sidebar_nav", "page_header", "section_header", "ensure_database_or_stop"):
+        monkeypatch.setattr(utils, name, lambda *args, **kwargs: None)
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin, "Content-Type": "application/octet-stream"}
+    base = "/api/workspaces/3/employee-import"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        workbook = client.get(base + "/template").content
+        params = {"name": "template.xlsx"}
+        response = client.post(base + "/preview", params=params, content=workbook, headers=headers)
+        assert response.is_success, response.text
+        preview = response.json()
+        params.update(fingerprint=preview["fingerprint"])
+        result = client.post(base + "/apply", params=params, headers=headers, content=workbook)
+        assert result.is_success, result.text
+        assert result.json()["created"] == 1
+
+    legacy = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "pages/2_Employees.py"), default_timeout=30)
+    legacy.run()
+    assert not legacy.exception
+    next(button for button in legacy.button if button.label == "Import Employees").click().run()
+    assert not legacy.exception and not legacy.error
+    with legacy_session() as original, workspace_session(api_environment, "fp_member") as modern:
+        sql = text("""
+            select to_jsonb(e) - array['id', 'created_at', 'updated_at', 'team_id'] as employee, t.team_name
+            from employees e left join teams t on t.id=e.team_id where e.employee_number='E1001'
+        """)
+        actual = modern.execute(sql).mappings().one()
+        expected = original.execute(sql).mappings().one()
+        assert actual == expected
+        assert actual["employee"]["full_name"] == "Jane Tech" and actual["team_name"] == "Dallas PMT Team"
+
+
 def test_employee_workbook_review_apply_and_patterns(api_environment, monkeypatch, tmp_path):
     import json
     from starlette.testclient import TestClient
@@ -4088,6 +4156,30 @@ def test_equipment_browser_lifecycle(api_environment, monkeypatch):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_store_browser_lifecycle(api_environment, monkeypatch, tmp_path):
+    import csv
+    from openpyxl import load_workbook
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql(Path("database_migrations/react_store_import_patterns.sql").read_text())
+    monkeypatch.setattr("src.store_import_mapping.PATTERN_DIRECTORY", tmp_path)
+    monkeypatch.setenv("FIELD_PLANNER_STORE_FIXTURE", str(tmp_path))
+    run_browser_workflow(monkeypatch, "store_lifecycle.cjs")
+    for number, user in enumerate(("member", "manager", "admin"), start=3001):
+        assert "Duplicate store number" in (tmp_path / f"{user}-review.csv").read_text()
+        with (tmp_path / f"{user}-list.csv").open(encoding="utf-8-sig") as f:
+            data = csv.DictReader(f)
+            row, = data
+        book = load_workbook(tmp_path / f"{user}-list.xlsx", read_only=True)
+        try:
+            headers, values = book.active.values
+            assert list(headers) == data.fieldnames
+            assert values[headers.index("store_number")] == row["store_number"] == str(number)
+            assert values[headers.index("store_name")] == row["store_name"] == "Edited " + user
+        finally:
+            book.close()
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_employee_browser_lifecycle(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "employee_lifecycle.cjs")
 
@@ -6419,14 +6511,47 @@ def test_weather_same_city_risk_and_hourly_scope(monkeypatch):
     assert seen == [41] and not errors and len(hours) == 1
 
 
-def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, monkeypatch):
+@pytest.mark.skipif(os.getenv("FIELD_PLANNER_PUBLIC_CITY_CHECK") != "1", reason="Opt-in public weather and Census requests")
+def test_public_city_providers(api_environment):
+    import time
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.teams set city='Seattle', state='WA';
+            insert into fp_member.teams (team_name,team_type,city,state,active,created_at,updated_at)
+            values ('Second area','Brand Enhancement','Tacoma','WA',true,now(),now())
+        """)
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    base = "/api/workspaces/3"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "manager", "password": "test-password"}).is_success
+        location = client.post(base + "/stores/coordinates", headers=headers, json={
+            "address": "1000 4th Ave", "city": "Seattle", "state": "WA", "zip": "98104", "include_match": True,
+        }).json()
+        assert "Census" in location["quality"]
+        assert abs(location["latitude"] - 47.61) < .02 and abs(location["longitude"] + 122.33) < .02
+        area = client.get(base + "/bet-planning/area/1").json()
+        assert area["label"] == "Seattle, Washington"
+        start = time.monotonic()
+        daily = client.get(base + "/weather").json()
+        elapsed = time.monotonic() - start
+        assert not daily["errors"] and len(daily["rows"]) == 14 and daily["risk"]["areas"] == 2
+        start = time.monotonic()
+        managed = client.get(base + "/weather", params={"scope": "managed"}).json()
+        print(f"Two-area forecast {elapsed:.2f}s, managed repeat {time.monotonic()-start:.2f}s")
+        assert managed["rows"] == daily["rows"]
+        hourly = client.get(base + "/weather", params={"hourly": "true", "city": area["label"]}).json()
+        assert len(hourly["rows"]) == 7 and len(hourly["hourly"]) >= 167
+
+
+def seed_weather_provider(api_environment, monkeypatch):
     import json
     from urllib.parse import parse_qs, urlsplit
-
-    from openpyxl import load_workbook
-    from starlette.testclient import TestClient
     from src import weather
-    from src.react_api import create_app
 
     def provider(request, timeout):
         url = urlsplit(request.full_url)
@@ -6453,6 +6578,32 @@ def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, m
             INSERT INTO fp_outside.teams (team_name, team_type, city, state, active, created_at, updated_at)
             VALUES ('Outside weather team','Brand Enhancement','Outside Erie','OH',true,now(),now());
         """))
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_weather_browser_lifecycle(api_environment, monkeypatch, tmp_path):
+    import csv
+    from openpyxl import load_workbook
+    seed_weather_provider(api_environment, monkeypatch)
+    monkeypatch.setenv("FIELD_PLANNER_WEATHER_FIXTURE", str(tmp_path))
+    run_browser_workflow(monkeypatch, "weather_lifecycle.cjs")
+    for user in ("member", "manager", "admin"):
+        with (tmp_path / f"{user}-weather.csv").open(encoding="utf-8-sig") as f:
+            row, = csv.DictReader(f)
+        book = load_workbook(tmp_path / f"{user}-weather.xlsx", read_only=True)
+        try:
+            headers, values = book.active.values
+            assert values[headers.index("Severity")] == row["Severity"] == "Severe / Major Weather"
+            assert values[headers.index("Rain Timeframes")] == row["Rain Timeframes"] == "10 AM-12 PM"
+        finally:
+            book.close()
+
+
+def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, monkeypatch):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    seed_weather_provider(api_environment, monkeypatch)
     origin = "https://field-planner.example.test"
     headers = {"Origin": origin}
     route = "/api/workspaces/3/weather"
