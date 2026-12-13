@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { CalendarDays, Download, Plus } from 'lucide-react'
 import { Button, Panel, Stat } from './ui'
 import { Pending, post, useResource } from './live'
@@ -41,19 +41,26 @@ function Calendar({ rows, start, end }) {
   </div>
 }
 
-export default function Attendance({ workspace, role, onExpired, initial }) {
-  const [tab, setTab] = useState(initial?.managed ? 'Managed areas' : tabs[0])
+const views = ['calendar','add','summary','monthly','exports']
+export default function Attendance({ workspace, role, onExpired, initial, rememberView }) {
+  const [tab, setTab] = useState(initial?.managed ? 'Managed areas' : tabs[views.indexOf(initial?.view)] || tabs[0])
   const [calendar, setCalendar] = useState(false)
-  const [filters, setFilters] = useState(initialFilters)
-  const [month, setMonth] = useState(localDay.slice(0, 7))
+  const [filters, setFilters] = useState(initial?.start && initial?.end ? {...initialFilters,start:initial.start,end:initial.end} : initialFilters)
+  const [month, setMonth] = useState(initial?.month || localDay.slice(0, 7))
+  const reporting = tab === tabs[2] || tab === tabs[3]
+  useEffect(() => {
+    rememberView?.(views[tabs.indexOf(tab)], undefined, reporting ? {month} :
+      tab === tabs[0] && filters.start <= filters.end ? {start:filters.start,end:filters.end} : undefined)
+  }, [tab, reporting, month, filters.start, filters.end, rememberView])
   const [form, setForm] = useState(blank)
   const [revision, refresh] = useState(0)
   const [feedback, setFeedback] = useState(null)
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState(false)
   const base = 'workspaces/' + workspace + '/attendance'
-  const { data, error } = useResource(tab === 'Managed areas' ? null : base + '?' + new URLSearchParams({ ...filters, revision }), onExpired, true)
-  const report = useResource(tab === 'Managed areas' ? null : base + '/report?' + new URLSearchParams({ month, revision }), onExpired)
+  const needsEvents = tab === tabs[0] || tab === tabs[1]
+  const { data, error, pending } = useResource(needsEvents ? base + '?' + new URLSearchParams({ ...filters, revision }) : null, onExpired, true)
+  const report = useResource(reporting ? base + '/report?' + new URLSearchParams({ month, revision }) : null, onExpired)
   const field = key => value => setForm(previous => ({ ...previous, [key]: value }))
   const filter = key => value => setFilters(previous => ({ ...previous, [key]: value }))
 
@@ -89,10 +96,10 @@ export default function Attendance({ workspace, role, onExpired, initial }) {
         onClick={() => name === 'Add Event' ? openForm() : setTab(name)}>{name}</Button>)}
     </nav>
     {feedback && <p className="panel" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
-    {tab === 'Managed areas' ? <ManagedAttendance onExpired={onExpired} /> : !data ? <Pending error={error} /> : <>
+    {tab === 'Managed areas' ? <ManagedAttendance onExpired={onExpired} /> : needsEvents && !data ? <Pending error={error} /> : <>
     {tab === tabs[0] && <>
-      <div className="stats-grid">{['Call Off', 'PTO', 'Left Early', 'No Call No Show'].map((kind, index) =>
-        <Stat key={kind} label={kind} value={data.totals[kind]} detail="Days in the selected range" icon={CalendarDays} tone={['blue', 'green', 'orange', 'teal'][index]} />)}</div>
+      {!pending && !error && <div className="stats-grid">{['Call Off', 'PTO', 'Left Early', 'No Call No Show'].map((kind, index) =>
+        <Stat key={kind} label={kind} value={data.totals[kind]} detail="Days in the selected range" icon={CalendarDays} tone={['blue', 'green', 'orange', 'teal'][index]} />)}</div>}
       <Panel title="Employee availability" action={<Button icon={Plus} variant="primary" onClick={() => openForm()}>Add event</Button>}>
         <div className="attendance-fields">
           <Field label="From"><input type="date" value={filters.start} onChange={e => e.target.value && filter('start')(e.target.value)} /></Field>
@@ -103,7 +110,7 @@ export default function Attendance({ workspace, role, onExpired, initial }) {
           <Button onClick={() => setFilters(initialFilters)}>Reset filters</Button>
           <Button onClick={() => setCalendar(!calendar)}>{calendar ? 'Show list' : 'Show calendar'}</Button>
         </div>
-        {error ? <Pending error={error} /> : calendar
+        {pending || error ? <Pending error={error} /> : calendar
           ? <Calendar rows={data.calendar} start={filters.start} end={filters.end} />
           : <Grid columns={columns} rows={data.rows.map(row => ({ ...row, event_date: isoDay(row.event_date), end_date: isoDay(row.end_date || row.event_date) }))}
             id="id" action={row => <Button onClick={() => openForm(row)}>Edit</Button>} />}

@@ -133,7 +133,6 @@ function App() {
   const [scheduleLink, setScheduleLink] = useState(null)
   const initialRun = scheduleLink?.workspace === workspace ? scheduleLink.run : ''
   const savedHistory = page === 'Published schedules' && scheduleLink?.workspace === workspace && scheduleLink?.history === true
-  const route = page === 'Published schedules' && scheduleLink?.workspace === workspace ? scheduleLink.route : null
   const rememberRun = useCallback((run, history = false, route) => setScheduleLink(run ? { workspace, run: String(run), history, route } : null), [workspace])
   const [drilldown, setDrilldown] = useState(null)
   const context = drilldown?.workspace === workspace ? drilldown : null
@@ -141,7 +140,8 @@ function App() {
   const currentDirectory = directory?.workspace === workspace && directory.page === page ? directory : null
   const view = currentDirectory?.view
   const comparison = comparisonPages.has(page) || currentDirectory?.storage === 'database'
-  const rememberView = useCallback((view, storage) => setDirectory({workspace, page, view, storage}), [workspace, page])
+  const route = page === 'Published schedules' && scheduleLink?.workspace === workspace ? scheduleLink.route : currentDirectory?.dates
+  const rememberView = useCallback((view, storage, dates) => setDirectory({workspace, page, view, storage, dates}), [workspace, page])
   const manager = page === 'Manager tools' ? context?.manager || '' : ''
   const rememberTechnician = useCallback((technician, scope) => {
     setDrilldown({ workspace, technician, scope })
@@ -174,6 +174,13 @@ function App() {
     const requested = browserSelection()
     const allowed = current.workspaces.some(row => row.id === requested.workspace)
     setWorkspace(allowed ? requested.workspace : String(current.user.id))
+    if (allowed && requested.page === 'Call-Off & PTO') {
+      const start = scheduleDate(requested.start)
+      const end = scheduleDate(requested.end)
+      setDrilldown({workspace: requested.workspace, view: requested.view,
+        ...(start && end && start <= end && Date.parse(end)-Date.parse(start) <= 370*86400000 ? {start,end} : {}),
+        month: /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(requested.month) && requested.month >= '1900' && requested.month < '9999' ? requested.month : ''})
+    }
     if (allowed && ['Stores','Employees'].includes(requested.page)) {
       const views = ['import','add']
       if (requested.page === 'Employees') {
@@ -332,7 +339,7 @@ function App() {
           <Help key={page} playbook={page === 'Manager Playbook'} navigate={navigate} />
         </Suspense>}
         {page === 'Call-Off & PTO' && <Suspense fallback={<p role="status">Loading attendance…</p>}>
-          <Attendance key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} />
+          <Attendance key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />
         </Suspense>}
         {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]}
           role={session.user.role} onExpired={expire} initial={context} />}

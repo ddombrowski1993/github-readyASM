@@ -1,0 +1,66 @@
+const {chromium} = require('playwright')
+const assert = require('node:assert/strict')
+const origin = 'http://127.0.0.1:' + Number(process.argv[2])
+;(async()=>{
+  const browser = await chromium.launch()
+  try {
+    for (const [user,view,tab,legacy] of [['member','monthly','Monthly Report','Monthly Report'],
+      ['manager','summary','Employee Summary','Employee Summary'],['admin','calendar','Calendar & List','Calendar/List']]) {
+      const page = await browser.newPage({viewport:{width:user==='member'?390:1400,height:890}})
+      page.setDefaultTimeout(15000)
+      const calls = []
+      page.on('request',r=>{if(r.url().includes('/attendance')) calls.push(new URL(r.url()).pathname)})
+      await page.route('**/*',r=>r.request().url().startsWith(origin + '/') ? r.continue() : r.abort())
+      const button = name => page.getByRole('button',{name,exact:true})
+      const dates = view==='calendar'?'start=2024-02-01&end=2024-02-29':'month=2024-02'
+      await page.goto(origin + '/?page=Call-Off+%26+PTO&workspace=3&view='+view+'&'+dates)
+      await page.locator('[name=identifier]').fill(user)
+      await page.locator('[name=password]').fill('test-password')
+      await button('Sign in').click()
+      async function check() {
+        assert.equal(await button(tab).getAttribute('aria-pressed'),'true')
+        if(view==='calendar') assert.equal(await page.getByLabel('Through',{exact:true}).inputValue(),'2024-02-29')
+        else {
+          assert.equal(await page.getByLabel('Report month').inputValue(),'2024-02')
+          await page.getByRole('cell',{name:'2',exact:true}).first().waitFor()
+        }
+      }
+      await check()
+      assert.deepEqual(calls,['/api/workspaces/3/attendance'+(view==='calendar'?'':'/report')])
+      await page.locator('a[href*="fp_view='+view+'"]').click()
+      await page.getByRole('tab',{name:legacy,selected:true,exact:true}).waitFor()
+      if(view!=='calendar') await page.getByText(/monthly report · February 2024/).waitFor()
+      assert.equal(await page.locator('[data-testid=stException]').count(),0)
+      await page.getByRole('link',{name:'← Return to React Call-Off & PTO'}).click()
+      await check()
+      await button('Add Event').click()
+      const field = name => page.getByLabel(name,{exact:true})
+      await field('Employee').selectOption({label:'Field Technician'})
+      await field('Event type').selectOption('Left Early')
+      await field('Status').selectOption('Logged')
+      await field('Start date').fill('2025-04-07')
+      await field('End date').fill('2025-04-07')
+      await field('Notes').fill('Early departure '+user)
+      await button('Save entry').click()
+      const record = note => page.getByRole('row').filter({hasText:note+' '+user})
+      await record('Early departure').waitFor()
+      await page.reload()
+      await record('Early departure').getByRole('button',{name:'Edit'}).click()
+      await field('Status').selectOption('Approved')
+      await field('Notes').fill('Updated departure '+user)
+      await button('Save entry').click()
+      await record('Updated departure').getByText('Approved').waitFor()
+      await field('From').fill('2025-04-08')
+      await page.getByText(/End date cannot be before/).waitFor()
+      assert.equal(await record('Updated departure').count(),0)
+      await field('From').fill('2025-04-07')
+      await record('Updated departure').waitFor()
+      await button('Show calendar').click()
+      await page.getByText('Field Technician · Left Early').first().waitFor()
+      await button('Import / Export').click()
+      const [file] = await Promise.all([page.waitForEvent('download'),page.getByRole('link',{name:'CSV',exact:true}).click()])
+      assert.ok(require('node:fs').readFileSync(await file.path(),'utf8').includes('Updated departure '+user))
+      await page.close()
+    }
+  } finally {await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

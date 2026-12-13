@@ -11,7 +11,7 @@ from src.exports import download_table
 from src.manager_rollup import manager_rollup_query
 from src.models import CalloffPTO
 from src.pdf_reports import build_pdf_report, pdf_bytes
-from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, sidebar_nav
+from src.utils import apply_theme, attendance_comparison_dates, directory_comparison, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, page_header, sidebar_nav
 
 
 apply_theme()
@@ -80,13 +80,17 @@ if is_all_managed_view():
 ensure_database_or_stop()
 page_header("Call Off / PTO", "Track attendance events, approvals, employee summaries, and monthly reports.")
 
-tabs = st.tabs(["Add Event", "Calendar/List", "Employee Summary", "Monthly Report", "Import/Export"])
+comparison = attendance_comparison_dates()
+tabs = st.tabs(["Add Event", "Calendar/List", "Employee Summary", "Monthly Report", "Import/Export"],
+               default=directory_comparison("Call-Off & PTO") or "Add Event")
 emp_df = active_employees()
 today = date.today()
-month_start = date(today.year, today.month, 1)
-next_month = date(today.year + 1, 1, 1) if today.month == 12 else date(today.year, today.month + 1, 1)
-year_start = date(today.year, 1, 1)
-next_year = date(today.year + 1, 1, 1)
+month_start = date.fromisoformat(comparison["month"] + "-01") if "month" in comparison else today.replace(day=1)
+next_month = date(month_start.year + (month_start.month == 12), month_start.month % 12 + 1, 1)
+year_start = date(month_start.year, 1, 1)
+next_year = date(month_start.year + 1, 1, 1)
+if "month" in comparison:
+    st.caption(f"Employee summary and monthly report · {month_start:%B %Y}")
 
 with tabs[0]:
     saved_event = st.session_state.pop("calloff_saved_event", None)
@@ -122,8 +126,8 @@ with tabs[0]:
 
 with tabs[1]:
     c1, c2 = st.columns(2)
-    start_filter = c1.date_input("Start", value=date(date.today().year, date.today().month, 1))
-    end_filter = c2.date_input("End", value=date.today())
+    start_filter = c1.date_input("Start", value=date.fromisoformat(comparison["start"]) if "start" in comparison else today.replace(day=1))
+    end_filter = c2.date_input("End", value=date.fromisoformat(comparison["end"]) if "end" in comparison else today)
     records = safe_query(
         """
         select c.id, e.full_name as employee, t.team_name, c.event_type, c.event_date, c.end_date, c.status, c.approved_by, c.notes

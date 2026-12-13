@@ -939,6 +939,9 @@ def directory_comparison(page):
             or st.query_params.get("fp_page") != page or st.query_params.get("fp_workspace") != str(workspace)):
         return None
     view = st.query_params.get("fp_view")
+    if page == "Call-Off & PTO":
+        return {"calendar":"Calendar/List", "summary":"Employee Summary", "monthly":"Monthly Report",
+                "exports":"Import/Export", "add":"Add Event"}.get(view)
     if page == "Employees":
         sections = {"teams":"Teams", "inactive":"Inactive Employees", "import":"Import Employees", "add":"Add Employee"}
         if st.session_state.get("account_role") in ("Manager", "Admin"):
@@ -946,6 +949,23 @@ def directory_comparison(page):
         return sections.get(view)
     if page == "Stores":
         return {"import":"Upload Stores", "add":"Add Individual Store Manually"}.get(view)
+
+
+def attendance_comparison_dates():
+    view = directory_comparison("Call-Off & PTO")
+    try:
+        if view in ("Monthly Report", "Employee Summary"):
+            value = st.query_params.get("fp_month", "")
+            month = date.fromisoformat(value + "-01")
+            if 1900 <= month.year <= 9998 and month.isoformat()[:7] == value:
+                return {"month": value}
+        if view == "Calendar/List":
+            start, end = (date.fromisoformat(st.query_params.get(key, "")) for key in ("fp_start", "fp_end"))
+            if 1900 <= start.year and end.year <= 9998 and 0 <= (end-start).days <= 370:
+                return {"start": start.isoformat(), "end": end.isoformat()}
+    except (TypeError, ValueError):
+        pass
+    return {}
 
 
 def _comparison_run(page, workspace):
@@ -1011,8 +1031,10 @@ def hybrid_return_link(*, analytics_page=None):
     label = {"dashboard": "Dashboard", "equipment": "Equipment Reporting"}.get(page, page)
     workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
     params = {"page": page, "workspace": workspace or ""}
-    if page in ("Employees","Stores") and directory_comparison(page):
+    if page in ("Employees","Stores","Call-Off & PTO") and directory_comparison(page):
         params["view"] = st.query_params["fp_view"]
+        if page == "Call-Off & PTO":
+            params.update(attendance_comparison_dates())
     if page == "Manager tools" and st.session_state.get("manager_rollup_active"):
         original = st.session_state.get("_hybrid_manager_return")
         if original:

@@ -5362,6 +5362,14 @@ def test_hybrid_directory_browser(api_environment, tmp_path):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_hybrid_attendance_browser(api_environment, tmp_path):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""insert into fp_member.calloff_pto(employee_id,event_type,event_date,end_date,status,created_at,updated_at)
+            values(1,'PTO','2024-02-28','2024-03-02','Approved',now(),now())""")
+    run_hybrid_browser(tmp_path, "hybrid_attendance.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_hybrid_manager_browser(api_environment, tmp_path):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("create schema fp_manager; set local search_path to fp_manager")
