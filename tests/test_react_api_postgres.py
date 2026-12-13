@@ -6061,11 +6061,7 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where work_type='PMT'")) == 1
 
 
-def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_environment):
-    from openpyxl import load_workbook
-    from starlette.testclient import TestClient
-    from src.react_api import create_app
-
+def seed_calibration_route(api_environment):
     with api_environment.begin() as conn:
         conn.execute(text("""
             UPDATE fp_member.employees SET role='Calibration', home_latitude=40.1, home_longitude=-82.4,
@@ -6075,6 +6071,44 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
                                           active, created_at, updated_at)
             VALUES ('202','Calibration store near base',40.9,-82.8,2,true,now(),now());
         """))
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_calibration_browser_lifecycle(api_environment, monkeypatch, tmp_path):
+    import csv
+    from openpyxl import load_workbook
+    reader = pytest.importorskip("pypdf").PdfReader
+    seed_calibration_route(api_environment)
+    monkeypatch.setenv("FIELD_PLANNER_CAL_FIXTURE", str(tmp_path))
+    run_browser_workflow(monkeypatch, "calibration_lifecycle.cjs")
+    for user in ("member", "manager", "admin"):
+        for kind in ("draft", "published"):
+            book = load_workbook(tmp_path / f"{user}-{kind}.xlsx", read_only=True)
+            try:
+                rows = list(book.active.values)
+                assert [row[rows[0].index("store_number")] for row in rows[1:]] == ["202", "101"]
+                if kind == "published":
+                    assert rows[2][rows[0].index("completion_notes")] == f"Review {user}"
+            finally:
+                book.close()
+            pages = reader(tmp_path / f"{user}-{kind}.pdf").pages
+            report = " ".join(page.extract_text() for page in pages)
+            assert "101" in report and "202" in report
+        for kind in ("draft", "route"):
+            with (tmp_path / f"{user}-{kind}.csv").open(encoding="utf-8-sig") as f:
+                rows = list(csv.DictReader(f))
+            assert [row["store_number"] for row in rows] == ["202", "101"]
+            assert rows[-1]["schedule_date"].startswith("2027-01-12")
+        route = (tmp_path / f"{user}-route.html").read_text()
+        assert route.index("Store 202") < route.index("Store 101")
+
+
+def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_calibration_route(api_environment)
     origin = "https://field-planner.example.test"
     headers = {"Origin": origin}
     path = "/api/workspaces/3/calibration-planning"

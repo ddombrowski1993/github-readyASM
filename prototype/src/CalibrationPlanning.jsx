@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useState } from 'react'
 import { CalendarDays, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
 import { Pending, post, useResource } from './live'
-import { Grid } from './workflows'
+import { Grid, Pager } from './workflows'
 import { ManagedSchedule } from './ViewSchedule'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
@@ -26,7 +26,8 @@ const home = 'Technician Home Address'
 const base = 'Assigned Base City'
 const manual = 'Manual Start Location'
 const draftColumns = { schedule_date: 'Date', sequence_number: 'Stop', store_number: 'Store',
-  city: 'City', status: 'Status', distance_from_previous: 'Miles from previous' }
+  address: 'Address', city: 'City', status: 'Status', distance_from_previous: 'Miles from previous',
+  latitude: 'Latitude', longitude: 'Longitude', store_id: 'Store ID' }
 
 function Field({ label, ...props }) {
   return <label className="select-control">{label}<input aria-label={label} {...props} /></label>
@@ -107,8 +108,10 @@ function CalibrationDelete({ path, label, message, onDeleted, onExpired }) {
     <summary>{label}</summary>
     <form onSubmit={remove}>
       <p>{message}</p>
-      <Field label={'Type DELETE to confirm ' + label.toLowerCase()} value={confirmation} onChange={e => setConfirmation(e.target.value)} />
-      <Button type="submit" disabled={busy || confirmation !== 'DELETE'}>{label}</Button>
+      <div className="filterbar">
+        <Field label={'Type DELETE to confirm ' + label.toLowerCase()} value={confirmation} onChange={e => setConfirmation(e.target.value)} />
+        <Button type="submit" disabled={busy || confirmation !== 'DELETE'}>{label}</Button>
+      </div>
       {error && <p role="alert">{error}</p>}
     </form>
   </details>
@@ -180,11 +183,33 @@ function CalibrationPushback({ path, rows, workdays, onSaved, onExpired }) {
   </details>
 }
 
+function RunHistory({ runs, select }) {
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const matches = runs.filter(row => [row.id, row.schedule_name, row.technician, row.status, row.start_date, row.end_date]
+    .join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const current = Math.min(page, Math.max(1, Math.ceil(matches.length / 25)))
+  return <details>
+    <summary>Calibration schedule history ({runs.length})</summary>
+    <div className="filterbar">
+      <Field label="Search Calibration history" type="search" value={query}
+        onChange={event => { setQuery(event.target.value); setPage(1) }} />
+    </div>
+    <Grid id="id" columns={{ id: 'Run', schedule_name: 'Schedule', technician: 'Technician', start_date: 'Start',
+      end_date: 'End', status: 'Status' }}
+      rows={matches.slice((current - 1) * 25, current * 25).map(row => ({
+        ...row, start_date: row.start_date?.slice(0, 10), end_date: row.end_date?.slice(0, 10),
+      }))}
+      action={row => <Button onClick={() => select(String(row.id))}>Review run #{row.id}</Button>} />
+    <Pager page={current} total={matches.length} setPage={setPage} allowJump />
+  </details>
+}
+
 function PublishedCalibration({ workspace, revision, statuses, workdays, onExpired }) {
   const basePath = 'workspaces/' + workspace + '/calibration-published'
   const [runRevision, setRunRevision] = useState(0)
   const runs = useResource(basePath + '?revision=' + revision + ':' + runRevision, onExpired)
-  const [selection, setSelection] = useState('')
+  const [selection, setSelection] = useState(String(revision))
   const [item, setItem] = useState('')
   const [stopRevision, setStopRevision] = useState(0)
   const [saved, setSaved] = useState(false)
@@ -194,12 +219,16 @@ function PublishedCalibration({ workspace, revision, statuses, workdays, onExpir
   const path = run ? basePath + '/' + run.id : null
   const stops = useResource(path ? path + '?revision=' + stopRevision : null, onExpired)
   const stop = stops.data?.find(row => String(row.id) === item)
+  function selectRun(value) {
+    setSelection(value); setItem(''); setSaved(false); setDeleted(''); setPushed('')
+  }
   return <Panel title="Published Calibration schedules">
     {deleted && <p role="status">{deleted}</p>}
     {pushed && <p role="status">{pushed}</p>}
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No Calibration schedules have been published yet.</p> : <>
+      <RunHistory runs={runs.data} select={selectRun} />
       <div className="filterbar">
-        <Select label="Calibration schedule run" value={String(run.id)} onChange={value => { setSelection(value); setItem(''); setSaved(false) }}
+        <Select label="Calibration schedule run" value={String(run.id)} onChange={selectRun}
           options={runs.data.map(row => ({ value: String(row.id), label: row.schedule_name + ' · #' + row.id }))} />
         {['xlsx', 'pdf'].map(format => <a key={format} className="button" href={'/api/' + path + '?format=' + format}>
           <Download size={16} /> {format === 'xlsx' ? 'Published Excel' : 'Published PDF'}
@@ -294,7 +323,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
         const result = await post(path + '/publish', { ...recipe, confirm: confirmed, signature: draft.signature,
           name: name || 'Calibration · ' + selected.full_name + ' · ' + settings.start })
         reset()
-        setRevision(value => value + 1)
+        setRevision(result.id)
         setNotice('Published Calibration schedule #' + result.id + ' with ' + result.created + ' stops.')
       } else {
         const response = await fetch('/api/' + path + '/' + action, {
@@ -390,8 +419,12 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
           <Button icon={Download} disabled={busy} onClick={() => run('route-csv')}>Export Calibration route CSV</Button>
         </div>
         {editing && <DraftEditor draft={draft} statuses={options.data.statuses} busy={busy} save={changes => run('draft', changes)} />}
-        {map && <Suspense fallback={<Pending />}><GeographicMap title="Calibration draft map"
-          stores={draft.rows.map(row => ({ ...row, id: row.store_id }))}
+        {map && <Suspense fallback={<Pending />}>
+          <p>Dashed lines show stop order. Mileage is estimated from straight-line distances.</p>
+          <GeographicMap title="Calibration draft map"
+          routes={[draft.rows.map(row => [row.longitude, row.latitude])]}
+          numberFor={row => row.routeOrder}
+          stores={draft.rows.map((row, index) => ({ ...row, id: row.store_id, routeOrder: index + 1 }))}
           describe={row => ['Stop ' + row.sequence_number, row.schedule_date.slice(0, 10)]} /></Suspense>}
         <div className="filterbar">
           <Field label="Calibration schedule name" maxLength={200} value={name} onChange={e => setName(e.target.value)} />
@@ -402,7 +435,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
         </div>
       </>}
     </Panel>}
-    <PublishedCalibration workspace={workspace} revision={revision} statuses={options.data.statuses}
+    <PublishedCalibration key={revision} workspace={workspace} revision={revision} statuses={options.data.statuses}
       workdays={options.data.days} onExpired={onExpired} />
   </>
 }
