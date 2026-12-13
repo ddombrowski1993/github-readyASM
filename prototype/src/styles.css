@@ -435,3 +435,11 @@ td:last-child{border-radius:0 8px 8px 0}
 .excel-options label { display:flex; align-items:center; gap:8px; min-height:42px; font-size:.9rem }
 .excel-options input[type=checkbox] { width:18px; height:18px; accent-color:#087758; flex-shrink:0 }
 @media(max-width:650px) { .team-exports .button {width:100%} }
+.route-tools { border:0; padding:0; margin:0; min-width:0 }
+.route-tools .route-order { max-height:400px; overflow:auto; padding:4px }
+.route-tools .route-order li { flex-wrap:wrap; gap:6px }
+.route-tools .route-order .button[aria-pressed=true] { outline:2px solid var(--green); outline-offset:1px }
+.route-arrow span {display:block;text-align:center;font:700 18px/20px sans-serif;text-shadow:0 1px 2px white,0 -1px 2px white}
+.technician-route {background:var(--base);border-radius:8px;padding:12px;min-width:0;margin-top:12px}
+.technician-route .button {white-space:normal;max-width:100%;height:auto;min-height:40px}
+.technician-route .route-tools {width:100%;max-width:100%}

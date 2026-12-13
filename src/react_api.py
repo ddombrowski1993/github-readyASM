@@ -3117,11 +3117,15 @@ def process_pmt_change(request, data):
 
 
 def pmt_planning_properties(request):
-    schema = workspace_schema(request)
+    from src import react_pmt_routes
+
+    actor, _, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         if request.query_params.get("locations") == "1":
             return safe_json(react_pmt_planning.missing_locations(session))
-        return safe_json(react_pmt_planning.properties(session))
+        result = react_pmt_planning.properties(session)
+        result["saved_route"] = react_pmt_routes.stored(session, react_pmt_routes.draft_key(actor, request.path_params["workspace"]))
+        return safe_json(result)
 
 
 async def pmt_planning_action(request):
@@ -3202,6 +3206,27 @@ def process_pmt_planning(request, data, upload=None, context=None):
             preview = partial(react_pmt_planning.draft_preview, session, data, temporary=temporary)
             if operation == "draft":
                 return JSONResponse(preview())
+            if operation in ("save-route", "discard-route"):
+                from src import react_pmt_routes
+
+                actor = confirm_workspace_access(request, session, actor, slug)
+                discard = operation == "discard-route"
+                if discard and data.get("confirm") is not True:
+                    raise ApiError(400, "Confirm discarding this saved draft.")
+                if data.get("preview_route") is not None:
+                    raise ApiError(400, "Finish ordering the route before saving.")
+                if temporary is not None:
+                    raise ApiError(400, "Save workbook assignments before saving route choices.")
+                if not discard and data.get("pending") is not None:
+                    proposal = data["pending"]
+                    if not isinstance(proposal, dict) or proposal.get("mode") != "custom" or proposal.get("complete"):
+                        raise ApiError(400, "Select a custom route to save in progress.")
+                    react_pmt_planning.draft_preview(session, {**data, "preview_route": proposal})
+                result = {} if discard else preview()
+                key = react_pmt_routes.draft_key(actor, request.path_params["workspace"])
+                result["saved_route"] = react_pmt_routes.store(session, key, data, discard)
+                session.commit()
+                return JSONResponse(result)
             variant = operation.removeprefix("draft-")
             if operation.startswith("draft-") and variant in react_pmt_planning.DRAFT_EXPORTS:
                 extension = react_pmt_planning.DRAFT_EXPORTS[variant]
@@ -3217,6 +3242,11 @@ def process_pmt_planning(request, data, upload=None, context=None):
             if operation in {"publish-" + action for action in react_pmt_planning.PUBLISH_ACTIONS}:
                 if operation != "publish-" + str(data.get("publication", "new-cycle")):
                     raise ApiError(400, "Review the chosen publication option before saving.")
+                if data.get("saved_version"):
+                    from src import react_pmt_routes
+
+                    key = react_pmt_routes.draft_key(actor, request.path_params["workspace"])
+                    react_pmt_routes.store(session, key, data, discard=True, publishing=True)
                 return JSONResponse(preview(actor=actor["email"] or actor["username"]))
             if operation == "locate":
                 return JSONResponse(react_pmt_planning.locate(session, data))

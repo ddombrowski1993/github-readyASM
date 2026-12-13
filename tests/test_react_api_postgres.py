@@ -12449,3 +12449,116 @@ def test_team_export_center_browser(api_environment, monkeypatch, tmp_path):
     assert any("101" in map(str, row) for sheet in package for row in sheet.values)
     pdf = (tmp_path / "team.pdf").read_bytes()
     assert pdf.startswith(b"%PDF") and len(pdf) > 1000
+
+
+def seed_draft_routes(engine):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update employees set home_latitude=40, home_longitude=-82 where id=1;
+            update pmt_carryover_stores set routing_priority=false;
+            insert into stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('202',40.2,-82,1,true,now(),now()),('303',40.21,-82.4,1,true,now(),now()),
+                   ('404',40.6,-82,1,true,now(),now()),('505',41,-82,2,true,now(),now());
+            insert into calloff_pto(employee_id,event_date,end_date,event_type,status,created_at,updated_at)
+            values(1,'2030-03-04','2030-03-04','PTO','Approved',now(),now());
+        """)
+
+
+def test_draft_route_sequences(api_environment, monkeypatch):
+    import csv
+    from openpyxl import load_workbook
+    from reportlab import rl_config
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.pmt_planning import DAILY_LIMIT
+    from src.scheduler import haversine_miles
+
+    seed_draft_routes(api_environment)
+    monkeypatch.setattr(rl_config, "pageCompression", 0)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-planning/"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        params = {"start":"2030-03","end":"2030-04","default_target":2,"direction":"North to South",
+                  "mode":DAILY_LIMIT,"daily_limit":1,"technicians":[{"id":1},{"id":2}],"name":"Route test"}
+
+        def post(operation="draft", **extra):
+            return client.post(base + operation, json={**params, **extra})
+
+        def route(data, key=1):
+            return sorted([row for row in data["draft"] if row["employee_id"] == key],
+                          key=lambda r:(r["month_start"],r["sequence_number"]))
+
+        generated = post().json()
+        original = route(generated)
+        ids = [row["store_id"] for row in original]
+        assert len(ids) == 4 and len(set(ids)) == 4
+        params["source_version"] = generated["draft_version"]
+        reverse = {"employee_id":1,"mode":"reverse"}
+        check = post(preview_route=reverse).json()
+        assert check["stores"] == ids[::-1] and not check["conflicts"], check
+        assert post(preview_route={**reverse,"locked":[ids[0]]}).json()["conflicts"]
+        assert post(route_choices=[{**reverse,"locked":[ids[0]]}]).status_code == 400
+        result = post(route_choices=[reverse]).json()
+        assert [row["store_id"] for row in route(result)] == ids[::-1]
+        assert [row["schedule_date"][:10] for row in route(result)] == ["2030-03-01","2030-03-05","2030-04-01","2030-04-02"]
+        assert route(result,2) == route(generated,2)
+        assert check["after"]["outbound"] == round(haversine_miles(40,-82,original[-1]["latitude"],original[-1]["longitude"]),1)
+        assert post(route_choices=[{"employee_id":1,"mode":"recommended"}]).json()["draft"] == generated["draft"]
+        custom = {"employee_id":1,"mode":"custom","stores":[ids[1],ids[3]]}
+        partial = post(preview_route=custom).json()
+        assert partial["remaining"] == 2 and partial["difference"] is None
+        assert post(preview_route={**custom,"stores":[]}).json()["remaining"] == 4
+        filled = post(preview_route={**custom,"complete":True}).json()
+        assert filled["stores"][:2] == custom["stores"] and set(filled["stores"]) == set(ids)
+        for malformed in (custom["stores"],ids[:-1]+[5],ids[:-1]+[ids[0]],ids[:-1]+[True],ids[:-1]+[999]):
+            assert post("publish-review",route_choices=[{**custom,"stores":malformed}]).status_code == 400
+        pending = post("save-route",pending=custom).json()["saved_route"]
+        assert pending["pending"] == custom
+        unedited = post("publish-review").json()
+        assert post("publish-new-cycle", confirm=True, signature=unedited["signature"],
+                    saved_version=pending["version"]).status_code == 409
+        assert client.get(base[:-1]).json()["saved_route"] == pending
+        params["saved_version"] = pending["version"]
+        params["route_choices"] = [{**custom,"stores":filled["stores"]}]
+        updated = post("save-route").json()
+        saved_route = updated["saved_route"]
+        assert client.get(base[:-1]).json()["saved_route"] == saved_route
+        assert post("save-route").status_code == 409
+        assert post("discard-route",saved_version=saved_route["version"]).status_code == 400
+        assert client.post("/api/login", json={"identifier":"admin","password":"test-password"}).is_success
+        assert client.get(base[:-1]).json()["saved_route"] is None
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        assert client.post(base+"draft",json=saved_route["inputs"]).json()["draft"] == updated["draft"]
+        assert [row["store_id"] for row in route(updated)] == filled["stores"]
+        params["saved_version"] = saved_route["version"]
+        params["draft_version"] = updated["draft_version"]
+        assert post(source_version="stale").status_code == 409
+        expected = [row["store_number"] for row in route(updated)]
+        filters = {"map_employee":1,"map_start":"2030-03","map_end":"2030-04"}
+        csv_rows = csv.DictReader(post("draft-route-csv",**filters).content.decode("utf-8-sig").splitlines())
+        assert [row["store_number"] for row in csv_rows] == expected
+        html = post("draft-map",**filters).text
+        assert sorted(expected,key=lambda n:html.index("Store "+n)) == expected
+        book = load_workbook(BytesIO(post("draft-xlsx",report_employee=1).content))
+        assert [r[3] for r in list(book["Full Team"].values)[1:]] == expected
+        pdf = post("draft-pdf",report_employee=1).content
+        assert pdf.startswith(b"%PDF") and all(n.encode() in pdf for n in expected)
+        review = post("publish-review").json()
+        assert not review["issues"] and not review["blocked"]
+        assert post("publish-new-cycle",confirm=False,signature=review["signature"]).status_code == 409
+        assert client.get(base[:-1]).json()["saved_route"] == saved_route
+        saved = post("publish-new-cycle",confirm=True,signature=review["signature"]).json()
+        assert client.get(base[:-1]).json()["saved_route"] is None
+        with api_environment.connect() as conn:
+            actual = conn.execute(text("""select store_id from fp_member.schedule_items where pmt_schedule_run_id=:run
+                and employee_id=1 order by schedule_date,sequence_number"""),{"run":saved["run_id"]}).scalars().all()
+            assert actual == filled["stores"]
+            assert conn.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=1")) == 4
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_pmt_sequences_browser(api_environment, monkeypatch):
+    seed_draft_routes(api_environment)
+    run_browser_workflow(monkeypatch, "pmt_sequences.cjs", timeout=480)

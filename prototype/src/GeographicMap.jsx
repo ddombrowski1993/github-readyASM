@@ -186,9 +186,21 @@ export default function GeographicMap({
       }
     }
     routes.forEach((route, index) => {
-      if (route.length > 1) L.polyline(route.map(([longitude, latitude]) => [latitude, longitude]), {
-        color: routeColors?.[index] || ROUTE_COLORS[index % ROUTE_COLORS.length], weight: 3, opacity: .85, dashArray: '7 6', interactive: false,
-      }).addTo(layers.routes)
+      if (route.length < 2) return
+      const line = route.map(([longitude, latitude]) => [latitude, longitude])
+      if (line.some(([lat,lon])=>!located({latitude:lat,longitude:lon}))) return
+      const color = routeColors?.[index] || ROUTE_COLORS[index % ROUTE_COLORS.length]
+      L.polyline(line, { color, weight: 3, opacity: .85, dashArray: '7 6', interactive: false }).addTo(layers.routes)
+      if (!routeColors || line.length !== 2) return
+      const [start,end] = line.map(point=>map.project(point,zoom))
+      if (start.distanceTo(end) < 58) return
+      const center = map.unproject(start.add(end).divideBy(2),zoom)
+      const arrow = document.createElement('span')
+      arrow.textContent = '➤'
+      arrow.style.color = color
+      arrow.style.transform = 'rotate('+Math.atan2(end.y-start.y,end.x-start.x)+'rad)'
+      L.marker(center, {interactive:false, keyboard:false, zIndexOffset:-500,
+        icon:L.divIcon({className:'route-arrow',html:arrow,iconSize:[20,20]})}).addTo(layers.routes)
     })
     for (const base of bases.filter(located)) {
       const pin = document.createElement('span')

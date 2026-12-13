@@ -215,6 +215,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         override = release.get("target")
         if included is not None:
             if (not isinstance(included, list) or not included or any(type(item) is not int for item in included)
+                    or len(included) != len(set(included))
                     or not set(included) <= set(rows["store_id"])):
                 raise TerritoryConflict("A selected store is unavailable or no longer assigned to the technician.")
             rows = rows[rows["store_id"].isin(included)]
@@ -265,11 +266,25 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         data.get("avoid_holidays", True) is True, data.get("avoid_pto", True) is True, mode, territories, workday=workday, query=query,
     )
     owner_changes = []
-    if "source_version" in data:
+    # Hash the same disambiguated labels as the initial browser response.
+    roster = distinguish_technicians(summary.rename(columns={"technician_name": "technician"}))
+    labels = roster.set_index("employee_id")["technician"]
+    summary["technician_name"] = roster["technician"]
+    for frame in (draft, overflow):
+        if not frame.empty and {"employee_id", "technician"} <= set(frame):
+            frame["technician"] = frame["employee_id"].map(labels).fillna(frame["technician"])
+    choices = data.get("route_choices", [])
+    if not isinstance(choices, list):
+        raise ValueError("Choose routes for the selected technicians.")
+    proposal = data.get("preview_route")
+    if proposal is not None and (actor is not None or review or export_format):
+        raise ValueError("Apply or discard the current route preview first.")
+    if "source_version" in data or choices or proposal is not None:
         source = {"targets": json_records(summary), "draft": json_records(draft),
                   "unscheduled": json_records(overflow), "owner_changes": []}
-        if data["source_version"] != sha256(json.dumps(source, sort_keys=True).encode()).hexdigest():
+        if data.get("source_version") != sha256(json.dumps(source, sort_keys=True).encode()).hexdigest():
             raise TerritoryConflict("Draft inputs changed. Regenerate the schedule before editing.")
+    generated = draft
     if "edits" in data:
         draft = apply_draft_edits(draft, data["edits"], start, end, target_values, by_tech, directions)
         if "original_employee_id" in draft:
@@ -281,12 +296,20 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
                 limit, available = planning.limited_workdays(mode, month, int(employee), query=query)
                 if not group["schedule_date"].isin(available).all() or group["schedule_date"].value_counts().max() > limit:
                     raise ValueError("Check availability and the daily stop limit for " + group.iloc[0]["technician"] + ".")
-    roster = distinguish_technicians(summary.rename(columns={"technician_name": "technician"}))
-    labels = roster.set_index("employee_id")["technician"]
-    summary["technician_name"] = roster["technician"]
-    for frame in (draft, overflow):
-        if not frame.empty and {"employee_id", "technician"} <= set(frame):
-            frame["technician"] = frame["employee_id"].map(labels).fillna(frame["technician"])
+    if owner_changes:
+        draft["technician"] = draft["employee_id"].map(labels)
+    comparisons = []
+    if choices or proposal is not None:
+        from src.react_pmt_routes import apply_choices
+
+        # Date overrides remain fixed even when the editor changes other stops.
+        if data.get("edits") and not draft.empty:
+            dates = generated.set_index("store_id").schedule_date
+            draft["fixed_date"] = draft.schedule_date.where(draft.schedule_date.ne(draft.store_id.map(dates)), None)
+        if proposal is not None:
+            return apply_choices(draft, choices, proposal)
+        draft, comparisons = apply_choices(draft, choices)
+        draft = draft.drop(columns="fixed_date", errors="ignore")
     payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow),
                "owner_changes": owner_changes}
     draft_version = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
@@ -296,6 +319,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         return export_draft(draft, overflow, data, export_format)
     if not review and actor is None:
         payload["draft_version"] = draft_version
+        payload["route_comparisons"] = comparisons
         payload["months"] = []
         payload["routes"] = []
         if not draft.empty:
@@ -324,6 +348,10 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
                     routes, _ = planning.pmt_monthly_routes(candidates, target_values[employee], months,
                                                            planning.PMT_RECOMMENDED_ROUTE)
                     recommended = planning.pmt_full_route_miles(pd.concat(routes)) if routes else None
+                custom = next((item for item in comparisons if item["employee_id"] == employee), None)
+                if custom:
+                    recommended = custom["before"]["between"]
+                    chosen = custom["mode"].title() + " · " + chosen
                 payload["routes"].append({
                     "employee_id": int(employee), "technician": stops.iloc[0]["technician"], "direction": chosen,
                     "within": round(float(stops["miles_from_previous_stop"].sum()), 1),
@@ -353,6 +381,12 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     if owner_changes and action != "new-cycle":
         raise ValueError("Publish reviewed ownership changes with Start a New Cycle.")
     payload.update(publication_review(session, draft, current, target_values, earliest, latest, action, lock=actor is not None))
+    if comparisons:
+        protected = {row["store_id"] for row in payload["overlaps"]
+                     if not row["can_archive"] or row["action"] == "Keep and skip duplicate"}
+        selected = {key for item in comparisons for key in item["stores"]}
+        if selected & protected:
+            payload["blocked"] = "Some route stops would be skipped because of saved work. Review the schedule before publishing."
     if owner_changes:
         moved = {row["id"] for row in owner_changes}
         if any(row["store_id"] in moved and not row["can_archive"] for row in payload["overlaps"]):

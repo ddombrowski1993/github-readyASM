@@ -3,6 +3,7 @@ import { shade } from './assignmentLayer'
 import React, { lazy, Suspense, useState } from 'react'
 import PlanningScope from './PlanningScope'
 import PmtExportReview from './PmtExportReview'
+import PmtSequence from './PmtSequence'
 import { ArrowDown, ArrowUp, CalendarDays, GripVertical, MapPin } from 'lucide-react'
 import { Grid, Pager } from './workflows'
 import { api, Pending, post, useResource } from './live'
@@ -158,6 +159,12 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
   const [generating, setGenerating] = useState(false)
   const [review, setReview] = useState(null)
   const [edits, setEdits] = useState([])
+  const [choices, setChoices] = useState([])
+  const [pendingRoute, setPendingRoute] = useState(null)
+  const [savedRoute, setSavedRoute] = useState(temporary ? null : data.saved_route)
+  const [resumed, setResumed] = useState(false)
+  const source = draft?.source_version || draft?.draft_version
+  const ordering = choices.length ? {route_choices:choices,source_version:source} : {}
   const [editorOpen, setEditorOpen] = useState(false)
   const [runName, setRunName] = useState('')
   const [publishConfirmed, setPublishConfirmed] = useState(false)
@@ -192,7 +199,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
   const missingHome = homeBased.filter(row => !row.has_home)
   const missingRelease = selected.some(row => !(stores[row.id] ?? row.stores).length)
   const ready = !missingHome.length && targetsValid && validTarget(Number(target)) && months >= 1 && months <= 12 && !missingRelease
-  function invalidate() { setDraft(null); setEdits([]); setEditorOpen(false); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
+  function invalidate() { setChoices([]); setPendingRoute(null); setResumed(false); setDraft(null); setEdits([]); setEditorOpen(false); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
   function draftParameters() {
     return {
       start, end, mode, direction, default_target: Number(target), use_saved: useSaved, ...options,
@@ -208,6 +215,75 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
       })),
     }
   }
+  async function resume() {
+    const inputs = savedRoute.inputs
+    setBusy(true); setProblem('')
+    try {
+      const updated = await api(endpoint+'/draft',request(inputs))
+      const people = [...inputs.technicians,...inputs.receivers]
+      setLocations(false)
+      setStart(inputs.start); setEnd(inputs.end); setMode(inputs.mode); setDirection(inputs.direction)
+      setTarget(inputs.default_target); setUseSaved(inputs.use_saved); setDailyLimit(inputs.daily_limit)
+      setOptions({avoid_weekends:inputs.avoid_weekends,avoid_holidays:inputs.avoid_holidays,avoid_pto:inputs.avoid_pto})
+      setDisabled(data.technicians.filter(row=>!inputs.technicians.some(t=>t.id===row.id)).map(row=>row.id))
+      setReceiverIds(inputs.receivers.map(t=>t.id))
+      setOverrides(Object.fromEntries(people.map(t=>[t.id,t.target])))
+      setDirections(Object.fromEntries(people.map(t=>[t.id,t.direction])))
+      setStores(Object.fromEntries(inputs.technicians.map(t=>[t.id,t.stores])))
+      setEdits(inputs.edits); setChoices(inputs.route_choices); setRunName(inputs.name)
+      setDraft({...updated,source_version:inputs.source_version})
+      setPendingRoute(savedRoute.pending || null)
+      setReview(null); setResumed(true); setNotice('Saved draft restored and checked against current assignments.')
+    } catch(error) {
+      if (error.status===401) onExpired()
+      else setProblem(error.message)
+    } finally { setBusy(false) }
+  }
+  async function discardSaved() {
+    if (!window.confirm('Discard your saved route draft for this workspace? Published schedules will be preserved.')) return
+    setBusy(true)
+    try {
+      await post(endpoint+'/discard-route',{confirm:true,saved_version:savedRoute.version})
+      setSavedRoute(null)
+      if (resumed) invalidate()
+    } catch(error) {
+      if (error.status===401) onExpired()
+      else setProblem(error.message)
+    } finally {setBusy(false)}
+  }
+  async function previewOrder(proposal,signal) {
+    try {
+      return await api(endpoint+'/draft',{...request({...draftParameters(),edits,source_version:source,preview_route:proposal}),signal})
+    } catch(error) {
+      if(error.status===401) onExpired()
+      throw error
+    }
+  }
+  async function saveOrder(item, unfinished=false) {
+    if (savedRoute && !resumed && !window.confirm('Replace your earlier saved route draft for this workspace?')) return
+    const next = unfinished ? choices : [...choices.filter(choice=>choice.employee_id!==item.employee_id),item]
+    setBusy(true); setProblem('')
+    try {
+      const updated = await post(endpoint+'/save-route',{...draftParameters(),name:effectiveName,edits,
+        ...(unfinished && {pending:item}),route_choices:next,source_version:source,saved_version:savedRoute?.version})
+      setSavedRoute(updated.saved_route); setResumed(true); setChoices(next)
+      setDraft({...updated,source_version:source})
+      if (unfinished) {
+        setNotice('Custom order saved in progress. Finish and apply the sequence before publishing.')
+        return
+      }
+      setPendingRoute(null)
+      setNotice('Route saved in your draft. Review the monthly stops before publishing.')
+    } catch(error) {
+      if(error.status===401) onExpired()
+      else setProblem(error.message)
+    } finally {setBusy(false)}
+  }
+  const sequence = temporary || editorOpen ? null : {
+    choices:draft?.route_comparisons || [], pending:pendingRoute,
+    begin:item=>{setReview(null);setPublishConfirmed(false);setPendingRoute(item);setNotice('')},
+    save:saveOrder, preview:previewOrder, cancel:()=>resumed && savedRoute?.pending ? invalidate() : setPendingRoute(null), targets:capacity,
+  }
   async function submit(event) {
     event.preventDefault()
     if (busy || !ready) return
@@ -215,6 +291,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
     setBusy(true)
     setGenerating(true)
     try {
+      setLocations(false)
       setDraft(await api(endpoint + '/draft', request(draftParameters())))
       setNotice('Draft generated. Review stops and unscheduled work before publishing.')
     } catch (error) {
@@ -226,10 +303,11 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
     setBusy(true); setProblem(''); setNotice('')
     try {
       const result = await api(endpoint + (save ? '/publish-' + publication : '/publish-review'), request({
-        ...draftParameters(), edits, publication, name: effectiveName, draft_version: draft.draft_version,
+        ...draftParameters(), ...ordering, ...(resumed && {saved_version:savedRoute?.version}), edits, publication, name: effectiveName, draft_version: draft.draft_version,
         ...(save ? { confirm: publishConfirmed, confirm_assignments: confirmOwners, signature: review.signature } : {}),
       }))
       if (save) {
+        if (resumed) setSavedRoute(null)
         invalidate()
         if (review.owner_changes.length) { setStores({}); setReceiverIds([]) }
         onPublished(result.run_id)
@@ -255,6 +333,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
       setDraft({ ...updated, source_version })
       if (updated.owner_changes.length) setPublication('new-cycle')
       setEdits(changes)
+      setChoices([])
       setEditorOpen(false)
       setNotice('Draft changes applied. Review the updated stops before publishing.')
     } catch (error) {
@@ -266,7 +345,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
     setBusy(true); setProblem('')
     try {
       const response = await fetch('/api/' + endpoint + '/draft-' + format,
-        request({ ...draftParameters(), edits, draft_version: draft.draft_version, ...filters }))
+        request({ ...draftParameters(), ...ordering, edits, draft_version: draft.draft_version, ...filters }))
       if (response.status === 401) { onExpired(); return }
       if (!response.ok) {
         const body = await response.json().catch(() => ({}))
@@ -302,13 +381,18 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
     reviewAnchor.current?.focus()
     reviewAnchor.current?.scrollIntoView({block:'start'})
   }}>Review draft schedule</Button>} subtitle="Choose the cycle, release stores, and review the generated stops and overflow.">
-    {!temporary && <Button icon={MapPin} disabled={busy} onClick={() => setLocations(!locations)}>
+    {savedRoute && <div className="filterbar">
+      <strong>Saved route draft · {savedRoute.inputs.start} – {savedRoute.inputs.end}</strong>
+      {!draft && <Button disabled={busy} onClick={resume}>Resume saved draft</Button>}
+      <Button disabled={busy || !!pendingRoute} onClick={discardSaved}>Discard saved draft</Button>
+    </div>}
+    {!temporary && <Button icon={MapPin} disabled={busy || !!pendingRoute} onClick={() => setLocations(!locations)}>
       {locations ? 'Close home locations' : 'Missing home locations'}
     </Button>}
     {locations && <Suspense fallback={<Pending />}><PmtLocations endpoint={endpoint} onExpired={onExpired}
       onSaved={() => { invalidate(); refresh() }} busy={busy} setBusy={setBusy} /></Suspense>}
     <form onSubmit={submit}>
-      <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <fieldset disabled={busy || !!pendingRoute} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <div className="inline-edit">
         <label>Start month<input type="month" value={start} required onChange={event => { setStart(event.target.value); invalidate() }} /></label>
         <label>End month<input type="month" value={end} required onChange={event => { setEnd(event.target.value); invalidate() }} /></label>
@@ -393,15 +477,16 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
         <span>Monthly targets · {[...new Set(capacity.map(row => row.monthly_target))].join(', ')}</span>
       </div>
       <p className="thresholds">Draft preview · {draft.draft.length} stops proposed · {draft.unscheduled.length} unscheduled</p>
-      {!!draft.routes.length && <>
+      {!pendingRoute && !!draft.routes.length && <>
         <h3>Route comparison</h3>
         <p className="thresholds">Estimated straight-line miles between stores, including links between months. Home travel is excluded. A single stop has no mileage to compare.</p>
         <Grid id="employee_id" rows={draft.routes} columns={{ technician: 'Technician', direction: 'Route choice',
           stops: 'Stops', within: 'Miles within months', miles: 'Full route miles', recommended: 'Recommended route miles' }} />
       </>}
-      {!!draft.draft.length && <SchedulePreview rows={draft.draft} overflow={draft.unscheduled} technicians={data.technicians} months={draft.months} dateField="schedule_date"
+      {!!draft.draft.length && <SchedulePreview sequence={sequence} rows={draft.draft} overflow={draft.unscheduled} technicians={data.technicians} months={draft.months} dateField="schedule_date"
         orderField="sequence_number" technicianField="technician" download={downloadDraft} busy={busy || editorOpen}
         useRange={(first, last) => { setStart(first); setEnd(last); setRunName(''); invalidate() }} />}
+      {!pendingRoute && <>
       {!!draft.unscheduled.length && <Grid id="store_id" rows={draft.unscheduled.map(row => ({ ...row,
         'Last Scheduled Month': row['Last Scheduled Month']?.slice(0, 7),
         'Last Completed Date': row['Last Completed Date']?.slice(0, 10),
@@ -458,6 +543,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
           <Button variant="primary" disabled={busy || !publishConfirmed || (!!review.owner_changes.length && !confirmOwners)} onClick={() => publish(true)}>{choice.save}</Button>
         </>}
       </Panel>}
+      </>}
     </>}
   </Panel>
 }
@@ -731,9 +817,9 @@ function PriorityRoute({ data, endpoint, onExpired, refresh }) {
   </Panel>
 }
 
-function SchedulePreview({ rows, overflow = [], technicians = [], dateField, orderField, technicianField, months, download, useRange, busy }) {
+function SchedulePreview({ sequence, rows, overflow = [], technicians = [], dateField, orderField, technicianField, months, download, useRange, busy }) {
   const [show, setShow] = useState(false)
-  const [technician, setTechnician] = useState('')
+  const [technician, setTechnician] = useState(() => String(sequence?.pending?.employee_id ?? ''))
   const [first, setFirst] = useState('')
   const [last, setLast] = useState('')
   const [highlight, setHighlight] = useState(null)
@@ -801,10 +887,10 @@ function SchedulePreview({ rows, overflow = [], technicians = [], dateField, ord
   const filters = { map_employee: Number(selectedOwner), map_start: start, map_end: end }
   return <>
     <div className="map-selection">
-      <Select label="Preview technician" value={selectedOwner} options={[{ label: 'All technicians', value: '' },
+      <Select label="Preview technician" disabled={!!sequence?.pending} value={selectedOwner} options={[{ label: 'All technicians', value: '' },
         ...Array.from(names, ([value, label]) => ({ value, label }))]}
         onChange={id => { setTechnician(id); setFirst(''); setLast(''); setHidden([]); setHighlight(null) }} />
-      {months && <>
+      {months && !sequence?.pending && <>
         <Select label="Route start month" value={start} options={dates} onChange={value => {
           setFirst(value)
           if (value > end) setLast(value)
@@ -812,8 +898,13 @@ function SchedulePreview({ rows, overflow = [], technicians = [], dateField, ord
         <Select label="Route end month" value={end} options={dates.filter(month => month >= start)} onChange={setLast} />
         <Button disabled={busy} onClick={() => useRange(start, end)}>Use range for next draft</Button>
       </>}
-      <Button icon={MapPin} onClick={() => setShow(!show)}>{show ? 'Hide draft map' : 'Show draft map'}</Button>
+      {!sequence?.pending && <Button icon={MapPin} onClick={() => setShow(!show)}>{show ? 'Hide draft map' : 'Show draft map'}</Button>}
     </div>
+    {sequence && selectedOwner && <PmtSequence key={selectedOwner} rows={scoped} owner={selectedOwner} {...sequence} busy={busy}
+      target={sequence.targets.find(row=>String(row.employee_id)===selectedOwner)?.monthly_target}
+      choice={sequence.choices.find(row=>String(row.employee_id)===selectedOwner)}/>}
+    {sequence && !selectedOwner && <p>Choose a technician to review the full cycle, reverse the route or set a custom order.</p>}
+    {!sequence?.pending && <>
     {months && <>
       <p>{visible.length} stops · {previous.size} technicians · {within.toFixed(1)} miles within months · {full.toFixed(1)} full route miles</p>
       <details><summary>Monthly routes and store order</summary>
@@ -863,6 +954,7 @@ function SchedulePreview({ rows, overflow = [], technicians = [], dateField, ord
         priorityLabel: row.Priority ? 'Priority' : 'Normal' }))}
         columns={{ routeOrder: 'Overall stop', store_number: 'Store', priorityLabel: 'Priority', Reason: 'Reason',
           [technicianField]: 'Technician', 'Proposed Month': 'Month', [dateField]: 'Date', [orderField]: 'Stop' }} />}
+    </>}
   </>
 }
 
