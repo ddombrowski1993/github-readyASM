@@ -807,9 +807,20 @@ def preview_store_upload(request, actor, schema, filename, content, kind):
             raise ApiError(409, "Review the current workbook and mapping before importing.")
         return commit_store_import(request, actor, schema, mapped, kind)
     preview["fingerprint"] = fingerprint
-    if kind == "stores" and not params.get("format"):
+    if kind == "stores" and params.get("format") in (None, "replacement"):
+        from src.react_stores import replacement_preview
+        full = params.get("format") == "replacement"
         with workflows.workspace_session(request.app.state.engine, schema) as session:
             preview["active_stores"] = session.scalar(text("select count(*) from stores where active"))
+            preview["replacement"] = replacement_preview(session, schema, mapped, full=full)
+        if full:
+            import pandas as pd
+            impact = preview["replacement"]
+            if not impact or params.get("replacement_version") != impact["version"]:
+                raise ApiError(409, "The affected stores changed. Scan the workbook again.")
+            frame = pd.DataFrame(impact["rows"]).map(
+                lambda cell: "'" + cell if isinstance(cell, str) and cell.lstrip().startswith(("=", "+", "-", "@")) else cell)
+            return register_export(frame, "xlsx", "stores_to_deactivate")
     output = params.get("format")
     if output in {"csv", "xlsx"}:
         return register_export(review, output, f"{kind[:-1]}_import_review")
@@ -838,6 +849,7 @@ def commit_store_import(request, actor, schema, mapped, kind):
                                                   params.get("default_role", ""))
             else:
                 result = import_workbook(session, schema, actor["username"], mapped, mode, replace, geocode,
+                                         replacement_version=params.get("replacement_version"),
                                          clear_blanks=params.get("confirm_clear_blanks") == "true",
                                          create_employees=params.get("create_employees", "true") == "true")
             session.commit()

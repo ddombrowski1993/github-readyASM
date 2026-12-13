@@ -1,5 +1,6 @@
 """Workspace store details, address lookup, and guarded edits."""
 from functools import partial
+from hashlib import sha256
 from math import isfinite
 
 import pandas as pd
@@ -199,8 +200,44 @@ def lookup_coordinates(session, data):
     return point
 
 
+def replacement_impact(schema, stores, *, full=False):
+    """Match the importer's absent-store cleanup, including both assignment levels."""
+    digest = sha256(schema.encode())
+    counts = {"PMT": 0, "BET": 0, "Calibration": 0}
+    preview = []
+    total = 0
+    for store in stores:
+        total += 1
+        assignments = [(store.assigned_pmt_employee_id, store.assigned_pmt_team_id),
+                       (store.assigned_brand_employee_id, store.assigned_brand_team_id),
+                       (store.assigned_calibration_employee_id, store.assigned_calibration_team_id)]
+        digest.update(repr((store.id, store.store_number, store.updated_at, assignments)).encode())
+        affected = [key for key, pair in zip(counts, assignments) if any(pair)]
+        for key in affected:
+            counts[key] += 1
+        if full or total <= 25:
+            preview.append({"Store": store.store_number, "Location": store.store_name, "City": store.city,
+                            "Assignments cleared": ", ".join(affected) or "None"})
+    return {"version": digest.hexdigest(), "total": total, "counts": counts, "rows": preview}
+
+
+def replacement_preview(session, schema, mapped, *, full=False):
+    if "store_number" not in mapped:
+        return None
+    numbers = set(mapped["store_number"].map(clean_store_number))
+    if not numbers or not all(numbers):
+        return None
+    statement = text("""
+        select id, store_number, store_name, city, updated_at, assigned_pmt_employee_id, assigned_pmt_team_id,
+               assigned_brand_employee_id, assigned_brand_team_id, assigned_calibration_employee_id, assigned_calibration_team_id
+        from stores where active and store_number <> all(:numbers) order by id
+    """)
+    rows = session.execute(statement, {"numbers": list(numbers)}, execution_options={"yield_per":500})
+    return replacement_impact(schema, rows, full=full)
+
+
 def import_workbook(session, schema, actor, mapped, mode, replace, geocode, *, clear_blanks=False,
-                    create_employees=True):
+                    create_employees=True, replacement_version=None):
     if "store_number" not in mapped or not any(mapped["store_number"].map(clean_store_number)):
         raise ValueError("Map a store number column containing at least one valid store number.")
     if replace and not all(mapped["store_number"].map(clean_store_number)):
@@ -213,7 +250,12 @@ def import_workbook(session, schema, actor, mapped, mode, replace, geocode, *, c
                         ["stores", "employees", "teams", "schedule_items", "pmt_schedule_backlog"], "Store workbook import")
     has_assignments = any(column in mapped and mapped[column].str.strip().ne("").any()
                           for column in ("assigned_pmt", "assigned_brand", "assigned_calibration"))
+    def validate(stores):
+        if replacement_impact(schema, stores)["version"] != replacement_version:
+            raise TerritoryConflict("The stores or assignments to deactivate changed. Scan the workbook again.")
+
     result = import_stores(mapped, replace_active=replace, update_mode=mode, geocode_missing=geocode,
+                           validate_replacement=validate if replace else None,
                            create_missing_assignment_employees=has_assignments and create_employees, workspace_session=session,
                            preserve_blank_assignments=not clear_blanks,
                            locate=workspace_geocoder(session) if geocode else None)

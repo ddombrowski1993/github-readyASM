@@ -379,7 +379,8 @@ def chunks(values, size=800):
 
 def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_missing=False,
                   create_missing_assignment_employees=False, *, workspace_session=None, locate=None,
-                  preserve_blank_assignments=False, review_unmatched_sample_names=False):
+                  preserve_blank_assignments=False, review_unmatched_sample_names=False,
+                  validate_replacement=None):
     locate = locate or geocode_address
     df = normalize_columns(df)
     if "store_number" not in df.columns and len(df.columns) > 0:
@@ -623,9 +624,12 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
                 summary["skipped"] += 1
                 summary["errors"].append(f"Row {idx + 2}: skipped because {exc}")
         if replace_active and incoming_numbers:
-            stores_to_deactivate = session.scalars(
-                select(Store).where(Store.active == True, Store.store_number.notin_(incoming_numbers))
-            ).all()
+            omitted = select(Store).where(Store.active == True, Store.store_number.notin_(incoming_numbers))
+            if validate_replacement:
+                omitted = omitted.order_by(Store.id).with_for_update().execution_options(populate_existing=True)
+            stores_to_deactivate = session.scalars(omitted).all()
+            if validate_replacement:
+                validate_replacement(stores_to_deactivate)
             for store in stores_to_deactivate:
                 store.active = False
                 store.assigned_pmt_team_id = None

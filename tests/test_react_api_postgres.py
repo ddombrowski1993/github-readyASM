@@ -384,7 +384,7 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
         assert bundled.content == (Path(__file__).resolve().parents[1] / "data" / "stores.csv").read_bytes()
         assert client.get(base.replace("/3/", "/4/") + "/bundled").status_code == 403
 
-        def upload(city, *, mode="fill_missing", replace=False, geocode=False):
+        def upload(city, *, mode="fill_missing", replace=False, geocode=False, stale=False):
             payload = f"Site Number,Store Name,City,State,District,Priority,Notes\n45205,South,{city},OH,West,High,Fixture\n".encode()
             params = {"name": "fixture.csv"}
             preview = client.post(base + "/preview", params=params, headers=headers, content=payload)
@@ -392,10 +392,23 @@ def test_store_workbook_update_modes_and_confirmed_replacement(api_environment, 
             params.update(fingerprint=preview.json()["fingerprint"], mode=mode,
                           replace=str(replace).lower(), confirm_replace=str(replace).lower(),
                           geocode=str(geocode).lower())
+            impact = preview.json()["replacement"]
+            assert impact["total"] == 1 and impact["rows"][0]["Store"] == "101"
+            params["replacement_version"] = impact["version"]
+            if stale:
+                assert impact["counts"] == {"PMT":1,"BET":1,"Calibration":0}
+                with api_environment.begin() as connection:
+                    connection.exec_driver_sql("update fp_member.stores set assigned_calibration_employee_id=2 where id=1")
             response = client.post(base + "/apply", params=params, headers=headers, content=payload)
+            if stale:
+                assert response.status_code == 409
+                return
             assert response.is_success, response.text
             return response.json()
 
+        upload("Stale", replace=True, stale=True)
+        with api_environment.connect() as connection:
+            assert connection.exec_driver_sql("select store_number,active,assigned_calibration_employee_id from fp_member.stores").all() == [("101", True, 2)]
         first = upload("Fixture Town", geocode=True)
         assert first["created"] == first["coordinates_geocoded"] == 1
         assert upload("Columbus")["updated"] == 1
@@ -4686,6 +4699,11 @@ def test_store_browser_lifecycle(api_environment, monkeypatch, tmp_path):
     monkeypatch.setenv("FIELD_PLANNER_STORE_FIXTURE", str(tmp_path))
     run_browser_workflow(monkeypatch, "store_lifecycle.cjs")
     for number, user in enumerate(("member", "manager", "admin"), start=3001):
+        affected = load_workbook(tmp_path / f"{user}-deactivation.xlsx", read_only=True)
+        rows = list(affected.active.values)[1:]
+        affected.close()
+        assert rows[0][0] == "101" and rows[0][-1] == "PMT, BET"
+        assert len(rows) == number - 3000
         assert "Duplicate store number" in (tmp_path / f"{user}-review.csv").read_text()
         with (tmp_path / f"{user}-list.csv").open(encoding="utf-8-sig") as f:
             data = csv.DictReader(f)

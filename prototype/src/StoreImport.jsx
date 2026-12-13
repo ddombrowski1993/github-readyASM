@@ -143,6 +143,9 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
     setError('')
     const params = new URLSearchParams({ name: file.name, sheet, mapping: JSON.stringify(columns), ...(format && { format }) })
     if (page) params.set('page', page)
+    if ((apply || format === 'replacement') && replace && preview.replacement) {
+      params.set('replacement_version', preview.replacement.version)
+    }
     if (apply) {
       params.set('fingerprint', preview.fingerprint)
       params.set('mode', mode)
@@ -168,7 +171,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         const url = URL.createObjectURL(await response.blob())
         const link = document.createElement('a')
         link.href = url
-        link.download = record + '_import_review.' + format
+        link.download = format === 'replacement' ? 'stores_to_deactivate.xlsx' : record + '_import_review.' + format
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
       } else if (apply) {
@@ -288,9 +291,19 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
           <label><input type="checkbox" checked={clearBlanks} disabled={busy || mappingChanged}
             onChange={event => setClearBlanks(event.target.checked)} /> Clear existing assignments where mapped assignment cells are blank</label>}
         {!employees && <label><input type="checkbox" checked={replace} disabled={busy} onChange={event => { setReplace(event.target.checked); setConfirmReplace(false) }} /> Replace active store list</label>}
-        {!employees && replace && <label><input type="checkbox" checked={confirmReplace} disabled={busy} onChange={event => setConfirmReplace(event.target.checked)} />
-          Confirm deactivating active stores absent from this workbook and clearing their assignments</label>}
-        <Button variant="primary" disabled={busy || !preview.identity_mapped || mappingChanged || (replace && !confirmReplace)}
+        {!employees && replace && (!preview.replacement ? <p role="alert">Correct invalid store numbers and update the preview before replacing the list.</p> : <section aria-label="Active stores absent from workbook">
+          <h3>{preview.replacement.total} active stores absent from this workbook</h3>
+          <p>Replacement deactivates these stores and clears their assignments. This count excludes status or assignment changes on uploaded rows.</p>
+          <div className="import-counts">{Object.entries(preview.replacement.counts).map(([service,count]) =>
+            <span key={service}><b>{count}</b>{service} assignments cleared</span>)}</div>
+          {preview.replacement.total > 25 && <p>Showing the first 25 affected stores.</p>}
+          {!!preview.replacement.total && <Button disabled={busy || mappingChanged}
+            onClick={() => scan(preview.sheet, mapping, 'replacement')}>Download all affected stores</Button>}
+          <PreviewTable rows={preview.replacement.rows} />
+          <label><input type="checkbox" checked={confirmReplace} disabled={busy || mappingChanged} onChange={event => setConfirmReplace(event.target.checked)} />
+            Confirm deactivating active stores absent from this workbook and clearing their assignments</label>
+        </section>)}
+        <Button variant="primary" disabled={busy || !preview.identity_mapped || mappingChanged || (replace && (!confirmReplace || !preview.replacement))}
           onClick={() => scan(preview.sheet, mapping, undefined, true)}>Import {record}s</Button>
       </div>
       {result && <ImportResults result={result} employees={employees} />}
