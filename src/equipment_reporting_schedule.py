@@ -92,7 +92,7 @@ def read_schedule(session, run, cycle, store_ids=None):
     return read_schedules(session, [run] if run is not None else [], cycle, store_ids)
 
 
-def read_schedules(session, runs, cycle, store_ids=None):
+def read_schedules(session, runs, cycle, store_ids=None, *, labels=None):
     """Filter each run to the reporting cycle before breaking ties across stores."""
     if not runs:
         return pd.DataFrame(columns=SCHEDULE_COLUMNS)
@@ -122,6 +122,9 @@ def read_schedules(session, runs, cycle, store_ids=None):
     duplicate_numbers = all_rows["store_number"].map(store_number).value_counts()
     output = selected.rename(columns={"technician": "scheduled_technician", "month_start": "scheduled_month",
                                        "assigned_technician": "current_pmt"})
+    if labels:
+        for column, source in (("scheduled_technician", "employee_id"), ("current_pmt", "assigned_pmt_employee_id")):
+            output[column] = output[source].map(labels).fillna(output[column])
     output["store"] = output["store_number"].map(store_number)
     output["ambiguous_schedule"] = output["store"].map(duplicate_numbers).gt(1)
     output = output[output["store"].ne("")].drop_duplicates("store")
@@ -139,22 +142,22 @@ def reference_schedule(rows):
     return result.sort_values(["scheduled_month", "scheduled_technician"]).drop_duplicates("store")[SCHEDULE_COLUMNS]
 
 
-def operational_stores(session, permitted_numbers):
+def operational_stores(session, permitted_numbers, *, labels=None):
     columns = ["store_id", "store", "address", "current_pmt"]
     if not permitted_numbers:
         return pd.DataFrame(columns=columns)
     normalized = func.regexp_replace(func.btrim(Store.store_number), r"^0+(?=[0-9])", "")
     normalized = func.regexp_replace(normalized, r"[.]0+$", "")
     permitted = any_(bindparam("permitted_numbers", list(permitted_numbers), type_=ARRAY(String)))
-    query = select(Store.id, Store.store_number, Store.address, Store.city, Store.state, Employee.full_name).outerjoin(
+    query = select(Store.id, Store.store_number, Store.address, Store.city, Store.state, Employee.full_name, Employee.id).outerjoin(
         Employee, Employee.id == Store.assigned_pmt_employee_id,
     ).where(Store.active.is_(True), normalized == permitted)
     records = []
-    for store_id, number, address, city, state, owner in session.execute(query):
+    for store_id, number, address, city, state, owner, owner_id in session.execute(query):
         key = store_number(number)
         if key in permitted_numbers:
             records.append({"store_id": store_id, "store": key, "address": ", ".join(part for part in (address, city, state) if part),
-                            "current_pmt": owner or ""})
+                            "current_pmt": (labels or {}).get(owner_id, owner or "")})
     return pd.DataFrame(records, columns=columns).drop_duplicates("store", keep=False)
 
 

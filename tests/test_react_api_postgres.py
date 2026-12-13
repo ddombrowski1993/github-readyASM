@@ -12262,6 +12262,14 @@ def test_equipment_current_and_historical_roster(api_environment):
                                                  orders_only=only)
             assert {row["wo"] for row in release["orders"]} == {"WO-complete", "WO-open", "Field T"}
         assert overview["scheduled_evidence"] == {"Field Technician":["2027-01-01"]}
+        from starlette.datastructures import QueryParams
+        for mode, expected in (("", ["Field Technician"]), (HISTORICAL, ["Field Technician","Second PMT"])):
+            params = QueryParams({"template":"Team Performance Report","roster":mode})
+            _, (_, context, tables, _) = reports.equipment_report(session,snapshot,{},params)
+            assert sorted(tables["Team Performance"]["technician"]) == expected
+            assert tables["Executive Summary"]["total"].iloc[0] == 6
+            assert tables["WO Completion Matrix"]["Feb 2027"].iloc[0] == "Not Assigned"
+            assert "Team rankings" in context
         session.execute(text("update employees set active=false"))
         assert reports.equipment_team(session, snapshot, {}, {}, 1)["ranked"] == []
 
@@ -12877,3 +12885,45 @@ def test_scenario_layer_isolation_at_scale(api_environment):
             assert not rollback["blocked"]
             call("rollback",event=event,signature=rollback["signature"],confirm=True)
             assert audit() == expected
+
+
+def test_equipment_distinct_employee_numbers_and_aliases(api_environment):
+    from src import react_workflows as reports
+    from src.equipment_reporting_store import save_configuration
+
+    with reports.workspace_session(api_environment, "fp_member") as session:
+        session.connection().exec_driver_sql("""
+            update employees set full_name='Shared Name', employee_number='EMP-'||id;
+            insert into employees (full_name,role,active,created_at,updated_at) values ('Terry West','PMT',true,now(),now());
+            update equipment_reporting_work_orders set technician='EMP-1', technician_key='emp-1', dispatched='January';
+            insert into equipment_reporting_work_orders
+            (snapshot_id,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+             raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp)
+            select 1, name,'101','101','PM',name,lower(name),true,'Area','area','Regional',
+                   'Director','Closed Complete','Closed Complete','Ice Maker','','','January','','','',''
+            from unnest(array['EMP-2','Shared Name','West, Terry','Terry W']) name
+        """)
+        save_configuration(session, {"aliases":{"terry west":"terry w"}})
+        session.flush()
+        snapshot = reports.reporting_snapshots(session)[0]
+        team = reports.equipment_team(session, snapshot, {}, {"technician":"Shared Name (#1)"}, 1)
+        assert team["identity_review"] == [{"technician":"Shared Name","directory_state":"Ambiguous","orders":1}]
+        assert {row["technician"]:row["total"] for row in team["ranked"]} == {
+            "Shared Name (#1)":2, "Shared Name (#2)":1, "Terry West":2}
+        assert team["detail"]["total"] == 2 and len(team["workload"]) == 3
+        assert team["detail"]["monthly"][0]["scheduled_stores"] == 1
+        assert {r["reported_technician"] for r in team["detail"]["rows"]} == {"EMP-1"}
+        overview = reports.equipment_overview(session,snapshot,{},"",1,schedule_source="1")
+        assert overview["scheduled_evidence"] == {"Shared Name (#1)":["2027-01-01"]}
+        assert overview["totals"]["total"] == 6
+        assert {r["technician"]:r["total"] for r in overview["released_progress"]} == {
+            "Shared Name (#1)":2, "Shared Name (#2)":1, "Shared Name":1, "Terry West":2}
+        register = reports.equipment_overview(session,snapshot,{},"Terry W",1,orders_only=True)
+        assert register["orders_total"] == 2
+        history = reports.equipment_history(session,[snapshot],snapshot,{"technician":"Terry West"})
+        assert history[0]["total"] == history[0]["closed"] == 2
+        assert reports.equipment_history(session,[snapshot],snapshot,{"technician":"Shared Name (#1)"})[0]["total"] == 2
+        progress = reports.equipment_planned_progress(session,snapshot,{},"1",None,None,1)
+        assert progress["stores"][0]["eligible_assigned"] == 2
+        assert progress["stores"][0]["other_assignee_wos"] == 4
+        assert session.scalar(text("select technician from equipment_reporting_work_orders where wo='WO-open'")) == "EMP-1"

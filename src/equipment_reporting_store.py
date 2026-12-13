@@ -111,11 +111,13 @@ def work_orders(session, snapshot_id, *, columns=None):
     return pd.read_sql(query, session.connection())
 
 
-def snapshot_history_counts(session, ids, filters):
+def snapshot_history_counts(session, ids, filters, *, resolve=None):
     """Count only matched statuses, keeping imported work-order detail on the server."""
     orders = EquipmentWorkOrder
     names = [key for key in ("director", "rsm", "asm", "technician") if key in filters]
     fields = [orders.snapshot_id, orders.status, *(getattr(orders, key) for key in names)]
+    if resolve is not None:
+        fields.extend([orders.technician_key, orders.is_person])
     query = select(*fields, func.count()).where(orders.snapshot_id.in_(ids))
     for key in ("equipment", "status"):
         if key in filters:
@@ -123,6 +125,11 @@ def snapshot_history_counts(session, ids, filters):
     result = {identifier: {} for identifier in ids}
     expected = [filters[key].casefold() for key in names]
     for identifier, status, *values, count in session.execute(query.group_by(*fields)).yield_per(500):
+        if resolve is not None:
+            is_person = values.pop()
+            key = values.pop()
+            if is_person:
+                values[names.index("technician")] = resolve(key)[2] or values[names.index("technician")]
         if [value.casefold() for value in values] == expected:
             counts = result[identifier]
             counts[status] = counts.get(status, 0) + count

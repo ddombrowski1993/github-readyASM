@@ -1920,7 +1920,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial, reme
       </div>
       {release && <p>Released work for {release.technician} in {formatReleaseMonth(release.month)}. <Button onClick={() => { setRelease(null); setPage(1) }}>Show all release months</Button></p>}
       {!orders ? <Pending error={register.error} /> : <>
-        <Grid rows={orders.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', asm: 'ASM', equipment: 'Equipment', status: 'Status',
+        <Grid rows={orders.orders} id="wo" columns={{ wo: 'Work order', store: 'Store', technician: 'Technician', reported_technician: 'Workbook assignee', asm: 'ASM', equipment: 'Equipment', status: 'Status',
           description: 'Description', raw_status: 'Source status', priority: 'Priority', vendor: 'Vendor', dispatched: 'Month dispatched' }}
           action={row => <Button onClick={() => setStoreLookup({ number: row.store })}>View store {row.store}</Button>} />
         <Pager page={page} total={orders.orders_total} setPage={setPage} />
@@ -2139,7 +2139,7 @@ function EquipmentTeam({ activation, path, filters, thresholds, onExpired, onSto
           columns={monthlyFields} />
         <p>Store completion excludes stores without reporting data. Work-order completion uses eligible orders. The status and store filters apply to the order list below.</p>
         <Grid id="wo" rows={data.detail.rows} columns={{ wo: 'Work order', store: 'Store', description: 'Description',
-          equipment: 'Equipment', technician: 'Technician', status: 'Status', raw_status: 'Source status', priority: 'Priority',
+          equipment: 'Equipment', technician: 'Technician', reported_technician: 'Workbook assignee', status: 'Status', raw_status: 'Source status', priority: 'Priority',
           asm: 'ASM', vendor: 'Vendor', dispatched: 'Dispatched' }}
           action={row => <Button onClick={() => onStore(row.store, data.source)}>View technician store {row.store}</Button>} />
         <Pager page={page} total={data.detail.total} setPage={setPage} />
@@ -2241,7 +2241,7 @@ function EquipmentIncomplete({ activation, path, filters, referenceRevision, onE
         onChange={value => update('unscheduled_store', value === '_all' ? '' : value, { all_unscheduled: value === '_all' ? '1' : '' })} />
     </div>
     {unscheduled ? <Grid id="wo" rows={data.rows} action={action} columns={{ store: 'Store', wo: 'Work order',
-      description: 'Description', equipment: 'Equipment', technician: 'Reported technician', status: 'Status',
+      description: 'Description', equipment: 'Equipment', technician: 'Technician', reported_technician: 'Workbook assignee', status: 'Status',
       raw_status: 'Source status', priority: 'Priority', asm: 'ASM', vendor: 'Vendor', dispatched: 'Month dispatched' }} /> :
       scheduled ? <EquipmentStoreProgress rows={data.rows} action={action} showEquipment /> :
       <Grid id="store" action={action} rows={data.rows.map(row => ({
@@ -2599,7 +2599,7 @@ function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevisio
         technicians: 'Technicians', workload: 'Average workload', stores: 'Reporting stores', other: 'Other orders' }} />
       {!!data.schedule.length && <EquipmentStoreProgress rows={data.schedule} />}
       <Grid id="wo" rows={data.orders} columns={{ wo: 'Work order', description: 'Description', equipment: 'Equipment',
-        technician: 'Reported technician', status: 'Status', raw_status: 'Source status', priority: 'Priority',
+        technician: 'Technician', reported_technician: 'Workbook assignee', status: 'Status', raw_status: 'Source status', priority: 'Priority',
         asm: 'ASM', rsm: 'RSM', vendor: 'Vendor', dispatched: 'Month dispatched' }}
         action={row => <Button onClick={async () => {
           try { await navigator.clipboard.writeText(row.wo); setMessage('Copied ' + row.wo + '.') }
@@ -2664,6 +2664,9 @@ function EquipmentReports({ activation, path, filters, referenceRevision, onExpi
         options={['Partially completed stores only', 'All incomplete scheduled stores', 'All outstanding work orders in reporting scope']}
         onChange={setPopulation} />
       <small>Also used in Outstanding equipment.</small>
+      {(settings.template === 'Team Performance Report' || (settings.template === 'Custom Report' && sections.includes('Team Performance'))) &&
+        <Select label="Team report ranking population" value={settings.roster || data.rosters[0]} options={data.rosters}
+          onChange={value => update('roster', value)} />}
       {scope === 'Individual technician' && <Select label="Report technician" value={technicians[0] ?? ''}
         options={[{ value: '', label: 'Choose a technician' }, ...data.choices.technicians]}
         onChange={value => { setTechnicians(value ? [value] : []); setPreview(null) }} />}
@@ -2898,7 +2901,7 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
       onChange={value => { setStoreStatus(value); setPage(1) }} />
     <EquipmentStoreProgress rows={data.stores} action={row => <Button onClick={() => onStore(row.store, data.source)}>View scheduled store {row.store}</Button>} />
     </> : <Grid id="wo" rows={data.orders} columns={{ store: 'Store', wo: 'Work order', description: 'Description',
-      equipment: 'Equipment', technician: 'Reported technician', status: 'Status', raw_status: 'Source status',
+      equipment: 'Equipment', technician: 'Technician', reported_technician: 'Workbook assignee', status: 'Status', raw_status: 'Source status',
       priority: 'Priority', asm: 'ASM', vendor: 'Vendor', dispatched: 'Month dispatched' }}
       action={row => <Button onClick={() => onStore(row.store, data.source)}>View scheduled store {row.store}</Button>} />}
     <Pager page={page} total={data.total} setPage={setPage} />

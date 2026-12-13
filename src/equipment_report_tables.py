@@ -92,9 +92,12 @@ def dispatch_analysis(frame, dimension):
     rows = frame[frame["open"]]
     return rows.groupby([dimension, "dispatched"], as_index=False).agg(open=("wo", "nunique")).sort_values("open", ascending=False)
 
-def report_tables(frame, baseline, progress, cycle, thresholds, config, equipment_mode="Partially completed stores only"):
+def report_tables(frame, baseline, progress, cycle, thresholds, config, equipment_mode="Partially completed stores only",
+                  *, ranking_frames=None):
     monthly = schedule.monthly_progress(progress)
-    people = metrics.technician_comparison(frame, baseline, thresholds)
+    rank_scope, rank_baseline = ranking_frames if ranking_frames is not None else (frame, baseline)
+    people = metrics.technician_comparison(rank_scope, rank_baseline, thresholds)
+    details = [*metrics.DETAIL_COLUMNS, "reported_technician"]
     orders = schedule.action_orders(frame, progress, False)
     baseline_summary = pd.DataFrame([metrics.benchmarks(baseline)])
     insights = metrics.comparison(frame.assign(scope="Selected scope"), baseline, ["scope"], thresholds)
@@ -124,17 +127,17 @@ def report_tables(frame, baseline, progress, cycle, thresholds, config, equipmen
         "Store Progress": columns(progress, SCHEDULE_DETAIL),
         "Earlier-Month Work": schedule.earlier_incomplete(monthly),
         "Incomplete Stores": columns(progress[progress["open"].gt(0)], SCHEDULE_DETAIL),
-        "Outstanding Work Orders": columns(orders, ["scheduled_month", *metrics.DETAIL_COLUMNS]),
+        "Outstanding Work Orders": columns(orders, ["scheduled_month", *details]),
         "Equipment Trends": schedule.equipment_trends(schedule.action_orders(frame, progress, True)),
         "Team Outstanding Equipment PMs": equipment_summary,
         "Outstanding Equipment by Technician": technician_equipment,
         "Equipment Performance Heatmap": equipment_heatmap(technician_equipment, equipment_summary, "Outstanding WO count"),
-        "Equipment Outstanding Work Orders": columns(equipment_orders, ["scheduled_month", *metrics.DETAIL_COLUMNS]),
+        "Equipment Outstanding Work Orders": columns(equipment_orders, ["scheduled_month", *details]),
         "Benchmarks": columns(baseline_summary, SUMMARY_COLUMNS + ["named_asms", "median_workload"]),
         "Management Comparison": pd.concat(comparison_parts, ignore_index=True),
         "Vendor Analysis": vendor_analysis(frame, config.get("vendors", DEFAULT_VENDORS)),
         "Dispatch Month": dispatch_analysis(frame, "asm"),
-        "All Work Orders": columns(frame, metrics.DETAIL_COLUMNS),
+        "All Work Orders": columns(frame, details),
     }
 
 TEMPLATES = {

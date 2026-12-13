@@ -1,5 +1,6 @@
 """Resolve reporting identities without altering the snapshot or historical credit."""
-from collections import defaultdict
+from collections import Counter, defaultdict
+import unicodedata
 
 from sqlalchemy import select
 
@@ -13,54 +14,88 @@ POPULATIONS = [ACTIVE, HISTORICAL, "Field and unverified assignees (exclude mana
                "Verified field technicians only", "Include management-held assignments"]
 
 
-def identify(session, frame, config):
+def name_key(value):
+    # Only normalize formatting. Unapproved spellings remain separate for review.
+    key = unicodedata.normalize("NFKC", metrics.person_key(value)).replace("’", "'")
+    if key.count(",") == 1:
+        last, first = key.split(",")
+        key = metrics.person_key(first + " " + last)
+    return key
+
+
+def directory(session):
+    records = session.execute(select(Employee.id, Employee.full_name, Employee.employee_number,
+                                     Employee.role, Employee.active)).all()
+    counts = Counter(name_key(row.full_name) for row in records)
+    labels = {row.id: f"{row.full_name} (#{row.id})" for row in records if counts[name_key(row.full_name)] > 1}
+    return records, labels
+
+
+def resolver(session, config):
     # Configured aliases point from scheduled names to reported names.
-    aliases = config.get("aliases") or {}
+    aliases = {name_key(key): name_key(value) for key, value in (config.get("aliases") or {}).items()}
     matches = defaultdict(dict)
-    for row in session.execute(select(Employee.id, Employee.full_name, Employee.employee_number,
-                                      Employee.role, Employee.active)):
-        name = metrics.person_key(row.full_name)
-        for key in {name, aliases.get(name), metrics.person_key(row.employee_number)} - {"", None}:
+    records, labels = directory(session)
+    for row in records:
+        name = name_key(row.full_name)
+        for key in {name, aliases.get(name), name_key(row.employee_number)} - {"", None}:
             matches[key][row.id] = row
+    overrides = {metrics.person_key(key):value for key,value in (config.get("assignee_classifications") or {}).items()}
+
+    def resolve(key):
+        candidates = matches.get(name_key(key), {})
+        if len(candidates) != 1:
+            return ("Ambiguous" if candidates else "Unmatched"), None, None
+        employee = next(iter(candidates.values()))
+        if (not any(employee_role_matches(employee.role, service) for service in ROLE_MATCHES)
+                or overrides.get(key) not in (None, "Field Technician", "Unverified Assignee")):
+            return "Other role", None, None
+        return ("Active" if employee.active else "Inactive"), employee.id, labels.get(employee.id, employee.full_name)
+
+    return resolve
+
+
+def identify(session, frame, config):
+    resolve = resolver(session, config)
     states, identities, names = {}, {}, {}
     for key in frame["technician_key"].unique():
-        candidates = matches.get(metrics.person_key(key), {})
-        if len(candidates) != 1:
-            states[key] = "Ambiguous" if candidates else "Unmatched"
-            continue
-        employee = next(iter(candidates.values()))
-        if not any(employee_role_matches(employee.role, service) for service in ROLE_MATCHES):
-            states[key] = "Other role"
-            continue
-        states[key] = "Active" if employee.active else "Inactive"
-        identities[key] = employee.id
-        names[key] = employee.full_name
+        states[key], identities[key], names[key] = resolve(key)
     return frame.assign(directory_state=frame.technician_key.map(states),
                         directory_id=frame.technician_key.map(identities),
                         directory_name=frame.technician_key.map(names))
+
+
+def reconcile(session, frame, config):
+    """One reporting identity for summaries, release cells, schedules and downloads.
+
+    Preserve the reported spelling and never write the resolved name to the snapshot.
+    Resolve only person rows, after any administrator classifications have been applied.
+    """
+    rows = identify(session, frame, config)
+    rows["reported_technician"] = rows.get("reported_technician", rows.technician)
+    resolved = rows.directory_id.notna() & rows.is_person
+    if "assignee_class" in rows:
+        resolved &= rows.staffing_contributor
+    rows.loc[resolved, "technician"] = rows.loc[resolved, "directory_name"]
+    names = rows.loc[resolved, ["technician_key","technician"]].drop_duplicates()
+    canonical = dict(zip(names.technician_key, names.technician.map(metrics.person_key)))
+    rows.loc[resolved, "technician_key"] = rows.loc[resolved, "technician_key"].map(canonical)
+    if "staffing_wo" in rows:
+        rows["contributing"] = rows.technician_key.where(rows.staffing_wo)
+    # A configured alias may also point to a reporting name outside the employee
+    # directory. Preserve that schedule crosswalk unless the row was resolved.
+    aliases = {key:canonical.get(value,value) for key,value in (config.get("aliases") or {}).items()}
+    return rows, {**config, "aliases":aliases}
 
 
 def ranking(frame, mode):
     if mode not in POPULATIONS:
         raise ValueError("Choose a valid technician population.")
     if mode not in (ACTIVE, HISTORICAL):
-        return metrics.assignee_population(frame, mode)
+        population = metrics.assignee_population(frame, mode)
+        return population[population.is_person & population.staffing_contributor].copy()
     included = ["Active", "Inactive"] if mode == HISTORICAL else ["Active"]
     rows = frame[frame.directory_state.isin(included) & frame.staffing_contributor].copy()
     rows["technician_key"] = rows.directory_id.astype(int).astype(str)
     rows["technician"] = rows.directory_name
     return metrics.assignee_population(rows, mode)
-
-
-def release_labels(session, frame, config):
-    """Map unambiguous reporting aliases to one label while keeping source rows intact."""
-    identities = identify(session, frame[["technician_key", "technician", "is_person"]].drop_duplicates(), config)
-    resolved = identities.directory_id.notna() & identities.is_person
-    labels = identities.technician.copy()
-    labels.loc[resolved] = identities.loc[resolved, "directory_name"]
-    # Two different employee numbers can identify different technicians of the same name.
-    counts = identities[resolved].groupby("directory_name")["directory_id"].nunique()
-    ambiguous = resolved & labels.isin(counts[counts.gt(1)].index)
-    for index in identities.index[ambiguous]:
-        labels.loc[index] += f" (#{int(identities.at[index, 'directory_id'])})"
-    return dict(zip(identities.technician_key, labels))

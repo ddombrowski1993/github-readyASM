@@ -222,6 +222,7 @@ def reporting_snapshots(session):
 
 
 ORG_FILTERS = ("director", "rsm", "asm", "equipment")
+ORDER_FIELDS = [*metrics.DETAIL_COLUMNS, "reported_technician"]
 
 
 def _options(frame, column):
@@ -232,7 +233,9 @@ def equipment_reporting_data(session, snapshot):
     raw = equipment_storage.work_orders(session, snapshot["id"])
     config = equipment_storage.configuration(session)
     roles = equipment_schedule.employee_roles(session)
-    return metrics.prepared(raw, roles, config.get("assignee_classifications", {})), config
+    prepared = metrics.prepared(raw, roles, config.get("assignee_classifications", {}))
+    prepared["reported_technician"] = raw["technician"]
+    return roster.reconcile(session, prepared, config)
 
 
 def equipment_snapshot_comparison(session, previous, current, filters):
@@ -269,7 +272,8 @@ def equipment_status_totals(counts):
 def equipment_history(session, snapshots, current, filters):
     rows = [row for row in snapshots if row["date"] <= current["date"]
             and all(current[key] == row[key] for key in ("cycle", "scope", "label"))]
-    counts = equipment_storage.snapshot_history_counts(session, [row["id"] for row in rows], filters)
+    resolve = roster.resolver(session, equipment_storage.configuration(session)) if "technician" in filters else None
+    counts = equipment_storage.snapshot_history_counts(session, [row["id"] for row in rows], filters, resolve=resolve)
     return [{"id": row["id"], "date": row["date"], **equipment_status_totals(counts[row["id"]])}
             for row in rows]
 
@@ -319,7 +323,7 @@ def dashboard_equipment(session, snapshot, filters, detailed):
 def _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, open_only, query, page):
     if release_month in release_months:
         if technician is not None:
-            frame = frame[frame["release_technician"].eq(technician)]
+            frame = frame[frame["technician"].eq(technician)]
         months = {value: equipment_schedule.release_month(value, cycle) for value in frame["dispatched"].unique()}
         dispatched_month = frame["dispatched"].map(months)
         frame = frame[dispatched_month.astype(str).eq(release_month)]
@@ -331,12 +335,12 @@ def _equipment_orders(frame, cycle, release_months, release_month, technician, o
     if open_only:
         frame = frame[frame["open"]]
     if query:
-        keys = ["wo", "store", "technician", "equipment"]
+        keys = ["wo", "store", "technician", "reported_technician", "equipment"]
         matches = frame[keys].fillna("").apply(lambda column: column.str.contains(query, case=False, regex=False))
         frame = frame[matches.any(axis=1)]
     start = (page - 1) * 25
     lookup = frame.sort_values(["store", "wo"]).iloc[start:start + 25]
-    return {"orders_total": len(frame), "orders": json_records(lookup[metrics.DETAIL_COLUMNS])}
+    return {"orders_total": len(frame), "orders": json_records(lookup[ORDER_FIELDS])}
 
 
 def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None,
@@ -347,20 +351,18 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     except ValueError:
         release_months = []
     if orders_only:
-        # Only a release drill-down needs directory alias resolution on register pages.
-        frame = equipment_storage.work_orders(session, snapshot["id"], columns=[*metrics.DETAIL_COLUMNS, "director", "rsm", "technician_key", "is_person"])
+        # Keep the register independent of hierarchy, metrics and benchmark work.
+        fields = [*metrics.DETAIL_COLUMNS, "director", "rsm", "technician_key", "is_person"]
+        frame = equipment_storage.work_orders(session, snapshot["id"], columns=fields)
+        frame["reported_technician"] = frame.technician
         metrics.normalize_reporting_names(frame)
-        if technician is not None:
-            names = roster.release_labels(session, frame, equipment_storage.configuration(session))
-            frame["release_technician"] = frame.technician_key.map(names)
-        frame["open"] = frame["status"].isin(metrics.OPEN)
+        frame, _ = roster.reconcile(session, frame, equipment_storage.configuration(session))
+        frame["open"] = frame.status.isin(metrics.OPEN)
         for key in (*ORG_FILTERS, "status", "technician"):
             if key in filters:
                 frame = frame[frame[key].eq(filters[key])]
         return _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, open_only, query, page)
     frame, configuration = equipment_reporting_data(session, snapshot)
-    release_labels = roster.release_labels(session, frame, configuration)
-    frame["release_technician"] = frame.technician_key.map(release_labels)
     regional_orders = frame
     profile_key = metrics.person_key(profile)
     matches = frame.loc[frame["asm_key"].eq(profile_key), "asm"].dropna().unique()
@@ -418,14 +420,14 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     filtered = frame
     undated = set()
     expected = {}
-    released = filtered.assign(technician=filtered.release_technician,
-                               technician_key=filtered.release_technician.map(metrics.person_key))
+    released = filtered
     if release_months and schedule_source and schedule_source != "none":
         sources, _ = equipment_schedule_choices(session, cycle)
         if any(option["value"] == schedule_source for option in sources):
             _, _, plan = equipment_schedule_source(session, cycle, schedule_source)
             _, _, plan = equipment_schedule_scope(session, cycle, regional_orders, filters, plan)
             aliases = configuration.get("aliases") or {}
+            release_labels = dict(zip(regional_orders.technician_key, regional_orders.technician))
             selected_names = set(released.technician) if "technician" in filters else None
             for stop in plan.itertuples():
                 key = metrics.person_key(stop.scheduled_technician)
@@ -487,16 +489,17 @@ def equipment_schedule_source(session, cycle, source):
     source = source or sources[0]["value"]
     if source not in {row["value"] for row in sources}:
         raise ValueError("That schedule source is unavailable in this reporting cycle.")
+    _, labels = roster.directory(session)
     if source == "none":
         plan = equipment_schedule.reference_schedule([])
     elif source == "combined":
         current = [run for run in runs if run.status.strip().casefold() in equipment_schedule.CURRENT_SCHEDULES]
-        plan = equipment_schedule.read_schedules(session, current, cycle)
+        plan = equipment_schedule.read_schedules(session, current, cycle, labels=labels)
     elif source == "reference":
         plan = equipment_schedule.reference_schedule(equipment_storage.reference(session, cycle, "schedule"))
     else:
         run = next(run for run in runs if str(run.id) == source)
-        plan = equipment_schedule.read_schedule(session, run, cycle)
+        plan = equipment_schedule.read_schedules(session, [run], cycle, labels=labels)
     return sources, source, plan
 
 
@@ -542,7 +545,6 @@ def equipment_team(session, snapshot, filters, params, page):
     ranking_start = (ranking_page - 1) * 25
     cycle = snapshot["cycle"].replace("-H", " H")
     regional, config = equipment_reporting_data(session, snapshot)
-    regional = roster.identify(session, regional, config)
     sources, source, plan = equipment_schedule_source(session, cycle, params.get("source"))
     team, _, plan = equipment_schedule_scope(session, cycle, regional, filters, plan)
     plan = equipment_technician_plan(plan, config.get("aliases") or {}, params.get("overview_technician"))
@@ -600,8 +602,6 @@ def equipment_team(session, snapshot, filters, params, page):
     detail = None
     if selected:
         individual = team_population[team_population["technician"].eq(selected)]
-        if population in (roster.ACTIVE, roster.HISTORICAL):
-            individual = team.loc[individual.index]
         totals = json_records(pd.DataFrame([metrics.totals(individual)]))[0]
         if mode == "Open only":
             individual = individual[individual["open"]]
@@ -614,7 +614,7 @@ def equipment_team(session, snapshot, filters, params, page):
             individual = individual[individual["store"].eq(number)]
         tech_monthly = monthly[monthly["scheduled_technician"].map(metrics.person_key).eq(metrics.person_key(selected))]
         detail = {"totals": totals, "monthly": json_records(tech_monthly), "total": len(individual),
-                  "rows": json_records(individual[metrics.DETAIL_COLUMNS].sort_values("wo").iloc[start:start + 25])}
+                  "rows": json_records(individual[ORDER_FIELDS].sort_values("wo").iloc[start:start + 25])}
     return {
         "sources": sources, "source": source, "populations": populations, "views": views, "ranks": list(ranks),
         "identity_review": json_records(review), "technicians": names, "classification": json_records(classified), "workload": json_records(workload),
@@ -629,8 +629,6 @@ def equipment_performance(session, snapshot, profile, filters, params, page):
 
     regional, config = equipment_reporting_data(session, snapshot)
     group = params.get("group", "ASM")
-    if group == "Technician":
-        regional = roster.identify(session, regional, config)
     sort = params.get("sort", "Highest completion")
     dimension = params.get("dimension", "asm")
     if (group not in EQUIPMENT_COMPARISON_GROUPS or sort not in EQUIPMENT_COMPARISON_SORTS
@@ -766,7 +764,7 @@ def equipment_outstanding(session, snapshot, filters, params, page):
         orders = orders[orders["wo"].str.contains(params["q"].strip(), case=False, regex=False)]
     stores = _options(orders, "store")
     order_table = columns(orders, ["store", "scheduled_month", "wo", "description", "equipment", "status",
-                                  "priority", "technician", "vendor"])
+                                  "priority", "technician", "reported_technician", "vendor"])
     matrix = equipment_heatmap(breakdown, summary, measure)
     field, ascending = EQUIPMENT_TECH_SORTS[sort]
     ranked = detail.sort_values(field, ascending=ascending, na_position="last", kind="stable")
@@ -812,7 +810,7 @@ def equipment_store_detail(session, snapshot, number, mode, source, filters=None
     totals = json_records(pd.DataFrame([metrics.totals(records)]))[0]
     if mode != "all":
         records = records[records["open" if mode == "open" else "completed"]]
-    table = columns(records, [*metrics.DETAIL_COLUMNS, "rsm"]).sort_values("wo")
+    table = columns(records, [*ORDER_FIELDS, "rsm"]).sort_values("wo")
     return {
         "number": number, "location": location[0] if location else None, "totals": totals,
         "schedule": json_records(columns(progress, [*SCHEDULE_DETAIL, "other_assignee_wos"])),
@@ -918,7 +916,7 @@ def equipment_incomplete(session, snapshot, filters, params, page):
     if work_store or params.get("all_unscheduled") == "1":
         work_rows = other_work[other_work["store"].eq(work_store)] if work_store else other_work
         work_rows = work_rows.sort_values(["store", "wo"])
-        rows = json_records(columns(work_rows, metrics.DETAIL_COLUMNS).iloc[start:start + 25])
+        rows = json_records(columns(work_rows, ORDER_FIELDS).iloc[start:start + 25])
         total = len(work_rows)
     else:
         store_page = selected.iloc[start:start + 25]
@@ -982,7 +980,7 @@ def equipment_report(session, snapshot, filters, params):
     choices = {key: _options(scoped, key) for key in ("asm", "rsm", "director")}
     choices["technicians"] = _options(scoped[scoped["is_person"]], "technician")
     sections = list(dict.fromkeys(section for group in TEMPLATES.values() for section in group))
-    options = {"templates": list(TEMPLATES), "sections": [*sections, "All Work Orders"],
+    options = {"templates": list(TEMPLATES), "sections": [*sections, "All Work Orders"], "rosters": roster.POPULATIONS,
                "sources": sources, "source": source, "choices": choices,
                "months": [month.isoformat() for month in months]}
     template = params.get("template")
@@ -1035,7 +1033,11 @@ def equipment_report(session, snapshot, filters, params):
     elif scope not in {"Current filters", "Authorized comparison"}:
         raise ValueError("Choose a supported report scope.")
     thresholds = metrics.Thresholds(**{key: config[key] for key in ("heavy", "low", "gap") if key in config})
-    tables = report_tables(scoped, baseline, progress, cycle, thresholds, config, mode)
+    population = params.get("roster") or roster.ACTIVE
+    ranking_frames = roster.ranking(scoped, population), roster.ranking(baseline, population)
+    tables = report_tables(scoped, baseline, progress, cycle, thresholds, config, mode, ranking_frames=ranking_frames)
+    for name in ("WO Completion Matrix", "Store Completion Matrix"):
+        tables[name] = tables[name].replace({"—":"Not Assigned", "Missing data":"No Reporting Data"})
     options["sections"] = list(tables)
     if template in {"ASM Comparison Report", "RSM and Director Comparison Report"}:
         table = tables["Management Comparison"]
@@ -1044,6 +1046,8 @@ def equipment_report(session, snapshot, filters, params):
     sections = list(dict.fromkeys(params.getlist("section"))) if template == "Custom Report" else TEMPLATES[template]
     if not sections or any(section not in tables for section in sections):
         raise ValueError("Choose valid report sections.")
+    if "Team Performance" in sections:
+        context.append(f"Team rankings · {population}. Overall totals include all assignees.")
     selected = {name: tables[name] for name in sections}
     return options, (template, " · ".join(context), selected, not (scoped.empty and progress.empty))
 
@@ -1075,7 +1079,7 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
             rows = rows.sort_values(["technician", "store"])
             return {"rows": json_records(rows.iloc[start:start + 25]), "total": len(rows)}
         rows = equipment_schedule.reported_store_progress(
-            team, equipment_schedule.operational_stores(session, stores), regional_plan, config.get("aliases"),
+            team, equipment_schedule.operational_stores(session, stores, labels=roster.directory(session)[1]), regional_plan, config.get("aliases"),
         ).sort_values("store")
         return {"rows": json_records(rows.iloc[start:start + 25]), "total": len(rows),
                 "pairs": int(team[["technician", "store"]].drop_duplicates().shape[0]),
@@ -1086,7 +1090,7 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     scheduled_stores = set(plan["store"])
     scheduled_people = {aliases.get(key, key) for key in plan["scheduled_technician"].map(metrics.person_key)}
     reporting_people = {aliases.get(key, key) for key in team.loc[team["is_person"], "technician_key"]}
-    operational = equipment_schedule.operational_stores(session, stores)
+    operational = equipment_schedule.operational_stores(session, stores, labels=roster.directory(session)[1])
     people = (set(plan["scheduled_technician"].dropna()) | (set(operational["current_pmt"].dropna()) - {""})
               | set(team.loc[team["staffing_contributor"], "technician"].dropna()))
     if overview_technician:
@@ -1138,7 +1142,7 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
         # when the work order is reported under a different assignee.
         open_stores = detail.loc[detail["open"].gt(0), "store"]
         detail = frame.loc[frame["store"].isin(open_stores) & frame["open"]].sort_values(["store", "wo"])
-        fields = metrics.DETAIL_COLUMNS
+        fields = ORDER_FIELDS
     elif store_status == "Only 1–3 WOs remaining":
         detail = detail[detail["open"].between(1, 3)]
     elif store_status == "Assignment discrepancies":
