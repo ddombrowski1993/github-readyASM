@@ -309,14 +309,7 @@ td:last-child{border-radius:0 8px 8px 0}
 .geographic-map:fullscreen,.geographic-map-expanded{padding:12px;display:flex;flex-flow:column;height:100%;overflow:hidden}
 .geographic-map-expanded{position:fixed;inset:0;z-index:1200}
 .geographic-map:fullscreen .leaflet-viewport,.geographic-map-expanded .leaflet-viewport{flex:1;min-height:0}
-.field-map-marker:focus-visible{outline:2px solid #0ea5e9;outline-offset:3px}
-.field-map-dot{display:block;width:16px;height:16px;border:2px solid #fff;border-radius:50%;background:var(--map-marker);box-shadow:0 1px 4px #10182880}
-.field-map-dot.is-selected{border-color:#101828;outline:3px solid #ff7a00}
-.field-map-dot.route-number.store-cluster{outline-color:var(--map-marker);background:#101828}
-.field-map-dot.route-number.store-cluster.is-selected{outline:3px solid #ff7a00}
 .field-map-base{display:grid;place-items:center;background:#101828;border:2px solid white;border-radius:7px;color:white;font:800 20px/1 system-ui;height:24px;width:24px}
-.field-map-dot.route-number{display:grid;place-items:center;width:28px;height:28px;background:#064e3b;color:#fff;font:800 12px/1 system-ui;border-color:#fff;outline:2px solid #00b86b}
-.field-map-dot.has-completion-halo{box-shadow:0 0 0 3px var(--map-halo),0 1px 4px #10182880}
 .map-legend,.map-selection{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-top:12px}
 .button.confirm-map-changes{white-space:normal;max-width:100%;padding-block:10px}
 .rebalance-plan,.rebalance-plan fieldset{min-width:0;border:0;padding:0;margin:0}
@@ -391,8 +384,6 @@ td:last-child{border-radius:0 8px 8px 0}
 .map-controls{align-items:center}
 .map-controls>span{font-weight:650;font-size:13px}
 .light-streets .leaflet-tile-pane{filter:grayscale(1) contrast(1.22) brightness(1.04)}
-.field-map-dot.target{background:radial-gradient(circle,var(--map-marker) 0 35%,white 39%);border-color:var(--map-marker)}
-.field-map-dot.diamond{border-radius:2px;transform:rotate(45deg)}
 .map-overlaps{max-height:165px;overflow:auto;margin-block:10px}
 .map-overlaps summary{cursor:pointer}
 .directory-tabs,nav.attendance-tabs{display:flex;flex-wrap:wrap;gap:1px;background:var(--track);padding:2px;border-radius:8px;margin-bottom:12px}
@@ -452,3 +443,7 @@ td:last-child{border-radius:0 8px 8px 0}
 .scenario-status{padding:6px 10px;font-size:.85rem;border-radius:5px;color:white;background:#087758}
 .scenario-status.planning{background:#185cba}
 .scenario-status.review{background:#a84c06}
+.team-fields{min-width:0;margin:0;border:0;padding:0}
+.team-fields label{display:grid;gap:6px}
+.team-fields label.checkbox-row{display:flex}
+.team-fields input:not([type=checkbox]),.team-fields textarea,.team-fields select{width:100%;min-height:42px}

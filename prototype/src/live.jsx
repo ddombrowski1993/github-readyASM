@@ -1,3 +1,4 @@
+import {useDraftGuard} from './draftGuard'
 import { useEnabled } from './availability'
 import React, { lazy, Suspense, useEffect, useState } from 'react'
 import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Store, Users } from 'lucide-react'
@@ -469,13 +470,8 @@ export function LiveDirectory({ workspace, kind, role, onExpired, initial, remem
     setEdit(next)
     setFolded(false)
   }
-  useEffect(() => {
-    function beforeUnload(event) {
-      if (dirty.current) { event.preventDefault(); event.returnValue = true }
-    }
-    window.addEventListener('beforeunload', beforeUnload)
-    return () => window.removeEventListener('beforeunload', beforeUnload)
-  }, [])
+  useDraftGuard(()=>dirty.current)
+  const [teamsMounted, mountTeams] = useState(showTeams)
   const [inactiveEmployees, setInactiveEmployees] = useState(initial?.view === 'inactive')
   const [showHomes, setShowHomes] = useState(false)
   const [order, setOrder] = useState({ sort: '', direction: 'asc' })
@@ -519,12 +515,11 @@ export function LiveDirectory({ workspace, kind, role, onExpired, initial, remem
     <Button variant={!managed ? 'primary' : 'secondary'} aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace stores</Button>
     <Button variant={managed ? 'primary' : 'secondary'} aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
   </div>
-  if (managed && !employees) return <><div className="page-title"><h1>Stores</h1></div>{switcher}<ManagedStores onExpired={onExpired} /></>
   const employeeViews = employees && <div className="directory-tabs" role="group" aria-label="Employee views">
     <Button variant={browsing && !inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={browsing && !inactiveEmployees}
       onClick={() => { setManaged(false); setShowTeams(false); setInactiveEmployees(false); setRequest(current => ({ ...current, page: 1 })) }}>Employee list</Button>
     <Button variant={showTeams ? 'primary' : 'secondary'} aria-pressed={showTeams}
-      onClick={() => { setManaged(false); setShowTeams(true) }}>Teams</Button>
+      onClick={() => { setManaged(false); mountTeams(true); setShowTeams(true) }}>Teams</Button>
     <Button variant={browsing && inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={browsing && inactiveEmployees}
       onClick={() => { setManaged(false); setShowTeams(false); setInactiveEmployees(true); setRequest(current => ({ ...current, page: 1 })) }}>Inactive employees</Button>
     {['Manager', 'Admin'].includes(role) && <>
@@ -543,8 +538,10 @@ export function LiveDirectory({ workspace, kind, role, onExpired, initial, remem
     {switcher}
     {employeeViews}
     {notice && <p role="status">{notice}</p>}
-    {managed && <ManagedEmployees onExpired={onExpired} />}
-    {showTeams && <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense>}
+    {managed && (employees ? <ManagedEmployees onExpired={onExpired} /> : <ManagedStores onExpired={onExpired} />)}
+    {teamsMounted && <div hidden={!showTeams}>
+      <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense>
+    </div>}
     {browsing && <div className="filterbar">
       {!inactiveEmployees && <Button variant="primary" aria-expanded={formVisible && !edit?.id}
         onClick={() => changeEdit({ id: null })}>

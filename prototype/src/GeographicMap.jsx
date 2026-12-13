@@ -4,6 +4,7 @@ import L from 'leaflet'
 import { LocateFixed, Maximize2, Minus, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { Button } from './ui'
 import 'leaflet/dist/leaflet.css'
+import './mapPins.css'
 
 const STREET_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 export const ROUTE_COLORS = ['#058260', '#2563eb', '#b54d14', '#8b5cf6']

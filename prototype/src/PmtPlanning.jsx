@@ -282,6 +282,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
   }
   const sequence = !enabled('PMT draft route editing') || temporary || editorOpen ? null : {
     choices:draft?.route_comparisons || [], pending:pendingRoute,
+    persisted:resumed && JSON.stringify(pendingRoute)===JSON.stringify(savedRoute?.pending),
     begin:item=>{setReview(null);setPublishConfirmed(false);setPendingRoute(item);setNotice('')},
     save:saveOrder, preview:previewOrder, cancel:()=>resumed && savedRoute?.pending ? invalidate() : setPendingRoute(null), targets:capacity,
   }

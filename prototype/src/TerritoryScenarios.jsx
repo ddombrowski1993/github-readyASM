@@ -101,7 +101,7 @@ function PlanningMap({data, live, layer, run, comparing}) {
         {value:'',label:'Unassigned stores'},...choices]} onChange={value=>{narrow(value);go(1);choose([])}}/>
       <label className="checkbox-row"><input type="checkbox" checked={homes} onChange={e=>show(e.target.checked)}/>Show bases and include in map download</label>
       <MapDownload title={data.name+' · '+layers[layer]} filename={layer+'-scenario.html'} stores={mapped} areas={areas} bases={bases}
-        color={color} selected={chosen} details={details} label={row=>row.after}>Download planning map</MapDownload>
+        color={color} selected={chosen} details={details} targetFor={row=>!owner(row)} label={row=>row.after}>Download planning map</MapDownload>
       <Button onClick={async()=>{const fresh=await run({action:'export',compare:comparing});if(fresh)download(fresh,layer)}}>Download all proposed assignments</Button>
     </div>
     <Suspense fallback={<Pending/>}><GeographicMap title="Scenario assignment map" areas={areas} stores={mapped} bases={bases}

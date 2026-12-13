@@ -1,3 +1,4 @@
+import {mayLeavePage} from './draftGuard'
 import { Availability, label as moduleLabel } from './availability'
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -190,12 +191,14 @@ function App() {
   }, [workspace])
   const carryoverTech = page === 'Carryover & Backlog' && context?.technician
   const navigate = (target, run = '', context = null) => {
+    if (page!==target && !mayLeavePage()) return false
     setDrilldown(context ? { ...context, workspace } : null)
     setScheduleLink(run ? { workspace, run: String(run) } : null)
     if (page !== target) setExpanded(sidebarState(session.user.id, target, {page, expanded}))
     setPage(target)
     setMobile(false)
     window.scrollTo({ top: 0 })
+    return true
   }
   useEffect(() => {
     if (!session || !workspace) return
@@ -303,6 +306,7 @@ function App() {
     return () => { live=false; clearInterval(timer); window.removeEventListener('focus',refresh) }
   }, [session,expire])
   async function signOut() {
+    if (!mayLeavePage()) return
     try { await post('logout'); window.history.replaceState(null, '', '/'); expire() } catch (error) { setStartupError(error.message) }
   }
   const toggleTheme = () => { const next = theme === 'light' ? 'dark' : 'light'; setTheme(next); localStorage.setItem('field-planner-preview-theme', next) }
@@ -336,12 +340,11 @@ function App() {
         <button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>Collapse sidebar</span></button></div>
     </aside>
     <div className="main-area">
-      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={value => { setUndo(null); setDrilldown(null); setWorkspace(value) }} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu">
+      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={value => { if (mayLeavePage()) { setUndo(null); setDrilldown(null); setWorkspace(value) } }} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu">
         {enabled('My profile') && <Button icon={Users} onClick={() => {
           setProfile(false)
           setUndo(null)
-          setWorkspace(String(session.user.id))
-          navigate('My profile')
+          if (navigate('My profile')) setWorkspace(String(session.user.id))
         }}>My own profile</Button>}
         <Button icon={LogOut} onClick={signOut}>Sign out</Button>
       </div>}</div></div></header>
@@ -376,7 +379,7 @@ function App() {
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
           <WorkspaceSettings key={workspace} workspace={workspace} onExpired={expire} navigate={navigate}
-            openWorkspace={identifier => { setWorkspace(identifier); navigate('dashboard') }} />
+            openWorkspace={identifier => { if(navigate('dashboard')) setWorkspace(identifier) }} />
         </Suspense>}
         {page === 'Admin controls' && <Suspense fallback={<p role="status">Loading account access…</p>}>
           <ModuleControls onExpired={expire} onChanged={changed}/>

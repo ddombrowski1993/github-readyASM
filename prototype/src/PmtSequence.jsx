@@ -1,3 +1,4 @@
+import {useDraftGuard} from './draftGuard'
 import React, {lazy, Suspense, useEffect, useState} from 'react'
 import {ArrowDown, ArrowUp, GripVertical} from 'lucide-react'
 import {Button} from './ui'
@@ -22,7 +23,7 @@ function Comparison({result}) {
   </>
 }
 
-export default function PmtSequence({rows, owner, choice, target, pending, begin, preview, save, cancel, busy}) {
+export default function PmtSequence({rows, owner, choice, target, pending, persisted, begin, preview, save, cancel, busy}) {
   const id = Number(owner)
   const [previous, undo] = useState([])
   const [future, redo] = useState([])
@@ -77,12 +78,7 @@ export default function PmtSequence({rows, owner, choice, target, pending, begin
     },180)
     return ()=>{clearTimeout(timer);controller.abort()}
   },[pending])
-  useEffect(()=>{
-    if (!pending) return
-    function warn(e) { e.preventDefault(); e.returnValue='' }
-    window.addEventListener('beforeunload',warn)
-    return ()=>window.removeEventListener('beforeunload',warn)
-  },[pending])
+  useDraftGuard(()=>!!pending && !persisted)
   async function finish() {
     setCompleting(true)
     try { const data=await preview({...pending,complete:true}); edit(data.stores) }

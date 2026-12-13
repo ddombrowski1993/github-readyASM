@@ -332,7 +332,7 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   <Suspense fallback={<Pending/>}><TerritoryScenarios key={path} path={path} live={data} onExpired={onExpired} refresh={refresh}
     initialLayer={service} locked={Boolean(editor)||teamDrawing}>
   <Panel title="Workspace territory map"
-    subtitle={visible.length.toLocaleString() + ' stores with coordinates'}
+    subtitle={visible.length.toLocaleString() + (visible.length===1 ? ' store' : ' stores') + ' with coordinates'}
     action={<SearchBox value={query} onChange={setQuery} placeholder="Search store or address…" />}>
     <div className="filterbar">
       <Button disabled={Boolean(editor)} onClick={()=>setOverview(true)}>All stores overview</Button>
@@ -355,7 +355,8 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
       <MapDownload title={serviceLabels[service] + ' assignments' + (completion.data ? ' · '+completion.data.year+' · '+display : '')}
         filename={service + '_assignment_map.html'} haloFor={haloFor}
         stores={visible} areas={areas} bases={shownBases} color={color} selected={selected} details={details}
-        disabled={(basesEnabled && !baseResult.data) || completion.pending} label={row => !row.eligible ? 'Excluded' : row[service === 'bet' ? 'bet_team' : service] || 'Unassigned'}>
+        targetFor={row=>!row.eligible||!owner(row)}
+        disabled={(basesEnabled && !baseResult.data) || completion.pending} label={row => !row.eligible ? 'Excluded' : technicians.find(t=>t.value===owner(row))?.label || 'Unassigned'}>
         Download visible map
       </MapDownload>
     </div>
@@ -398,6 +399,8 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
       <Button aria-pressed={employee === 'unassigned'} onClick={() => setEmployee(employee === 'unassigned' ? '' : 'unassigned')}><i style={{ background: technicianColor(null) }} />Unassigned</Button>
       {technicians.filter(tech => visibleOwners.has(tech.value)).map(tech => <Button key={tech.value} aria-pressed={employee === tech.value}
         onClick={() => setEmployee(employee === tech.value ? '' : tech.value)}><i style={{ background: tech.color }} />{tech.label}</Button>)}
+      {areas.filter(area=>!area.owner).map(area=><span key={'boundary-'+area.id}>
+        <i style={{background:area.color}}/>{area.area_name} · Boundary only</span>)}
     </div>
     <p className="thresholds">{serviceLabels[service]} · Solid markers and linked boundaries use the assignment color.
       Black targets are eligible and unassigned. Gray targets are excluded. Diamonds indicate CODO. Orange outlines indicate selection.</p>

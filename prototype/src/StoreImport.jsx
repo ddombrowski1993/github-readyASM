@@ -1,3 +1,4 @@
+import {useDraftGuard} from './draftGuard'
 import React, { useRef, useState } from 'react'
 import { CirclePlus, Copy, FilePenLine, SkipForward } from 'lucide-react'
 import { api, post, useResource } from './live'
@@ -103,6 +104,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
+  useDraftGuard(()=>Boolean(file && !result))
   const [mode, setMode] = useState('fill_missing')
   const [replace, setReplace] = useState(false)
   const [confirmReplace, setConfirmReplace] = useState(false)
@@ -283,7 +285,9 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
     }
   }
 
-  return <Panel title={title + ' workbook review'} action={<Button onClick={onClose} disabled={busy}>Close workbook review</Button>}>
+  return <Panel title={title + ' workbook review'} action={<Button onClick={()=>{
+    if(!file || result || window.confirm('Discard this workbook review and the unsaved mapping changes?')) onClose()
+  }} disabled={busy}>Close workbook review</Button>}>
     <p>Check the sheet, columns, and rows before importing.</p>
     {patternError && <p role="alert">{patternError}</p>}
     {recoveryNotice && <p role="status">{recoveryNotice}</p>}

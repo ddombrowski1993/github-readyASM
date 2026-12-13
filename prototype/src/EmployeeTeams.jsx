@@ -1,3 +1,4 @@
+import {useDraftGuard} from './draftGuard'
 import React, { useState } from 'react'
 import { api, Pending, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
@@ -7,12 +8,30 @@ export default function EmployeeTeams({ workspace, onExpired, calibration = fals
   const [revision, setRevision] = useState(0)
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState(null)
+  const [folded, collapse] = useState(false)
+  const dirty = React.useRef(false)
+  const [saving, savingTeam] = useState(false)
+  useDraftGuard(()=>dirty.current)
+  function open(next) {
+    if (saving) return
+    if (next && editing && next.id===editing.id) { collapse(!folded); return }
+    if (dirty.current && !window.confirm('Discard unsaved changes to this team?')) return
+    dirty.current=false
+    collapse(false)
+    setEditing(next)
+    setNotice('')
+  }
   const { data, error } = useResource(path + '?rev=' + revision, onExpired, true)
   const [notice, setNotice] = useState('')
   const visible = data?.rows.filter(row => (!calibration || row.team_type === 'Calibration') && [row.team_name, row.team_type, row.city, row.state]
     .some(value => value?.toLowerCase().includes(search.trim().toLowerCase())))
   return <>
-    <Panel title={calibration ? 'Calibration teams' : 'Teams'} action={<Button variant="primary" onClick={() => { setEditing({}); setNotice('') }}>Add team</Button>}>
+    <Panel title={calibration ? 'Calibration teams' : 'Teams'} action={<div className="filterbar">
+      <Button variant="primary" disabled={saving} aria-expanded={!!editing && !editing.id && !folded} onClick={()=>open({})}>
+        {editing && !editing.id && !folded ? '− Collapse team form' : '+ Add team'}</Button>
+      {editing?.id && <Button disabled={saving} aria-expanded={!folded} onClick={()=>collapse(!folded)}>
+        {folded?'+ Resume':'− Collapse'} edit · {editing.team_name}</Button>}
+    </div>}>
       {notice && <p role="status">{notice}</p>}
       <SearchBox value={search} onChange={setSearch} placeholder="Search teams…" />
       {error || !data ? <Pending error={error} /> : <div className="table-wrap"><table>
@@ -20,22 +39,23 @@ export default function EmployeeTeams({ workspace, onExpired, calibration = fals
         <tbody>{visible.map(row => <tr key={row.id}>
           <td><b>{row.team_name}</b></td><td>{row.team_type || '—'}</td><td>{row.city || '—'}</td><td>{row.state || '—'}</td>
           <td><span className={'badge ' + (row.active ? 'mint' : 'gray')}>{row.active ? 'Active' : 'Inactive'}</span></td>
-          <td>{row.notes || '—'}</td><td><Button onClick={() => { setEditing(row); setNotice('') }}>Edit team</Button></td>
+          <td>{row.notes || '—'}</td><td><Button disabled={saving} onClick={()=>open(row)}>Edit team</Button></td>
         </tr>)}</tbody>
       </table>{!visible.length && <p className="empty">No matching teams.</p>}</div>}
     </Panel>
-    {data && editing && <TeamForm key={editing.id ?? 'new'} row={editing} calibration={calibration} types={calibration ? ['Calibration'] : data.types} path={path}
-      onExpired={onExpired} onClose={() => setEditing(null)} onSaved={() => {
+    {data && editing && <div hidden={folded} onChangeCapture={()=>{dirty.current=true}}>
+      <TeamForm busy={saving} setBusy={savingTeam} key={editing.id ?? 'new'} row={editing} calibration={calibration} types={calibration ? ['Calibration'] : data.types} path={path}
+      onExpired={onExpired} onClose={() => open(null)} onSaved={() => {
+        dirty.current=false
         setEditing(null)
         if (calibration) { setNotice('Calibration team and area saved.'); setSearch('') }
         setRevision(value => value + 1)
-      }} />}
+      }} /></div>}
   </>
 }
 
-function TeamForm({ row, types, path, onExpired, onClose, onSaved, calibration }) {
+function TeamForm({ busy, setBusy, row, types, path, onExpired, onClose, onSaved, calibration }) {
   const [type, setType] = useState(row.team_type ?? types[0])
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function save(event) {
     event.preventDefault()
@@ -56,9 +76,9 @@ function TeamForm({ row, types, path, onExpired, onClose, onSaved, calibration }
       setBusy(false)
     }
   }
-  return <Panel title={row.id ? 'Edit team' : 'New team'} action={<Button disabled={busy} onClick={onClose}>Close team form</Button>}>
-    <form onSubmit={save}>
-      <div className="filterbar">
+  return <Panel title={row.id ? 'Edit team · '+row.team_name : 'New team'} action={<Button disabled={busy} onClick={onClose}>Close team form</Button>}>
+    <form onSubmit={save}><fieldset className="team-fields" disabled={busy}>
+      <div className="inline-edit">
         <label className="select-control">Team name<input name="team_name" defaultValue={row.team_name || ''} maxLength={120} required /></label>
         {!calibration && <Select label="Team type" value={type} onChange={setType} options={[...new Set([...types, type])]} />}
         <label className="select-control">City<input name="city" defaultValue={row.city || ''} maxLength={120} required={calibration} /></label>
@@ -67,9 +87,10 @@ function TeamForm({ row, types, path, onExpired, onClose, onSaved, calibration }
         {calibration && row.id && !row.active && <label className="checkbox-row">
           <input type="checkbox" name="reactivate" required />Reactivate this Calibration team</label>}
         <label className="select-control">Team notes<textarea name="notes" defaultValue={row.notes || ''} maxLength={8000} /></label>
-        <Button type="submit" variant="primary" disabled={busy}>Save team</Button>
+        <Button type="submit" variant="primary" disabled={busy}>{busy?'Saving…':'Save team'}</Button>
+        <Button type="button" onClick={onClose}>Cancel team changes</Button>
       </div>
       {error && <p role="alert">{error}</p>}
-    </form>
+    </fieldset></form>
   </Panel>
 }

@@ -40,10 +40,26 @@ export function assignmentLayer(data, service, type) {
   const palette = new Map([...labels.keys()].sort((a,b) => a.localeCompare(b,'en',{numeric:true}))
     .map((id,index) => [id,shade(index)]))
   const technicianColor = id => palette.get(String(id)) || '#000000'
+  const frequencies = new Map()
+  for (const name of labels.values()) frequencies.set(name,(frequencies.get(name)||0)+1)
   const technicians = [...labels].map(([value,name]) => ({
-    value, label: (name || 'Unknown #' + value) + (bet ? ' (team)' : ''), color: technicianColor(value)
+    value, label: (name || 'Unknown') + (bet ? ' (team)' : '') +
+      (!name || frequencies.get(name)>1 ? ' #'+value.replace('team:','') : ''), color: technicianColor(value)
   })).sort((a,b) => a.label.localeCompare(b.label))
-  const areas = layer.map(area => area.owner ? {...area,color:technicianColor(area.owner)} : area)
+  // An outline may outlive its owner, or have a team with no mapped stores.
+  // Give these boundaries distinct colors without inventing personnel.
+  const used = new Set([...palette.values(),'#ffffff','#000000','#717780'])
+  const outlines = new Map()
+  let next = palette.size
+  for (const area of layer.filter(item=>!item.owner).sort((a,b)=>a.id-b.id)) {
+    let color = String(area.color||'').toLowerCase()
+    if (!/^#[0-9a-f]{6}$/.test(color) || used.has(color)) {
+      do { color=shade(next++) } while (used.has(color))
+    }
+    used.add(color)
+    outlines.set(area.id,color)
+  }
+  const areas = layer.map(area => ({...area,color:area.owner ? technicianColor(area.owner) : outlines.get(area.id)}))
   const color = row => row.eligible ? technicianColor(owner(row)) : '#717780'
   return {technicians, areas, owner, color, technicianColor}
 }
