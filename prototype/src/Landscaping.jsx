@@ -10,10 +10,26 @@ const describe = row => [row.address, [row.city, row.state, row.zip].filter(Bool
   row.vendor_label, row.landscaping_schedule]
 const vendorColor = row => row.color
 
-export default function Landscaping({ workspace, onExpired }) {
-  const [filters, setFilters] = useState(initial)
+// Only non-identifying map controls travel between interfaces.
+function mapSettings(view) {
+  const parts = /^(all|assigned|unassigned)-(all|[A-Z]{2})-([01]{4})$/.exec(view || '')
+  if (!parts) return { ...initial, dots: true }
+  const [, status, state, flags] = parts
+  return { ...initial, status: status === 'all' ? '' : status, state: state === 'all' ? '' : state,
+    dots: flags[0] === '1', territories: flags[1] === '1', labels: flags[2] === '1', unassigned: flags[3] === '1' }
+}
+
+export default function Landscaping({ workspace, onExpired, initialView, rememberView }) {
+  const { dots: initialDots, ...settings } = mapSettings(initialView)
+  const [filters, setFilters] = useState(settings)
   const [query, setQuery] = useState('')
-  const [dots, setDots] = useState(true)
+  const [input, setInput] = useState('')
+  const unapplied = query !== input.trim()
+  const [dots, setDots] = useState(initialDots)
+  const flags = [dots, filters.territories, filters.labels, filters.unassigned].map(Number).join('')
+  const state = /^[A-Z]{2}$/.test(filters.state) ? filters.state : 'all'
+  const view = query ? '' : [filters.status || 'all', state, flags].join('-')
+  React.useEffect(() => rememberView?.(view), [view, rememberView])
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState(null)
   const [revision, setRevision] = useState(0)
@@ -34,6 +50,8 @@ export default function Landscaping({ workspace, onExpired }) {
       ['Unassigned', data.total - data.assigned, 'orange'], ['Largest vendor', largest?.Stores ?? 0, 'violet', largest?.['Landscaping Vendor']],
     ].map(([label, value, tone, detail]) => <Stat key={label} label={label} value={value} icon={MapPin} tone={tone} detail={detail} />)}</div>}
     <Panel title="Landscaping assignments">
+      {data && filters.state && !data.choices.state.includes(filters.state) &&
+        <p role="alert">State {filters.state} is unavailable. <Button onClick={() => change('state', '')}>Show all states</Button></p>}
       <div className="filterbar">
         {Object.entries({ vendor: 'Landscaping vendor', state: 'State', market: 'Market' }).map(([key, label]) =>
           <Select label={label} key={key} value={filters[key]} onChange={value => change(key, value)}
@@ -42,21 +60,25 @@ export default function Landscaping({ workspace, onExpired }) {
           options={[{ value: '', label: 'All' }, { value: 'assigned', label: 'Assigned' }, { value: 'unassigned', label: 'Unassigned' }]} />
       </div>
       <form className="filterbar" onSubmit={event => {
-        event.preventDefault(); setQuery(String(new FormData(event.currentTarget).get('store')).trim()); setPage(1)
+        event.preventDefault(); setQuery(input.trim()); setPage(1); setEditing(null)
       }}>
-        <label className="select-control">Find store on map<input name="store" maxLength={120} /></label>
+        <label className="select-control">Find store on map<input name="store" maxLength={120}
+          value={input} onChange={event => setInput(event.target.value)} /></label>
         <Button type="submit">Find store</Button>
-        <Button type="reset" onClick={() => { setQuery(''); setPage(1) }}>Clear search</Button>
+        <Button type="button" onClick={() => { setInput(''); setQuery(''); setPage(1); setEditing(null) }}>Clear search</Button>
       </form>
       <div className="filterbar">
         <label><input type="checkbox" checked={dots || !!query} disabled={!!query} onChange={event => setDots(event.target.checked)} /> Store dots</label>
         {Object.entries({ territories: 'Vendor territory shading', labels: 'Vendor labels', unassigned: 'Unassigned stores' })
           .map(([key, label]) => <label key={key}><input type="checkbox" checked={filters[key]}
             onChange={event => change(key, event.target.checked)} /> {label}</label>)}
-        {data && ['csv', 'xlsx'].map(format => <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
+        {unapplied && <span role="status">Apply or clear your store search before downloading.</span>}
+        {data && !unapplied && ['csv', 'xlsx'].map(format => <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
           <Download size={16} />{format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
       </div>
-      {query && <p>Store search includes all active stores in this workspace.</p>}
+      {query && <p>Store search includes all active stores in this workspace. Comparison opens the full map.</p>}
+      {!query && (filters.vendor || filters.market || (filters.state && state === 'all')) &&
+        <p>Vendor, market and custom state names stay private to this view.</p>}
       {data ? <>
         {editing && <AssignmentForm key={editing.id} row={editing} vendors={data.choices.vendor}
           path={base + '/' + editing.id} onExpired={onExpired} onClose={() => setEditing(null)}
@@ -69,7 +91,7 @@ export default function Landscaping({ workspace, onExpired }) {
         </li>)}</ul>
         <Grid id="id" rows={data.stores.slice((page - 1) * 25, page * 25)} columns={{ store_number: 'Store', address: 'Address',
           city: 'City', state: 'State', market: 'Market', vendor_label: 'Vendor', landscaping_schedule: 'Landscaping schedule' }}
-          action={row => <Button onClick={() => setEditing(row)}>Edit store {row.store_number}</Button>} />
+          action={row => <Button disabled={unapplied} onClick={() => setEditing(row)}>Edit store {row.store_number}</Button>} />
         <Pager page={page} total={data.stores.length} setPage={setPage} />
       </> : <Pending error={error} />}
     </Panel>

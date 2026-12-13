@@ -5837,6 +5837,13 @@ def test_hybrid_operations_browser(api_environment, tmp_path):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_hybrid_landscaping_browser(api_environment, tmp_path):
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("update fp_member.stores set state='OH', market='Area 1' where id=1")
+    run_hybrid_browser(tmp_path, "hybrid_landscaping.cjs", timeout=480)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_hybrid_map_layers_browser(api_environment, tmp_path):
     run_hybrid_browser(tmp_path, "hybrid_map_layers.cjs")
     with api_environment.connect() as conn:
@@ -10357,6 +10364,18 @@ def test_landscaping_filtered_map_and_exports_match_streamlit(api_environment, m
         excel = client.get(route, params={"state": "OH", "format": "xlsx"})
         rows = lambda content: list(load_workbook(BytesIO(content), read_only=True).active.values)
         assert rows(excel.content) == rows(downloads["landscaping_assignments.xlsx"])
+
+    monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
+    compare = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "pages/20_Landscaping_Map.py"),
+                                default_timeout=30)
+    compare.session_state["effective_user_id"] = 3
+    compare.query_params.update(fp_page="Landscaping", fp_workspace="3", fp_view="unassigned-IN-1011")
+    compare.run()
+    assert not compare.exception
+    selectors = {field.label: field.value for field in compare.selectbox}
+    assert selectors["Assignment Status"] == "Unassigned" and selectors["State"] == "IN"
+    assert not next(field.value for field in compare.toggle if field.label == "Vendor Territory Shading")
+    assert "Store 42104" in map_frames[-1] and "Store 42102" not in map_frames[-1]
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")

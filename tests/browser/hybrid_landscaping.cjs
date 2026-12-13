@@ -1,0 +1,56 @@
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const origin = 'http://127.0.0.1:' + Number(process.argv[2])
+;(async () => {
+  const browser = await chromium.launch()
+  try {
+    for (const user of ['member', 'manager', 'admin']) {
+      const page = await browser.newPage({ viewport: { width: user === 'member' ? 390 : 1400, height: 900 } })
+      await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort())
+      await page.goto(origin + '/?page=Landscaping&workspace=3')
+      await page.locator('[name=identifier]').fill(user)
+      await page.locator('[name=password]').fill('test-password')
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      const label = name => page.getByLabel(name, { exact: true })
+      const ready = () => page.getByRole('button', { name: 'Edit store 101' }).waitFor()
+      await ready()
+      await label('Market').selectOption('Area 1')
+      await ready()
+      await label('State').selectOption('OH')
+      await ready()
+      await label('Assignment status').selectOption('unassigned')
+      await ready()
+      await label('Vendor territory shading').uncheck()
+      await ready()
+      const compare = page.locator('a[href*="fp_view=unassigned-OH-1011"]')
+      assert.ok(!(await compare.getAttribute('href')).includes('Area'))
+      await compare.click()
+      for (const [title, value] of [['Assignment Status', 'Unassigned'], ['State', 'OH']]) {
+        const control = page.locator('[data-testid=stSelectbox]').filter({ hasText: title }).first()
+        await control.waitFor()
+        await page.waitForFunction(([title, value]) => [...document.querySelectorAll('[data-testid=stSelectbox]')]
+          .some(node => node.textContent.includes(title) && (node.textContent.includes(value) ||
+            [...node.querySelectorAll('input,[aria-valuetext],[title]')].some(el =>
+              [el.value, el.title, el.getAttribute('aria-valuetext')].includes(value)))), [title, value])
+      }
+      assert.equal(await page.locator('[data-testid=stException]').count(), 0)
+      await page.getByRole('link', { name: '← Return to React Landscaping' }).click()
+      await ready()
+      assert.equal(await label('Workspace').inputValue(), '3')
+      assert.equal(await label('State').inputValue(), 'OH')
+      assert.equal(await label('Market').inputValue(), '')
+      assert.equal(await label('Assignment status').inputValue(), 'unassigned')
+      assert.equal(await label('Vendor territory shading').isChecked(), false)
+      const excel = page.getByRole('link', { name: 'Excel', exact: true })
+      await label('Find store on map').fill('101')
+      assert.equal(await excel.count(), 0)
+      await page.getByRole('button', { name: 'Find store', exact: true }).click()
+      await ready()
+      assert.equal(new URL(await excel.getAttribute('href'), origin).searchParams.get('q'), '101')
+      await page.getByRole('button', { name: 'Clear search', exact: true }).click()
+      await ready()
+      assert.equal(new URL(await excel.getAttribute('href'), origin).searchParams.get('q'), '')
+      await page.close()
+    }
+  } finally { await browser.close() }
+})().catch(error => { console.error(error); process.exitCode = 1 })

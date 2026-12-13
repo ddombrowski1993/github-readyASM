@@ -12,7 +12,7 @@ import streamlit.components.v1 as components
 st.set_page_config(page_title="Landscaping Map", layout="wide")
 
 from src.database import ensure_workspace_schema, get_database_url, get_engine, log_action
-from src.utils import apply_theme, ensure_database_or_stop, metric_help_card, page_header, sidebar_nav
+from src.utils import apply_theme, directory_comparison, ensure_database_or_stop, metric_help_card, page_header, sidebar_nav
 
 try:
     landscaping = importlib.import_module("src.landscaping")
@@ -412,19 +412,24 @@ c6.metric("Largest Count", metric_int(largest_count))
 st.dataframe(summary_df, use_container_width=True, hide_index=True)
 
 st.subheader("Filters / Display")
+comparison = directory_comparison("Landscaping")
+selected_status, selected_state, flags = (comparison or "all-all-1111").split("-")
 f1, f2, f3, f4 = st.columns(4)
 vendor_options = ["All Vendors"] + sorted([value for value in data["vendor_label"].unique().tolist() if str(value).strip()])
 vendor_filter = f1.selectbox("Landscaping Vendor", vendor_options)
 state_options = ["All"] + sorted([value for value in data["state"].dropna().astype(str).unique().tolist() if value.strip()])
-state_filter = f2.selectbox("State", state_options)
+state_filter = f2.selectbox("State", state_options, index=state_options.index(selected_state) if selected_state in state_options else 0)
+if selected_state != "all" and selected_state not in state_options:
+    st.warning("The selected state is unavailable in this workspace. Showing all states.")
 market_options = ["All"] + sorted([value for value in data["market"].dropna().astype(str).unique().tolist() if value.strip()])
 market_filter = f3.selectbox("Market", market_options)
-status_filter = f4.selectbox("Assignment Status", ["All", "Assigned", "Unassigned"])
+statuses = ["All", "Assigned", "Unassigned"]
+status_filter = f4.selectbox("Assignment Status", statuses, index=statuses.index(selected_status.title()))
 t1, t2, t3, t4 = st.columns(4)
-show_dots = t1.toggle("Store Dots", value=True)
-show_territories = t2.toggle("Vendor Territory Shading", value=True)
-show_labels = t3.toggle("Vendor Labels", value=True)
-show_unassigned = t4.toggle("Unassigned Stores", value=True)
+show_dots = t1.toggle("Store Dots", value=flags[0] == "1")
+show_territories = t2.toggle("Vendor Territory Shading", value=flags[1] == "1")
+show_labels = t3.toggle("Vendor Labels", value=flags[2] == "1")
+show_unassigned = t4.toggle("Unassigned Stores", value=flags[3] == "1")
 
 filtered = data.copy()
 if vendor_filter != "All Vendors":

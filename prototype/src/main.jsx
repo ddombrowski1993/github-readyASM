@@ -187,7 +187,7 @@ function App() {
     if (allowed && requested.page === 'Areas & Maps' && ['pmt','bet','calibration','overview'].includes(requested.view)) {
       setDrilldown({workspace: requested.workspace, view: requested.view})
     }
-    if (allowed && ['Brand Enhancement','Site Visits','Deferred Work Orders','Work Order Analytics'].includes(requested.page)) {
+    if (allowed && ['Brand Enhancement','Site Visits','Deferred Work Orders','Work Order Analytics','Landscaping'].includes(requested.page)) {
       setDrilldown({workspace: requested.workspace, view: requested.view,
         year: requested.page === 'Brand Enhancement' && /^(20\d\d|21\d\d|2200)$/.test(requested.year) ? requested.year : ''})
     }
@@ -377,7 +377,7 @@ function App() {
           <SiteVisits key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />
         </Suspense>}
         {page === 'Landscaping' && <Suspense fallback={<div className="panel">Loading landscaping…</div>}>
-          <Landscaping key={workspace} workspace={workspace} onExpired={expire} />
+          <Landscaping key={workspace} workspace={workspace} onExpired={expire} initialView={context?.view} rememberView={rememberView} />
         </Suspense>}
         {page === 'Brand Enhancement' && <Suspense fallback={<div className="panel">Loading BET service tracker…</div>}>
           <BetServices key={workspace} workspace={workspace} onExpired={expire} navigate={navigate} initial={context} rememberView={rememberView} />
