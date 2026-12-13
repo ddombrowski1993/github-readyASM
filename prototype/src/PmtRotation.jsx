@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { AlertTriangle, CalendarDays, ClipboardList, Download, Store } from 'lucide-react'
-import { Button, Panel, Select, Stat } from './ui'
+import { Button, Panel, SearchBox, Select, Stat } from './ui'
 import { Grid, Pager } from './workflows'
 import { Pending, post, useResource } from './live'
 
@@ -45,6 +45,11 @@ function Rotation({ runs, endpoint, onExpired }) {
   const [employee, setEmployee] = useState('')
   const [page, setPage] = useState(1)
   const [backlogPage, setBacklogPage] = useState(1)
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
+  function filterBacklog(term, value) {
+    setSearch(term); setStatus(value); setBacklogPage(1); setConfirmEdits(false)
+  }
   const [confirm, setConfirm] = useState(false)
   const [confirmEdits, setConfirmEdits] = useState(false)
   const [edits, setEdits] = useState({})
@@ -52,6 +57,7 @@ function Rotation({ runs, endpoint, onExpired }) {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   function clear() {
+    filterBacklog('', '')
     setReview(null); setEmployee(''); setPage(1); setBacklogPage(1); setConfirm(false)
     setConfirmEdits(false); setEdits({}); setError(''); setMessage('')
   }
@@ -106,7 +112,14 @@ function Rotation({ runs, endpoint, onExpired }) {
   const missing = period ? gaps.filter(row => row.source === 'Missing From Selected Period').length : gaps.length
   const filtered = employee ? gaps.filter(row => String(row.employee_id) === employee) : gaps
   const count = statuses => backlog.filter(row => statuses.includes(row.status)).length
-  const visible = backlog.slice((backlogPage - 1) * 25, backlogPage * 25)
+  const matches = useMemo(() => {
+    const term = search.trim().toLowerCase()
+    const fields = /^\d+$/.test(term) ? ['store_number'] : ['technician', 'store_number', 'city', 'source', 'reason', 'notes']
+    return backlog.filter(row => (!status || status === row.status) && (!term ||
+      fields.some(key => String(row[key] ?? '').toLowerCase().includes(term))))
+  }, [backlog, search, status])
+  const visible = matches.slice((backlogPage - 1) * 25, backlogPage * 25)
+  const hiddenChanges = changes - visible.filter(row => edits[stopKey(row)]).length
   return <Panel title="Rotation gaps and carryover" subtitle="Check assigned stores against the dates of a published plan or choose a period. Schedule exceptions appear separately in the custom period review.">
     <div className="tabs">
       <Button disabled={busy || !runs.length || !!changes} className={!period ? 'selected' : ''} onClick={() => { clear(); setPeriod(false) }}>Published period</Button>
@@ -155,6 +168,13 @@ function Rotation({ runs, endpoint, onExpired }) {
         <Stat label="Carryover or missed" value={count(['Carryover', 'Not Completed', 'Needs Rescheduled', 'Rescheduled', 'Rain Delay', 'Skipped'])} icon={CalendarDays} tone="yellow" />
         <Stat label="Overdue" value={count(['Overdue'])} icon={AlertTriangle} tone="red" />
       </div>
+      <div className="filterbar">
+        <SearchBox placeholder="Find backlog store, PMT or notes…" value={search} onChange={value => filterBacklog(value, status)} />
+        <Select label="Backlog status" value={status} onChange={value => filterBacklog(search, value)}
+          options={[{ value: '', label: 'All statuses' }, ...[...new Set(backlog.map(row => row.status).filter(Boolean))].sort()]} />
+        <Button disabled={!status && !search} onClick={() => filterBacklog('', '')}>Reset backlog filters</Button>
+      </div>
+      {(status || search) && <p>{matches.length} of {backlog.length} saved and proposed rows match. Filters use saved values. Totals and export include all rows.</p>}
       <Grid rows={visible.map(row => {
         const key = stopKey(row), value = edits[key] || row
         const suffix = ' for ' + row.store_number + ' · ' + row.source
@@ -168,7 +188,8 @@ function Rotation({ runs, endpoint, onExpired }) {
         }
       })} columns={{ technician: 'PMT', store_number: 'Store', city: 'City', source: 'Source', status: 'Status', reason: 'Reason',
         cycles_missed: 'Cycles missed', priority_score: 'Priority', last_scheduled_month: 'Last scheduled', last_completed_date: 'Last completed', notes: 'Notes' }} />
-      {backlog.length > 25 && <Pager page={backlogPage} setPage={setBacklogPage} total={backlog.length} />}
+      {matches.length > 25 && <Pager page={backlogPage} setPage={value => { setBacklogPage(value); setConfirmEdits(false) }} total={matches.length} allowJump />}
+      {hiddenChanges > 0 && <p role="status">{hiddenChanges} pending {hiddenChanges === 1 ? 'change' : 'changes'} outside this page will also be saved.</p>}
       <div className="filterbar">
         <Button icon={Download} disabled={busy || !backlog.length} onClick={() => download('backlog')}>Export carryover</Button>
         {!!changes && <>

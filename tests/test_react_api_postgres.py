@@ -3865,6 +3865,9 @@ def test_pmt_rotation_and_completion(api_environment):
         assert rotation(body, "-save").json() == {"created": 2, "updated": 0}
         assert rotation(body, "-save").status_code == 409
         next_review = rotation(period).json()
+        assert len(next_review["gaps"]) == 2
+        assert [row["store_number"] for row in next_review["backlog"]].count("404") == 1
+        assert sorted(row["source"] for row in next_review["backlog"] if row["store_number"] == "303") == ["Backlog", "Scheduled Item"]
         record = next(row for row in next_review["backlog"] if row["backlog_id"] and row["store_number"] == "303")
         assert record["status"] == "Not Completed"
         edits = [{"kind": "backlog", "id": record["backlog_id"], "status": "Overdue", "reason": "Changed", "notes": "Review"},

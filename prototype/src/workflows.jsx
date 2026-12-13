@@ -3371,7 +3371,10 @@ function CarryoverMap({ data, fitKey }) {
   </>
 }
 
+const BacklogRotation = lazy(() => import('./PmtRotation'))
+
 export function PmtCarryover({ workspace, onExpired }) {
+  const [opened, setOpened] = useState(false)
   const [planning, setPlanning] = useState(false)
   const endpoint = 'workspaces/' + workspace + '/pmt-carryover'
   const [technician, setTechnician] = useState('')
@@ -3386,6 +3389,12 @@ export function PmtCarryover({ workspace, onExpired }) {
   const rows = data?.details ?? []
   return <>
     <h1>Carryover &amp; Backlog</h1>
+    <details className="help-section" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
+      <summary>Manage schedule backlog and rotation gaps</summary>
+      {opened && <Suspense fallback={<Pending />}>
+        <BacklogRotation workspace={workspace} endpoint={'workspaces/' + workspace + '/pmt-planning'} onExpired={onExpired} />
+      </Suspense>}
+    </details>
     {!data ? <Pending error={error} /> : <>
       {error && <p role="alert">{error}</p>}
       <div className="stats">{Object.entries(data.totals).map(([label, value], i) =>

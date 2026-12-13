@@ -24,6 +24,8 @@ def pmt_carryover_report(*, query):
         """
         select
             b.id as backlog_id,
+            b.employee_id,
+            b.store_id,
             null as schedule_item_id,
             'Backlog' as source,
             e.full_name as technician,
@@ -66,7 +68,11 @@ def pmt_carryover_report(*, query):
           and si.status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Carryover','Overdue','Skipped')
         """
     )
-    combined = pd.concat([backlog, exceptions], ignore_index=True)
+    # Preserve the original report columns. IDs are only needed to distinguish
+    # persisted backlog from the same unscheduled store in a live gap scan.
+    saved_pairs = set(backlog[["employee_id", "store_id"]].dropna().itertuples(index=False, name=None)) if not backlog.empty else set()
+    combined = pd.concat([backlog.drop(columns=["employee_id", "store_id"], errors="ignore"), exceptions], ignore_index=True)
+    combined.attrs["saved_pairs"] = saved_pairs
     if combined.empty:
         return combined
     return combined.sort_values(["technician", "priority_score", "cycles_missed", "store_number"], ascending=[True, False, False, True])
@@ -316,6 +322,10 @@ def save_run_gaps(session, missing_from_run):
 def combined_carryover(pmt_carryover, period_gaps):
     if not period_gaps.empty:
         live_gap_rows = period_gaps.copy()
+        saved_pairs = pmt_carryover.attrs.get("saved_pairs")
+        if saved_pairs:
+            covered = pd.MultiIndex.from_frame(live_gap_rows[["employee_id", "store_id"]]).isin(saved_pairs)
+            live_gap_rows = live_gap_rows.loc[~(covered & live_gap_rows["source"].eq("Missing From Selected Period"))].copy()
         live_gap_rows["backlog_id"] = None
         if "schedule_item_id" not in live_gap_rows.columns:
             live_gap_rows["schedule_item_id"] = None
@@ -332,8 +342,6 @@ def combined_carryover(pmt_carryover, period_gaps):
         live_gap_rows["notes"] = "Live period gap. Save period gaps to make this permanent carryover."
         live_gap_rows = live_gap_rows[[col for col in pmt_carryover.columns if col in live_gap_rows.columns]] if not pmt_carryover.empty else live_gap_rows
         pmt_carryover = pd.concat([pmt_carryover, live_gap_rows], ignore_index=True)
-        if {"technician", "store_number", "status", "source"}.issubset(pmt_carryover.columns):
-            pmt_carryover = pmt_carryover.drop_duplicates(["technician", "store_number", "status", "source"], keep="first")
     return pmt_carryover
 
 
