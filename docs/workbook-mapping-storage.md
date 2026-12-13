@@ -1,6 +1,6 @@
 # Workbook mapping storage
 
-**Production installation deferred by the owner.** Keep both libraries on temporary file storage. The database archive passed verification, but it does not contain temporary mapping files. The installation instructions below are for later use only.
+**Installation approved after backup checks.** Keep the running service up until any temporary mappings have been backed up. A deployment or restart can erase the files. The PostgreSQL backup does not include them.
 
 React and the same-origin Streamlit comparison forms share workspace-owned column mappings for Employees and Stores. The two optional tables preserve named mappings across Render restarts. Neither is created at startup. The independent Streamlit site keeps its own mapping file.
 
@@ -28,9 +28,9 @@ SELECT to_regclass('public.react_store_import_patterns'),
        to_regclass('public.react_employee_import_patterns');
 ```
 
-## Deferred installation
+## Manual installation
 
-Once the owner resumes this work, the existing Render service shell can check both libraries together at the repository root. The helper uses the service's existing internal URL. Do not paste credentials into the shell.
+The existing Render service shell can check both libraries together at the repository root. The helper uses the service's existing internal URL. Do not paste credentials into the shell. Avoid editing saved formats during installation.
 
 ```bash
 python -m deploy.workbook_mappings
@@ -51,6 +51,8 @@ Restore a saved library after installation without uploading a directory workboo
 
 Check the count before confirming **Restore missing mappings**. Reload and verify that the mappings appear in the saved list. A changed preview or a conflict during the save cancels the whole restoration. Restoring formats does not update employee or store records.
 
-The first database-backed save for each workspace and workbook type copies its valid surviving local mappings without overwriting existing database entries. Preserve the original files until the saved choices have been verified. If a file was lost before installation, recreate its mapping from a source workbook. Never share a global mapping directory across accounts.
+The updated installer prints local mapping counts for employees and stores. During installation it copies missing formats into their original workspaces and checks the stored values directly in PostgreSQL before committing. Conflicting names, ambiguous owners, invalid files or changed inputs abort the transaction. No local files are deleted.
+
+An older installer that prints no local counts only creates the tables. If it is already running on Render, preserve private backups first. Restore missing formats from those backups before any restart. If a file was lost before installation, recreate its mapping from a source workbook. Never share a global mapping directory across accounts.
 
 If the table is absent, the form explicitly warns that server files are temporary. On failure, retain the database tables and files, roll back the application release if necessary and review the failure. Do not drop tables or restore over the live database.

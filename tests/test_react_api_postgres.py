@@ -741,6 +741,42 @@ def test_restore_missing_workbook_patterns(api_environment, monkeypatch, tmp_pat
             assert conn.scalar(text("select count(*) from fp_member.employees")) == 2
 
 
+def test_mapping_installer_preserves_files_across_restarts(api_environment, monkeypatch, tmp_path):
+    from deploy.workbook_mappings import prepare
+    from src import store_import_mapping as mappings
+
+    root = tmp_path / "private"
+    monkeypatch.setattr(mappings, "PATTERN_DIRECTORY", root)
+    samples = [(3, "fp_member", "employees", {"full_name": "Employee"}),
+               (3, "fp_member", "stores", {"store_number": "Location"}),
+               (4, "fp_outside", "stores", {"store_number": "Facility"})]
+    for _, schema, kind, mapping in samples:
+        mappings.save_local_store_pattern(schema, "Roster", mapping, kind)
+    original = {p: p.read_bytes() for p in root.rglob("*.json")}
+    assert len(original) == 3
+    with api_environment.begin() as conn:
+        assert set(prepare(conn, expected="react-test").values()) == {"temporary"}
+    with api_environment.begin() as conn:
+        assert set(prepare(conn, apply=True, expected="react-test").values()) == {"database"}
+    assert all(path.read_bytes() == content for path, content in original.items())
+    with api_environment.begin() as conn:
+        prepare(conn, apply=True, expected="react-test")
+    mappings.save_local_store_pattern("fp_member", "New", {"store_number":"New column"}, "stores")
+    mappings.save_local_store_pattern("fp_member", "Roster", {"full_name":"Conflict"}, "employees")
+    with pytest.raises(ValueError, match="differs"), api_environment.begin() as conn:
+        prepare(conn, apply=True, expected="react-test")
+    mappings.save_local_store_pattern("fp_unknown", "Roster", {"full_name":"Unknown"}, "employees")
+    with pytest.raises(ValueError, match="workspace"), api_environment.begin() as conn:
+        prepare(conn, apply=True, expected="react-test")
+    monkeypatch.setattr(mappings, "PATTERN_DIRECTORY", tmp_path / "empty-after-restart")
+    with api_environment.begin() as conn:
+        for identifier, schema, kind, mapping in samples:
+            assert mappings.store_patterns(conn, identifier, schema, kind) == {"Roster": mapping}
+        assert mappings.store_patterns(conn, 4, "fp_outside", "employees") == {}
+        assert conn.scalar(text("select count(*) from fp_member.stores")) == 1
+        assert conn.scalar(text("select count(*) from fp_member.employees")) == 2
+
+
 def test_mapping_installer_checks_identity_and_atomicity(api_environment, monkeypatch):
     from sqlalchemy.engine import URL
     from deploy import workbook_mappings as installer
