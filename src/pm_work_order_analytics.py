@@ -667,6 +667,8 @@ def import_work_order_snapshot(session, key, actor, df, filename, file_bytes, wo
     )
     session.add(run)
     session.flush()
+    from src.work_order_undo import remember, seal
+    point = remember(session, key, run.id)
     existing = {
         row.work_order_id: row
         for row in session.execute(select(PMWorkOrderSnapshot).where(PMWorkOrderSnapshot.workspace_key == key)).scalars().all()
@@ -702,7 +704,9 @@ def import_work_order_snapshot(session, key, actor, df, filename, file_bytes, wo
                 detected_at=now,
             )
         )
+    seal(session, key, run.id, point)
     return {
+        "undo_available": point is not None,
         "upload_run_id": run.id,
         "baseline": baseline,
         "row_count": run.row_count,

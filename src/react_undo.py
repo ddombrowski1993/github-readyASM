@@ -327,12 +327,20 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
         session.execute(text("set local lock_timeout = '2s'"))
         session.execute(text("lock table undo_snapshots in share row exclusive mode"))
     row = session.execute(text("""
-        select id, action_label, created_at, table_names, snapshot_json from undo_snapshots order by id desc limit 1
+        select id, action_label, created_at, table_names,
+               case when action_label='Work order import v1' then null else snapshot_json end snapshot_json
+        from undo_snapshots where coalesce(action_label,'') not in ('Archived work order reversal','Work order data part v1')
+        order by id desc limit 1
     """)).mappings().first() if "undo_snapshots" in installed else None
     if not row:
         if applying or export is not None:
             raise TerritoryConflict("No undo point remains. Refresh the list.")
         return {"available": False}
+    if row["action_label"] == "Work order import v1":
+        from src.work_order_undo import review
+        if export is not None:
+            raise TerritoryConflict("Review the latest work order upload.")
+        return review(session, row["id"], slug, actor, payload)
     try:
         saved = json.loads(row["snapshot_json"])
     except (ValueError, TypeError):

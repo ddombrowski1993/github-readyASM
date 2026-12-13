@@ -4890,13 +4890,24 @@ def test_work_order_browser_lifecycle(api_environment, monkeypatch, tmp_path):
     for name, count, expected in [
         ("duplicates", 2, "WO-member"), ("history", 2, "second.xlsx"),
         ("changes", 1, "NEWLY_COMPLETED"), ("filtered", 1, "Completed"),
+        ("summary", 1, "second.xlsx"), ("orders", 1, "Completed"), ("events", 1, "NEWLY_COMPLETED"),
     ]:
         workbook = load_workbook(tmp_path / f"{name}.xlsx", read_only=True)
         rows = list(workbook["Report"].values)
         assert len(rows) == count + 1 and expected in rows[1]
+        assert not set(rows[0]) & {"file_hash","source_hash","workspace_key"}
         workbook.close()
     with api_environment.connect() as connection:
-        assert connection.scalar(text("select count(*) from fp_member.pm_work_order_upload_runs")) == 2
+        assert connection.scalar(text("select count(*) from fp_member.pm_work_order_upload_runs")) == 0
+        archived = connection.scalars(text("""select snapshot_json::jsonb from fp_member.undo_snapshots
+            where action_label='Archived work order reversal' order by id""")).all()
+        assert [item["run"]["id"] for item in archived] == [2, 1]
+        parts = connection.scalars(text("""select snapshot_json::jsonb from fp_member.undo_snapshots
+            where action_label='Work order data part v1' order by id""")).all()
+        assert parts[0][0]["normalized_status"] == "Completed"
+        assert parts[1][0]["upload_run_id"] == 2
+        assert all(len(part) == 1 for part in parts)
+        assert connection.scalar(text("select count(*) from fp_member.pm_work_order_snapshots where normalized_status='Open'")) == 2
         assert connection.scalar(text("select count(*) from fp_outside.pm_work_order_upload_runs")) == 0
         assert connection.scalar(text("select count(*) from fp_member.pm_work_order_duration_rules")) == 0
 
@@ -10286,6 +10297,106 @@ def test_work_order_import_persists_baseline_and_changes(api_environment, monkey
     assert [row[2:] for row in rows[1:]] == [
         tuple(value or None for value in event[2:]) for event in completed.itertuples(index=False, name=None)
     ]
+
+
+def test_work_order_reversal_guards(api_environment, monkeypatch):
+    from openpyxl import Workbook, load_workbook
+    from starlette.testclient import TestClient
+    from src import react_workflows
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    root = "/api/workspaces/3/"
+    path = root + "work-orders/import"
+    undo = root + "undo"
+    history = root + "work-orders/history?archive=reversed"
+    book = Workbook()
+    book.active.append(["Work Order", "Status", "Store Number"])
+    book.active.append(["WO-member", "Completed", "101"])
+    book.active.append(["WO-second", "Open", "303"])
+    monkeypatch.setattr("src.work_order_undo.PART_ROWS", 1)
+    output = BytesIO()
+    book.save(output)
+    monkeypatch.setattr(react_workflows, "WORK_ORDER_EXPORT_SIZE", 1)
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        def login(user):
+            assert client.post("/api/login", json={"identifier":user, "password":"test-password"}).is_success
+
+        login("manager")
+        params = {"name":"review.xlsx"}
+        headers = {"Content-Type":"application/octet-stream"}
+        preview = client.post(path, params=params, headers=headers, content=output.getvalue()).json()
+        saved = client.post(path, params={**params, "digest":preview["digest"], "confirm":"true"},
+                            headers=headers, content=output.getvalue())
+        assert saved.json()["undo_available"]
+        version = client.get(undo).json()["version"]
+        action = {"version":version, "confirmation":"UNDO"}
+        assert client.post(undo, json=dict(action, confirmation="")).status_code == 400
+        assert client.post(undo, json=dict(action, version="old")).status_code == 409
+        assert client.post(undo.replace("/3/", "/4/"), json=action).status_code == 403
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pm_work_order_snapshots set location='Edited' where work_order_id='WO-second'")
+        assert client.post(undo, json=action).status_code == 409
+        assert client.get(history).json()["total"] == 0
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pm_work_order_snapshots set location='' where work_order_id='WO-second'")
+        login("admin")
+        restored = client.post(undo, json=action)
+        assert restored.is_success, restored.text
+        assert client.post(undo, json=action).status_code == 409
+        login("member")
+        summary = client.get(history).json()
+        assert summary["total"] == 1 and summary["rows"][0]["orders"] == 2
+        link = history + "&format=xlsx&id=" + str(summary["rows"][0]["id"]) + "&section=orders"
+        assert client.get(link.replace("/3/", "/4/")).status_code == 403
+        assert client.get(link + "&page=3").status_code == 404
+        assert client.get(link.replace("section=orders","section=users")).status_code == 404
+        for page, code in [(1,"WO-member"), (2,"WO-second")]:
+            report = client.get(link + "&page=" + str(page))
+            rows = list(load_workbook(BytesIO(report.content), read_only=True).active.values)
+            assert len(rows) == 2 and code in rows[1] and "WO-outside" not in rows[1]
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pm_work_order_snapshots where normalized_status='Open'")) == 2
+
+
+def test_work_order_undo_chunks_and_failure_rollback(api_environment):
+    from src import work_order_undo as rollback
+    from src.react_workflows import workspace_session
+    from src.react_territories import TerritoryConflict
+    from src.react_undo import latest
+
+    actor = {"username":"member"}
+    with workspace_session(api_environment, "fp_member") as session:
+        session.execute(text("""
+            insert into pm_work_order_snapshots (workspace_key, work_order_id, normalized_status, first_seen_at,
+                last_seen_at,present_in_latest_upload,created_at,updated_at)
+            select 'member','PM-'||i,'Open',now(),now(),true,now(),now() from generate_series(1,1000) i
+        """))
+        run = session.scalar(text("""insert into pm_work_order_upload_runs (workspace_key,uploaded_at,created_at,
+            updated_at,work_order_count,changed_count) values ('member',now(),now(),now(),1001,0) returning id"""))
+        point = rollback.remember(session, "member", run)
+        assert len(point[1]) == 3
+        session.execute(text("update pm_work_order_snapshots set normalized_status='Completed' where workspace_key='member'"))
+        rollback.seal(session, "member", run, point)
+        session.commit()
+    with workspace_session(api_environment, "fp_member") as session:
+        review = latest(session, "fp_member", actor, slug="member")
+        body = {"version":review["version"], "confirmation":"UNDO"}
+        with pytest.raises(TerritoryConflict):
+            latest(session, "fp_member", actor, body, slug="outside")
+        with session.begin_nested() as trial:
+            session.execute(text("delete from undo_snapshots where id=:id"), {"id":point[1][1][0]})
+            with pytest.raises(TerritoryConflict, match="incomplete"):
+                latest(session, "fp_member", actor, body, slug="member")
+            assert session.scalar(text("select count(*) from pm_work_order_snapshots where normalized_status='Completed'")) == 1001
+            trial.rollback()
+        latest(session, "fp_member", actor, body, slug="member")
+        session.commit()
+    with workspace_session(api_environment, "fp_member") as session:
+        assert not latest(session, "fp_member", actor, slug="member")["available"]
+        assert session.scalar(text("select count(*) from pm_work_order_snapshots where normalized_status='Open'")) == 1002
+        assert session.scalar(text("""select max(jsonb_array_length(snapshot_json::jsonb))
+            from undo_snapshots where action_label='Work order data part v1'""")) == 500
 
 
 def test_work_order_duration_rules_persist_and_are_workspace_scoped(api_environment):

@@ -604,10 +604,10 @@ def session_scope(action_label="Database change"):
         _apply_workspace_search_path(session.connection())
         yield session
         changed_tables = _tracked_table_names(session)
-        if changed_tables:
+        if changed_tables and not session.info.get("work_order_undo"):
             _snapshot_tables(session.connection(), changed_tables, action_label=action_label)
         session.commit()
-        if changed_tables:
+        if changed_tables or session.info.get("work_order_undo"):
             st.cache_data.clear()
     except Exception:
         session.rollback()
@@ -628,6 +628,7 @@ def latest_undo_snapshot():
                     """
                     select id, action_label, table_names, created_at
                     from undo_snapshots
+                    where coalesce(action_label,'') not in ('Archived work order reversal','Work order data part v1')
                     order by id desc
                     limit 1
                     """
@@ -648,8 +649,9 @@ def restore_latest_undo_snapshot():
         row = conn.execute(
             text(
                 """
-                select id, action_label, snapshot_json
+                select id, action_label, case when action_label='Work order import v1' then null else snapshot_json end snapshot_json
                 from undo_snapshots
+                where coalesce(action_label,'') not in ('Archived work order reversal','Work order data part v1')
                 order by id desc
                 limit 1
                 """
@@ -657,6 +659,8 @@ def restore_latest_undo_snapshot():
         ).mappings().first()
         if not row:
             return False, "There is no saved change to undo."
+        if row["action_label"] == "Work order import v1":
+            return False, "Review this upload in React Undo last change to archive and reverse it safely."
         snapshot = json.loads(row["snapshot_json"])
         if row["action_label"] == "PMT cycle assignment changes":
             return False, "This older undo point omits the published route. Review the schedule and assignments together."
@@ -677,7 +681,8 @@ def restore_latest_undo_snapshot():
                 with Session(bind=conn, join_transaction_mode="create_savepoint") as active:
                     active.execute(text("set local lock_timeout = '2s'"))
                     active.execute(text("lock table undo_snapshots in share row exclusive mode"))
-                    if active.scalar(text("select max(id) from undo_snapshots")) != row["id"]:
+                    if active.scalar(text("""select max(id) from undo_snapshots where coalesce(action_label,'')
+                            not in ('Archived work order reversal','Work order data part v1')""")) != row["id"]:
                         return False, "The latest change has changed. Review it again."
                     review = latest(active, schema, actor, slug=slug)
                     if not review.get("targeted"):

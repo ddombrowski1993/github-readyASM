@@ -328,6 +328,8 @@ with st.expander("Upload Current Work Order Report", expanded=True):
 
 if st.session_state.get("pm_wo_import_summary"):
     summary = st.session_state["pm_wo_import_summary"]
+    if summary.get("undo_available") is False:
+        st.warning("Upload undo storage is unavailable in this workspace.")
     if summary.get("baseline"):
         st.success("Baseline created. Daily work-order changes will be available after the next upload.")
     else:

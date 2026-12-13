@@ -1118,7 +1118,8 @@ function WorkOrderImport({ path, onExpired, onImported }) {
         setDigest('')
         const outcome = result.baseline ? 'Baseline created. The next upload will show changes.'
           : `${result.changed_count} changes recorded. ${result.newly_closed_count} newly completed · ${result.newly_canceled_count} newly canceled.`
-        setNotice({ text: `Imported ${result.work_order_count} work orders. ${outcome}` })
+        setNotice({ text: `Imported ${result.work_order_count} work orders. ${outcome}` +
+          (result.undo_available ? '' : ' Upload undo storage is unavailable in this workspace.') })
         onImported()
       } else {
         setPreview(result)
@@ -1261,14 +1262,38 @@ function WorkOrderChanges({ path, run, loaded, onLoad, onClearRun, onExpired }) 
   </>
 }
 
+function ReversedUploads({ path, onExpired }) {
+  const [page, setPage] = useState(1)
+  const url = path + '?archive=reversed'
+  const { data, error } = useResource(url + '&page=' + page, onExpired)
+  if (!data) return <Pending error={error} />
+  if (!data.total) return <p>No reversed uploads in this workspace.</p>
+  return <>
+    <p>These files preserve the order register at reversal and the changes from that upload. They are excluded from active reporting.</p>
+    <Grid id="id" rows={data.rows.map(row => ({ ...row, archived: new Date(row.archived + 'Z').toLocaleString() }))}
+      columns={{ run:'Upload', filename:'Workbook', archived:'Reversed', orders:'Saved orders', events:'Changes' }}
+      action={row => <div className="download-row">{['run','orders','events'].map(section => {
+        const parts = section === 'run' ? 1 : Math.ceil(row[section] / data.size)
+        return Array.from({length:parts}, (_, i) => <a key={section+i} className="button secondary"
+          href={'/api/' + url + '&format=xlsx&id=' + row.id + '&section=' + section + '&page=' + (i+1)}>
+          <Download size={16} />{section === 'run' ? 'Summary' : section === 'orders' ? 'Orders' : 'Changes'} #{row.run}
+          {parts > 1 && ' · Part ' + (i+1)}</a>)
+      })}</div>} />
+    <Pager page={page} total={data.total} setPage={setPage} />
+  </>
+}
+
 function WorkOrderHistory({ path, onExpired, onReview }) {
   const [loaded, setLoaded] = useState(false)
+  const [archives, setArchives] = useState(false)
   const [page, setPage] = useState(1)
   const { data, error } = useResource(loaded ? path + '?page=' + page : null, onExpired)
   if (!loaded) return <Button onClick={() => setLoaded(true)}>Load upload history</Button>
   if (!data) return <Pending error={error} />
   return <>
     <p>Upload history shows run summaries. Original workbooks are discarded after processing.</p>
+    <Button aria-expanded={archives} onClick={() => setArchives(!archives)}>{archives ? 'Hide reversed uploads' : 'Review reversed uploads'}</Button>
+    {archives && <ReversedUploads path={path} onExpired={onExpired} />}
     <Grid id="id" rows={data.rows.map(row => ({ ...row, uploaded_at: new Date(row.uploaded_at + 'Z').toLocaleString() }))}
       action={run => <Button onClick={() => onReview(run)}>Review changes for upload {run.id}</Button>}
       columns={{ id: 'Run', uploaded_at: 'Uploaded', uploaded_by: 'Uploaded by', original_filename: 'Workbook',

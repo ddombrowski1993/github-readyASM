@@ -3473,6 +3473,19 @@ def work_order_history(request):
     if output not in {None, "xlsx"}:
         raise ApiError(400, "Choose Excel for upload history.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if request.query_params.get("archive") == "reversed":
+            from src.work_order_undo import archives
+            key = request.query_params.get("id", "")
+            section = request.query_params.get("section")
+            if output and (not key.isascii() or not key.isdecimal() or len(key)>10 or not 0<int(key)<=2147483647):
+                raise ApiError(400, "Select an archived upload.")
+            result = archives(session, slug, page, int(key) if output else None, section)
+            if result is None:
+                raise ApiError(404, "Archived upload or report part unavailable.")
+            if not output:
+                return safe_json(result)
+            return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            headers={"Content-Disposition": f'attachment; filename="reversed_{key}_{section}_{page}.xlsx"'})
         result = workflows.work_order_history(session, slug, page, export=output == "xlsx")
     if output:
         return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
