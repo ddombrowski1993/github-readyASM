@@ -3040,11 +3040,11 @@ function FollowupFilters({ choices, filters, onChange, managed = false }) {
   </>
 }
 
-function ManagedFollowups({ onExpired }) {
+export function ManagedFollowups({ onExpired, scope = {} }) {
   const [input, setInput, query] = useSearch()
   const [page, setPage] = useState(1)
   const [filters, setFilters] = useState({})
-  const params = new URLSearchParams({ q: query, page })
+  const params = new URLSearchParams({ ...scope, q: query, page })
   appendFollowupFilters(params, filters)
   const path = 'managed-followups?' + params
   const { data, error } = useResource(path, onExpired, true)
@@ -3072,11 +3072,11 @@ function ManagedFollowups({ onExpired }) {
   </Panel>
 }
 
-function ManagedDeferred({ onExpired }) {
+export function ManagedDeferred({ onExpired, scope = {} }) {
   const [text, setText, query] = useSearch()
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
-  const path = 'managed-deferred?' + new URLSearchParams({ q: query, status, page })
+  const path = 'managed-deferred?' + new URLSearchParams({ ...scope, q: query, status, page })
   const { data, error } = useResource(path, onExpired, true)
   const columns = { 'Roll-Up Manager': 'Roll-up manager', 'Managed Area': 'Managed area',
     work_order_number: 'Work order', store_number: 'Store', city: 'City', title: 'Title', description: 'Description',

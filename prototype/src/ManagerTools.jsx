@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
 import { Building2, CalendarDays, ClipboardList, Store, Users } from 'lucide-react'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
-import { Pending, useResource } from './live'
-import { Grid, Pager } from './workflows'
+import { ManagedStores, ManagedEmployees, Pending, useResource } from './live'
+import { Grid, ManagedFollowups, ManagedDeferred, Pager } from './workflows'
 import ManagedAccountSummary from './ManagedAccountSummary'
 
 const sections = {
@@ -56,9 +56,25 @@ function Comparison({ data, openArea }) {
   </Panel>
 }
 
-function Overview({ data, navigate, openArea, nested }) {
+const registers = {
+  Stores: ManagedStores, Employees: ManagedEmployees, 'Deferred Work Orders': ManagedDeferred,
+  'Follow-Ups': ManagedFollowups,
+  'Call-Off & PTO': React.lazy(() => import('./Attendance').then(m => ({default: m.ManagedAttendance}))),
+  'View Schedule': React.lazy(() => import('./ViewSchedule').then(m => ({default: m.ManagedSchedule}))),
+}
+
+function Overview({ data, navigate, openArea, manager, onExpired }) {
   const { distinct, unnumbered, totals: t } = data
-  const managed = page => nested ? undefined : () => navigate(page, '', { managed: true })
+  const [registerName, setDetail] = useState('')
+  const Register = registers[registerName]
+  const managed = page => () => manager ? setDetail(page) : navigate(page, '', { managed: true })
+  if (manager && Register) return <>
+    <div className="filterbar"><Button onClick={() => setDetail('')}>Back to comparison</Button>
+      <strong>{data.managers[manager]} · {registerName}</strong></div>
+    <React.Suspense fallback={<p role="status">Loading managed records…</p>}>
+      <Register scope={{ reporting_manager: manager }} onExpired={onExpired} />
+    </React.Suspense>
+  </>
   const total = key => distinct[key] + (unnumbered[key] || 0)
   const detail = key => unnumbered[key] ? distinct[key] + ' distinct numbers · ' + unnumbered[key] + ' unnumbered' : 'Distinct numbers'
   return <>
@@ -75,8 +91,8 @@ function Overview({ data, navigate, openArea, nested }) {
       </div>
       <Panel title="Field operations" subtitle={data.rows.length + ' available workspaces · Counts follow the original manager report. Overlapping store, employee and available work order numbers count once in the cards above.'}>
         <div className="filterbar">
-          <Button onClick={managed('Call-Off & PTO')} disabled={nested}>Off today · {total('off')} active · {t['Employees Off Today']} attendance events</Button>
-          <Button icon={CalendarDays} onClick={managed('View Schedule')} disabled={nested}>Schedule problems · {t['Schedule Problems']}</Button>
+          <Button onClick={managed('Call-Off & PTO')}>Off today · {total('off')} active · {t['Employees Off Today']} attendance events</Button>
+          <Button icon={CalendarDays} onClick={managed('View Schedule')}>Schedule problems · {t['Schedule Problems']}</Button>
         </div>
         <div className="weekly-services">
           {['Brand', 'Calibration'].map(service =>
@@ -207,7 +223,7 @@ export default function ManagerTools({ navigate, onExpired, openArea, openEquipm
       {manager && <p>Choose an individual area below for details. Return to all managed areas for organization-wide reports.</p>}
     </Panel>
     {accounts && !manager && <ManagedAccountSummary key={revision} onExpired={onExpired} openWorkspace={openArea} />}
-    {data ? <Overview key={manager} data={data} navigate={navigate} openArea={openArea} nested={!!manager} /> : <Pending error={error} />}
+    {data ? <Overview key={manager} data={data} navigate={navigate} openArea={openArea} manager={manager} onExpired={onExpired} /> : <Pending error={error} />}
     {data && <ManagedEquipment key={manager + ':' + revision} manager={manager} onExpired={onExpired} openEquipment={openEquipment} />}
   </>
 }

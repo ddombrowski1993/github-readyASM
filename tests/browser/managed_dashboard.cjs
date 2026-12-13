@@ -42,6 +42,20 @@ const assert=require('node:assert/strict')
   await label('Reporting manager').selectOption('2')
   await button('Open area').waitFor()
   assert.equal(await button('Open area').count(),1)
+  for (const [name, endpoint] of [[/Active stores/,'stores'],[/Active employee records/,'employees'],
+      [/Off today/,'attendance'],[/Schedule problems/,'schedules'],[/Open follow-ups/,'followups'],
+      [/Deferred WOs available/,'deferred']]) {
+    const response=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/managed-'+endpoint)
+    await p.getByRole('button',{name}).first().click()
+    const result=await response
+    assert.equal(result.status(),200)
+    assert.equal(new URL(result.url()).searchParams.get('reporting_manager'),'2')
+    if (['stores','employees','attendance','schedules'].includes(endpoint)) {
+      await p.locator('a[href*="managed-'+endpoint+'?"][href*="reporting_manager=2"][href*="format=xlsx"]').waitFor()
+    }
+    await button('Back to comparison').click()
+    assert.equal(await label('Reporting manager').inputValue(),'2')
+  }
   await button('All managed areas').click()
   await button('Manager roll-up report').waitFor()
  }

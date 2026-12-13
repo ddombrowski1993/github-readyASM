@@ -147,10 +147,10 @@ export default function Attendance({ workspace, role, onExpired, initial }) {
 }
 
 
-function ManagedAttendance({ onExpired }) {
+export function ManagedAttendance({ onExpired, scope = {} }) {
   const [start, setStart] = useState(monthStart)
   const [end, setEnd] = useState(localDay)
-  const params = { start, end }
+  const params = { ...scope, start, end }
   const path = 'managed-attendance?' + new URLSearchParams(params)
   const { data, error } = useResource(path, onExpired)
   const totals = data?.totals

@@ -546,7 +546,7 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   </>
 }
 
-function ManagedEmployees({ onExpired }) {
+export function ManagedEmployees({ onExpired, scope = {} }) {
   const [role, setRole] = useState('')
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
@@ -555,7 +555,7 @@ function ManagedEmployees({ onExpired }) {
     const timer = setTimeout(() => { setQuery(search); setPage(1) }, 250)
     return () => clearTimeout(timer)
   }, [search])
-  const params = new URLSearchParams({ q: query, role, page })
+  const params = new URLSearchParams({ ...scope, q: query, role, page })
   const { data, error } = useResource('managed-employees?' + params, onExpired, true)
   const fields = { 'Managed Area': 'Managed area', full_name: 'Employee', employee_number: 'Employee number',
     role: 'Role', team_name: 'Team', phone: 'Phone', email: 'Email', truck_number: 'Truck',
@@ -572,7 +572,7 @@ function ManagedEmployees({ onExpired }) {
       <Select label="Role" value={role} onChange={value => { setRole(value); setPage(1) }}
         options={[{ label: 'All roles', value: '' }, ...(data?.choices.roles || [])]} />
       {data?.total > 0 && ['xlsx', 'csv'].map(format => <a key={format} className="button secondary"
-        href={'/api/managed-employees?' + new URLSearchParams({ q: search, role, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
+        href={'/api/managed-employees?' + new URLSearchParams({ ...scope, q: search, role, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
     </div>
     {error || !data ? <Pending error={error} /> : <>
       {data.rows.length ? <div className="table-wrap"><table><thead><tr>
@@ -594,7 +594,7 @@ const managedStoreFields = { 'Managed Area': 'Managed area', store_number: 'Stor
   pmt_team: 'PMT team', brand_team: 'BET team', calibration_team: 'Calibration team',
   service_type: 'Service type', store_status: 'Status' }
 
-function ManagedStores({ onExpired }) {
+export function ManagedStores({ onExpired, scope = {} }) {
   const [filters, setFilters] = useState({ q: '', number: '', owner: '', city: '', state: '', setup: '' })
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState(filters)
@@ -602,7 +602,7 @@ function ManagedStores({ onExpired }) {
     const timer = setTimeout(() => { setQuery(filters); setPage(1) }, 200)
     return () => clearTimeout(timer)
   }, [filters])
-  const params = new URLSearchParams({ ...query, page })
+  const params = new URLSearchParams({ ...scope, ...query, page })
   const { data, error } = useResource('managed-stores?' + params, onExpired, true)
   const setFilter = key => value => setFilters(current => ({ ...current, [key]: value }))
   return <Panel title="Stores across managed areas" subtitle="Choose an individual workspace to edit its stores.">
@@ -623,7 +623,7 @@ function ManagedStores({ onExpired }) {
         { label: 'No assignment', value: 'unassigned' }, { label: 'Assigned', value: 'assigned' },
       ]} />
       {data?.total > 0 && ['xlsx', 'csv'].map(format => <a key={format} className="button secondary"
-        href={'/api/managed-stores?' + new URLSearchParams({ ...filters, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
+        href={'/api/managed-stores?' + new URLSearchParams({ ...scope, ...filters, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
     </div>
     {error || !data ? <Pending error={error} /> : <>
       {data.rows.length ? <div className="table-wrap"><table><thead><tr>

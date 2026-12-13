@@ -2598,12 +2598,15 @@ def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):
         """)
     origin = "https://field-planner.example.test"
     path = "/api/managed-dashboard"
+    registers = ["/api/managed-" + key for key in ("employees", "stores", "deferred", "schedules", "followups", "attendance")]
     with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
         assert client.get(path).status_code == 401
         for name in ("member", "manager", "admin"):
             assert client.post("/api/login", json={"identifier": name, "password": "test-password"}).is_success
             if name == "member":
                 assert client.get(path).status_code == client.get(path + "?manager=2").status_code == 403
+                for register in registers:
+                    assert client.get(register + "?reporting_manager=2").status_code == 403
                 continue
             result = client.get(path)
             assert result.is_success, result.text
@@ -2639,8 +2642,23 @@ def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):
             """)
         assert client.post("/api/login", json={"identifier": "manager", "password": "test-password"}).is_success
         assert [row["id"] for row in client.get(path + "?manager=4").json()["rows"]] == ["3"]
+        for register in registers:
+            response = client.get(register + "?reporting_manager=4")
+            assert response.is_success, (register, response.text[:200])
+            assert "outside Sample" not in response.text
+            assert client.get(register + "?reporting_manager=4&reporting_manager=2").status_code == 400
+            assert client.get(register + "?reporting_manager=2").status_code == 403
+        from openpyxl import load_workbook
+        for register in ["employees", "stores", "deferred"]:
+            output = client.get("/api/managed-" + register + "?reporting_manager=4&format=xlsx")
+            book = load_workbook(BytesIO(output.content), read_only=True)
+            sheet = str(list(book.active.values))
+            book.close()
+            assert "member Sample" in sheet and "outside Sample" not in sheet
         with api_environment.begin() as conn:
             conn.exec_driver_sql("UPDATE public.app_users SET manager_user_id=null WHERE id=4")
+        for register in registers:
+            assert client.get(register + "?reporting_manager=4&format=xlsx").status_code == 403
         assert client.get(path + "?manager=4").status_code == 403
         assert client.get(path).json()["totals"] is None
 

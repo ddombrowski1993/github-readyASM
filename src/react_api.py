@@ -3486,14 +3486,30 @@ def managed_account_details(engine, user):
         """), {"permitted": sorted(permitted)}).mappings()]
 
 
+def managed_register_scope(request, user):
+    from src.react_management import managed_scope
+
+    accounts = managed_account_details(request.app.state.engine, user)
+    selected = request.query_params.get("reporting_manager")
+    if selected is None:
+        return accounts, user["id"]
+    if not selected or len(request.query_params.getlist("reporting_manager")) != 1:
+        raise ApiError(400, "Choose one reporting manager.")
+    try:
+        _, root, areas = managed_scope(accounts, user["id"], selected)
+    except PermissionError:
+        raise ApiError(403, "This management scope is unavailable.") from None
+    return list(areas.values()), root
+
+
 def managed_attendance(request):
     user = auth_required(request)
     if user["account_role"] not in {"Admin", "Manager"}:
         raise ApiError(403, "Only managers and administrators can view managed attendance.")
     engine = request.app.state.engine
-    accounts = managed_account_details(engine, user)
+    accounts, root = managed_register_scope(request, user)
     try:
-        frame, totals = react_attendance.managed_rollup(engine, accounts, request.query_params, user["id"])
+        frame, totals = react_attendance.managed_rollup(engine, accounts, request.query_params, root)
     except ValueError as error:
         raise ApiError(400, str(error)) from None
     kind = request.query_params.get("format")
@@ -3770,9 +3786,8 @@ def managed_operation_response(request, queue, filename, *, map_points=False):
     kind = request.query_params.get("format")
     if kind not in {None, "csv", "xlsx"}:
         raise ApiError(400, "Choose CSV or Excel.")
-    frame, totals, choices = queue(
-        engine, managed_account_details(engine, user), user["id"], query, request.query_params,
-    )
+    accounts, root = managed_register_scope(request, user)
+    frame, totals, choices = queue(engine, accounts, root, query, request.query_params)
     if kind:
         mime = "text/csv" if kind == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         return Response(react_attendance.managed_download(frame, kind), media_type=mime, headers={

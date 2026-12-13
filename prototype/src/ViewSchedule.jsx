@@ -140,7 +140,7 @@ export default function ViewSchedule({ workspace, role, navigate, onExpired, ini
   </>
 }
 
-export function ManagedSchedule({ onExpired, fixedGroup = '' }) {
+export function ManagedSchedule({ onExpired, fixedGroup = '', scope = {} }) {
   const start = new Date()
   start.setDate(start.getDate() - (start.getDay() + 6) % 7)
   const end = new Date(start)
@@ -149,7 +149,7 @@ export function ManagedSchedule({ onExpired, fixedGroup = '' }) {
   const [page, setPage] = useState(1)
   const change = (field, value) => { setFilters(current => ({ ...current, [field]: value })); setPage(1) }
   const path = 'managed-schedules'
-  const { data, error } = useResource(path + '?' + new URLSearchParams({ ...filters, page }), onExpired)
+  const { data, error } = useResource(path + '?' + new URLSearchParams({ ...scope, ...filters, page }), onExpired)
   const columns = { 'Managed Area': 'Managed area', schedule_date: 'Date', work_type: 'Work group', status: 'Status',
     team: 'Team', technician: 'Technician', store_number: 'Store', city: 'City', state: 'State',
     sequence_number: 'Stop', completion_notes: 'Notes' }
@@ -163,7 +163,7 @@ export function ManagedSchedule({ onExpired, fixedGroup = '' }) {
       <Select label="Status" value={filters.status} onChange={value => change('status', value)}
         options={[{ label: 'All statuses', value: '' }, 'Scheduled', 'In Progress', 'Completed', 'Needs Rescheduled', 'Not Completed', 'Rescheduled', 'Rain Delay', 'Skipped', 'Cancelled']} />
       {data?.total > 0 && ['xlsx', 'csv'].map(format => <a key={format} className="button secondary"
-        href={'/api/' + path + '?' + new URLSearchParams({ ...filters, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
+        href={'/api/' + path + '?' + new URLSearchParams({ ...scope, ...filters, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
     </div>
     {!data ? <Pending error={error} /> : <>
       {!!data.totals.unavailable.length && <p role="status">Schedule unavailable for {data.totals.unavailable.join(', ')}.</p>}
