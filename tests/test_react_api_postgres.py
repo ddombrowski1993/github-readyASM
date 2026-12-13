@@ -8863,7 +8863,7 @@ def test_weekly_pm_upload_previews_maps_and_updates_existing_rows(api_environmen
             assert conn.scalar(text("select count(*) from fp_member.pm_completion_report_rows")) == 0
 
 
-def test_equipment_release_heatmap_and_drilldown(api_environment):
+def test_equipment_release_heatmap_and_drilldown(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
@@ -8887,12 +8887,18 @@ def test_equipment_release_heatmap_and_drilldown(api_environment):
         assert [row["wo"] for row in response.json()["orders"]] == ["WO-open"]
         assert response.json()["orders"][0]["dispatched"] == "2027-02"
         assert response.json()["totals"]["completion"] == 0.5
+        from src import react_workflows
+        def reject_full_analysis(*args, **kwargs):
+            pytest.fail("Register pagination must not rerun employee and reporting configuration queries")
         for params in [{"release_month": "2027-02-01", "reported_technician": "Field Technician"},
+                       {"director": "Director", "rsm": "Regional Manager", "dispatch_month": "2027-01-01"},
                        {"status": "Accepted", "order_scope": "open", "q": "wo"},
                        {"asm": "Area Manager", "technician": "Field Technician", "equipment": "Bean-to-Cup"},
                        {"order_technician": "Missing"}, {"page": 2}, {"q": "%"}]:
             overview = client.get(path, params=params).json()
-            orders = client.get(path, params={**params, "orders_only": 1}).json()
+            with monkeypatch.context() as patch:
+                patch.setattr(react_workflows, "equipment_reporting_data", reject_full_analysis)
+                orders = client.get(path, params={**params, "orders_only": 1}).json()
             assert orders == {key: overview[key] for key in ("orders_total", "orders")}
         assert client.get("/api/workspaces/4/equipment/1?orders_only=1").status_code == 403
         assert client.get(path, params={"release_month": "2027-02-01"}).status_code == 400

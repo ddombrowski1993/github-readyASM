@@ -103,8 +103,10 @@ def snapshots(session):
     return session.scalars(query).all()
 
 
-def work_orders(session, snapshot_id):
+def work_orders(session, snapshot_id, *, columns=None):
     fields = EquipmentWorkOrder.__table__.columns
+    if columns is not None:
+        fields = [fields[key] for key in columns]
     query = select(*fields).where(EquipmentWorkOrder.snapshot_id == snapshot_id)
     return pd.read_sql(query, session.connection())
 

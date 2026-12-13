@@ -344,12 +344,16 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         release_months = [month.isoformat() for month in metrics.cycle_months(cycle)]
     except ValueError:
         release_months = []
-    frame, configuration = equipment_reporting_data(session, snapshot)
     if orders_only:
+        # Paging the register needs neither employee classifications nor staffing and hierarchy metrics.
+        frame = equipment_storage.work_orders(session, snapshot["id"], columns=[*metrics.DETAIL_COLUMNS, "director", "rsm"])
+        metrics.normalize_reporting_names(frame)
+        frame["open"] = frame["status"].isin(metrics.OPEN)
         for key in (*ORG_FILTERS, "status", "technician"):
             if key in filters:
                 frame = frame[frame[key].eq(filters[key])]
         return _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, open_only, query, page)
+    frame, configuration = equipment_reporting_data(session, snapshot)
     profile_key = metrics.person_key(profile)
     matches = frame.loc[frame["asm_key"].eq(profile_key), "asm"].dropna().unique()
     my_team = matches[0] if profile_key and len(matches) == 1 else None

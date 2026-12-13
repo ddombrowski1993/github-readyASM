@@ -241,14 +241,19 @@ def parse_upload(filename, payload, sheet):
     return preview
 
 
-def prepared(frame, employee_roles=None, classification_overrides=None):
-    result = frame.copy()
-    employee_roles = employee_roles or {}
-    classification_overrides = {person_key(name): value for name, value in (classification_overrides or {}).items()}
+def normalize_reporting_names(result):
+    """Apply the same snapshot-wide display names before any drill-down filtering."""
     for column in ("director", "rsm", "asm", "technician"):
         keys = result[column].str.casefold()
         display = dict(zip(keys, result[column]))
         result[column] = keys.map(display)
+
+
+def prepared(frame, employee_roles=None, classification_overrides=None):
+    result = frame.copy()
+    employee_roles = employee_roles or {}
+    classification_overrides = {person_key(name): value for name, value in (classification_overrides or {}).items()}
+    normalize_reporting_names(result)
     role = result["technician_key"].map(employee_roles).fillna("").str.casefold()
     assigned = result["technician_key"]
     assignee_class = pd.Series("Unverified Assignee", index=result.index, dtype="object")
