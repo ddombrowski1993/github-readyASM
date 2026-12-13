@@ -224,7 +224,7 @@ function PublishedBet({ workspace, revision, onExpired }) {
   const [updates, setUpdates] = useState(0)
   const [notice, setNotice] = useState('')
   const runs = useResource(base + '?revision=' + revision + ':' + updates, onExpired)
-  const [selected, setSelected] = useState('')
+  const [selected, setSelected] = useState(String(revision))
   const [area, setArea] = useState('')
   const teams = Object.assign({}, ...(runs.data || []).map(row => row.areas))
   const filtered = (runs.data || []).filter(row => !area || row.areas?.[area])
@@ -238,7 +238,7 @@ function PublishedBet({ workspace, revision, onExpired }) {
     {area && <p>Showing team stops, revisions and exports. Select all teams to pause, resume or delete the entire run.</p>}
     {notice && <p role="status">{notice}</p>}
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No BET schedules found.</p> : <>
-      <Select label="BET schedule run" value={String(run.id)} onChange={setSelected}
+      <Select label="BET schedule run" value={String(run.id)} onChange={value => { setSelected(value); setNotice('') }}
         options={filtered.map(row => ({ value: String(row.id), label: '#' + row.id + ' · ' + row.schedule_name + ' · ' + row.status }))} />
       <p>{run.owner} · {run.start_date?.slice(0, 10)} to {run.end_date?.slice(0, 10)} · {run.unfinished} unfinished BET stops across this run</p>
       {!area && ['Published', 'Paused'].includes(run.status) && <BetRunState key={run.id + ':' + run.status} run={run} path={path}
@@ -362,7 +362,7 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
         })
         invalidate()
         setOrders({})
-        setRevision(value => value + 1)
+        setRevision(result.id)
         setNotice('Published ' + result.created + ' Brand Enhancement stops in schedule #' + result.id + '.')
       } else {
         const response = await fetch('/api/' + path + '/' + action, {
@@ -460,7 +460,9 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
           <Button icon={Download} onClick={() => run('route-csv')} disabled={busy}>Draft route CSV</Button>
         </div>
         {showMap && <Suspense fallback={<Pending />}><p>Dashed lines show stop order, not driving directions.</p>
-          <GeographicMap title="BET draft stops" stores={draft.rows.map(row => ({ ...row, id: row.store_id }))}
+          <GeographicMap title="BET draft stops" stores={draft.rows.map((row, index) => ({
+            ...row, id: row.store_id, routeOrder: index + 1,
+          }))} numberFor={row => row.routeOrder}
           routes={[draft.rows.map(row => [row.longitude, row.latitude])]}
           describe={row => ['Stop ' + row.sequence_number, row.schedule_date.slice(0, 10)]} /></Suspense>}
         <div className="filterbar">
@@ -473,6 +475,6 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
         </div>
       </>}
     </Panel>}
-    <PublishedBet workspace={workspace} revision={revision} onExpired={onExpired} />
+    <PublishedBet key={revision} workspace={workspace} revision={revision} onExpired={onExpired} />
   </>
 }

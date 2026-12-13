@@ -1,0 +1,75 @@
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+const port = Number(process.argv[2])
+assert.ok(Number.isInteger(port) && port > 0 && port <= 65535)
+const origin = 'http://127.0.0.1:' + port
+;(async()=>{
+ const b=await chromium.launch()
+ try{
+ for(const [width,user,day] of [[390,'member','2027-01-11'],[1440,'manager','2027-01-19'],[1280,'admin','2027-01-25']]){
+ const p=await b.newPage({viewport:{width,height:850},isMobile:width<500,hasTouch:width<500})
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ p.setDefaultTimeout(20000)
+ const label=s=>p.getByLabel(s,{exact:true}), button=name=>p.getByRole('button',{name,exact:true})
+ await p.route('https://tile.openstreetmap.org/**',r=>r.abort())
+ await p.goto(origin + '/?page=BET+Scheduler&workspace=3')
+ await p.locator('[name=identifier]').fill(user)
+ await p.locator('[name=password]').fill('test-password')
+ await button('Sign in').click()
+
+ const download=async(control,file)=>{
+   const [result]=await Promise.all([p.waitForEvent('download'),control.click()])
+   await result.saveAs(require('node:path').join(process.env.FIELD_PLANNER_BET_FIXTURE,user+'-'+file))
+ }
+ if(user!=='member') await label('Brand Enhancement team').selectOption({label:user})
+ await label('First work day').fill(day)
+ await label('Last work day').fill(day)
+ await button('Generate BET draft').click()
+ await button('Show BET draft map').click()
+ await p.locator('.leaflet-marker-pane').getByText('2',{exact:true}).waitFor()
+ for(const [name,file] of [['Draft Excel','draft.xlsx'],['Draft PDF','draft.pdf'],['Full draft CSV','draft.csv'],
+    ['Draft map HTML','route.html'],['Draft route CSV','route.csv']]){
+   await download(button(name),file)
+ }
+ await label('Schedule name').fill('BET '+user)
+ await label('Confirm publishing the reviewed BET draft').check()
+ await button('Publish BET schedule').click()
+ await p.getByText(/Published 2 Brand Enhancement/).waitFor()
+ await p.getByText('Weather, call-off or manual adjustment').click()
+ await label('Affected BET date').fill(day)
+ const mark='Mark selected stops Not Completed'
+ await label('BET adjustment reason').selectOption(mark)
+ await p.getByRole('checkbox',{name:/Stop 1 · Store/}).check()
+ await p.getByRole('checkbox',{name:/Stop 2 · Store/}).check()
+ assert.equal(await label('Target BET date').count(),0)
+ assert(await button(mark).isDisabled())
+ await p.getByRole('textbox',{name:'Schedule adjustment notes'}).fill('Road closure')
+ await label('Confirm adjust for BET '+user).check()
+ await button(mark).click()
+ await p.getByText('2 stops marked Not Completed. Dates unchanged.').waitFor()
+ await p.reload()
+ await p.getByText('Edit a saved BET stop').click()
+ await label('Filter stop date').fill(day)
+ await label('Filter stop status').selectOption('Scheduled')
+ await p.getByText('0 of 2 stops').waitFor()
+ await label('Filter stop status').selectOption('Not Completed')
+ await p.getByText('2 of 2 stops').waitFor()
+ await label('BET stop to edit').selectOption({index:1})
+ assert.equal(await p.getByRole('textbox',{name:'BET stop notes'}).inputValue(),'Road closure')
+ assert.equal(await label('BET stop date').inputValue(),day)
+ await label('BET stop status').selectOption('Completed')
+ await button('Save BET stop').click()
+ await p.getByText('BET stop saved.').waitFor()
+ await p.reload()
+ await p.getByText('Edit a saved BET stop').click()
+ await label('Filter stop status').selectOption('Completed')
+ await p.getByText('1 of 2 stops').waitFor()
+ for(const [title,file] of [['Schedule Excel','published.xlsx'],['Change Log Excel','history.xlsx'],['Daily Summary Excel','daily.xlsx']]){
+   await download(p.getByRole('link',{name:title,exact:true}),file)
+ }
+ assert.deepEqual(errors,[])
+ await p.close()
+ }
+ }finally{await b.close()}
+})().catch(error=>{console.error(error); process.exitCode=1})

@@ -5821,6 +5821,49 @@ def test_bet_mixed_team_revision_scope(api_environment):
         assert client.get(path + "?team=11").json()["summary"]["revision"] == 2
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_bet_browser_lifecycle(api_environment, monkeypatch, tmp_path):
+    import csv
+    from openpyxl import load_workbook
+    reader = pytest.importorskip("pypdf").PdfReader
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.teams(team_name,team_type,active,created_at,updated_at)
+            values ('manager','Brand Enhancement',true,now(),now()),('admin','Brand Enhancement',true,now(),now());
+            insert into fp_member.stores(store_number,latitude,longitude,assigned_brand_team_id,active,created_at,updated_at)
+            select num,40.5,-82.6,team,true,now(),now() from (values
+                ('202',1),('321',2),('322',2),('331',3),('332',3)) t(num,team)
+        """)
+    monkeypatch.setenv("FIELD_PLANNER_BET_FIXTURE", str(tmp_path))
+    run_browser_workflow(monkeypatch, "bet_lifecycle.cjs")
+    for user, numbers in (("member", {"101","202"}), ("manager", {"321","322"}), ("admin", {"331","332"})):
+        for kind in ("draft", "published", "history", "daily"):
+            book = load_workbook(tmp_path / f"{user}-{kind}.xlsx", read_only=True)
+            try:
+                rows = list(book.active.values)
+                assert len(rows) > 1
+                if kind in ("published", "draft"):
+                    assert {row[rows[0].index("store_number")] for row in rows[1:]} == numbers
+                if kind == "published":
+                    assert sorted(row[rows[0].index("status")] for row in rows[1:]) == ["Completed", "Not Completed"]
+                if kind == "daily":
+                    assert sorted(row[-2:] for row in rows[1:]) == [("Completed", 1), ("Not Completed", 1)]
+                if kind == "history":
+                    assert rows[1][2] == "BET schedule stop edited"
+                    assert "Road closure" in rows[2][3]
+            finally:
+                book.close()
+        pages = reader(tmp_path / f"{user}-draft.pdf").pages
+        report = " ".join(page.extract_text() for page in pages)
+        assert all(number in report for number in numbers)
+        for kind in ("draft", "route"):
+            with (tmp_path / f"{user}-{kind}.csv").open(encoding="utf-8-sig") as f:
+                rows = list(csv.DictReader(f))
+            assert {row["store_number"] for row in rows} == numbers
+        route = (tmp_path / f"{user}-route.html").read_text()
+        assert all("Store " + number in route for number in numbers)
+
+
 def test_bet_route_drafts_and_publication_use_original_algorithms(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
