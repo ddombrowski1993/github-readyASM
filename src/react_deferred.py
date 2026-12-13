@@ -10,6 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from src.database import write_undo_snapshot
+from src.react_undo import track_schedule_changes
 from src.models import AuditLog, DeferredWorkOrder, Employee, Schedule, ScheduleItem, Store, Team
 from src.exports import csv_bytes, excel_bytes
 from src.imports import apply_deferred_work_orders, normalize_columns, read_upload, sample_deferred_wo_template
@@ -233,8 +234,7 @@ def change_schedule(session, action, data, actor):
                     raise ValueError("Select an active technician and team from this workspace.")
         schedule = Schedule(schedule_name=f"Deferred Work {when}", team_id=team_id, employee_id=employee_id,
                             schedule_type="Deferred Work", start_date=when, end_date=when, status="Published", notes=note)
-        write_undo_snapshot(session.connection(), ["deferred_work_orders", "schedules", "schedule_items"],
-                            "Schedule deferred orders")
+        track_schedule_changes(session, "Schedule deferred orders")
         session.add(schedule)
         session.flush()
         for stop, row in enumerate(orders, start=1):
@@ -254,8 +254,7 @@ def change_schedule(session, action, data, actor):
             if not any(item.work_type == "Deferred Work Order" for item in items):
                 raise TerritoryConflict("A selected work order has no linked deferred schedule.")
             if not count:
-                write_undo_snapshot(session.connection(), ["deferred_work_orders", "schedule_items"],
-                                    "Complete deferred orders")
+                track_schedule_changes(session, "Complete deferred orders")
             row.status, row.completed_date, row.completed_team_id = "Completed", when, row.assigned_team_id
             if note:
                 row.notes = f"{row.notes or ''}\nCompleted note: {note}".strip()

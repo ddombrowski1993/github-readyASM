@@ -68,6 +68,16 @@ const origin = 'http://127.0.0.1:' + port
  for(const [title,file] of [['Schedule Excel','published.xlsx'],['Change Log Excel','history.xlsx'],['Daily Summary Excel','daily.xlsx']]){
    await download(p.getByRole('link',{name:title,exact:true}),file)
  }
+ if(width<500) await button('Open navigation').click()
+ await button('Undo last change').click()
+ await p.getByText(/Only records changed by this schedule action/).waitFor()
+ await label('Type UNDO to confirm').fill('UNDO')
+ await button('Run undo').click()
+ await p.getByText(/Restored the reviewed workspace/).waitFor()
+ await p.reload()
+ await p.getByText('Edit a saved BET stop').click()
+ await label('Filter stop status').selectOption('Not Completed')
+ await p.getByText('2 of 2 stops').waitFor()
  assert.deepEqual(errors,[])
  await p.close()
  }

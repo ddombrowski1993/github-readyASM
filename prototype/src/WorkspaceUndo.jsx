@@ -27,8 +27,9 @@ export default function WorkspaceUndo({ workspace, name, onExpired, onClose, onR
     action={<Button disabled={saving} onClick={onClose}>Close review</Button>}>
     {!data ? <Pending error={error} /> : !data.available ? <p>No undo point saved yet.</p> : <>
       <h3>{data.label}</h3>
-      <p>Saved {new Date(data.created + 'Z').toLocaleString()}. This restores the listed tables for everyone in this workspace.
-        Later edits will be overwritten and records added since this point will be removed. Unsaved forms will close.</p>
+      <p>Saved {new Date(data.created + 'Z').toLocaleString()}. {data.targeted
+        ? 'Only records changed by this schedule action will be restored. Later edits to those records block undo.'
+        : 'This restores the listed tables for everyone in this workspace. Later edits will be overwritten and records added since this point will be removed.'} Unsaved forms will close.</p>
       <ul>{data.tables.map(row => <li key={row.table}><strong>{row.table.replaceAll('_', ' ')}</strong>
         {' · '}{row.restore} to restore · {row.update} to overwrite · {row.remove} to remove</li>)}</ul>
       {failure && <p role="alert">{failure}</p>}

@@ -2,7 +2,7 @@
 import json
 from hashlib import sha256
 
-from sqlalchemy import inspect, text
+from sqlalchemy import event, inspect, text
 
 from src.database import _json_default
 from src.models import AuditLog
@@ -19,7 +19,71 @@ ORDER = (
 INCOMPATIBLE = "This undo point is not compatible with the current workspace. Nothing was changed."
 
 
-def _plan(session, name, rows, digest, columns, slug):
+SCOPED = "schedule_changes_v1"
+SCHEDULE_TABLES = {"schedules", "schedule_items", "stores", "deferred_work_orders"}
+
+
+def _records(session, name, ids):
+    return {row["id"]: dict(row) for row in session.execute(
+        text(f"select * from {name} where id = any(:ids) order by id"), {"ids": list(ids)}
+    ).mappings()}
+
+
+def _fingerprint(records):
+    return sha256(json.dumps(records, default=_json_default, sort_keys=True).encode()).hexdigest()
+
+
+def track_schedule_changes(session, label):
+    """Capture only ORM rows touched by this transaction, including intermediate flushes."""
+    original = {}
+
+    @event.listens_for(session, "before_flush")
+    def remember(active, context, instances):
+        pending = {}
+        for obj in active.dirty.union(active.deleted):
+            name = obj.__table__.name
+            if name in SCHEDULE_TABLES and obj.id not in original.get(name, {}):
+                pending.setdefault(name, set()).add(obj.id)
+        for name, ids in pending.items():
+            original.setdefault(name, {}).update(_records(active, name, ids))
+
+    @event.listens_for(session, "after_flush")
+    def created(active, context):
+        for obj in active.new:
+            name = obj.__table__.name
+            if name in SCHEDULE_TABLES:
+                original.setdefault(name, {}).setdefault(obj.id, None)
+
+    @event.listens_for(session, "before_commit")
+    def save(active):
+        active.flush()
+        changes = {}
+        for name, previous in original.items():
+            current = _records(active, name, previous)
+            ids = sorted(key for key, value in previous.items() if current.get(key) != value)
+            if ids:
+                changes[name] = {
+                    "ids": ids, "before": [previous[key] for key in ids if previous[key] is not None],
+                    "after": _fingerprint({key: current[key] for key in ids if key in current}),
+                }
+        if changes:
+            active.execute(text("""
+                insert into undo_snapshots(action_label, table_names, snapshot_json, created_at)
+                values (:label, :names, :payload, now() at time zone 'UTC')
+            """), {"label": label, "names": ", ".join(sorted(changes)),
+                   "payload": json.dumps({SCOPED: changes}, default=_json_default)})
+
+
+def _plan(session, name, rows, digest, columns, slug, *, targeted=False):
+    if targeted:
+        if name not in SCHEDULE_TABLES or not isinstance(rows, dict):
+            raise TerritoryConflict(INCOMPATIBLE)
+        ids, expected, rows = rows.get("ids"), rows.get("after"), rows.get("before")
+        if not isinstance(ids, list) or not ids or any(type(key) is not int for key in ids):
+            raise TerritoryConflict(INCOMPATIBLE)
+        current_rows = _records(session, name, ids)
+        if _fingerprint(current_rows) != expected:
+            raise TerritoryConflict("These schedule records have since changed. No records were overwritten.")
     if not isinstance(rows, list) or "id" not in columns:
         raise TerritoryConflict(INCOMPATIBLE)
     scoped = name == "pm_work_order_duration_rules"
@@ -36,8 +100,11 @@ def _plan(session, name, rows, digest, columns, slug):
     if scoped:
         saved = {key: row for key, row in saved.items() if row["workspace_key"] == slug}
     update, remove = [], []
+    if targeted and set(saved) - set(ids):
+        raise TerritoryConflict(INCOMPATIBLE)
     digest.update(name.encode())
-    for current in session.execute(text(f"select * from {name} order by id")).mappings():
+    source = current_rows.values() if targeted else session.execute(text(f"select * from {name} order by id")).mappings()
+    for current in source:
         if scoped and current["workspace_key"] != slug:
             if current["id"] in saved:
                 raise TerritoryConflict(INCOMPATIBLE)
@@ -100,6 +167,9 @@ def latest(session, schema, actor, payload=None, *, slug=None):
         saved = json.loads(row["snapshot_json"])
     except (ValueError, TypeError):
         raise TerritoryConflict(INCOMPATIBLE) from None
+    targeted = isinstance(saved, dict) and set(saved) == {SCOPED}
+    if targeted:
+        saved = saved[SCOPED]
     if not isinstance(saved, dict) or not saved or set(saved) - (set(ORDER) & installed):
         raise TerritoryConflict(INCOMPATIBLE)
     if row["table_names"] and set(map(str.strip, row["table_names"].split(","))) != set(saved):
@@ -119,11 +189,11 @@ def latest(session, schema, actor, payload=None, *, slug=None):
     summary, changes = [], {}
     for name in names:
         columns = {column["name"] for column in inspector.get_columns(name, schema=schema)}
-        counts, changes[name] = _plan(session, name, saved[name], digest, columns, slug)
+        counts, changes[name] = _plan(session, name, saved[name], digest, columns, slug, targeted=targeted)
         summary.append(counts)
     if not applying:
         return {"available": True, "label": row["action_label"], "created": row["created_at"],
-                "tables": summary, "version": digest.hexdigest()}
+                "tables": summary, "version": digest.hexdigest(), **({"targeted": True} if targeted else {})}
     if payload.get("version") != digest.hexdigest():
         raise TerritoryConflict("Workspace records changed. Review the latest undo point again.")
     # Both ends can be new or missing. Stage the nullable drop-ship reference

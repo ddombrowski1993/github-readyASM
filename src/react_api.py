@@ -35,6 +35,7 @@ from src.auth import (
 from src.database import dashboard_counts, provision_react_workspace
 from src import react_workflows as workflows
 from src import react_territories as territories
+from src.react_undo import track_schedule_changes
 from src import react_brand_schedule, react_calibration_schedule, react_attendance, react_carryover, react_carryover_import, react_pmt_planning, react_pmt_manage
 from src.shared_web_session import COOKIE, revoke_session, user_for_session
 
@@ -2419,6 +2420,8 @@ def apply_bet_published_state(request, data):
         raise ApiError(400, "Confirm the schedule change.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if not preview:
+                track_schedule_changes(session, "Change BET schedule")
             operation = (react_brand_schedule.adjust_published_run if data.get("action") == "adjust"
                          else react_brand_schedule.change_run_state)
             result = operation(session, request.path_params["run"], data, actor["username"])
@@ -2442,6 +2445,7 @@ def update_bet_published_stop(request, data):
     actor, _, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            track_schedule_changes(session, "Edit BET stop")
             updated = react_brand_schedule.edit_published_stop(
                 session, request.path_params["run"], request.path_params["stop"], data, actor["username"],
             )
@@ -2466,6 +2470,7 @@ def delete_bet_published_run(request, data):
         raise ApiError(400, "Type DELETE to confirm.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            track_schedule_changes(session, "Delete BET schedule")
             result = react_brand_schedule.delete_published_run(
                 session, request.path_params["run"], data.get("reset_completed_stores") is True, actor["username"],
             )
@@ -2559,6 +2564,7 @@ def update_calibration_published_item(request, data):
     actor, _, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            track_schedule_changes(session, "Edit Calibration stop")
             updated = react_calibration_schedule.update_published_item(
                 session, request.path_params["run"], request.path_params["item"], data, actor["username"],
             )
@@ -2581,6 +2587,7 @@ def delete_calibration_published(request, data):
         raise ApiError(400, "Type DELETE to confirm.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            track_schedule_changes(session, "Delete Calibration stop" if request.path_params.get("item") else "Delete Calibration schedule")
             result = react_calibration_schedule.delete_published(
                 session, request.path_params["run"], request.path_params.get("item"), actor["username"],
             )
@@ -2604,6 +2611,8 @@ def push_calibration_published(request, data):
         raise ApiError(400, "Confirm the reviewed pushback before applying it.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if not preview:
+                track_schedule_changes(session, "Push Calibration schedule")
             result = react_calibration_schedule.push_published(
                 session, request.path_params["run"], data, actor["username"], preview=preview,
             )
@@ -2648,6 +2657,8 @@ def process_service_planning(request, data, adapter, prefix):
                 return Response(adapter.manual_csv(session, data), media_type="text/csv", headers={
                     "Content-Disposition": 'attachment; filename="brand_enhancement_manual_route.csv"',
                 })
+            if operation == "publish":
+                track_schedule_changes(session, "Publish BET schedule" if prefix == "bet" else "Publish Calibration schedule")
             result = adapter.prepare(session, data, actor=actor["username"] if operation == "publish" else None)
         except territories.TerritoryConflict as error:
             raise ApiError(409, str(error)) from None

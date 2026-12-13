@@ -658,6 +658,30 @@ def restore_latest_undo_snapshot():
         if not row:
             return False, "There is no saved change to undo."
         snapshot = json.loads(row["snapshot_json"])
+        if "schedule_changes_v1" in snapshot:
+            from sqlalchemy.orm import Session
+            from src.react_undo import latest
+
+            context = get_effective_account_context()
+            slug = context.get("effective_account_slug")
+            username = context.get("authenticated_account_slug")
+            if not username or not slug or schema != "fp_" + slug or conn.dialect.name != "postgresql":
+                return False, "Select the original workspace to review this schedule change."
+            actor = {"username": username}
+            try:
+                with Session(bind=conn, join_transaction_mode="create_savepoint") as active:
+                    active.execute(text("set local lock_timeout = '2s'"))
+                    active.execute(text("lock table undo_snapshots in share row exclusive mode"))
+                    if active.scalar(text("select max(id) from undo_snapshots")) != row["id"]:
+                        return False, "The latest change has changed. Review it again."
+                    review = latest(active, schema, actor, slug=slug)
+                    if not review.get("targeted"):
+                        return False, "This schedule change cannot be restored."
+                    latest(active, schema, actor, {"version": review["version"], "confirmation": "UNDO"}, slug=slug)
+                    active.commit()
+            except (ValueError, SQLAlchemyError, PermissionError):
+                return False, "A later edit or linked record prevents this schedule undo. No changes were made."
+            return True, f"Undid last change: {row['action_label']}"
         table_names = [name for name in sorted_names if name in snapshot]
         st.session_state["_undo_restore_active"] = True
         try:

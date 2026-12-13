@@ -1590,6 +1590,31 @@ def test_calibration_scheduler_team_and_area(api_environment):
                              dict(id=team_id)).one() == ("Dallas, TX", "#FF3300", "[2]")
 
 
+def test_schedule_undo_legacy_round_trip(api_environment, monkeypatch):
+    from src import database
+    from src.react_undo import track_schedule_changes
+    from src.models import ScheduleItem
+    from src.react_workflows import workspace_session
+
+    with workspace_session(api_environment, "fp_member") as session:
+        track_schedule_changes(session, "Schedule edit")
+        session.get(ScheduleItem, 1).completion_notes = "Updated"
+        session.commit()
+    monkeypatch.setattr(database, "ensure_workspace_schema", lambda: "fp_member")
+    monkeypatch.setattr(database, "get_database_url", lambda: "fixture")
+    monkeypatch.setattr(database, "get_engine", lambda *a, **k: api_environment)
+    monkeypatch.setattr(database, "ensure_undo_table", lambda engine: None)
+    context = {"authenticated_account_slug": "manager", "effective_account_slug": "outside"}
+    monkeypatch.setattr(database, "get_effective_account_context", lambda: context)
+    assert not database.restore_latest_undo_snapshot()[0]
+    context["effective_account_slug"] = "member"
+    assert database.restore_latest_undo_snapshot()[0]
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select completion_notes from fp_member.schedule_items where id=1")) is None
+        assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 0
+        assert conn.scalar(text("select count(*) from fp_member.audit_log where description like 'manager reversed%'")) == 1
+
+
 def test_undo_keeps_legacy_landscaping_links(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -6420,6 +6445,23 @@ def test_bet_mixed_team_revision_scope(api_environment):
         assert client.post(path + "/state", json=status | {"area":11}).is_success
         assert client.get(path + "?team=1").json()["history"] == []
         assert client.get(path + "?team=11").json()["summary"]["revision"] == 2
+        undo = "/api/workspaces/3/undo"
+        review = client.get(undo).json()
+        assert review["targeted"] and review["tables"] == [
+            {"table": "schedule_items", "restore": 0, "update": 1, "remove": 0}]
+        body = {"version": review["version"], "confirmation": "UNDO"}
+        assert client.post(undo.replace("/3/", "/4/"), json=body).status_code == 403
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.schedule_items set completion_notes='Other area' where schedule_id=98 and team_id=1")
+        assert client.post(undo, json=body).is_success
+        assert client.get(path + "?team=11").json()["summary"]["completed"] == 1
+        prior = client.get(undo).json()
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.schedule_items set completion_notes='Later edit' where schedule_id=98 and team_id=11")
+        assert client.post(undo, json={**body, "version": prior["version"]}).status_code == 409
+        with api_environment.connect() as c:
+            assert c.execute(text("select completion_notes from fp_member.schedule_items where schedule_id=98 order by team_id")).scalars().all() == ["Other area", "Later edit"]
+            assert c.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
@@ -6703,6 +6745,11 @@ def test_bet_route_drafts_and_publication_use_original_algorithms(api_environmen
             assert conn.scalar(text("select status from fp_member.deferred_work_orders where id=:id"), {"id": dwo_id}) == "Available"
             assert conn.scalar(text("select store_status from fp_member.stores where store_number='202'")) == "Not Started"
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where work_type='PMT'")) == 1
+        _undo_operation(client, headers, "Delete BET schedule")
+        assert len(client.get(detail).json()["stops"]) == 3
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select store_status from fp_member.stores where store_number='202'")) == "Completed"
+            assert conn.scalar(text("select status from fp_member.deferred_work_orders where id=:id"), {"id": dwo_id}) != "Available"
 
 
 def seed_calibration_route(api_environment):
@@ -6875,6 +6922,19 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
         with api_environment.connect() as conn:
             assert conn.execute(text("select count(*) from fp_member.schedule_items where work_type='PMT'")).scalar_one() == 1
             assert conn.execute(text("select count(*) from fp_member.audit_log where action_type like 'Calibration % deleted'")).scalar_one() == 2
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set completion_notes='Keep this' where work_type='PMT'")
+        _undo_operation(client, headers, "Delete Calibration schedule")
+        _undo_operation(client, headers, "Delete Calibration stop")
+        assert client.get(detail).json()[-1] == updated
+        _undo_operation(client, headers, "Edit Calibration stop")
+        assert client.get(detail).json() == after_push
+        _undo_operation(client, headers, "Push Calibration schedule")
+        assert client.get(detail).json()[0] == first
+        _undo_operation(client, headers, "Publish Calibration schedule")
+        assert client.get(detail).status_code == 404
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select completion_notes from fp_member.schedule_items where work_type='PMT'")) == "Keep this"
 
 
 def test_dashboard_alerts_and_weather_drilldown(api_environment, monkeypatch):
