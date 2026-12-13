@@ -4,12 +4,19 @@ import { Button, Panel, Stat } from './ui'
 import { Pending, post, useResource } from './live'
 import { Grid } from './workflows'
 
-const today = new Date()
 const isoDay = value => value.slice(0, 10)
-const localDay = isoDay(new Date(today.getTime() - today.getTimezoneOffset() * 60_000).toISOString())
-const monthStart = localDay.slice(0, 7) + '-01'
-const initialFilters = { start: monthStart, end: localDay, employee: '', category: '', status: '' }
-const blank = { employee_id: '', event_type: '', status: '', event_date: localDay, end_date: localDay, approved_by: '', notes: '' }
+function localDay() {
+  const today = new Date()
+  return isoDay(new Date(today.getTime() - today.getTimezoneOffset() * 60_000).toISOString())
+}
+function initialFilters() {
+  const end = localDay()
+  return { start: end.slice(0, 7) + '-01', end, employee: '', category: '', status: '' }
+}
+function blank() {
+  const day = localDay()
+  return { employee_id: '', event_type: '', status: '', event_date: day, end_date: day, approved_by: '', notes: '' }
+}
 const tabs = ['Calendar & List', 'Add Event', 'Employee Summary', 'Monthly Report', 'Import / Export']
 const columns = { employee: 'Employee', event_type: 'Type', event_date: 'Starts', end_date: 'Ends', days: 'Days', status: 'Status', approved_by: 'Approved by', notes: 'Notes' }
 
@@ -45,8 +52,8 @@ const views = ['calendar','add','summary','monthly','exports']
 export default function Attendance({ workspace, role, onExpired, initial, rememberView }) {
   const [tab, setTab] = useState(initial?.managed ? 'Managed areas' : tabs[views.indexOf(initial?.view)] || tabs[0])
   const [calendar, setCalendar] = useState(false)
-  const [filters, setFilters] = useState(initial?.start && initial?.end ? {...initialFilters,start:initial.start,end:initial.end} : initialFilters)
-  const [month, setMonth] = useState(initial?.month || localDay.slice(0, 7))
+  const [filters, setFilters] = useState(() => initial?.start && initial?.end ? {...initialFilters(),start:initial.start,end:initial.end} : initialFilters())
+  const [month, setMonth] = useState(() => initial?.month || localDay().slice(0, 7))
   const reporting = tab === tabs[2] || tab === tabs[3]
   useEffect(() => {
     rememberView?.(views[tabs.indexOf(tab)], undefined, reporting ? {month} :
@@ -67,7 +74,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
   function openForm(row) {
     setFeedback(null)
     setRemoving(false)
-    setForm(row ? { ...row, approved_by: row.approved_by || '', notes: row.notes || '', event_date: isoDay(row.event_date), end_date: isoDay(row.end_date || row.event_date) } : blank)
+    setForm(row ? { ...row, approved_by: row.approved_by || '', notes: row.notes || '', event_date: isoDay(row.event_date), end_date: isoDay(row.end_date || row.event_date) } : blank())
     setTab('Add Event')
   }
 
@@ -77,7 +84,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
     try {
       await post(base + (form.id ? '/' + form.id : ''), remove
         ? { version: form.version, remove: true, confirm: true } : { ...form, employee_id: Number(form.employee_id) })
-      if (!remove) setFilters({ ...initialFilters, start: form.event_date, end: form.event_date })
+      if (!remove) setFilters({ ...initialFilters(), start: form.event_date, end: form.event_date })
       refresh(value => value + 1)
       setFeedback({ message: remove ? 'Attendance entry removed.' : 'Attendance entry saved.' })
       setTab(tabs[0])
@@ -106,8 +113,8 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
           <Field label="Through"><input type="date" value={filters.end} onChange={e => e.target.value && filter('end')(e.target.value)} /></Field>
           <Choices label="Employee" value={filters.employee} onChange={filter('employee')} items={data.employees} empty="All employees" />
           <Choices label="Event type" value={filters.category} onChange={filter('category')} items={data.types} empty="All types" />
-          <Choices label="Status" value={filters.status} onChange={filter('status')} items={data.statuses} empty="All statuses" />
-          <Button onClick={() => setFilters(initialFilters)}>Reset filters</Button>
+          <Choices label="Status" value={filters.status} onChange={filter('status')} items={[...data.statuses, 'Cancelled']} empty="All statuses" />
+          <Button onClick={() => setFilters(initialFilters())}>Reset filters</Button>
           <Button onClick={() => setCalendar(!calendar)}>{calendar ? 'Show list' : 'Show calendar'}</Button>
         </div>
         {pending || error ? <Pending error={error} /> : calendar
@@ -122,7 +129,8 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
           <Choices label="Employee" value={form.employee_id} onChange={field('employee_id')}
             items={data.employees.filter(employee => employee.active || employee.id === Number(form.employee_id))} empty="Select an employee" />
           <Choices label="Event type" value={form.event_type} onChange={field('event_type')} items={data.types} empty="Select a type" />
-          <Choices label="Status" value={form.status} onChange={field('status')} items={data.statuses} empty="Select a status" />
+          <Choices label="Status" value={form.status ?? ''} onChange={field('status')}
+            items={form.id && /^cancell?ed$/i.test(form.status?.trim()) ? [...data.statuses, form.status] : data.statuses} empty="Select a status" />
           <Field label="Start date"><input required type="date" value={form.event_date} onChange={e => field('event_date')(e.target.value)} /></Field>
           <Field label="End date"><input required type="date" min={form.event_date} value={form.end_date} onChange={e => field('end_date')(e.target.value)} /></Field>
           <Field label="Approved by"><input maxLength={160} value={form.approved_by || ''} onChange={e => field('approved_by')(e.target.value)} /></Field>
@@ -155,7 +163,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
 
 
 export function ManagedAttendance({ onExpired, scope = {} }) {
-  const [start, setStart] = useState(monthStart)
+  const [start, setStart] = useState(() => initialFilters().start)
   const [end, setEnd] = useState(localDay)
   const params = { ...scope, start, end }
   const path = 'managed-attendance?' + new URLSearchParams(params)
@@ -167,7 +175,7 @@ export function ManagedAttendance({ onExpired, scope = {} }) {
     <div className="attendance-fields">
       <Field label="Managed attendance start"><input type="date" value={start} onChange={e => e.target.value && setStart(e.target.value)} /></Field>
       <Field label="Managed attendance through"><input type="date" value={end} onChange={e => e.target.value && setEnd(e.target.value)} /></Field>
-      <Button onClick={() => { setStart(monthStart); setEnd(localDay) }}>Month to date</Button>
+      <Button onClick={() => { const range = initialFilters(); setStart(range.start); setEnd(range.end) }}>Month to date</Button>
     </div>
     {!data ? <Pending error={invalid || error} /> : <>
       {!!totals.unavailable.length && <p role="status">Attendance unavailable for {totals.unavailable.join(', ')}.</p>}

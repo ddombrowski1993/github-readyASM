@@ -54,7 +54,8 @@ def events(session, start=None, end=None, employee=None, category="", status="",
           and (:end is null or c.event_date <= :end)
           and (:employee is null or e.id = :employee)
           and (:category = '' or c.event_type = :category)
-          and (:status = '' or c.status = :status)
+          and (:status = '' or c.status = :status or
+               (:status in ('Cancelled','Canceled') and lower(trim(c.status)) in ('cancelled','canceled')))
         order by c.event_date desc, e.full_name, c.id desc
     """
     SQL = text(stmt).bindparams(bindparam("start", type_=Date()), bindparam("end", type_=Date()),
@@ -137,7 +138,10 @@ def save(session, data, actor, identifier=None):
     end = date_input(data["end_date"]) if data.get("end_date") else start
     if end < start:
         raise ValueError("End date cannot be before the start date.")
-    if type(employee_id) is not int or category not in EVENT_TYPES or status not in EVENT_STATUSES:
+    # Allow an existing historical cancellation to stay excluded when correcting notes.
+    retained_cancellation = (event is not None and isinstance(status, str) and event.status == status
+                             and status.strip().lower() in {"cancelled", "canceled"})
+    if type(employee_id) is not int or category not in EVENT_TYPES or (status not in EVENT_STATUSES and not retained_cancellation):
         raise ValueError("Select a valid employee, event type and status.")
     employee = session.get(Employee, employee_id)
     if not employee or (not employee.active and (not event or event.employee_id != employee_id)):

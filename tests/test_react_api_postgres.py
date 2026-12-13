@@ -3807,6 +3807,19 @@ def test_attendance_summary_equivalence(api_environment):
         assert report(session, '2022-01')['summary'][0]['pto_year'] == 0
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_attendance_historical_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""insert into fp_member.calloff_pto(employee_id,event_type,event_date,status,notes,created_at,updated_at)
+            values(1,'PTO','2027-01-12','Canceled','Historical absence',now(),now()),
+                  (2,'PTO','2027-01-12','Cancelled','Another cancellation',now(),now()),
+                  (2,'PTO','2027-01-12','Approved','Active absence',now(),now())""")
+    run_browser_workflow(monkeypatch, "attendance_history.cjs")
+    with api_environment.connect() as conn:
+        assert conn.execute(text("select status, notes from fp_member.calloff_pto order by id")).all() == [
+            ("Canceled", "Correction admin"), ("Cancelled", "Another cancellation"), ("Approved", "Active absence")]
+
+
 def test_attendance_create_edit_reports_and_workspace_permissions(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
@@ -3822,6 +3835,7 @@ def test_attendance_create_edit_reports_and_workspace_permissions(api_environmen
         assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
         assert client.post(route, json=body).status_code == 403
         assert client.post(route.replace("/3/", "/4/"), headers=headers, json=body).status_code == 403
+        assert client.post(route, headers=headers, json=body | {"status": "Cancelled"}).status_code == 400
         response = client.post(route, headers=headers, json=body)
         assert response.is_success, response.text
         record = response.json()["id"]
@@ -3832,6 +3846,8 @@ def test_attendance_create_edit_reports_and_workspace_permissions(api_environmen
         assert (row["employee"], row["notes"], row["days"]) == ("Field Technician", body["notes"], 3)
         assert attendance["totals"]["Call Off"] == 3
         assert attendance["calendar"][0]["id"] == record
+        assert client.post(f"{route}/{record}", headers=headers, json=body | {
+            "status": "Canceled", "version": row["version"]}).status_code == 400
         for month, days in [("2027-01", 1), ("2027-02", 2)]:
             response = client.get(route + "/report", params={"month": month})
             assert response.is_success, response.text
