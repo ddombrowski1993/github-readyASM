@@ -10,6 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from src.react_undo import track_operation, track_schedule_changes
+from src.react_assignment_labels import ASSIGNEES, assignment_choices
 from src.models import AuditLog, DeferredWorkOrder, Employee, Schedule, ScheduleItem, Store, Team
 from src.exports import csv_bytes, excel_bytes
 from src.imports import apply_deferred_work_orders, normalize_columns, read_upload, sample_deferred_wo_template
@@ -21,24 +22,24 @@ TYPES = ("Maintenance", "Landscaping", "Pest", "Cleaning", "Repair", "Inspection
 PRIORITIES = ("Low", "Medium", "High", "Critical")
 TEXT_FIELDS = {"work_order_number": 120, "title": 255, "description": 8000, "notes": 8000}
 
-DEFERRED_REPORT = """
+DEFERRED_REPORT = f"""
     select d.work_order_number, s.store_number, s.city, d.title,
            coalesce(d.work_order_type, 'Other') as work_order_type,
            d.priority, e.full_name as assigned_to, at.team_name as assigned_team,
            ct.team_name as completed_team, d.status, d.due_date, d.completed_date
     from deferred_work_orders d
     left join stores s on s.id = d.store_id
-    left join employees e on e.id = d.assigned_employee_id
+    left join {ASSIGNEES} e on e.id = d.assigned_employee_id
     left join teams at on at.id = d.assigned_team_id
     left join teams ct on ct.id = d.completed_team_id
     order by d.status, d.due_date nulls last, d.id
 """
-DEFERRED_COMPLETED = """
+DEFERRED_COMPLETED = f"""
     select d.work_order_number, s.store_number, d.title, d.completed_date, d.notes,
            coalesce(d.work_order_type, 'Other') as work_order_type,
            at.team_name as assigned_team, ct.team_name as completed_team, e.full_name as assigned_to
     from deferred_work_orders d left join stores s on s.id = d.store_id
-    left join employees e on e.id = d.assigned_employee_id
+    left join {ASSIGNEES} e on e.id = d.assigned_employee_id
     left join teams at on at.id = d.assigned_team_id
     left join teams ct on ct.id = d.completed_team_id
     where d.status = 'Completed'
@@ -154,8 +155,7 @@ def assignment_options(session):
     return {
         "date": date.today(), "work_orders": [{"id": row.id, "number": row.work_order_number, "title": row.title,
                                                "status": row.status, "version": row.updated_at} for row in rows],
-        "employees": [dict(row) for row in session.execute(select(Employee.id, Employee.full_name.label("label"))
-                     .where(Employee.active.is_(True)).order_by(Employee.full_name)).mappings()],
+        "employees": assignment_choices(session),
         "teams": [dict(row) for row in session.execute(select(Team.id, Team.team_name.label("label"))
                   .where(Team.active.is_(True)).order_by(Team.team_name)).mappings()],
     }
@@ -167,7 +167,7 @@ def scheduled(session, params, kind=None):
     end = parse_date(params.get("end", (start + timedelta(days=6)).isoformat()))
     if end < start:
         raise ValueError("End date cannot be before the start date.")
-    rows = session.execute(text("""
+    rows = session.execute(text(f"""
         select si.id, d.id as work_order_id, si.schedule_date, si.sequence_number as stop,
                d.work_order_number, s.store_number, s.city, s.state,
                d.title, d.priority, d.status as wo_status, si.status as schedule_status,
@@ -177,7 +177,7 @@ def scheduled(session, params, kind=None):
         left join deferred_work_orders d on d.id = si.deferred_work_order_id
         left join stores s on s.id = coalesce(si.store_id, d.store_id)
         left join teams team on team.id = coalesce(si.team_id, d.assigned_team_id)
-        left join employees e on e.id = coalesce(si.employee_id, d.assigned_employee_id)
+        left join {ASSIGNEES} e on e.id = coalesce(si.employee_id, d.assigned_employee_id)
         where si.work_type = 'Deferred Work Order' and si.schedule_date between :start and :end
         order by si.schedule_date, si.sequence_number, d.work_order_number, si.id
     """), {"start": start, "end": end})

@@ -10847,9 +10847,55 @@ def test_deferred_create_and_edit_with_attachment(api_environment):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_same_name_assignment_choices_and_exports(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.employees set full_name='Jordan Reed', employee_number='E' || id;
+            update fp_member.followups set assigned_employee_id=1 where id=1;
+            insert into fp_member.followups(issue_title,assigned_employee_id,status,created_at,updated_at)
+                values ('Second assignment',2,'Open',now(),now());
+            insert into fp_member.deferred_work_orders(work_order_number,store_id,title,status,created_at,updated_at)
+                values ('Dispatch',1,'Repair','Available',now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+    followups = "/api/workspaces/3/operations/followups"
+    schedule = "/api/workspaces/3/operations/deferred/schedule"
+    first, second = "Jordan Reed · E1", "Jordan Reed · E2"
+    with TestClient(create_app(), base_url=origin) as client:
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier":"member","password":"test-password"}).is_success
+        options = client.get(schedule + "/assign").json()
+        for form in (options, client.get(followups + "/form").json()):
+            labels = {e["id"]: e["label"] for e in form["employees"]}
+            assert labels[1] == first and labels[2] == second
+        filtered = client.get(followups, params={"owner": second}).json()
+        assert filtered["total"] == 1 and filtered["rows"][0]["issue_title"] == "Second assignment"
+        assert first in filtered["choices"]["owner"]
+        export = client.get(followups, params={"owner": second, "format": "csv"}).text
+        assert second in export and first not in export
+        order = options["work_orders"][0]
+        data = {"ids": [order["id"]], "versions": {str(order["id"]): order["version"]},
+                "employee_id": 2, "team_id": None, "date": date.today().isoformat(), "notes": "Dispatch"}
+        assert client.post(schedule + "/assign", headers=headers, json=data).is_success
+        for view in ("scheduled", "reports"):
+            export = client.get(schedule + "/" + view, params={"format":"csv"}).text
+            assert second in export and first not in export
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set active=false where id=1")
+        retained = client.get(followups + "/1/form").json()["employees"]
+        assert {"id": 1, "label": first} in retained
+        assert all(e["id"] != 1 for e in client.get(followups + "/form").json()["employees"])
+        assert client.get(schedule.replace("/3/", "/4/") + "/assign").status_code == 403
+
+
 def test_operation_edit_browser(api_environment, monkeypatch):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
+            update fp_member.employees set full_name='Field Technician', employee_number='E' || id;
             insert into fp_member.deferred_work_orders(title,status,created_at,updated_at)
             values('Unclassified order','Available',now(),now());
             update fp_member.followups set vendor='Fixture vendor' where id=1;

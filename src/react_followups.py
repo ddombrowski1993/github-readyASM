@@ -7,6 +7,7 @@ import pandas as pd
 from sqlalchemy import inspect, select, text
 
 from src.react_undo import track_operation
+from src.react_assignment_labels import ASSIGNEES, assignment_choices
 from src.exports import csv_bytes, excel_bytes
 from src.models import AuditLog, Employee, Followup, FollowupOption, Store
 from src.pdf_reports import build_pdf_document
@@ -48,8 +49,8 @@ QUEUE_FILES = {"all": "followups_report", "open": "open_followups", "completed":
 FILTER_FIELDS = ("status", "priority", "category", "vendor", "owner")
 
 
-def followup_base_query():
-    return """
+def followup_base_query(*, managed=False):
+    return f"""
     select f.id, coalesce(f.followup_type,'Store / National Account') as type, f.priority, s.store_number,
            f.issue_title, f.category, e.full_name as owner,
            coalesce(f.related_person, f.external_contact, '') as person,
@@ -57,7 +58,7 @@ def followup_base_query():
            f.vendor, f.date_opened, f.next_followup_date, f.due_date, f.completed_date, f.status
     from followups f
     left join stores s on s.id = f.store_id
-    left join employees e on e.id = f.assigned_employee_id
+    left join {"employees" if managed else ASSIGNEES} e on e.id = f.assigned_employee_id
     """
 
 
@@ -111,7 +112,7 @@ def queue(session, query, page, params):
 
 def managed_queue(engine, accounts, user_id, query, params):
     frame, unavailable = managed_workspace_frame(
-        engine, accounts, user_id, followup_base_query() + " order by f.due_date, f.priority desc, f.id desc",
+        engine, accounts, user_id, followup_base_query(managed=True) + " order by f.due_date, f.priority desc, f.id desc",
         {"followups", "stores", "employees"},
     )
     fields = {"area": "Managed Area", **{field: field for field in FILTER_FIELDS}}
@@ -247,10 +248,7 @@ def form(session, identifier=None):
         "stores": [{"id": id_, "label": " · ".join(filter(None, (number, city)))} for id_, number, city in
                    session.execute(select(Store.id, Store.store_number, Store.city)
                                    .where(Store.active.is_(True) | (Store.id == values.get("store_id"))).order_by(Store.store_number))],
-        "employees": [{"id": id_, "label": name} for id_, name in
-                      session.execute(select(Employee.id, Employee.full_name)
-                                      .where(Employee.active.is_(True) | (Employee.id == values.get("assigned_employee_id")))
-                                      .order_by(Employee.full_name))],
+        "employees": assignment_choices(session, values.get("assigned_employee_id")),
     }
 
 
