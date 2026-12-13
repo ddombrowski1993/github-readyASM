@@ -143,6 +143,7 @@ function HardDelete({ workspace, onExpired }) {
 
 const mappingStatus = {
   database: 'Database privileges verified',
+  readonly: 'Read only · existing mappings can be used and exported',
   temporary: 'Temporary server files',
   definition: 'Review table definition',
   permissions: 'Review access or row policies',

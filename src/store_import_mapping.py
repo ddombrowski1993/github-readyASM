@@ -7,7 +7,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from sqlalchemy import inspect, text
+from sqlalchemy import text
 
 from src.smart_import import (
     FIELD_ALIASES, REQUIRED_FIELDS, TARGET_FIELDS, mapped_dataframe, mapping_summary,
@@ -43,46 +43,51 @@ def valid_store_pattern(name, mapping, kind="stores"):
     return name.strip(), mapping
 
 
-def pattern_table(connection, kind):
-    # Only identifiers from this fixed allowlist may be interpolated into SQL.
-    table = {"stores": "react_store_import_patterns", "employees": "react_employee_import_patterns"}[kind]
-    return table if inspect(connection).has_table(table, schema="public") else None
+PATTERN_TABLES = {"stores": "react_store_import_patterns", "employees": "react_employee_import_patterns"}
 
 
 def mapping_storage_status(connection, kind):
     """Inspect the existing deployment without opening a mapping or writing a test row."""
-    table = pattern_table(connection, kind)
-    if not table:
-        return "temporary"
-    catalog = inspect(connection)
-    columns = catalog.get_columns(table, schema="public")
-    types = {col["name"]: str(col["type"]) for col in columns if not col["nullable"]}
-    if (types != {"workspace_user_id": "INTEGER", "name": "TEXT", "mapping": "JSONB"}
-            or catalog.get_pk_constraint(table, schema="public")["constrained_columns"] != ["workspace_user_id", "name"]):
-        return "definition"
-    privileges = connection.scalar(text("""
-        select has_table_privilege(c.oid, 'SELECT') and has_table_privilege(c.oid, 'INSERT')
-           and has_table_privilege(c.oid, 'UPDATE') and not row_security_active(c.oid)
-        from pg_class c where c.oid=to_regclass(:table) and c.relkind='r'
-    """), {"table": "public." + table})
-    return "database" if privileges else "permissions"
+    return connection.scalar(text("""
+        select case when c.relkind <> 'r' or
+                    (select jsonb_object_agg(a.attname,format_type(a.atttypid,a.atttypmod))
+                       from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped
+                       and a.attnotnull) is distinct from
+                       jsonb_build_object('workspace_user_id','integer','name','text','mapping','jsonb')
+                    or (select array_agg(a.attname::text order by k.ord)
+                        from pg_constraint p, unnest(p.conkey) with ordinality k(num,ord), pg_attribute a
+                        where p.conrelid=c.oid and p.contype='p' and not p.condeferrable
+                        and a.attrelid=c.oid and a.attnum=k.num)
+                        is distinct from array['workspace_user_id','name'] then 'definition'
+                    when not has_table_privilege(c.oid, 'SELECT') or row_security_active(c.oid)
+                    then 'permissions'
+                    when has_table_privilege(c.oid, 'INSERT') and has_table_privilege(c.oid, 'UPDATE')
+                    then 'database' else 'readonly' end
+        from pg_class c where c.oid=to_regclass(:table)
+    """), {"table": "public." + PATTERN_TABLES[kind]}) or "temporary"
 
 
-def store_patterns(connection, workspace_id, schema, kind="stores"):
+def store_patterns(connection, workspace_id, schema, kind="stores", *, details=False):
     patterns = local_store_patterns(schema, kind)
-    table = pattern_table(connection, kind)
-    if table:
+    status = mapping_storage_status(connection, kind)
+    if status in ("database", "readonly"):
+        table = PATTERN_TABLES[kind]
         result = connection.execute(text(f"""
             select name, mapping from public.{table} where workspace_user_id = :workspace
         """), {"workspace": workspace_id})
         patterns.update(dict(result.tuples().all()))
+    if details:
+        return {"patterns":patterns, "storage":status if status in ("database","readonly","temporary") else "unavailable"}
     return patterns
 
 
 def save_store_pattern(connection, workspace_id, schema, name, mapping, kind="stores"):
     name, mapping = valid_store_pattern(name, mapping, kind)
-    table = pattern_table(connection, kind)
-    if table:
+    status = mapping_storage_status(connection, kind)
+    if status not in ("database","temporary"):
+        raise PermissionError("Mapping storage is unavailable for writes.")
+    if status == "database":
+        table = PATTERN_TABLES[kind]
         statement = f"""
             insert into public.{table} (workspace_user_id, name, mapping)
             values (:workspace, :name, cast(:mapping as jsonb))

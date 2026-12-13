@@ -32,6 +32,17 @@ const origin = 'http://127.0.0.1:' + port
  }
  await scan()
  await label('Mapping name').fill('Vendor '+user)
+ if(process.env.FIELD_PLANNER_MAPPING_UNAVAILABLE==='1'){
+   await p.getByText(/Database mappings are unavailable/).waitFor()
+   assert(await button('Save workbook mapping').isDisabled())
+   await button('Import stores').click()
+   await p.getByRole('region',{name:'Import results'}).waitFor()
+   await p.reload()
+   await button('Review store workbook').waitFor()
+   assert.deepEqual(errors,[])
+   await p.close()
+   continue
+ }
  await button('Save workbook mapping').click()
  await p.getByText('Workbook mapping saved for this workspace.').waitFor()
  await p.reload()

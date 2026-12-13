@@ -866,8 +866,12 @@ def store_import_patterns(request, kind="stores"):
     from src.store_import_mapping import store_patterns
 
     schema = workspace_schema(request)
-    with request.app.state.engine.connect() as connection:
-        return safe_json(store_patterns(connection, int(request.path_params["workspace"]), schema, kind))
+    try:
+        with request.app.state.engine.connect() as connection:
+            return safe_json(store_patterns(connection, int(request.path_params["workspace"]), schema, kind,
+                                            details=request.query_params.get("details") == "1"))
+    except SQLAlchemyError:
+        raise ApiError(503, "Saved mappings are unavailable. You can still review workbook columns manually.") from None
 
 
 async def store_import_pattern_write(request, kind="stores"):
@@ -885,7 +889,7 @@ def commit_store_import_pattern(request, data, kind):
             storage = save_store_pattern(connection, int(request.path_params["workspace"]), schema, data.get("name"), data.get("mapping"), kind)
     except ValueError as error:
         raise ApiError(400, str(error)) from None
-    except OSError:
+    except (OSError, SQLAlchemyError):
         raise ApiError(503, "Saved workbook mappings are unavailable.") from None
     return JSONResponse({"saved": True, "storage": storage})
 

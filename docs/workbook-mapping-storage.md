@@ -13,6 +13,8 @@ Older global mappings lack a workspace owner. The hybrid app leaves that file un
 
 ## Before any production change
 
+**Read only** means existing mappings can be applied or backed up. New names and changes cannot be saved. If access or the table definition needs review, the workbook can still be scanned, mapped manually and imported. The form blocks writes to an incompatible table. Keep private copies of any surviving file mappings.
+
 An Admin can inspect **Settings → Status** on the existing website. Employee and store workbook mappings are checked separately. **Temporary server files** means the corresponding optional table is absent. **Database privileges verified** confirms the expected column types, primary key and application role privileges. Test a saved mapping after reload to verify actual persistence. Review other results before changing the database. **Recheck database access** refreshes these read-only checks and the PMT reconciliation TEMP permission.
 
 1. Obtain approval for each missing table. Keep external database access blocked. Use the existing internal connection and verify the app's database identity guard succeeds for `field-planner-production`.

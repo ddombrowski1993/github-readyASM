@@ -70,7 +70,9 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const [patternNotice, setPatternNotice] = useState('')
   const [backup, setBackup] = useState(null)
   const [backupName, setBackupName] = useState('')
-  const { data: patterns, error: patternError } = useResource(base + '/patterns?rev=' + patternRevision, onExpired)
+  const { data: library, error: patternError } = useResource(base + '/patterns?details=1&rev=' + patternRevision, onExpired)
+  const patterns = library?.patterns
+  const canSavePattern = ['database','temporary'].includes(library?.storage)
   const [missingColumns, setMissingColumns] = useState([])
   const mappingChanged = preview && (missingColumns.length > 0 || preview.fields.some(field => (mapping[field] || '') !== (preview.mapping[field] || '')))
 
@@ -232,6 +234,10 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
 
   return <Panel title={title + ' workbook review'} action={<Button onClick={onClose} disabled={busy}>Close workbook review</Button>}>
     <p>Check the sheet, columns, and rows before importing.</p>
+    {patternError && <p role="alert">{patternError}</p>}
+    {library?.storage === 'temporary' && <p role="status">Saved mappings are temporary. Back them up before a server restart.</p>}
+    {library?.storage === 'readonly' && <p role="status">Saved mappings are read only. You can apply or back them up and still import your workbook.</p>}
+    {library?.storage === 'unavailable' && <p role="alert">Database mappings are unavailable. Check the detected columns before importing. Ask an administrator to review Settings → Status.</p>}
     {!!Object.keys(patterns || {}).length && <div className="filterbar">
       <Button disabled={busy} onClick={downloadMappings}>Back up saved mappings</Button>
       <small>Includes mapping names and column headers. Keep this file private.</small>
@@ -259,14 +265,13 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       <details key={preview.sheet} open={!preview.identity_mapped || preview.uncertain.length > 0 ||
         (!employees && ['assigned_pmt', 'assigned_brand', 'assigned_calibration'].some(field => !preview.mapping[field]))}>
         <summary>Advanced column mapping</summary>
-        {patternError && <p role="alert">{patternError}</p>}
         <div className="filterbar">
           <Select label="Saved mapping" value={pattern} onChange={setPattern} disabled={busy}
             options={[{ label: 'Choose a saved mapping', value: '' }, ...Object.keys(patterns || {}).sort()]} />
           <Button disabled={busy || !pattern || !Object.hasOwn(patterns || {}, pattern)} onClick={() => applyPattern(patterns[pattern])}>Apply saved mapping</Button>
           <label className="select-control">Mapping name<input value={patternName} maxLength={80} disabled={busy}
             onChange={event => setPatternName(event.target.value)} /></label>
-          <Button disabled={busy || mappingChanged || !patternName.trim() || !preview.identity_mapped}
+          <Button disabled={!canSavePattern || busy || mappingChanged || !patternName.trim() || !preview.identity_mapped}
             onClick={savePattern}>Save workbook mapping</Button>
         </div>
         {patternNotice && <p role="status">{patternNotice}</p>}

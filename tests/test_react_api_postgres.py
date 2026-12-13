@@ -692,6 +692,60 @@ def test_admin_mapping_diagnostics(api_environment):
             assert conn.scalar(text("select count(*) from public.react_employee_import_patterns")) == 0
 
 
+def test_restricted_mapping_and_preview_permissions(api_environment, monkeypatch, tmp_path):
+    from uuid import uuid4
+    from sqlalchemy.orm import Session
+    from src.react_api import reconciliation_preview_available
+    from src.react_pmt_projection import temporary_plan
+    from src.store_import_mapping import mapping_storage_status, store_patterns, save_store_pattern
+
+    monkeypatch.setattr("src.store_import_mapping.PATTERN_DIRECTORY", tmp_path)
+    role = "fixture_reader_" + uuid4().hex
+    # The entire permission matrix is local to this uncommitted fixture transaction.
+    with api_environment.connect() as conn:
+        database = conn.scalar(text("select current_database()"))
+        assert database.startswith("fixture_") and database.isidentifier()
+        conn.exec_driver_sql(Path("database_migrations/react_store_import_patterns.sql").read_text())
+        assert save_store_pattern(conn,3,"fp_member","Vendor",{"store_number":"Site"}) == "database"
+        assert save_store_pattern(conn,4,"fp_outside","Private",{"store_number":"Hidden"}) == "database"
+        conn.exec_driver_sql(f"""
+            create role {role} nologin;
+            grant usage on schema fp_member,public to {role};
+            grant select on all tables in schema fp_member to {role};
+            revoke temporary on database "{database}" from public;
+            set local search_path to fp_member;
+            set local role {role};
+        """)
+        assert mapping_storage_status(conn,"stores") == "permissions"
+        assert store_patterns(conn,3,"fp_member",details=True) == {"storage":"unavailable","patterns":{}}
+        assert not reconciliation_preview_available(conn)
+        conn.exec_driver_sql(f"""
+            reset role;
+            grant select on public.react_store_import_patterns to {role};
+            grant temporary on database "{database}" to {role};
+            set local role {role};
+        """)
+        assert store_patterns(conn,3,"fp_member",details=True) == {
+            "storage":"readonly","patterns":{"Vendor":{"store_number":"Site"}}}
+        with pytest.raises(PermissionError):
+            save_store_pattern(conn,3,"fp_member","Vendor",{"store_number":"Overwrite"})
+        assert not list(tmp_path.rglob("*.json"))
+        assert reconciliation_preview_available(conn)
+        with Session(bind=conn, join_transaction_mode="create_savepoint") as session:
+            with temporary_plan(session) as copy:
+                copy.execute(text("update schedule_items set status='Trial' where id=1"))
+                assert copy.scalar(text("select status from schedule_items where id=1")) == "Trial"
+            assert session.scalar(text("select status from schedule_items where id=1")) == "Scheduled"
+        conn.exec_driver_sql(f"""
+            reset role;
+            grant insert,update on public.react_store_import_patterns to {role};
+            set local role {role};
+        """)
+        assert save_store_pattern(conn,3,"fp_member","Vendor",{"store_number":"Changed"}) == "database"
+        assert store_patterns(conn,3,"fp_member") == {"Vendor":{"store_number":"Changed"}}
+        conn.rollback()
+
+
 def test_workspace_settings_status_and_sample_actions(api_environment, tmp_path, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -4984,6 +5038,28 @@ def test_equipment_browser_lifecycle(api_environment, monkeypatch):
     with api_environment.connect() as connection:
         assert connection.scalar(text("select count(*) from fp_member.equipment_reporting_snapshots")) == 7
         assert connection.scalar(text("select count(*) from fp_member.equipment_reporting_work_orders")) == 8
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_unavailable_mapping_store_import_browser(api_environment, monkeypatch, tmp_path):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    monkeypatch.setattr("src.store_import_mapping.PATTERN_DIRECTORY", tmp_path)
+    monkeypatch.setenv("FIELD_PLANNER_MAPPING_UNAVAILABLE", "1")
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("create table public.react_store_import_patterns (name text)")
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/store-import/patterns"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        assert client.get(path+"?details=1").json() == {"storage":"unavailable","patterns":{}}
+        assert client.post(path, json={"name":"Bad","mapping":{"store_number":"Site"}}).status_code == 503
+    run_browser_workflow(monkeypatch, "store_lifecycle.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.stores where store_number in ('3001','3002','3003')")) == 3
+        assert conn.scalar(text("select count(*) from public.react_store_import_patterns")) == 0
+        assert conn.scalar(text("select count(*) from fp_outside.stores")) == 1
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
