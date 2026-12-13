@@ -1028,12 +1028,12 @@ async def undo_write(request):
 def workspace_undo(request, payload=None):
     from src.react_undo import latest
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     if payload is not None and payload.get("confirmation") != "UNDO":
         raise ApiError(400, "Type UNDO to confirm.")
     try:
         with workflows.workspace_session(request.app.state.engine, schema) as session:
-            result = latest(session, schema, actor, payload)
+            result = latest(session, schema, actor, payload, slug=slug)
             if payload is not None:
                 session.commit()
     except PermissionError as error:
@@ -3281,6 +3281,7 @@ async def write_work_order_duration_rule(request):
 
 
 def save_work_order_duration_rule(request, data):
+    from src.database import write_undo_snapshot
     from src.pm_work_order_analytics import add_duration_rule
 
     _, slug, schema = workspace_context(request)
@@ -3303,6 +3304,9 @@ def save_work_order_duration_rule(request, data):
     if minimum is not None and maximum is not None and minimum > maximum:
         raise ApiError(400, "Minimum duration must be at most the maximum duration.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        session.execute(text("set local lock_timeout = '2s'"))
+        session.execute(text("lock table undo_snapshots, pm_work_order_duration_rules in share row exclusive mode"))
+        write_undo_snapshot(session.connection(), ["pm_work_order_duration_rules"], "PM work order duration rule")
         add_duration_rule(session, slug, rule)
         session.commit()
     return JSONResponse({"ok": True}, status_code=201)

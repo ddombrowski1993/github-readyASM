@@ -4097,6 +4097,7 @@ def test_work_order_browser_lifecycle(api_environment, monkeypatch, tmp_path):
     with api_environment.connect() as connection:
         assert connection.scalar(text("select count(*) from fp_member.pm_work_order_upload_runs")) == 2
         assert connection.scalar(text("select count(*) from fp_outside.pm_work_order_upload_runs")) == 0
+        assert connection.scalar(text("select count(*) from fp_member.pm_work_order_duration_rules")) == 0
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
@@ -8947,10 +8948,51 @@ def test_work_order_duration_rules_persist_and_are_workspace_scoped(api_environm
         assert client.post(path, json=rule).status_code == 403
         assert client.post(path.replace("/3/", "/4/"), headers=headers, json=rule).status_code == 403
         assert client.post(path, headers=headers, json={**rule, "min_minutes": 120}).status_code == 400
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.pm_work_order_duration_rules
+                    (workspace_key, rule_name, active, created_at, updated_at)
+                values ('outside', 'Other rule', true, now(), now())
+            """)
         assert client.post(path, headers=headers, json=rule).status_code == 201
         saved = client.get(path).json()
         assert len(saved) == 1 and saved[0]["rule_name"] == "Pump inspection"
         assert matching_rule({"category": "Equipment", "short_description": "Check pump"}, saved)["max_minutes"] == 60
+        undo = "/api/workspaces/3/undo"
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pm_work_order_duration_rules set rule_name='Keep' where workspace_key='outside'")
+        review = client.get(undo).json()
+        assert review["tables"] == [dict(table="pm_work_order_duration_rules", restore=0, update=0, remove=1)]
+        body = {"confirmation": "UNDO", "version": review["version"]}
+        assert client.post(undo, headers=headers, json=body).is_success
+        assert client.get(path).json() == []
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select rule_name from fp_member.pm_work_order_duration_rules")) == "Keep"
+
+
+def test_legacy_undo_incompatible_snapshots_are_preserved(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/undo"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        for tables, raw in [
+            ("stores", "{"),
+            ("employees, stores", '{"stores":[]}'),
+            ("stores", '{"stores":[{"id":1,"obsolete":true}]}'),
+            ("app_users", '{"app_users":[]}'),
+        ]:
+            with api_environment.begin() as conn:
+                conn.execute(text("""insert into fp_member.undo_snapshots
+                    (action_label,table_names,snapshot_json,created_at) values ('Fixture',:tables,:raw,now())"""),
+                    {"tables": tables, "raw": raw})
+            for response in (client.get(path), client.post(path, json={"confirmation":"UNDO", "version":"invalid"})):
+                assert response.status_code == 409
+                assert "not compatible" in response.text
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 4
+            assert conn.scalar(text("select store_number from fp_member.stores")) == "101"
 
 
 def test_work_order_history_and_excel_are_workspace_scoped(api_environment):

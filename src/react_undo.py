@@ -14,13 +14,16 @@ ORDER = (
     "calloff_pto", "followup_options", "followups", "site_visits", "deferred_work_orders",
     "schedules", "pmt_schedule_runs", "schedule_items", "pmt_schedule_backlog",
     "pmt_carryover_imports", "pmt_carryover_stores", "pm_completion_report_rows", "custom_city_anchors", "reports",
-    "uploaded_files",
+    "uploaded_files", "pm_work_order_duration_rules",
 )
 INCOMPATIBLE = "This undo point is not compatible with the current workspace. Nothing was changed."
 
 
-def _plan(session, name, rows, digest, columns):
+def _plan(session, name, rows, digest, columns, slug):
     if not isinstance(rows, list) or "id" not in columns:
+        raise TerritoryConflict(INCOMPATIBLE)
+    scoped = name == "pm_work_order_duration_rules"
+    if scoped and (not slug or "workspace_key" not in columns):
         raise TerritoryConflict(INCOMPATIBLE)
     saved = {}
     for row in rows:
@@ -28,9 +31,17 @@ def _plan(session, name, rows, digest, columns):
                 or row["id"] in saved):
             raise TerritoryConflict(INCOMPATIBLE)
         saved[row["id"]] = row
+    # Legacy snapshots capture whole tables. Only the selected account's
+    # rules can be reviewed or restored, even in a shared schema.
+    if scoped:
+        saved = {key: row for key, row in saved.items() if row["workspace_key"] == slug}
     update, remove = [], []
     digest.update(name.encode())
     for current in session.execute(text(f"select * from {name} order by id")).mappings():
+        if scoped and current["workspace_key"] != slug:
+            if current["id"] in saved:
+                raise TerritoryConflict(INCOMPATIBLE)
+            continue
         encoded = json.dumps(dict(current), default=_json_default, sort_keys=True)
         digest.update(encoded.encode())
         previous = saved.pop(current["id"], None)
@@ -68,7 +79,7 @@ def _guard_removal(session, name, ids, installed):
                 raise TerritoryConflict("A map area still references a store that would be removed.")
 
 
-def latest(session, schema, actor, payload=None):
+def latest(session, schema, actor, payload=None, *, slug=None):
     applying = payload is not None
     inspector = inspect(session.connection())
     installed = set(inspector.get_table_names(schema=schema))
@@ -78,14 +89,19 @@ def latest(session, schema, actor, payload=None):
         session.execute(text("set local lock_timeout = '2s'"))
         session.execute(text("lock table undo_snapshots in share row exclusive mode"))
     row = session.execute(text("""
-        select id, action_label, created_at, snapshot_json from undo_snapshots order by id desc limit 1
+        select id, action_label, created_at, table_names, snapshot_json from undo_snapshots order by id desc limit 1
     """)).mappings().first() if "undo_snapshots" in installed else None
     if not row:
         if applying:
             raise TerritoryConflict("No undo point remains. Refresh the list.")
         return {"available": False}
-    saved = json.loads(row["snapshot_json"])
+    try:
+        saved = json.loads(row["snapshot_json"])
+    except (ValueError, TypeError):
+        raise TerritoryConflict(INCOMPATIBLE) from None
     if not isinstance(saved, dict) or not saved or set(saved) - (set(ORDER) & installed):
+        raise TerritoryConflict(INCOMPATIBLE)
+    if row["table_names"] and set(map(str.strip, row["table_names"].split(","))) != set(saved):
         raise TerritoryConflict(INCOMPATIBLE)
     if set(saved) & {"uploaded_files", "reports", "custom_city_anchors"} or row["action_label"] in {
             "Admin record deletion", "Settings sample data", "Workspace workbook restored"}:
@@ -96,12 +112,12 @@ def latest(session, schema, actor, payload=None):
         guarded = set(names) | (installed & {"uploaded_files", "attachment_content", "employees", "pmt_carryover_stores",
                                            "bet_service_expectations", "bet_service_completions", "map_areas"})
         session.execute(text(f"lock table {', '.join(sorted(guarded))} in share row exclusive mode"))
-    digest = sha256(f"{schema}/{row['id']}/".encode())
+    digest = sha256(f"{schema}/{slug}/{row['id']}/".encode())
     digest.update(row["snapshot_json"].encode())
     summary, changes = [], {}
     for name in names:
         columns = {column["name"] for column in inspector.get_columns(name, schema=schema)}
-        counts, changes[name] = _plan(session, name, saved[name], digest, columns)
+        counts, changes[name] = _plan(session, name, saved[name], digest, columns, slug)
         summary.append(counts)
     if not applying:
         return {"available": True, "label": row["action_label"], "created": row["created_at"],

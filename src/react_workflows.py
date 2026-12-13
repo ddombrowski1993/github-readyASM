@@ -1156,6 +1156,10 @@ def work_order_import(session, slug, actor, filename, payload, params):
         if (not isinstance(mapping, dict) or not mapping.keys() <= set(orders.NORMALIZED_FIELDS)
                 or any(not isinstance(value, str) or (value and value not in columns) for value in mapping.values())):
             raise ValueError("Choose valid worksheet columns for the import mapping.")
+    if params.get("confirm") == "true" and session.get_bind().dialect.name == "postgresql":
+        # Keep the reviewed duration bounds stable through the importer’s second read.
+        session.execute(text("set local lock_timeout = '2s'"))
+        session.execute(text("lock table pm_work_order_duration_rules in share mode"))
     rules = orders.duration_rules(session, slug)
     normalized = orders.apply_duration_rules(orders.normalize_records(incoming, mapping), rules)
     validation = orders.validate_normalized(normalized, mapping, ambiguous)

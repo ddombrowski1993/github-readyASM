@@ -69,6 +69,18 @@ async function exercise(browser) {
   await button('View WO-member').click()
   await page.getByRole('cell', { name: 'Calculated minutes', exact: true }).waitFor()
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+  await button('Open navigation').click()
+  await button('Undo last change').click()
+  await page.getByText('PM work order duration rule', {exact: true}).waitFor()
+  await label('Type UNDO to confirm').fill('UNDO')
+  await button('Run undo').click()
+  await page.getByText(/Restored the reviewed workspace/).waitFor()
+  await page.reload()
+  await expand('Work order duration settings')
+  await button('Load duration rules').click()
+  await label('Rule name').waitFor()
+  assert.equal(await page.getByText('Fixture duration', {exact: true}).count(), 0)
+  await button('View WO-member').waitFor()
   assert.deepEqual(errors, [])
 }
 
