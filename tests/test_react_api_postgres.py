@@ -4156,7 +4156,7 @@ def test_pmt_assignment_schedule_handoff_browser(api_environment, monkeypatch, t
         """)).one() == (1, 1, 1, False, "Snapshot")
 
 
-def test_pmt_assignment_workbook(api_environment):
+def test_pmt_assignment_workbook(api_environment, monkeypatch):
     import json
     from urllib.parse import quote
     from openpyxl import Workbook
@@ -4218,6 +4218,20 @@ def test_pmt_assignment_workbook(api_environment):
 
         assert draft(proposal, workspace="4").status_code == 403
         assert draft(proposal, "targets").status_code == 400
+        from src import react_api
+        read_plan = react_api.temporary_pmt_upload
+
+        async def revoke_during_upload(request):
+            data = await read_plan(request)
+            with api_environment.begin() as connection:
+                connection.exec_driver_sql("delete from public.fp_react_sessions where user_id=3")
+            return data
+
+        with monkeypatch.context() as patch:
+            patch.setattr(react_api, "temporary_pmt_upload", revoke_during_upload)
+            assert draft(proposal).status_code == 401
+        assert client.post("/api/login", headers={"Origin": origin},
+                           json={"identifier": "member", "password": "test-password"}).is_success
         assert draft(proposal | {"source": save | {"signature": "stale"}}).status_code == 409
         temporary = draft(proposal)
         assert temporary.is_success, temporary.text

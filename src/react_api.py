@@ -2507,7 +2507,7 @@ async def pmt_schedule_import(request):
     from urllib.parse import unquote
 
     require_origin(request)
-    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    context = await run_in_threadpool(workspace_context, request)
     try:
         options = json.loads(unquote(request.headers.get("x-pmt-options", "{}")))
         if not isinstance(options, dict) or not isinstance(options.get("sheet", ""), str):
@@ -2515,17 +2515,18 @@ async def pmt_schedule_import(request):
     except ValueError:
         raise ApiError(400, "Check the workbook options.") from None
     filename, payload = await read_file(request, 10 * 1024 * 1024)
-    return await run_in_threadpool(process_pmt_import, request, schema, actor, filename, payload, options)
+    return await run_in_threadpool(process_pmt_import, request, context, filename, payload, options)
 
 
 async def pmt_import_workbook(request):
     require_origin(request)
-    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    context = await run_in_threadpool(workspace_context, request)
     filename, payload = await read_file(request, workflows.EQUIPMENT_UPLOAD_LIMIT)
-    return await run_in_threadpool(process_pmt_import, request, schema, actor, filename, payload)
+    return await run_in_threadpool(process_pmt_import, request, context, filename, payload)
 
 
-def process_pmt_import(request, schema, actor, filename, payload, schedule_options=None):
+def process_pmt_import(request, context, filename, payload, schedule_options=None):
+    actor, slug, schema = context
     lock = request.app.state.equipment_import_lock
     if not lock.acquire(blocking=False):
         raise ApiError(429, "Another workbook is being processed. Try again shortly.")
@@ -2536,11 +2537,13 @@ def process_pmt_import(request, schema, actor, filename, payload, schedule_optio
             else:
                 from src.react_pmt_import import schedule as importer
             with workflows.workspace_session(request.app.state.engine, schema) as session:
+                actor = confirm_workspace_access(request, session, actor, slug)
                 return JSONResponse(importer(
                     session, schema, actor["email"] or actor["username"], filename, payload, schedule_options,
                 ))
         preview = react_carryover_import.parse(filename, payload)
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
             result = react_carryover_import.review_or_save(session, preview, request.query_params,
                                                            actor["email"] or actor["username"], date.today())
         return JSONResponse(result)
@@ -3019,10 +3022,12 @@ def plan_with_workbook(request, data, upload, context):
 
 
 def process_pmt_planning(request, data, upload=None, context=None):
-    actor, _, schema = context or workspace_context(request)
+    actor, slug, schema = context or workspace_context(request)
     operation = request.path_params["operation"]
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if upload or operation in {"publish-" + action for action in react_pmt_planning.PUBLISH_ACTIONS}:
+                actor = confirm_workspace_access(request, session, actor, slug)
             if operation in ("rotation", "rotation-save", "rotation-edit", "rotation-export", "rotation-backlog"):
                 from src.react_pmt_rotation import review
                 response = review(session, data, operation, actor["email"] or actor["username"])
