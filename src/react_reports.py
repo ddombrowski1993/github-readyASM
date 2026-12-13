@@ -153,7 +153,7 @@ def import_weekly_pm(session, filename, payload, params, actor):
     from sqlalchemy import text
 
     from src import pm_weekly_import
-    from src.database import write_undo_snapshot
+    from src.react_undo import track_operation
     from src.models import AuditLog
     from src.react_territories import TerritoryConflict
 
@@ -207,7 +207,7 @@ def import_weekly_pm(session, filename, payload, params, actor):
             raise TerritoryConflict("The workbook, mapping, week, or employee lookup changed. Preview again.")
         if missing or not matched:
             raise ValueError("Map the required columns and check that the file contains work orders for active employees.")
-        write_undo_snapshot(session.connection(), ["pm_completion_report_rows"], "Import weekly PM report")
+        track_operation(session, "pm_completion_report_rows", "Import weekly PM report")
         summary = pm_weekly_import.import_pm_report(session, normalized, week, employees)
         session.add(AuditLog(action_type="pm completion report imported", table_name="pm_completion_report_rows",
                              description=f"Week ending {week}, {summary['matched']} matched rows. Actor: {actor}"))

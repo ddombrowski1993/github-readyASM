@@ -633,9 +633,16 @@ def test_settings_hard_delete_blocks_history_and_requires_confirmation(api_envir
         assert client.post(path, headers=headers, json=data).is_success
         assert client.get(path, params={"kind": "store", "q": "45201"}).json()["total"] == 0
         assert client.get("/api/workspaces/4/stores/1").json()["store_name"] == "Outside store"
-    with api_environment.connect() as connection:
-        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
-        assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+        with api_environment.begin() as connection:
+            assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
+            assert connection.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+            connection.exec_driver_sql("update fp_member.stores set notes='Independent update' where id=1")
+        assert client.post("/api/login", headers=headers, json={"identifier":"manager","password":"test-password"}).is_success
+        assert client.get("/api/workspaces/3/undo").status_code == 403
+        assert client.post("/api/login", headers=headers, json={"identifier":"admin","password":"test-password"}).is_success
+        _undo_operation(client, headers, "Admin record deletion")
+        assert client.get(path, params={"kind": "store", "q": "45201"}).json()["total"] == 1
+        assert client.get("/api/workspaces/3/stores/1").json()["notes"] == "Independent update"
 
 
 def test_managed_account_summary_counts_and_workspace_scope(api_environment):
@@ -865,9 +872,18 @@ def test_workspace_settings_status_and_sample_actions(api_environment, tmp_path,
         assert client.post(base + "sample", headers=headers, json={"action": "activate", "confirmation": "IMPORT"}).status_code == 400
         activated = client.post(base + "sample", headers=headers, json={"action": "activate", "confirmation": "ACTIVATE"})
         assert activated.json() == {"employees": 1, "stores": 0}
+        with api_environment.begin() as connection:
+            assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 3
+            connection.exec_driver_sql("update fp_member.employees set notes='Later note' where id=1")
+        for _ in range(3):
+            _undo_operation(client, headers, "Settings sample data")
     with api_environment.connect() as connection:
         assert connection.scalar(text("select active from fp_outside.stores where id=1")) is False
-        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 3
+        assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 0
+        assert connection.scalar(text("select notes from fp_member.employees where id=1")) == "Later note"
+        assert connection.scalar(text("select active from fp_member.employees where id=2")) is False
+        assert connection.scalar(text("select count(*) from fp_member.employees")) == 2
+        assert connection.scalar(text("select count(*) from fp_member.stores")) == 1
 
 
 def test_workspace_backup_exports_only_selected_schema(api_environment):
@@ -8603,6 +8619,9 @@ def test_weekly_pm_upload_previews_maps_and_updates_existing_rows(api_environmen
                 select work_order_number, status, category, days_open
                 from fp_member.pm_completion_report_rows
             """)).one() == ("WO-PM-1", "Completed", "Coffee", 4)
+        _undo_operation(client, {"Origin":origin}, "Import weekly PM report")
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pm_completion_report_rows")) == 0
 
 
 def test_equipment_release_heatmap_and_drilldown(api_environment):
@@ -10738,6 +10757,7 @@ def test_work_order_duration_rules_persist_and_are_workspace_scoped(api_environm
         with api_environment.begin() as conn:
             conn.exec_driver_sql("update fp_member.pm_work_order_duration_rules set rule_name='Keep' where workspace_key='outside'")
         review = client.get(undo).json()
+        assert review["targeted"]
         assert review["tables"] == [dict(table="pm_work_order_duration_rules", restore=0, update=0, remove=1)]
         body = {"confirmation": "UNDO", "version": review["version"]}
         assert client.post(undo, headers=headers, json=body).is_success

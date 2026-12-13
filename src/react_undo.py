@@ -22,7 +22,8 @@ INCOMPATIBLE = "This undo point is not compatible with the current workspace. No
 
 SCOPED = "schedule_changes_v1"
 SCHEDULE_TABLES = {"schedules", "schedule_items", "stores", "deferred_work_orders"}
-OPERATION_TABLES = {"calloff_pto", "followup_options", "followups", "deferred_work_orders", "site_visits"}
+OPERATION_TABLES = {"calloff_pto", "followup_options", "followups", "deferred_work_orders", "site_visits",
+                    "pm_completion_report_rows", "pm_work_order_duration_rules"}
 MAP_TABLES = {"stores", "teams", "employees", "map_areas", "pmt_assignment_changes"}
 DIRECTORY_TABLES = MAP_TABLES | {"schedule_items", "pmt_schedule_backlog"}
 PMT_TABLES = {"schedules", "schedule_items", "pmt_schedule_runs", "pmt_schedule_backlog", "teams", "stores",

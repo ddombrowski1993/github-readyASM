@@ -546,7 +546,7 @@ async def settings_delete_write(request):
 
 
 def commit_settings_delete(request, payload):
-    from src.database import write_undo_snapshot
+    from src.react_undo import track_directory_changes
     from src.models import AuditLog
     from src.record_dependencies import related_record_count
 
@@ -567,7 +567,7 @@ def commit_settings_delete(request, payload):
             references = related_record_count(session, table, identifier)
             if references:
                 raise ApiError(409, f"This record has {references} related records. Keep it inactive to preserve its history.")
-            write_undo_snapshot(session.connection(), [table], "Admin record deletion")
+            track_directory_changes(session, "Admin record deletion")
             session.delete(row)
             session.add(AuditLog(action_type="admin hard delete", table_name=table, record_id=identifier,
                                  description=f"{actor['username']} deleted {getattr(row, label.key)}."))
@@ -583,7 +583,8 @@ async def settings_sample_write(request):
 
 
 def commit_settings_sample(request, payload):
-    from src.database import write_undo_snapshot
+    from sqlalchemy import select
+    from src.react_undo import track_directory_changes
     from src.imports import import_employees, import_stores, sample_employee_template, sample_store_template
     from src.models import AuditLog
 
@@ -598,14 +599,19 @@ def commit_settings_sample(request, payload):
         tables = (["employees", "teams"] if action == "employees" else
                   ["pmt_schedule_backlog", "schedule_items", "stores", "teams"] if action == "stores" else ["employees", "stores"])
         session.execute(text(f"lock table {', '.join(tables)} in share row exclusive mode"))
-        write_undo_snapshot(session.connection(), tables, "Settings sample data")
+        track_directory_changes(session, "Settings sample data")
         if action == "employees":
             result = import_employees(sample_employee_template(), workspace_session=session)
         elif action == "stores":
             result = import_stores(sample_store_template(), workspace_session=session, review_unmatched_sample_names=True)
         else:
-            result = {name: session.execute(text(f"update {name} set active = true, updated_at = timezone('UTC', now()) "
-                                                 "where active is false")).rowcount for name in tables}
+            from src.models import Employee, Store
+            result = {}
+            for model in (Employee, Store):
+                inactive = session.scalars(select(model).where(model.active.is_(False))).all()
+                for record in inactive:
+                    record.active = True
+                result[model.__tablename__] = len(inactive)
         session.add(AuditLog(action_type="sample data action", table_name="settings",
                              description=f"{actor['username']} ran {action}."))
         session.commit()
@@ -3451,7 +3457,7 @@ async def write_work_order_duration_rule(request):
 
 
 def save_work_order_duration_rule(request, data):
-    from src.database import write_undo_snapshot
+    from src.react_undo import track_operation
     from src.pm_work_order_analytics import add_duration_rule
 
     _, slug, schema = workspace_context(request)
@@ -3476,7 +3482,7 @@ def save_work_order_duration_rule(request, data):
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         session.execute(text("set local lock_timeout = '2s'"))
         session.execute(text("lock table undo_snapshots, pm_work_order_duration_rules in share row exclusive mode"))
-        write_undo_snapshot(session.connection(), ["pm_work_order_duration_rules"], "PM work order duration rule")
+        track_operation(session, "pm_work_order_duration_rules", "PM work order duration rule")
         add_duration_rule(session, slug, rule)
         session.commit()
     return JSONResponse({"ok": True}, status_code=201)
