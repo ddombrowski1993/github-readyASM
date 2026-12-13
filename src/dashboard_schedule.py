@@ -26,22 +26,22 @@ where not exists (
 )
 """
 
-PMT_READINESS_SQL = """
-select
-    (select count(*) from pmt_schedule_runs where status = 'Published') as active_runs,
-    (select count(*) from employees
+PMT_READINESS_ROWS = {
+    "active_runs": """select id, cycle_start as date, cycle_end, run_name as plan, status
+                       from pmt_schedule_runs where status = 'Published'""",
+    "pmts_missing_home": """select id, full_name as employee, home_city, home_state from employees
      where active = true
        and (home_latitude is null or home_longitude is null)
        and exists (
            select 1 from stores
            where stores.assigned_pmt_employee_id = employees.id
              and stores.active = true
-       )) as pmts_missing_home,
-    (select count(*) from stores
+       )""",
+    "pmt_stores_missing_coordinates": """select id, store_number as store, address, city, state from stores
      where active = true
        and assigned_pmt_employee_id is not null
-       and (latitude is null or longitude is null)) as pmt_stores_missing_coordinates,
-    (select count(*) from stores
+       and (latitude is null or longitude is null)""",
+    "unscheduled_pmt_stores": """select id, store_number as store, address, city, state from stores
      where active = true
        and assigned_pmt_employee_id is not null
        and not exists (
@@ -49,8 +49,11 @@ select
            where si.store_id = stores.id
              and si.work_type = 'PMT'
              and si.status in ('Scheduled','Completed','Needs Rescheduled','Rescheduled','Rain Delay')
-       )) as unscheduled_pmt_stores
-"""
+       )""",
+}
+PMT_READINESS_SQL = "select " + ", ".join(
+    f"(select count(*) from ({sql}) qualifying) as {key}" for key, sql in PMT_READINESS_ROWS.items()
+)
 
 PM_SUMMARY_SQL = """
 select

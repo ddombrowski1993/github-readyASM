@@ -175,6 +175,35 @@ function DashboardTable({ section, workspace, navigate, onExpired, onSaved }) {
   </>
 }
 
+export function CardRecords({ metric, workspace, navigate, onExpired, close }) {
+  const [input, setInput] = useState('')
+  const [params, setParams] = useState({page:1})
+  const { data, error } = useResource('workspaces/' + workspace + '/dashboard/cards/' + metric + '?' + new URLSearchParams(params), onExpired)
+  const [name, target] = {
+    scheduled_today: ['Scheduled today','View Schedule'], completed_week: ['Completed this week','View Schedule'],
+    needs_rescheduled: ['Needs rescheduling','View Schedule'], active_off_today: ['Employees off today','Call-Off & PTO'],
+    deferred_available: ['Available deferred work orders','Deferred Work Orders'], open_followups: ['Open follow-ups','Follow-Ups'],
+    active_runs: ['Active PMT runs','Published schedules'], pmts_missing_home: ['Missing home base','Employees'],
+    pmt_stores_missing_coordinates: ['Missing coordinates','Stores'], unscheduled_pmt_stores: ['No qualifying PMT stop','Areas & Maps'],
+  }[metric]
+  return <section aria-label="Dashboard records" ref={React.useCallback(node => node?.scrollIntoView({block:'nearest'}),[])}>
+    <Panel title={name} action={<Button onClick={close}>Close records</Button>}>
+      <form className="filterbar" onSubmit={e => {e.preventDefault();setParams({q:input.trim(),page:1})}}>
+        <SearchBox placeholder="Find dashboard records…" value={input} onChange={value => {
+          setInput(value); if (!value) setParams({page:1})
+        }} />
+        <Button type="submit">Search records</Button>
+        <Button type="button" onClick={() => navigate(target,'',target === 'Areas & Maps' ? {layer:'pmt'} : null)}>Open {target}</Button>
+      </form>
+      {!data ? <Pending error={error} /> : <>
+        <p role="status">{data.total} matching {data.total === 1 ? 'record' : 'records'}</p>
+        <Grid rows={data.rows} columns={Object.fromEntries(Object.keys(data.rows[0] || {}).map(key => [key,title(key)]))} />
+        <Pager page={params.page} setPage={page => setParams({...params,page})} total={data.total} allowJump />
+      </>}
+    </Panel>
+  </section>
+}
+
 export default function DashboardDetails(props) {
   const [section, setSection] = useState('')
   return <Panel title="Operational details" subtitle="Open a list to review schedules, staffing and exceptions.">

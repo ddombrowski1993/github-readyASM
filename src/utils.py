@@ -1072,7 +1072,8 @@ def sidebar_nav():
                     st.session_state["_hybrid_manager_return"] = target["id"]
                     switch_workspace(manager["account_slug"], "All Managed Users", manager_rollup_active=True,
                                      effective_user_id=manager["id"])
-            if target and target["account_slug"] != st.session_state.get("active_account_slug"):
+            if target and (target["account_slug"] != st.session_state.get("active_account_slug")
+                           or st.session_state.get("manager_rollup_active", account_role == "Manager")):
                 for key in ("admin_impersonate_workspace_selector", "manager_workspace_selector", "sidebar_workspace_selector"):
                     st.session_state.pop(key, None)
                 label = f"{target['first_name']} {target['last_name']}".strip() or target["email"]

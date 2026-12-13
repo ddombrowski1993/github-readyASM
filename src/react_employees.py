@@ -81,6 +81,7 @@ def employee_register(session, filters, page, order="active desc, full_name, id"
     source = f"""
         from ({EMPLOYEE_LIST}) as employee_list
         where (:activity <> 'inactive' or active is false)
+          and (:activity <> 'active' or active is true)
           and (:role = '' or role = :role)
           and (:team = '' or team_name = :team)
           and (:query = '' or strpos(lower(concat_ws(' ', id, full_name, employee_number, role, team_name,
@@ -101,6 +102,7 @@ def employee_register(session, filters, page, order="active desc, full_name, id"
                array_agg(distinct t.team_name order by t.team_name) as teams
         from employees e left join teams t on t.id = e.team_id
         where (:activity <> 'inactive' or e.active is false)
+          and (:activity <> 'active' or e.active is true)
     """), filters).mappings().one()
     records = [dict(row) for row in rows]
     inactive = [row for row in records if not row["active"]]

@@ -5,6 +5,7 @@ import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 const DashboardCharts = lazy(() => import('./dashboardCharts'))
 const DashboardEquipment = lazy(() => import('./DashboardEquipment'))
 const DashboardDetails = lazy(() => import('./DashboardDetails'))
+const CardRecords = lazy(() => import('./DashboardDetails').then(module => ({default: module.CardRecords})))
 const DashboardWeather = lazy(() => import('./DashboardWeather'))
 const DashboardStops = lazy(() => import('./DashboardStops'))
 const StoreImport = lazy(() => import('./StoreImport'))
@@ -57,6 +58,7 @@ export function Pending({ error }) {
 
 export function LiveDashboard({ workspace, role, navigate, onExpired }) {
   const [revision, setRevision] = useState(0)
+  const [card, setCard] = useState('')
   const { data, error } = useResource('workspaces/' + workspace + '/dashboard?rev=' + revision, onExpired, true)
   return <>
     <div className="hero"><div><p className="hero-label"><CalendarDays size={15} /> FIELD OPERATIONS</p><h1>Operations overview</h1><p>See today’s scheduled work, staffing, and the follow-ups that need attention.</p><Button variant="hero-button" icon={Store} onClick={() => navigate('Stores')}>Browse stores</Button></div></div>
@@ -65,19 +67,21 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
     {data ? <>
       <div className="stats">
         <Stat icon={Store} tone="blue" label="Active stores" value={data.active_stores} detail="In this workspace" onClick={() => navigate('Stores')} />
-        <Stat icon={Users} tone="violet" label="Active employees" value={data.active_employees} detail="In this workspace" onClick={() => navigate('Employees')} />
+        <Stat icon={Users} tone="violet" label="Active employees" value={data.active_employees} detail="In this workspace" onClick={() => navigate('Employees', '', {activeOnly:true})} />
         <Stat icon={CalendarDays} tone="orange" label="Scheduled today" value={data.scheduled_today} detail="Brand Enhancement and Calibration"
-          onClick={() => navigate('View Schedule', '', { range: { start: data.activity.today, end: data.activity.today } })} />
+          onClick={() => setCard('scheduled_today')} />
         <Stat icon={CalendarCheck} tone="mint" label="Completed this week" value={data.completed_week} detail="Brand Enhancement and Calibration"
-          onClick={() => document.getElementById('weekly-work')?.scrollIntoView()} />
+          onClick={() => setCard('completed_week')} />
       </div>
       <div className="stats">
-        <Stat icon={ClipboardList} tone="blue" label="Open follow-ups" value={data.open_followups} detail={data.overdue_followups + ' overdue'} onClick={() => navigate('Follow-Ups')} />
+        <Stat icon={ClipboardList} tone="blue" label="Open follow-ups" value={data.open_followups} detail={data.overdue_followups + ' overdue'} onClick={() => setCard('open_followups')} />
         <Stat icon={Users} tone="violet" label="Employees off today" value={data.active_off_today}
-          detail={data.off_today + ' attendance records · all employees'} onClick={() => navigate('Call-Off & PTO')} />
-        <Stat icon={ClipboardList} tone="orange" label="Available deferred work orders" value={data.deferred_available} onClick={() => navigate('Deferred Work Orders')} />
-        <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} onClick={() => navigate('View Schedule')} />
+          detail={data.off_today + ' attendance records · all employees'} onClick={() => setCard('active_off_today')} />
+        <Stat icon={ClipboardList} tone="orange" label="Available deferred work orders" value={data.deferred_available} onClick={() => setCard('deferred_available')} />
+        <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} onClick={() => setCard('needs_rescheduled')} />
       </div>
+      {card && <Suspense fallback={<Pending />}><CardRecords key={workspace + ':' + card + ':' + revision}
+        metric={card} workspace={workspace} navigate={navigate} onExpired={onExpired} close={() => setCard('')} /></Suspense>}
       <Panel title="Staffing and assignment coverage" subtitle="Each service opens its own assignment summary in Areas & Maps.">
         <div className="rankings">{data.coverage?.map(row => <button className="rank-row service-coverage" key={row.layer}
           onClick={() => navigate('Areas & Maps', '', { layer: row.layer })}>
@@ -195,6 +199,7 @@ export function PmtTrend({ month, trend, onMonth, stores = false }) {
 }
 
 function PmtReadiness({ workspace, onExpired, navigate }) {
+  const [metric, setMetric] = useState('')
   const { data, error } = useResource('workspaces/' + workspace + '/dashboard/readiness', onExpired)
   if (!data) return <Pending error={error} />
   const { readiness, weekly } = data
@@ -206,14 +211,16 @@ function PmtReadiness({ workspace, onExpired, navigate }) {
       action={<Button onClick={() => navigate('PMT Monthly Scheduler')}>Plan routes</Button>}>
       <div className="stats">
         <Stat icon={CalendarDays} tone="blue" label="Active PMT runs" value={readiness.active_runs}
-          detail="Published schedules" onClick={() => navigate('Published schedules')} />
+          detail="Published schedules" onClick={() => setMetric('active_runs')} />
         <Stat icon={Users} tone="violet" label="Missing home base" value={readiness.pmts_missing_home}
-          detail="Active employees with PMT stores" onClick={() => navigate('Employees')} />
+          detail="Active employees with PMT stores" onClick={() => setMetric('pmts_missing_home')} />
         <Stat icon={Store} tone="orange" label="Missing coordinates" value={readiness.pmt_stores_missing_coordinates}
-          detail="Active PMT stores" onClick={() => navigate('Stores')} />
+          detail="Active PMT stores" onClick={() => setMetric('pmt_stores_missing_coordinates')} />
         <Stat icon={ClipboardList} tone="blue" label="No qualifying PMT stop" value={readiness.unscheduled_pmt_stores}
-          detail="Assigned stores across all dates" onClick={() => navigate('Areas & Maps')} />
+          detail="Assigned stores across all dates" onClick={() => setMetric('unscheduled_pmt_stores')} />
       </div>
+      {metric && <Suspense fallback={<Pending />}><CardRecords key={metric} metric={metric} workspace={workspace}
+        navigate={navigate} onExpired={onExpired} close={() => setMetric('')} /></Suspense>}
       <details><summary>Stores not scheduled · {readiness.not_scheduled}</summary>
         <p>The original dashboard uses the higher of two counts. The latest run’s date range has {readiness.latest_gap} assignments without a matching stop, and the backlog has {readiness.backlog} marked Not Scheduled. The latest run can be a draft.</p>
         <p>The all-dates check looks for any PMT stop marked Scheduled, Completed, Needs Rescheduled, Rescheduled or Rain Delay.</p>
@@ -451,13 +458,14 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   const [showHomes, setShowHomes] = useState(false)
   const [order, setOrder] = useState({ sort: '', direction: 'asc' })
   const [request, setRequest] = useState({ query: '', page: 1 })
-  const [filters, setFilters] = useState(directoryDefaults)
+  const [filters, setFilters] = useState(() => kind === 'employees'
+    ? {...directoryDefaults, activity: initial?.activeOnly ? 'active' : 'all'} : directoryDefaults)
   useEffect(() => {
     const timer = setTimeout(() => setRequest(current => current.query === query ? current : { query, page: 1 }), 250)
     return () => clearTimeout(timer)
   }, [query])
   const employees = kind === 'employees'
-  const scope = employees ? { activity: inactiveEmployees ? 'inactive' : 'all', team: filters.team, role: filters.role } : filters
+  const scope = employees ? { activity: inactiveEmployees ? 'inactive' : filters.activity, team: filters.team, role: filters.role } : filters
   const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...scope, ...order })
   const path = 'workspaces/' + workspace + (employees ? '/employee-register' : '/store-register')
   const browsing = !managed && !showTeams && !showClaims
@@ -465,7 +473,7 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   const updating = pending || query !== request.query
   const canDownload = data?.total > 0 && !error && !updating
   const resetFilters = () => {
-    setQuery(''); setFilters(directoryDefaults); setOrder({ sort: '', direction: 'asc' })
+    setQuery(''); setFilters(employees ? {...directoryDefaults, activity:'all'} : directoryDefaults); setOrder({ sort: '', direction: 'asc' })
     setRequest({ query: '', page: 1 })
   }
   const changeFilter = key => value => {
@@ -524,6 +532,11 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
     <Panel title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}
       action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
       {employees && data?.options && <div className="filterbar">
+        {!inactiveEmployees && <Select label="Employee status" value={filters.activity}
+          onChange={value => {
+            setFilters(current => ({...current, activity:value, team:'', role:''}))
+            setRequest(current => ({...current, page:1}))
+          }} options={[{label:'All employees',value:'all'},{label:'Active employees',value:'active'}]} />}
         <Select label="Role" value={filters.role} onChange={changeFilter('role')} options={[
           { label: 'All roles', value: '' }, ...data.options.roles,
         ]} />

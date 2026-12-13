@@ -950,7 +950,7 @@ def employee_list(request):
     filters = {key: params.get(key, "") for key in ("role", "team")}
     filters.update(query=query, activity=params.get("activity", "all"))
     output = params.get("format", "")
-    if filters["activity"] not in {"all", "inactive"} or any(len(value) > 120 for value in filters.values()):
+    if filters["activity"] not in {"all", "active", "inactive"} or any(len(value) > 120 for value in filters.values()):
         raise ApiError(400, "Choose valid employee filters.")
     if output not in {"", "csv", "xlsx"}:
         raise ApiError(400, "Choose Excel or CSV.")
@@ -1293,6 +1293,18 @@ def edit_record(request, data):
         """), {"table": directory_name, "id": identifier,
                "description": f"Account #{actor['id']} edited {', '.join(sorted(changes))}"})
     return JSONResponse({"ok": True})
+
+
+def dashboard_card(request):
+    from src.dashboard_details import dashboard_card_rows
+
+    schema = workspace_schema(request)
+    search, page = search_params(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            return safe_json(dashboard_card_rows(session, request.path_params["metric"], date.today(), search, page))
+        except ValueError as error:
+            raise ApiError(400, "Choose an available dashboard metric.") from error
 
 
 def dashboard_details(request):
@@ -4559,6 +4571,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/dashboard/pmt", pmt_dashboard),
         Route("/api/workspaces/{workspace}/dashboard/readiness", dashboard_readiness),
         Route("/api/workspaces/{workspace}/dashboard/details/{section}", dashboard_details),
+        Route("/api/workspaces/{workspace}/dashboard/cards/{metric}", dashboard_card),
         Route("/api/workspaces/{workspace}/dashboard/stop-removal", dashboard_stop_removal, methods=["POST"]),
         Route("/api/workspaces/{workspace}/dashboard/equipment", dashboard_equipment),
         Route("/api/workspaces/{workspace}/directory/{directory}", directory),

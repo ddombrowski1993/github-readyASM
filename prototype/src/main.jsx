@@ -48,7 +48,7 @@ const legacyPaths = {
 const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
-const comparisonPages = new Set(['Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment', 'Carryover & Backlog'])
+const comparisonPages = new Set(['dashboard', 'Manager tools', 'Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment', 'Carryover & Backlog'])
 const planPages = new Set(['PMT Monthly Scheduler', 'Schedule reconciliation', 'Published schedules'])
 const legacyUrl = (page, workspace, run, history = false, technician, manager, route) =>
   '/legacy' + legacyPaths[history && page === 'Published schedules' ? 'PMT Monthly Scheduler' : page] + '?' + new URLSearchParams({
@@ -233,6 +233,10 @@ function App() {
         </Suspense>}
         {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
         <div className="legacy-toolbar">
+          {page === 'Manager tools' && session.user.role === 'Admin' && !manager &&
+            <small>Choose a reporting manager to compare a roll-up. Otherwise the legacy dashboard opens your selected workspace.</small>}
+          {page === 'Manager tools' && session.user.role === 'Manager' && manager &&
+            <small>The legacy dashboard supports your own managed roll-up. Nested comparisons stay in React.</small>}
           {!comparisonPages.has(page) && <small>Some actions on this page are still available only in the legacy interface.</small>}
           <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
         </div>

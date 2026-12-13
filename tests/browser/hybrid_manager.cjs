@@ -18,7 +18,7 @@ async function compare(browser, user) {
     await page.reload()
     assert.equal(await manager.inputValue(),'2')
   }
-  await page.locator('a[href*="fp_page=Manager+tools"]').last().click()
+  await page.getByRole('link',{name:'View Legacy Interface'}).click()
   await page.getByText('Managed Area Breakdown',{exact:true}).first().waitFor()
   const stores = page.locator('[data-testid="stMetric"]').filter({hasText:'Active Stores'}).first()
   assert.equal(await stores.locator('[data-testid="stMetricValue"]').innerText(),'1')
@@ -30,9 +30,32 @@ async function compare(browser, user) {
   assert.equal(await page.getByRole('button',{name:'Open area',exact:true}).count(),1)
   await page.close()
 }
+async function dashboard(browser, user, workspace) {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(20000)
+  await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort())
+  await page.goto(origin + '/?page=dashboard&workspace=' + workspace)
+  await page.locator('[name=identifier]').fill(user)
+  await page.locator('[name=password]').fill('test-password')
+  await page.getByRole('button',{name:'Sign in',exact:true}).click()
+  const storeCount = page.getByRole('button',{name:/^Active stores /}).locator('strong')
+  const count = await storeCount.innerText()
+  await page.getByRole('link',{name:'View Legacy Interface'}).click()
+  await page.getByText('Operations Snapshot',{exact:true}).first().waitFor()
+  const stores = page.locator('[data-testid="stMetric"]').filter({hasText:'Active Stores'}).first()
+  assert.equal(await stores.locator('[data-testid="stMetricValue"]').innerText(),count)
+  await page.getByText('Available Deferred Work Orders',{exact:true}).first().waitFor({state:'attached'})
+  assert.equal(await page.locator('[data-testid="stException"]').count(),0)
+  await page.getByRole('link',{name:'← Return to React Dashboard'}).click()
+  assert.equal(await page.getByLabel('Workspace',{exact:true}).inputValue(),workspace)
+  assert.equal(await storeCount.innerText(),count)
+  await page.close()
+}
 ;(async()=>{
   const browser = await chromium.launch()
   try {
     for (const user of ['manager','admin']) await compare(browser,user)
+    for (const user of ['member','manager','admin']) await dashboard(browser,user,'3')
+    await dashboard(browser,'manager','2')
   } finally { await browser.close() }
 })().catch(error=>{console.error(error);process.exitCode=1})

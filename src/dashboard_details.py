@@ -1,8 +1,75 @@
 """Original dashboard checks and detail tables shared by Streamlit and React."""
 from datetime import date, datetime, timedelta
 
-from src.dashboard_schedule import as_date, scheduled_on_allowed_workday
+from src.dashboard_schedule import PMT_READINESS_ROWS, as_date, scheduled_on_allowed_workday
 from src.scheduler import is_company_holiday
+
+
+def dashboard_card_rows(session, metric, today, search, page):
+    """Return the records behind a workspace KPI without the legacy top-25 truncation."""
+    from sqlalchemy import text
+
+    start = today - timedelta(days=today.weekday())
+    schedule = """
+        select si.id, si.schedule_date as date, si.work_type as service, s.store_number as store,
+               e.full_name as technician, t.team_name as team, si.status, sc.schedule_name as plan,
+               coalesce(sc.notes,'') as workdays
+        from schedule_items si left join schedules sc on sc.id=si.schedule_id
+        left join stores s on s.id=si.store_id left join employees e on e.id=si.employee_id
+        left join teams t on t.id=si.team_id where """
+    field_services = "si.work_type in ('Brand Enhancement','Calibration') and "
+    statements = {
+        **PMT_READINESS_ROWS,
+        "scheduled_today": schedule + field_services + "si.schedule_date=:today and si.status in ('Scheduled','In Progress')",
+        "completed_week": schedule + field_services + "si.schedule_date>=:start and si.schedule_date<:end and si.status='Completed'",
+        "needs_rescheduled": schedule + "si.status='Needs Rescheduled'",
+        "active_off_today": """
+            select e.id, e.full_name as employee, e.role, count(*) as events,
+                   string_agg(distinct c.event_type, ', ' order by c.event_type) as attendance
+            from employees e join calloff_pto c on c.employee_id=e.id
+            where e.active is true and :today between c.event_date and coalesce(c.end_date,c.event_date)
+              and lower(trim(coalesce(c.status,''))) not in ('denied','cancelled','canceled')
+            group by e.id,e.full_name,e.role""",
+        "open_followups": """
+            select f.id, coalesce(f.due_date,f.next_followup_date) as date, f.issue_title as issue,
+                   s.store_number as store, e.full_name as employee, f.priority, f.status
+            from followups f left join stores s on s.id=f.store_id left join employees e on e.id=f.assigned_employee_id
+            where f.status not in ('Completed','Cancelled')""",
+        "deferred_available": """
+            select d.id, d.due_date as date, d.work_order_number as order_number, s.store_number as store,
+                   d.title, d.priority, d.status
+            from deferred_work_orders d left join stores s on s.id=d.store_id where d.status='Available'""",
+    }
+    if metric not in statements:
+        raise ValueError("Choose an available dashboard metric.")
+    offset = (page - 1) * 25
+    order = {"active_off_today":"employee,id", "pmts_missing_home":"employee,id",
+             "pmt_stores_missing_coordinates":"store,id", "unscheduled_pmt_stores":"store,id",
+             "active_runs":"date desc,id desc"}.get(metric, "date,id")
+    params = {"today": today, "start": start, "end": start + timedelta(days=7), "offset": offset}
+    sql = f"select * from ({statements[metric]}) card"
+    if not search and metric != "completed_week":
+        total = session.scalar(text(f"select count(*) from ({statements[metric]}) card"), params)
+        result = session.execute(text(sql + f" order by {order} limit 25 offset :offset"), params)
+        return {"rows": [{key: value for key,value in row.items() if key not in {"id","workdays"}}
+                         for row in result.mappings()], "total": total}
+    sql += f" order by {order}"
+    rows, total = [], 0
+    # Keep the exact Python workday rule, streaming instead of materializing all results.
+    with session.execute(text(sql), {"today": today, "start": start, "end": start + timedelta(days=7)},
+                         execution_options={"yield_per": 250}) as result:
+        for record in result.mappings():
+            row = dict(record)
+            notes = row.pop("workdays", "")
+            if metric == "completed_week" and not scheduled_on_allowed_workday(row["date"], notes):
+                continue
+            row.pop("id")
+            if search and not any(search.casefold() in str(value).casefold() for value in row.values() if value is not None):
+                continue
+            if offset <= total < offset + 25:
+                rows.append(row)
+            total += 1
+    return {"rows": rows, "total": total}
 
 
 def weekday_name(value):

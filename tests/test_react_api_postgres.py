@@ -2761,6 +2761,54 @@ def test_dashboard_service_coverage_and_distinct_attendance(api_environment):
                 assert (row["assigned"],row["stores"]) == (summary["assigned"],summary["total"])
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires React and Playwright")
+def test_dashboard_card_records_browser(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update schedules set notes='Workdays: Monday';
+            insert into employees(full_name,role,active,created_at,updated_at)
+            values ('Retired staff','Calibration',false,now(),now());
+            insert into stores(store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('204',1,true,now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,work_type,status,
+                                       rain_delay,created_at,updated_at)
+            select 1,day::date,1,1,1,service,status,false,now(),now()
+            from (values (current_date,'Brand Enhancement','In Progress'),(current_date,'PMT','Scheduled'),
+              (current_date,'PMT','Needs Rescheduled'),(date_trunc('week',current_date),'Calibration','Completed'),
+              (date_trunc('week',current_date)+interval '1 day','Brand Enhancement','Completed')) v(day,service,status);
+            insert into calloff_pto(employee_id,event_date,event_type,status,created_at,updated_at)
+            values (1,current_date,'PTO','Approved',now(),now()),(1,current_date,'Call Off','Approved',now(),now()),
+                   (2,current_date,'PTO','Cancelled',now(),now());
+            insert into followups(issue_title,status,created_at,updated_at)
+            select 'Item '||i,case when i=28 then 'Completed' else 'Open' end,now(),now() from generate_series(1,28) i;
+            insert into deferred_work_orders(work_order_number,title,status,created_at,updated_at)
+            values ('WO-available','Inspect','Available',now(),now()),('WO-assigned','Repair','Assigned',now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/dashboard"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.get(path + "/cards/active_off_today").status_code == 401
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        assert client.get(path.replace("/3/","/4/") + "/cards/active_off_today").status_code == 403
+        assert client.get(path + "/cards/invalid").status_code == 400
+        totals = client.get(path).json()
+        totals.update(client.get(path + "/readiness").json()["readiness"])
+        directory = "/api/workspaces/3/employee-register?activity=active"
+        assert client.get(directory).json()["total"] == totals["active_employees"] == 2
+        assert "Retired staff" not in client.get(directory + "&format=csv").text
+        assert "Retired staff" in client.get(directory.replace("active", "all") + "&format=csv").text
+        for name in ("active_off_today","scheduled_today","completed_week","needs_rescheduled","open_followups",
+                     "deferred_available","active_runs","pmts_missing_home","pmt_stores_missing_coordinates","unscheduled_pmt_stores"):
+            response = client.get(path + "/cards/" + name).json()
+            assert response["total"] == totals[name] == (29 if name == "open_followups" else 1)
+            assert not {"id","workdays"} & response["rows"][0].keys()
+    run_browser_workflow(monkeypatch, "dashboard_cards.cjs")
+
+
 def test_dashboard_detail_sections_and_territory_health(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
@@ -5141,6 +5189,10 @@ def test_hybrid_pmt_browser(api_environment, tmp_path):
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_hybrid_manager_browser(api_environment, tmp_path):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("create schema fp_manager; set local search_path to fp_manager")
+        Base.metadata.create_all(conn)
+        EquipmentReportingBase.metadata.create_all(conn)
     run_hybrid_browser(tmp_path, "hybrid_manager.cjs")
 
 
