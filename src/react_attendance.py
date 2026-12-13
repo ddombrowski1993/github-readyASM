@@ -1,4 +1,5 @@
 """Authorized workspace attendance reads, reports, and guarded editing."""
+from collections import Counter
 from datetime import date, timedelta
 from io import BytesIO
 
@@ -39,8 +40,27 @@ def bounds(params):
 
 
 def employees(session):
-    rows = session.execute(select(Employee.id, Employee.full_name, Employee.active).order_by(Employee.full_name, Employee.id))
-    return [dict(row) for row in rows.mappings()]
+    rows = session.execute(select(Employee.id, Employee.full_name, Employee.active,
+                                  Employee.employee_number, Employee.role).order_by(Employee.full_name, Employee.id)).all()
+    names = Counter(row.full_name.strip().casefold() for row in rows)
+    sequence = Counter()
+    directory = []
+    for row in rows:
+        label = row.full_name
+        key = label.strip().casefold()
+        if names[key] > 1:
+            sequence[key] += 1
+            number = (row.employee_number or "").strip()
+            label += " · " + (number or f"{row.role or 'Employee'} ({sequence[key]} of {names[key]})")
+        directory.append({"id": row.id, "full_name": label, "active": row.active})
+    return directory
+
+
+def label_events(frame, directory):
+    # An employee may share a name with someone outside the current filter.
+    labels = {entry["id"]: entry["full_name"] for entry in directory}
+    frame["employee"] = frame["employee_id"].map(labels).fillna(frame["employee"])
+    return frame
 
 
 def events(session, start=None, end=None, employee=None, category="", status="", *, managed=False):
@@ -74,7 +94,8 @@ def overview(session, params):
     category, status = params.get("category", ""), params.get("status", "")
     if category not in ("", *EVENT_TYPES) or status not in ("", *EVENT_STATUSES, "Cancelled", "Canceled"):
         raise ValueError("Choose a supported attendance filter.")
-    frame = events(session, start, end, employee, category, status)
+    directory = employees(session)
+    frame = label_events(events(session, start, end, employee, category, status), directory)
     countable = countable_attendance_events(frame)
     visible = add_event_days(frame, start, end)
     visible["version"] = visible["updated_at"].map(lambda value: value.isoformat() if pd.notna(value) else None)
@@ -82,7 +103,7 @@ def overview(session, params):
         "rows": json_records(visible.drop(columns="updated_at")),
         "calendar": json_records(countable[["id", "employee", "event_type", "event_date", "end_date"]]),
         "totals": {kind: event_days_total(countable, kind, start, end) for kind in EVENT_TYPES},
-        "employees": employees(session), "types": EVENT_TYPES, "statuses": EVENT_STATUSES,
+        "employees": directory, "types": EVENT_TYPES, "statuses": EVENT_STATUSES,
     }
 
 
@@ -98,11 +119,14 @@ def report(session, month):
         raise ValueError("Choose a valid report month.")
     end = date(start.year + (start.month == 12), start.month % 12 + 1, 1) - timedelta(days=1)
     year_start, year_end = date(start.year, 1, 1), date(start.year, 12, 31)
-    year = countable_attendance_events(events(session, year_start, year_end))
+    directory = employees(session)
+    year = label_events(countable_attendance_events(events(session, year_start, year_end)), directory)
     year_days = _employee_days(year, year_start, year_end)
     month_days = _employee_days(year, start, end)
-    month_rows = add_event_days(countable_attendance_events(events(session, start, end)), start, end)
-    monthly = month_rows.groupby(["employee", "event_type"], dropna=False)["days"].sum().reset_index()
+    month_rows = add_event_days(year, start, end)
+    monthly = (month_rows.loc[month_rows["days"] > 0]
+               .groupby(["employee", "employee_id", "event_type"], dropna=False)["days"]
+               .sum().reset_index().drop(columns="employee_id"))
     late = dict(session.execute(text("""
         select employee_id, count(*) from calloff_pto
         where event_type in ('Late','Left Early')
@@ -110,7 +134,7 @@ def report(session, month):
         group by employee_id
     """)).all())
     summary = []
-    for entry in employees(session):
+    for entry in directory:
         identifier = entry["id"]
         row = {"employee": entry["full_name"], "id": identifier, "late_left_early_count": late.get(identifier, 0)}
         for event_type, column in [("Call Off", "call_off"), ("PTO", "pto"), ("No Call No Show", "no_call_no_show")]:
@@ -163,7 +187,8 @@ def save(session, data, actor, identifier=None):
 
 
 def download(session, kind):
-    frame = add_event_days(countable_attendance_events(events(session))).reindex(columns=FIELDS).rename(columns=FIELDS)
+    rows = label_events(countable_attendance_events(events(session)), employees(session))
+    frame = add_event_days(rows).reindex(columns=FIELDS).rename(columns=FIELDS)
     if kind in {"xlsx", "csv"}:
         frame = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
         return excel_bytes(frame) if kind == "xlsx" else csv_bytes(frame)

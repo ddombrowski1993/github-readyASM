@@ -18,7 +18,7 @@ function blank() {
   return { employee_id: '', event_type: '', status: '', event_date: day, end_date: day, approved_by: '', notes: '' }
 }
 const tabs = ['Calendar & List', 'Add Event', 'Employee Summary', 'Monthly Report', 'Import / Export']
-const columns = { employee: 'Employee', event_type: 'Type', event_date: 'Starts', end_date: 'Ends', days: 'Days', status: 'Status', approved_by: 'Approved by', notes: 'Notes' }
+const columns = { employee: 'Employee', team_name: 'Team', event_type: 'Type', event_date: 'Starts', end_date: 'Ends', days: 'Days in range', status: 'Status', approved_by: 'Approved by', notes: 'Notes' }
 
 function Field({ label, children }) {
   return <label>{label}{children}</label>
@@ -68,6 +68,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
       tab === tabs[0] && filters.start <= filters.end ? {start:filters.start,end:filters.end} : undefined)
   }, [tab, reporting, month, filters.start, filters.end, rememberView, managedRange])
   const [form, setForm] = useState(blank)
+  const [original, setOriginal] = useState(null)
   const [revision, refresh] = useState(0)
   const [feedback, setFeedback] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -81,6 +82,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
 
   function openForm(row) {
     setFeedback(null)
+    setOriginal(row || null)
     setRemoving(false)
     setForm(row ? { ...row, approved_by: row.approved_by || '', notes: row.notes || '', event_date: isoDay(row.event_date), end_date: isoDay(row.end_date || row.event_date) } : blank())
     setTab('Add Event')
@@ -132,7 +134,8 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
       </Panel>
     </>}
     {tab === tabs[1] && <Panel title={form.id ? 'Edit attendance entry' : 'Record attendance'}>
-      <form onSubmit={e => { e.preventDefault(); persist() }}>
+      <form onSubmit={e => { e.preventDefault(); if (!removing && !busy) persist() }}>
+        <fieldset disabled={busy || removing} style={{border:0, margin:0, padding:0, minWidth:0}}>
         <div className="attendance-fields">
           <Choices label="Employee" value={form.employee_id} onChange={field('employee_id')}
             items={data.employees.filter(employee => employee.active || employee.id === Number(form.employee_id))} empty="Select an employee" />
@@ -144,6 +147,12 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
           <Field label="Approved by"><input maxLength={160} value={form.approved_by || ''} onChange={e => field('approved_by')(e.target.value)} /></Field>
         </div>
         <div className="attendance-fields"><Field label="Notes"><textarea aria-label="Notes" maxLength={3000} value={form.notes || ''} onChange={e => field('notes')(e.target.value)} /></Field></div>
+        </fieldset>
+        {removing && original && <div role="alert">
+          <strong>Remove the saved {original.event_type} entry for {original.employee}?</strong>
+          <p>{isoDay(original.event_date)} through {isoDay(original.end_date || original.event_date)} · {original.status}</p>
+          <p>Any unsaved edits will be discarded.</p>
+        </div>}
         <div className="attendance-tabs">
           <Button variant="primary" type="submit" disabled={busy || removing}>{busy ? 'Saving…' : 'Save entry'}</Button>
           <Button type="button" onClick={() => setTab(tabs[0])}>Cancel</Button>

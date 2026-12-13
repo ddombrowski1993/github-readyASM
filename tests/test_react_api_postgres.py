@@ -3900,6 +3900,33 @@ def test_attendance_historical_browser(api_environment, monkeypatch):
             ("Canceled", "Correction admin"), ("Cancelled", "Another cancellation"), ("Approved", "Active absence")]
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_attendance_shared_names_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.employees set full_name='Jordan Reed', employee_number='E' || id, team_id=1;
+            insert into fp_member.calloff_pto(employee_id,event_type,event_date,end_date,status,created_at,updated_at)
+            values(1,'PTO','2027-01-08','2027-01-09','Approved',now(),now()),
+                  (1,'PTO','2027-03-08','2027-03-19','Approved',now(),now());
+        """)
+    monkeypatch.setenv("FIELD_PLANNER_ATTENDANCE_FIXTURE", str(tmp_path))
+    run_browser_workflow(monkeypatch, "attendance_names.cjs")
+    with api_environment.connect() as conn:
+        assert conn.execute(text("select employee_id, notes from fp_member.calloff_pto where employee_id=2")).one() == (2, "Updated PTO")
+        assert conn.scalar(text("select count(*) from fp_outside.calloff_pto")) == 0
+    book = load_workbook(tmp_path / "attendance.xlsx", read_only=True)
+    rows = list(book.active.values)[1:]
+    book.close()
+    assert [r[0] for r in rows].count("Jordan Reed · E1") == 2
+    assert [r[0] for r in rows].count("Jordan Reed · E2") == 1
+    for source in ((tmp_path / "attendance.csv").read_text(),
+                   " ".join(page.extract_text() for page in PdfReader(tmp_path / "attendance.pdf").pages)):
+        assert "E1" in source and "E2" in source and "Updated PTO" in source
+
+
 def test_attendance_create_edit_reports_and_workspace_permissions(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
