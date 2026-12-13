@@ -40,6 +40,20 @@ const origin = 'http://127.0.0.1:' + port
  await p.getByRole('cell',{name:String(base+2),exact:true}).waitFor()
  await label('Reporting cycle').selectOption('2027-H1')
  await p.getByText('WO-open',{exact:true}).waitFor()
+ const stale=p.getByText('WO-open',{exact:true})
+ let release
+ const gate=new Promise(resolve=>{release=resolve})
+ const next=p.waitForRequest(r=>r.url().includes('/equipment/') && new URL(r.url()).searchParams.has('asm'))
+ await p.route('**/equipment/*?*asm=*',async r=>{await gate;await r.continue()},{times:1})
+ await label('ASM').selectOption({index:1})
+ await next
+ try {
+   await p.getByText('Updating reporting scope…',{exact:true}).waitFor()
+   assert.ok(!await stale.isVisible())
+ } finally { release() }
+ await stale.waitFor()
+ await button('Back to all teams').click()
+ await stale.waitFor()
  await p.reload()
  await p.getByText('WO-open',{exact:true}).waitFor()
  assert.equal(await label('Reporting cycle').inputValue(),'2027-H1')
@@ -86,7 +100,11 @@ const origin = 'http://127.0.0.1:' + port
  const selected=async value=>{
    for(const name of sourceLabels){
      const select=label(name)
-     await select.waitFor()
+     try { await select.waitFor({timeout:45000}) }
+     catch (error) {
+       console.error(user,name,value,await p.getByRole('alert').allTextContents(),errors)
+       throw error
+     }
      assert.equal(await select.inputValue(),value,name)
    }
  }
@@ -104,7 +122,7 @@ const origin = 'http://127.0.0.1:' + port
  await button('Back to all teams').click()
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
  assert.deepEqual(errors,[])
- console.log(user,width,'import passed')
+ console.error(user,width,'import and schedule switching passed')
  await p.close()
  }
  }finally{await b.close()}

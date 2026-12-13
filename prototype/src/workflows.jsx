@@ -1707,7 +1707,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial, reme
   const register = useResource(separateOrders && !pending && !error ? root + new URLSearchParams({
     ...scope, ...releaseFilters, ...orderFilters, q: query, page, orders_only: 1,
   }) : null, onExpired)
-  const orders = pending ? null : separateOrders ? register.data : data
+  const orders = pending || text !== query ? null : separateOrders ? register.data : data
   useEffect(()=>{
     if (!data || pending || error || !landing.current) return
     const section = landing.current
@@ -1724,6 +1724,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial, reme
   const fields = { director: 'Director', rsm: 'RSM', asm: 'ASM', equipment: 'Equipment' }
   function selectScope(scope, technician = '') {
     resetOrders()
+    setStoreLookup(null)
     setDefaults({ order_technician: '', order_scope: 'all' })
     setJump(null)
     setOverviewTech(technician)
@@ -1784,6 +1785,8 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial, reme
       <code>Field Planner build: {data.build}</code>
     </details>
     {overviewTech && <p>Technician selection narrows overview metrics, release months, the PMT schedule and work orders. Team comparisons retain the full team.</p>}
+    {pending && <Pending />}
+    <div style={{display: pending ? 'none' : 'contents'}}>
     <div className="stats">
       <Stat icon={ClipboardList} tone="blue" label="Total work orders" value={data.totals.total} />
       <Stat icon={ClipboardList} tone="mint" label="Completion" value={data.totals.completion == null ? '—' : Math.round(data.totals.completion * 1000) / 10 + '%'} />
@@ -1828,7 +1831,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial, reme
         filters={filters} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
     <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); resetOrders(); setText('') }} />
-    <EquipmentStoreLookup path={base + '/' + snapshot.id + '/store'} selectedStore={storeLookup}
+    <EquipmentStoreLookup key={JSON.stringify(scope)} path={base + '/' + snapshot.id + '/store'} selectedStore={storeLookup}
       onExpired={onExpired} referenceRevision={referenceRevision} />
     <details id="equipment-incomplete" className="panel"><summary>Incomplete stores and work orders</summary>
       <EquipmentIncomplete activation={jump?.section === 'incomplete' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/incomplete'} filters={scheduleFilters}
@@ -1875,7 +1878,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial, reme
           action={row => <Button onClick={() => setStoreLookup({ number: row.store })}>View store {row.store}</Button>} />
         <Pager page={page} total={orders.orders_total} setPage={setPage} />
       </>}
-    </Panel></>}
+    </Panel></div></>}
   </>
 }
 

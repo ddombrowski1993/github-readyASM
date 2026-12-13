@@ -1,5 +1,7 @@
 # Workbook mapping storage
 
+**Production installation deferred by the owner.** Keep both libraries on temporary file storage. The database archive passed verification, but it does not contain temporary mapping files. The installation instructions below are for later use only.
+
 React and the same-origin Streamlit comparison forms share workspace-owned column mappings for Employees and Stores. The two optional tables preserve named mappings across Render restarts. Neither is created at startup. The independent Streamlit site keeps its own mapping file.
 
 Older global mappings lack a workspace owner. The hybrid app leaves that file untouched and does not display it to other accounts. To reuse a format, select the intended workspace, preview the original workbook, check Advanced column mapping and save the mapping there. Do this separately for each authorized workspace.
@@ -26,9 +28,9 @@ SELECT to_regclass('public.react_store_import_patterns'),
        to_regclass('public.react_employee_import_patterns');
 ```
 
-## Approved installation
+## Deferred installation
 
-For the two approved libraries together, open the existing Render web service → Shell. Run this read-only check at the repository root. The helper uses the service's existing internal URL. Do not paste credentials into the shell.
+Once the owner resumes this work, the existing Render service shell can check both libraries together at the repository root. The helper uses the service's existing internal URL. Do not paste credentials into the shell.
 
 ```bash
 python -m deploy.workbook_mappings

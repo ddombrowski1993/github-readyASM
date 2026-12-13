@@ -5331,7 +5331,8 @@ def test_equipment_browser_lifecycle(api_environment, monkeypatch):
     from src.build_info import build_identifier
     monkeypatch.setenv("RENDER_GIT_COMMIT", "abcdef1234567890abcdef1234567890abcdef12")
     build_identifier.cache_clear()
-    run_browser_workflow(monkeypatch, "equipment_lifecycle.cjs")
+    # Three roles each import two snapshots and exercise every schedule-based panel.
+    run_browser_workflow(monkeypatch, "equipment_lifecycle.cjs", timeout=900)
     build_identifier.cache_clear()
     with api_environment.connect() as connection:
         assert connection.scalar(text("select count(*) from fp_member.equipment_reporting_snapshots")) == 7
@@ -5705,7 +5706,7 @@ def run_hybrid_browser(tmp_path, script, *, timeout=180):
         server.wait(timeout=20)
 
 
-def run_browser_workflow(monkeypatch, filename):
+def run_browser_workflow(monkeypatch, filename, *, timeout=300):
     import socket
     import subprocess
     import threading
@@ -5727,7 +5728,7 @@ def run_browser_workflow(monkeypatch, filename):
                 time.sleep(0.05)
             assert server.started
             script = Path(__file__).parent / "browser" / filename
-            subprocess.run(["node", str(script), str(port)], check=True, timeout=300)
+            subprocess.run(["node", str(script), str(port)], check=True, timeout=timeout)
         finally:
             server.should_exit = True
             thread.join(timeout=10)
