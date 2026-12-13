@@ -4326,7 +4326,9 @@ def test_pmt_rotation_browser(api_environment, monkeypatch, tmp_path):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
-def test_pmt_staged_previews_browser(api_environment, monkeypatch):
+@pytest.mark.parametrize("role", ["member", "manager", "admin"])
+def test_pmt_staged_previews_browser(api_environment, monkeypatch, role):
+    monkeypatch.setenv("PMT_REPAIR_ROLE", role)
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
             insert into fp_member.stores(store_number, latitude, longitude, assigned_pmt_employee_id, active, created_at, updated_at)
@@ -4338,8 +4340,12 @@ def test_pmt_staged_previews_browser(api_environment, monkeypatch):
         """)
     run_browser_workflow(monkeypatch, "pmt_previews.cjs")
     with api_environment.connect() as conn:
-        assert conn.execute(text("select store_id, sequence_number from fp_member.schedule_items order by id")).all() == [(1,1),(2,2)]
-        assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
+        assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
+        assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='pmt schedule rebuilt' and record_id=1")) == 1
+        assert conn.execute(text("""
+            select to_char(schedule_date,'YYYY-MM'),count(*) from fp_member.schedule_items
+            where pmt_schedule_run_id=1 and employee_id=1 and status='Scheduled' group by 1 order by 1
+        """)).all() == [("2027-01",1),("2027-02",1),("2027-03",1)]
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")

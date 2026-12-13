@@ -47,8 +47,9 @@ export default function PmtManage({ workspace, navigate, initialRun = '', rememb
         ' in overflow · ' + result.created + ' added · ' + result.updated + ' updated · ' + result.superseded +
         ' superseded. The previous plan is saved under Published schedules.')
     } else if (result.action === 'add') {
-      setMessage(result.created + ' stops added · ' + result.updated + ' updated · ' + result.superseded +
-        ' earlier stops superseded. Verified ' + result.export_visible_rows + ' stops for export.')
+      setMessage(result.created + (result.created === 1 ? ' stop' : ' stops') + ' added · ' + result.updated + ' updated · ' +
+        result.superseded + ' superseded. Verified ' + result.export_visible_rows +
+        (result.export_visible_rows === 1 ? ' changed stop' : ' changed stops') + ' for export.')
     } else {
       setMessage(result.updated + ' stops updated · ' + result.removed + ' removed. The previous plan is available under Published schedules.')
     }
