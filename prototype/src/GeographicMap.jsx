@@ -54,6 +54,7 @@ export default function GeographicMap({
 }) {
   const container = useRef(null)
   const mapRef = useRef(null)
+  const tiles = useRef(null)
   const groups = useRef(null)
   const wrapper = useRef(null)
   const home = useRef(null)
@@ -87,14 +88,24 @@ export default function GeographicMap({
       areas: L.featureGroup().addTo(map), routes: L.layerGroup().addTo(map),
       markers: L.layerGroup().addTo(map), drawing: L.layerGroup().addTo(map),
     }
-    const tileLayer = L.tileLayer(STREET_TILES, { attribution: attributes, maxZoom: 19, noWrap: true })
-    const unavailable = () => setTileError(true)
-    const loaded = () => setTileError(false)
-    tileLayer.on('tileerror', unavailable).on('tileload', loaded).addTo(map)
+    const tileLayer = L.tileLayer(STREET_TILES, { attribution: attributes, maxZoom: 19, noWrap: true, referrerPolicy: 'origin' })
+    tiles.current = tileLayer
+    const failures = new Set()
+    function unavailable({ tile }) {
+      if (!tile?.isConnected) return
+      failures.add(tile)
+      if (failures.size === 1) setTileError(true)
+    }
+    function clearFailure({ tile }) {
+      if (failures.delete(tile) && !failures.size) setTileError(false)
+    }
+    tileLayer.on('tileerror', unavailable).on('tileunload tileload', clearFailure).addTo(map)
     const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }))
     observer.observe(container.current)
     return () => {
       observer.disconnect()
+      tileLayer.off('tileerror', unavailable).off('tileunload tileload', clearFailure)
+      tiles.current = null
       map.remove()
       mapRef.current = null
       groups.current = null
@@ -324,7 +335,10 @@ export default function GeographicMap({
       ? (circle ? 'Choose a center and an edge.' : 'Choose opposite corners.') + ' Drag handles to adjust.' +
         (radius ? ' Radius ' + (radius / 1609.344).toFixed(2) + ' miles.' : '')
       : lineActive ? vertices.length + ' / 500 points · Click stores or map locations in order. Drag points to adjust.' : onGeometry ? 'Click to add points or drag existing handles. Choose Use boundary to review the result.' : 'Click the map to add at least three boundary points, then select the stores inside.'}</p>}
-    {tileError && <p className="thresholds" role="status">Some geographic tiles are unavailable. Store markers and saved territory boundaries remain visible.</p>}
+    {tileError && <div className="filterbar" role="status">
+      <span>Some geographic tiles are unavailable. Store markers and saved territory boundaries remain visible.</span>
+      <Button type="button" onClick={() => tiles.current?.redraw()}>Retry street map</Button>
+    </div>}
     <div className="leaflet-viewport" aria-label={title} role="region" ref={container} />
   </div>
 }

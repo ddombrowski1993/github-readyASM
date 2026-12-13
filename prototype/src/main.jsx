@@ -48,7 +48,7 @@ const legacyPaths = {
 const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
-const comparisonPages = new Set(['Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment'])
+const comparisonPages = new Set(['Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment'])
 const legacyUrl = (page, workspace) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
 })

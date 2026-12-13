@@ -77,6 +77,16 @@ def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None,
         records.extend(session.scalars(query.with_for_update() if save else query).all())
     if len(records) != len(stores):
         raise TerritoryConflict("Some selected stores are no longer available. Refresh before retrying.")
+
+    # Keep the source owners in this workspace session through audit creation.
+    # A weak identity map otherwise drops each owner as soon as the next store is read.
+    def owners(model, field):
+        ids = sorted({getattr(row, field) for row in records} - {None})
+        return {row.id: row for offset in range(0, len(ids), 1000)
+                for row in session.scalars(select(model).where(model.id.in_(ids[offset:offset + 1000])))}
+
+    teams = owners(Team, team_field)
+    employees = owners(Employee, employee_field) if layer != "bet" else {}
     changes = []
     for store in records:
         if not store.active or (store.service_type or "Standard").strip() != "Standard":
@@ -87,8 +97,8 @@ def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None,
         if previous == target and (target is not None or (getattr(store, team_field) is None
                                                            and getattr(store, employee_field) is None)):
             continue
-        source = session.get(recipient_model, previous) if previous else None
-        previous_team = session.get(Team, getattr(store, team_field)) if getattr(store, team_field) else None
+        source = (teams if layer == "bet" else employees).get(previous)
+        previous_team = teams.get(getattr(store, team_field))
         current = (source.team_name if layer == "bet" and source else source.full_name if source
                    else previous_team.team_name if previous_team else "Unassigned")
         changes.append((store, current))

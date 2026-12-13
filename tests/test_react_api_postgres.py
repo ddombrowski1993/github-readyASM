@@ -4227,6 +4227,21 @@ def test_pmt_browser_lifecycle(api_environment, monkeypatch):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_map_browser_lifecycle(api_environment, monkeypatch, tmp_path):
+    monkeypatch.setenv("FIELD_PLANNER_MAP_FIXTURE", str(tmp_path))
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.stores(store_number,city,latitude,longitude,active,created_at,updated_at)
+            select (90000+i)::text,'Sample',38.0+i*0.001,-83.0-i*0.001,true,now(),now() from generate_series(1,520) i
+        """)
+    run_browser_workflow(monkeypatch, "map_lifecycle.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("""select count(*) from fp_member.stores where city='Sample'
+            and assigned_pmt_employee_id=1 and assigned_brand_team_id is null
+            and assigned_calibration_employee_id is null""")) == 520
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_guide_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "guide.cjs")
 
@@ -5225,6 +5240,45 @@ def test_manual_boundary_refresh(api_environment, layer, target):
         with api_environment.connect() as c:
             assert c.exec_driver_sql("select assigned_pmt_employee_id, assigned_calibration_employee_id, assigned_brand_team_id from fp_member.stores").one() == (1,3,1)
             assert c.scalar(text("select count(*) from fp_member.map_areas where employee_id=:id"), {"id":target}) == 0
+
+
+def test_map_bulk_query_count(api_environment):
+    from sqlalchemy import event
+    from src.react_workflows import workspace_session
+    from src.react_territories import assignment_changes
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.employees(full_name,role,active,created_at,updated_at)
+            select 'Previous '||i,'PMT',true,now(),now() from generate_series(1,13) i;
+            insert into fp_member.stores(store_number,assigned_pmt_employee_id,assigned_pmt_team_id,active,created_at,updated_at)
+            select (90000+i)::text,e.id,1,true,now(),now() from generate_series(1,520) i
+            join fp_member.employees e on e.full_name='Previous '||(1+mod(i,13))
+        """)
+    statements = []
+
+    def record(conn, cursor, statement, *args):
+        statements.append(statement.split()[0])
+
+    with workspace_session(api_environment, "fp_member") as session:
+        payload = {"layer": "pmt", "target": 2, "confirm": True, "stores": [
+            {"id": row.id, "version": row.updated_at.isoformat()} for row in
+            session.execute(text("select id, updated_at from stores where store_number like '90%'"))]}
+        for save in (False, True):
+            statements.clear()
+            event.listen(api_environment, "before_cursor_execute", record)
+            try:
+                changes = assignment_changes(session, payload, "member", save=save)
+                session.flush()
+            finally:
+                event.remove(api_environment, "before_cursor_execute", record)
+            assert len(changes) == 520
+            assert all(row["from"] == f"Previous {1+(int(row['store'])-90000)%13}"
+                       and row["to"] == "Second PMT" for row in changes)
+            print("Bulk assignment", save, len(statements), "statements")
+            assert len(statements) <= (30 if save else 5)
+        assert session.scalar(text("""select count(*) from pmt_assignment_changes
+            where previous_technician like 'Previous %' and new_technician='Second PMT'""")) == 520
 
 
 def test_map_store_layer_editor(api_environment):

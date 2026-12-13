@@ -14,11 +14,17 @@
   }
   document.title = title
   document.querySelector('h1').textContent = title
+  const failures = new Set()
+  const offline = document.getElementById('offline')
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
     maxZoom: 19, noWrap: true,
-  }).on('tileerror', () => {
-    document.getElementById('offline').textContent = 'Some street tiles are unavailable. Markers remain interactive.'
+  }).on('tileerror', ({ tile }) => {
+    if (!tile?.isConnected) return
+    failures.add(tile)
+    offline.textContent = 'Some street tiles are unavailable. Markers remain interactive.'
+  }).on('tileunload tileload', ({ tile }) => {
+    if (failures.delete(tile) && !failures.size) offline.textContent = ''
   }).addTo(map)
   for (const area of areas) {
     try {
