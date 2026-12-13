@@ -4220,6 +4220,29 @@ def test_employee_browser_lifecycle(api_environment, monkeypatch):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_pmt_rotation_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    monkeypatch.setenv("FIELD_PLANNER_ROTATION_DIR", str(tmp_path))
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.stores (store_number, assigned_pmt_employee_id, active, created_at, updated_at)
+            values ('202',1,true,now(),now()), ('321',2,true,now(),now()), ('322',2,true,now(),now())
+        """)
+    run_browser_workflow(monkeypatch, "pmt_rotation.cjs")
+    with api_environment.connect() as conn:
+        assert conn.execute(text("select status, completion_notes from fp_member.schedule_items where id=1")).one() == (
+            "Completed", "Completed on 2027-02-03 | Work checked")
+        assert conn.execute(text("select status, notes from fp_member.pmt_schedule_backlog where store_id=2")).one() == (
+            "Overdue", "Manager priority")
+    files = list(tmp_path.glob("*.xlsx"))
+    assert len(files) == 6
+    for path in files:
+        sheet = list(load_workbook(path)["Report"].values)
+        assert "priority_score" not in sheet[0]
+        assert {str(row[sheet[0].index("store_number")]) for row in sheet[1:]} == {"202", "321", "322"}
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_pmt_browser_lifecycle(api_environment, monkeypatch):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""

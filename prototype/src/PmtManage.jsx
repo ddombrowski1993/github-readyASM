@@ -290,6 +290,13 @@ function Cleanup({ plan, path, onExpired, onSaved, deleting = false }) {
 
 function Completions({ rows, busy, edited, submit, reset }) {
   const [ids, setIds] = useState([])
+  const [search, setSearch] = useState('')
+  const query = search.trim().toLowerCase()
+  const matching = rows.filter(row => [row.store_number, row.city, row.notes].some(
+    value => String(value ?? '').toLowerCase().includes(query)))
+  const selected = new Set(ids)
+  const matches = matching.map(row => row.schedule_item_id)
+  const hidden = ids.length - matches.filter(id => selected.has(id)).length
   const [note, setNote] = useState('')
   const [date, setDate] = useState(() => {
     const now = new Date()
@@ -305,7 +312,14 @@ function Completions({ rows, busy, edited, submit, reset }) {
         <label className="select-control">Completion note<input value={note} maxLength={8000} disabled={busy}
           onChange={event => { setNote(event.target.value); reset() }} /></label>
       </div>
-      <Grid id="schedule_item_id" rows={rows.map(row => ({ ...row, done: <input type="checkbox" disabled={busy}
+      <div className="filterbar">
+        <SearchBox value={search} onChange={setSearch} placeholder="Find store, city or completion notes…" />
+        <Button disabled={busy || !matches.length || matches.every(id => selected.has(id))}
+          onClick={() => { setIds([...new Set([...ids, ...matches])]); reset() }}>Select matching ({matching.length})</Button>
+        <Button disabled={busy || !ids.length} onClick={() => { setIds([]); reset() }}>Clear selection</Button>
+      </div>
+      {!!hidden && <p role="status">{hidden} selected outside this search. Review includes all selected stores.</p>}
+      <Grid id="schedule_item_id" rows={matching.map(row => ({ ...row, done: <input type="checkbox" disabled={busy}
         aria-label={'Mark completed ' + row.store_number} checked={ids.includes(row.schedule_item_id)}
         onChange={event => {
           setIds(event.target.checked ? [...ids, row.schedule_item_id] : ids.filter(id => id !== row.schedule_item_id))
@@ -333,7 +347,15 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved }) {
   const values = row => edits[key(row)] || { id: row.schedule_item_id, date: row.schedule_date,
     sequence: row.sequence_number, status: row.status || 'Scheduled', notes: row.notes || '', remove: false }
   const ordered = [...rows].sort((a, b) => values(a).sequence - values(b).sequence)
-  const visible = ordered.filter(row => !values(row).remove)
+  const visible = ordered.filter(row => {
+    const item = values(row)
+    return !item.remove && item.date.slice(0, 7) === month(row) && !['Cancelled', 'Skipped'].includes(item.status)
+  })
+  const segments = [[]]
+  if (show) for (const row of visible) {
+    if (Number.isFinite(row.latitude) && Number.isFinite(row.longitude)) segments.at(-1).push([row.longitude, row.latitude])
+    else segments.push([])
+  }
   function stage(next) {
     setReview(null); setConfirmed(false); setProblem(''); setEdits(next)
   }
@@ -374,9 +396,10 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved }) {
       </>}
     </div>
     {show && <Suspense fallback={<Pending />}>
-      <p>Dashed lines show the proposed order. Removed stops are excluded.</p>
+      <p>Dashed lines show proposed stop order for {month(rows[0])}, not driving directions.
+        {' '}Removed, cancelled, skipped and out-of-month stops are excluded.</p>
       <GeographicMap title="Published PMT route" stores={visible.map(row => ({ ...row, id: row.schedule_item_id }))}
-        routes={[visible.filter(row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude)).map(row => [row.longitude, row.latitude])]}
+        routes={segments.filter(segment => segment.length > 1)} numberFor={row => values(row).sequence}
         describe={row => [values(row).date, 'Stop ' + values(row).sequence, row.city]} />
     </Suspense>}
     <Completions rows={rows} busy={busy} edited={!!Object.keys(edits).length} submit={submit}
