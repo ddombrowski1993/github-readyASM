@@ -49,6 +49,8 @@ const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores'
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['dashboard', 'Manager tools', 'Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment', 'Carryover & Backlog'])
+comparisonPages.add('PMT Monthly Scheduler')
+comparisonPages.add('Published schedules')
 const planPages = new Set(['PMT Monthly Scheduler', 'Schedule reconciliation', 'Published schedules'])
 const legacyUrl = (page, workspace, run, history = false, technician, manager, route) =>
   '/legacy' + legacyPaths[history && page === 'Published schedules' ? 'PMT Monthly Scheduler' : page] + '?' + new URLSearchParams({
@@ -247,7 +249,11 @@ function App() {
             <small>Choose a reporting manager to compare a roll-up. Otherwise the legacy dashboard opens your selected workspace.</small>}
           {page === 'Manager tools' && session.user.role === 'Manager' && manager &&
             <small>The legacy dashboard supports your own managed roll-up. Nested comparisons stay in React.</small>}
-          {!comparisonPages.has(page) && <small>Some actions on this page are still available only in the legacy interface.</small>}
+          {!comparisonPages.has(page) && <small>{['Employees','Stores'].includes(page)
+            ? 'Check mapping storage before relying on saved workbook formats. Legacy import tools remain available.'
+            : page === 'Schedule reconciliation'
+              ? 'Check preview access in the scan. Legacy reconciliation remains available.'
+              : 'Additional actions are available in the legacy interface.'}</small>}
           <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}

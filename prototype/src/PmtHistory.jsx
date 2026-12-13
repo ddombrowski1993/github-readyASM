@@ -14,7 +14,7 @@ const format = row => '#' + row.id + ' · ' + row.run_name + ' · ' + date(row.c
 const routeColumns = { technician: 'Technician', month: 'Month', schedule_date: 'Date', stop_number: 'Stop',
   store_number: 'Store', address: 'Address', city: 'City', state: 'State', status: 'Status' }
 
-function SavedRoute({ path, onExpired, route, change }) {
+function SavedRoute({ path, onExpired, route, change, openExports }) {
   const employee = route?.employee || ''
   const [map, setMap] = useState(false)
   const [page, setPage] = useState(1)
@@ -24,6 +24,9 @@ function SavedRoute({ path, onExpired, route, change }) {
   const rows = data.rows.filter(row => !employee || String(row.employee_id) === employee)
   const months = new Map(rows.map(row => [date(row.schedule_date).slice(0,7), row.month]).sort())
   const selected = months.get(route?.month) || 'All months'
+  const month = months.has(route?.month) ? route.month : ''
+  const range = month ? { start: month + '-01',
+    end: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0,10) } : {}
   if (employee && !rows.length) return <p role="alert">This technician has no saved stops in this plan.
     <Button onClick={() => change({})}>Show all technicians</Button></p>
   return <>
@@ -31,7 +34,7 @@ function SavedRoute({ path, onExpired, route, change }) {
       <Select label="History technician" value={employee} onChange={value => {
         change({employee: value}); setPage(1); setMap(false)
       }} options={[{value: '', label: 'All technicians'}, ...data.technicians.map(person => ({
-        value: String(person.employee_id), label: person.technician + ' · #' + person.employee_id,
+        value: String(person.employee_id), label: person.technician,
       }))]} />
       {Object.entries({ xlsx: 'Excel', pdf: 'PDF', csv: 'CSV' }).map(([format, label]) =>
         <a key={format} className="button secondary" href={'/api/' + path + '?' + new URLSearchParams({employee, format})}>Saved route {label}</a>)}
@@ -39,6 +42,8 @@ function SavedRoute({ path, onExpired, route, change }) {
         onChange={value => change({ employee, month: [...months].find(([,label]) => label === value)?.[0] })} />
       <Button aria-pressed={map} onClick={() => setMap(!map)}>{map ? 'Hide saved route map' : 'Show saved route map'}</Button>
     </div>
+    {openExports && <p><Button onClick={() => openExports({ employee, ...range })}>Open run exports</Button>
+      {' '}Use the selected technician and {month ? selected : 'full cycle'} in Published routes. Inactive stops may be excluded there.</p>}
     {map && <Suspense fallback={<Pending />}>
       <p>Map · {selected} · The list and downloads cover all months and include inactive stops.</p>
       <PmtSavedMap title="Saved PMT route" rows={selected === 'All months' ? rows : rows.filter(row => row.month === selected)} fitKey={employee + ':' + selected} />
@@ -49,7 +54,7 @@ function SavedRoute({ path, onExpired, route, change }) {
   </>
 }
 
-export default function PmtHistory({ workspace, initialRun, onExpired, rememberRun, route }) {
+export default function PmtHistory({ workspace, initialRun, onExpired, rememberRun, route, openSavedRun }) {
   const [query, setQuery] = useState('')
   const [type, setType] = useState('')
   const [page, setPage] = useState(1)
@@ -82,6 +87,8 @@ export default function PmtHistory({ workspace, initialRun, onExpired, rememberR
       <Select label="Saved schedule" options={matches.map(row => ({value: String(row.id), label: format(row)}))}
         value={String(run.id)} onChange={setSelected} />
       <SavedRoute key={run.id} path={path + '/' + run.id} onExpired={onExpired}
+        openExports={['published','snapshot','archived','historical'].includes(run.status?.trim().toLowerCase())
+          ? selection => openSavedRun(run.id, selection) : null}
         route={String(run.id) === initialRun ? route : null} change={value => rememberRun(String(run.id), true, value)} />
     </Panel>}
   </>
