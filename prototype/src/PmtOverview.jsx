@@ -35,9 +35,9 @@ function ScheduleMap({ rows, monthly, future, scope }) {
   </Suspense>
 }
 
-export default function PmtOverview({ path, initial, onExpired, rebuild }) {
+export default function PmtOverview({ path, initial, initialMonth, onExpired, rebuild }) {
   const [employee, setEmployee] = useState(initial)
-  const [month, setMonth] = useState('')
+  const [month, setMonth] = useState(initialMonth)
   const [status, setStatus] = useState('Active')
   const [future, setFuture] = useState(false)
   const [map, setMap] = useState(true)

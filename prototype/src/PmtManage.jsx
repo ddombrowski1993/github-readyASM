@@ -37,6 +37,8 @@ export default function PmtManage({ workspace, navigate, initialRun = '', rememb
   const [selection, setSelection] = useState(initialRun)
   const [message, setMessage] = useState('')
   const [receipt, setReceipt] = useState(null)
+  const routeGuard = useRef(null)
+  const canLeaveRoute = () => !routeGuard.current || routeGuard.current()
   const runs = useResource(endpoint + '?rev=' + revision, onExpired)
   const selected = selection || String(runs.data?.[0]?.id || '')
   const available = runs.data?.some(run => String(run.id) === selected)
@@ -74,7 +76,7 @@ export default function PmtManage({ workspace, navigate, initialRun = '', rememb
   }
   return <Panel title="Manage published PMT schedules" subtitle="Edit active routes without changing store assignments."
     action={<Button disabled={!runs.data || (!!selected && !runs.data.some(run => String(run.id) === selected))}
-      onClick={() => navigate('Schedule reconciliation', selected)}>Reconcile assignments</Button>}>
+      onClick={() => canLeaveRoute() && navigate('Schedule reconciliation', selected)}>Reconcile assignments</Button>}>
     {message && <p role="status">{message}</p>}
     {receipt && <details open>
       <summary>Saved route verification · {receipt.technician}</summary>
@@ -88,12 +90,12 @@ export default function PmtManage({ workspace, navigate, initialRun = '', rememb
         <Select label="Published PMT plan" value={available ? selected : ''}
           options={[...(!available ? [{value: '', label: 'Choose an available plan'}] : []),
             ...runs.data.map(run => ({ value: String(run.id), label: run.run_name + ' · #' + run.id }))]}
-          onChange={id => { setMessage(''); setReceipt(null); setSelection(id) }} />
-        <Button onClick={() => { setMessage(''); setReceipt(null); setRevision(value => value + 1) }}>Reload plan</Button>
+          onChange={id => { if (canLeaveRoute()) { setMessage(''); setReceipt(null); setSelection(id) } }} />
+        <Button onClick={() => { if (canLeaveRoute()) { setMessage(''); setReceipt(null); setRevision(value => value + 1) } }}>Reload plan</Button>
       </div>
       {!available ? <p role="alert">This plan is no longer published in this workspace. Choose a plan to continue.</p> :
         !detail.data ? <Pending error={detail.error} /> :
-        <Plan key={selected + ':' + revision} plan={detail.data} layers={layers} receivers={receivers} path={path}
+        <Plan key={selected + ':' + revision} plan={detail.data} layers={layers} receivers={receivers} path={path} routeGuard={routeGuard}
           initialRoute={selected===initialRun?route:null} remember={(employee,month)=>rememberRun(selected,false,{employee,month})}
           navigate={navigate} onExpired={onExpired} onSaved={saved} />}
     </>}
@@ -183,9 +185,12 @@ function ChangePreviews({ additions, rebuild, moves, open }) {
   </details>
 }
 
-function Plan({ plan, layers, receivers, navigate, initialRoute, remember, ...actions }) {
+function Plan({ plan, layers, receivers, navigate, initialRoute, remember, routeGuard, ...actions }) {
   const conflictPanel = useRef(null)
-  const [tool, setTool] = useState('')
+  const [tool, switchTool] = useState('')
+  function setTool(next) {
+    if (!routeGuard.current || routeGuard.current()) switchTool(next)
+  }
   const [additions, setAdditions] = useState(null)
   const [rebuild, setRebuild] = useState(null)
   const [moves, setMoves] = useState(null)
@@ -234,7 +239,7 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, ...ac
       <Conflicts plan={plan} {...actions} />
     </div>}
     {!!people.size && <div className="filterbar">
-      <Select label="Scheduled PMT" value={technician}
+      <Select label="Scheduled PMT" value={technician} disabled={tool === 'map'}
         options={[...(!people.has(technician)?[{value:technician,label:'Unavailable technician'}]:[]),
           ...Array.from(people, ([value, label]) => ({ value, label }))]}
         onChange={value => {
@@ -242,7 +247,7 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, ...ac
           setTechnician(value);setPeriod(next);remember(value,next)
           if(!additions&&!rebuild)setTool('')
         }} />
-      <Select label="Scheduled month" value={date}
+      <Select label="Scheduled month" value={date} disabled={tool === 'map'}
         options={[...(!allMonths&&!months.includes(date)?[date]:[]),...months,{value:'all',label:'All months'}]}
         onChange={value=>{setPeriod(value);remember(technician,value);if(!additions&&!rebuild)setTool('')}} />
       {!eligible && <p role="status">This PMT has no eligible store assignments. Select a PMT with assignments to build a route or add stops.</p>}
@@ -261,7 +266,7 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, ...ac
     </div>
     {(additions || rebuild || moves) && <ChangePreviews additions={additions} rebuild={rebuild} moves={moves} open={setTool} />}
     {tool === 'records' && <PlanRecords plan={plan} {...actions} />}
-    {tool === 'overview' && <Suspense fallback={<Pending />}><PmtOverview initial={technician} {...actions}
+    {tool === 'overview' && <Suspense fallback={<Pending />}><PmtOverview initial={technician} initialMonth={months.includes(period) ? period : ''} {...actions}
       rebuild={id => { setRebuildId(id); setTool('rebuild') }} /></Suspense>}
     {(tool === 'add' || additions) && <div hidden={tool !== 'add'}><Suspense fallback={<Pending />}>
       <PmtAddStops plan={plan} initialTechnician={technician} initialMonth={allMonths ? '' : date}
@@ -273,7 +278,7 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, ...ac
     {(tool === 'rebuild' || rebuild) && <div hidden={tool !== 'rebuild'}><Suspense fallback={<Pending />}>
       <PmtRebuild plan={plan} initial={rebuildId} review={rebuild} setReview={setRebuild} active={tool === 'rebuild'} {...actions} />
     </Suspense></div>}
-    {tool === 'map' && <Suspense fallback={<Pending />}><PmtMapRoute plan={plan} layers={layers} initial={technician} {...actions} /></Suspense>}
+    {tool === 'map' && <Suspense fallback={<Pending />}><PmtMapRoute plan={plan} layers={layers} initial={technician} routeGuard={routeGuard} initialMonth={months.includes(period) ? period : ''} {...actions} /></Suspense>}
     {people.size ? <>
       {!!protectedRows.length && <details><summary>{protectedRows.length} completed or no longer assigned stops · Read only</summary>
         <Grid id="schedule_item_id" rows={protectedRows} columns={{ store_number: 'Store', schedule_date: 'Date', status: 'Status', notes: 'Notes' }} />

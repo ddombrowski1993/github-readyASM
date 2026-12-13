@@ -13,24 +13,26 @@ const numberFor = row => row.position
 const marker = row => row.color
 const palette = ['#9333ea', '#db2777', '#0891b2', '#b45309']
 
-export default function PmtMapRoute({ plan, layers, initial, path, onExpired, onSaved }) {
+export default function PmtMapRoute({ plan, layers, initial, initialMonth, routeGuard, path, onExpired, onSaved }) {
   const [employee, setEmployee] = useState(plan.people.some(row => String(row.employee_id) === initial)
     ? initial : String(plan.people[0].employee_id))
   const { data, error } = useResource(path + '?' + new URLSearchParams({ employee, direction: 'Store number' }), onExpired)
   const [busy, setBusy] = useState(false)
   return <Panel title="Map Route Builder" subtitle="Draw or select stops in order. Apply replaces this PMT’s unfinished route from the chosen month onward."
-    action={<Select label="Route technician" value={employee} disabled={busy} onChange={setEmployee}
+    action={<Select label="Route technician" value={employee} disabled={busy}
+      onChange={value => { if (!routeGuard.current || routeGuard.current()) setEmployee(value) }}
       options={plan.people.map(row => ({ value: String(row.employee_id), label: row.technician_name }))} />}>
-    {data ? <RouteEditor key={employee} employee={Number(employee)} stores={data} plan={plan} layers={layers}
-      path={path} onExpired={onExpired} onSaved={onSaved} busy={busy} setBusy={setBusy} /> : <Pending error={error} />}
+    {data ? <RouteEditor key={employee} employee={Number(employee)} stores={data} plan={plan} layers={layers} initialMonth={initialMonth}
+      routeGuard={routeGuard} path={path} onExpired={onExpired} onSaved={onSaved} busy={busy} setBusy={setBusy} /> : <Pending error={error} />}
   </Panel>
 }
 
-function RouteEditor({ employee, stores, plan, layers, path, onExpired, onSaved, busy, setBusy }) {
+function RouteEditor({ employee, stores, plan, layers, initialMonth, routeGuard, path, onExpired, onSaved, busy, setBusy }) {
   const first = month(plan.start), last = month(plan.end)
   const today = month(new Date().toISOString())
-  const [from, setFrom] = useState(first)
-  const [to, setTo] = useState(last)
+  const selected = initialMonth >= first && initialMonth <= last ? initialMonth : ''
+  const [from, setFrom] = useState(selected || first)
+  const [to, setTo] = useState(selected || last)
   const floor = from > today ? from : today
   const [start, setStart] = useState(floor)
   const [capacity, setCapacity] = useState(Math.min(plan.published_targets?.[employee] || plan.target || 10, 60))
@@ -47,6 +49,17 @@ function RouteEditor({ employee, stores, plan, layers, path, onExpired, onSaved,
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [drag, setDrag] = useState(null)
+  const dirty = Boolean(order.length || notes.trim())
+  React.useEffect(() => {
+    if (!dirty && !busy) return
+    routeGuard.current = () => !busy && window.confirm('Discard the unsaved map route and notes?')
+    function warn(event) { event.preventDefault(); event.returnValue = true }
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      routeGuard.current = null
+      window.removeEventListener('beforeunload', warn)
+    }
+  }, [busy, dirty, routeGuard])
   const months = Math.max(0, monthIndex(last) - monthIndex(start) + 1)
   const eligible = new Map()
   const storeRows = stores.map(row => {

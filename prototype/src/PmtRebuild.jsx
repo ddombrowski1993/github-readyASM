@@ -13,7 +13,7 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired, ac
   const first = plan.start.slice(0, 7), last = plan.end.slice(0, 7)
   const today = new Date()
   const month = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0')
-  const employee = Number(people.has(initial) ? initial : people.keys().next().value)
+  const employee = people.has(String(initial)) ? Number(initial) : ''
   const capacityFor = id => Math.min(plan.published_targets?.[id] || plan.target || 10, 50)
   const [form, setForm] = useState({
     employee, capacity: capacityFor(employee),
@@ -39,6 +39,7 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired, ac
     setReview(null); setConfirmed(false); setError(''); setShow(false)
   }
   async function request(save) {
+    if (!people.has(String(form.employee))) return
     setError(''); setBusy(true)
     try {
       const result = await post(path + (save ? '/apply-rebuild' : '/preview-rebuild'), {
@@ -56,7 +57,8 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired, ac
     subtitle="Recalculate one technician’s route through the end of this cycle. Earlier and completed records are retained.">
     <div className="filterbar">
       <Select label="Rebuild technician" value={String(form.employee)} disabled={busy}
-        options={Array.from(people, ([value, label]) => ({ value, label }))} onChange={value => change({
+        options={[...(!form.employee ? [{ value: '', label: 'Choose a technician' }] : []),
+          ...Array.from(people, ([value, label]) => ({ value, label }))]} onChange={value => change({
           employee: Number(value), capacity: capacityFor(value) })} />
       <label className="select-control">Rebuild from<input type="month" disabled={busy} min={first} max={last}
         value={form.start} onChange={e => change({ start: e.target.value })} /></label>
@@ -65,7 +67,8 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired, ac
     </div>
     <label className="select-control">Reason for rebuilding<textarea aria-label="Reason for rebuilding" value={form.reason} disabled={busy}
       maxLength={1000} onChange={e => change({ reason: e.target.value })} /></label>
-    <Button variant="primary" disabled={busy || !form.reason.trim() || !form.start} onClick={() => request(false)}>
+    {!form.employee && <p role="status">The selected technician has no eligible assignments or saved stops in this plan.</p>}
+    <Button variant="primary" disabled={busy || !form.employee || !form.reason.trim() || !form.start} onClick={() => request(false)}>
       {busy ? 'Working…' : 'Preview rebuild'}
     </Button>
     {error && <p role="alert">{error}</p>}
