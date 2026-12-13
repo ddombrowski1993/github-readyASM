@@ -33,6 +33,8 @@ const origin = 'http://127.0.0.1:' + port
  await label('Default monthly target').fill('4')
  await p.locator('.planning-technicians summary').first().click()
  await label('Monthly override').first().fill('5')
+ await p.locator('.planning-technicians summary').nth(1).click()
+ await label('Monthly override').nth(1).fill('6')
  await button('Generate draft').click()
  await button('Edit draft dates and stop order').click()
  await p.locator('button[aria-label$="earlier"]:enabled').first().click()
@@ -65,6 +67,19 @@ const origin = 'http://127.0.0.1:' + port
  await p.reload()
  await button('Manage published routes').click()
  await label('Published PMT plan').selectOption(run)
+ await label('Scheduled PMT').selectOption('1')
+ for(const [tool,selector,capacity] of [
+   ['Add or transfer assigned stores','Add stops to','Stores per month'],
+   ['Rebuild / Balance','Rebuild technician','Rebuild monthly target'],
+   ['Map Route Builder','Route technician','Route stores per month'],
+ ]){
+   await button(tool).click()
+   assert.equal(await label(capacity).inputValue(),'5')
+   await label(selector).selectOption('2')
+   for(let i=0;i<50 && await label(capacity).inputValue()!=='6';i++) await p.waitForTimeout(100)
+   assert.equal(await label(capacity).inputValue(),'6',tool)
+ }
+ await button('Close map builder').click()
  await label('Scheduled PMT').selectOption(owner)
  assert.equal(await label('Published date for store 101').inputValue(),year+'-01-17')
  await label('Published date for store 101').fill(year+'-01-20')

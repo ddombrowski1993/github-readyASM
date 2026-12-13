@@ -122,6 +122,7 @@ def route(session, run_id, *, lock=False):
         "id": run.id, "name": run.run_name, "start": run.cycle_start.isoformat(), "end": run.cycle_end.isoformat(),
         "cleanup": cleanup_review(session, run),
         "target": run.default_monthly_target, "directions": [*TERRITORY_DIRECTIONS, "Store number"],
+        "published_targets": writes.published_targets(run.notes),
         "people": json_records(assignments[["employee_id", "technician_name"]].drop_duplicates()),
         "rows": rows, "statuses": STATUSES, "counts": {
             "stores": len(ids), "active": len(active), "technicians": int(active["employee_id"].nunique()),

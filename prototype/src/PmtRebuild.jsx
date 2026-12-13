@@ -13,8 +13,10 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired, ac
   const first = plan.start.slice(0, 7), last = plan.end.slice(0, 7)
   const today = new Date()
   const month = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0')
+  const employee = Number(people.has(initial) ? initial : people.keys().next().value)
+  const capacityFor = id => Math.min(plan.published_targets?.[id] || plan.target || 10, 50)
   const [form, setForm] = useState({
-    employee: Number(people.has(initial) ? initial : people.keys().next().value), capacity: Math.min(plan.target || 10, 50),
+    employee, capacity: capacityFor(employee),
     start: month >= first && month <= last ? month : first,
     reason: 'Repair PMT schedule from current Areas and Maps assignments.',
   })
@@ -54,7 +56,8 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired, ac
     subtitle="Recalculate one technician’s route through the end of this cycle. Earlier and completed records are retained.">
     <div className="filterbar">
       <Select label="Rebuild technician" value={String(form.employee)} disabled={busy}
-        options={Array.from(people, ([value, label]) => ({ value, label }))} onChange={value => change({ employee: Number(value) })} />
+        options={Array.from(people, ([value, label]) => ({ value, label }))} onChange={value => change({
+          employee: Number(value), capacity: capacityFor(value) })} />
       <label className="select-control">Rebuild from<input type="month" disabled={busy} min={first} max={last}
         value={form.start} onChange={e => change({ start: e.target.value })} /></label>
       <label className="select-control">Rebuild monthly target<input type="number" disabled={busy} min={1} max={50}

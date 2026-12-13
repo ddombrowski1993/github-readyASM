@@ -33,7 +33,7 @@ function RouteEditor({ employee, stores, plan, layers, path, onExpired, onSaved,
   const [to, setTo] = useState(last)
   const floor = from > today ? from : today
   const [start, setStart] = useState(floor)
-  const [capacity, setCapacity] = useState(Math.min(plan.target || 10, 60))
+  const [capacity, setCapacity] = useState(Math.min(plan.published_targets?.[employee] || plan.target || 10, 60))
   const [extra, setExtra] = useState([])
   const [assigned, setAssigned] = useState(true)
   const [existing, setExisting] = useState(true)

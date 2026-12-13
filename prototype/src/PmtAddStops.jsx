@@ -74,10 +74,12 @@ function monthIndex(value) {
 
 export default function PmtAddStops({ plan, path, onSaved, onExpired, review, setReview, active, initialTechnician, initialMonth }) {
   const initial = plan.people.find(row => String(row.employee_id) === initialTechnician)
+  const employee = initial?.employee_id ?? plan.people[0].employee_id
+  const capacityFor = id => Math.min(plan.published_targets?.[id] || plan.target || 10, 100)
   const [form, setForm] = useState({
-    employee: initial?.employee_id ?? plan.people[0].employee_id, direction: plan.directions[0], start: initialMonth || plan.start.slice(0, 7),
+    employee, direction: plan.directions[0], start: initialMonth || plan.start.slice(0, 7),
     end: plan.end.slice(0, 7), manual: [], auto: false, transfer: false, include_active: false,
-    capacity: plan.target || 10, notes: '',
+    capacity: capacityFor(employee), notes: '',
   })
   const [showMap, setShowMap] = useState(false)
   const [search, setSearch] = useState('')
@@ -152,7 +154,8 @@ export default function PmtAddStops({ plan, path, onSaved, onExpired, review, se
   return <Panel title="Add assigned stores" subtitle="Start with your selected stores in click order. Auto-fill adds eligible stores in the suggested order up to the monthly limit.">
     <div className="filterbar">
       <Select label="Add stops to" value={String(form.employee)} disabled={busy} options={plan.people.map(row =>
-        ({ value: String(row.employee_id), label: row.technician_name }))} onChange={value => scope({ employee: Number(value), transfer: false, include_active: false })} />
+        ({ value: String(row.employee_id), label: row.technician_name }))} onChange={value => scope({
+          employee: Number(value), capacity: capacityFor(value), transfer: false, include_active: false })} />
       <Select label="Suggested order" value={form.direction} disabled={busy} options={plan.directions}
         onChange={direction => { setPage(1); change({ direction }) }} />
       <label className="select-control">First scheduled month<input type="month" value={form.start}
