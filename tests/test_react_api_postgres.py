@@ -3928,6 +3928,43 @@ def test_pmt_rotation_and_completion(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
 
 
+def test_pmt_cancelled_rotation_preserves_open_work(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.schedule_items set status='Cancelled' where id=1;
+            insert into fp_member.stores(store_number, active, assigned_pmt_employee_id, created_at, updated_at)
+            values ('202',true,1,now(),now()), ('303',true,2,now(),now());
+            insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-16',2,2,1,1,'PMT','Canceled',false,now(),now());
+            insert into fp_member.pmt_schedule_backlog(pmt_schedule_run_id,employee_id,store_id,cycle_start,
+                cycle_end,status,reason,notes,created_at,updated_at)
+            values (1,2,3,'2027-01-01','2027-06-30','Overdue','Reviewed','Keep this note',now(),now())
+        """)
+    origin = "https://field-planner.example.test"
+    endpoint = "/api/workspaces/3/pmt-planning/rotation"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        for params in [{"start":"2027-01","months":1}, {"run":1}, {"start":"2027-01","months":1}]:
+            result = client.post(endpoint, json=params).json()
+            if "start" in params:
+                assert len(result["gaps"]) == 3
+                assert sum(row["scheduled_not_completed"] for row in result["summary"]) == 2
+            response = client.post(endpoint + "-save", json={**params,"signature":result["signature"],"confirm":True})
+            assert response.is_success, response.text
+            assert response.json()["retained"] == len(result["gaps"]) - response.json()["created"]
+    with api_environment.connect() as conn:
+        assert conn.execute(text("select store_id,status from fp_member.pmt_schedule_backlog order by store_id")).all() == [
+            (1,"Not Completed"),(2,"Not Completed"),(3,"Overdue")]
+        assert conn.execute(text("select reason,notes from fp_member.pmt_schedule_backlog where store_id=3")).one() == (
+            "Reviewed","Keep this note")
+        assert conn.execute(text("select status from fp_member.schedule_items order by id")).scalars().all() == [
+            "Cancelled","Canceled"]
+
+
 def test_pmt_health(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

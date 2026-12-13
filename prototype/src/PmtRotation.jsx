@@ -72,7 +72,8 @@ function Rotation({ runs, endpoint, onExpired }) {
           ...(action === 'edit' ? { edits: Object.values(edits) } : {}),
         })
         clear()
-        setMessage('Carryover saved · ' + result.created + ' created · ' + result.updated + ' updated.')
+        setMessage('Carryover saved · ' + result.created + ' created · ' + result.updated + ' updated.' +
+          (result.retained ? ' Already open · ' + result.retained + ' retained.' : ''))
       } else clear()
       setReview(await post(endpoint + '/rotation', query))
     } catch (problem) {
@@ -155,7 +156,8 @@ function Rotation({ runs, endpoint, onExpired }) {
         <Grid rows={filtered.slice((page - 1) * 25, page * 25)} columns={{ technician: 'PMT', store_number: 'Store',
           city: 'City', state: 'State', ...(period ? { source: 'Gap type' } : {}), status: 'Status', reason: 'Reason' }} />
         {filtered.length > 25 && <Pager page={page} setPage={setPage} total={filtered.length} />}
-        <p>Showing {filtered.length} of {gaps.length} gaps. Saving and exporting include all technicians in this review. Existing open records may be updated.</p>
+        <p>Showing {filtered.length} of {gaps.length} gaps. Saving and exporting include all technicians in this review.
+          Open records keep their status and notes. Cancelled stops enter carryover as Not Completed.</p>
         <label className="checkbox-row"><input type="checkbox" checked={confirm} disabled={busy || !!changes}
           onChange={e => setConfirm(e.target.checked)} /> Save all {gaps.length} gaps to carryover</label>
         <Button disabled={!confirm || busy || !!changes} onClick={() => send('save')}>Save rotation gaps</Button>

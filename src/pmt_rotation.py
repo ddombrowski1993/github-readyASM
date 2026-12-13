@@ -187,7 +187,7 @@ def pmt_rotation_gaps_for_period(cycle_start, months, *, query, sqlite=False):
         where si.work_type = 'PMT'
           and {LIVE_STOP}
           and date(si.schedule_date) between {start_sql} and {end_sql}
-          and si.status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Carryover','Overdue','Skipped','Cancelled')
+          and si.status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Carryover','Overdue','Skipped','Cancelled','Canceled')
         """,
         params,
         use_cache=False,
@@ -235,11 +235,22 @@ def pmt_rotation_gap_summary(cycle_start, months, *, query):
     )
 
 
+def _open_by_assignment(session):
+    records = {}
+    for record in session.query(PMTScheduleBacklog).filter(
+        PMTScheduleBacklog.status.in_(PMT_BACKLOG_OPEN_STATUSES)
+    ).order_by(PMTScheduleBacklog.id):
+        records.setdefault((record.employee_id, record.store_id), []).append(record)
+    return records
+
+
 def save_pmt_gap_rows(session, gap_rows, source_description):
     if gap_rows.empty:
         return {"created": 0, "updated": 0}
     created = 0
     updated = 0
+    retained = 0
+    by_assignment = _open_by_assignment(session)
     for _, row in gap_rows.iterrows():
         employee_id = scalar_int(row.get("employee_id"), 0)
         store_id = scalar_int(row.get("store_id"), 0)
@@ -247,76 +258,65 @@ def save_pmt_gap_rows(session, gap_rows, source_description):
             continue
         run_id = scalar_int(row.get("run_id"), 0) or None
         status = clean(row.get("status", "")) or "Not Scheduled"
-        if status in ("Needs Rescheduled", "Rescheduled", "Rain Delay"):
+        if status in ("Needs Rescheduled", "Rescheduled", "Rain Delay", "Cancelled", "Canceled"):
             status = "Not Completed"
-        existing = session.query(PMTScheduleBacklog).filter(
-            PMTScheduleBacklog.employee_id == employee_id,
-            PMTScheduleBacklog.store_id == store_id,
-            PMTScheduleBacklog.status.in_(PMT_BACKLOG_OPEN_STATUSES),
-        ).first()
-        record = existing or PMTScheduleBacklog(
+        existing = by_assignment.setdefault((employee_id, store_id), [])
+        if existing:
+            # A gap scan is not an instruction to reset a reviewed backlog record.
+            retained += 1
+            continue
+        record = PMTScheduleBacklog(
             pmt_schedule_run_id=run_id,
             employee_id=employee_id,
             store_id=store_id,
             cycle_start=scalar_date(row.get("cycle_start")) or month_start(date.today()),
             cycle_end=scalar_date(row.get("cycle_end")),
         )
-        if not existing:
-            session.add(record)
-            created += 1
-        else:
-            updated += 1
-        record.pmt_schedule_run_id = record.pmt_schedule_run_id or run_id
+        session.add(record)
+        existing.append(record)
+        created += 1
         record.status = status
         record.reason = clean(row.get("reason", "")) or source_description
         record.cycles_missed = max(int(record.cycles_missed or 0), 1)
         record.priority_score = max(int(record.priority_score or 0), 1000 if status == "Not Scheduled" else 900)
         record.notes = f"{source_description}: {record.reason}"
-    return {"created": created, "updated": updated}
+    return {"created": created, "updated": updated, **({"retained": retained} if retained else {})}
 
 
 def save_run_gaps(session, missing_from_run):
     created = 0
     updated = 0
+    retained = 0
+    by_assignment = _open_by_assignment(session)
     for _, row in missing_from_run.iterrows():
-        existing = session.query(PMTScheduleBacklog).filter(
-            PMTScheduleBacklog.pmt_schedule_run_id == int(row["run_id"]),
-            PMTScheduleBacklog.employee_id == int(row["employee_id"]),
-            PMTScheduleBacklog.store_id == int(row["store_id"]),
-            PMTScheduleBacklog.status == "Not Scheduled",
-        ).first()
-        if existing is None:
-            # A period review can save this very gap before a run is selected.
-            existing = session.query(PMTScheduleBacklog).filter(
-                PMTScheduleBacklog.pmt_schedule_run_id.is_(None),
-                PMTScheduleBacklog.employee_id == int(row["employee_id"]),
-                PMTScheduleBacklog.store_id == int(row["store_id"]),
-                PMTScheduleBacklog.status == "Not Scheduled",
-                PMTScheduleBacklog.cycle_start <= scalar_date(row.get("cycle_end")),
-                PMTScheduleBacklog.cycle_end >= scalar_date(row.get("cycle_start")),
-            ).order_by(PMTScheduleBacklog.id).first()
-            if existing:
-                existing.pmt_schedule_run_id = int(row["run_id"])
-                updated += 1
-                continue
-        record = existing or PMTScheduleBacklog(
+        existing = by_assignment.setdefault((int(row["employee_id"]), int(row["store_id"])), [])
+        if any(item.pmt_schedule_run_id == int(row["run_id"]) for item in existing):
+            retained += 1
+            continue
+        # A period review can save this very gap before a run is selected.
+        match = next((item for item in existing if item.pmt_schedule_run_id is None
+                      and item.cycle_end and item.cycle_start <= scalar_date(row["cycle_end"])
+                      and item.cycle_end >= scalar_date(row["cycle_start"])), None)
+        if match:
+            match.pmt_schedule_run_id = int(row["run_id"])
+            updated += 1
+            continue
+        record = PMTScheduleBacklog(
             pmt_schedule_run_id=int(row["run_id"]),
             employee_id=int(row["employee_id"]),
             store_id=int(row["store_id"]),
             cycle_start=scalar_date(row.get("cycle_start")) or month_start(date.today()),
             cycle_end=scalar_date(row.get("cycle_end")),
         )
-        if not existing:
-            session.add(record)
-            created += 1
-        else:
-            updated += 1
+        session.add(record)
+        existing.append(record)
+        created += 1
         record.status = "Not Scheduled"
         record.reason = clean(row.get("reason", "")) or "Assigned PMT store did not fit into this published run"
         record.cycles_missed = max(int(record.cycles_missed or 0), 1)
         record.priority_score = max(int(record.priority_score or 0), 1000)
         record.notes = f"Detected from published PMT run {int(row['run_id'])}."
-    return {"created": created, "updated": updated}
+    return {"created": created, "updated": updated, **({"retained": retained} if retained else {})}
 
 
 def combined_carryover(pmt_carryover, period_gaps):

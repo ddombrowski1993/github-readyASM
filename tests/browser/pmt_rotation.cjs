@@ -91,6 +91,12 @@ const assert=require('node:assert/strict')
  await status.waitFor()
  }
  if(user!=='member'){
+ if(user==='admin'){
+ await label('Save all 3 gaps to carryover').check()
+ await button('Save rotation gaps').click()
+ await p.getByText(/Already open · 3 retained/).waitFor()
+ await status.waitFor()
+ }
  await label('Backlog status').selectOption('Overdue')
  await p.getByText(/1 of 3 saved and proposed rows/).waitFor()
  assert.equal(await status.inputValue(),'Overdue')
