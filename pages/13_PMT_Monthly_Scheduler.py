@@ -1783,11 +1783,12 @@ if carryover_landing is not None:
     st.session_state["pmt_landed_on_carryover"] = True
 comparison_page = st.query_params.get("fp_page") if hybrid_session_active() else None
 compare_reconciliation = comparison_page == "Schedule reconciliation"
+compare_history = comparison_page == "Published schedules" and st.query_params.get("fp_history") == "1"
 compare_plan = comparison_page == "PMT Monthly Scheduler" and bool(st.query_params.get("fp_run"))
 landing = 0
 if st.session_state.get("pmt_landed_on_carryover") or comparison_page == "Carryover & Backlog":
     landing = 1
-elif compare_reconciliation or compare_plan:
+elif compare_reconciliation or compare_plan or compare_history:
     landing = 2
 tab_build, tab_carryover, tab_manage_fix, tab_export = st.tabs(pmt_main_tabs, default=pmt_main_tabs[landing])
 
@@ -1799,7 +1800,8 @@ with tab_manage_fix:
         "Manual Edit",
         "Preview Changes",
         "History & Revisions",
-    ], default="Territory Reconciliation" if compare_reconciliation else "Manual Edit" if compare_plan else "Overview & Health")
+    ], default="History & Revisions" if compare_history else "Territory Reconciliation" if compare_reconciliation
+       else "Manual Edit" if compare_plan else "Overview & Health")
 
 with tab_build:
     section_header("Build Step 1: Choose Assignment Source", "Use assignments already saved in the app, or upload a PMT assigned-store file. Employee home addresses come from Employees by default.", "blue", focus_key="pmt_focus_step", focus_value=1)
@@ -5225,6 +5227,8 @@ with tab_history:
         st.dataframe(history_runs, use_container_width=True, hide_index=True)
 
         run_lookup = history_runs.set_index("id")
+        if compare_history:
+            apply_comparison_run("Published schedules", history_runs["id"].tolist())
         history_run = st.selectbox(
             "View a saved route",
             history_runs["id"].tolist(),
@@ -5234,24 +5238,43 @@ with tab_history:
             ),
             key="pmt_history_route_run",
         )
-        history_items = pmt_manage_run_items(history_run)
+        from src.pmt_schedule_reader import distinguish_technicians
+        history_items = distinguish_technicians(pmt_manage_run_items(history_run))
         if history_items.empty:
             st.info("This run has no saved stops.")
         else:
+            tech_key = f"pmt_history_route_tech_{history_run}"
+            comparison_scope = (st.session_state.get("effective_user_id") or st.session_state.get("user_id"), int(history_run))
+            seed_history = (compare_history and str(comparison_scope[0]) == st.query_params.get("fp_workspace")
+                            and str(history_run) == st.query_params.get("fp_run")
+                            and st.session_state.get("_history_filters_applied") != comparison_scope)
+            if seed_history:
+                st.session_state["_history_filters_applied"] = comparison_scope
+                requested = st.query_params.get("fp_technician", "")
+                if requested.isascii() and requested.isdecimal() and len(requested) <= 9:
+                    matches = history_items.loc[history_items["employee_id"].eq(int(requested)), "technician"].dropna()
+                    if not matches.empty:
+                        st.session_state[tech_key] = matches.iloc[0]
             technician = st.selectbox(
                 "Filter historical route by technician",
                 ["All technicians", *sorted(history_items["technician"].dropna().unique())],
-                key=f"pmt_history_route_tech_{history_run}",
+                key=tech_key,
             )
             if technician != "All technicians":
                 history_items = history_items[history_items["technician"].eq(technician)]
             history_route = historical_route(history_items)
             st.dataframe(history_route, use_container_width=True, hide_index=True)
             if technician != "All technicians":
+                month_key = f"pmt_history_route_month_{history_run}_{technician}"
+                if seed_history:
+                    requested_month = st.query_params.get("fp_month", "")
+                    matching = history_items[history_items["month_start"].astype(str).str[:7].eq(requested_month)]
+                    if not matching.empty:
+                        st.session_state[month_key] = matching["month"].iloc[0]
                 route_month = st.selectbox(
                     "Saved route month",
                     history_items.sort_values("month_start")["month"].unique().tolist(),
-                    key=f"pmt_history_route_month_{history_run}_{technician}",
+                    key=month_key,
                 )
                 if st.checkbox("Show saved route map", key=f"pmt_history_show_map_{history_run}"):
                     route_image = pmt_route_map_png(

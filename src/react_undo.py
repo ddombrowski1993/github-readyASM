@@ -287,8 +287,6 @@ def _analytics_review(row, saved, slug, export):
             return work_order_workbook(columns, ({name: item.get(name) for name in columns} for item in matching))
     if export is not None:
         raise TerritoryConflict("Review the current undo point before downloading.")
-    if row["action_label"] == "PMT cycle assignment changes":
-        raise TerritoryConflict("This older undo point omits the published route. Review the schedule and assignments together.")
     return {"available": True, "label": row["action_label"], "created": row["created_at"],
             "analytics": counts, "part_size": WORK_ORDER_EXPORT_SIZE, "version": version}
 
@@ -313,6 +311,8 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
         saved = json.loads(row["snapshot_json"])
     except (ValueError, TypeError):
         raise TerritoryConflict(INCOMPATIBLE) from None
+    if row["action_label"] == "PMT cycle assignment changes":
+        raise TerritoryConflict("This older undo point omits the published route. Review the schedule and assignments together.")
     if (row["action_label"] == "PM work order upload" and isinstance(saved, dict)
             and "pm_work_order_snapshots" in saved):
         if applying:

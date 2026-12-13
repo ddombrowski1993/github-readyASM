@@ -1680,6 +1680,15 @@ def test_schedule_undo_legacy_round_trip(api_environment, monkeypatch):
         assert conn.scalar(text("select completion_notes from fp_member.schedule_items where id=1")) is None
         assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 0
         assert conn.scalar(text("select count(*) from fp_member.audit_log where description like 'manager reversed%'")) == 1
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""insert into fp_member.undo_snapshots
+            (action_label, table_names, snapshot_json, created_at)
+            values ('PM work order upload','pm_work_order_snapshots','{"pm_work_order_snapshots":[]}',now())""")
+    assert database.restore_latest_undo_snapshot() == (
+        False, "This older undo point lacks upload history. Nothing was changed.")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.pm_work_order_snapshots")) == 2
+        assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
 
 
 def test_undo_keeps_legacy_landscaping_links(api_environment):
@@ -5070,7 +5079,12 @@ def test_hybrid_pmt_browser(api_environment, tmp_path):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
             insert into fp_member.pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
-            values ('Newer plan','2028-01-01','2028-06-30',6,10,'Published',now(),now())
+            values ('Newer plan','2028-01-01','2028-06-30',6,10,'Published',now(),now()),
+                   ('Later snapshot','2028-01-01','2028-06-30',6,10,'Snapshot',now(),now());
+            insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-02-10',1,1,2,2,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-03-10',1,1,2,2,'PMT','Scheduled',false,now(),now())
         """)
     run_hybrid_browser(tmp_path, "hybrid_pmt.cjs")
 
@@ -10177,6 +10191,16 @@ def test_legacy_undo_incompatible_snapshots_are_preserved(api_environment):
         with api_environment.connect() as conn:
             assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 4
             assert conn.scalar(text("select store_number from fp_member.stores")) == "101"
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""insert into fp_member.undo_snapshots
+                (action_label,table_names,snapshot_json,created_at)
+                values ('PMT cycle assignment changes','stores','{"stores":[]}',now())""")
+        for response in (client.get(path), client.post(path, json={"confirmation":"UNDO", "version":"invalid"})):
+            assert response.status_code == 409 and "omits the published route" in response.text
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 5
+            assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores")) == 1
+            assert conn.scalar(text("select employee_id from fp_member.schedule_items")) == 1
 
 
 def test_work_order_history_and_excel_are_workspace_scoped(api_environment):

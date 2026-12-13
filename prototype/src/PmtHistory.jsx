@@ -14,27 +14,29 @@ const format = row => '#' + row.id + ' · ' + row.run_name + ' · ' + date(row.c
 const routeColumns = { technician: 'Technician', month: 'Month', schedule_date: 'Date', stop_number: 'Stop',
   store_number: 'Store', address: 'Address', city: 'City', state: 'State', status: 'Status' }
 
-function SavedRoute({ path, onExpired }) {
-  const [employee, setEmployee] = useState('')
-  const [month, setMonth] = useState('')
+function SavedRoute({ path, onExpired, route, change }) {
+  const employee = route?.employee || ''
   const [map, setMap] = useState(false)
   const [page, setPage] = useState(1)
   const { data, error } = useResource(path, onExpired)
   if (!data) return <Pending error={error} />
   if (!data.rows.length) return <p>This run has no saved stops.</p>
   const rows = data.rows.filter(row => !employee || String(row.employee_id) === employee)
-  const months = [...new Set(rows.map(row => row.month))]
-  const selected = month || 'All months'
+  const months = new Map(rows.map(row => [date(row.schedule_date).slice(0,7), row.month]).sort())
+  const selected = months.get(route?.month) || 'All months'
+  if (employee && !rows.length) return <p role="alert">This technician has no saved stops in this plan.
+    <Button onClick={() => change({})}>Show all technicians</Button></p>
   return <>
     <div className="filterbar">
       <Select label="History technician" value={employee} onChange={value => {
-        setEmployee(value); setPage(1); setMonth(''); setMap(false)
+        change({employee: value}); setPage(1); setMap(false)
       }} options={[{value: '', label: 'All technicians'}, ...data.technicians.map(person => ({
         value: String(person.employee_id), label: person.technician + ' · #' + person.employee_id,
       }))]} />
       {Object.entries({ xlsx: 'Excel', pdf: 'PDF', csv: 'CSV' }).map(([format, label]) =>
         <a key={format} className="button secondary" href={'/api/' + path + '?' + new URLSearchParams({employee, format})}>Saved route {label}</a>)}
-      <Select label="Saved route month" options={['All months', ...months]} value={selected} onChange={setMonth} />
+      <Select label="Saved route month" options={['All months', ...months.values()]} value={selected}
+        onChange={value => change({ employee, month: [...months].find(([,label]) => label === value)?.[0] })} />
       <Button aria-pressed={map} onClick={() => setMap(!map)}>{map ? 'Hide saved route map' : 'Show saved route map'}</Button>
     </div>
     {map && <Suspense fallback={<Pending />}>
@@ -47,7 +49,7 @@ function SavedRoute({ path, onExpired }) {
   </>
 }
 
-export default function PmtHistory({ workspace, initialRun, onExpired, rememberRun }) {
+export default function PmtHistory({ workspace, initialRun, onExpired, rememberRun, route }) {
   const [query, setQuery] = useState('')
   const [type, setType] = useState('')
   const [page, setPage] = useState(1)
@@ -58,8 +60,8 @@ export default function PmtHistory({ workspace, initialRun, onExpired, rememberR
     Object.values(row).join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const run = selected ? matches.find(row => String(row.id) === selected) : matches[0]
   React.useEffect(() => {
-    if (run) rememberRun?.(String(run.id), true)
-  }, [run, rememberRun])
+    if (run && (String(run.id) !== initialRun || !route)) rememberRun?.(String(run.id), true, {})
+  }, [run, initialRun, rememberRun, route])
   if (!data) return <Pending error={error} />
   return <>
     <Panel title="Schedule history and revisions" subtitle="Read-only records include drafts, snapshots and inactive stops. These counts reflect the saved run.">
@@ -79,7 +81,8 @@ export default function PmtHistory({ workspace, initialRun, onExpired, rememberR
     {run && <Panel title="Saved route" subtitle={format(run)}>
       <Select label="Saved schedule" options={matches.map(row => ({value: String(row.id), label: format(row)}))}
         value={String(run.id)} onChange={setSelected} />
-      <SavedRoute key={run.id} path={path + '/' + run.id} onExpired={onExpired} />
+      <SavedRoute key={run.id} path={path + '/' + run.id} onExpired={onExpired}
+        route={String(run.id) === initialRun ? route : null} change={value => rememberRun(String(run.id), true, value)} />
     </Panel>}
   </>
 }

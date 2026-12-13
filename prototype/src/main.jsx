@@ -50,17 +50,21 @@ const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores'
 const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment', 'Carryover & Backlog'])
 const planPages = new Set(['PMT Monthly Scheduler', 'Schedule reconciliation', 'Published schedules'])
-const legacyUrl = (page, workspace, run, history = false, technician, manager) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
+const legacyUrl = (page, workspace, run, history = false, technician, manager, route) =>
+  '/legacy' + legacyPaths[history && page === 'Published schedules' ? 'PMT Monthly Scheduler' : page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
   ...(run && planPages.has(page) ? { fp_run: run } : {}),
   ...(history && page === 'Published schedules' ? { fp_history: '1' } : {}),
+  ...(route?.employee ? { fp_technician: route.employee } : {}),
+  ...(route?.month ? { fp_month: route.month } : {}),
   ...(technician && page === 'Carryover & Backlog' ? { fp_technician: technician } : {}),
   ...(manager && page === 'Manager tools' ? { fp_manager: manager } : {}),
 })
 function browserSelection() {
   const params = new URLSearchParams(window.location.search)
   return { page: params.get('page'), workspace: params.get('workspace'), run: params.get('run'),
-    technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1' }
+    technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1',
+    month: params.get('month') }
 }
 
 function Login({ enter, startupError }) {
@@ -120,7 +124,8 @@ function App() {
   const [scheduleLink, setScheduleLink] = useState(null)
   const initialRun = scheduleLink?.workspace === workspace ? scheduleLink.run : ''
   const savedHistory = page === 'Published schedules' && scheduleLink?.workspace === workspace && scheduleLink?.history === true
-  const rememberRun = useCallback((run, history = false) => setScheduleLink(run ? { workspace, run: String(run), history } : null), [workspace])
+  const route = savedHistory ? scheduleLink.route : null
+  const rememberRun = useCallback((run, history = false, route) => setScheduleLink(run ? { workspace, run: String(run), history, route } : null), [workspace])
   const [drilldown, setDrilldown] = useState(null)
   const context = drilldown?.workspace === workspace ? drilldown : null
   const manager = page === 'Manager tools' ? context?.manager || '' : ''
@@ -140,10 +145,12 @@ function App() {
     const parameters = new URLSearchParams({ page, workspace })
     if (planPages.has(page) && initialRun) parameters.set('run', initialRun)
     if (savedHistory) parameters.set('history', '1')
+    if (route?.employee) parameters.set('technician', route.employee)
+    if (route?.month) parameters.set('month', route.month)
     if (carryoverTech) parameters.set('technician', carryoverTech)
     if (manager) parameters.set('manager', manager)
     window.history.replaceState(null, '', '/?' + parameters)
-  }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager])
+  }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager, route])
   const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null); setDrilldown(null) }, [])
   const loadSession = useCallback(async () => {
     const current = await api('session')
@@ -159,7 +166,11 @@ function App() {
       setDrilldown({workspace: requested.workspace, technician: requested.technician, scope: 'assigned'})
     }
     if (allowed && planPages.has(requested.page) && /^[1-9]\d{0,9}$/.test(requested.run) && Number(requested.run) <= 2147483647) {
-      setScheduleLink({workspace: requested.workspace, run: requested.run, history: requested.history})
+      setScheduleLink({workspace: requested.workspace, run: requested.run, history: requested.history,
+        route: requested.history ? {
+          employee: /^[1-9]\d{0,8}$/.test(requested.technician) ? requested.technician : '',
+          month: /^\d{4}-(0[1-9]|1[0-2])$/.test(requested.month) ? requested.month : '',
+        } : undefined})
     }
     setSession(current)
     const permitted = (!adminPages.has(requested.page) || current.user.role === 'Admin') &&
@@ -223,7 +234,7 @@ function App() {
         {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
         <div className="legacy-toolbar">
           {!comparisonPages.has(page) && <small>Some actions on this page are still available only in the legacy interface.</small>}
-          <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
+          <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
@@ -276,7 +287,7 @@ function App() {
           <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
             initial={context} />
         </Suspense>}
-        {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
+        {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} role={session.user.role}
           initialLayer={context?.layer} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire}

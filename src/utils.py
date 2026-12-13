@@ -943,6 +943,12 @@ def _comparison_run(page, workspace):
     return int(raw) if int(raw) <= 2147483647 else None
 
 
+def _comparison_key(page):
+    if page == "Published schedules" and st.query_params.get("fp_history") == "1":
+        return "pmt_history_route_run"
+    return _PMT_COMPARISON_KEYS[page]
+
+
 def apply_comparison_run(page, options):
     """Seed only the requested selector, once, after the workspace query."""
     if not hybrid_session_active() or st.query_params.get("fp_page") != page:
@@ -951,12 +957,12 @@ def apply_comparison_run(page, options):
     run = _comparison_run(page, workspace)
     if not run:
         return
-    marker = (workspace, page, run)
+    marker = (workspace, _comparison_key(page), run)
     if st.session_state.get("pmt_comparison_hint") == marker:
         return
     st.session_state["pmt_comparison_hint"] = marker
     if run in options:
-        st.session_state[_PMT_COMPARISON_KEYS[page]] = run
+        st.session_state[_comparison_key(page)] = run
     else:
         st.warning("The requested technician is unavailable. Review the current assignment list."
                    if page == "Carryover & Backlog" else "The requested plan is unavailable. Check the selected schedule before editing.")
@@ -980,6 +986,8 @@ def hybrid_return_link(*, analytics_page=None):
         "Deferred_Work_Orders": {"Deferred Work Orders"}, "Site_Visits": {"Site Visits"},
     }.get(path, {"dashboard"})
     requested = analytics_page or st.query_params.get("fp_page")
+    if path == "PMT_Monthly_Scheduler" and st.query_params.get("fp_history") == "1":
+        available.add("Published schedules")
     defaults = {"": "dashboard", "legacy": "dashboard", "View_Schedule": "View Schedule",
                 "PMT_Monthly_Scheduler": "PMT Monthly Scheduler", "PM_Work_Order_Analytics": "Work Order Analytics",
                 "15_Help_How_It_Works": "Help", "Help_How_It_Works": "Help"}
@@ -997,9 +1005,16 @@ def hybrid_return_link(*, analytics_page=None):
         if (page == "Published schedules" and st.query_params.get("fp_history") == "1"
                 and st.query_params.get("fp_workspace") == str(workspace)):
             params["history"] = "1"
-        run = st.session_state.get(_PMT_COMPARISON_KEYS[page], _comparison_run(page, workspace))
+        run = st.session_state.get(_comparison_key(page), _comparison_run(page, workspace))
         if run and str(run).isdecimal() and 0 < int(run) <= 2147483647:
             params["technician" if page == "Carryover & Backlog" else "run"] = str(run)
+            if params.get("history") and str(run) == st.query_params.get("fp_run"):
+                employee = st.query_params.get("fp_technician", "")
+                month = st.query_params.get("fp_month", "")
+                if employee.isascii() and employee.isdecimal() and len(employee) <= 9:
+                    params["technician"] = employee
+                if len(month) == 7 and month[4] == "-" and month.replace("-", "").isdigit():
+                    params["month"] = month
     destination = "/?" + urlencode(params)
     link_container = st if analytics_page is not None else st.sidebar
     link_container.markdown(

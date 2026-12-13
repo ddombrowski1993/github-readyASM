@@ -660,6 +660,9 @@ def restore_latest_undo_snapshot():
         snapshot = json.loads(row["snapshot_json"])
         if row["action_label"] == "PMT cycle assignment changes":
             return False, "This older undo point omits the published route. Review the schedule and assignments together."
+        if (row["action_label"] == "PM work order upload" and "pm_work_order_snapshots" in snapshot
+                and "pm_work_order_upload_runs" not in snapshot):
+            return False, "This older undo point lacks upload history. Nothing was changed."
         if "schedule_changes_v1" in snapshot:
             from sqlalchemy.orm import Session
             from src.react_undo import latest
