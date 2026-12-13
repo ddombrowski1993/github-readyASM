@@ -1875,6 +1875,10 @@ def schedule_stops(request):
                                                       int(employee) if employee else None, checked=checked)
         elif variant == "table":
             frame = workflows.published_stops(session, run, start, end)
+            if employee:
+                frame = frame.loc[frame["employee_id"].eq(int(employee))]
+                if download and frame.empty:
+                    raise ApiError(400, "No stops match this technician and date range.")
             if download:
                 content = workflows.schedule_download(frame, run, download)
     if download:

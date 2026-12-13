@@ -647,6 +647,9 @@ function PublishedRoutes({ workspace, initialRun, selected, setSelected, remembe
 function ScheduleRun({ run, base, navigate, onExpired }) {
   const [range, setRange] = useState({ start: run.cycle_start, end: run.cycle_end })
   const [technician, setTechnician] = useState('')
+  const [page, setPage] = useState(1)
+  const [sort, setSort] = useState('Route order')
+  const [query, setQuery] = useState('')
   const [showMap, setShowMap] = useState(false)
   const valid = !range.start || !range.end || range.start <= range.end
   const params = new URLSearchParams(valid ? range : {})
@@ -656,7 +659,20 @@ function ScheduleRun({ run, base, navigate, onExpired }) {
   const canExport = !published || review.data?.valid
   const fullCycle = !technician && range.start === run.cycle_start && range.end === run.cycle_end
   const { data, error } = useResource(path + '?' + params, onExpired)
+  const [selectedName, setSelectedName] = useState('')
+  const people = new Map((data ?? []).filter(row => row.technician && row.employee_id != null)
+    .map(row => [String(row.employee_id), { value: String(row.employee_id), label: row.technician }]))
+  if (technician && !people.has(technician)) people.set(technician, { value: technician, label: selectedName })
   const visible = valid && data ? data.filter(row => !technician || String(row.employee_id) === technician) : []
+  const term = query.trim().toLowerCase()
+  const matches = visible.filter(row => !term || [row.store_number, row.city, row.status, row.technician, row.schedule_date]
+    .some(value => String(value ?? '').toLowerCase().includes(term)))
+  const sortKey = { Technician: 'technician', Store: 'store_number', City: 'city', Status: 'status' }[sort]
+  if (sortKey) matches.sort((a,b) => String(a[sortKey] ?? '').localeCompare(String(b[sortKey] ?? ''), undefined, { numeric: true }))
+  const start = (page - 1) * 25
+  function changeRange(change) {
+    setRange({ ...range, ...change }); setPage(1)
+  }
   return <Panel title={run.run_name} subtitle={'Run #' + run.id + ' · ' + run.status + ' · ' + run.cycle_start + ' to ' + run.cycle_end}>
     {published && (review.data ? <Suspense fallback={<Pending />}>
       <PmtExportReview review={review.data} path={path} manage={() => navigate('PMT Monthly Scheduler', String(run.id))} />
@@ -666,20 +682,30 @@ function ScheduleRun({ run, base, navigate, onExpired }) {
       <a className="button primary" href={'/api/' + path + '?variant=route-report&format=xlsx'}>Full team Excel · Run #{run.id}</a>
       <span>Entire saved cycle · {review.data.saved} stops</span>
     </div>}
-    <div className="filterbar"><label className="select-control">Start date <input type="date" value={range.start} onChange={event => setRange({ ...range, start: event.target.value })} /></label>
-      <label className="select-control">End date <input type="date" value={range.end} onChange={event => setRange({ ...range, end: event.target.value })} /></label>
-      <Select label="Technician" value={technician} onChange={setTechnician} options={[{ value: '', label: 'All' }, ...new Map((data ?? []).filter(row => row.technician).map(row => [row.employee_id, { value: String(row.employee_id), label: row.technician }])).values()]} />
+    <div className="filterbar"><label className="select-control">Start date <input type="date" value={range.start} onChange={event => changeRange({ start: event.target.value })} /></label>
+      <label className="select-control">End date <input type="date" value={range.end} onChange={event => changeRange({ end: event.target.value })} /></label>
+      <Select label="Technician" value={technician} onChange={value => {
+        setTechnician(value); setSelectedName(people.get(value)?.label || ''); setPage(1)
+      }}
+        options={[{ value: '', label: 'All' }, ...people.values()]} />
       <Button onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide route map' : 'Show route map'}</Button>
     </div>
     {!valid ? <p role="alert">Choose an end date on or after the start date.</p> : !data ? <Pending error={error} /> : <>
-      {canExport && data.length > 0 && <div className="download-row">{['xlsx', 'pdf'].map(format => <a className="button" key={format} href={'/api/' + path + '?' + new URLSearchParams({ ...range, format })}><Download size={16} />{format === 'xlsx' ? 'Team table Excel' : 'Team table PDF'}</a>)}</div>}
+      {canExport && visible.length > 0 && <div className="download-row">{['xlsx', 'pdf'].map(format => <a className="button" key={format} href={'/api/' + path + '?' + new URLSearchParams({ ...range, format, employee: technician })}><Download size={16} />{technician ? 'Technician' : 'Team'} table {format === 'xlsx' ? 'Excel' : 'PDF'}</a>)}</div>}
       {canExport && visible.length > 0 && <div className="download-row">{(published && fullCycle ? ['pdf'] : ['xlsx', 'pdf']).map(format => <a className="button" key={format}
         href={'/api/' + path + '?' + new URLSearchParams({ ...range, format, variant: 'route-report', employee: technician })}>
         <Download size={16} />{format === 'xlsx' ? 'Route workbook' : 'Route report PDF'}</a>)}</div>}
       {showMap && <Suspense fallback={<Pending />}>
         <PmtSavedMap title="PMT schedule route map" rows={visible} fitKey={technician + ":" + range.start + ":" + range.end} />
       </Suspense>}
-      <Grid rows={visible} id="schedule_item_id" columns={{ schedule_date: 'Date', sequence_number: 'Stop', technician: 'Technician', store_number: 'Store', city: 'City', status: 'Status' }} />
+      <div className="filterbar">
+        <SearchBox placeholder="Search saved stops…" value={query} onChange={v => { setQuery(v); setPage(1) }} />
+        <Select label="Sort saved stops" value={sort} options={['Route order','Technician','Store','City','Status']}
+          onChange={v => { setSort(v); setPage(1) }} />
+      </div>
+      <p>{matches.length} of {visible.length} stops · Table search and sort apply only to this list. Maps and downloads include all matching dates for the selected technician or team.</p>
+      <Grid rows={matches.slice(start, start + 25)} id="schedule_item_id" columns={{ schedule_date: 'Date', sequence_number: 'Stop', technician: 'Technician', store_number: 'Store', city: 'City', status: 'Status' }} />
+      {matches.length > 25 && <Pager page={page} setPage={setPage} total={matches.length} allowJump />}
     </>}
   </Panel>
 }

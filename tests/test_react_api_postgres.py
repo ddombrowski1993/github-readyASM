@@ -6277,6 +6277,11 @@ def test_pmt_export_catalog_integrity_and_individual_downloads(api_environment, 
                 return load_workbook(BytesIO(response.content))
 
             saved = book("variant=route-report")
+            headers, *stops = book("variant=table&employee=1").active.values
+            assert [stop[headers.index("Store")] for stop in stops] == ["101", "404"]
+            assert client.get(base + "/4?employee=2&end=2027-01-31&format=xlsx").status_code == 400
+            table_pdf = client.get(base + "/4?employee=2&format=pdf").content
+            assert table_pdf.startswith(b"%PDF") and b"Second PMT" in table_pdf and b"Field Technician" not in table_pdf
             assert dict(list(saved["Schedule Details"].values)[1:])["Run ID"] == 4
             assert {row[3] for row in list(saved["Full Team"].values)[1:]} == {"101", "303", "404"}
             individual = book("variant=active&employee=2")
