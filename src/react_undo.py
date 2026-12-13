@@ -399,6 +399,31 @@ def _analytics_review(row, saved, slug, export):
             "analytics": counts, "part_size": WORK_ORDER_EXPORT_SIZE, "version": version}
 
 
+def _check_dashboard_stop(session, changes):
+    from datetime import date
+    import pandas as pd
+    from src.scheduler import schedule_publish_conflicts
+
+    stops = changes.get("schedule_items", ([], []))[0]
+    if len(stops) != 1:
+        raise TerritoryConflict(INCOMPATIBLE)
+    stop = stops[0]
+    status = session.execute(text("select status from schedules where id=:id"),
+                             {"id": stop["schedule_id"]}).first()
+    if not status or (status[0] or "").strip().lower() in {"archived", "deleted", "historical", "snapshot"}:
+        raise TerritoryConflict("This schedule is no longer active.")
+    if stop["deferred_work_order_id"]:
+        if session.scalar(text("""select exists(select 1 from schedule_items
+                where deferred_work_order_id=:id and status not in ('Cancelled','Skipped','Archived'))"""),
+                {"id": stop["deferred_work_order_id"]}):
+            raise TerritoryConflict("This deferred order has since been scheduled.")
+    elif stop["store_id"]:
+        draft = pd.DataFrame([{"store_id":stop["store_id"], "schedule_date":date.fromisoformat(stop["schedule_date"])}])
+        if not schedule_publish_conflicts(draft, stop["work_type"], employee_id=stop["employee_id"],
+                                          team_id=stop["team_id"], session=session).empty:
+            raise TerritoryConflict("The same store is already scheduled for this date and service.")
+
+
 def latest(session, schema, actor, payload=None, *, slug=None, export=None):
     applying = payload is not None
     inspector = inspect(session.connection())
@@ -480,6 +505,8 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
             guarded.update((PMT_TABLES & installed) | {"stores", "employees"})
         if territory:
             guarded.update(MAP_TABLES & installed)
+        if targeted and row["action_label"] == "Remove stop from today’s schedule":
+            guarded.add("schedules")
         session.execute(text(f"lock table {', '.join(sorted(guarded))} in share row exclusive mode"))
     digest = sha256(f"{schema}/{slug}/{row['id']}/".encode())
     digest.update(row["snapshot_json"].encode())
@@ -488,6 +515,8 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
         columns = {column["name"] for column in inspector.get_columns(name, schema=schema)}
         counts, changes[name] = _plan(session, name, saved[name], digest, columns, slug, targeted=targeted)
         summary.append(counts)
+    if targeted and row["action_label"] == "Remove stop from today’s schedule":
+        _check_dashboard_stop(session, changes)
     if pmt and pmt.get("guard") != _pmt_guard(session, pmt["run"], saved, assignment_import=pmt.get("assignment_import")):
         raise TerritoryConflict("The PMT plan, store coverage or assignments have changed. Nothing was restored.")
     if territory and territory != _map_guard(session, saved):

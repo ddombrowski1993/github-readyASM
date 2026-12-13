@@ -1405,7 +1405,7 @@ async def dashboard_stop_removal(request):
 
 
 def review_dashboard_removal(request, data):
-    from src.database import write_undo_snapshot
+    from src.react_undo import track_schedule_changes
     from src.models import AuditLog, DeferredWorkOrder, Schedule, ScheduleItem
     from src.scheduler import release_deferred_order
 
@@ -1473,8 +1473,7 @@ def review_dashboard_removal(request, data):
             if pmt:
                 react_pmt_manage.change(session, item.pmt_schedule_run_id, plan, actor["username"], save=True)
             else:
-                tables = ["schedule_items"] + (["deferred_work_orders"] if order else [])
-                write_undo_snapshot(session.connection(), tables, "Remove stop from today’s schedule")
+                track_schedule_changes(session, "Remove stop from today’s schedule")
                 if order:
                     release_deferred_order(order)
                 session.delete(item)

@@ -3046,6 +3046,19 @@ def test_dashboard_detail_sections_and_territory_health(api_environment):
         assert client.get(path, params={**params, "start": "bad"}).status_code == 400
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_dashboard_today_undo_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""set local search_path to fp_member;
+            update schedules set status='Published';
+            update schedule_items set schedule_date=current_date,work_type='Brand Enhancement',
+            employee_id=null,team_id=1,pmt_schedule_run_id=null where id=1""")
+    run_browser_workflow(monkeypatch, "today_undo.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.schedule_items where team_id=1")) == 1
+        assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='Workspace undo'")) == 3
+
+
 def test_dashboard_today_removal_protects_history_and_deferred_links(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -3110,8 +3123,23 @@ def test_dashboard_today_removal_protects_history_and_deferred_links(api_environ
             assert conn.exec_driver_sql("select count(*) from pmt_schedule_runs where status='Snapshot'").scalar() == 1
             assert conn.exec_driver_sql("select store_count from pmt_schedule_runs where id=1").scalar() == 0
             assert conn.exec_driver_sql("select status,assigned_team_id,assigned_date from deferred_work_orders where id=1").one() == ("Available", None, None)
-            assert conn.exec_driver_sql("select count(*) from undo_snapshots").scalar() == 2
+            assert conn.exec_driver_sql("select action_label from undo_snapshots order by id").scalars().all() == [
+                "Remove stop from today’s schedule", "Remove stop from today’s schedule", "PMT published stop changes"]
             assert conn.exec_driver_sql("select count(*) from audit_log where action_type='schedule item deleted from dashboard'").scalar() == 2
+            conn.exec_driver_sql("update schedule_items set completion_notes='Later note' where id=4")
+        _undo_operation(client, headers, "PMT published stop changes")
+        _undo_operation(client, headers, "Remove stop from today’s schedule")
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set schedule_date=current_date where id=5")
+        assert client.get("/api/workspaces/3/undo").status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set schedule_date=current_date+2 where id=5")
+        _undo_operation(client, headers, "Remove stop from today’s schedule")
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where id between 1 and 5")) == 5
+            assert conn.scalar(text("select completion_notes from fp_member.schedule_items where id=4")) == "Later note"
+            assert conn.scalar(text("select status from fp_member.deferred_work_orders where id=1")) == "Assigned"
+            assert conn.scalar(text("select store_count from fp_member.pmt_schedule_runs where id=1")) == 1
 
 
 def test_dashboard_readiness_and_weekly_pm_report(api_environment, monkeypatch):
