@@ -5009,6 +5009,12 @@ def test_pmt_transfer_projection(api_environment, monkeypatch):
             assert conn.execute(text("select status, employee_id from fp_member.schedule_items where id in (3,4,5) order by id")).all() == [
                 ("Scheduled", 2), ("Completed", 1), ("Scheduled", 1)]
             assert conn.scalar(text("select store_id from fp_member.pmt_schedule_backlog where status='Not Scheduled'")) == 4
+        _undo_operation(client, headers, "Reconcile PMT schedules")
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_backlog")) == before[-1][0]
+            assert conn.execute(text("select id,employee_id,status from fp_member.schedule_items where id<=5 order by id")).all() == [
+                (1, 1, "Scheduled"), (2, 1, "Scheduled"), (3, 2, "Scheduled"), (4, 1, "Completed"), (5, 1, "Scheduled")]
 
 
 def test_pmt_home_and_daily_routes(api_environment):
@@ -5322,6 +5328,14 @@ def test_pmt_draft_ownership(api_environment, monkeypatch):
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=2 "
                                     "and pmt_schedule_run_id=:id"), {"id": saved.json()["run_id"]}) == 2
             assert conn.scalar(text("select change_source from fp_member.pmt_assignment_changes")) == "React PMT cycle publication"
+        _undo_operation(client, headers, "Publish PMT cycle")
+        assert state() == ((1, 1, 1), 2)
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select status from fp_member.pmt_schedule_runs where id=:id"),
+                               {"id": saved.json()["run_id"]}) == "Snapshot"
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=2 "
+                                    "and pmt_schedule_run_id=:id"), {"id": saved.json()["run_id"]}) == 2
+            assert conn.scalar(text("select new_employee_id from fp_member.pmt_assignment_changes order by id desc limit 1")) == 1
 
 
 def test_pmt_locations(api_environment, monkeypatch):
@@ -5574,6 +5588,17 @@ def test_pmt_append_and_replace_with_individual_routes(api_environment):
                 select count(*) from fp_member.schedule_items i join fp_member.pmt_schedule_runs r on i.pmt_schedule_run_id=r.id
                 where employee_id=2 and i.status='Scheduled' and r.status='Published'
             """)) == 2
+        run = result.json()["run_id"]
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set status='Completed' where pmt_schedule_run_id=:run"), {"run": run})
+        assert client.get("/api/workspaces/3/undo").status_code == 409
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set status='Scheduled' where pmt_schedule_run_id=:run"), {"run": run})
+        _undo_operation(client, headers, "Publish PMT cycle")
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select status from fp_member.schedule_items where id=1")) == "Completed"
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where status='Superseded'")) == 0
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
 
 
 def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_environment, monkeypatch):

@@ -21,7 +21,7 @@ INCOMPATIBLE = "This undo point is not compatible with the current workspace. No
 
 SCOPED = "schedule_changes_v1"
 SCHEDULE_TABLES = {"schedules", "schedule_items", "stores", "deferred_work_orders"}
-PMT_TABLES = {"schedules", "schedule_items", "pmt_schedule_runs", "pmt_schedule_backlog", "teams"}
+PMT_TABLES = {"schedules", "schedule_items", "pmt_schedule_runs", "pmt_schedule_backlog", "teams", "stores", "map_areas"}
 
 
 def _pmt_guard(session, run, changes):
@@ -35,17 +35,18 @@ def _pmt_guard(session, run, changes):
     people = sorted({row["employee_id"] for row in affected if row.get("employee_id") is not None})
     digest = sha256()
     for sql in (
-        "select id, status, cycle_start, cycle_end, store_count from pmt_schedule_runs where id=:run",
+        "select id, status, cycle_start, cycle_end, store_count from pmt_schedule_runs where id=any(:runs) order by id",
         "select id, active, assigned_pmt_employee_id, service_type from stores where id=any(:stores) order by id",
         "select id, active, role from employees where id=any(:people) order by id",
         """select i.id, i.employee_id, i.store_id, i.schedule_date, i.sequence_number, i.status,
                   i.pmt_schedule_run_id, i.schedule_id, r.status as run_status
            from schedule_items i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
-           where i.pmt_schedule_run_id=:run or (i.work_type='PMT' and i.store_id=any(:stores)
+           where i.pmt_schedule_run_id=any(:runs) or (i.work_type='PMT' and i.store_id=any(:stores)
                and coalesce(lower(trim(r.status)), '') not in ('draft','deleted','snapshot','archived','historical'))
            order by i.id""",
     ):
-        for row in session.execute(text(sql), {"run": run, "stores": stores, "people": people}):
+        for row in session.execute(text(sql), {"runs": run if isinstance(run, list) else [run],
+                                               "stores": stores, "people": people}):
             digest.update(json.dumps(list(row), default=_json_default).encode())
     return digest.hexdigest()
 
@@ -60,10 +61,10 @@ def _fingerprint(records):
     return sha256(json.dumps(records, default=_json_default, sort_keys=True).encode()).hexdigest()
 
 
-def track_schedule_changes(session, label, *, pmt_run=None):
+def track_schedule_changes(session, label, *, pmt_run=None, publication=False):
     """Capture only ORM rows touched by this transaction, including intermediate flushes."""
     original = {}
-    tables = PMT_TABLES if pmt_run else SCHEDULE_TABLES
+    tables = PMT_TABLES if pmt_run or publication else SCHEDULE_TABLES
     if pmt_run:
         # Keep read-only reconciliation snapshots outside the reversible rows.
         session.flush()
@@ -80,17 +81,39 @@ def track_schedule_changes(session, label, *, pmt_run=None):
 
     @event.listens_for(session, "after_flush")
     def created(active, context):
+        nonlocal pmt_run
         for obj in active.new:
             name = obj.__table__.name
+            if publication or pmt_run:
+                if name in {"pmt_schedule_runs", "schedules"} and obj.status == "Snapshot":
+                    continue
+                if name == "schedule_items" and obj.schedule_source == "PMT Reconciliation Old Schedule Snapshot":
+                    continue
+                if publication and name == "pmt_schedule_runs":
+                    pmt_run = obj.id
             if name in tables:
                 original.setdefault(name, {}).setdefault(obj.id, None)
 
     @event.listens_for(session, "before_commit")
     def save(active):
         active.flush()
+        if publication and not pmt_run:
+            raise TerritoryConflict("Could not identify the published cycle.")
         changes = {}
         for name, previous in original.items():
             current = _records(active, name, previous)
+            # On undo keep the entire newly published route as read-only history.
+            # Existing stops displaced during publication regain their exact prior state.
+            if publication:
+                for key, record in current.items():
+                    if previous[key] is not None:
+                        continue
+                    if name == "pmt_schedule_runs":
+                        previous[key] = dict(record, status="Snapshot")
+                    elif name == "schedules":
+                        previous[key] = dict(record, status="Snapshot", schedule_type="PMT Reconciliation Snapshot")
+                    elif name == "schedule_items":
+                        previous[key] = dict(record, schedule_source="PMT Reconciliation Old Schedule Snapshot")
             ids = sorted(key for key, value in previous.items() if current.get(key) != value)
             if ids:
                 changes[name] = {
@@ -214,6 +237,8 @@ def _analytics_review(row, saved, slug, export):
             return work_order_workbook(columns, ({name: item.get(name) for name in columns} for item in matching))
     if export is not None:
         raise TerritoryConflict("Review the current undo point before downloading.")
+    if row["action_label"] == "PMT cycle assignment changes":
+        raise TerritoryConflict("This older undo point omits the published route. Review the schedule and assignments together.")
     return {"available": True, "label": row["action_label"], "created": row["created_at"],
             "analytics": counts, "part_size": WORK_ORDER_EXPORT_SIZE, "version": version}
 
@@ -252,7 +277,9 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
     if targeted and isinstance(saved, dict):
         if "_pmt" in saved:
             pmt = saved.pop("_pmt")
-            if (not isinstance(pmt, dict) or type(pmt.get("run")) is not int or pmt["run"] <= 0
+            scope = pmt.get("run") if isinstance(pmt, dict) else None
+            runs = scope if isinstance(scope, list) else [scope]
+            if (not runs or any(type(key) is not int or key <= 0 for key in runs)
                     or set(saved) - PMT_TABLES):
                 raise TerritoryConflict(INCOMPATIBLE)
         elif set(saved) - SCHEDULE_TABLES:
@@ -287,6 +314,17 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
                 "tables": summary, "version": digest.hexdigest(), **({"targeted": True} if targeted else {})}
     if payload.get("version") != digest.hexdigest():
         raise TerritoryConflict("Workspace records changed. Review the latest undo point again.")
+    if pmt and "stores" in changes:
+        from src.models import Store
+        from src.territory_assignments import record_pmt_assignment_change
+        for prior in changes["stores"][0]:
+            store = session.get(Store, prior["id"])
+            if store is None:
+                raise TerritoryConflict(INCOMPATIBLE)
+            record_pmt_assignment_change(session, store, store.assigned_pmt_employee_id,
+                                         prior["assigned_pmt_employee_id"], "React PMT publication undo",
+                                         "Restored", f"undo-{row['id']}", actor=actor["username"])
+        session.flush()
     # Both ends can be new or missing. Stage the nullable drop-ship reference
     # only for rows in the reviewed change and restore it after stores exist.
     deferred = []

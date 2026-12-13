@@ -7,6 +7,14 @@ import 'leaflet/dist/leaflet.css'
 const STREET_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 export const ROUTE_COLORS = ['#058260', '#2563eb', '#b54d14', '#8b5cf6']
 const FALLBACK_VIEW = [39.8, -84.9]
+// Leaflet 1.9 can redraw synchronously on resize while a previous frame is
+// queued. Cancel that frame before the renderer forgets its handle on redraw.
+const MapCanvas = L.Canvas.extend({
+  _redraw() {
+    L.Util.cancelAnimFrame(this._redrawRequest)
+    if (this._ctx) L.Canvas.prototype._redraw.call(this)
+  },
+})
 const attributes = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>'
 export const located = row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude) &&
   Math.abs(row.latitude) <= 90 && Math.abs(row.longitude) <= 180
@@ -80,7 +88,7 @@ export default function GeographicMap({
 
   useEffect(() => {
     const map = L.map(container.current, {
-      minZoom: 3, maxZoom: 19, zoomControl: false, preferCanvas: true,
+      minZoom: 3, maxZoom: 19, zoomControl: false, renderer: L.Browser.canvas ? new MapCanvas() : undefined,
       scrollWheelZoom: true, worldCopyJump: true, zoomAnimation: false,
     }).setView(FALLBACK_VIEW, 5)
     mapRef.current = map

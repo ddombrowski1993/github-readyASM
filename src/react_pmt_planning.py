@@ -352,6 +352,8 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         raise TerritoryConflict("The draft or saved schedules changed. Review publication again.")
     if payload["blocked"]:
         raise TerritoryConflict(payload["blocked"])
+    from src.react_undo import track_schedule_changes
+    track_schedule_changes(session, "Publish PMT cycle", publication=True)
     if owner_changes:
         if data.get("confirm_assignments") is not True or payload["issues"]:
             raise TerritoryConflict("Resolve coverage issues and confirm PMT ownership changes separately.")
@@ -407,8 +409,6 @@ def save_draft_owners(session, changes, actor):
     from uuid import uuid4
 
     batch = uuid4().hex
-    write_undo_snapshot(session.connection(), ["stores", "teams", "map_areas", "pmt_assignment_changes"],
-                        "PMT cycle assignment changes")
     for target in sorted({row["target"] for row in changes}):
         expected = [row for row in changes if row["target"] == target]
         saved = assignment_changes(session, {"layer": "pmt", "target": target, "stores": expected, "confirm": True},

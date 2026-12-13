@@ -39,6 +39,8 @@ export default function WorkspaceUndo({ workspace, name, onExpired, onClose, onR
       })}</div>
     </> : <>
       <h3>{data.label}</h3>
+      {data.label === 'Publish PMT cycle' && <p>The published cycle will remain in history as a read-only snapshot. Displaced stops, backlog and any PMT store transfers from this publication will be reversed together.</p>}
+      {data.label === 'Reconcile PMT schedules' && <p>Undo restores the previous routes and backlog. The review snapshots stay in history and store ownership stays unchanged.</p>}
       <p>Saved {new Date(data.created + 'Z').toLocaleString()}. {data.targeted
         ? 'Only records changed by this schedule action will be restored. Later edits to those records block undo.'
         : 'This restores the listed tables for everyone in this workspace. Later edits will be overwritten and records added since this point will be removed.'} Unsaved forms will close.</p>

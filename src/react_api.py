@@ -2085,6 +2085,9 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
                 if display["overlaps"]:
                     raise ApiError(409, "Resolve overlapping stops before applying this rebuild.")
                 from src.models import AuditLog
+                from src.react_undo import track_schedule_changes
+                affected_runs = sorted({int(key) for key in reviewed["pmt_schedule_run_id"]})
+                track_schedule_changes(session, "Reconcile PMT schedules", pmt_run=affected_runs)
                 result, actual = projection(session, result, selected, start, target, actor["username"], transfer_reason)
                 if result != projected or display != {key: workflows.json_records(frame) for key, frame in actual.items()}:
                     raise ApiError(409, "The rebuild differed from the review. No changes saved. Preview again.")
