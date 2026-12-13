@@ -2983,8 +2983,12 @@ def equipment_compare_snapshots(request):
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         snapshots = {row["id"]: row for row in workflows.reporting_snapshots(session)}
         current = snapshots.get(request.path_params["snapshot"])
+        if current is None:
+            raise ApiError(404, "Reporting snapshot not found.")
+        if "previous" not in request.path_params:
+            return safe_json(workflows.equipment_history(session, snapshots.values(), current, filters))
         previous = snapshots.get(request.path_params["previous"])
-        if current is None or previous is None:
+        if previous is None:
             raise ApiError(404, "Reporting snapshot not found.")
         if (current["id"] == previous["id"] or previous["date"] > current["date"]
                 or any(current[key] != previous[key] for key in ("cycle", "scope", "label"))):
@@ -4511,6 +4515,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/settings", write_equipment_settings, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}", equipment_snapshot),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/sources", equipment_sources),
+        Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/history", equipment_compare_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/compare/{previous:int}", equipment_compare_snapshots),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/planned", equipment_planned_progress),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/report", equipment_report),

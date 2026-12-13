@@ -7380,6 +7380,17 @@ def test_equipment_snapshot_comparison_scope_and_assignee_changes(api_environmen
         assert response.status_code == 200
         result = response.json()
         assert [row["completion"] for row in result["totals"]] == [0, 0.5]
+        history = base + "/1/history"
+        rows = client.get(history).json()
+        assert [row["id"] for row in rows] == [1, 2]
+        for row, original in zip(rows, reversed(result["totals"])):
+            for key in ("total", "open", "eligible", "closed", "completion"):
+                assert row[key] == original[key]
+        assert len(client.get(base + "/2/history").json()) == 1
+        assert client.get(history.replace("/3/", "/4/")).status_code == 403
+        assert client.get(base + "/999/history").status_code == 404
+        scoped = client.get(history, params={"technician": "Second PMT", "equipment": "Bean-to-Cup"}).json()
+        assert [row["completion"] for row in scoped] == [None, 0]
         assert result["changed_assignees"] == 1
         assert (result["relationships_added"], result["relationships_absent"]) == (1, 1)
         assert (result["new_people"], result["missing_people"]) == (["field technician"], ["second pmt"])

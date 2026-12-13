@@ -1585,7 +1585,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
         filters={scheduleFilters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired}
         onStore={lookup} />
     </details>
-    <EquipmentSnapshotHistory key={JSON.stringify([filters, overviewTech])} initialTech={overviewTech} path={base + '/' + snapshot.id + '/compare/'} snapshot={snapshot}
+    <EquipmentSnapshotHistory key={JSON.stringify([filters, overviewTech])} initialTech={overviewTech} path={base + '/' + snapshot.id} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
     <details id="equipment-reports" className="panel" ref={reportPanel}><summary>Generate equipment reports</summary>
       <EquipmentReports activation={jump?.section === 'reports' ? jump : null} key={JSON.stringify([filters, overviewTech, referenceRevision, reportPreset?.revision])} path={base + '/' + snapshot.id + '/report'}
@@ -2377,9 +2377,25 @@ function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpire
   const peers = compatible.filter(row => row.id !== snapshot.id && row.date <= snapshot.date)
   const params = new URLSearchParams({ ...filters, ...(technician && { technician }), ...(status && { status }) })
   if (!status) params.delete('status')
-  const { data, error } = useResource(peer ? path + peer + '?' + params : null, onExpired)
+  const [expanded, setExpanded] = useState(false)
+  const trend = useResource(expanded && peers.length ? path + '/history?' + params : null, onExpired)
+  const { data, error } = useResource(peer ? path + '/compare/' + peer + '?' + params : null, onExpired)
   const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%'
-  return <details id="equipment-history" className="panel"><summary>Snapshot history and comparison</summary>
+  return <details id="equipment-history" className="panel" onToggle={event => setExpanded(event.currentTarget.open)}><summary>Snapshot history and comparison</summary>
+    {expanded && peers.length > 0 && <>
+      <h3>Completion through {snapshot.date}</h3>
+      <p className="thresholds">Each snapshot shows closed orders out of eligible orders in the selected scope. Choose a previous snapshot to compare it with #{snapshot.id}.</p>
+      {trend.data ? <div className="rankings" aria-label="Snapshot completion history">
+        {trend.data.map(row => <button key={row.id} className="rank-row equipment-rank"
+          disabled={row.id === snapshot.id} aria-pressed={String(row.id) === peer} onClick={() => setPeer(String(row.id))}>
+          <b>{row.date} · #{row.id}</b>
+          <span className="progress" aria-hidden="true"><span style={{ width: (row.completion ?? 0) * 100 + '%' }} /></span>
+          <strong>{row.completion == null ? 'Unavailable' : percent(row.completion)}</strong>
+          <small>{row.total ? row.closed + ' of ' + row.eligible + ' eligible · ' + row.open + ' open' : 'No matching orders'}</small>
+        </button>)}
+      </div> : <Pending error={trend.error} />}
+      <h3>Workbook totals before filters</h3>
+    </>}
     <Grid id="id" rows={compatible.map((row, index) => ({ ...row, state: index === 0 ? 'Active' : 'Historical',
       imported_at: row.imported_at ? new Date(row.imported_at).toLocaleString() : null }))}
       columns={{ date: 'Data as of', id: 'Snapshot', state: 'Status', work_orders: 'Work orders',

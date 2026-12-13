@@ -109,6 +109,24 @@ def work_orders(session, snapshot_id):
     return pd.read_sql(query, session.connection())
 
 
+def snapshot_history_counts(session, ids, filters):
+    """Count only matched statuses, keeping imported work-order detail on the server."""
+    orders = EquipmentWorkOrder
+    names = [key for key in ("director", "rsm", "asm", "technician") if key in filters]
+    fields = [orders.snapshot_id, orders.status, *(getattr(orders, key) for key in names)]
+    query = select(*fields, func.count()).where(orders.snapshot_id.in_(ids))
+    for key in ("equipment", "status"):
+        if key in filters:
+            query = query.where(getattr(orders, key) == filters[key])
+    result = {identifier: {} for identifier in ids}
+    expected = [filters[key].casefold() for key in names]
+    for identifier, status, *values, count in session.execute(query.group_by(*fields)).yield_per(500):
+        if [value.casefold() for value in values] == expected:
+            counts = result[identifier]
+            counts[status] = counts.get(status, 0) + count
+    return result
+
+
 def snapshot_status_counts(session, snapshot_id):
     query = select(EquipmentWorkOrder.status, func.count()).where(EquipmentWorkOrder.snapshot_id == snapshot_id)
     return dict(session.execute(query.group_by(EquipmentWorkOrder.status)).all())

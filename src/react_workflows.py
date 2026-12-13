@@ -212,18 +212,28 @@ def equipment_snapshot_comparison(session, previous, current, filters):
     return result
 
 
+def equipment_status_totals(counts):
+    eligible = sum(counts.get(status, 0) for status in metrics.ELIGIBLE)
+    closed = counts.get(metrics.CLOSED, 0)
+    return {"total": sum(counts.values()), "closed": closed, "eligible": eligible,
+            "open": sum(counts.get(status, 0) for status in metrics.OPEN),
+            "completion": closed / eligible if eligible else None}
+
+
+def equipment_history(session, snapshots, current, filters):
+    rows = [row for row in snapshots if row["date"] <= current["date"]
+            and all(current[key] == row[key] for key in ("cycle", "scope", "label"))]
+    counts = equipment_storage.snapshot_history_counts(session, [row["id"] for row in rows], filters)
+    return [{"id": row["id"], "date": row["date"], **equipment_status_totals(counts[row["id"]])}
+            for row in rows]
+
+
 def dashboard_equipment(session, snapshot, filters, detailed):
     """Return only summaries. Keep expensive hierarchy and release analysis opt-in."""
     info = {key: snapshot[key] for key in ("id", "date", "cycle", "scope", "label")}
     if not detailed:
         counts = equipment_storage.snapshot_status_counts(session, snapshot["id"])
-        eligible = sum(counts.get(status, 0) for status in metrics.ELIGIBLE)
-        closed = counts.get(metrics.CLOSED, 0)
-        return {"snapshot": info, "totals": {
-            "total": sum(counts.values()), "closed": closed, "eligible": eligible,
-            "open": sum(counts.get(status, 0) for status in metrics.OPEN),
-            "completion": closed / eligible if eligible else None,
-        }}
+        return {"snapshot": info, "totals": equipment_status_totals(counts)}
 
     frame, config = equipment_reporting_data(session, snapshot)
     choices = {}
