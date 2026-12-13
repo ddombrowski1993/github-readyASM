@@ -639,7 +639,7 @@ def latest_undo_snapshot():
         return None
 
 
-def restore_latest_undo_snapshot():
+def restore_latest_undo_snapshot(expected_id=None):
     schema = ensure_workspace_schema()
     engine = get_engine(get_database_url(), schema=schema)
     ensure_undo_table(engine)
@@ -659,16 +659,24 @@ def restore_latest_undo_snapshot():
         ).mappings().first()
         if not row:
             return False, "There is no saved change to undo."
+        if expected_id is not None and row["id"] != expected_id:
+            return False, "The latest change has changed. Review it again."
         if row["action_label"] == "Work order import v1":
             return False, "Review this upload in React Undo last change to archive and reverse it safely."
-        snapshot = json.loads(row["snapshot_json"])
+        try:
+            snapshot = json.loads(row["snapshot_json"])
+        except (TypeError, ValueError):
+            return False, "The saved change is unreadable. Nothing was changed."
+        if not isinstance(snapshot, dict):
+            return False, "The saved change is unreadable. Nothing was changed."
         if row["action_label"] == "PMT cycle assignment changes":
             return False, "This older undo point omits the published route. Review the schedule and assignments together."
         if (row["action_label"] == "PM work order upload" and "pm_work_order_snapshots" in snapshot
                 and "pm_work_order_upload_runs" not in snapshot):
             return False, "This older undo point lacks upload history. Nothing was changed."
-        if "schedule_changes_v1" in snapshot:
+        if conn.dialect.name == "postgresql" or "schedule_changes_v1" in snapshot:
             from sqlalchemy.orm import Session
+            from src.auth import accessible_accounts
             from src.react_undo import latest
 
             context = get_effective_account_context()
@@ -676,20 +684,33 @@ def restore_latest_undo_snapshot():
             username = context.get("authenticated_account_slug")
             if not username or not slug or schema != "fp_" + slug or conn.dialect.name != "postgresql":
                 return False, "Select the original workspace to review this change."
-            actor = {"username": username}
             try:
                 with Session(bind=conn, join_transaction_mode="create_savepoint") as active:
                     active.execute(text("set local lock_timeout = '2s'"))
+                    users = active.execute(text("""
+                        select id, username, account_slug, account_role, manager_user_id, active
+                        from public.app_users order by id for share
+                    """)).mappings().all()
+                    actor = next((user for user in users if user["account_slug"] == username
+                                  and str(user["id"]) == str(context.get("authenticated_user_id"))
+                                  and user["active"]), None)
+                    if not actor or not any(
+                        user["account_slug"] == slug and str(user["id"]) == str(context.get("effective_user_id"))
+                        for user in accessible_accounts(users, actor["id"], actor["account_role"])
+                    ):
+                        return False, "You no longer have access to this workspace."
                     active.execute(text("lock table undo_snapshots in share row exclusive mode"))
                     if active.scalar(text("""select max(id) from undo_snapshots where coalesce(action_label,'')
                             not in ('Archived work order reversal','Work order data part v1')""")) != row["id"]:
                         return False, "The latest change has changed. Review it again."
                     review = latest(active, schema, actor, slug=slug)
-                    if not review.get("targeted"):
+                    if not review.get("tables"):
                         return False, "This change cannot be restored."
                     latest(active, schema, actor, {"version": review["version"], "confirmation": "UNDO"}, slug=slug)
                     active.commit()
-            except (ValueError, SQLAlchemyError, PermissionError):
+            except PermissionError:
+                return False, "Only an administrator can undo this workspace action."
+            except (ValueError, SQLAlchemyError):
                 return False, "A later edit or linked record prevents this undo. No changes were made."
             return True, f"Undid last change: {row['action_label']}"
         table_names = [name for name in sorted_names if name in snapshot]

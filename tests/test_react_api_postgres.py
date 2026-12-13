@@ -1805,15 +1805,37 @@ def test_schedule_undo_legacy_round_trip(api_environment, monkeypatch):
     monkeypatch.setattr(database, "get_database_url", lambda: "fixture")
     monkeypatch.setattr(database, "get_engine", lambda *a, **k: api_environment)
     monkeypatch.setattr(database, "ensure_undo_table", lambda engine: None)
-    context = {"authenticated_account_slug": "manager", "effective_account_slug": "outside"}
+    context = {"authenticated_account_slug": "manager", "effective_account_slug": "outside",
+               "authenticated_user_id": 2, "effective_user_id": 3}
     monkeypatch.setattr(database, "get_effective_account_context", lambda: context)
     assert not database.restore_latest_undo_snapshot()[0]
     context["effective_account_slug"] = "member"
+    assert not database.restore_latest_undo_snapshot(expected_id=99)[0]
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update public.app_users set manager_user_id=null where id=3")
+    assert not database.restore_latest_undo_snapshot()[0]
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update public.app_users set manager_user_id=2 where id=3")
     assert database.restore_latest_undo_snapshot()[0]
     with api_environment.connect() as conn:
         assert conn.scalar(text("select completion_notes from fp_member.schedule_items where id=1")) is None
         assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 0
         assert conn.scalar(text("select count(*) from fp_member.audit_log where description like 'manager reversed%'")) == 1
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("set local search_path to fp_member")
+        database.write_undo_snapshot(conn, ["stores"], "Admin record deletion")
+        conn.exec_driver_sql("update stores set store_name='Edited'")
+    for slug, key in [('manager',2), ('member',3), ('disabled',5), ('outside',4)]:
+        context.update(authenticated_account_slug=slug, authenticated_user_id=key)
+        assert not database.restore_latest_undo_snapshot()[0]
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select store_name from fp_member.stores")) == "Edited"
+    context.update(authenticated_account_slug="admin", authenticated_user_id=1)
+    assert database.restore_latest_undo_snapshot()[0]
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select store_name from fp_member.stores")) == "Member store"
+        assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+        assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 0
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""insert into fp_member.undo_snapshots
             (action_label, table_names, snapshot_json, created_at)
@@ -5382,6 +5404,20 @@ def test_hybrid_pmt_browser(api_environment, tmp_path):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_hybrid_directory_browser(api_environment, tmp_path):
     run_hybrid_browser(tmp_path, "hybrid_directory.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_hybrid_undo_browser(api_environment, tmp_path):
+    from src.database import write_undo_snapshot
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("set local search_path to fp_member")
+        write_undo_snapshot(conn, ["stores"], "Admin record deletion")
+        conn.exec_driver_sql("update stores set store_name='Edited'")
+    run_hybrid_browser(tmp_path, "hybrid_undo.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select store_name from fp_member.stores")) == "Member store"
+        assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 0
+        assert conn.scalar(text("select count(*) from fp_member.audit_log where description like 'admin reversed%'")) == 1
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")

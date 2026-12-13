@@ -1370,9 +1370,10 @@ def sidebar_nav():
         with st.sidebar.expander("Undo Last Change", expanded=False):
             st.caption(f"Last change: {undo_snapshot.get('action_label') or undo_snapshot.get('table_names', '')}")
             st.warning("Undo restores whole saved tables to their prior state. Records created after that undo point can be removed.")
-            confirm_undo = st.text_input("Type UNDO to confirm", key="global_undo_confirm")
-            if st.button("Run Undo", disabled=confirm_undo.strip().upper() != "UNDO", key="global_undo_last_change"):
-                ok, message = restore_latest_undo_snapshot()
+            scope = f"{st.session_state.get('effective_user_id') or st.session_state.get('user_id')}_{undo_snapshot['id']}"
+            confirm_undo = st.text_input("Type UNDO to confirm", key=f"global_undo_confirm_{scope}")
+            if st.button("Run Undo", disabled=confirm_undo.strip().upper() != "UNDO", key=f"global_undo_last_change_{scope}"):
+                ok, message = restore_latest_undo_snapshot(expected_id=undo_snapshot["id"])
                 if ok:
                     st.sidebar.success(message)
                     st.cache_resource.clear()

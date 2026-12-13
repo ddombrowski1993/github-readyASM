@@ -1,0 +1,30 @@
+const {chromium} = require('playwright')
+const assert = require('node:assert/strict')
+const origin = 'http://127.0.0.1:' + Number(process.argv[2])
+;(async()=>{
+  const browser = await chromium.launch()
+  try {
+    for (const user of ['member','manager','admin']) {
+      const page = await browser.newPage({viewport:{width:1500,height:900}})
+      page.setDefaultTimeout(15000)
+      await page.route('**/*',r=>r.request().url().startsWith(origin + '/') ? r.continue() : r.abort())
+      await page.goto(origin + '/?page=Employees&workspace=3')
+      await page.locator('[name=identifier]').fill(user)
+      await page.locator('[name=password]').fill('test-password')
+      await page.getByRole('button',{name:'Sign in',exact:true}).click()
+      await page.locator('a[href*="/legacy/Employees"]').click()
+      const sidebar = page.locator('[data-testid=stSidebar]')
+      await sidebar.getByText('Undo Last Change',{exact:true}).click()
+      const run = sidebar.getByRole('button',{name:'Run Undo',exact:true})
+      assert.ok(await run.isDisabled())
+      const field = sidebar.getByLabel('Type UNDO to confirm')
+      await field.fill('UNDO')
+      await field.press('Enter')
+      await run.click()
+      if (user==='admin') await sidebar.getByText('No undo point saved yet.').waitFor()
+      else await sidebar.getByText('Only an administrator can undo this workspace action.').waitFor()
+      assert.equal(await page.locator('[data-testid=stException]').count(),0)
+      await page.close()
+    }
+  } finally {await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})
