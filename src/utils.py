@@ -925,6 +925,7 @@ def revoke_hybrid_login():
 
 
 _PMT_COMPARISON_KEYS = {
+    "Carryover & Backlog": "pmt_cancelled_technician",
     "Published schedules": "view_schedule_pmt_export_run",
     "PMT Monthly Scheduler": "pmt_manage_selected_run",
     "Schedule reconciliation": "pmt_reconciliation_run_scope",
@@ -936,7 +937,7 @@ def _comparison_run(page, workspace):
             or st.query_params.get("fp_workspace") != str(workspace)
             or st.session_state.get("manager_rollup_active")):
         return None
-    raw = st.query_params.get("fp_run", "")
+    raw = st.query_params.get("fp_technician" if page == "Carryover & Backlog" else "fp_run", "")
     if not raw or len(raw) > 10 or not raw.isascii() or not raw.isdecimal() or raw.startswith("0"):
         return None
     return int(raw) if int(raw) <= 2147483647 else None
@@ -957,7 +958,8 @@ def apply_comparison_run(page, options):
     if run in options:
         st.session_state[_PMT_COMPARISON_KEYS[page]] = run
     else:
-        st.warning("The requested plan is unavailable. Check the selected schedule before editing.")
+        st.warning("The requested technician is unavailable. Review the current assignment list."
+                   if page == "Carryover & Backlog" else "The requested plan is unavailable. Check the selected schedule before editing.")
 
 
 def hybrid_return_link(*, analytics_page=None):
@@ -991,7 +993,7 @@ def hybrid_return_link(*, analytics_page=None):
             params["history"] = "1"
         run = st.session_state.get(_PMT_COMPARISON_KEYS[page], _comparison_run(page, workspace))
         if run and str(run).isdecimal() and 0 < int(run) <= 2147483647:
-            params["run"] = str(run)
+            params["technician" if page == "Carryover & Backlog" else "run"] = str(run)
     destination = "/?" + urlencode(params)
     link_container = st if analytics_page is not None else st.sidebar
     link_container.markdown(

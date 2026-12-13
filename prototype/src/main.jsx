@@ -48,16 +48,18 @@ const legacyPaths = {
 const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
   'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'Manager Playbook', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
 const adminPages = new Set(['Admin controls', 'Settings'])
-const comparisonPages = new Set(['Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment'])
+const comparisonPages = new Set(['Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Manager Playbook', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment', 'Carryover & Backlog'])
 const planPages = new Set(['PMT Monthly Scheduler', 'Schedule reconciliation', 'Published schedules'])
-const legacyUrl = (page, workspace, run, history = false) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
+const legacyUrl = (page, workspace, run, history = false, technician) => '/legacy' + legacyPaths[page] + '?' + new URLSearchParams({
   fp_page: page, ...(workspace ? { fp_workspace: workspace } : {}),
   ...(run && planPages.has(page) ? { fp_run: run } : {}),
   ...(history && page === 'Published schedules' ? { fp_history: '1' } : {}),
+  ...(technician && page === 'Carryover & Backlog' ? { fp_technician: technician } : {}),
 })
 function browserSelection() {
   const params = new URLSearchParams(window.location.search)
-  return { page: params.get('page'), workspace: params.get('workspace'), run: params.get('run'), history: params.get('history') === '1' }
+  return { page: params.get('page'), workspace: params.get('workspace'), run: params.get('run'),
+    technician: params.get('technician'), history: params.get('history') === '1' }
 }
 
 function Login({ enter, startupError }) {
@@ -120,6 +122,10 @@ function App() {
   const rememberRun = useCallback((run, history = false) => setScheduleLink(run ? { workspace, run: String(run), history } : null), [workspace])
   const [drilldown, setDrilldown] = useState(null)
   const context = drilldown?.workspace === workspace ? drilldown : null
+  const rememberTechnician = useCallback((technician, scope) => {
+    setDrilldown({ workspace, technician, scope })
+  }, [workspace])
+  const carryoverTech = page === 'Carryover & Backlog' && context?.technician
   const navigate = (target, run = '', context = null) => {
     setDrilldown(context ? { ...context, workspace } : null)
     setScheduleLink(run ? { workspace, run: String(run) } : null)
@@ -132,14 +138,19 @@ function App() {
     const parameters = new URLSearchParams({ page, workspace })
     if (page === 'Published schedules' && initialRun) parameters.set('run', initialRun)
     if (savedHistory) parameters.set('history', '1')
+    if (carryoverTech) parameters.set('technician', carryoverTech)
     window.history.replaceState(null, '', '/?' + parameters)
-  }, [page, workspace, session, initialRun, savedHistory])
+  }, [page, workspace, session, initialRun, savedHistory, carryoverTech])
   const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null); setDrilldown(null) }, [])
   const loadSession = useCallback(async () => {
     const current = await api('session')
     const requested = browserSelection()
     const allowed = current.workspaces.some(row => row.id === requested.workspace)
     setWorkspace(allowed ? requested.workspace : String(current.user.id))
+    if (allowed && requested.page === 'Carryover & Backlog' && /^[1-9]\d{0,9}$/.test(requested.technician)
+        && Number(requested.technician) <= 2147483647) {
+      setDrilldown({workspace: requested.workspace, technician: requested.technician, scope: 'assigned'})
+    }
     if (allowed && planPages.has(requested.page) && /^[1-9]\d{0,9}$/.test(requested.run) && Number(requested.run) <= 2147483647) {
       setScheduleLink({workspace: requested.workspace, run: requested.run, history: requested.history})
     }
@@ -205,7 +216,7 @@ function App() {
         {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
         <div className="legacy-toolbar">
           {!comparisonPages.has(page) && <small>Some actions on this page are still available only in the legacy interface.</small>}
-          <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
+          <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
@@ -238,7 +249,7 @@ function App() {
           <PmtReconciliation key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} rememberRun={rememberRun} onExpired={expire} />
         </Suspense>}
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire}
-          initialTechnician={context?.technician} initialScope={context?.scope} />}
+          initialTechnician={context?.technician} initialScope={context?.scope} rememberTechnician={rememberTechnician} />}
         {page === 'Report generation' && <Suspense fallback={<p role="status">Loading report generation…</p>}>
           <Reports key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
             preset={context?.filters} />

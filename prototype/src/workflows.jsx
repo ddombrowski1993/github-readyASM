@@ -3406,7 +3406,7 @@ function CarryoverMap({ data, fitKey }) {
 
 const BacklogRotation = lazy(() => import('./PmtRotation'))
 
-export function PmtCarryover({ workspace, onExpired, initialTechnician = '', initialScope = 'all' }) {
+export function PmtCarryover({ workspace, onExpired, initialTechnician = '', initialScope = 'all', rememberTechnician }) {
   const [opened, setOpened] = useState(false)
   const [planning, setPlanning] = useState(false)
   const endpoint = 'workspaces/' + workspace + '/pmt-carryover'
@@ -3419,6 +3419,10 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
   const [revision, setRevision] = useState(0)
   const params = { q: query, scope, ...(technician ? { technician } : {}) }
   const { data, error, pending } = useResource(endpoint + '?' + new URLSearchParams({ ...params, map: showMap, rev: revision }), onExpired, true)
+  const missing = technician && data && !data.summary.some(row => String(row.employee_id) === technician)
+  useEffect(() => {
+    if (data && !pending && !error) rememberTechnician(missing ? '' : technician, scope)
+  }, [rememberTechnician, data, pending, error, missing, technician, scope])
   const rows = data?.details ?? []
   return <>
     <h1>Carryover &amp; Backlog</h1>
@@ -3441,15 +3445,17 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
         }}>Review {row['Current PMT']}</Button>} />
       </Panel>
       <Panel title="Carryover store evidence" action={<SearchBox value={input} onChange={setInput} placeholder="Find store or technician…" />}>
+        {missing && <p role="alert">The selected technician has no current assignments here. Choose another technician.</p>}
         <div className="filterbar">
           <Select label="Technician" value={technician} onChange={value => { setTechnician(value); setPlanning(false) }} options={[
-            { value: '', label: 'All technicians' }, ...data.summary.map(row => ({ value: String(row.employee_id), label: row['Current PMT'] })),
+            { value: '', label: 'All technicians' }, ...(missing ? [{ value: technician, label: 'Unavailable technician' }] : []),
+            ...data.summary.map(row => ({ value: String(row.employee_id), label: row['Current PMT'] })),
           ]} />
           <Select label="Assignment status" value={scope} onChange={value => { setScope(value); setTechnician('') }}
             options={[{ value: 'all', label: 'All stores' }, { value: 'assigned', label: 'Assigned' }, { value: 'unassigned', label: 'Unassigned' }]} />
           <Button onClick={() => setShowMap(value => !value)}>{showMap ? 'Hide carryover map' : 'Show carryover map'}</Button>
           <Button onClick={() => setReviews(value => !value)}>{reviews ? 'Close carryover review' : 'Review status and routing priority'}</Button>
-          <Button disabled={!Number(technician)} onClick={() => setPlanning(value => !value)}>
+          <Button disabled={!Number(technician) || pending || !!missing || !!error} onClick={() => setPlanning(value => !value)}>
             {planning && technician ? 'Close priority planner' : 'Build priority route'}
           </Button>
           {!technician && <small>Select a technician to build a priority route.</small>}

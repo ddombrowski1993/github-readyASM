@@ -177,6 +177,8 @@ def render_cancelled_carryover():
             st.session_state.pop("pmt_carryover_count_selection_previous", None)
     names = {row["employee_id"]: row["Current PMT"] for row in summary}
     names = {None: "All PMTs", **names}
+    from src.utils import apply_comparison_run
+    apply_comparison_run("Carryover & Backlog", names)
     if st.session_state.get("pmt_cancelled_technician") not in names:
         st.session_state.pop("pmt_cancelled_technician", None)
     technician = st.selectbox("Technician filter", names, format_func=names.get, key="pmt_cancelled_technician")

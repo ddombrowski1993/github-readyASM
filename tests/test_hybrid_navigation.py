@@ -51,7 +51,7 @@ st.session_state["effective_user_id"] = 3
 apply_comparison_run({page!r}, [1, 3])
 st.selectbox("Plan", [1, 3], key={key!r})
 """)
-        app.query_params.update(fp_page=page, fp_workspace="3", fp_run="3")
+        app.query_params.update(fp_page=page, fp_workspace="3", fp_run="3", fp_technician="3")
         app.run()
         assert not app.exception and app.selectbox[0].value == 3
         app.selectbox[0].select(1).run()
