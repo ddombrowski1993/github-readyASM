@@ -4308,6 +4308,23 @@ def test_pmt_rotation_browser(api_environment, monkeypatch, tmp_path):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_pmt_staged_previews_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.stores(store_number, latitude, longitude, assigned_pmt_employee_id, active, created_at, updated_at)
+            values ('202',40.1,-82.5,1,true,now(),now()),('303',40.3,-82.1,1,true,now(),now());
+            insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-11',2,2,1,1,'PMT','Scheduled',false,now(),now());
+            update fp_member.pmt_schedule_runs set direction='North to South' where id=1
+        """)
+    run_browser_workflow(monkeypatch, "pmt_previews.cjs")
+    with api_environment.connect() as conn:
+        assert conn.execute(text("select store_id, sequence_number from fp_member.schedule_items order by id")).all() == [(1,1),(2,2)]
+        assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_pmt_import_browser(api_environment, monkeypatch):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""

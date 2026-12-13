@@ -7,7 +7,7 @@ import { Grid } from './workflows'
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const describe = row => [row.date, 'Stop ' + row.position, row.action]
 
-export default function PmtRebuild({ plan, initial, path, onSaved, onExpired }) {
+export default function PmtRebuild({ plan, initial, path, onSaved, onExpired, active, review, setReview }) {
   const people = new Map(plan.people.map(row => [String(row.employee_id), row.technician_name]))
   for (const row of plan.rows) if (row.employee_id != null) people.set(String(row.employee_id), row.technician)
   const first = plan.start.slice(0, 7), last = plan.end.slice(0, 7)
@@ -18,13 +18,21 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired }) 
     start: month >= first && month <= last ? month : first,
     reason: 'Repair PMT schedule from current Areas and Maps assignments.',
   })
-  const [review, setReview] = useState(null)
+  React.useEffect(() => {
+    if (!active) { setConfirmed(false); setShow(false) }
+  }, [active])
   const [show, setShow] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
+  const mounted = React.useRef(false)
+  React.useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const [error, setError] = useState('')
   const counts = review?.counts
   function change(values) {
+    if (busy) return
     setForm(current => ({ ...current, ...values }))
     setReview(null); setConfirmed(false); setError(''); setShow(false)
   }
@@ -35,7 +43,7 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired }) 
         ...form, version: plan.version, ...(save ? { confirm: confirmed, signature: review.signature } : {}),
       })
       if (save) onSaved({ ...result, action: 'rebuild' })
-      else { setReview(result); setConfirmed(false) }
+      else if (mounted.current) { setReview(result); setConfirmed(false) }
     } catch (failure) {
       setReview(null); setConfirmed(false)
       if (failure.status === 401) onExpired()
@@ -69,9 +77,10 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired }) 
         <Stat label="Scheduled elsewhere" value={counts.assigned_scheduled_elsewhere_count} icon={Users} tone="blue" />
       </div>
       <h3>Proposed · {review.rows.length} scheduled · {review.overflow.length} to backlog</h3>
+      <Button disabled={busy} onClick={() => change({})}>Discard rebuild preview</Button>
       {!!review.rows.length && <>
         <Button icon={MapPin} onClick={() => setShow(!show)}>{show ? 'Hide rebuilt route' : 'Show rebuilt route'}</Button>
-        {show && <Suspense fallback={<Pending />}><GeographicMap title="Rebuilt PMT stop order" describe={describe}
+        {show && <Suspense fallback={<Pending />}><GeographicMap title="Rebuilt PMT stop order" describe={describe} numberFor={row => row.position}
           stores={review.rows.map(row => ({ ...row, id: row.store_id, store_number: row.store }))}
           routes={[review.rows.map(row => [row.longitude, row.latitude])]} /></Suspense>}
         <Grid id="store_id" rows={review.rows} columns={{ store: 'Store', action: 'Action', previous: 'Current PMT',

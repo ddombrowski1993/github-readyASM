@@ -8,7 +8,7 @@ const GeographicMap = lazy(() => import('./GeographicMap'))
 const describe = row => [row.address, row.city, row.scheduled_technician || 'No active stop']
 const storeKey = number => String(number).trim().toLowerCase()
 
-export default function PmtAddStops({ plan, path, onSaved, onExpired }) {
+export default function PmtAddStops({ plan, path, onSaved, onExpired, review, setReview, active }) {
   const [form, setForm] = useState({
     employee: plan.people[0].employee_id, direction: plan.directions[0], start: plan.start.slice(0, 7),
     end: plan.end.slice(0, 7), manual: [], auto: false, transfer: false, include_active: false,
@@ -18,9 +18,16 @@ export default function PmtAddStops({ plan, path, onSaved, onExpired }) {
   const [search, setSearch] = useState('')
   const [paste, setPaste] = useState('')
   const [page, setPage] = useState(1)
-  const [review, setReview] = useState(null)
+  React.useEffect(() => {
+    if (!active) { setConfirmed(false); setShowMap(false) }
+  }, [active])
   const [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
+  const mounted = React.useRef(false)
+  React.useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const [error, setError] = useState('')
   const stores = useResource(path + '?' + new URLSearchParams({ employee: form.employee, direction: form.direction }), onExpired)
   const pool = stores.data || []
@@ -30,6 +37,7 @@ export default function PmtAddStops({ plan, path, onSaved, onExpired }) {
   const filtered = available.filter(row => [row.store_number, row.address, row.city, row.scheduled_technician]
     .some(value => value && String(value).toLowerCase().includes(search.trim().toLowerCase())))
   function change(values) {
+    if (busy) return
     setForm(previous => ({ ...previous, ...values }))
     setReview(null); setConfirmed(false); setError('')
   }
@@ -63,7 +71,7 @@ export default function PmtAddStops({ plan, path, onSaved, onExpired }) {
         ...form, version: plan.version, ...(save ? { confirm: confirmed, signature: review.signature } : {}),
       })
       if (save) onSaved({ ...result, action: 'add' })
-      else { setReview(result); setConfirmed(false) }
+      else if (mounted.current) { setReview(result); setConfirmed(false) }
     } catch (failure) {
       setReview(null); setConfirmed(false)
       if (failure.status === 401) onExpired()
@@ -138,6 +146,7 @@ export default function PmtAddStops({ plan, path, onSaved, onExpired }) {
       <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
         Confirm the additions and transfers shown above</label>
       <Button variant="primary" disabled={busy || !confirmed} onClick={() => request(true)}>Apply additions</Button>
+      <Button disabled={busy} onClick={() => change({})}>Discard addition preview</Button>
     </>}
   </Panel>
 }

@@ -126,9 +126,49 @@ function PlanRecords({ plan, path, onExpired }) {
   </section>
 }
 
+function PreviewGrid({ rows, ...props }) {
+  const [requested, setPage] = useState(1)
+  const page = Math.min(requested, Math.max(1, Math.ceil(rows.length / 25)))
+  return <>
+    <Grid {...props} rows={rows.slice((page - 1) * 25, page * 25)} />
+    {rows.length > 25 && <Pager page={page} setPage={setPage} total={rows.length} allowJump />}
+  </>
+}
+
+function ChangePreviews({ additions, rebuild, moves, open }) {
+  const [expanded, setExpanded] = useState(false)
+  return <details className="help-section" onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>Preview pending changes · {[additions, rebuild, moves].filter(Boolean).length}</summary>
+    {expanded && <>
+    <p>Each preview compares against the saved plan. Saving one change refreshes this plan and clears other previews.</p>
+    {additions && <>
+      <h3>Additions and transfers · {additions.rows.length} stops</h3>
+      <PreviewGrid id="store_id" rows={additions.rows} columns={{ technician: 'PMT', store_number: 'Store',
+        'Proposed Date': 'Proposed date', 'Proposed Stop': 'Stop', 'Manual or Auto-Filled': 'Source' }} />
+      <Button onClick={() => open('add')}>Review additions</Button>
+    </>}
+    {rebuild && <>
+      <h3>Rebuild · {rebuild.removed.length} leaving the schedule · {rebuild.overflow.length} in overflow</h3>
+      <PreviewGrid id="store_id" rows={rebuild.rows} columns={{ store: 'Store', action: 'Action', previous: 'Current PMT',
+        was: 'Current date', date: 'Proposed date', position: 'Stop' }} />
+      <Button onClick={() => open('rebuild')}>Review rebuild</Button>
+    </>}
+    {moves && <>
+      <h3>Manual changes · {moves[0].technician}</h3>
+      <PreviewGrid id="schedule_item_id" rows={moves} columns={{ store_number: 'Store', city: 'City', state: 'State',
+        schedule_date: 'Saved date', sequence_number: 'Saved stop', date: 'Proposed date', sequence: 'Proposed stop',
+        status: 'Proposed status', notes: 'Notes' }} />
+    </>}
+    </>}
+  </details>
+}
+
 function Plan({ plan, layers, navigate, ...actions }) {
   const conflictPanel = useRef(null)
   const [tool, setTool] = useState('')
+  const [additions, setAdditions] = useState(null)
+  const [rebuild, setRebuild] = useState(null)
+  const [moves, setMoves] = useState(null)
   const [rebuildId, setRebuildId] = useState('')
   const { counts, rows } = plan
   const people = new Map(rows.filter(row => row.employee_id != null).map(row => [String(row.employee_id), row.technician]))
@@ -169,14 +209,19 @@ function Plan({ plan, layers, navigate, ...actions }) {
         {tool === 'rebuild' ? 'Close rebuild' : 'Rebuild / Balance'}
       </Button>}
     </div>
+    {(additions || rebuild || moves) && <ChangePreviews additions={additions} rebuild={rebuild} moves={moves} open={setTool} />}
     {tool === 'records' && <PlanRecords plan={plan} {...actions} />}
     {tool === 'overview' && <Suspense fallback={<Pending />}><PmtOverview initial={technician} {...actions}
       rebuild={id => { setRebuildId(id); setTool('rebuild') }} /></Suspense>}
-    {tool === 'add' && <Suspense fallback={<Pending />}><PmtAddStops plan={plan} {...actions} /></Suspense>}
+    {(tool === 'add' || additions) && <div hidden={tool !== 'add'}><Suspense fallback={<Pending />}>
+      <PmtAddStops plan={plan} review={additions} setReview={setAdditions} active={tool === 'add'} {...actions} />
+    </Suspense></div>}
     {tool === 'health' && <Suspense fallback={<Pending />}><PmtHealth plan={plan} navigate={navigate}
       reviewConflicts={() => { conflictPanel.current?.focus(); conflictPanel.current?.scrollIntoView({ block: 'center' }) }}
       onRebuild={id => { setRebuildId(id); setTool('rebuild') }} {...actions} /></Suspense>}
-    {tool === 'rebuild' && <Suspense fallback={<Pending />}><PmtRebuild plan={plan} initial={rebuildId} {...actions} /></Suspense>}
+    {(tool === 'rebuild' || rebuild) && <div hidden={tool !== 'rebuild'}><Suspense fallback={<Pending />}>
+      <PmtRebuild plan={plan} initial={rebuildId} review={rebuild} setReview={setRebuild} active={tool === 'rebuild'} {...actions} />
+    </Suspense></div>}
     {tool === 'map' && <Suspense fallback={<Pending />}><PmtMapRoute plan={plan} layers={layers} initial={technician} {...actions} /></Suspense>}
     {people.size ? <>
       <div className="filterbar">
@@ -187,7 +232,7 @@ function Plan({ plan, layers, navigate, ...actions }) {
       {!!protectedRows.length && <details><summary>{protectedRows.length} completed or no longer assigned stops · Read only</summary>
         <Grid id="schedule_item_id" rows={protectedRows} columns={{ store_number: 'Store', schedule_date: 'Date', status: 'Status', notes: 'Notes' }} />
       </details>}
-      {editable.length ? <RouteEditor key={technician + ':' + date} rows={editable} plan={plan} {...actions} />
+      {editable.length ? <RouteEditor key={technician + ':' + date} rows={editable} plan={plan} setMoves={setMoves} {...actions} />
         : <p>No editable stops for this technician in this month.</p>}
     </> : <p>This plan has no active or completed routes.</p>}
     <Cleanup plan={plan} deleting {...actions} />
@@ -340,7 +385,8 @@ function Completions({ rows, busy, edited, submit, reset }) {
 }
 
 
-function RouteEditor({ rows, plan, path, onExpired, onSaved }) {
+function RouteEditor({ rows, plan, path, onExpired, onSaved, setMoves }) {
+  React.useEffect(() => () => setMoves(null), [setMoves])
   const [edits, setEdits] = useState({})
   const [review, setReview] = useState(null)
   const [confirmed, setConfirmed] = useState(false)
@@ -363,6 +409,10 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved }) {
     else segments.push([])
   }
   function stage(next) {
+    setMoves(Object.keys(next).length ? rows.map(row => {
+      const proposed = next[key(row)] || { date: row.schedule_date, sequence: row.sequence_number }
+      return { ...row, ...proposed, status: proposed.remove ? 'Remove' : proposed.status || row.status }
+    }).sort((a, b) => a.sequence - b.sequence) : null)
     setReview(null); setConfirmed(false); setProblem(''); setEdits(next)
   }
   function edit(row, updates) {
@@ -415,7 +465,7 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved }) {
       rows={ordered.slice((page - 1) * 25, page * 25).map(row => {
         const item = values(row)
         const label = ' for store ' + row.store_number
-        return { id: key(row), store: <><strong>{row.store_number}</strong> · {row.city}</>,
+        return { id: key(row), store: <><strong>{row.store_number}</strong> · {[row.city, row.state].filter(Boolean).join(', ')}</>,
           date: <input type="date" aria-label={'Published date' + label} min={plan.start} max={plan.end}
             value={item.date} disabled={busy || item.remove} onChange={e => edit(row, { date: e.target.value })} />,
           sequence: <input type="number" min="1" style={{width: '5rem'}} aria-label={'Published stop' + label}
