@@ -13,11 +13,13 @@ const initial = {
 }
 const readable = value => value.replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase())
 
-export default function Reports({ workspace, role, navigate, onExpired, preset }) {
+export default function Reports({ workspace, role, navigate, onExpired, preset, manager }) {
   const path = 'workspaces/' + workspace + '/reports'
+  const scope = manager ? { reporting_manager: manager } : {}
+  const action = operation => path + '/' + operation + (manager ? '?' + new URLSearchParams(scope) : '')
   const [template, setTemplate] = useState('Custom')
   const [form, setForm] = useState({ ...initial, ...preset })
-  const { data, error } = useResource(path + '?' + new URLSearchParams({ scope: form.scope }), onExpired, true)
+  const { data, error } = useResource(path + '?' + new URLSearchParams({ ...scope, scope: form.scope }), onExpired, true)
   const [report, setReport] = useState(null)
   const [recipe, setRecipe] = useState(null)
   const [selectedTable, selectTable] = useState('')
@@ -46,7 +48,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset }
     setBusy(true)
     setProblem('')
     try {
-      const result = await post(path + '/preview', form)
+      const result = await post(action('preview'), form)
       setReport(result)
       setDetail(null)
       setRecipe(form)
@@ -62,7 +64,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset }
     setBusy(true)
     setProblem('')
     try {
-      setDetail(await post(path + '/detail', { ...recipe, table: selectedTable, page }))
+      setDetail(await post(action('detail'), { ...recipe, table: selectedTable, page }))
     } catch (failure) {
       if (failure.status === 401) onExpired()
       else setProblem(failure.message)
@@ -73,7 +75,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset }
     setBusy(true)
     setProblem('')
     try {
-      const response = await fetch('/api/' + path + '/' + format, {
+      const response = await fetch('/api/' + action(format), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(recipe),
       })
       if (response.status === 401) { onExpired(); return }
@@ -105,9 +107,9 @@ export default function Reports({ workspace, role, navigate, onExpired, preset }
   const table = detail?.name === selectedTable ? detail : report?.tables.find(item => item.name === selectedTable)
   const chartTable = report?.tables.find(item => item.total && item.columns.includes('Count'))
   return <>
-    <details className="panel"><summary>Upload weekly PM report</summary>
+    {!manager && <details className="panel"><summary>Upload weekly PM report</summary>
       <Suspense fallback={<Pending />}><WeeklyPmUpload path={path + '/weekly-pm'} onExpired={onExpired} /></Suspense>
-    </details>
+    </details>}
     <Panel title="Generate an operations report"
       action={<Button onClick={() => navigate('Work Order Analytics')}>Open Work Order Analytics</Button>}>
       {error && <Pending error={error} />}

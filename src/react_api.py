@@ -1497,7 +1497,7 @@ def reports_options(request):
     scope = request.query_params.get("scope", "workspace")
     engine = request.app.state.engine
     if scope == "managed":
-        query, unavailable, _ = managed_reports_query(engine, actor)
+        query, unavailable, _ = managed_reports_query(engine, actor, request)
         return JSONResponse({**react_reports.properties(query, managed=True), "unavailable": unavailable})
     if scope != "workspace":
         raise ApiError(400, "Choose a valid report scope.")
@@ -1505,12 +1505,12 @@ def reports_options(request):
         return JSONResponse({**react_reports.properties(react_reports.workspace_query(session)), "unavailable": []})
 
 
-def managed_reports_query(engine, actor):
+def managed_reports_query(engine, actor, request):
     from src import react_reports
 
     if actor["account_role"] not in {"Manager", "Admin"}:
         raise ApiError(403, "Only managers and administrators can report across managed workspaces.")
-    allowed = allowed_accounts(engine, actor)
+    allowed, root = managed_register_scope(request, actor, allowed_accounts(engine, actor))
     with engine.connect() as connection:
         profile = connection.execute(text("""
             select id, to_jsonb(u)->>'position_title' as position_title, to_jsonb(u)->>'s_number' as s_number,
@@ -1518,7 +1518,7 @@ def managed_reports_query(engine, actor):
             from public.app_users u where id = any(:ids)
         """), {"ids": [row["id"] for row in allowed]}).mappings()
         by_id = {row["id"]: dict(row) for row in profile}
-    return react_reports.managed_query(engine, [{**row, **by_id.get(row["id"], {})} for row in allowed], actor["id"])
+    return react_reports.managed_query(engine, [{**row, **by_id.get(row["id"], {})} for row in allowed], root)
 
 
 async def reports_generate(request):
@@ -1540,8 +1540,11 @@ def process_reports(request, body):
     name = actor["email"] or actor["username"]
     try:
         if scope == "managed":
-            query, unavailable, manager_data = managed_reports_query(engine, actor)
-            report = react_reports.generate(query, body, actor=name, label="Managed workspaces",
+            query, unavailable, manager_data = managed_reports_query(engine, actor, request)
+            label = "Managed workspaces"
+            if request.query_params.get("reporting_manager"):
+                label += " · Manager #" + request.query_params["reporting_manager"]
+            report = react_reports.generate(query, body, actor=name, label=label,
                                             rollup=True, manager_data=manager_data)
             if unavailable:
                 report["insights"].append("Reporting data was unavailable for " + ", ".join(unavailable) + ".")
@@ -1598,7 +1601,8 @@ def weather_forecast(request):
     if scope == "managed":
         if actor["account_role"] not in {"Manager", "Admin"}:
             raise ApiError(403, "Only managers and administrators can view managed weather.")
-        accounts = [row for row in allowed if row["id"] != actor["id"]]
+        permitted, root = managed_register_scope(request, actor, allowed)
+        accounts = [row for row in permitted if row["id"] != root]
     elif scope == "workspace":
         accounts = [row for row in allowed if str(row["id"]) == request.path_params["workspace"]]
     else:
@@ -3486,17 +3490,19 @@ def managed_account_details(engine, user):
         """), {"permitted": sorted(permitted)}).mappings()]
 
 
-def managed_register_scope(request, user):
+def managed_register_scope(request, user, accounts=None):
     from src.react_management import managed_scope
 
-    accounts = managed_account_details(request.app.state.engine, user)
+    if accounts is None:
+        accounts = managed_account_details(request.app.state.engine, user)
     selected = request.query_params.get("reporting_manager")
     if selected is None:
         return accounts, user["id"]
     if not selected or len(request.query_params.getlist("reporting_manager")) != 1:
         raise ApiError(400, "Choose one reporting manager.")
     try:
-        _, root, areas = managed_scope(accounts, user["id"], selected)
+        normalized = [{**row, "role": row.get("role", row.get("account_role"))} for row in accounts]
+        _, root, areas = managed_scope(normalized, user["id"], selected)
     except PermissionError:
         raise ApiError(403, "This management scope is unavailable.") from None
     return list(areas.values()), root

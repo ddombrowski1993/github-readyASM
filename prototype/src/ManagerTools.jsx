@@ -57,13 +57,15 @@ function Comparison({ data, openArea }) {
 }
 
 const registers = {
+  'Manager roll-up report': React.lazy(() => import('./Reports')),
+  'Managed weather': React.lazy(() => import('./Weather')),
   Stores: ManagedStores, Employees: ManagedEmployees, 'Deferred Work Orders': ManagedDeferred,
   'Follow-Ups': ManagedFollowups,
   'Call-Off & PTO': React.lazy(() => import('./Attendance').then(m => ({default: m.ManagedAttendance}))),
   'View Schedule': React.lazy(() => import('./ViewSchedule').then(m => ({default: m.ManagedSchedule}))),
 }
 
-function Overview({ data, navigate, openArea, manager, onExpired }) {
+function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
   const { distinct, unnumbered, totals: t } = data
   const [registerName, setDetail] = useState('')
   const Register = registers[registerName]
@@ -72,7 +74,8 @@ function Overview({ data, navigate, openArea, manager, onExpired }) {
     <div className="filterbar"><Button onClick={() => setDetail('')}>Back to comparison</Button>
       <strong>{data.managers[manager]} · {registerName}</strong></div>
     <React.Suspense fallback={<p role="status">Loading managed records…</p>}>
-      <Register scope={{ reporting_manager: manager }} onExpired={onExpired} />
+      <Register scope={{ reporting_manager: manager }} onExpired={onExpired} workspace={workspace}
+        navigate={navigate} manager={manager} preset={{ scope: 'managed', type: 'Manager Roll-Up' }} initial={{ scope: 'managed' }} />
     </React.Suspense>
   </>
   const total = key => distinct[key] + (unnumbered[key] || 0)
@@ -91,6 +94,8 @@ function Overview({ data, navigate, openArea, manager, onExpired }) {
       </div>
       <Panel title="Field operations" subtitle={data.rows.length + ' available workspaces · Counts follow the original manager report. Overlapping store, employee and available work order numbers count once in the cards above.'}>
         <div className="filterbar">
+          {manager && ['Manager roll-up report','Managed weather'].map(name =>
+            <Button key={name} onClick={managed(name)}>{name}</Button>)}
           <Button onClick={managed('Call-Off & PTO')}>Off today · {total('off')} active · {t['Employees Off Today']} attendance events</Button>
           <Button icon={CalendarDays} onClick={managed('View Schedule')}>Schedule problems · {t['Schedule Problems']}</Button>
         </div>
@@ -199,7 +204,7 @@ function ManagedEquipment({ manager, onExpired, openEquipment }) {
 }
 
 
-export default function ManagerTools({ navigate, onExpired, openArea, openEquipment }) {
+export default function ManagerTools({ navigate, onExpired, openArea, openEquipment, workspace }) {
   const [accounts, setAccounts] = useState(false)
   const [manager, setManager] = useState('')
   const [revision, setRevision] = useState(0)
@@ -220,10 +225,10 @@ export default function ManagerTools({ navigate, onExpired, openArea, openEquipm
           <Button aria-expanded={accounts} onClick={() => setAccounts(!accounts)}>Managed accounts</Button>
         </>}
       </div>
-      {manager && <p>Choose an individual area below for details. Return to all managed areas for organization-wide reports.</p>}
+      {manager && <p>Records, forecasts and reports cover only the areas under this manager.</p>}
     </Panel>
     {accounts && !manager && <ManagedAccountSummary key={revision} onExpired={onExpired} openWorkspace={openArea} />}
-    {data ? <Overview key={manager} data={data} navigate={navigate} openArea={openArea} manager={manager} onExpired={onExpired} /> : <Pending error={error} />}
+    {data ? <Overview key={manager + ':' + workspace} data={data} navigate={navigate} openArea={openArea} manager={manager} workspace={workspace} onExpired={onExpired} /> : <Pending error={error} />}
     {data && <ManagedEquipment key={manager + ':' + revision} manager={manager} onExpired={onExpired} openEquipment={openEquipment} />}
   </>
 }

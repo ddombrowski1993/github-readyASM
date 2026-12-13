@@ -2556,6 +2556,7 @@ def test_large_manager_counts_match_unbatched_report(api_environment):
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_managed_dashboard_browser(api_environment, monkeypatch):
+    seed_weather_provider(api_environment, monkeypatch)
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
             insert into fp_member.calloff_pto(employee_id,event_date,event_type,status,created_at,updated_at)
@@ -7809,6 +7810,32 @@ def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, m
         assert managed.is_success, managed.text
         assert {row["City"] for row in managed.json()["rows"]} == {"Fixture Columbus, Ohio"}
         assert client.get(route.replace("/3/", "/4/")).status_code == 403
+        reports = "/api/workspaces/3/reports"
+        payload = {"scope": "managed", "type": "Manager Roll-Up"}
+        scope = {"reporting_manager": "2"}
+        assert client.get(route, params={"scope": "managed", **scope}).status_code == 403
+        assert client.post(reports + "/xlsx", headers=headers, params=scope, json=payload).status_code == 403
+        assert client.post("/api/login", headers=headers, json={"identifier": "admin", "password": "test-password"}).is_success
+        options = {"scope": "managed", **scope}
+        assert "Outside Erie" in client.get(route, params={"scope": "managed"}).text
+        outlook = client.get(route, params=options)
+        assert "Outside Erie" not in outlook.text and "Fixture Columbus" in outlook.text
+        forecast = client.get(route, params={**options, "format": "xlsx"})
+        rows = str(list(load_workbook(BytesIO(forecast.content), read_only=True).active.values))
+        assert "Outside Erie" not in rows and "Fixture Columbus" in rows
+        assert client.get(reports, params=options).is_success
+        preview = client.post(reports + "/preview", headers=headers, params=scope, json=payload)
+        assert preview.json()["summary"]["Active Stores"] == 1 and "outside Sample" not in preview.text
+        report = client.post(reports + "/xlsx", headers=headers, params=scope, json=payload)
+        workbook = load_workbook(BytesIO(report.content), read_only=True)
+        rows = str([list(sheet.values) for sheet in workbook])
+        assert "member Sample" in rows and "outside Sample" not in rows
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update public.app_users set account_role='User' where id=2")
+        assert client.get(route, params=options).status_code == 403
+        assert client.get(reports, params=options).status_code == 403
+        for action in ("preview", "detail", "xlsx", "pdf", "csv"):
+            assert client.post(reports + "/" + action, headers=headers, params=scope, json=payload).status_code == 403
 
 
 def test_workspace_report_types_preview_details_and_export(api_environment):

@@ -231,7 +231,7 @@ function App() {
         </Suspense>}
         {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />}
         {page === 'Manager tools' && ['Manager', 'Admin'].includes(session.user.role) && <Suspense fallback={<p role="status">Loading managed areas…</p>}>
-          <ManagerTools navigate={navigate} onExpired={expire}
+          <ManagerTools workspace={workspace} navigate={navigate} onExpired={expire}
             openEquipment={source => {
               setWorkspace(source.workspace)
               navigate('equipment')

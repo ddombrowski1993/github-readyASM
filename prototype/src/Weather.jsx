@@ -42,14 +42,14 @@ function dailyHighlights(rows) {
   return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(0, 7)
 }
 
-export default function Weather({ workspace, role, navigate, onExpired, initial }) {
+export default function Weather({ workspace, role, navigate, onExpired, initial, manager }) {
   const [filters, setFilters] = useState({ ...empty, ...initial })
   const [severity, setSeverity] = useState(Object.keys(bands))
   const [page, setPage] = useState(1)
   const [hourly, setHourly] = useState(false)
   const scope = filters.scope
   const path = 'workspaces/' + workspace + '/weather'
-  const base = { ...filters, severity: severity.join(',') }
+  const base = { ...filters, ...(manager ? { reporting_manager: manager } : {}), severity: severity.join(',') }
   const { data, error, pending } = useResource(path + '?' + new URLSearchParams({ ...base, hourly }), onExpired, true)
   function focus(row) {
     const day = dateLabel(row.Date)
