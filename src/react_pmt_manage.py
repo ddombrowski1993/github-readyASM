@@ -267,7 +267,7 @@ def route_comparison(session, run_id, employee, proposal):
     }
 
 
-def candidates(session, run_id, employee, direction):
+def candidates(session, run_id, employee, direction, *, review=False):
     if type(employee) is not int or direction not in (*TERRITORY_DIRECTIONS, "Store number"):
         raise ValueError("Choose an assigned technician and a supported store order.")
     run = session.get(PMTScheduleRun, run_id)
@@ -290,6 +290,23 @@ def candidates(session, run_id, employee, direction):
     frame["already_scheduled"] = frame["scheduled_count"] > 0
     frame["conflict"] = frame["already_scheduled"] & (frame["scheduled_employee_id"] != employee)
     frame["assigned_pmt_employee_id"] = employee
+    if review and frame["conflict"].any():
+        # A store can have several active owners. Never pair a minimum date
+        # with a different technician from the candidate summary.
+        stops = reader.read_query("""
+            select i.id, i.store_id, i.employee_id, e.full_name as technician, i.schedule_date,
+                   i.sequence_number, i.status
+            from schedule_items i left join employees e on e.id=i.employee_id
+            where i.pmt_schedule_run_id=:run and i.work_type='PMT'
+              and i.status=any(cast(:statuses as text[])) and i.store_id=any(cast(:stores as integer[]))
+              and i.employee_id is distinct from :employee
+            order by i.schedule_date, i.sequence_number, i.id
+        """, {"run": run_id, "employee": employee, "statuses": PMT_ACTIVE_STATUS_VALUES,
+              "stores": frame.loc[frame["conflict"], "store_id"].astype(int).tolist()}, session=session)
+        conflicts = {}
+        for stop in json_records(reader.distinguish_technicians(stops)):
+            conflicts.setdefault(stop["store_id"], []).append(stop)
+        frame["conflicting_stops"] = [conflicts.get(store, []) for store in frame["store_id"]]
     return (frame.sort_values("store_number") if direction == "Store number"
             else order_territory_stores(frame, direction))
 
@@ -390,7 +407,7 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
           and (i.store_id=any(cast(:stores as integer[])) or (:replace and i.employee_id=:employee and i.schedule_date>=:start))
         order by i.schedule_date, i.id
     """, {"run": run_id, "stores": selected, "replace": replace, "employee": employee, "start": start}, session=session)
-    affected = impacted[reader.pmt_active_item_mask(impacted)].copy()
+    affected = reader.distinguish_technicians(impacted[reader.pmt_active_item_mask(impacted)].copy())
     if replace:
         if any(day < start for day in affected["schedule_date"]):
             raise TerritoryConflict("A selected store already has work before this replacement. Keep the earlier route intact.")

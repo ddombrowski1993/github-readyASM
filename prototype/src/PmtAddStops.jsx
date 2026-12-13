@@ -67,6 +67,28 @@ function AdditionImpact({ review, plan, employee }) {
   </>
 }
 
+function TransferReview({ pool }) {
+  const [page, setPage] = useState(1)
+  const [search, setSearch] = useState('')
+  const rows = pool.flatMap(store => (store.conflicting_stops || []).map(stop => ({
+    ...stop, technician: stop.technician || 'Unassigned', date: stop.schedule_date.slice(0,10),
+    store: store.store_number, city: store.city, state: store.state, miles: store.distance_from_home,
+    eligibility: store.completed ? 'Completed · excluded' : 'Review transfer',
+  })))
+  if (!rows.length) return null
+  const matches = rows.filter(row => [row.store,row.technician,row.city,row.state,row.date].join(' ')
+    .toLowerCase().includes(search.trim().toLowerCase()))
+  return <details>
+    <summary>Review stops with another PMT · {rows.length}</summary>
+    <p>Each active stop is shown separately. Checking this list does not select stores or change ownership.</p>
+    <SearchBox placeholder="Find conflicting stops…" value={search} onChange={value => { setSearch(value); setPage(1) }} />
+    <Grid id="id" rows={matches.slice((page-1)*25,page*25)} columns={{store:'Store', city:'City', state:'State',
+      technician:'Scheduled PMT', date:'Active date', sequence_number:'Stop', status:'Status', miles:'Home miles',
+      eligibility:'Transfer review'}} />
+    <Pager page={page} setPage={setPage} total={matches.length} allowJump />
+  </details>
+}
+
 function monthIndex(value) {
   const [year, month] = value.split('-').map(Number)
   return year * 12 + month - 1
@@ -101,7 +123,11 @@ export default function PmtAddStops({ plan, path, onSaved, onExpired, review, se
   }, [])
   const [error, setError] = useState('')
   const stores = useResource(path + '?' + new URLSearchParams({ employee: form.employee, direction: form.direction }), onExpired)
-  const pool = stores.data || []
+  const pool = (stores.data || []).map(row => !row.conflicting_stops?.length ? row : {
+    ...row,
+    scheduled_technician: row.conflicting_stops.map(stop => stop.technician || 'Unassigned').join(', '),
+    scheduled_date: row.conflicting_stops.map(stop => stop.schedule_date.slice(0, 10)).join(', '),
+  })
   const available = pool.filter(row => !row.completed && (!row.already_scheduled || (row.conflict ? form.transfer : form.include_active)))
   const indexed = new Map(available.map(row => [row.store_id, row]))
   const selected = form.manual.map(id => indexed.get(id)).filter(Boolean)
@@ -171,7 +197,8 @@ export default function PmtAddStops({ plan, path, onSaved, onExpired, review, se
         <span>Manual selections<b>{selected.length}</b>Scheduled first</span>
         <span>Outside capacity<b>{Math.max(0, available.length - months * form.capacity)}</b>Eligible stores</span></div>}
     {stores.data ? <>
-      <p>{pool.length} assigned · {pool.filter(row => !row.completed && !row.already_scheduled).length} available · {pool.filter(row => row.conflict).length} active with another PMT · {pool.filter(row => row.completed).length} completed this cycle and excluded</p>
+      <p>{pool.length} assigned · {pool.filter(row => !row.completed && !row.already_scheduled).length} available · {pool.filter(row => row.already_scheduled).length} already active · {pool.filter(row => row.conflict).length} active with another PMT · {pool.filter(row => row.completed).length} completed this cycle and excluded</p>
+      <TransferReview key={form.employee} pool={pool} />
       <div className="filterbar">
         <label className="checkbox-row"><input type="checkbox" checked={form.include_active}
           onChange={e => scope({ include_active: e.target.checked })} />Include this technician’s existing stops</label>
@@ -198,7 +225,8 @@ export default function PmtAddStops({ plan, path, onSaved, onExpired, review, se
       {form.auto && <p className="thresholds">Auto-fill considers all eligible stores, including those outside the current search and page.</p>}
       <Grid id="store_id" columns={{ store_number: 'Store', address: 'Address', city: 'City', state: 'State', distance_from_home: 'Home miles',
         scheduled_technician: 'Scheduled PMT', scheduled_date: 'Active date', scheduled_count: 'Active stops' }}
-        rows={shown.map(row => ({ ...row, scheduled_date: row.scheduled_date?.slice(0, 10) }))} action={row =>
+        rows={shown.map(row => ({ ...row, scheduled_date: row.conflicting_stops?.length ? row.scheduled_date :
+          row.scheduled_date?.slice(0, 10) }))} action={row =>
           <Button aria-pressed={marked.has(row.store_id)} onClick={() => toggle(row.store_id)}>{marked.has(row.store_id) ? 'Deselect ' : 'Select '}{row.store_number}</Button>} />
       {filtered.length > size && <Pager page={page} setPage={setPage} total={filtered.length} size={size} allowJump />}
       {!!selected.length && <details><summary>Manual stop order · {selected.length}</summary>

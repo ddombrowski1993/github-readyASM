@@ -2807,7 +2807,7 @@ def pmt_manage_read(request):
                 return JSONResponse(react_pmt_manage.health(session, run, request.query_params))
             if run is not None and "employee" in request.query_params:
                 return JSONResponse(workflows.json_records(react_pmt_manage.candidates(
-                    session, run, int(request.query_params["employee"]), request.query_params.get("direction"),
+                    session, run, int(request.query_params["employee"]), request.query_params.get("direction"), review=True,
                 )))
             return JSONResponse(react_pmt_manage.published(session) if run is None else react_pmt_manage.route(session, run))
         except territories.TerritoryConflict as error:

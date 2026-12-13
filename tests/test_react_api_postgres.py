@@ -4490,6 +4490,34 @@ def test_pmt_transfer_preview_browser(api_environment, monkeypatch):
         assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 3
 
 
+def test_pmt_assignment_conflict_dates_match_each_owner(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update stores set assigned_pmt_employee_id=2;
+            insert into employees(full_name,role,active,created_at,updated_at)
+            values ('Field Technician','PMT',true,now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-01',1,1,2,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-01-08',2,1,3,1,'PMT','Needs Rescheduled',false,now(),now()),
+                   (1,'2027-01-09',3,1,3,1,'PMT','Skipped',false,now(),now()),
+                   (1,'2027-01-11',4,1,3,2,'PMT','Scheduled',false,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-manage/1?employee=2&direction=Store+number"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403
+        row, = client.get(path).json()
+        assert row["scheduled_count"] == 3
+        assert [(stop["technician"],stop["schedule_date"][:10]) for stop in row["conflicting_stops"]] == [
+            ("Field Technician · PMT #3","2027-01-08"), ("Field Technician · PMT #1","2027-01-10")]
+
+
 def test_pmt_add_transfer_and_fill(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
