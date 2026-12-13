@@ -1,3 +1,4 @@
+import { useEnabled } from './availability'
 import React from 'react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { ArrowRight } from 'lucide-react'
@@ -23,6 +24,7 @@ export function EquipmentStatusChart({ totals, select }) {
 }
 
 export default function DashboardCharts({ data, navigate }) {
+  const enabled = useEnabled()
   const overdue = Math.min(data.overdue_followups, data.open_followups)
   const items = [
     { name: 'Overdue', value: overdue, color: '#f97316' },
@@ -30,7 +32,7 @@ export default function DashboardCharts({ data, navigate }) {
   ]
   const overdueRate = data.open_followups ? Math.round(100 * overdue / data.open_followups) : null
   return <div className="dashboard-grid">
-    <Panel title="Follow-up status" subtitle="Open follow-ups in this workspace"
+    {enabled('Follow-Ups') && <Panel title="Follow-up status" subtitle="Open follow-ups in this workspace"
       action={<Button icon={ArrowRight} onClick={() => navigate('Follow-Ups')}>Review</Button>}>
       {overdueRate === null ? <p className="empty">There are no open follow-ups.</p> : <>
         <div className="donut">
@@ -43,10 +45,10 @@ export default function DashboardCharts({ data, navigate }) {
         </div>
         <Progress value={overdueRate} tone="orange" /><p className="thresholds">{overdue} overdue · {overdueRate}% of open follow-ups</p>
       </>}
-    </Panel>
-    <Panel title="Operational priorities" subtitle="Work that needs a decision">
-      <div className="priority"><div><b>{data.deferred_available} available deferred work orders</b><small>Review work available for assignment.</small></div><Button onClick={() => navigate('Deferred Work Orders')}>Review</Button></div>
-      <div className="priority"><div><b>{data.needs_rescheduled} schedule stops need rescheduling</b><small>Check the full schedule before updating dates.</small></div><Button onClick={() => navigate('View Schedule')}>Open schedules</Button></div>
-    </Panel>
+    </Panel>}
+    {(enabled('Deferred Work Orders') || enabled('View Schedule')) && <Panel title="Operational priorities" subtitle="Work that needs a decision">
+      {enabled('Deferred Work Orders') && <div className="priority"><div><b>{data.deferred_available} available deferred work orders</b><small>Review work available for assignment.</small></div><Button onClick={() => navigate('Deferred Work Orders')}>Review</Button></div>}
+      {enabled('View Schedule') && <div className="priority"><div><b>{data.needs_rescheduled} schedule stops need rescheduling</b><small>Check the full schedule before updating dates.</small></div><Button onClick={() => navigate('View Schedule')}>Open schedules</Button></div>}
+    </Panel>}
   </div>
 }

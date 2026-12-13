@@ -29,7 +29,9 @@ apply_theme()
 if not require_login():
     st.stop()
 
-sidebar_nav()
+sidebar_nav(__file__)
+from src.utils import available_tabs, legacy_page_available, module_available
+from src.hybrid_modules import metric_module
 
 status = get_database_status()
 if not status["configured"]:
@@ -55,7 +57,8 @@ if is_all_managed_view():
     rollup_df = manager_rollup_dataframe(effective_rollup_user_id())
     if rollup_df.empty:
         st.warning("No managed areas are assigned to this manager account yet. Ask an admin to assign employees or managers under this account, or claim users from Employees > User Accounts.")
-        st.page_link("pages/2_Employees.py", label="Open Employees")
+        if legacy_page_available("pages/2_Employees.py"):
+            st.page_link("pages/2_Employees.py", label="Open Employees")
         st.stop()
 
     totals = manager_rollup_totals(rollup_df)
@@ -71,6 +74,9 @@ if is_all_managed_view():
         ],
     ]
     for row in metric_rows:
+        row = [card for card in row if legacy_page_available(card[2])]
+        if not row:
+            continue
         cols = st.columns(len(row))
         for col, (label, value, target, action) in zip(cols, row):
             if label in {"Open Follow-Ups", "Overdue Follow-Ups", "Schedule Health Issues", "Employees Off Today"}:
@@ -86,34 +92,42 @@ if is_all_managed_view():
                 col.metric(label, value)
             col.page_link(target, label=action)
 
-    st.subheader("Brand Enhancement")
-    be1, be2, be3 = st.columns(3)
-    be1.metric("Scheduled Today", totals.get("Brand Scheduled Today", 0))
-    be1.page_link("pages/12_View_Schedule.py", label="View Brand Today")
-    be2.metric("Completed This Week", totals.get("Brand Completed This Week", 0))
-    be2.page_link("pages/12_View_Schedule.py", label="View Brand Completed")
-    with be3:
-        metric_help_card("Delayed / Needs Rescheduled", totals.get("Brand Delayed", 0), "Brand Enhancement items with exception statuses such as Needs Rescheduled, Rescheduled, Rain Delay, Not Completed, Skipped, or Cancelled.")
+    if module_available("BET Scheduler"):
+        st.subheader("Brand Enhancement")
+        be1, be2, be3 = st.columns(3)
+        be1.metric("Scheduled Today", totals.get("Brand Scheduled Today", 0))
+        if legacy_page_available("pages/12_View_Schedule.py"):
+            be1.page_link("pages/12_View_Schedule.py", label="View Brand Today")
+        be2.metric("Completed This Week", totals.get("Brand Completed This Week", 0))
+        if legacy_page_available("pages/12_View_Schedule.py"):
+            be2.page_link("pages/12_View_Schedule.py", label="View Brand Completed")
+        with be3:
+            metric_help_card("Delayed / Needs Rescheduled", totals.get("Brand Delayed", 0), "Brand Enhancement items with exception statuses such as Needs Rescheduled, Rescheduled, Rain Delay, Not Completed, Skipped, or Cancelled.")
 
-    st.subheader("Calibration")
-    cal1, cal2, cal3 = st.columns(3)
-    cal1.metric("Scheduled Today", totals.get("Calibration Scheduled Today", 0))
-    cal1.page_link("pages/12_View_Schedule.py", label="View Calibration Today")
-    cal2.metric("Completed This Week", totals.get("Calibration Completed This Week", 0))
-    cal2.page_link("pages/12_View_Schedule.py", label="View Calibration Completed")
-    with cal3:
-        metric_help_card("Delayed / Needs Rescheduled", totals.get("Calibration Delayed", 0), "Calibration items with exception statuses such as Needs Rescheduled, Rescheduled, Rain Delay, Not Completed, Skipped, or Cancelled.")
+    if module_available("Calibration"):
+        st.subheader("Calibration")
+        cal1, cal2, cal3 = st.columns(3)
+        cal1.metric("Scheduled Today", totals.get("Calibration Scheduled Today", 0))
+        if legacy_page_available("pages/12_View_Schedule.py"):
+            cal1.page_link("pages/12_View_Schedule.py", label="View Calibration Today")
+        cal2.metric("Completed This Week", totals.get("Calibration Completed This Week", 0))
+        if legacy_page_available("pages/12_View_Schedule.py"):
+            cal2.page_link("pages/12_View_Schedule.py", label="View Calibration Completed")
+        with cal3:
+            metric_help_card("Delayed / Needs Rescheduled", totals.get("Calibration Delayed", 0), "Calibration items with exception statuses such as Needs Rescheduled, Rescheduled, Rain Delay, Not Completed, Skipped, or Cancelled.")
 
-    st.subheader("PMT Monthly Progress")
-    pm1, pm2, pm3, pm4 = st.columns(4)
-    pm1.metric("Scheduled This Month", totals.get("PMT Scheduled This Month", 0))
-    pm1.page_link("pages/12_View_Schedule.py", label="View PMT Schedule")
-    with pm2:
-        metric_help_card("Carryover Stores", totals.get("PMT Carryover Stores", 0), "PMT schedule items in the current month marked Not Completed, Needs Rescheduled, Rescheduled, Rain Delay, or Skipped. These are the items that carried over into the next cycle.")
-    with pm3:
-        metric_help_card("Stores Not Scheduled", totals.get("PMT Stores Not Scheduled", 0), "Assigned PMT stores that did not fit into the selected/latest PMT schedule period because capacity was too low.")
-    with pm4:
-        metric_help_card("Overdue Stores", totals.get("PMT Overdue Stores", 0), "PMT backlog stores marked Overdue or missed for multiple cycles. These need review before the next rotation.")
+    if module_available("PMT Monthly Scheduler"):
+        st.subheader("PMT Monthly Progress")
+        pm1, pm2, pm3, pm4 = st.columns(4)
+        pm1.metric("Scheduled This Month", totals.get("PMT Scheduled This Month", 0))
+        if legacy_page_available("pages/12_View_Schedule.py"):
+            pm1.page_link("pages/12_View_Schedule.py", label="View PMT Schedule")
+        with pm2:
+            metric_help_card("Carryover Stores", totals.get("PMT Carryover Stores", 0), "PMT schedule items in the current month marked Not Completed, Needs Rescheduled, Rescheduled, Rain Delay, or Skipped. These are the items that carried over into the next cycle.")
+        with pm3:
+            metric_help_card("Stores Not Scheduled", totals.get("PMT Stores Not Scheduled", 0), "Assigned PMT stores that did not fit into the selected/latest PMT schedule period because capacity was too low.")
+        with pm4:
+            metric_help_card("Overdue Stores", totals.get("PMT Overdue Stores", 0), "PMT backlog stores marked Overdue or missed for multiple cycles. These need review before the next rotation.")
 
     st.subheader("Work Group Readiness")
     wg1, wg2, wg3, wg4 = st.columns(4)
@@ -164,8 +178,9 @@ if is_all_managed_view():
         "Calibration Techs With Zero Stores",
         "Database Status",
     ]
+    breakdown_cols = [key for key in breakdown_cols if not metric_module(key) or module_available(metric_module(key))]
     st.dataframe(
-        rollup_df[breakdown_cols].sort_values("Active Stores", ascending=False),
+        rollup_df.sort_values("Active Stores", ascending=False)[breakdown_cols],
         use_container_width=True,
         hide_index=True,
     )
@@ -214,7 +229,8 @@ st.markdown(
 )
 
 from src.bet_service_dashboard import render_bet_service_dashboard
-render_bet_service_dashboard()
+if module_available("Brand Enhancement"):
+    render_bet_service_dashboard()
 
 today = date.today()
 
@@ -251,117 +267,139 @@ calibration_week_label = services["calibration"]["dates"]
 deferred_week_label = services["deferred"]["dates"]
 
 st.subheader("Today's Scheduled Work")
-today_cols = st.columns(4)
-today_cols[0].metric("Brand Enhancement Scheduled Today", int(daily_row.get("brand_today", 0) or 0))
-today_cols[0].page_link("pages/12_View_Schedule.py", label="View Brand Today")
-today_cols[1].metric("Calibration Scheduled Today", int(daily_row.get("calibration_today", 0) or 0))
-today_cols[1].page_link("pages/12_View_Schedule.py", label="View Calibration Today")
-with today_cols[2]:
-    metric_help_card(
-        "Brand Delayed / Needs Rescheduled",
-        int(daily_row.get("brand_delayed", 0) or 0),
-        "All Brand Enhancement schedule items with exception statuses, rain-delay flags, or active rows pushed from their original date.",
-    )
-today_cols[2].page_link("pages/12_View_Schedule.py", label="Review Brand Issues")
-with today_cols[3]:
-    metric_help_card(
-        "Calibration Delayed / Needs Rescheduled",
-        int(daily_row.get("calibration_delayed", 0) or 0),
-        "All Calibration schedule items with exception statuses, rain-delay flags, or active rows pushed from their original date.",
-    )
-today_cols[3].page_link("pages/12_View_Schedule.py", label="Review Calibration Issues")
+today_cols = iter(st.columns(max(1, sum(module_available(key) for key in ['BET Scheduler', 'Calibration', 'BET Scheduler', 'Calibration']))))
+if module_available("BET Scheduler"):
+    card = next(today_cols)
+    card.metric("Brand Enhancement Scheduled Today", int(daily_row.get("brand_today", 0) or 0))
+    if legacy_page_available("pages/12_View_Schedule.py"):
+        card.page_link("pages/12_View_Schedule.py", label="View Brand Today")
+if module_available("Calibration"):
+    card = next(today_cols)
+    card.metric("Calibration Scheduled Today", int(daily_row.get("calibration_today", 0) or 0))
+    if legacy_page_available("pages/12_View_Schedule.py"):
+        card.page_link("pages/12_View_Schedule.py", label="View Calibration Today")
+if module_available("BET Scheduler"):
+    card = next(today_cols)
+    with card:
+        metric_help_card(
+            "Brand Delayed / Needs Rescheduled",
+            int(daily_row.get("brand_delayed", 0) or 0),
+            "All Brand Enhancement schedule items with exception statuses, rain-delay flags, or active rows pushed from their original date.",
+        )
+    if legacy_page_available("pages/12_View_Schedule.py"):
+        card.page_link("pages/12_View_Schedule.py", label="Review Brand Issues")
+if module_available("Calibration"):
+    card = next(today_cols)
+    with card:
+        metric_help_card(
+            "Calibration Delayed / Needs Rescheduled",
+            int(daily_row.get("calibration_delayed", 0) or 0),
+            "All Calibration schedule items with exception statuses, rain-delay flags, or active rows pushed from their original date.",
+        )
+    if legacy_page_available("pages/12_View_Schedule.py"):
+        card.page_link("pages/12_View_Schedule.py", label="Review Calibration Issues")
 
 st.subheader("Weekly Completion")
 brand_completed_week = int(daily_row.get("brand_completed_week", 0) or 0)
 calibration_completed_week = int(daily_row.get("calibration_completed_week", 0) or 0)
 deferred_wo_week = int(daily_row.get("deferred_wo_week", 0) or 0)
-week_cols = st.columns(3)
-with week_cols[0]:
-    dashboard_metric_card(
-        "Brand Enhancement Completed This Week",
-        brand_completed_week,
-        f"Counts Brand Enhancement schedule items on these included schedule work dates: {brand_week_label}. Only saved work days are counted. Older schedules without saved work days default to Monday-Friday. Weekly Brand status breakdown: {status_count_text(brand_week_status)}",
-        "#1d4ed8",
-    )
-week_cols[0].page_link("pages/12_View_Schedule.py", label="View Brand Completed")
-with week_cols[1]:
-    dashboard_metric_card(
-        "Calibration Completed This Week",
-        calibration_completed_week,
-        f"Counts Calibration schedule items on these included schedule work dates: {calibration_week_label}. Only saved work days are counted. Older schedules without saved work days default to Monday-Friday. Weekly Calibration status breakdown: {status_count_text(calibration_week_status)}",
-        "#ea580c",
-    )
-week_cols[1].page_link("pages/12_View_Schedule.py", label="View Calibration Completed")
-with week_cols[2]:
-    dashboard_metric_card(
-        "Deferred WOs Scheduled This Week",
-        deferred_wo_week,
-        f"Counts Deferred Work Order schedule items that are not Cancelled or Skipped on these included schedule work dates: {deferred_week_label}. Only saved work days are counted. Older schedules without saved work days default to Monday-Friday. Weekly Deferred WO status breakdown: {status_count_text(deferred_week_status)}",
-        "#7c3aed",
-    )
-week_cols[2].page_link("pages/8_Deferred_Work_Orders.py", label="View Scheduled Deferred WOs")
+week_cols = iter(st.columns(max(1, sum(module_available(key) for key in ['BET Scheduler', 'Calibration', 'Deferred Work Orders']))))
+if module_available("BET Scheduler"):
+    card = next(week_cols)
+    with card:
+        dashboard_metric_card(
+            "Brand Enhancement Completed This Week",
+            brand_completed_week,
+            f"Counts Brand Enhancement schedule items on these included schedule work dates: {brand_week_label}. Only saved work days are counted. Older schedules without saved work days default to Monday-Friday. Weekly Brand status breakdown: {status_count_text(brand_week_status)}",
+            "#1d4ed8",
+        )
+    if legacy_page_available("pages/12_View_Schedule.py"):
+        card.page_link("pages/12_View_Schedule.py", label="View Brand Completed")
+if module_available("Calibration"):
+    card = next(week_cols)
+    with card:
+        dashboard_metric_card(
+            "Calibration Completed This Week",
+            calibration_completed_week,
+            f"Counts Calibration schedule items on these included schedule work dates: {calibration_week_label}. Only saved work days are counted. Older schedules without saved work days default to Monday-Friday. Weekly Calibration status breakdown: {status_count_text(calibration_week_status)}",
+            "#ea580c",
+        )
+    if legacy_page_available("pages/12_View_Schedule.py"):
+        card.page_link("pages/12_View_Schedule.py", label="View Calibration Completed")
+if module_available("Deferred Work Orders"):
+    card = next(week_cols)
+    with card:
+        dashboard_metric_card(
+            "Deferred WOs Scheduled This Week",
+            deferred_wo_week,
+            f"Counts Deferred Work Order schedule items that are not Cancelled or Skipped on these included schedule work dates: {deferred_week_label}. Only saved work days are counted. Older schedules without saved work days default to Monday-Friday. Weekly Deferred WO status breakdown: {status_count_text(deferred_week_status)}",
+            "#7c3aed",
+        )
+    if legacy_page_available("pages/8_Deferred_Work_Orders.py"):
+        card.page_link("pages/8_Deferred_Work_Orders.py", label="View Scheduled Deferred WOs")
 st.caption("Hover over a weekly card to see the date range, statuses counted, and whether saved schedule work days, rain delays, call-offs, pushed work, or other exceptions are affecting the number.")
 
-pmt_month = safe_query(
-    """
-	    select
-	        count(*) as scheduled_this_month,
-	        sum(case when status = 'Completed' then 1 else 0 end) as completed_this_month,
-	        sum(case when status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped') then 1 else 0 end) as not_completed_this_month,
-	        sum(case when status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled') then 1 else 0 end) as exceptions_this_month,
-	        count(distinct employee_id) as technicians_this_month
-    from schedule_items
-    where work_type = 'PMT'
-      and schedule_date >= :month_start
-      and schedule_date < :next_month
-    """,
-    {"month_start": current_month_start, "next_month": next_month_start},
-)
-pmt_row = pmt_month.iloc[0] if not pmt_month.empty else {}
-pmt_scheduled = int(pmt_row.get("scheduled_this_month", 0) or 0)
-pmt_not_completed = int(pmt_row.get("not_completed_this_month", 0) or 0)
+if module_available("PMT Monthly Scheduler"):
+    pmt_month = safe_query(
+        """
+            select
+                count(*) as scheduled_this_month,
+                sum(case when status = 'Completed' then 1 else 0 end) as completed_this_month,
+                sum(case when status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped') then 1 else 0 end) as not_completed_this_month,
+                sum(case when status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled') then 1 else 0 end) as exceptions_this_month,
+                count(distinct employee_id) as technicians_this_month
+        from schedule_items
+        where work_type = 'PMT'
+          and schedule_date >= :month_start
+          and schedule_date < :next_month
+        """,
+        {"month_start": current_month_start, "next_month": next_month_start},
+    )
+    pmt_row = pmt_month.iloc[0] if not pmt_month.empty else {}
+    pmt_scheduled = int(pmt_row.get("scheduled_this_month", 0) or 0)
+    pmt_not_completed = int(pmt_row.get("not_completed_this_month", 0) or 0)
 
-pmt_backlog = safe_query(
-    """
-    select
-        sum(case when status in ('Carryover','Not Completed','Skipped') then 1 else 0 end) as carryover_stores,
-        sum(case when status = 'Not Scheduled' then 1 else 0 end) as not_scheduled_stores,
-        sum(case when status = 'Overdue' or coalesce(cycles_missed, 0) >= 2 then 1 else 0 end) as overdue_stores
-    from pmt_schedule_backlog
-    where status in ('Not Scheduled','Not Completed','Carryover','Overdue','Skipped')
-    """
-)
-pmt_backlog_row = pmt_backlog.iloc[0] if not pmt_backlog.empty else {}
-pmt_not_scheduled = int(pmt_backlog_row.get("not_scheduled_stores", 0) or 0)
-pmt_overdue = int(pmt_backlog_row.get("overdue_stores", 0) or 0)
-pmt_latest_not_scheduled = safe_query(
-    LATEST_UNSCHEDULED_SQL
-)
-if not pmt_latest_not_scheduled.empty:
-    pmt_not_scheduled = max(pmt_not_scheduled, int(pmt_latest_not_scheduled.iloc[0].get("not_scheduled_stores", 0) or 0))
+    pmt_backlog = safe_query(
+        """
+        select
+            sum(case when status in ('Carryover','Not Completed','Skipped') then 1 else 0 end) as carryover_stores,
+            sum(case when status = 'Not Scheduled' then 1 else 0 end) as not_scheduled_stores,
+            sum(case when status = 'Overdue' or coalesce(cycles_missed, 0) >= 2 then 1 else 0 end) as overdue_stores
+        from pmt_schedule_backlog
+        where status in ('Not Scheduled','Not Completed','Carryover','Overdue','Skipped')
+        """
+    )
+    pmt_backlog_row = pmt_backlog.iloc[0] if not pmt_backlog.empty else {}
+    pmt_not_scheduled = int(pmt_backlog_row.get("not_scheduled_stores", 0) or 0)
+    pmt_overdue = int(pmt_backlog_row.get("overdue_stores", 0) or 0)
+    pmt_latest_not_scheduled = safe_query(
+        LATEST_UNSCHEDULED_SQL
+    )
+    if not pmt_latest_not_scheduled.empty:
+        pmt_not_scheduled = max(pmt_not_scheduled, int(pmt_latest_not_scheduled.iloc[0].get("not_scheduled_stores", 0) or 0))
 
-st.subheader("PMT Monthly Progress")
-pmt_cols = st.columns(4)
-pmt_cols[0].metric("PMT Scheduled This Month", pmt_scheduled)
-pmt_cols[0].page_link("pages/13_PMT_Monthly_Scheduler.py", label="Open PMT Scheduler")
-with pmt_cols[1]:
-    metric_help_card(
-        "Carryover Stores",
-        pmt_not_completed,
-        "PMT schedule items in the current month marked Not Completed, Needs Rescheduled, Rescheduled, Rain Delay, or Skipped. These are the items that carried over into the next cycle.",
-    )
-with pmt_cols[2]:
-    metric_help_card(
-        "Stores Not Scheduled",
-        pmt_not_scheduled,
-        "Assigned PMT stores that did not fit into the latest selected PMT schedule period. This usually means monthly target/capacity was lower than the assigned workload.",
-    )
-with pmt_cols[3]:
-    metric_help_card(
-        "Overdue Stores",
-        pmt_overdue,
-        "PMT backlog stores marked Overdue or missed for multiple cycles. These need review before the next rotation.",
-    )
+    st.subheader("PMT Monthly Progress")
+    pmt_cols = st.columns(4)
+    pmt_cols[0].metric("PMT Scheduled This Month", pmt_scheduled)
+    pmt_cols[0].page_link("pages/13_PMT_Monthly_Scheduler.py", label="Open PMT Scheduler")
+    with pmt_cols[1]:
+        metric_help_card(
+            "Carryover Stores",
+            pmt_not_completed,
+            "PMT schedule items in the current month marked Not Completed, Needs Rescheduled, Rescheduled, Rain Delay, or Skipped. These are the items that carried over into the next cycle.",
+        )
+    with pmt_cols[2]:
+        metric_help_card(
+            "Stores Not Scheduled",
+            pmt_not_scheduled,
+            "Assigned PMT stores that did not fit into the latest selected PMT schedule period. This usually means monthly target/capacity was lower than the assigned workload.",
+        )
+    with pmt_cols[3]:
+        metric_help_card(
+            "Overdue Stores",
+            pmt_overdue,
+            "PMT backlog stores marked Overdue or missed for multiple cycles. These need review before the next rotation.",
+        )
 
 ops_labels = [
     ("Active Stores", counts["active_stores"], "pages/3_Stores.py", "Manage Stores"),
@@ -371,8 +409,11 @@ ops_labels = [
     ("Open Follow-Ups", counts["open_followups"], "pages/7_Follow_Ups.py", "Manage Follow-Ups"),
     ("Overdue Follow-Ups", counts["overdue_followups"], "pages/7_Follow_Ups.py", "Manage Follow-Ups"),
 ]
-st.subheader("Operations Snapshot")
-for row in [ops_labels[:3], ops_labels[3:]]:
+ops_labels = [card for card in ops_labels if legacy_page_available(card[2])]
+if ops_labels:
+    st.subheader("Operations Snapshot")
+for pos in range(0, len(ops_labels), 3):
+    row = ops_labels[pos:pos+3]
     cols = st.columns(len(row))
     for col, (label, value, target, action) in zip(cols, row):
         col.metric(label, value)
@@ -410,44 +451,48 @@ else:
                 with c1:
                     metric_help_card(label, count, help_text)
                 c2.write(help_text)
-                c3.page_link(target, label="Fix")
+                if legacy_page_available(target):
+                    c3.page_link(target, label="Fix")
                 st.dataframe(detail_df.head(50), use_container_width=True, hide_index=True)
         if brand_gap > 40 and largest_team is not None and smallest_team is not None:
             c1, c2, c3 = st.columns([0.35, 0.45, 0.20])
             with c1:
                 metric_help_card("Brand Team Gap", brand_gap, "Difference between the Brand Enhancement team with the most stores and the team with the fewest stores.")
             c2.write(f"{largest_team['team']} has {int(largest_team['stores'])}; {smallest_team['team']} has {int(smallest_team['stores'])}.")
-            c3.page_link("pages/4_Map_Center.py", label="Balance")
+            if legacy_page_available("pages/4_Map_Center.py"):
+                c3.page_link("pages/4_Map_Center.py", label="Balance")
             st.dataframe(brand_balance, use_container_width=True, hide_index=True)
 
-brand_teams = teams()
-brand_teams = brand_teams[brand_teams["team_type"].isin(["Brand Enhancement", "Other"])] if not brand_teams.empty else brand_teams
-weather_risk, weather_errors = weather_alerts(brand_teams, today)
-st.subheader("Brand Enhancement Weather Alerts")
-if weather_errors:
-    st.caption("Weather service was unavailable for at least one area.")
-if weather_risk.empty:
-    st.success("No major Brand Enhancement weather concerns found for the next 7 days.")
-else:
-    severe_count = int((weather_risk["Weather Alert"] == "Severe Weather Watch").sum())
-    high_count = int((weather_risk["Weather Alert"] == "High Rain Chance").sum())
-    medium_count = int((weather_risk["Weather Alert"] == "Medium Rain Chance").sum())
-    w1, w2, w3, w4 = st.columns([0.20, 0.20, 0.20, 0.40])
-    with w1:
-        metric_help_card("Severe Watch", severe_count, "Weather forecast rows flagged as severe weather watch for Brand Enhancement areas.")
-    with w2:
-        metric_help_card("High Rain Chance", high_count, "Weather forecast rows with high rain probability that may affect Brand Enhancement work.", "#ea580c")
-    with w3:
-        metric_help_card("Medium Rain Chance", medium_count, "Weather forecast rows with medium rain probability to monitor.", "#ea580c")
-    w4.page_link("pages/16_Weather.py", label="Open Weather")
-    st.warning("Weather may affect Brand Enhancement work this week. Rain timeframes show the forecasted windows to monitor.")
-    st.dataframe(weather_risk.head(20), use_container_width=True, hide_index=True)
+if module_available("Weather"):
+    brand_teams = teams()
+    brand_teams = brand_teams[brand_teams["team_type"].isin(["Brand Enhancement", "Other"])] if not brand_teams.empty else brand_teams
+    weather_risk, weather_errors = weather_alerts(brand_teams, today)
+    st.subheader("Brand Enhancement Weather Alerts")
+    if weather_errors:
+        st.caption("Weather service was unavailable for at least one area.")
+    if weather_risk.empty:
+        st.success("No major Brand Enhancement weather concerns found for the next 7 days.")
+    else:
+        severe_count = int((weather_risk["Weather Alert"] == "Severe Weather Watch").sum())
+        high_count = int((weather_risk["Weather Alert"] == "High Rain Chance").sum())
+        medium_count = int((weather_risk["Weather Alert"] == "Medium Rain Chance").sum())
+        w1, w2, w3, w4 = st.columns([0.20, 0.20, 0.20, 0.40])
+        with w1:
+            metric_help_card("Severe Watch", severe_count, "Weather forecast rows flagged as severe weather watch for Brand Enhancement areas.")
+        with w2:
+            metric_help_card("High Rain Chance", high_count, "Weather forecast rows with high rain probability that may affect Brand Enhancement work.", "#ea580c")
+        with w3:
+            metric_help_card("Medium Rain Chance", medium_count, "Weather forecast rows with medium rain probability to monitor.", "#ea580c")
+        if legacy_page_available("pages/16_Weather.py"):
+            w4.page_link("pages/16_Weather.py", label="Open Weather")
+        st.warning("Weather may affect Brand Enhancement work this week. Rain timeframes show the forecasted windows to monitor.")
+        st.dataframe(weather_risk.head(20), use_container_width=True, hide_index=True)
 
 pmt_status = safe_query(
     PMT_READINESS_SQL,
     {"month_start": current_month_start, "next_month": next_month_start},
 )
-if not pmt_status.empty:
+if module_available("PMT Monthly Scheduler") and not pmt_status.empty:
     row = pmt_status.iloc[0]
     st.subheader("PMT Readiness")
     p1, p2, p3, p4 = st.columns(4)
@@ -458,11 +503,13 @@ if not pmt_status.empty:
         metric_help_card("Stores Missing Coordinates", int(row["pmt_stores_missing_coordinates"] or 0), "Assigned PMT stores without latitude/longitude. These cannot be routed correctly.")
     with p4:
         metric_help_card("Unscheduled PMT Stores", int(row["unscheduled_pmt_stores"] or 0), "Assigned PMT stores that do not appear on any PMT schedule item yet.")
-    st.page_link("pages/13_PMT_Monthly_Scheduler.py", label="Open PMT Monthly Scheduler")
-    render_dashboard_carryover()
+    if legacy_page_available("pages/13_PMT_Monthly_Scheduler.py"):
+        st.page_link("pages/13_PMT_Monthly_Scheduler.py", label="Open PMT Monthly Scheduler")
+    if module_available("Carryover & Backlog"):
+        render_dashboard_carryover()
 
 latest_pm_week = safe_query("select max(report_week) as report_week from pm_completion_report_rows")
-if not latest_pm_week.empty and latest_pm_week.iloc[0]["report_week"]:
+if module_available("Report generation") and not latest_pm_week.empty and latest_pm_week.iloc[0]["report_week"]:
     pm_week = latest_pm_week.iloc[0]["report_week"]
     pm_summary = safe_query(
         PM_SUMMARY_SQL,
@@ -488,7 +535,8 @@ if not latest_pm_week.empty and latest_pm_week.iloc[0]["report_week"]:
         if not pm_tech.empty:
             most_behind = pm_tech.iloc[0]
             st.caption(f"Most open right now: {most_behind['technician_name']} with {int(most_behind['open_wos'] or 0)} open WOs.")
-        st.page_link("pages/9_Reports.py", label="Open PM Completion Dashboard")
+        if legacy_page_available("pages/9_Reports.py"):
+            st.page_link("pages/9_Reports.py", label="Open PM Completion Dashboard")
 
 today_schedule, week_schedule, deferred_week_schedule, off_today = dashboard_today(safe_query, today)
 
@@ -496,49 +544,54 @@ open_followups, overdue, needs_rescheduled = dashboard_followups(safe_query, tod
 
 deferred, progress = dashboard_progress(safe_query, today)
 
-tab1, tab2, tab3 = st.tabs(["Today", "Follow-Ups", "Progress"])
+tab1, tab2, tab3 = available_tabs(["Today", "Follow-Ups", "Progress"], [None, "Follow-Ups", None])
 with tab1:
-    st.subheader("Today's Schedule")
-    render_plain_table(today_schedule)
-    if not today_schedule.empty:
-        delete_today_id = st.selectbox(
-            "Delete scheduled item",
-            today_schedule["id"].tolist(),
-            format_func=lambda x: f"#{x} - Store {today_schedule.set_index('id').loc[x, 'store_number']} on {today}",
-        )
-        if st.button("Delete Selected Scheduled Item", type="secondary"):
-            with session_scope() as session:
-                item = session.get(ScheduleItem, int(delete_today_id))
-                if item:
-                    session.delete(item)
-            log_action("schedule item deleted from dashboard", "schedule_items", int(delete_today_id), f"Deleted item scheduled for {today}")
-            st.success("Scheduled item deleted.")
-            st.rerun()
-    st.subheader("This Week's Schedule")
-    render_plain_table(week_schedule)
-    st.subheader("Deferred WOs Scheduled This Week")
-    if deferred_week_schedule.empty:
-        st.caption("No deferred work orders are scheduled this week.")
-    else:
-        st.caption("Use this to see when normal Brand Enhancement work was pushed because deferred work was added to the schedule.")
-        render_plain_table(deferred_week_schedule)
-    st.subheader("Employees Off Today")
-    render_plain_table(off_today)
+    if module_available("View Schedule"):
+        st.subheader("Today's Schedule")
+        render_plain_table(today_schedule)
+        if not today_schedule.empty:
+            delete_today_id = st.selectbox(
+                "Delete scheduled item",
+                today_schedule["id"].tolist(),
+                format_func=lambda x: f"#{x} - Store {today_schedule.set_index('id').loc[x, 'store_number']} on {today}",
+            )
+            if st.button("Delete Selected Scheduled Item", type="secondary"):
+                with session_scope() as session:
+                    item = session.get(ScheduleItem, int(delete_today_id))
+                    if item:
+                        session.delete(item)
+                log_action("schedule item deleted from dashboard", "schedule_items", int(delete_today_id), f"Deleted item scheduled for {today}")
+                st.success("Scheduled item deleted.")
+                st.rerun()
+        st.subheader("This Week's Schedule")
+        render_plain_table(week_schedule)
+    if module_available("Deferred Work Orders"):
+        st.subheader("Deferred WOs Scheduled This Week")
+        if deferred_week_schedule.empty:
+            st.caption("No deferred work orders are scheduled this week.")
+        else:
+            st.caption("Use this to see when normal Brand Enhancement work was pushed because deferred work was added to the schedule.")
+            render_plain_table(deferred_week_schedule)
+    if module_available("Call-Off & PTO"):
+        st.subheader("Employees Off Today")
+        render_plain_table(off_today)
 
-with tab2:
-    c1, c2 = st.columns(2)
-    with c1:
-        st.subheader("Open Follow-Ups")
-        render_plain_table(open_followups)
-    with c2:
-        st.subheader("Overdue Follow-Ups")
-        render_plain_table(overdue)
-    st.subheader("Needs Rescheduled Stores")
-    render_plain_table(needs_rescheduled)
+if tab2 is not None:
+    with tab2:
+        c1, c2 = st.columns(2)
+        with c1:
+            st.subheader("Open Follow-Ups")
+            render_plain_table(open_followups)
+        with c2:
+            st.subheader("Overdue Follow-Ups")
+            render_plain_table(overdue)
+        st.subheader("Needs Rescheduled Stores")
+        render_plain_table(needs_rescheduled)
 
 with tab3:
     if not progress.empty:
         st.plotly_chart(px.bar(progress, x="team", y="count", color="status", barmode="stack"), use_container_width=True)
-    st.subheader("Available Deferred Work Orders")
-    render_plain_table(deferred)
-    download_table(deferred, "available_deferred_work_orders")
+    if module_available("Deferred Work Orders"):
+        st.subheader("Available Deferred Work Orders")
+        render_plain_table(deferred)
+        download_table(deferred, "available_deferred_work_orders")

@@ -420,7 +420,7 @@ def test_full_tracker_page_has_four_tabs_and_shared_entries(db,monkeypatch):
     from src import utils, bet_service_store as store, bet_service_map as service_map, bet_service_ui as ui
     factory,_=db
     monkeypatch.setattr(utils,'apply_theme',lambda:None)
-    monkeypatch.setattr(utils,'sidebar_nav',lambda:None)
+    monkeypatch.setattr(utils,'sidebar_nav',lambda script:None)
     monkeypatch.setattr(utils,'require_login',lambda:True)
     monkeypatch.setattr(utils,'ensure_database_or_stop',lambda:None)
     monkeypatch.setattr(utils,'is_all_managed_view',lambda:False)

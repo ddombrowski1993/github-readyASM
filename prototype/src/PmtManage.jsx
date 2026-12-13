@@ -1,3 +1,4 @@
+import { useEnabled } from './availability'
 import React, { lazy, Suspense, useRef, useState } from 'react'
 import { CalendarDays, CheckCircle, ClipboardList, MapPin, Store, Users } from 'lucide-react'
 import { Button, Panel, SearchBox, Select, Stat } from './ui'
@@ -32,6 +33,7 @@ function CompletionEvidence({ plan, manual }) {
 }
 
 export default function PmtManage({ workspace, navigate, initialRun = '', rememberRun, route, onExpired, layers, receivers }) {
+  const enabled = useEnabled()
   const endpoint = 'workspaces/' + workspace + '/pmt-manage'
   const [revision, setRevision] = useState(0)
   const [selection, setSelection] = useState(initialRun)
@@ -76,7 +78,7 @@ export default function PmtManage({ workspace, navigate, initialRun = '', rememb
     setRevision(value => value + 1)
   }
   return <Panel title="Manage published PMT schedules" subtitle="Edit active routes without changing store assignments."
-    action={<Button disabled={!runs.data || (!!selected && !runs.data.some(run => String(run.id) === selected))}
+    action={enabled('Schedule reconciliation') && <Button disabled={!runs.data || (!!selected && !runs.data.some(run => String(run.id) === selected))}
       onClick={() => canLeaveRoute() && navigate('Schedule reconciliation', selected)}>Reconcile assignments</Button>}>
     {message && <p role="status">{message}</p>}
     {receipt && <details open>

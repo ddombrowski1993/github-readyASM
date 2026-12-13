@@ -1,5 +1,6 @@
 """Same-origin React API. Uses an explicitly configured Field Planner database."""
 from contextlib import asynccontextmanager
+from src import hybrid_modules as modules
 from functools import partial
 from hashlib import sha256
 import json
@@ -68,7 +69,40 @@ def auth_required(request):
     user = user_for_session(request.app.state.engine, request.cookies.get(COOKIE))
     if user is None or user["account_role"] not in {"Admin", "Manager", "User"}:
         raise ApiError(401, "Sign in to continue.")
+    with request.app.state.engine.connect() as connection:
+        request.state.modules = modules.read(connection)
+    check_modules(request, request.state.modules)
     return user
+
+
+def check_modules(request, choices):
+    for name in modules.required(request.scope["path"], request.query_params):
+        if not choices[name]:
+            raise ApiError(403, f"{name} is currently disabled by an administrator.")
+
+
+def module_controls(request):
+    admin_actor(request)
+    with request.app.state.engine.connect() as connection:
+        return JSONResponse({"catalog": modules.CATALOG, "parents": modules.PARENTS,
+                             "choices": modules.read(connection), "history": modules.history(connection)})
+
+
+async def update_modules(request):
+    require_origin(request)
+    data = await json_payload(request, limit=8192)
+    return await run_in_threadpool(save_modules, request, data)
+
+
+def save_modules(request, data):
+    actor = admin_actor(request)
+    with request.app.state.engine.begin() as connection:
+        confirm_connection_access(request, connection, actor)
+        try:
+            choices = modules.change(connection, actor, data)
+        except ValueError as error:
+            raise ApiError(409, str(error)) from None
+        return JSONResponse({"choices": choices, "history": modules.history(connection)})
 
 
 def allowed_accounts(engine, user):
@@ -191,6 +225,7 @@ def session(request):
         return f"{name} · {row['username']}" if counts[name.casefold()] > 1 else name
 
     return JSONResponse({
+        "modules": request.state.modules,
         "user": {"id": user["id"], "name": label(user), "role": user["account_role"]},
         "workspaces": [{"id": str(row["id"]), "name": workspace_name(row)} for row in accounts],
     })
@@ -198,7 +233,22 @@ def session(request):
 
 def dashboard(request):
     schema = workspace_schema(request)
-    return JSONResponse(dashboard_counts(engine=request.app.state.engine, schema=schema))
+    counts = dashboard_counts(engine=request.app.state.engine, schema=schema)
+    for name, keys in ((modules.FOLLOW, ("open_followups", "overdue_followups")),
+                       (modules.DEFERRED, ("deferred_available",)), ("Employees", ("active_employees",)),
+                       ("Stores", ("active_stores",)), (modules.ATTENDANCE, ("active_off_today", "off_today")),
+                       (modules.MAPS, ("coverage",)),
+                       ("View Schedule", ("scheduled_today", "completed_week", "needs_rescheduled"))):
+        if not request.state.modules[name]:
+            for key in keys:
+                counts.pop(key, None)
+    for module, group, prefix in ((modules.DEFERRED, "deferred", "deferred"), (modules.BET, "bet", "brand"),
+                                  ("Calibration", "calibration", "calibration")):
+        if not request.state.modules[module] and "activity" in counts:
+            counts["activity"]["services"].pop(group, None)
+            counts["activity"]["counts"] = {key: value for key, value in counts["activity"]["counts"].items()
+                                            if not key.startswith(prefix)}
+    return JSONResponse(counts)
 
 
 PROFILE_FIELDS = {"first_name": 120, "last_name": 120, "position_title": 160, "s_number": 80,
@@ -1119,6 +1169,7 @@ def confirm_connection_access(request, connection, actor, slug=None):
         raise ApiError(401, "Sign in to continue.")
     if current["account_role"] != actor["account_role"]:
         raise ApiError(403, "Your permissions changed. Reload the workspace.")
+    check_modules(request, modules.read(connection))
     if "workspace" not in request.path_params:
         return current
     workspace = int(request.path_params["workspace"])
@@ -1464,10 +1515,11 @@ def dashboard_details(request):
         return Response(react_attendance.managed_download(frame, kind), media_type=mime, headers={
             "Content-Disposition": f"attachment; filename=available_deferred_work_orders.{kind}",
         })
-    response = {"counts": {key: len(table) for key, table in zip(keys, tables)}}
+    response = {"counts": {key: len(table) for key, table in zip(keys, tables)
+                           if request.state.modules[modules.DASHBOARD_TABLES[key]]}}
     if section == "health":
-        response["gap"] = tables[6]
-        response["issues"] = sum(response["counts"][key] for key in keys[:-1])
+        response["gap"] = tables[6] if request.state.modules[modules.MAPS] else None
+        response["issues"] = sum(response["counts"].get(key, 0) for key in keys[:-1])
     if section == "progress":
         response["progress"] = workflows.json_records(tables[1])
     if query:
@@ -1630,6 +1682,12 @@ def process_weekly_pm_report_upload(request, context, filename, payload):
     return JSONResponse(result)
 
 
+def limit_reports(options, choices):
+    available = [name for name in options["types"] if choices.get(modules.REPORT_MODULES.get(name), True)]
+    return {**options, "types": available, "guides": {name: options["guides"][name] for name in available},
+            "templates": {key: value for key, value in options["templates"].items() if value[0] in available}}
+
+
 def reports_options(request):
     from src import react_reports
 
@@ -1638,11 +1696,11 @@ def reports_options(request):
     engine = request.app.state.engine
     if scope == "managed":
         query, unavailable, _ = managed_reports_query(engine, actor, request)
-        return JSONResponse({**react_reports.properties(query, managed=True), "unavailable": unavailable})
+        return JSONResponse({**limit_reports(react_reports.properties(query, managed=True), request.state.modules), "unavailable": unavailable})
     if scope != "workspace":
         raise ApiError(400, "Choose a valid report scope.")
     with workflows.workspace_session(engine, schema) as session:
-        return JSONResponse({**react_reports.properties(react_reports.workspace_query(session)), "unavailable": []})
+        return JSONResponse({**limit_reports(react_reports.properties(react_reports.workspace_query(session)), request.state.modules), "unavailable": []})
 
 
 def managed_reports_query(engine, actor, request):
@@ -1670,6 +1728,9 @@ def process_reports(request, body):
     from src import react_reports, report_builder
 
     actor, slug, schema = workspace_context(request)
+    report_module = modules.REPORT_MODULES.get(str(body.get("type")))
+    if report_module and not request.state.modules[report_module]:
+        raise ApiError(403, f"{report_module} is currently disabled by an administrator.")
     format_name = request.path_params["operation"]
     if format_name not in {"preview", "detail", "xlsx", "pdf", "csv"}:
         raise ApiError(404, "Choose a supported report action.")
@@ -3043,6 +3104,8 @@ async def pmt_planning_action(request):
         if operation not in {"draft", "publish-review", *("draft-" + name for name in react_pmt_planning.DRAFT_EXPORTS),
                              *("publish-" + name for name in react_pmt_planning.PUBLISH_ACTIONS)}:
             raise ApiError(400, "Use a temporary assignment file only for planning.")
+        if not request.state.modules["PMT assignment import"]:
+            raise ApiError(403, "PMT assignment import is currently disabled by an administrator.")
         data, upload = await temporary_pmt_upload(request)
         return await run_in_threadpool(plan_with_workbook, request, data, upload, context)
     data = await json_payload(request, limit=512 * 1024)
@@ -4025,7 +4088,8 @@ def managed_dashboard(request, *, equipment=False):
     try:
         if equipment:
             return JSONResponse(managed_equipment(engine, accounts, actor["id"], request.query_params))
-        return JSONResponse(summary(engine, accounts, actor["id"], request.query_params.get("manager")))
+        result = summary(engine, accounts, actor["id"], request.query_params.get("manager"))
+        return JSONResponse(modules.filter_rollup(result, request.state.modules))
     except PermissionError:
         raise ApiError(403, "This management scope is unavailable.") from None
     except ValueError:
@@ -4781,6 +4845,8 @@ def create_app(frontend=None):
         Route("/api/recover", recover_account, methods=["POST"]),
         Route("/api/logout", logout, methods=["POST"]),
         Route("/api/session", session),
+        Route("/api/modules", module_controls),
+        Route("/api/modules", update_modules, methods=["POST"]),
         Route("/api/workspaces/{workspace}/dashboard", dashboard),
         Route("/api/workspaces/{workspace}/profile", workspace_profile),
         Route("/api/workspaces/{workspace}/profile", workspace_profile_write, methods=["POST"]),

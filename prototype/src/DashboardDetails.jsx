@@ -1,3 +1,4 @@
+import { useEnabled } from './availability'
 import React, { useState } from 'react'
 import { Button, Panel, SearchBox, Select } from './ui'
 import { Pending, post, useResource } from './live'
@@ -94,7 +95,8 @@ function BetSummary({ workspace, navigate, onExpired }) {
 }
 
 function DashboardTable({ section, workspace, navigate, onExpired, onSaved }) {
-  const tables = sections[section][1]
+  const enabled = useEnabled()
+  const tables = Object.fromEntries(Object.entries(sections[section][1]).filter(([, [,target]]) => enabled(target)))
   const [table, setTable] = useState(Object.keys(tables)[0])
   const [input, setInput] = useState('')
   const [params, setParams] = useState({ page: 1 })
@@ -133,7 +135,7 @@ function DashboardTable({ section, workspace, navigate, onExpired, onSaved }) {
     setParams({ ...params, page: 1, ...updates })
   }
   return <>
-    {data && section === 'health' && <p role="status"><b>{data.issues} items to review</b> · Brand team gap of {data.gap} stores.
+    {data && section === 'health' && <p role="status"><b>{data.issues} items to review</b> {data.gap != null && <>· Brand team gap of {data.gap} stores.</>}
       {data.gap > 40 && <span className="badge orange">Review the gap above 40 stores</span>}</p>}
     {data && section === 'progress' && <TeamProgress rows={data.progress} />}
     <div className="filterbar">
@@ -205,9 +207,12 @@ export function CardRecords({ metric, workspace, navigate, onExpired, close }) {
 }
 
 export default function DashboardDetails(props) {
+  const enabled = useEnabled()
   const [section, setSection] = useState('')
   return <Panel title="Operational details" subtitle="Open a list to review schedules, staffing and exceptions.">
-    <div className="filterbar">{Object.entries(sections).map(([key,[name]]) =>
+    <div className="filterbar">{Object.entries(sections).filter(([key,[,tables]]) =>
+      key === 'bet' ? enabled('Brand Enhancement') : (key !== 'followups' || enabled('Follow-Ups')) &&
+      Object.values(tables).some(([,target])=>enabled(target))).map(([key,[name]]) =>
       <Button key={key} aria-pressed={key === section} variant={key === section ? 'primary' : 'secondary'}
         onClick={() => setSection(key === section ? '' : key)}>{name}</Button>)}</div>
     {section === 'bet' ? <BetSummary {...props} /> : section && <DashboardTable key={section} {...props} section={section} />}

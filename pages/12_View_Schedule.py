@@ -18,7 +18,8 @@ from src.utils import (apply_comparison_run, apply_theme, effective_rollup_user_
 
 
 apply_theme()
-sidebar_nav()
+sidebar_nav(__file__)
+from src.utils import module_available, legacy_page_available
 ensure_database_or_stop()
 
 if is_all_managed_view():
@@ -326,12 +327,16 @@ st.dataframe(problems, use_container_width=True, hide_index=True)
 section_header("Section 6: Navigation / Export", "Open the matching scheduler or export this schedule view.", "green")
 nav_cols = st.columns(2)
 if view == "Brand Enhancement":
-    nav_cols[0].page_link("pages/5_Scheduler.py", label="Open Brand Enhancement Scheduler")
+    if legacy_page_available("pages/5_Scheduler.py"):
+        nav_cols[0].page_link("pages/5_Scheduler.py", label="Open Brand Enhancement Scheduler")
 elif view == "PMT":
-    nav_cols[0].page_link("pages/13_PMT_Monthly_Scheduler.py", label="Open PMT Monthly Scheduler")
+    if legacy_page_available("pages/13_PMT_Monthly_Scheduler.py"):
+        nav_cols[0].page_link("pages/13_PMT_Monthly_Scheduler.py", label="Open PMT Monthly Scheduler")
 else:
-    nav_cols[0].page_link("pages/14_Calibration_Scheduler.py", label="Open Calibration Scheduler")
-nav_cols[1].page_link("pages/4_Map_Center.py", label="Open Areas and Maps")
+    if legacy_page_available("pages/14_Calibration_Scheduler.py"):
+        nav_cols[0].page_link("pages/14_Calibration_Scheduler.py", label="Open Calibration Scheduler")
+if legacy_page_available("pages/4_Map_Center.py"):
+    nav_cols[1].page_link("pages/4_Map_Center.py", label="Open Areas and Maps")
 export_cols = st.columns(2)
 export_cols[0].download_button(f"Export {view} Schedule", data=agenda.to_csv(index=False).encode("utf-8"), file_name=f"{view.lower().replace(' ', '_')}_schedule.csv", disabled=agenda.empty)
 if export_cols[1].button(f"Generate {view} PDF", disabled=agenda.empty):
@@ -339,7 +344,7 @@ if export_cols[1].button(f"Generate {view} PDF", disabled=agenda.empty):
     st.download_button("Download PDF", data=pdf_bytes(path), file_name="schedule_agenda.pdf")
 download_table(agenda, "schedule_agenda")
 
-if pmt_view:
+if pmt_view and module_available("Published schedules"):
     st.markdown("**PMT Published Run Export**")
     pmt_runs = pmt_schedule_runs()
     if pmt_runs.empty:

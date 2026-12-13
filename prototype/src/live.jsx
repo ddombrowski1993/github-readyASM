@@ -1,3 +1,4 @@
+import { useEnabled } from './availability'
 import React, { lazy, Suspense, useEffect, useState } from 'react'
 import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Store, Users } from 'lucide-react'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
@@ -56,61 +57,64 @@ export function Pending({ error }) {
 }
 
 export function LiveDashboard({ workspace, role, navigate, onExpired }) {
+  const enabled = useEnabled()
   const [revision, setRevision] = useState(0)
   const [card, setCard] = useState('')
   const { data, error } = useResource('workspaces/' + workspace + '/dashboard?rev=' + revision, onExpired, true)
   return <>
-    <div className="hero"><div><p className="hero-label"><CalendarDays size={15} /> FIELD OPERATIONS</p><h1>Operations overview</h1><p>See today’s scheduled work, staffing, and the follow-ups that need attention.</p><Button variant="hero-button" icon={Store} onClick={() => navigate('Stores')}>Browse stores</Button></div></div>
-    {['Manager', 'Admin'].includes(role) && <div className="filterbar"><Button onClick={() => navigate('Manager tools')}>Compare managed areas</Button></div>}
+    <div className="hero"><div><p className="hero-label"><CalendarDays size={15} /> FIELD OPERATIONS</p><h1>Operations overview</h1><p>Review current activity in this workspace.</p>{enabled('Stores') && <Button variant="hero-button" icon={Store} onClick={() => navigate('Stores')}>Browse stores</Button>}</div></div>
+    {enabled('Manager tools') && ['Manager', 'Admin'].includes(role) && <div className="filterbar"><Button onClick={() => navigate('Manager tools')}>Compare managed areas</Button></div>}
     {error && data && <p role="alert">{error} Dashboard totals could be out of date.</p>}
     {data ? <>
       <div className="stats">
-        <Stat icon={Store} tone="blue" label="Active stores" value={data.active_stores} detail="In this workspace" onClick={() => navigate('Stores')} />
-        <Stat icon={Users} tone="violet" label="Active employees" value={data.active_employees} detail="In this workspace" onClick={() => navigate('Employees', '', {activeOnly:true})} />
-        <Stat icon={CalendarDays} tone="orange" label="Scheduled today" value={data.scheduled_today} detail="Brand Enhancement and Calibration"
-          onClick={() => setCard('scheduled_today')} />
-        <Stat icon={CalendarCheck} tone="mint" label="Completed this week" value={data.completed_week} detail="Brand Enhancement and Calibration"
-          onClick={() => setCard('completed_week')} />
+        {enabled('Stores') && <Stat icon={Store} tone="blue" label="Active stores" value={data.active_stores} detail="In this workspace" onClick={() => navigate('Stores')} />}
+        {enabled('Employees') && <Stat icon={Users} tone="violet" label="Active employees" value={data.active_employees} detail="In this workspace" onClick={() => navigate('Employees', '', {activeOnly:true})} />}
+        {enabled('View Schedule') && <Stat icon={CalendarDays} tone="orange" label="Scheduled today" value={data.scheduled_today} detail="Brand Enhancement and Calibration"
+          onClick={() => setCard('scheduled_today')} />}
+        {enabled('View Schedule') && <Stat icon={CalendarCheck} tone="mint" label="Completed this week" value={data.completed_week} detail="Brand Enhancement and Calibration"
+          onClick={() => setCard('completed_week')} />}
       </div>
       <div className="stats">
-        <Stat icon={ClipboardList} tone="blue" label="Open follow-ups" value={data.open_followups} detail={data.overdue_followups + ' overdue'} onClick={() => setCard('open_followups')} />
-        <Stat icon={Users} tone="violet" label="Employees off today" value={data.active_off_today}
-          detail={data.off_today + ' attendance records · all employees'} onClick={() => setCard('active_off_today')} />
-        <Stat icon={ClipboardList} tone="orange" label="Available deferred work orders" value={data.deferred_available} onClick={() => setCard('deferred_available')} />
-        <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} onClick={() => setCard('needs_rescheduled')} />
+        {enabled('Follow-Ups') && <Stat icon={ClipboardList} tone="blue" label="Open follow-ups" value={data.open_followups} detail={data.overdue_followups + ' overdue'} onClick={() => setCard('open_followups')} />}
+        {enabled('Call-Off & PTO') && <Stat icon={Users} tone="violet" label="Employees off today" value={data.active_off_today}
+          detail={data.off_today + ' attendance records · all employees'} onClick={() => setCard('active_off_today')} />}
+        {enabled('Deferred Work Orders') && <Stat icon={ClipboardList} tone="orange" label="Available deferred work orders" value={data.deferred_available} onClick={() => setCard('deferred_available')} />}
+        {enabled('View Schedule') && <Stat icon={CalendarDays} tone="orange" label="Needs rescheduling" value={data.needs_rescheduled} onClick={() => setCard('needs_rescheduled')} />}
       </div>
       {card && <Suspense fallback={<Pending />}><CardRecords key={workspace + ':' + card + ':' + revision}
         metric={card} workspace={workspace} navigate={navigate} onExpired={onExpired} close={() => setCard('')} /></Suspense>}
-      <Panel title="Staffing and assignment coverage" subtitle="Each service opens its own assignment summary in Areas & Maps.">
+      {enabled('Areas & Maps') && <Panel title="Staffing and assignment coverage" subtitle="Each service opens its own assignment summary in Areas & Maps.">
         <div className="rankings">{data.coverage?.map(row => <button className="rank-row service-coverage" key={row.layer}
           onClick={() => navigate('Areas & Maps', '', { layer: row.layer })}>
           <b>{row.service}</b>
           {row.stores ? <Progress value={Math.round(100 * row.assigned / row.stores)} tone="mint" /> : <span>Unavailable</span>}
           <span>{row.assigned} / {row.stores} assigned</span>
           <small>{row.stores - row.assigned} unassigned</small>
-          <small>{row.technicians} active technicians · {row.off} off today</small>
+          <small>{row.technicians} active technicians{enabled('Call-Off & PTO') && <> · {row.off} off today</>}</small>
         </button>)}</div>
         <p className="thresholds">PMT and Calibration count technician assignments across active stores. Brand Enhancement counts team assignments at active Standard stores. Each active employee with qualifying attendance is counted once per day.</p>
-      </Panel>
+      </Panel>}
       <Suspense fallback={<Pending />}><DashboardDetails workspace={workspace} onExpired={onExpired} navigate={navigate}
         onSaved={() => setRevision(value => value + 1)} /></Suspense>
-      <WeeklyWork activity={data.activity} navigate={navigate} />
-      <Suspense fallback={<Pending />}><DashboardWeather workspace={workspace} role={role} navigate={navigate} onExpired={onExpired} /></Suspense>
-      <PmtProgress key={'progress' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />
-      <PriorCycle key={'carryover' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />
-      <RecordedTravel key={'travel' + workspace} workspace={workspace} onExpired={onExpired} />
-      <PmtReadiness key={'readiness' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />
-      <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>
+      {Object.keys(data.activity.services).length > 0 && <WeeklyWork activity={data.activity} navigate={navigate} />}
+      {enabled('Weather') && <Suspense fallback={<Pending />}><DashboardWeather workspace={workspace} role={role} navigate={navigate} onExpired={onExpired} /></Suspense>}
+      {enabled('PMT Monthly Scheduler') && <PmtProgress key={'progress' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />}
+      {enabled('Carryover & Backlog') && <PriorCycle key={'carryover' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />}
+      {enabled('View Schedule') && <RecordedTravel key={'travel' + workspace} workspace={workspace} onExpired={onExpired} />}
+      {enabled('PMT Monthly Scheduler') && <PmtReadiness key={'readiness' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />}
+      {enabled('equipment') && <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>}
       <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
     </> : <Pending error={error} />}
   </>
 }
 
 function WeeklyWork({ activity, navigate }) {
+  const enabled = useEnabled()
   const { today, start, end, counts, services } = activity
   return <div id="weekly-work"><Panel title="This week in the field" subtitle={start + ' through ' + end + ' · Weekly counts use each schedule’s saved workdays, defaulting to Monday through Friday.'}>
     <div className="weekly-services">
-      {[['bet', 'brand', 'Brand Enhancement'], ['calibration', 'calibration', 'Calibration'], ['deferred', 'deferred', 'Deferred work orders']].map(([group, prefix, title]) => {
+      {[['bet', 'brand', 'Brand Enhancement'], ['calibration', 'calibration', 'Calibration'], ['deferred', 'deferred', 'Deferred work orders']].filter(([group]) =>
+        services[group] && enabled({deferred:'Deferred Work Orders',bet:'BET Scheduler',calibration:'Calibration'}[group])).map(([group, prefix, title]) => {
         const deferred = group === 'deferred'
         const { dates, statuses } = services[group]
         const complete = statuses.Completed || 0
@@ -127,10 +131,10 @@ function WeeklyWork({ activity, navigate }) {
               <span style={{ flex: complete }} /><span style={{ flex: remaining }} />
             </div>
             <p>{remaining} scheduled or in progress</p>
-            <div className="filterbar">
+            {enabled('View Schedule') && <div className="filterbar">
               <Button onClick={() => openAgenda({ start: today, end: today })}>{counts[prefix + '_today']} today</Button>
               <Button onClick={() => openAgenda({ start, end })}>Week agenda</Button>
-            </div>
+            </div>}
             <span className="delay-count">{counts[prefix + '_delayed']} delayed or flagged · all dates</span>
           </>}
           <details><summary>Included dates and statuses</summary>
@@ -726,13 +730,14 @@ const storeRecordTabs = { assignments: 'Assignments', followups: 'Open follow-up
 const storeRecordLabel = key => key.replaceAll('_', ' ').replace(/^./, character => character.toUpperCase())
 
 function StoreRelated({ path, assignments, onExpired }) {
+  const enabled = useEnabled()
   const [tab, setTab] = useState('assignments')
   const [page, setPage] = useState(1)
   const { data, error } = useResource(tab === 'assignments' ? null : path + '/related/' + tab + '?page=' + page, onExpired)
   const fields = Object.keys(data?.rows[0] || {}).filter(field => !['id', 'available'].includes(field))
   return <section aria-label="Related store records">
     <div className="filterbar" aria-label="Store record views" role="group">
-      {Object.entries(storeRecordTabs).map(([key, label]) => <Button key={key} variant={tab === key ? 'primary' : 'secondary'}
+      {Object.entries(storeRecordTabs).filter(([key]) => enabled({followups:'Follow-Ups',deferred:'Deferred Work Orders',visits:'Site Visits',schedule:'View Schedule'}[key])).map(([key, label]) => <Button key={key} variant={tab === key ? 'primary' : 'secondary'}
         aria-pressed={tab === key} onClick={() => { setTab(key); setPage(1) }}>{label}</Button>)}
     </div>
     {tab === 'assignments' ? <div className="table-wrap"><table>

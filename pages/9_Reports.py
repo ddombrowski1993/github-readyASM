@@ -26,7 +26,10 @@ from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_
 
 
 apply_theme()
-sidebar_nav()
+from src.utils import legacy_page_available
+sidebar_nav(__file__)
+from src.utils import module_available
+from src.hybrid_modules import REPORT_MODULES
 ensure_database_or_stop()
 
 def step_header(number, title, text):
@@ -81,7 +84,8 @@ st.info("Other pages export records. The Reports page explains what the records 
 with st.container(border=True):
     st.subheader("PM Work Order Analytics")
     st.caption("Upload daily work-order exports, compare changes between uploads, and review PM technician activity, cancellations, categories, and duration flags.")
-    st.page_link("pages/19_PM_Work_Order_Analytics.py", label="Open PM Work Order Analytics")
+    if legacy_page_available("pages/19_PM_Work_Order_Analytics.py"):
+        st.page_link("pages/19_PM_Work_Order_Analytics.py", label="Open PM Work Order Analytics")
 
 with st.expander("Upload Weekly PM Report", expanded=False):
     st.caption("This keeps the existing PM completion import flow. Imported rows feed the PM Completion report.")
@@ -130,17 +134,18 @@ with st.expander("Upload Weekly PM Report", expanded=False):
             st.success("PM import completed.")
 
 with st.container(border=True):
+    report_types = [name for name in REPORT_ORDER if name not in REPORT_MODULES or module_available(REPORT_MODULES[name])]
     step_header(1, "Choose Report Type", "Pick the decision-focused report you want to generate.")
     t1, t2 = st.columns([0.35, 0.65])
     with t1:
         with st.container(height=260, border=True):
             template = st.radio(
                 "Report template",
-                ["Custom"] + list(TEMPLATES.keys()),
+                ["Custom"] + [key for key, option in TEMPLATES.items() if option[0] in report_types],
                 key="report_template_choice",
             )
     default_report, default_range = TEMPLATES.get(template, ("Executive Summary", "This Week"))
-    report_type = t2.selectbox("Report type", REPORT_ORDER, index=REPORT_ORDER.index(default_report))
+    report_type = t2.selectbox("Report type", report_types, index=report_types.index(default_report))
     guide = REPORT_GUIDE.get(report_type, {})
     with t2.container(border=True):
         st.markdown(f"**What it answers:** {guide.get('answers', REPORT_PURPOSES[report_type])}")

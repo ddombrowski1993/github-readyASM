@@ -420,3 +420,7 @@ td:last-child{border-radius:0 8px 8px 0}
 .compact-summary .stat-icon{width:30px;height:30px}
 .weather-cards{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:158px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity}
 .weather-cards .stat{scroll-snap-align:start}}
+.module-choice{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--track);overflow-wrap:anywhere}
+.module-choice p{margin:3px 0;color:var(--muted)}
+.module-choice button{min-width:96px}
+@media(max-width:600px){.legacy-toolbar small{flex-basis:100%}}

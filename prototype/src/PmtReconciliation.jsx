@@ -1,3 +1,4 @@
+import { useEnabled } from './availability'
 import React, { useState } from 'react'
 import { CalendarDays, ClipboardList, Download, Shield } from 'lucide-react'
 import { Button, Panel, SearchBox, Select, Stat } from './ui'
@@ -172,6 +173,7 @@ function PackagePreview({ workspace, run, snapshot, revision, onExpired }) {
 }
 
 export default function PmtReconciliation({ workspace, initialRun = '', rememberRun, navigate, onExpired }) {
+  const enabled = useEnabled()
   const local = new Date()
   const today = new Date(local.getTime() - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
   const [date, setDate] = useState(today)
@@ -307,8 +309,8 @@ export default function PmtReconciliation({ workspace, initialRun = '', remember
             }))]} />
           <Button icon={Download} disabled={busy} onClick={() => download(false, 'history')}>Reconciled schedule package</Button>
           <Button icon={Download} disabled={busy} onClick={() => download(false, 'updated')}>Export updated schedule</Button>
-          <Button disabled={busy} onClick={() => navigate('PMT Monthly Scheduler', run)}>Manage this schedule</Button>
-          <Button disabled={busy} onClick={() => navigate('Published schedules', run)}>Full schedule exports</Button>
+          {enabled('PMT Monthly Scheduler') && <Button disabled={busy} onClick={() => navigate('PMT Monthly Scheduler', run)}>Manage this schedule</Button>}
+          {enabled('Published schedules') && <Button disabled={busy} onClick={() => navigate('Published schedules', run)}>Full schedule exports</Button>}
         </div>
         <PackagePreview workspace={workspace} run={run} snapshot={snapshot} revision={revision} onExpired={onExpired} />
       </Panel>}
@@ -328,7 +330,7 @@ export default function PmtReconciliation({ workspace, initialRun = '', remember
             <p role="alert">Resolve these same-month overlaps before applying transfers. Completed work stays protected.</p>
             <Grid rows={comparison.overlaps} columns={{ store_number: 'Store', technician: 'Technician',
               schedule_date: 'Existing date', status: 'Status', saved_schedule: 'Schedule', run_id: 'Run ID' }} />
-            <Button disabled={busy} onClick={() => navigate('PMT Monthly Scheduler', run)}>Review published schedule</Button>
+            {enabled('PMT Monthly Scheduler') && <Button disabled={busy} onClick={() => navigate('PMT Monthly Scheduler', run)}>Review published schedule</Button>}
           </>}
           <Grid rows={comparison.compare.map(row => ({
             ...row, old_schedule_date: row.old_schedule_date?.slice(0, 10), new_schedule_date: row.new_schedule_date?.slice(0, 10),

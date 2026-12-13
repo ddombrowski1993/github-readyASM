@@ -604,7 +604,8 @@ def page_header(title, description="", actions=None):
     with right:
         if actions:
             for label, target in actions:
-                st.page_link(target, label=label)
+                if legacy_page_available(target):
+                    st.page_link(target, label=label)
     st.markdown("</div>", unsafe_allow_html=True)
 
 
@@ -1092,7 +1093,7 @@ def hybrid_return_link(*, analytics_page=None):
         "View_Schedule": {"View Schedule", "Published schedules"}, "Scheduler": {"BET Scheduler"}, "Calibration_Scheduler": {"Calibration"},
         "PMT_Monthly_Scheduler": {"PMT Monthly Scheduler", "Schedule reconciliation", "Carryover & Backlog"},
         "PM_Work_Order_Analytics": {"equipment", "Work Order Analytics"},
-        "15_Help_How_It_Works": {"Help", "Manager Playbook"}, "Help_How_It_Works": {"Help", "Manager Playbook"},
+        "15_Help_How_It_Works": {"Help"}, "Help_How_It_Works": {"Help"},
         "Weather": {"Weather"}, "Reports": {"Report generation"}, "Call_Off_PTO": {"Call-Off & PTO"}, "Follow_Ups": {"Follow-Ups"},
         "Deferred_Work_Orders": {"Deferred Work Orders"}, "Site_Visits": {"Site Visits"},
     }.get(path, {"dashboard"})
@@ -1103,6 +1104,8 @@ def hybrid_return_link(*, analytics_page=None):
                 "PMT_Monthly_Scheduler": "PMT Monthly Scheduler", "PM_Work_Order_Analytics": "Work Order Analytics",
                 "15_Help_How_It_Works": "Help", "Help_How_It_Works": "Help"}
     page = requested if requested in available else defaults.get(path, next(iter(available)))
+    if not st.session_state.get("_render_modules", {}).get(page, True):
+        page = defaults.get(path, "dashboard")
     label = {"dashboard": "Dashboard", "equipment": "Equipment Reporting"}.get(page, page)
     workspace = st.session_state.get("effective_user_id") or st.session_state.get("user_id")
     params = {"page": page, "workspace": workspace or ""}
@@ -1158,7 +1161,31 @@ def hybrid_return_link(*, analytics_page=None):
     )
 
 
-def sidebar_nav():
+def module_available(key):
+    if not hybrid_session_active():
+        return True
+    return st.session_state.get("_render_modules", {}).get(key, False)
+
+
+def available_tabs(labels, modules, default=None):
+    """Return a stable position for each caller. Omitted sections must skip their bodies."""
+    visible = [label for label, key in zip(labels, modules, strict=True) if not key or module_available(key)]
+    if not visible:
+        return [None] * len(labels)
+    tabs = st.tabs(visible, default=default if default in visible else visible[0])
+    by_label = dict(zip(visible, tabs, strict=True))
+    return [by_label.get(label) for label in labels]
+
+
+def legacy_page_available(filename):
+    if not hybrid_session_active():
+        return True
+    from src.hybrid_modules import legacy_enabled
+
+    return legacy_enabled(filename, st.session_state["_render_modules"], is_all_managed_view())
+
+
+def sidebar_nav(script="app.py"):
     refresh_hybrid_login()
     if not st.session_state.get("authenticated"):
         return
@@ -1385,6 +1412,22 @@ def sidebar_nav():
         st.session_state["impersonated_account_slug"] = None
         st.session_state["manager_rollup_active"] = False
     if hybrid_session_active():
+        from src import hybrid_modules
+        from src.auth import _engine
+
+        st.session_state.pop("_render_modules", None)
+        try:
+            with _engine().connect() as connection:
+                st.session_state["_render_modules"] = hybrid_modules.read(connection)
+        except Exception:
+            st.error("Module settings are unavailable. Reload to try again.")
+            st.stop()
+        if account_role == "Admin":
+            st.sidebar.link_button("Module management", "/?page=Module+management")
+        if not legacy_page_available(script):
+            st.warning("This module is currently disabled by an administrator.")
+            st.link_button("Return to Field Planner", "/")
+            st.stop()
         hybrid_return_link()
     active_workspace_label = (
         st.session_state.get("effective_account_label")
@@ -1407,52 +1450,62 @@ def sidebar_nav():
                     st.caption(f"Expected schema: {diag.get('expected_schema')}")
                     st.caption(f"Active schema: {diag.get('active_schema')}")
                     st.caption(f"Stores: {diag.get('stores')} | Employees: {diag.get('employees')} | Schedules: {diag.get('schedules')}")
+    group_heading = None
+
+    def sidebar_link(filename, label):
+        nonlocal group_heading
+        if legacy_page_available(filename):
+            if group_heading:
+                st.sidebar.markdown(group_heading, unsafe_allow_html=True)
+                group_heading = None
+            st.sidebar.page_link(filename, label=label)
+
     if is_all_managed_view():
-        st.sidebar.markdown('<div class="sidebar-group home"><div class="sidebar-section-title">Manager</div></div>', unsafe_allow_html=True)
-        st.sidebar.page_link("app.py", label="Manager Dashboard")
-        st.sidebar.markdown('<div class="sidebar-group operations"><div class="sidebar-section-title">Roll-Up Views</div></div>', unsafe_allow_html=True)
-        st.sidebar.page_link("pages/12_View_Schedule.py", label="Rolled-Up Schedule")
-        st.sidebar.page_link("pages/3_Stores.py", label="Stores Roll-Up")
-        st.sidebar.page_link("pages/4_Map_Center.py", label="Areas and Maps Roll-Up")
-        st.sidebar.page_link("pages/20_Landscaping_Map.py", label="Landscaping Map")
-        st.sidebar.page_link("pages/2_Employees.py", label="Employees Roll-Up")
-        st.sidebar.page_link("pages/6_Call_Off_PTO.py", label="Call Off / PTO Roll-Up")
-        st.sidebar.page_link("pages/7_Follow_Ups.py", label="Follow-Ups Roll-Up")
-        st.sidebar.page_link("pages/8_Deferred_Work_Orders.py", label="Deferred Work Orders Roll-Up")
-        st.sidebar.page_link("pages/11_Site_Visits.py", label="Site Visits Roll-Up")
-        st.sidebar.page_link("pages/9_Reports.py", label="Reports")
-        st.sidebar.page_link("pages/19_PM_Work_Order_Analytics.py", label="PM Work Order Analytics")
-        st.sidebar.page_link("pages/16_Weather.py", label="Weather")
-        st.sidebar.page_link("pages/18_My_Profile.py", label="My Profile")
-        st.sidebar.page_link("pages/15_Help_How_It_Works.py", label="Help / How To")
+        group_heading = '<div class="sidebar-group home"><div class="sidebar-section-title">Manager</div></div>'
+        sidebar_link("app.py", label="Manager Dashboard")
+        group_heading = '<div class="sidebar-group operations"><div class="sidebar-section-title">Roll-Up Views</div></div>'
+        sidebar_link("pages/12_View_Schedule.py", label="Rolled-Up Schedule")
+        sidebar_link("pages/3_Stores.py", label="Stores Roll-Up")
+        sidebar_link("pages/4_Map_Center.py", label="Areas and Maps Roll-Up")
+        sidebar_link("pages/20_Landscaping_Map.py", label="Landscaping Map")
+        sidebar_link("pages/2_Employees.py", label="Employees Roll-Up")
+        sidebar_link("pages/6_Call_Off_PTO.py", label="Call Off / PTO Roll-Up")
+        sidebar_link("pages/7_Follow_Ups.py", label="Follow-Ups Roll-Up")
+        sidebar_link("pages/8_Deferred_Work_Orders.py", label="Deferred Work Orders Roll-Up")
+        sidebar_link("pages/11_Site_Visits.py", label="Site Visits Roll-Up")
+        sidebar_link("pages/9_Reports.py", label="Reports")
+        sidebar_link("pages/19_PM_Work_Order_Analytics.py", label="PM Work Order Analytics")
+        sidebar_link("pages/16_Weather.py", label="Weather")
+        sidebar_link("pages/18_My_Profile.py", label="My Profile")
+        sidebar_link("pages/15_Help_How_It_Works.py", label="Help / How To")
     else:
-        st.sidebar.markdown('<div class="sidebar-group home"><div class="sidebar-section-title">Home</div></div>', unsafe_allow_html=True)
-        st.sidebar.page_link("app.py", label="Dashboard")
-        st.sidebar.markdown('<div class="sidebar-group operations"><div class="sidebar-section-title">Main Operations</div></div>', unsafe_allow_html=True)
-        st.sidebar.page_link("pages/3_Stores.py", label="Stores")
-        st.sidebar.page_link("pages/4_Map_Center.py", label="Areas and Maps")
-        st.sidebar.page_link("pages/20_Landscaping_Map.py", label="Landscaping Map")
-        st.sidebar.page_link("pages/5_Scheduler.py", label="Brand Enhancement Scheduler")
-        st.sidebar.page_link("pages/21_BET_Service_Tracker.py", label="BET Service Tracker")
-        st.sidebar.page_link("pages/13_PMT_Monthly_Scheduler.py", label="PMT Monthly Scheduler")
-        st.sidebar.page_link("pages/14_Calibration_Scheduler.py", label="Calibration Scheduler")
-        st.sidebar.page_link("pages/12_View_Schedule.py", label="View Schedule")
-        st.sidebar.page_link("pages/16_Weather.py", label="Weather")
-        st.sidebar.page_link("pages/11_Site_Visits.py", label="Site Visits")
-        st.sidebar.page_link("pages/8_Deferred_Work_Orders.py", label="Deferred Work Orders")
-        st.sidebar.markdown('<div class="sidebar-group admin"><div class="sidebar-section-title">Admin</div></div>', unsafe_allow_html=True)
-        st.sidebar.page_link("pages/2_Employees.py", label="Employees")
-        st.sidebar.page_link("pages/6_Call_Off_PTO.py", label="Call Off / PTO")
-        st.sidebar.page_link("pages/7_Follow_Ups.py", label="Follow-Ups")
-        st.sidebar.page_link("pages/9_Reports.py", label="Reports")
-        st.sidebar.page_link("pages/19_PM_Work_Order_Analytics.py", label="PM Work Order Analytics")
-        st.sidebar.page_link("pages/18_My_Profile.py", label="My Profile")
+        group_heading = '<div class="sidebar-group home"><div class="sidebar-section-title">Home</div></div>'
+        sidebar_link("app.py", label="Dashboard")
+        group_heading = '<div class="sidebar-group operations"><div class="sidebar-section-title">Main Operations</div></div>'
+        sidebar_link("pages/3_Stores.py", label="Stores")
+        sidebar_link("pages/4_Map_Center.py", label="Areas and Maps")
+        sidebar_link("pages/20_Landscaping_Map.py", label="Landscaping Map")
+        sidebar_link("pages/5_Scheduler.py", label="Brand Enhancement Scheduler")
+        sidebar_link("pages/21_BET_Service_Tracker.py", label="BET Service Tracker")
+        sidebar_link("pages/13_PMT_Monthly_Scheduler.py", label="PMT Monthly Scheduler")
+        sidebar_link("pages/14_Calibration_Scheduler.py", label="Calibration Scheduler")
+        sidebar_link("pages/12_View_Schedule.py", label="View Schedule")
+        sidebar_link("pages/16_Weather.py", label="Weather")
+        sidebar_link("pages/11_Site_Visits.py", label="Site Visits")
+        sidebar_link("pages/8_Deferred_Work_Orders.py", label="Deferred Work Orders")
+        group_heading = '<div class="sidebar-group admin"><div class="sidebar-section-title">Admin</div></div>'
+        sidebar_link("pages/2_Employees.py", label="Employees")
+        sidebar_link("pages/6_Call_Off_PTO.py", label="Call Off / PTO")
+        sidebar_link("pages/7_Follow_Ups.py", label="Follow-Ups")
+        sidebar_link("pages/9_Reports.py", label="Reports")
+        sidebar_link("pages/19_PM_Work_Order_Analytics.py", label="PM Work Order Analytics")
+        sidebar_link("pages/18_My_Profile.py", label="My Profile")
         if account_role == "Admin":
-            st.sidebar.page_link("pages/10_Settings.py", label="Settings")
-            st.sidebar.page_link("pages/17_Admin_Controls.py", label="Admin Controls")
-        st.sidebar.page_link("pages/15_Help_How_It_Works.py", label="Help / How To")
+            sidebar_link("pages/10_Settings.py", label="Settings")
+            sidebar_link("pages/17_Admin_Controls.py", label="Admin Controls")
+        sidebar_link("pages/15_Help_How_It_Works.py", label="Help / How To")
     st.sidebar.divider()
-    undo_snapshot = latest_undo_snapshot()
+    undo_snapshot = latest_undo_snapshot() if module_available("Undo last change") else None
     if undo_snapshot:
         with st.sidebar.expander("Undo Last Change", expanded=False):
             st.caption(f"Last change: {undo_snapshot.get('action_label') or undo_snapshot.get('table_names', '')}")
@@ -1466,7 +1519,7 @@ def sidebar_nav():
                     st.cache_resource.clear()
                     st.rerun()
                 st.sidebar.error(message)
-    else:
+    elif module_available("Undo last change"):
         st.sidebar.caption("No undo point saved yet.")
 
 

@@ -30,7 +30,8 @@ from src.utils import apply_theme, df_search, directory_comparison, effective_ro
 
 
 apply_theme()
-sidebar_nav()
+from src.utils import hybrid_session_active
+sidebar_nav(__file__)
 
 
 def render_employee_import_summary(summary):
@@ -135,6 +136,8 @@ if is_all_managed_view():
         filtered_rollup = df_search(filtered_rollup)
         st.dataframe(filtered_rollup, use_container_width=True, hide_index=True)
         download_table(filtered_rollup, "manager_rollup_employees")
+    if hybrid_session_active():
+        st.stop()
     section_header("Managed Users", "Claim or release user accounts that should roll up under this manager.", tone="blue")
     current_user_id = st.session_state.get("user_id")
     users = list_app_users()
@@ -189,10 +192,11 @@ ensure_database_or_stop()
 page_header("Employees", "Manage teams, active technicians, inactive employees, employee imports, and manager account claims.")
 
 tab_names = ["Employee List", "Add Employee", "Teams", "Import Employees", "Inactive Employees"]
-show_user_accounts = st.session_state.get("account_role") in ("Admin", "Manager")
+show_user_accounts = not hybrid_session_active() and st.session_state.get("account_role") in ("Admin", "Manager")
 if show_user_accounts:
     tab_names.append("User Accounts")
-tabs = st.tabs(tab_names, default=directory_comparison("Employees") or tab_names[0])
+initial_tab = directory_comparison("Employees")
+tabs = st.tabs(tab_names, default=initial_tab if initial_tab in tab_names else tab_names[0])
 tab_list, tab_add, tab_teams, tab_import, tab_inactive = tabs[:5]
 tab_user_accounts = tabs[5] if show_user_accounts else None
 

@@ -80,7 +80,7 @@ def normalize_service_type(value):
 
 
 apply_theme()
-sidebar_nav()
+sidebar_nav(__file__)
 ensure_database_or_stop()
 
 if is_all_managed_view():

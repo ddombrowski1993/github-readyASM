@@ -15,7 +15,7 @@ from src.utils import apply_theme, attendance_comparison_dates, directory_compar
 
 
 apply_theme()
-sidebar_nav()
+sidebar_nav(__file__)
 
 
 

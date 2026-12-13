@@ -14,7 +14,8 @@ from src.utils import apply_theme, bet_comparison_year, directory_comparison, si
 apply_theme()
 if not require_login():
     st.stop()
-sidebar_nav()
+from src.utils import legacy_page_available
+sidebar_nav(__file__)
 if is_all_managed_view():
     st.info("Select one workspace in the sidebar to view BET service completion and log work.")
     st.stop()
@@ -22,9 +23,12 @@ ensure_database_or_stop()
 st.title("BET Service Tracker")
 st.caption("BET Map / Areas owns territory. Service Tracker records completed work. Schedule tools plan routes.")
 a, b, c = st.columns(3)
-a.page_link("pages/4_Map_Center.py", label="BET Map / Areas")
-b.page_link("pages/21_BET_Service_Tracker.py", label="Service Completion")
-c.page_link("pages/5_Scheduler.py", label="BET Scheduling / Routes")
+if legacy_page_available("pages/4_Map_Center.py"):
+    a.page_link("pages/4_Map_Center.py", label="BET Map / Areas")
+if legacy_page_available("pages/21_BET_Service_Tracker.py"):
+    b.page_link("pages/21_BET_Service_Tracker.py", label="Service Completion")
+if legacy_page_available("pages/5_Scheduler.py"):
+    c.page_link("pages/5_Scheduler.py", label="BET Scheduling / Routes")
 today = working_today()
 year = int(st.number_input("Service Year", min_value=2000, max_value=2200, value=bet_comparison_year() or today.year, step=1))
 st.caption("Annual service cycle. In Version 1 both services apply to active, field-service BET-assigned stores unless a store/year applicability override exists.")

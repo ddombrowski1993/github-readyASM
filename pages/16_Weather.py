@@ -21,7 +21,7 @@ SEVERITY_COLORS = {
 
 
 apply_theme()
-sidebar_nav()
+sidebar_nav(__file__)
 
 
 def filter_weather(df):

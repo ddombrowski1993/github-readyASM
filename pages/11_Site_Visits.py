@@ -16,7 +16,7 @@ from src.utils import apply_theme, directory_comparison, effective_rollup_user_i
 
 
 apply_theme()
-sidebar_nav()
+sidebar_nav(__file__)
 
 if is_all_managed_view():
     page_header("Site Visits", "Manager roll-up view of site visits across managed areas.")

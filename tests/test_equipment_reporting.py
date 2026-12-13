@@ -745,7 +745,7 @@ def test_original_work_order_analytics_upload_dashboard_and_export(postgres, mon
     monkeypatch.setattr(legacy, "ensure_analytics_ready", lambda: None)
     monkeypatch.setattr(legacy, "analytics_session", use_workspace)
     monkeypatch.setattr(legacy, "workspace_key", lambda: schema)
-    monkeypatch.setattr(utils, "sidebar_nav", lambda: None)
+    monkeypatch.setattr(utils, "sidebar_nav", lambda script: None)
     monkeypatch.setattr(utils, "ensure_database_or_stop", lambda: None)
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "pages/19_PM_Work_Order_Analytics.py"))
     app.session_state["authenticated"] = True

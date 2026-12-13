@@ -1,3 +1,4 @@
+import { useEnabled } from './availability'
 import { shade } from './assignmentLayer'
 import React, { lazy, Suspense, useState } from 'react'
 import PlanningScope from './PlanningScope'
@@ -43,6 +44,7 @@ export default function PmtPlanning({ role, ...props }) {
 }
 
 function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, route, onExpired }) {
+  const enabled = useEnabled()
   const endpoint = 'workspaces/' + workspace + '/pmt-planning'
   const [revision, setRevision] = useState(0)
   const [manage, setManage] = useState(Boolean(initialRun))
@@ -66,23 +68,23 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
         if (manage) rememberRun('')
         setManage(!manage)
       }}>{manage ? 'Close schedule manager' : 'Manage published routes'}</Button>
-        <Button onClick={() => setAssigning(!assigning)}>{assigning ? 'Close assignments' : 'Import PMT assignments'}</Button>
-        <Button onClick={() => { setScheduleFile(null); setImporting(!importing) }}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>
-        <Button onClick={() => setRotation(!rotation)}>{rotation ? 'Close rotation review' : 'Rotation gaps'}</Button>
-        <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>
-        <Button onClick={() => navigate('Published schedules', initialRun)}>Published schedules</Button></div>} />
+        {enabled('PMT assignment import') && <Button onClick={() => setAssigning(!assigning)}>{assigning ? 'Close assignments' : 'Import PMT assignments'}</Button>}
+        {enabled('PMT schedule import') && <Button onClick={() => { setScheduleFile(null); setImporting(!importing) }}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>}
+        {enabled('Carryover & Backlog') && <Button onClick={() => setRotation(!rotation)}>{rotation ? 'Close rotation review' : 'Rotation gaps'}</Button>}
+        {enabled('Carryover & Backlog') && <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>}
+        {enabled('Published schedules') && <Button onClick={() => navigate('Published schedules', initialRun)}>Published schedules</Button>}</div>} />
     {published && <div className="filterbar">
       <strong>Saved plan #{published}</strong>
-      <Button variant="primary" onClick={() => navigate('Published schedules', published)}>Review and export saved plan</Button>
-      <Button onClick={() => navigate('Schedule reconciliation', published)}>Reconcile saved plan</Button>
+      {enabled('Published schedules') && <Button variant="primary" onClick={() => navigate('Published schedules', published)}>Review and export saved plan</Button>}
+      {enabled('Schedule reconciliation') && <Button onClick={() => navigate('Schedule reconciliation', published)}>Reconcile saved plan</Button>}
       <Button onClick={() => setPublished('')}>Dismiss saved plan</Button>
     </div>}
-    {rotation && <Suspense fallback={<Pending />}><PmtRotation key={revision} workspace={workspace} endpoint={endpoint} onExpired={onExpired} /></Suspense>}
-    {assigning && <Suspense fallback={<Pending />}><PmtAssignmentImport key={workspace} workspace={workspace} onExpired={onExpired}
+    {enabled('Carryover & Backlog') && rotation && <Suspense fallback={<Pending />}><PmtRotation key={revision} workspace={workspace} endpoint={endpoint} onExpired={onExpired} /></Suspense>}
+    {enabled('PMT assignment import') && assigning && <Suspense fallback={<Pending />}><PmtAssignmentImport key={workspace} workspace={workspace} onExpired={onExpired}
       onPlan={source => { setTemporary(source); setAssignmentRevision(value => value + 1) }}
       openSchedule={source => { setScheduleFile(previous => ({ ...source, revision: (previous?.revision || 0) + 1 })); setImporting(true); setAssigning(false) }}
       onSaved={() => { setTemporary(null); setRevision(value => value + 1); setAssignmentRevision(value => value + 1) }} /></Suspense>}
-    {importing && <Suspense fallback={<Pending />}><PmtScheduleImport key={workspace + ':' + (scheduleFile?.revision || 0)}
+    {enabled('PMT schedule import') && importing && <Suspense fallback={<Pending />}><PmtScheduleImport key={workspace + ':' + (scheduleFile?.revision || 0)}
       handoff={scheduleFile} workspace={workspace} onExpired={onExpired}
       onSaved={run => { savedPlan(run); setManage(true) }} /></Suspense>}
     {manage && <Suspense fallback={<Pending />}><PmtManage key={revision} workspace={workspace} navigate={navigate}
@@ -99,8 +101,8 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
     </> : !data ? <Pending error={error} /> : data.technicians.length ? <>
       <DraftBuilder key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired}
         onPublished={savedPlan} refresh={() => setRevision(value => value + 1)} />
-      <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
-        refresh={() => setRevision(value => value + 1)} onExpired={onExpired} />
+      {enabled('Carryover & Backlog') && <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
+        refresh={() => setRevision(value => value + 1)} onExpired={onExpired} />}
     </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p></Panel>}
   </>
 }

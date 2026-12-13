@@ -27,6 +27,9 @@ def api_environment(monkeypatch):
         connection.execute(text("""
             CREATE TABLE public.app_metadata (metadata_key text PRIMARY KEY, metadata_value text NOT NULL, updated_at timestamp default now());
             INSERT INTO public.app_metadata (metadata_key, metadata_value) VALUES ('database_instance_id', 'react-test');
+            -- Existing parity fixtures exercise optional workflows. Default-state tests remove this override.
+            INSERT INTO public.app_metadata (metadata_key, metadata_value) VALUES
+              ('hybrid.modules', '{"Follow-Ups": true,"Deferred Work Orders": true}');
             CREATE TABLE public.app_users (
                 id serial PRIMARY KEY, username text, email text, first_name text, last_name text,
                 account_slug text, account_role text, manager_user_id integer, active integer,
@@ -12295,3 +12298,69 @@ def test_assignment_appearance_browser(api_environment, monkeypatch):
                                       "from fp_member.stores order by id")).all() == [
             ("101", 1, 2), ("102", 2, None), ("103", None, None), ("104", None, None)]
         assert connection.scalar(text("select count(*) from fp_member.map_areas where color='#ffffff'")) == 3
+
+
+def test_module_controls_persistence_and_access(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.hybrid_modules import DEFAULT_OFF, MODULES, FOLLOW, DEFERRED
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("delete from public.app_metadata where metadata_key='hybrid.modules'")
+    origin = "https://field-planner.example.test"
+    headers = {"Origin": origin}
+
+    def login(client, name):
+        assert client.post("/api/login", headers=headers, json={"identifier": name, "password": "test-password"}).is_success
+
+    with TestClient(create_app(), base_url=origin) as admin, TestClient(create_app(), base_url=origin) as user:
+        login(user, "member")
+        login(admin, "admin")
+        path = "/api/workspaces/3/operations/followups"
+        choices = user.get("/api/session").json()["modules"]
+        assert {key for key, value in choices.items() if not value} == DEFAULT_OFF
+        assert user.get("/api/modules").status_code == 403
+        assert user.post("/api/modules", headers=headers, json={"module": FOLLOW, "enabled": True}).status_code == 403
+        assert admin.get(path).status_code == user.get(path).status_code == 403
+        assert user.get(path + "/1/attachments").status_code == 403
+        assert user.get("/api/workspaces/3/operations/deferred").status_code == 403
+        dashboard = user.get("/api/workspaces/3/dashboard").json()
+        assert "active_stores" in dashboard and "open_followups" not in dashboard and "deferred_available" not in dashboard
+        assert "Follow-Up Report" not in user.get("/api/workspaces/3/reports").json()["types"]
+        assert user.post("/api/workspaces/3/reports/preview", headers=headers, json={"type": "Follow-Up Report"}).status_code == 403
+        config = admin.get("/api/modules").json()
+        assert config["choices"] == choices and set(choices) == MODULES
+
+        def set_module(key, enabled, previous, confirm=False):
+            return admin.post("/api/modules", headers=headers, json={
+                "previous": previous, "module": key, "enabled": enabled, "confirm": confirm})
+
+        updated = set_module(FOLLOW, True, choices).json()
+        assert updated["history"][0]["actor"] == "admin" and updated["history"][0]["previous"] is False
+        assert user.get(path).json()["total"] == 2
+        assert user.get(path.replace("/3/", "/4/")).status_code == 403
+        assert set_module(DEFERRED, True, choices).status_code == 409
+        choices = set_module("Admin controls", False, updated["choices"]).json()["choices"]
+        assert admin.get("/api/admin/accounts").status_code == 403
+        assert admin.get("/api/modules").is_success
+        assert set_module("*", True, choices).status_code == 409
+    with TestClient(create_app(), base_url=origin) as admin:
+        login(admin, "admin")
+        assert admin.get("/api/modules").json()["choices"] == choices
+        result = set_module("*", True, choices, True).json()
+        assert all(result["choices"].values()) and len(result["history"]) == 4
+        assert admin.get(path).json()["total"] == 2
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_module_controls_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("delete from public.app_metadata where metadata_key='hybrid.modules'")
+    run_browser_workflow(monkeypatch, "modules.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_hybrid_module_controls_browser(api_environment, tmp_path):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("delete from public.app_metadata where metadata_key='hybrid.modules'")
+    run_hybrid_browser(tmp_path, "hybrid_modules.cjs", startup_timeout=120, timeout=360)

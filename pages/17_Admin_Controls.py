@@ -17,7 +17,7 @@ from src.utils import apply_theme, page_header, require_login, require_page_acce
 apply_theme()
 if not require_login():
     st.stop()
-sidebar_nav()
+sidebar_nav(__file__)
 require_page_access("Admin Controls")
 
 page_header(

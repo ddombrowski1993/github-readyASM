@@ -41,7 +41,8 @@ from src.weather import weather_area_for_team
 
 
 apply_theme()
-sidebar_nav()
+from src.utils import legacy_page_available
+sidebar_nav(__file__)
 ensure_database_or_stop()
 
 DEFERRED_WO_RADIUS_MILES = brand_schedule.DEFERRED_WO_RADIUS_MILES
@@ -842,7 +843,8 @@ def show_adjustment_result():
         if action_cols[0].button("View Revised Schedule", key="be_view_revised_schedule"):
             st.session_state["be_show_revised_schedule"] = True
             rerun_full_app()
-        action_cols[1].page_link("pages/12_View_Schedule.py", label="Open View Schedule")
+        if legacy_page_available("pages/12_View_Schedule.py"):
+            action_cols[1].page_link("pages/12_View_Schedule.py", label="Open View Schedule")
         if action_cols[2].button("Dismiss", key="be_dismiss_adjustment_result"):
             st.session_state.pop("be_adjustment_result", None)
             st.session_state["be_show_revised_schedule"] = False

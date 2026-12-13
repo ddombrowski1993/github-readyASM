@@ -1,3 +1,4 @@
+import { useEnabled } from './availability'
 import { assignmentLayer } from './assignmentLayer'
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ClipboardList, Download } from 'lucide-react'
@@ -3726,6 +3727,7 @@ function CarryoverMap({ data, fitKey }) {
 const BacklogRotation = lazy(() => import('./PmtRotation'))
 
 export function PmtCarryover({ workspace, onExpired, initialTechnician = '', initialScope = 'all', rememberTechnician }) {
+  const enabled = useEnabled()
   const [opened, setOpened] = useState(false)
   const [planning, setPlanning] = useState(false)
   const endpoint = 'workspaces/' + workspace + '/pmt-carryover'
@@ -3746,12 +3748,12 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
   const rows = data?.details ?? []
   return <>
     <h1>Carryover &amp; Backlog</h1>
-    <details className="help-section" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
+    {enabled('PMT Monthly Scheduler') && <details className="help-section" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
       <summary>Manage schedule backlog and rotation gaps</summary>
       {opened && <Suspense fallback={<Pending />}>
         <BacklogRotation workspace={workspace} endpoint={'workspaces/' + workspace + '/pmt-planning'} onExpired={onExpired} />
       </Suspense>}
-    </details>
+    </details>}
     {!data ? <Pending error={error} /> : <>
       {error && <p role="alert">{error}</p>}
       <div className="stats">{Object.entries(data.totals).map(([label, value], i) =>
@@ -3775,10 +3777,10 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
             options={[{ value: 'all', label: 'All stores' }, { value: 'assigned', label: 'Assigned' }, { value: 'unassigned', label: 'Unassigned' }]} />
           <Button onClick={() => setShowMap(value => !value)}>{showMap ? 'Hide carryover map' : 'Show carryover map'}</Button>
           <Button onClick={() => setReviews(value => !value)}>{reviews ? 'Close carryover review' : 'Review status and routing priority'}</Button>
-          <Button disabled={!Number(technician) || pending || !!missing || !!error} onClick={() => setPlanning(value => !value)}>
+          {enabled('PMT Monthly Scheduler') && <Button disabled={!Number(technician) || pending || !!missing || !!error} onClick={() => setPlanning(value => !value)}>
             {planning && technician ? 'Close priority planner' : 'Build priority route'}
-          </Button>
-          {!technician && <small>Select a technician to build a priority route.</small>}
+          </Button>}
+          {enabled('PMT Monthly Scheduler') && !technician && <small>Select a technician to build a priority route.</small>}
         </div>
         {changing || error ? (!error && <Pending />) : <>
         {!missing && <div className="download-row">{['xlsx', 'pdf'].map(format => <a key={format} className="button"
@@ -3793,7 +3795,7 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
           Priority: 'Priority', Status: 'Status', Coordinates: 'Coordinates' }} />
         </>}
       </Panel>
-      {planning && !!Number(technician) && <Suspense fallback={<Pending />}>
+      {enabled('PMT Monthly Scheduler') && planning && !!Number(technician) && <Suspense fallback={<Pending />}>
         <CarryoverPlanner key={technician} workspace={workspace} technician={technician} onExpired={onExpired}
           refresh={() => setRevision(value => value + 1)} />
       </Suspense>}

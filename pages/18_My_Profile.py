@@ -9,7 +9,7 @@ from src.utils import apply_theme, page_header, require_login, require_page_acce
 apply_theme()
 if not require_login():
     st.stop()
-sidebar_nav()
+sidebar_nav(__file__)
 require_page_access("My Profile")
 
 page_header("My Profile", "Keep your employee information, S Number, and home base address up to date.")

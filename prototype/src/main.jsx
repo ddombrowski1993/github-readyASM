@@ -1,3 +1,4 @@
+import { Availability, label as moduleLabel } from './availability'
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Activity, ArrowRight, BarChart3, Building2, CalendarDays, ChevronDown, ChevronsLeft, CircleHelp, CloudSun, Eye, EyeOff, FileBarChart, LayoutDashboard, LogOut, Map, Menu, Moon, Shield, Store, Sun, Undo2, Users, X } from 'lucide-react'
@@ -7,6 +8,7 @@ import { EquipmentReporting, OperationsRegister, PmtCarryover, PublishedSchedule
 import { PreferenceOwner, preference, remember } from './preferences'
 import './styles.css'
 
+const ModuleControls = lazy(() => import('./ModuleControls'))
 const Help = lazy(() => import('./Help'))
 const WorkspaceUndo = lazy(() => import('./WorkspaceUndo'))
 const ManagerTools = lazy(() => import('./ManagerTools'))
@@ -67,6 +69,18 @@ const legacyUrl = (page, workspace, run, history = false, technician, manager, r
   ...(manager && page === 'Manager tools' ? { fp_manager: manager } : {}),
   ...(directory ? {fp_view: directory} : {}),
 })
+function permittedGroups(session) {
+  return groups.map(group => ({...group,links:group.links.filter(([name,,id=name]) =>
+    session.modules[id] !== false && (!adminPages.has(id) || session.user.role === 'Admin') &&
+    (id !== 'Manager tools' || ['Admin','Manager'].includes(session.user.role)))})).filter(group => group.links.length)
+}
+
+function landing(session) {
+  if (session.modules.dashboard) return 'dashboard'
+  const first = permittedGroups(session)[0]?.links[0]
+  return first ? first[2] || first[0] : session.user.role === 'Admin' ? 'Module management' : 'No modules'
+}
+
 function browserSelection() {
   const params = new URLSearchParams(window.location.search)
   return { page: params.get('page') === 'Manager Playbook' ? 'Help' : params.get('page'), workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
@@ -137,7 +151,12 @@ function App() {
   const [session, setSession] = useState(null)
   const [checkingSession, setCheckingSession] = useState(true)
   const [startupError, setStartupError] = useState('')
-  const [page, setPage] = useState('dashboard')
+  const [selectedPage, setPage] = useState('dashboard')
+  const page = session && ['dashboard','No modules'].includes(selectedPage) ? landing(session) : selectedPage
+  const enabled = key => session?.modules[key] !== false
+  const standalone = page === 'Module management' && session?.user.role === 'Admin'
+  const unavailable = !enabled(page)
+  const changed = choices => setSession(old => old && ({...old,modules: choices}))
   const [theme, setTheme] = useState(() => localStorage.getItem('field-planner-preview-theme') === 'dark' ? 'dark' : 'light')
   const [collapsed, setCollapsed] = useState(false)
   const [mobile, setMobile] = useState(false)
@@ -257,7 +276,8 @@ function App() {
     setSession(current)
     const permitted = (!adminPages.has(requested.page) || current.user.role === 'Admin') &&
       (requested.page !== 'Manager tools' || ['Admin', 'Manager'].includes(current.user.role))
-    const destination = permitted && modernPages.has(requested.page) ? requested.page : 'dashboard'
+    const destination = requested.page === 'Module management' && current.user.role === 'Admin' ? requested.page
+      : permitted && modernPages.has(requested.page) && requested.page !== 'dashboard' ? requested.page : landing(current)
     setExpanded(sidebarState(current.user.id, destination))
     setPage(destination)
     setStartupError('')
@@ -266,6 +286,22 @@ function App() {
     loadSession().catch(error => { if (error.status !== 401) setStartupError(error.message) })
       .finally(() => setCheckingSession(false))
   }, [loadSession])
+  useEffect(() => {
+    if (!session) return
+    let live = true
+    const refresh = async () => {
+      if (document.hidden) return
+      try {
+        const current = await api('session')
+        if (!live) return
+        if (current.user.id !== session.user.id || current.user.role !== session.user.role) { window.location.reload(); return }
+        if (JSON.stringify(current.modules) !== JSON.stringify(session.modules)) changed(current.modules)
+      } catch (error) { if (live && error.status === 401) expire() }
+    }
+    const timer = setInterval(refresh, 60000)
+    window.addEventListener('focus',refresh)
+    return () => { live=false; clearInterval(timer); window.removeEventListener('focus',refresh) }
+  }, [session,expire])
   async function signOut() {
     try { await post('logout'); window.history.replaceState(null, '', '/'); expire() } catch (error) { setStartupError(error.message) }
   }
@@ -278,37 +314,43 @@ function App() {
   const initials = session.user.name.split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase()
 
   const title = page === 'equipment' ? 'Equipment Reporting' : page === 'dashboard' ? 'Dashboard' : page
-  return <PreferenceOwner.Provider value={session.user.id}><div className={'app' + (collapsed ? ' compact' : '') + (mobile ? ' menu-open' : '')}>
+  return <Availability.Provider value={session.modules}><PreferenceOwner.Provider value={session.user.id}><div className={'app' + (collapsed ? ' compact' : '') + (mobile ? ' menu-open' : '')}>
     {mobile && <button className="mobile-overlay" aria-label="Close navigation" onClick={() => setMobile(false)} />}
     <aside className="sidebar">
       <div className="sidebar-header"><Brand compact={collapsed && !mobile} /><IconButton icon={X} className="icon-button mobile-close" label="Close navigation" onClick={() => setMobile(false)} /></div>
       <button className="workspace-shortcut" title="Current workspace" onClick={() => document.querySelector('.top-workspace select')?.focus()}><span><Building2 size={17} /></span><div><b>Field Operations</b><small>{workspaceName}</small></div><ChevronDown size={15} /></button>
-      <nav aria-label="Main navigation"><p className="nav-label">WORKSPACE</p><button className={'nav-link ' + (page === 'dashboard' ? 'active' : '')} aria-current={page === 'dashboard' ? 'page' : undefined} title="Dashboard" onClick={() => navigate('dashboard')}><LayoutDashboard size={19} /><span>Dashboard</span></button>
-        {groups.map(group => <div className="nav-group" key={group.name}><button className="group-button" title={group.name} aria-expanded={!!expanded[group.name] && !collapsed} onClick={() => toggleGroup(group.name)}><span>{group.name}</span><ChevronDown size={15} /></button>{expanded[group.name] && group.links
+      <nav aria-label="Main navigation">{enabled('dashboard') && <p className="nav-label">WORKSPACE</p>}{enabled('dashboard') && <button className={'nav-link ' + (page === 'dashboard' ? 'active' : '')} aria-current={page === 'dashboard' ? 'page' : undefined} title="Dashboard" onClick={() => navigate('dashboard')}><LayoutDashboard size={19} /><span>Dashboard</span></button>}
+        {permittedGroups(session).map(group => <div className="nav-group" key={group.name}><button className="group-button" title={group.name} aria-expanded={!!expanded[group.name] && !collapsed} onClick={() => toggleGroup(group.name)}><span>{group.name}</span><ChevronDown size={15} /></button>{expanded[group.name] && group.links
           .filter(([label]) => (!adminPages.has(label) || session.user.role === 'Admin') &&
             (label !== 'Manager tools' || ['Manager', 'Admin'].includes(session.user.role)))
           .map(([label, Icon, id = label]) => modernPages.has(id)
             ? <button className={'nav-link ' + (page === id ? 'active' : '')} aria-current={page === id ? 'page' : undefined} key={id} title={label} onClick={() => navigate(id)}><Icon size={17} /><span>{label}</span></button>
             : <a className="nav-link" key={id} title={label} href={legacyUrl(id, workspace)}><Icon size={17} /><span>{label}</span></a>)}</div>)}
-        <button className="nav-link" aria-label="Undo last change" title="Undo last change" onClick={() => {
+        {session.user.role === 'Admin' && !enabled('Admin controls') &&
+          <button className="nav-link" onClick={()=>navigate('Module management')}><Shield size={17}/>Module management</button>}
+        {enabled('Undo last change') && <button className="nav-link" aria-label="Undo last change" title="Undo last change" onClick={() => {
           setUndo(workspace); setMobile(false); window.scrollTo({ top: 0 })
-        }}><Undo2 size={19} /><span>Undo last change</span></button>
+        }}><Undo2 size={19} /><span>Undo last change</span></button>}
       </nav>
       <div className="sidebar-bottom">
         <button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>Collapse sidebar</span></button></div>
     </aside>
     <div className="main-area">
       <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={value => { setUndo(null); setDrilldown(null); setWorkspace(value) }} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu">
-        <Button icon={Users} onClick={() => {
+        {enabled('My profile') && <Button icon={Users} onClick={() => {
           setProfile(false)
           setUndo(null)
           setWorkspace(String(session.user.id))
           navigate('My profile')
-        }}>My own profile</Button>
+        }}>My own profile</Button>}
         <Button icon={LogOut} onClick={signOut}>Sign out</Button>
       </div>}</div></div></header>
       <main className="content" key={restored?.revision}>
-        {undo === workspace && <Suspense fallback={<p role="status">Loading undo review…</p>}>
+        {page === 'No modules' ? <h1>No modules are available for your account.</h1>
+          : standalone || (page==='Admin controls' && unavailable && session.user.role==='Admin') ?
+            <Suspense fallback={<p>Loading modules…</p>}><ModuleControls standalone onExpired={expire} onChanged={changed}/></Suspense>
+          : unavailable ? <p role="status">{moduleLabel(page)} is currently disabled by an administrator.</p> : <>
+        {enabled('Undo last change') && undo === workspace && <Suspense fallback={<p role="status">Loading undo review…</p>}>
           <WorkspaceUndo key={workspace} workspace={workspace} name={workspaceName} onExpired={expire}
             onClose={() => setUndo(null)} onRestored={message => {
               setUndo(null); setDrilldown(null); setScheduleLink(null)
@@ -337,12 +379,13 @@ function App() {
             openWorkspace={identifier => { setWorkspace(identifier); navigate('dashboard') }} />
         </Suspense>}
         {page === 'Admin controls' && <Suspense fallback={<p role="status">Loading account access…</p>}>
+          <ModuleControls onExpired={expire} onChanged={changed}/>
           <AdminAccounts onExpired={expire} onSaved={loadSession} />
         </Suspense>}
         {page === 'My profile' && <Suspense fallback={<p role="status">Loading profile…</p>}>
           <AccountProfile key={workspace} workspace={workspace} name={workspaceName} onExpired={expire} onSaved={loadSession} />
         </Suspense>}
-        {page === 'dashboard' && <LiveDashboard key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />}
+        {page === 'dashboard' && <LiveDashboard key={workspace+JSON.stringify(session.modules)} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />}
         {page === 'Manager tools' && ['Manager', 'Admin'].includes(session.user.role) && <Suspense fallback={<p role="status">Loading managed areas…</p>}>
           <ManagerTools actor={session.user} initialClaims={context?.claims} onClaimsChanged={loadSession} workspace={workspace} navigate={navigate} onExpired={expire}
             manager={manager} setManager={value => setDrilldown({workspace, manager: value})}
@@ -408,9 +451,10 @@ function App() {
           <BetServices key={workspace} workspace={workspace} onExpired={expire} navigate={navigate} initial={context} rememberView={rememberView} />
         </Suspense>}
 
+        </>}
       </main>
     </div>
-  </div></PreferenceOwner.Provider>
+  </div></PreferenceOwner.Provider></Availability.Provider>
 }
 
 createRoot(document.getElementById('root')).render(<App />)

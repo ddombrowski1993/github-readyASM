@@ -258,7 +258,7 @@ def render_landscaping_map(df, show_dots=True, show_territories=True, show_label
 
 
 apply_theme()
-sidebar_nav()
+sidebar_nav(__file__)
 ensure_database_or_stop()
 page_header("Landscaping Map", "Upload landscaping vendor assignments and view vendor coverage by geography.")
 try:

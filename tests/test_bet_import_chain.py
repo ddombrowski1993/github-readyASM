@@ -95,7 +95,7 @@ def test_map_center_imports_without_database_initialization(monkeypatch):
     monkeypatch.setattr(Engine,'connect',forbidden)
     monkeypatch.setattr(utils,'apply_theme',lambda: None)
     # Stop after all page imports/function definitions, before normal data loading.
-    monkeypatch.setattr(utils,'sidebar_nav',st.stop)
+    monkeypatch.setattr(utils,'sidebar_nav',lambda script: st.stop())
     app=AppTest.from_file(str(ROOT/'pages/4_Map_Center.py'),default_timeout=30).run()
     assert not app.exception
     forbidden.assert_not_called()

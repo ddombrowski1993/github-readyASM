@@ -1,3 +1,4 @@
+import { useEnabled } from './availability'
 import EmployeeClaims from './EmployeeClaims'
 import React, { useState } from 'react'
 import { Building2, CalendarDays, ClipboardList, Store, Users } from 'lucide-react'
@@ -43,20 +44,20 @@ function Comparison({ data, openArea }) {
   const matches = data.rows.filter(row => [row['Managed Area'], row['Roll-Up Manager']].some(
     name => name.toLowerCase().includes(query.trim().toLowerCase()))).sort((a,b) => rank(a,b,order))
   const rows = matches.slice((page - 1) * 25, page * 25)
-  const columns = ['Managed Area', 'Roll-Up Manager', ...sections[section]]
+  const columns = ['Managed Area', 'Roll-Up Manager', ...sections[section].filter(key => key in data.rows[0])]
   return <Panel title="Managed area comparison" subtitle="PMT completion uses recorded completed stops divided by monthly scheduled stops. Search filters the rankings and table.">
     <div className="filterbar">
       <SearchBox value={query} onChange={value => { setQuery(value); setPage(1) }} placeholder="Find area or manager…" />
       <Select label="Area ranking" value={order} options={sorts} onChange={value => { setOrder(value); setPage(1) }} />
       <Select label="Comparison columns" value={section} options={Object.keys(sections)} onChange={setSection} />
     </div>
-    <div className="rankings">{rows.map(row =>
+    {'PMT Scheduled This Month' in data.rows[0] && <div className="rankings">{rows.map(row =>
       <button className="rank-row pmt-rank" key={row.id} onClick={() => openArea(row.id)}>
         <b>{row['Managed Area']}</b><Progress value={scheduled(row) ? Math.round(completion(row) * 100) : null} />
         <span>{scheduled(row) ? row['PMT Month Progress'] + '%' : '—'}</span>
         <small>{scheduled(row) ? done(row) + ' / ' + scheduled(row) : 'No stops'}</small>
         <small>{scheduled(row) - done(row)} without completion</small><small>Open workspace</small>
-      </button>)}</div>
+      </button>)}</div>}
     <Grid rows={rows} id="id" columns={Object.fromEntries(columns.map(name => [name, name === 'Employees Off Today' ? 'Attendance events today' : name]))}
       action={row => <Button onClick={() => openArea(row.id)}>Open area</Button>} />
     <Pager page={page} setPage={setPage} total={matches.length} />
@@ -96,6 +97,7 @@ function StoreTrend({ manager, onExpired }) {
 }
 
 function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
+  const enabled = useEnabled()
   const { distinct, unnumbered, totals: t } = data
   const [registerName, setDetail] = useState('')
   const [schedule, setSchedule] = useState(null)
@@ -124,23 +126,23 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
     {data.unavailable.length > 0 && <p className="panel" role="alert">Excluded unavailable workspaces · {data.unavailable.join(', ')}</p>}
     {!t ? <Panel title="No managed data available"><p>Review the account assignments and workspace availability.</p></Panel> : <>
       <div className="stats">
-        <Stat label="Active stores" icon={Store} tone="blue" value={total('stores')} detail={detail('stores')} onClick={managed('Stores')} />
-        <Stat label="Active employee records" icon={Users} tone="mint" value={distinct.employees + (unnumbered.employees || 0)}
-          detail={distinct.employees + ' distinct numbers · ' + (unnumbered.employees || 0) + ' unnumbered'} onClick={managed('Employees')} />
-        <Stat label="Deferred WOs available" icon={ClipboardList} tone="orange" value={distinct.deferred + (unnumbered.deferred || 0)}
-          detail={distinct.deferred + ' distinct numbers · ' + (unnumbered.deferred || 0) + ' unnumbered'} onClick={managed('Deferred Work Orders')} />
-        <Stat label="Open follow-ups" icon={ClipboardList} tone="violet" value={t['Open Follow-Ups']}
-          detail={t['Overdue Follow-Ups'] + ' overdue'} onClick={managed('Follow-Ups')} />
+        {enabled('Stores') && <Stat label="Active stores" icon={Store} tone="blue" value={total('stores')} detail={detail('stores')} onClick={managed('Stores')} />}
+        {enabled('Employees') && <Stat label="Active employee records" icon={Users} tone="mint" value={distinct.employees + (unnumbered.employees || 0)}
+          detail={distinct.employees + ' distinct numbers · ' + (unnumbered.employees || 0) + ' unnumbered'} onClick={managed('Employees')} />}
+        {enabled('Deferred Work Orders') && <Stat label="Deferred WOs available" icon={ClipboardList} tone="orange" value={distinct.deferred + (unnumbered.deferred || 0)}
+          detail={distinct.deferred + ' distinct numbers · ' + (unnumbered.deferred || 0) + ' unnumbered'} onClick={managed('Deferred Work Orders')} />}
+        {enabled('Follow-Ups') && <Stat label="Open follow-ups" icon={ClipboardList} tone="violet" value={t['Open Follow-Ups']}
+          detail={t['Overdue Follow-Ups'] + ' overdue'} onClick={managed('Follow-Ups')} />}
       </div>
       <Panel title="Field operations" subtitle={data.rows.length + ' available workspaces · Counts follow the original manager report. Overlapping store, employee and available work order numbers count once in the cards above.'}>
         <div className="filterbar">
-          {manager && ['Manager roll-up report','Managed weather'].map(name =>
+          {manager && ['Manager roll-up report','Managed weather'].filter(name => enabled(name==='Managed weather'?'Weather':'Report generation')).map(name =>
             <Button key={name} onClick={managed(name)}>{name}</Button>)}
-          <Button onClick={managed('Call-Off & PTO')}>Off today · {total('off')} active · {t['Employees Off Today']} attendance events</Button>
-          <Button icon={CalendarDays} onClick={managed('View Schedule')}>Schedule problems · {t['Schedule Problems']}</Button>
+          {enabled('Call-Off & PTO') && <Button onClick={managed('Call-Off & PTO')}>Off today · {total('off')} active · {t['Employees Off Today']} attendance events</Button>}
+          {enabled('View Schedule') && <Button icon={CalendarDays} onClick={managed('View Schedule')}>Schedule problems · {t['Schedule Problems']}</Button>}
         </div>
         <div className="weekly-services">
-          {['Brand', 'Calibration'].map(service =>
+          {['Brand', 'Calibration'].filter(service => enabled(service === 'Brand' ? 'BET Scheduler' : service)).map(service =>
             <section className={service === 'Brand' ? 'weekly-service' : 'weekly-service calibration'} key={service}>
               <h3>{service === 'Brand' ? 'Brand Enhancement' : service}</h3>
               <div><strong>{t[service + ' Scheduled Today']}</strong> scheduled today</div>
@@ -148,28 +150,28 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
               <p>{t[service + ' Delayed']} delayed or rescheduled across all dates</p>
               <p>{t[service + ' Scheduled']} open scheduled stops</p>
               <div className="filterbar">
-                <Button onClick={routes(service, 'today', 'Scheduled or in progress')}>View {service} today</Button>
-                <Button onClick={routes(service, 'week', 'Completed')}>View {service} completed</Button>
+                {enabled('View Schedule') && <Button onClick={routes(service, 'today', 'Scheduled or in progress')}>View {service} today</Button>}
+                {enabled('View Schedule') && <Button onClick={routes(service, 'week', 'Completed')}>View {service} completed</Button>}
               </div>
             </section>)}
-          <section className="weekly-service deferred"><h3>PMT this month</h3>
+          {enabled('PMT Monthly Scheduler') && <section className="weekly-service deferred"><h3>PMT this month</h3>
             <div><strong>{scheduled(t) ? t['PMT Month Progress'] + '%' : '—'}</strong> completion</div>
             <p>{done(t)} completed of {scheduled(t)} scheduled · {t['PMT Scheduled']} open across all dates</p>
             <p>{t['PMT Remaining This Month']} remaining this month · {t['PMT Not Completed This Month']} missed or delayed</p>
             <p>{t['PMT Carryover Stores']} carryover · {t['PMT Stores Not Scheduled']} not scheduled · {t['PMT Overdue Stores']} overdue</p>
-            <Button onClick={routes('PMT', 'month')}>View monthly PMT stops</Button>
-          </section>
+            {enabled('View Schedule') && <Button onClick={routes('PMT', 'month')}>View monthly PMT stops</Button>}
+          </section>}
         </div>
         <details><summary>Assignment and schedule readiness</summary>
           <div className="import-counts">
-            <span><b>{total('missing')}</b>Stores missing coordinates</span>
-            <span><b>{total('unassigned')}</b>Unassigned stores</span>
-            {sections['Schedule health'].map(key => <span key={key}><b>{t[key]}</b>{key}</span>)}
+            {enabled('Areas & Maps') && <span><b>{total('missing')}</b>Stores missing coordinates</span>}
+            {enabled('Areas & Maps') && <span><b>{total('unassigned')}</b>Unassigned stores</span>}
+            {sections['Schedule health'].filter(key => key in t).map(key => <span key={key}><b>{t[key]}</b>{key}</span>)}
           </div>
           <p>Schedule problems count inactive scheduled stores, duplicate open stops and stops needing rescheduling. Unnumbered records remain separate because names alone cannot establish identity.</p>
         </details>
       </Panel>
-      <StoreTrend manager={manager} onExpired={onExpired} />
+      {enabled('PMT Monthly Scheduler') && <StoreTrend manager={manager} onExpired={onExpired} />}
       <Comparison data={data} openArea={openArea} />
     </>}
   </>
@@ -251,6 +253,7 @@ function ManagedEquipment({ manager, onExpired, openEquipment }) {
 
 
 export default function ManagerTools({ actor, initialClaims, onClaimsChanged, navigate, onExpired, openArea, openEquipment, workspace, manager, setManager }) {
+  const enabled = useEnabled()
   const [claims, setClaims] = useState(Boolean(initialClaims))
   const [accounts, setAccounts] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -268,8 +271,8 @@ export default function ManagerTools({ actor, initialClaims, onClaimsChanged, na
           options={[{ value: '', label: 'All managed areas' }, ...Object.entries(data.managers).map(([value,label]) => ({value,label}))]} />}
         <Button onClick={() => setRevision(revision + 1)}>Refresh totals</Button>
         {manager ? <Button onClick={() => setManager('')}>All managed areas</Button> : <>
-          <Button onClick={() => navigate('Report generation', '', { filters: { scope: 'managed', type: 'Manager Roll-Up' } })}>Manager roll-up report</Button>
-          <Button onClick={() => navigate('Weather', '', { filters: { scope: 'managed' } })}>Managed weather</Button>
+          {enabled('Report generation') && <Button onClick={() => navigate('Report generation', '', { filters: { scope: 'managed', type: 'Manager Roll-Up' } })}>Manager roll-up report</Button>}
+          {enabled('Weather') && <Button onClick={() => navigate('Weather', '', { filters: { scope: 'managed' } })}>Managed weather</Button>}
           <Button aria-expanded={accounts} onClick={() => setAccounts(!accounts)}>Managed accounts</Button>
         </>}
       </div>
@@ -277,6 +280,6 @@ export default function ManagerTools({ actor, initialClaims, onClaimsChanged, na
     </Panel>
     {accounts && !manager && <ManagedAccountSummary key={revision} onExpired={onExpired} openWorkspace={openArea} />}
     {data ? <Overview key={manager + ':' + workspace} data={data} navigate={navigate} openArea={openArea} manager={manager} workspace={workspace} onExpired={onExpired} /> : <Pending error={error} />}
-    {data && <ManagedEquipment key={manager + ':' + revision} manager={manager} onExpired={onExpired} openEquipment={openEquipment} />}
+    {enabled('equipment') && data && <ManagedEquipment key={manager + ':' + revision} manager={manager} onExpired={onExpired} openEquipment={openEquipment} />}
   </>
 }

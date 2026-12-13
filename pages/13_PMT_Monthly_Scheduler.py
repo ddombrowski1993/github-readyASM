@@ -90,7 +90,9 @@ from src.utils import apply_comparison_run, apply_theme, effective_rollup_user_i
 
 
 apply_theme()
-sidebar_nav()
+from src.utils import legacy_page_available
+sidebar_nav(__file__)
+from src.utils import module_available, available_tabs
 ensure_database_or_stop()
 page_header(
     "PMT Monthly Scheduler",
@@ -1782,22 +1784,27 @@ if st.session_state.get("pmt_landed_on_carryover") or comparison_page == "Carryo
     landing = 1
 elif compare_reconciliation or compare_plan or compare_history:
     landing = 2
-tab_build, tab_carryover, tab_manage_fix, tab_export = st.tabs(pmt_main_tabs, default=pmt_main_tabs[landing])
+tab_build, tab_carryover, tab_manage_fix, tab_export = available_tabs(
+    pmt_main_tabs, [None, "Carryover & Backlog", None, None], default=pmt_main_tabs[landing])
 
 with tab_manage_fix:
-    tab_health, tab_reconcile, tab_rebuild, tab_manage, tab_preview, tab_history = st.tabs([
+    tab_health, tab_reconcile, tab_rebuild, tab_manage, tab_preview, tab_history = available_tabs([
         "Overview & Health",
         "Territory Reconciliation",
         "Rebuild / Balance",
         "Manual Edit",
         "Preview Changes",
         "History & Revisions",
-    ], default="History & Revisions" if compare_history else "Territory Reconciliation" if compare_reconciliation
+    ], [None, "Schedule reconciliation", None, None, None, "Published schedules"],
+       default="History & Revisions" if compare_history else "Territory Reconciliation" if compare_reconciliation
        else "Manual Edit" if compare_plan else "Overview & Health")
 
 with tab_build:
     section_header("Build Step 1: Choose Assignment Source", "Use assignments already saved in the app, or upload a PMT assigned-store file. Employee home addresses come from Employees by default.", "blue", focus_key="pmt_focus_step", focus_value=1)
-    source_choice = st.radio("Assignment source", ["Use existing PMT assignments in the app", "Upload PMT assignment Excel/CSV"], horizontal=True)
+    sources = ["Use existing PMT assignments in the app"]
+    if module_available("PMT assignment import"):
+        sources.append("Upload PMT assignment Excel/CSV")
+    source_choice = st.radio("Assignment source", sources, horizontal=True)
     uploaded_assignments = pd.DataFrame()
     upload_problems = pd.DataFrame()
 
@@ -1987,9 +1994,12 @@ with tab_build:
         if uploaded_assignments.empty:
             st.info("No PMT assignments were found. To continue, either upload a PMT assignment file or assign stores to PMTs under Stores / Areas and Maps.")
             b1, b2, b3 = st.columns(3)
-            b1.page_link("pages/13_PMT_Monthly_Scheduler.py", label="Upload PMT Assignment File")
-            b2.page_link("pages/4_Map_Center.py", label="Open Areas and Maps")
-            b3.page_link("pages/2_Employees.py", label="Open Employees")
+            if module_available("PMT assignment import"):
+                b1.page_link("pages/13_PMT_Monthly_Scheduler.py", label="Upload PMT Assignment File")
+            if legacy_page_available("pages/4_Map_Center.py"):
+                b2.page_link("pages/4_Map_Center.py", label="Open Areas and Maps")
+            if legacy_page_available("pages/2_Employees.py"):
+                b3.page_link("pages/2_Employees.py", label="Open Employees")
         else:
             st.dataframe(uploaded_assignments.head(100), use_container_width=True, hide_index=True)
 
@@ -2008,9 +2018,12 @@ with tab_build:
                 hide_index=True,
             )
         cta1, cta2, cta3 = st.columns(3)
-        cta1.page_link("pages/13_PMT_Monthly_Scheduler.py", label="Upload PMT Assignment File")
-        cta2.page_link("pages/4_Map_Center.py", label="Open Areas and Maps")
-        cta3.page_link("pages/2_Employees.py", label="Open Employees")
+        if module_available("PMT assignment import"):
+            cta1.page_link("pages/13_PMT_Monthly_Scheduler.py", label="Upload PMT Assignment File")
+        if legacy_page_available("pages/4_Map_Center.py"):
+            cta2.page_link("pages/4_Map_Center.py", label="Open Areas and Maps")
+        if legacy_page_available("pages/2_Employees.py"):
+            cta3.page_link("pages/2_Employees.py", label="Open Employees")
     else:
         m1, m2, m3, m4, m5, m6, m7 = st.columns(7)
         m1.metric("Rows", summary["Rows"])
@@ -2029,7 +2042,8 @@ with tab_build:
                 use_container_width=True,
                 hide_index=True,
             )
-            st.page_link("pages/4_Map_Center.py", label="Open Areas and Maps Rebalance")
+            if legacy_page_available("pages/4_Map_Center.py"):
+                st.page_link("pages/4_Map_Center.py", label="Open Areas and Maps Rebalance")
         if not upload_problems.empty:
             st.warning("Some upload rows need review. The table below shows whether the issue is a store match, inactive store, or employee match.")
             st.dataframe(upload_problems, use_container_width=True, hide_index=True)
@@ -2065,7 +2079,7 @@ with tab_build:
                 )
                 st.rerun()
             save_cols[1].caption("This saves store ownership only. It does not create schedule dates, route stops, or a manageable schedule run.")
-            if uploaded_schedule_date_col or uploaded_schedule_month_col:
+            if module_available("PMT schedule import") and (uploaded_schedule_date_col or uploaded_schedule_month_col):
                 st.markdown("**This upload also looks like a schedule**")
                 st.caption("Use this section when the file already has schedule dates or schedule months and you want it to appear in Manage & Fix Schedule.")
                 with st.expander("Import this upload as an existing PMT schedule", expanded=True):
@@ -2799,309 +2813,310 @@ with tab_build:
                 st.rerun()
 
 
-with tab_carryover:
-    carryover_technician, carryover_details = render_cancelled_carryover()
-    if carryover_technician is not None:
-        render_priority_route(
-            carryover_technician, carryover_details, priority_route_context, build_priority_route,
-            distribute_route_across_months, validate_pmt_schedule_proposal, apply_priority_route,
+if tab_carryover is not None:
+    with tab_carryover:
+        carryover_technician, carryover_details = render_cancelled_carryover()
+        if carryover_technician is not None:
+            render_priority_route(
+                carryover_technician, carryover_details, priority_route_context, build_priority_route,
+                distribute_route_across_months, validate_pmt_schedule_proposal, apply_priority_route,
+            )
+        section_header("Completion Step 1: PMT Carryover / Not Scheduled Stores", "Review PMT stores that did not fit, were not completed, or need priority in the next monthly cycle.", "orange")
+        st.caption(
+            "PMT status guide: Scheduled = on the current PMT route. Not Scheduled = assigned to a PMT but did not fit in the selected cycle. "
+            "Not Completed = scheduled but missed. Carryover = saved for priority in the next PMT cycle."
         )
-    section_header("Completion Step 1: PMT Carryover / Not Scheduled Stores", "Review PMT stores that did not fit, were not completed, or need priority in the next monthly cycle.", "orange")
-    st.caption(
-        "PMT status guide: Scheduled = on the current PMT route. Not Scheduled = assigned to a PMT but did not fit in the selected cycle. "
-        "Not Completed = scheduled but missed. Carryover = saved for priority in the next PMT cycle."
-    )
-    gap_runs = safe_query(
-        """
-        select r.id, r.run_name, r.created_at, r.cycle_start, r.cycle_end, r.months, r.technician_count,
-               r.store_count, r.unscheduled_count, r.status
-        from pmt_schedule_runs r
-        order by r.created_at desc, r.id desc
-        """
-    )
-    if not gap_runs.empty:
-        st.markdown("**Mark PMT Stores Completed**")
-        st.caption("Use this when a PMT finishes stores during the month. Check the stores that are complete and save.")
-        complete_run = st.selectbox(
-            "Published PMT run",
-            gap_runs["id"].tolist(),
-            format_func=lambda x: f"#{x} - {gap_runs.set_index('id').loc[x, 'run_name']}",
-            key="pmt_complete_run",
+        gap_runs = safe_query(
+            """
+            select r.id, r.run_name, r.created_at, r.cycle_start, r.cycle_end, r.months, r.technician_count,
+                   r.store_count, r.unscheduled_count, r.status
+            from pmt_schedule_runs r
+            order by r.created_at desc, r.id desc
+            """
         )
-        completion_items = pmt_manage_run_items(complete_run)
-        if completion_items.empty:
-            st.info("This PMT run does not have stores to complete.")
-        else:
-            complete_cols = st.columns(3)
-            complete_techs = (
-                completion_items[["employee_id", "technician"]]
-                .dropna(subset=["employee_id"])
-                .drop_duplicates()
-                .sort_values("technician")
+        if not gap_runs.empty:
+            st.markdown("**Mark PMT Stores Completed**")
+            st.caption("Use this when a PMT finishes stores during the month. Check the stores that are complete and save.")
+            complete_run = st.selectbox(
+                "Published PMT run",
+                gap_runs["id"].tolist(),
+                format_func=lambda x: f"#{x} - {gap_runs.set_index('id').loc[x, 'run_name']}",
+                key="pmt_complete_run",
             )
-            complete_employee = complete_cols[0].selectbox(
-                "PMT",
-                complete_techs["employee_id"].astype(int).tolist(),
-                format_func=lambda value: complete_techs.set_index("employee_id").loc[value, "technician"],
-                key=f"pmt_complete_employee_{complete_run}",
-            )
-            complete_months = (
-                completion_items.loc[completion_items["employee_id"].astype("Int64") == int(complete_employee), ["month_start", "month"]]
-                .drop_duplicates()
-                .sort_values("month_start")
-            )
-            if complete_months.empty:
-                st.info("This PMT has no scheduled months in the selected run.")
+            completion_items = pmt_manage_run_items(complete_run)
+            if completion_items.empty:
+                st.info("This PMT run does not have stores to complete.")
             else:
-                complete_month = complete_cols[1].selectbox(
-                    "Month",
-                    complete_months["month_start"].tolist(),
-                    format_func=lambda value: complete_months.set_index("month_start").loc[value, "month"],
-                    key=f"pmt_complete_month_{complete_run}_{complete_employee}",
+                complete_cols = st.columns(3)
+                complete_techs = (
+                    completion_items[["employee_id", "technician"]]
+                    .dropna(subset=["employee_id"])
+                    .drop_duplicates()
+                    .sort_values("technician")
                 )
-                completed_on = complete_cols[2].date_input("Completed date", value=date.today(), key=f"pmt_completed_on_{complete_run}_{complete_employee}_{complete_month}")
-                month_items = completion_items[
-                    (completion_items["employee_id"].astype("Int64") == int(complete_employee))
-                    & (completion_items["month_start"] == complete_month)
-                ].copy()
-                month_items["Completed"] = month_items["status"].eq("Completed")
-                completion_view = month_items[["Completed", "schedule_item_id", "sequence_number", "store_number", "city", "status", "notes"]].rename(
-                    columns={
-                        "sequence_number": "Stop",
-                        "store_number": "Store",
-                        "city": "City",
-                        "status": "Current Status",
-                        "notes": "Notes",
-                    }
+                complete_employee = complete_cols[0].selectbox(
+                    "PMT",
+                    complete_techs["employee_id"].astype(int).tolist(),
+                    format_func=lambda value: complete_techs.set_index("employee_id").loc[value, "technician"],
+                    key=f"pmt_complete_employee_{complete_run}",
                 )
-                edited_completion = st.data_editor(
-                    completion_view,
-                    use_container_width=True,
-                    hide_index=True,
-                    disabled=["schedule_item_id", "Stop", "Store", "City", "Current Status", "Notes"],
-                    column_config={
-                        "Completed": st.column_config.CheckboxColumn("Completed"),
-                        "schedule_item_id": None,
-                    },
-                    key=f"pmt_completion_editor_{complete_run}_{complete_employee}_{complete_month}",
+                complete_months = (
+                    completion_items.loc[completion_items["employee_id"].astype("Int64") == int(complete_employee), ["month_start", "month"]]
+                    .drop_duplicates()
+                    .sort_values("month_start")
                 )
-                selected_completed = edited_completion.loc[edited_completion["Completed"].astype(bool), "schedule_item_id"].dropna().astype(int).tolist()
-                completion_note = st.text_input("Completion note optional", key=f"pmt_completion_note_{complete_run}_{complete_employee}_{complete_month}")
-                if st.button("Save Completed PMT Stores", type="primary", disabled=not selected_completed, key=f"save_pmt_completed_{complete_run}_{complete_employee}_{complete_month}"):
-                    updated = 0
-                    with session_scope() as session:
-                        for item_id in selected_completed:
-                            item = session.get(ScheduleItem, int(item_id))
-                            if not item:
-                                continue
-                            item.status = "Completed"
-                            item.completion_notes = pmt_rotation.completed_notes(item.completion_notes, completed_on, completion_note)
-                            updated += 1
-                    log_action("pmt stores marked completed", "schedule_items", description=f"{updated} PMT schedule item(s) marked completed")
-                    st.success(f"Marked {updated} PMT store(s) completed.")
-                    st.rerun()
-
-    if not gap_runs.empty:
-        latest_run = gap_runs.iloc[0]
-        latest_run_id = int(latest_run["id"])
-        latest_run_start = scalar_date(latest_run.get("cycle_start"))
-        latest_run_months = scalar_int(latest_run.get("months"), 1)
-        latest_run_end = scalar_date(latest_run.get("cycle_end"))
-        latest_run_missing = pmt_stores_not_in_run(latest_run_id)
-        latest_run_summary = pmt_rotation_gap_summary(latest_run_start, latest_run_months) if latest_run_start else pd.DataFrame()
-        st.markdown("**Latest Published PMT Run: Stores Not Scheduled**")
-        st.caption(f"Run #{latest_run_id}: {latest_run.get('run_name', '')} | Period: {latest_run_start} to {latest_run_end} | Missing assigned stores: {len(latest_run_missing)}")
-        if latest_run_summary.empty and latest_run_missing.empty:
-            st.success("The latest published PMT run has no assigned-store scheduling gaps.")
-        else:
-            lr1, lr2 = st.columns(2)
-            with lr1:
-                metric_help_card("Assigned Stores Not Scheduled In Latest Run", len(latest_run_missing), "Assigned PMT stores that do not appear anywhere in the latest published run period. These should be prioritized next cycle.")
-            lr2.metric("Affected PMTs", latest_run_missing["employee_id"].nunique() if not latest_run_missing.empty else 0)
-            if not latest_run_summary.empty:
-                render_plain_table(latest_run_summary[["technician", "assigned_stores", "unique_stores_scheduled", "period_capacity", "assigned_stores_not_scheduled", "scheduled_not_completed"]])
-            if not latest_run_missing.empty:
-                st.caption("The summary above is the main view. Open the detail below only when you need the actual store list.")
-                with st.expander("View missing store details for latest run", expanded=False):
-                    missing_techs = sorted(latest_run_missing["technician"].dropna().unique().tolist())
-                    selected_missing_tech = st.selectbox("PMT", ["All PMTs"] + missing_techs, key="latest_run_missing_tech")
-                    latest_missing_detail = latest_run_missing if selected_missing_tech == "All PMTs" else latest_run_missing[latest_run_missing["technician"] == selected_missing_tech]
-                    display_missing = latest_missing_detail[["technician", "store_number", "city", "state", "reason"]].rename(
+                if complete_months.empty:
+                    st.info("This PMT has no scheduled months in the selected run.")
+                else:
+                    complete_month = complete_cols[1].selectbox(
+                        "Month",
+                        complete_months["month_start"].tolist(),
+                        format_func=lambda value: complete_months.set_index("month_start").loc[value, "month"],
+                        key=f"pmt_complete_month_{complete_run}_{complete_employee}",
+                    )
+                    completed_on = complete_cols[2].date_input("Completed date", value=date.today(), key=f"pmt_completed_on_{complete_run}_{complete_employee}_{complete_month}")
+                    month_items = completion_items[
+                        (completion_items["employee_id"].astype("Int64") == int(complete_employee))
+                        & (completion_items["month_start"] == complete_month)
+                    ].copy()
+                    month_items["Completed"] = month_items["status"].eq("Completed")
+                    completion_view = month_items[["Completed", "schedule_item_id", "sequence_number", "store_number", "city", "status", "notes"]].rename(
                         columns={
-                            "technician": "PMT",
+                            "sequence_number": "Stop",
                             "store_number": "Store",
                             "city": "City",
-                            "state": "State",
-                            "reason": "Why It Is On This List",
+                            "status": "Current Status",
+                            "notes": "Notes",
                         }
                     )
-                    render_plain_table(display_missing)
-                st.download_button("Export Latest Run Not Scheduled Stores", data=pmt_excel_bytes(latest_run_missing), file_name=f"pmt_latest_run_not_scheduled_{latest_run_id}.xlsx")
+                    edited_completion = st.data_editor(
+                        completion_view,
+                        use_container_width=True,
+                        hide_index=True,
+                        disabled=["schedule_item_id", "Stop", "Store", "City", "Current Status", "Notes"],
+                        column_config={
+                            "Completed": st.column_config.CheckboxColumn("Completed"),
+                            "schedule_item_id": None,
+                        },
+                        key=f"pmt_completion_editor_{complete_run}_{complete_employee}_{complete_month}",
+                    )
+                    selected_completed = edited_completion.loc[edited_completion["Completed"].astype(bool), "schedule_item_id"].dropna().astype(int).tolist()
+                    completion_note = st.text_input("Completion note optional", key=f"pmt_completion_note_{complete_run}_{complete_employee}_{complete_month}")
+                    if st.button("Save Completed PMT Stores", type="primary", disabled=not selected_completed, key=f"save_pmt_completed_{complete_run}_{complete_employee}_{complete_month}"):
+                        updated = 0
+                        with session_scope() as session:
+                            for item_id in selected_completed:
+                                item = session.get(ScheduleItem, int(item_id))
+                                if not item:
+                                    continue
+                                item.status = "Completed"
+                                item.completion_notes = pmt_rotation.completed_notes(item.completion_notes, completed_on, completion_note)
+                                updated += 1
+                        log_action("pmt stores marked completed", "schedule_items", description=f"{updated} PMT schedule item(s) marked completed")
+                        st.success(f"Marked {updated} PMT store(s) completed.")
+                        st.rerun()
 
-    st.markdown("**Completion Step 2: Check A PMT Period For Gaps**")
-    gap_period_cols = st.columns(2)
-    run_month_options = []
-    if not gap_runs.empty and "cycle_start" in gap_runs.columns:
-        run_month_options = [scalar_date(value) for value in gap_runs["cycle_start"].dropna().tolist()]
-    run_month_options = [value for value in run_month_options if value is not None]
-    calendar_month_options = [add_months(month_start(date.today()), index) for index in range(-12, 25)]
-    gap_month_options = sorted(set(run_month_options + calendar_month_options))
-    latest_gap_start = scalar_date(gap_runs.iloc[0]["cycle_start"]) if not gap_runs.empty else start_month
-    latest_gap_months = scalar_int(gap_runs.iloc[0]["months"], int(months)) if not gap_runs.empty else int(months)
-    gap_start_index = gap_month_options.index(latest_gap_start) if latest_gap_start in gap_month_options else (gap_month_options.index(start_month) if start_month in gap_month_options else 0)
-    gap_start_month = gap_period_cols[0].selectbox(
-        "Schedule period starts",
-        gap_month_options,
-        index=gap_start_index,
-        format_func=month_label,
-        key="pmt_rotation_gap_start_month",
-    )
-    gap_month_count = gap_period_cols[1].selectbox(
-        "Months to check",
-        [1, 2, 3, 4, 5, 6, 9, 12],
-        index=[1, 2, 3, 4, 5, 6, 9, 12].index(int(latest_gap_months)) if int(latest_gap_months) in [1, 2, 3, 4, 5, 6, 9, 12] else 5,
-        key="pmt_rotation_gap_month_count",
-    )
-    period_gaps = pmt_rotation_gaps_for_period(gap_start_month, int(gap_month_count))
-    period_gap_summary = pmt_rotation_gap_summary(gap_start_month, int(gap_month_count))
-    st.markdown("**PMT Rotation Summary By Technician**")
-    if period_gap_summary.empty:
-        st.info("No PMT rotation gaps found for the selected period.")
-    else:
-        render_plain_table(period_gap_summary[["technician", "assigned_stores", "unique_stores_scheduled", "period_capacity", "assigned_stores_not_scheduled", "scheduled_not_completed"]])
-    if period_gaps.empty:
-        st.success("All assigned PMT stores are either scheduled in this period or have no not-completed exceptions in this period.")
-    else:
-        pg1, pg2, pg3 = st.columns(3)
-        with pg1:
-            metric_help_card("Total PMT Rotation Gaps", len(period_gaps), "Combined count of PMT stores that either did not fit into this period or were scheduled but not completed.")
-        with pg2:
-            metric_help_card("Assigned Stores Not Scheduled", int((period_gaps["source"] == "Missing From Selected Period").sum()), "Assigned PMT stores that did not appear anywhere in the selected schedule period.")
-        with pg3:
-            metric_help_card("Scheduled But Not Completed", int((period_gaps["source"] == "Scheduled But Not Completed").sum()), "PMT stores that were scheduled in the selected period but have an exception/not-completed status.")
-        st.warning("These stores should feed PMT carryover. Missing stores did not appear anywhere in the selected period. Not-completed stores were scheduled but have an exception status.")
-        with st.expander("View store-level rotation gap details", expanded=False):
-            gap_techs = sorted(period_gaps["technician"].dropna().unique().tolist())
-            selected_gap_tech = st.selectbox("PMT", ["All PMTs"] + gap_techs, key="period_gap_detail_tech")
-            gap_detail = period_gaps if selected_gap_tech == "All PMTs" else period_gaps[period_gaps["technician"] == selected_gap_tech]
-            display_gaps = gap_detail[["technician", "store_number", "city", "state", "source", "reason"]].rename(
-                columns={
-                    "technician": "PMT",
-                    "store_number": "Store",
-                    "city": "City",
-                    "state": "State",
-                    "source": "Gap Type",
-                    "reason": "Why It Is On This List",
-                }
-            )
-            render_plain_table(display_gaps)
-        save_period_gaps, export_period_gaps = st.columns(2)
-        if save_period_gaps.button("Save Period Gaps to PMT Carryover", type="secondary", key="save_pmt_period_gaps"):
-            summary = save_pmt_gap_rows(period_gaps, f"Detected from {month_label(gap_start_month)} through {month_label(add_months(gap_start_month, int(gap_month_count) - 1))}")
-            log_action("pmt period gaps saved to carryover", "pmt_schedule_backlog", description=str(summary))
-            st.success(f"Saved {summary['created']} new and updated {summary['updated']} existing PMT carryover record(s).")
-            st.rerun()
-        export_period_gaps.download_button("Export PMT Rotation Gaps", data=pmt_excel_bytes(period_gaps), file_name="pmt_rotation_gaps.xlsx")
+        if not gap_runs.empty:
+            latest_run = gap_runs.iloc[0]
+            latest_run_id = int(latest_run["id"])
+            latest_run_start = scalar_date(latest_run.get("cycle_start"))
+            latest_run_months = scalar_int(latest_run.get("months"), 1)
+            latest_run_end = scalar_date(latest_run.get("cycle_end"))
+            latest_run_missing = pmt_stores_not_in_run(latest_run_id)
+            latest_run_summary = pmt_rotation_gap_summary(latest_run_start, latest_run_months) if latest_run_start else pd.DataFrame()
+            st.markdown("**Latest Published PMT Run: Stores Not Scheduled**")
+            st.caption(f"Run #{latest_run_id}: {latest_run.get('run_name', '')} | Period: {latest_run_start} to {latest_run_end} | Missing assigned stores: {len(latest_run_missing)}")
+            if latest_run_summary.empty and latest_run_missing.empty:
+                st.success("The latest published PMT run has no assigned-store scheduling gaps.")
+            else:
+                lr1, lr2 = st.columns(2)
+                with lr1:
+                    metric_help_card("Assigned Stores Not Scheduled In Latest Run", len(latest_run_missing), "Assigned PMT stores that do not appear anywhere in the latest published run period. These should be prioritized next cycle.")
+                lr2.metric("Affected PMTs", latest_run_missing["employee_id"].nunique() if not latest_run_missing.empty else 0)
+                if not latest_run_summary.empty:
+                    render_plain_table(latest_run_summary[["technician", "assigned_stores", "unique_stores_scheduled", "period_capacity", "assigned_stores_not_scheduled", "scheduled_not_completed"]])
+                if not latest_run_missing.empty:
+                    st.caption("The summary above is the main view. Open the detail below only when you need the actual store list.")
+                    with st.expander("View missing store details for latest run", expanded=False):
+                        missing_techs = sorted(latest_run_missing["technician"].dropna().unique().tolist())
+                        selected_missing_tech = st.selectbox("PMT", ["All PMTs"] + missing_techs, key="latest_run_missing_tech")
+                        latest_missing_detail = latest_run_missing if selected_missing_tech == "All PMTs" else latest_run_missing[latest_run_missing["technician"] == selected_missing_tech]
+                        display_missing = latest_missing_detail[["technician", "store_number", "city", "state", "reason"]].rename(
+                            columns={
+                                "technician": "PMT",
+                                "store_number": "Store",
+                                "city": "City",
+                                "state": "State",
+                                "reason": "Why It Is On This List",
+                            }
+                        )
+                        render_plain_table(display_missing)
+                    st.download_button("Export Latest Run Not Scheduled Stores", data=pmt_excel_bytes(latest_run_missing), file_name=f"pmt_latest_run_not_scheduled_{latest_run_id}.xlsx")
 
-    if not gap_runs.empty:
-        st.markdown("**Stores Missing From Published PMT Run**")
-        selected_gap_run = st.selectbox(
-            "Published PMT run to check",
-            gap_runs["id"].tolist(),
-            format_func=lambda x: f"#{x} - {gap_runs.set_index('id').loc[x, 'run_name']}",
-            key="pmt_gap_run_select",
+        st.markdown("**Completion Step 2: Check A PMT Period For Gaps**")
+        gap_period_cols = st.columns(2)
+        run_month_options = []
+        if not gap_runs.empty and "cycle_start" in gap_runs.columns:
+            run_month_options = [scalar_date(value) for value in gap_runs["cycle_start"].dropna().tolist()]
+        run_month_options = [value for value in run_month_options if value is not None]
+        calendar_month_options = [add_months(month_start(date.today()), index) for index in range(-12, 25)]
+        gap_month_options = sorted(set(run_month_options + calendar_month_options))
+        latest_gap_start = scalar_date(gap_runs.iloc[0]["cycle_start"]) if not gap_runs.empty else start_month
+        latest_gap_months = scalar_int(gap_runs.iloc[0]["months"], int(months)) if not gap_runs.empty else int(months)
+        gap_start_index = gap_month_options.index(latest_gap_start) if latest_gap_start in gap_month_options else (gap_month_options.index(start_month) if start_month in gap_month_options else 0)
+        gap_start_month = gap_period_cols[0].selectbox(
+            "Schedule period starts",
+            gap_month_options,
+            index=gap_start_index,
+            format_func=month_label,
+            key="pmt_rotation_gap_start_month",
         )
-        missing_from_run = pmt_stores_not_in_run(selected_gap_run)
-        if missing_from_run.empty:
-            st.success("All assigned PMT stores are included in the selected published run.")
+        gap_month_count = gap_period_cols[1].selectbox(
+            "Months to check",
+            [1, 2, 3, 4, 5, 6, 9, 12],
+            index=[1, 2, 3, 4, 5, 6, 9, 12].index(int(latest_gap_months)) if int(latest_gap_months) in [1, 2, 3, 4, 5, 6, 9, 12] else 5,
+            key="pmt_rotation_gap_month_count",
+        )
+        period_gaps = pmt_rotation_gaps_for_period(gap_start_month, int(gap_month_count))
+        period_gap_summary = pmt_rotation_gap_summary(gap_start_month, int(gap_month_count))
+        st.markdown("**PMT Rotation Summary By Technician**")
+        if period_gap_summary.empty:
+            st.info("No PMT rotation gaps found for the selected period.")
         else:
-            m1, m2 = st.columns(2)
-            m1.metric("Assigned Stores Not In This Run", len(missing_from_run))
-            m2.metric("Affected PMTs", missing_from_run["employee_id"].nunique())
-            st.warning("These stores are assigned to PMTs but are not in the selected published schedule run. Save them to carryover so the next PMT draft prioritizes them.")
-            render_plain_table(missing_from_run[["technician", "store_number", "city", "state", "status", "reason"]])
-            save_gap, export_gap = st.columns(2)
-            if save_gap.button("Save Missing Run Stores to PMT Carryover", type="secondary", key=f"save_pmt_gap_{selected_gap_run}"):
-                with session_scope() as session:
-                    result = pmt_rotation.save_run_gaps(session, missing_from_run)
-                    created, updated = result["created"], result["updated"]
-                log_action("pmt run gaps saved to carryover", "pmt_schedule_backlog", int(selected_gap_run), f"{created} created, {updated} updated")
-                st.success(f"Saved {created} new and updated {updated} existing PMT carryover record(s).")
+            render_plain_table(period_gap_summary[["technician", "assigned_stores", "unique_stores_scheduled", "period_capacity", "assigned_stores_not_scheduled", "scheduled_not_completed"]])
+        if period_gaps.empty:
+            st.success("All assigned PMT stores are either scheduled in this period or have no not-completed exceptions in this period.")
+        else:
+            pg1, pg2, pg3 = st.columns(3)
+            with pg1:
+                metric_help_card("Total PMT Rotation Gaps", len(period_gaps), "Combined count of PMT stores that either did not fit into this period or were scheduled but not completed.")
+            with pg2:
+                metric_help_card("Assigned Stores Not Scheduled", int((period_gaps["source"] == "Missing From Selected Period").sum()), "Assigned PMT stores that did not appear anywhere in the selected schedule period.")
+            with pg3:
+                metric_help_card("Scheduled But Not Completed", int((period_gaps["source"] == "Scheduled But Not Completed").sum()), "PMT stores that were scheduled in the selected period but have an exception/not-completed status.")
+            st.warning("These stores should feed PMT carryover. Missing stores did not appear anywhere in the selected period. Not-completed stores were scheduled but have an exception status.")
+            with st.expander("View store-level rotation gap details", expanded=False):
+                gap_techs = sorted(period_gaps["technician"].dropna().unique().tolist())
+                selected_gap_tech = st.selectbox("PMT", ["All PMTs"] + gap_techs, key="period_gap_detail_tech")
+                gap_detail = period_gaps if selected_gap_tech == "All PMTs" else period_gaps[period_gaps["technician"] == selected_gap_tech]
+                display_gaps = gap_detail[["technician", "store_number", "city", "state", "source", "reason"]].rename(
+                    columns={
+                        "technician": "PMT",
+                        "store_number": "Store",
+                        "city": "City",
+                        "state": "State",
+                        "source": "Gap Type",
+                        "reason": "Why It Is On This List",
+                    }
+                )
+                render_plain_table(display_gaps)
+            save_period_gaps, export_period_gaps = st.columns(2)
+            if save_period_gaps.button("Save Period Gaps to PMT Carryover", type="secondary", key="save_pmt_period_gaps"):
+                summary = save_pmt_gap_rows(period_gaps, f"Detected from {month_label(gap_start_month)} through {month_label(add_months(gap_start_month, int(gap_month_count) - 1))}")
+                log_action("pmt period gaps saved to carryover", "pmt_schedule_backlog", description=str(summary))
+                st.success(f"Saved {summary['created']} new and updated {summary['updated']} existing PMT carryover record(s).")
                 st.rerun()
-            export_gap.download_button("Export Stores Missing From Run", data=pmt_excel_bytes(missing_from_run), file_name=f"pmt_stores_missing_from_run_{selected_gap_run}.xlsx")
+            export_period_gaps.download_button("Export PMT Rotation Gaps", data=pmt_excel_bytes(period_gaps), file_name="pmt_rotation_gaps.xlsx")
 
-    pmt_carryover = pmt_carryover_report()
-    pmt_carryover = pmt_rotation.combined_carryover(pmt_carryover, period_gaps)
-    if pmt_carryover.empty:
-        st.success("No PMT carryover or not-scheduled stores are currently open.")
-    else:
-        c1, c2, c3, c4 = st.columns(4)
-        with c1:
-            metric_help_card("Open PMT Backlog", len(pmt_carryover), "All open PMT backlog rows: not scheduled, carryover, not completed, skipped, or overdue.")
-        with c2:
-            metric_help_card("Not Scheduled", int((pmt_carryover["status"] == "Not Scheduled").sum()), "Assigned PMT stores that did not fit into a schedule period and need to be picked up next cycle.")
-        with c3:
-            metric_help_card("Carryover / Not Completed", int(pmt_carryover["status"].isin(["Carryover", "Not Completed", "Needs Rescheduled", "Rescheduled", "Rain Delay", "Skipped"]).sum()), "PMT stores missed, pushed, skipped, or marked not completed. These are prioritized before regular stops.")
-        with c4:
-            metric_help_card("Overdue", int((pmt_carryover["status"] == "Overdue").sum()), "PMT backlog stores marked overdue after being missed too long.")
-        st.caption("These stores are prioritized before normal distance routing the next time you generate a PMT draft.")
-        editable = pmt_carryover.copy()
-        visible_columns = [
-            "technician",
-            "store_number",
-            "city",
-            "source",
-            "status",
-            "reason",
-            "cycles_missed",
-            "priority_score",
-            "last_scheduled_month",
-            "last_completed_date",
-            "notes",
-            "backlog_id",
-            "schedule_item_id",
-        ]
-        carryover_columns = [col for col in visible_columns if col in editable.columns]
-        carryover_disabled = [
-            col for col in ["technician", "store_number", "city", "source", "cycles_missed", "priority_score", "last_scheduled_month", "last_completed_date", "backlog_id", "schedule_item_id"]
-            if col in carryover_columns
-        ]
-        edited_carryover = st.data_editor(
-            editable[carryover_columns],
-            use_container_width=True,
-            hide_index=True,
-            disabled=carryover_disabled,
-            column_config={
-                "status": st.column_config.SelectboxColumn("Status", options=["Not Scheduled", "Not Completed", "Carryover", "Overdue", "Skipped", "Completed", "Cancelled", "Scheduled"]),
-                "backlog_id": None,
-                "schedule_item_id": None,
-            },
-            key="pmt_carryover_editor",
-        )
-        save_carryover, export_carryover = st.columns(2)
-        if save_carryover.button("Save PMT Carryover Status Updates", type="secondary"):
-            updated = 0
-            with session_scope() as session:
-                for _, row in edited_carryover.iterrows():
-                    backlog_id = scalar_int(row.get("backlog_id"), 0)
-                    schedule_item_id = scalar_int(row.get("schedule_item_id"), 0)
-                    if backlog_id:
-                        backlog = session.get(PMTScheduleBacklog, backlog_id)
-                        if backlog:
-                            backlog.status = clean(row.get("status", "")) or backlog.status
-                            backlog.reason = clean(row.get("reason", "")) or backlog.reason
-                            backlog.notes = clean(row.get("notes", "")) or backlog.notes
-                            updated += 1
-                    elif schedule_item_id:
-                        item = session.get(ScheduleItem, schedule_item_id)
-                        if item:
-                            item.status = clean(row.get("status", "")) or item.status
-                            item.completion_notes = clean(row.get("reason", "")) or item.completion_notes
-                            updated += 1
-            log_action("pmt carryover statuses updated", "pmt_schedule_backlog", description=f"{updated} PMT carryover/backlog records updated")
-            st.success(f"Updated {updated} PMT carryover/backlog record(s).")
-            st.rerun()
-        export_carryover.download_button("Export PMT Carryover / Not Scheduled", data=pmt_excel_bytes(pmt_carryover), file_name="pmt_carryover_not_scheduled.xlsx")
+        if not gap_runs.empty:
+            st.markdown("**Stores Missing From Published PMT Run**")
+            selected_gap_run = st.selectbox(
+                "Published PMT run to check",
+                gap_runs["id"].tolist(),
+                format_func=lambda x: f"#{x} - {gap_runs.set_index('id').loc[x, 'run_name']}",
+                key="pmt_gap_run_select",
+            )
+            missing_from_run = pmt_stores_not_in_run(selected_gap_run)
+            if missing_from_run.empty:
+                st.success("All assigned PMT stores are included in the selected published run.")
+            else:
+                m1, m2 = st.columns(2)
+                m1.metric("Assigned Stores Not In This Run", len(missing_from_run))
+                m2.metric("Affected PMTs", missing_from_run["employee_id"].nunique())
+                st.warning("These stores are assigned to PMTs but are not in the selected published schedule run. Save them to carryover so the next PMT draft prioritizes them.")
+                render_plain_table(missing_from_run[["technician", "store_number", "city", "state", "status", "reason"]])
+                save_gap, export_gap = st.columns(2)
+                if save_gap.button("Save Missing Run Stores to PMT Carryover", type="secondary", key=f"save_pmt_gap_{selected_gap_run}"):
+                    with session_scope() as session:
+                        result = pmt_rotation.save_run_gaps(session, missing_from_run)
+                        created, updated = result["created"], result["updated"]
+                    log_action("pmt run gaps saved to carryover", "pmt_schedule_backlog", int(selected_gap_run), f"{created} created, {updated} updated")
+                    st.success(f"Saved {created} new and updated {updated} existing PMT carryover record(s).")
+                    st.rerun()
+                export_gap.download_button("Export Stores Missing From Run", data=pmt_excel_bytes(missing_from_run), file_name=f"pmt_stores_missing_from_run_{selected_gap_run}.xlsx")
+
+        pmt_carryover = pmt_carryover_report()
+        pmt_carryover = pmt_rotation.combined_carryover(pmt_carryover, period_gaps)
+        if pmt_carryover.empty:
+            st.success("No PMT carryover or not-scheduled stores are currently open.")
+        else:
+            c1, c2, c3, c4 = st.columns(4)
+            with c1:
+                metric_help_card("Open PMT Backlog", len(pmt_carryover), "All open PMT backlog rows: not scheduled, carryover, not completed, skipped, or overdue.")
+            with c2:
+                metric_help_card("Not Scheduled", int((pmt_carryover["status"] == "Not Scheduled").sum()), "Assigned PMT stores that did not fit into a schedule period and need to be picked up next cycle.")
+            with c3:
+                metric_help_card("Carryover / Not Completed", int(pmt_carryover["status"].isin(["Carryover", "Not Completed", "Needs Rescheduled", "Rescheduled", "Rain Delay", "Skipped"]).sum()), "PMT stores missed, pushed, skipped, or marked not completed. These are prioritized before regular stops.")
+            with c4:
+                metric_help_card("Overdue", int((pmt_carryover["status"] == "Overdue").sum()), "PMT backlog stores marked overdue after being missed too long.")
+            st.caption("These stores are prioritized before normal distance routing the next time you generate a PMT draft.")
+            editable = pmt_carryover.copy()
+            visible_columns = [
+                "technician",
+                "store_number",
+                "city",
+                "source",
+                "status",
+                "reason",
+                "cycles_missed",
+                "priority_score",
+                "last_scheduled_month",
+                "last_completed_date",
+                "notes",
+                "backlog_id",
+                "schedule_item_id",
+            ]
+            carryover_columns = [col for col in visible_columns if col in editable.columns]
+            carryover_disabled = [
+                col for col in ["technician", "store_number", "city", "source", "cycles_missed", "priority_score", "last_scheduled_month", "last_completed_date", "backlog_id", "schedule_item_id"]
+                if col in carryover_columns
+            ]
+            edited_carryover = st.data_editor(
+                editable[carryover_columns],
+                use_container_width=True,
+                hide_index=True,
+                disabled=carryover_disabled,
+                column_config={
+                    "status": st.column_config.SelectboxColumn("Status", options=["Not Scheduled", "Not Completed", "Carryover", "Overdue", "Skipped", "Completed", "Cancelled", "Scheduled"]),
+                    "backlog_id": None,
+                    "schedule_item_id": None,
+                },
+                key="pmt_carryover_editor",
+            )
+            save_carryover, export_carryover = st.columns(2)
+            if save_carryover.button("Save PMT Carryover Status Updates", type="secondary"):
+                updated = 0
+                with session_scope() as session:
+                    for _, row in edited_carryover.iterrows():
+                        backlog_id = scalar_int(row.get("backlog_id"), 0)
+                        schedule_item_id = scalar_int(row.get("schedule_item_id"), 0)
+                        if backlog_id:
+                            backlog = session.get(PMTScheduleBacklog, backlog_id)
+                            if backlog:
+                                backlog.status = clean(row.get("status", "")) or backlog.status
+                                backlog.reason = clean(row.get("reason", "")) or backlog.reason
+                                backlog.notes = clean(row.get("notes", "")) or backlog.notes
+                                updated += 1
+                        elif schedule_item_id:
+                            item = session.get(ScheduleItem, schedule_item_id)
+                            if item:
+                                item.status = clean(row.get("status", "")) or item.status
+                                item.completion_notes = clean(row.get("reason", "")) or item.completion_notes
+                                updated += 1
+                log_action("pmt carryover statuses updated", "pmt_schedule_backlog", description=f"{updated} PMT carryover/backlog records updated")
+                st.success(f"Updated {updated} PMT carryover/backlog record(s).")
+                st.rerun()
+            export_carryover.download_button("Export PMT Carryover / Not Scheduled", data=pmt_excel_bytes(pmt_carryover), file_name="pmt_carryover_not_scheduled.xlsx")
 
 
 with tab_health:
@@ -3355,385 +3370,386 @@ with tab_rebuild:
                 st.rerun()
 
 
-with tab_reconcile:
-    section_header(
-        "Territory Reconciliation",
-        "Use this when PMT store ownership changed and existing future schedules need to align with current Areas and Maps assignments. Affected PMTs are rebuilt from current assignments; protected PMTs are not changed.",
-        "yellow",
-    )
-    st.caption("Use this after a PMT quits, a new PMT is hired, or territories are realigned. Completed historical rows are preserved, and unaffected technicians are protected.")
-    reconcile_runs = safe_query(
-        """
-        select id, run_name, cycle_start, cycle_end, status, created_at
-        from pmt_schedule_runs
-        order by created_at desc, id desc
-        """
-    )
-    recon_cols = st.columns([0.24, 0.28, 0.48])
-    effective_choice = recon_cols[0].selectbox(
-        "Assignment effective date",
-        ["Immediately", "Beginning of next workday", "Beginning of next month", "Custom"],
-        key="pmt_reconciliation_effective_choice",
-    )
-    if effective_choice == "Beginning of next month":
-        reconciliation_effective_date = add_months(month_start(date.today()), 1)
-    elif effective_choice == "Beginning of next workday":
-        reconciliation_effective_date = next_workday_after(date.today())
-    elif effective_choice == "Custom":
-        reconciliation_effective_date = recon_cols[1].date_input("Custom effective date", value=date.today(), key="pmt_reconciliation_effective_custom")
-    else:
-        reconciliation_effective_date = date.today()
-    run_options = [None] + (reconcile_runs["id"].tolist() if not reconcile_runs.empty else [])
-    apply_comparison_run("Schedule reconciliation", run_options)
-    selected_reconcile_run = recon_cols[1].selectbox(
-        "Schedule run scope",
-        run_options,
-        format_func=lambda value: "All future PMT schedules" if value is None else f"#{value} - {reconcile_runs.set_index('id').loc[value, 'run_name']}",
-        key="pmt_reconciliation_run_scope",
-    )
-    reconciliation_reason = recon_cols[2].text_input(
-        "Reason / note",
-        value="Territory realignment after PMT assignment changes",
-        key="pmt_reconciliation_reason",
-    )
-    reconciliation_monthly_target = st.number_input(
-        "Monthly PMT store target for rebuilt affected schedules",
-        min_value=1,
-        max_value=50,
-        value=10,
-        step=1,
-        help="Used when reconciliation rebuilds affected PMTs from current Areas and Maps assignments. Example: Anthony has 33 stores and target 10 means 10/10/10/3 if four months are available.",
-        key="pmt_reconciliation_monthly_target",
-    )
-    scan_controls = st.columns([0.34, 0.33, 0.33])
-    ignore_effective_date = scan_controls[0].checkbox(
-        "Ignore effective date and scan all unfinished PMT items",
-        value=True,
-        key="pmt_reconciliation_full_scan_ignore_effective_date",
-    )
-    if scan_controls[1].button("Run Full PMT Assignment-to-Schedule Scan", type="primary", key="pmt_reconciliation_full_rescan"):
-        st.cache_data.clear()
-        st.session_state["pmt_reconciliation_last_refresh"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
-        st.rerun()
-    if scan_controls[2].button("Refresh Assignments and Rescan", key="pmt_reconciliation_refresh_rescan"):
-        st.cache_data.clear()
-        st.session_state["pmt_reconciliation_last_refresh"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
-        st.rerun()
-
-    scan = pmt_reconciliation_scan(reconciliation_effective_date, selected_reconcile_run, ignore_effective_date=ignore_effective_date)
-    conflicts = scan["conflicts"].copy()
-    assigned_not_scheduled = scan["assigned_not_scheduled"].copy()
-    affected = scan["affected"].copy()
-    protected = scan["protected"].copy()
-    diagnostics = scan.get("diagnostics", {})
-
-    st.caption(
-        " | ".join(
-            [
-                f"Current Workspace: {diagnostics.get('workspace', 'Current workspace')}",
-                f"Assignments Found: {diagnostics.get('assignments_loaded', 0)}",
-                f"Schedule Runs Found: {diagnostics.get('schedule_runs_scanned', 0)}",
-                f"Future/unfinished Schedule Items Found: {diagnostics.get('schedule_items_loaded', 0)}",
-                f"Last refreshed: {diagnostics.get('scan_timestamp', 'Not scanned')}",
-            ]
+if tab_reconcile is not None:
+    with tab_reconcile:
+        section_header(
+            "Territory Reconciliation",
+            "Use this when PMT store ownership changed and existing future schedules need to align with current Areas and Maps assignments. Affected PMTs are rebuilt from current assignments; protected PMTs are not changed.",
+            "yellow",
         )
-    )
-    if st.session_state.get("account_role") == "Admin":
-        with st.expander("Reconciliation Scan Diagnostics", expanded=False):
-            st.json(diagnostics)
-
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Schedule Conflicts", len(conflicts))
-    m2.metric("Assigned Not Scheduled", len(assigned_not_scheduled))
-    m3.metric("Affected PMTs", len(affected))
-    m4.metric("Protected PMTs", len(protected))
-    st.download_button(
-        "Export PMT Territory and Schedule Change Package",
-        data=pmt_reconciliation_package_bytes(scan, reconciliation_effective_date, reconciliation_reason),
-        file_name=f"pmt_territory_schedule_change_package_{reconciliation_effective_date}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        disabled=conflicts.empty and assigned_not_scheduled.empty,
-    )
-
-    if conflicts.empty and assigned_not_scheduled.empty:
-        st.success("No future PMT assignment/schedule conflicts were found for this scope.")
-    else:
-        filter_cols = st.columns(4)
-        tech_filter_options = ["All"]
-        if not conflicts.empty:
-            tech_filter_options += sorted(set(conflicts["scheduled_technician"].dropna().astype(str).tolist()) | set(conflicts["assigned_technician"].dropna().astype(str).tolist()))
-        selected_conflict_tech = filter_cols[0].selectbox("Technician filter", tech_filter_options, key="pmt_reconciliation_tech_filter")
-        conflict_type_options = ["All"] + (sorted(conflicts["conflict_type"].dropna().astype(str).unique().tolist()) if not conflicts.empty else [])
-        selected_conflict_type = filter_cols[1].selectbox("Conflict type", conflict_type_options, key="pmt_reconciliation_type_filter")
-        month_options = ["All"] + (sorted(conflicts["month"].dropna().astype(str).unique().tolist()) if "month" in conflicts.columns and not conflicts.empty else [])
-        selected_conflict_month = filter_cols[2].selectbox("Month", month_options, key="pmt_reconciliation_month_filter")
-        only_transferable = filter_cols[3].checkbox("Show transferable only", value=False, key="pmt_reconciliation_transferable_only")
-
-        filtered_conflicts = conflicts.copy()
-        if selected_conflict_tech != "All" and not filtered_conflicts.empty:
-            filtered_conflicts = filtered_conflicts[(filtered_conflicts["scheduled_technician"].astype(str) == selected_conflict_tech) | (filtered_conflicts["assigned_technician"].astype(str) == selected_conflict_tech)]
-        if selected_conflict_type != "All" and not filtered_conflicts.empty:
-            filtered_conflicts = filtered_conflicts[filtered_conflicts["conflict_type"].astype(str) == selected_conflict_type]
-        if selected_conflict_month != "All" and "month" in filtered_conflicts.columns and not filtered_conflicts.empty:
-            filtered_conflicts = filtered_conflicts[filtered_conflicts["month"].astype(str) == selected_conflict_month]
-        if only_transferable and not filtered_conflicts.empty:
-            filtered_conflicts = filtered_conflicts[filtered_conflicts["assigned_employee_id"].notna()]
-
-        st.markdown("**Schedule Conflicts**")
-        render_reconciliation_color_legend()
-        if filtered_conflicts.empty:
-            st.info("No conflicts match the selected filters.")
+        st.caption("Use this after a PMT quits, a new PMT is hired, or territories are realigned. Completed historical rows are preserved, and unaffected technicians are protected.")
+        reconcile_runs = safe_query(
+            """
+            select id, run_name, cycle_start, cycle_end, status, created_at
+            from pmt_schedule_runs
+            order by created_at desc, id desc
+            """
+        )
+        recon_cols = st.columns([0.24, 0.28, 0.48])
+        effective_choice = recon_cols[0].selectbox(
+            "Assignment effective date",
+            ["Immediately", "Beginning of next workday", "Beginning of next month", "Custom"],
+            key="pmt_reconciliation_effective_choice",
+        )
+        if effective_choice == "Beginning of next month":
+            reconciliation_effective_date = add_months(month_start(date.today()), 1)
+        elif effective_choice == "Beginning of next workday":
+            reconciliation_effective_date = next_workday_after(date.today())
+        elif effective_choice == "Custom":
+            reconciliation_effective_date = recon_cols[1].date_input("Custom effective date", value=date.today(), key="pmt_reconciliation_effective_custom")
         else:
-            decision_tab, compare_tab, old_new_tab, earlier_tab, future_tab = st.tabs([
-                "Transfer Decisions",
-                "Compare Old vs New",
-                "New Schedule Preview",
-                "Earlier Unfinished Work",
-                "Effective-Date / Future Work",
-            ])
-            with decision_tab:
-                conflict_view = filtered_conflicts.copy()
-                conflict_view["Can Transfer"] = conflict_view["assigned_employee_id"].notna()
-                bulk_select_transfers = st.checkbox(
-                    "Select all transferable rows currently shown",
-                    value=False,
-                    key="pmt_reconciliation_select_all_visible_transfers",
-                )
-                conflict_view["Apply"] = conflict_view["Can Transfer"].astype(bool) if bulk_select_transfers else False
-                view_cols = [
-                    "Apply", "Can Transfer", "work_timing", "schedule_item_id", "store_number", "city", "state", "scheduled_technician",
-                    "assigned_technician", "schedule_name", "schedule_date", "status", "conflict_type",
-                    "assignment_effective_date", "recommended_action", "resolution",
+            reconciliation_effective_date = date.today()
+        run_options = [None] + (reconcile_runs["id"].tolist() if not reconcile_runs.empty else [])
+        apply_comparison_run("Schedule reconciliation", run_options)
+        selected_reconcile_run = recon_cols[1].selectbox(
+            "Schedule run scope",
+            run_options,
+            format_func=lambda value: "All future PMT schedules" if value is None else f"#{value} - {reconcile_runs.set_index('id').loc[value, 'run_name']}",
+            key="pmt_reconciliation_run_scope",
+        )
+        reconciliation_reason = recon_cols[2].text_input(
+            "Reason / note",
+            value="Territory realignment after PMT assignment changes",
+            key="pmt_reconciliation_reason",
+        )
+        reconciliation_monthly_target = st.number_input(
+            "Monthly PMT store target for rebuilt affected schedules",
+            min_value=1,
+            max_value=50,
+            value=10,
+            step=1,
+            help="Used when reconciliation rebuilds affected PMTs from current Areas and Maps assignments. Example: Anthony has 33 stores and target 10 means 10/10/10/3 if four months are available.",
+            key="pmt_reconciliation_monthly_target",
+        )
+        scan_controls = st.columns([0.34, 0.33, 0.33])
+        ignore_effective_date = scan_controls[0].checkbox(
+            "Ignore effective date and scan all unfinished PMT items",
+            value=True,
+            key="pmt_reconciliation_full_scan_ignore_effective_date",
+        )
+        if scan_controls[1].button("Run Full PMT Assignment-to-Schedule Scan", type="primary", key="pmt_reconciliation_full_rescan"):
+            st.cache_data.clear()
+            st.session_state["pmt_reconciliation_last_refresh"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+            st.rerun()
+        if scan_controls[2].button("Refresh Assignments and Rescan", key="pmt_reconciliation_refresh_rescan"):
+            st.cache_data.clear()
+            st.session_state["pmt_reconciliation_last_refresh"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+            st.rerun()
+
+        scan = pmt_reconciliation_scan(reconciliation_effective_date, selected_reconcile_run, ignore_effective_date=ignore_effective_date)
+        conflicts = scan["conflicts"].copy()
+        assigned_not_scheduled = scan["assigned_not_scheduled"].copy()
+        affected = scan["affected"].copy()
+        protected = scan["protected"].copy()
+        diagnostics = scan.get("diagnostics", {})
+
+        st.caption(
+            " | ".join(
+                [
+                    f"Current Workspace: {diagnostics.get('workspace', 'Current workspace')}",
+                    f"Assignments Found: {diagnostics.get('assignments_loaded', 0)}",
+                    f"Schedule Runs Found: {diagnostics.get('schedule_runs_scanned', 0)}",
+                    f"Future/unfinished Schedule Items Found: {diagnostics.get('schedule_items_loaded', 0)}",
+                    f"Last refreshed: {diagnostics.get('scan_timestamp', 'Not scanned')}",
                 ]
-                editor_key_parts = [
-                    key(selected_conflict_tech),
-                    key(selected_conflict_type),
-                    key(selected_conflict_month),
-                    str(int(bool(only_transferable))),
-                    str(int(bool(bulk_select_transfers))),
+            )
+        )
+        if st.session_state.get("account_role") == "Admin":
+            with st.expander("Reconciliation Scan Diagnostics", expanded=False):
+                st.json(diagnostics)
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Schedule Conflicts", len(conflicts))
+        m2.metric("Assigned Not Scheduled", len(assigned_not_scheduled))
+        m3.metric("Affected PMTs", len(affected))
+        m4.metric("Protected PMTs", len(protected))
+        st.download_button(
+            "Export PMT Territory and Schedule Change Package",
+            data=pmt_reconciliation_package_bytes(scan, reconciliation_effective_date, reconciliation_reason),
+            file_name=f"pmt_territory_schedule_change_package_{reconciliation_effective_date}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            disabled=conflicts.empty and assigned_not_scheduled.empty,
+        )
+
+        if conflicts.empty and assigned_not_scheduled.empty:
+            st.success("No future PMT assignment/schedule conflicts were found for this scope.")
+        else:
+            filter_cols = st.columns(4)
+            tech_filter_options = ["All"]
+            if not conflicts.empty:
+                tech_filter_options += sorted(set(conflicts["scheduled_technician"].dropna().astype(str).tolist()) | set(conflicts["assigned_technician"].dropna().astype(str).tolist()))
+            selected_conflict_tech = filter_cols[0].selectbox("Technician filter", tech_filter_options, key="pmt_reconciliation_tech_filter")
+            conflict_type_options = ["All"] + (sorted(conflicts["conflict_type"].dropna().astype(str).unique().tolist()) if not conflicts.empty else [])
+            selected_conflict_type = filter_cols[1].selectbox("Conflict type", conflict_type_options, key="pmt_reconciliation_type_filter")
+            month_options = ["All"] + (sorted(conflicts["month"].dropna().astype(str).unique().tolist()) if "month" in conflicts.columns and not conflicts.empty else [])
+            selected_conflict_month = filter_cols[2].selectbox("Month", month_options, key="pmt_reconciliation_month_filter")
+            only_transferable = filter_cols[3].checkbox("Show transferable only", value=False, key="pmt_reconciliation_transferable_only")
+
+            filtered_conflicts = conflicts.copy()
+            if selected_conflict_tech != "All" and not filtered_conflicts.empty:
+                filtered_conflicts = filtered_conflicts[(filtered_conflicts["scheduled_technician"].astype(str) == selected_conflict_tech) | (filtered_conflicts["assigned_technician"].astype(str) == selected_conflict_tech)]
+            if selected_conflict_type != "All" and not filtered_conflicts.empty:
+                filtered_conflicts = filtered_conflicts[filtered_conflicts["conflict_type"].astype(str) == selected_conflict_type]
+            if selected_conflict_month != "All" and "month" in filtered_conflicts.columns and not filtered_conflicts.empty:
+                filtered_conflicts = filtered_conflicts[filtered_conflicts["month"].astype(str) == selected_conflict_month]
+            if only_transferable and not filtered_conflicts.empty:
+                filtered_conflicts = filtered_conflicts[filtered_conflicts["assigned_employee_id"].notna()]
+
+            st.markdown("**Schedule Conflicts**")
+            render_reconciliation_color_legend()
+            if filtered_conflicts.empty:
+                st.info("No conflicts match the selected filters.")
+            else:
+                decision_tab, compare_tab, old_new_tab, earlier_tab, future_tab = st.tabs([
+                    "Transfer Decisions",
+                    "Compare Old vs New",
+                    "New Schedule Preview",
+                    "Earlier Unfinished Work",
+                    "Effective-Date / Future Work",
+                ])
+                with decision_tab:
+                    conflict_view = filtered_conflicts.copy()
+                    conflict_view["Can Transfer"] = conflict_view["assigned_employee_id"].notna()
+                    bulk_select_transfers = st.checkbox(
+                        "Select all transferable rows currently shown",
+                        value=False,
+                        key="pmt_reconciliation_select_all_visible_transfers",
+                    )
+                    conflict_view["Apply"] = conflict_view["Can Transfer"].astype(bool) if bulk_select_transfers else False
+                    view_cols = [
+                        "Apply", "Can Transfer", "work_timing", "schedule_item_id", "store_number", "city", "state", "scheduled_technician",
+                        "assigned_technician", "schedule_name", "schedule_date", "status", "conflict_type",
+                        "assignment_effective_date", "recommended_action", "resolution",
+                    ]
+                    editor_key_parts = [
+                        key(selected_conflict_tech),
+                        key(selected_conflict_type),
+                        key(selected_conflict_month),
+                        str(int(bool(only_transferable))),
+                        str(int(bool(bulk_select_transfers))),
+                    ]
+                    edited_conflicts = st.data_editor(
+                        conflict_view[[col for col in view_cols if col in conflict_view.columns]],
+                        use_container_width=True,
+                        hide_index=True,
+                        disabled=[col for col in view_cols if col != "Apply"],
+                        column_config={
+                            "Apply": st.column_config.CheckboxColumn("Apply Transfer", default=False),
+                            "Can Transfer": st.column_config.CheckboxColumn("Can Transfer", disabled=True),
+                            "work_timing": st.column_config.TextColumn("Timing"),
+                            "schedule_item_id": st.column_config.NumberColumn("Item ID", disabled=True),
+                            "scheduled_technician": st.column_config.TextColumn("Original Scheduled PMT"),
+                            "assigned_technician": st.column_config.TextColumn("Current Assigned PMT"),
+                        },
+                        key=f"pmt_reconciliation_conflict_editor_{'_'.join(editor_key_parts)}",
+                    )
+                    selected_item_ids = edited_conflicts.loc[
+                        edited_conflicts["Apply"].astype(bool) & edited_conflicts["Can Transfer"].astype(bool),
+                        "schedule_item_id",
+                    ].dropna().astype(int).tolist()
+                    st.caption(f"Selected unfinished schedule rows to transfer and resequence: {len(selected_item_ids)}")
+                    compare_preview = build_pmt_reconciliation_compare_preview(scan, selected_item_ids, reconciliation_monthly_target)
+                    confirm_reconciliation = st.checkbox(
+                        "I reviewed the PMT assignment conflicts and confirm I am ready to transfer the checked unfinished schedule rows.",
+                        key="pmt_reconciliation_confirm_apply",
+                    )
+                    if st.button("Apply Selected Reconciliation Transfers", type="primary", disabled=not selected_item_ids or not confirm_reconciliation, key="pmt_reconciliation_apply_transfers"):
+                        result = apply_pmt_reconciliation_transfers(selected_item_ids, reconciliation_effective_date, reconciliation_reason, reconciliation_monthly_target)
+                        st.success(
+                            f"Reconciliation applied. Transferred {result['transferred']} row(s); "
+                            f"superseded {result['superseded']} duplicate row(s); resequenced {result.get('resequenced_rows', 0)} source route row(s); "
+                            f"rebuilt {result.get('rebuilt_rows', 0)} row(s) from current assignments; "
+                            f"{result.get('rebuild_overflow', 0)} store(s) went to Not Scheduled/overflow; "
+                            f"created {result.get('snapshots_created', 0)} old-schedule snapshot run(s)."
+                        )
+                        st.rerun()
+                display_cols = [
+                    "work_timing", "schedule_item_id", "store_number", "city", "state", "scheduled_technician",
+                    "assigned_technician", "schedule_name", "schedule_date", "status", "conflict_type", "recommended_action",
                 ]
-                edited_conflicts = st.data_editor(
-                    conflict_view[[col for col in view_cols if col in conflict_view.columns]],
+                with compare_tab:
+                    if not selected_item_ids:
+                        st.info("Check one or more rows in Transfer Decisions to preview old schedule vs proposed new schedule.")
+                    else:
+                        compare_df = compare_preview.get("compare", pd.DataFrame())
+                        protected_df = compare_preview.get("protected", pd.DataFrame())
+                        c1, c2, c3, c4 = st.columns(4)
+                        c1.metric("Checked Transfers", len(selected_item_ids))
+                        c2.metric("Changed / Resequenced Rows", int(compare_df["change_status"].astype(str).ne("No change").sum()) if not compare_df.empty and "change_status" in compare_df.columns else 0)
+                        c3.metric("Protected PMTs", len(protected_df))
+                        c4.metric("Rows Compared", len(compare_df))
+                        st.download_button(
+                            "Export Old vs New Schedule Compare",
+                            data=pmt_reconciliation_compare_workbook_bytes(compare_preview),
+                            file_name=f"pmt_reconciliation_old_vs_new_compare_{reconciliation_effective_date}.xlsx",
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            key="pmt_reconciliation_compare_export",
+                        )
+                        if compare_df.empty:
+                            st.info("No current-month-forward rows were found for the selected transfer preview.")
+                        else:
+                            st.dataframe(compare_df, use_container_width=True, hide_index=True)
+                        with st.expander("Protected PMTs - No Proposed Change", expanded=False):
+                            if protected_df.empty:
+                                st.info("No protected PMTs are listed for this scan.")
+                            else:
+                                st.dataframe(protected_df, use_container_width=True, hide_index=True)
+                with old_new_tab:
+                    if not selected_item_ids:
+                        st.info("Check rows in Transfer Decisions to preview the proposed new schedule.")
+                    else:
+                        old_schedule = compare_preview.get("old_schedule", pd.DataFrame())
+                        new_schedule = compare_preview.get("new_schedule", pd.DataFrame())
+                        old_tab, new_tab = st.tabs(["Old Schedule", "New Schedule Preview"])
+                        with old_tab:
+                            if old_schedule.empty:
+                                st.info("No old schedule rows found from the current month forward.")
+                            else:
+                                for month_name in old_schedule["month"].dropna().drop_duplicates().tolist():
+                                    with st.expander(str(month_name), expanded=False):
+                                        st.dataframe(old_schedule[old_schedule["month"] == month_name], use_container_width=True, hide_index=True)
+                        with new_tab:
+                            if new_schedule.empty:
+                                st.info("No new schedule rows found from the current month forward.")
+                            else:
+                                for month_name in new_schedule["month"].dropna().drop_duplicates().tolist():
+                                    with st.expander(str(month_name), expanded=False):
+                                        st.dataframe(new_schedule[new_schedule["month"] == month_name], use_container_width=True, hide_index=True)
+                with earlier_tab:
+                    earlier_conflicts = filtered_conflicts[filtered_conflicts.get("work_timing", "").astype(str) == "Earlier unfinished work"].copy()
+                    if earlier_conflicts.empty:
+                        st.success("No earlier unfinished reassignment conflicts match the selected filters.")
+                    else:
+                        st.dataframe(reconciliation_styler(earlier_conflicts[[col for col in display_cols if col in earlier_conflicts.columns]]), use_container_width=True, hide_index=True)
+                with future_tab:
+                    future_conflicts = filtered_conflicts[filtered_conflicts.get("work_timing", "").astype(str) != "Earlier unfinished work"].copy()
+                    if future_conflicts.empty:
+                        st.success("No effective-date or future conflicts match the selected filters.")
+                    else:
+                        st.dataframe(reconciliation_styler(future_conflicts[[col for col in display_cols if col in future_conflicts.columns]]), use_container_width=True, hide_index=True)
+
+            st.markdown("**Assigned Stores With No Future Schedule For Their Current PMT**")
+            if assigned_not_scheduled.empty:
+                st.success("No assigned-but-not-scheduled PMT stores found.")
+            else:
+                assigned_gap_view = assigned_not_scheduled[
+                    [col for col in ["work_timing", "assigned_technician", "store_number", "city", "state", "conflict_type", "recommended_action"] if col in assigned_not_scheduled.columns]
+                ].copy()
+                st.dataframe(
+                    reconciliation_styler(assigned_gap_view),
                     use_container_width=True,
                     hide_index=True,
-                    disabled=[col for col in view_cols if col != "Apply"],
-                    column_config={
-                        "Apply": st.column_config.CheckboxColumn("Apply Transfer", default=False),
-                        "Can Transfer": st.column_config.CheckboxColumn("Can Transfer", disabled=True),
-                        "work_timing": st.column_config.TextColumn("Timing"),
-                        "schedule_item_id": st.column_config.NumberColumn("Item ID", disabled=True),
-                        "scheduled_technician": st.column_config.TextColumn("Original Scheduled PMT"),
-                        "assigned_technician": st.column_config.TextColumn("Current Assigned PMT"),
-                    },
-                    key=f"pmt_reconciliation_conflict_editor_{'_'.join(editor_key_parts)}",
                 )
-                selected_item_ids = edited_conflicts.loc[
-                    edited_conflicts["Apply"].astype(bool) & edited_conflicts["Can Transfer"].astype(bool),
-                    "schedule_item_id",
-                ].dropna().astype(int).tolist()
-                st.caption(f"Selected unfinished schedule rows to transfer and resequence: {len(selected_item_ids)}")
-                compare_preview = build_pmt_reconciliation_compare_preview(scan, selected_item_ids, reconciliation_monthly_target)
-                confirm_reconciliation = st.checkbox(
-                    "I reviewed the PMT assignment conflicts and confirm I am ready to transfer the checked unfinished schedule rows.",
-                    key="pmt_reconciliation_confirm_apply",
-                )
-                if st.button("Apply Selected Reconciliation Transfers", type="primary", disabled=not selected_item_ids or not confirm_reconciliation, key="pmt_reconciliation_apply_transfers"):
-                    result = apply_pmt_reconciliation_transfers(selected_item_ids, reconciliation_effective_date, reconciliation_reason, reconciliation_monthly_target)
-                    st.success(
-                        f"Reconciliation applied. Transferred {result['transferred']} row(s); "
-                        f"superseded {result['superseded']} duplicate row(s); resequenced {result.get('resequenced_rows', 0)} source route row(s); "
-                        f"rebuilt {result.get('rebuilt_rows', 0)} row(s) from current assignments; "
-                        f"{result.get('rebuild_overflow', 0)} store(s) went to Not Scheduled/overflow; "
-                        f"created {result.get('snapshots_created', 0)} old-schedule snapshot run(s)."
-                    )
-                    st.rerun()
-            display_cols = [
-                "work_timing", "schedule_item_id", "store_number", "city", "state", "scheduled_technician",
-                "assigned_technician", "schedule_name", "schedule_date", "status", "conflict_type", "recommended_action",
-            ]
-            with compare_tab:
-                if not selected_item_ids:
-                    st.info("Check one or more rows in Transfer Decisions to preview old schedule vs proposed new schedule.")
-                else:
-                    compare_df = compare_preview.get("compare", pd.DataFrame())
-                    protected_df = compare_preview.get("protected", pd.DataFrame())
-                    c1, c2, c3, c4 = st.columns(4)
-                    c1.metric("Checked Transfers", len(selected_item_ids))
-                    c2.metric("Changed / Resequenced Rows", int(compare_df["change_status"].astype(str).ne("No change").sum()) if not compare_df.empty and "change_status" in compare_df.columns else 0)
-                    c3.metric("Protected PMTs", len(protected_df))
-                    c4.metric("Rows Compared", len(compare_df))
-                    st.download_button(
-                        "Export Old vs New Schedule Compare",
-                        data=pmt_reconciliation_compare_workbook_bytes(compare_preview),
-                        file_name=f"pmt_reconciliation_old_vs_new_compare_{reconciliation_effective_date}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        key="pmt_reconciliation_compare_export",
-                    )
-                    if compare_df.empty:
-                        st.info("No current-month-forward rows were found for the selected transfer preview.")
-                    else:
-                        st.dataframe(compare_df, use_container_width=True, hide_index=True)
-                    with st.expander("Protected PMTs - No Proposed Change", expanded=False):
-                        if protected_df.empty:
-                            st.info("No protected PMTs are listed for this scan.")
-                        else:
-                            st.dataframe(protected_df, use_container_width=True, hide_index=True)
-            with old_new_tab:
-                if not selected_item_ids:
-                    st.info("Check rows in Transfer Decisions to preview the proposed new schedule.")
-                else:
-                    old_schedule = compare_preview.get("old_schedule", pd.DataFrame())
-                    new_schedule = compare_preview.get("new_schedule", pd.DataFrame())
-                    old_tab, new_tab = st.tabs(["Old Schedule", "New Schedule Preview"])
-                    with old_tab:
-                        if old_schedule.empty:
-                            st.info("No old schedule rows found from the current month forward.")
-                        else:
-                            for month_name in old_schedule["month"].dropna().drop_duplicates().tolist():
-                                with st.expander(str(month_name), expanded=False):
-                                    st.dataframe(old_schedule[old_schedule["month"] == month_name], use_container_width=True, hide_index=True)
-                    with new_tab:
-                        if new_schedule.empty:
-                            st.info("No new schedule rows found from the current month forward.")
-                        else:
-                            for month_name in new_schedule["month"].dropna().drop_duplicates().tolist():
-                                with st.expander(str(month_name), expanded=False):
-                                    st.dataframe(new_schedule[new_schedule["month"] == month_name], use_container_width=True, hide_index=True)
-            with earlier_tab:
-                earlier_conflicts = filtered_conflicts[filtered_conflicts.get("work_timing", "").astype(str) == "Earlier unfinished work"].copy()
-                if earlier_conflicts.empty:
-                    st.success("No earlier unfinished reassignment conflicts match the selected filters.")
-                else:
-                    st.dataframe(reconciliation_styler(earlier_conflicts[[col for col in display_cols if col in earlier_conflicts.columns]]), use_container_width=True, hide_index=True)
-            with future_tab:
-                future_conflicts = filtered_conflicts[filtered_conflicts.get("work_timing", "").astype(str) != "Earlier unfinished work"].copy()
-                if future_conflicts.empty:
-                    st.success("No effective-date or future conflicts match the selected filters.")
-                else:
-                    st.dataframe(reconciliation_styler(future_conflicts[[col for col in display_cols if col in future_conflicts.columns]]), use_container_width=True, hide_index=True)
 
-        st.markdown("**Assigned Stores With No Future Schedule For Their Current PMT**")
-        if assigned_not_scheduled.empty:
-            st.success("No assigned-but-not-scheduled PMT stores found.")
-        else:
-            assigned_gap_view = assigned_not_scheduled[
-                [col for col in ["work_timing", "assigned_technician", "store_number", "city", "state", "conflict_type", "recommended_action"] if col in assigned_not_scheduled.columns]
-            ].copy()
-            st.dataframe(
-                reconciliation_styler(assigned_gap_view),
-                use_container_width=True,
-                hide_index=True,
+        with st.expander("Affected and Protected PMTs", expanded=not affected.empty):
+            cols = st.columns(2)
+            with cols[0]:
+                st.markdown("**Affected PMTs**")
+                if affected.empty:
+                    st.success("No affected PMTs found.")
+                else:
+                    st.dataframe(affected, use_container_width=True, hide_index=True)
+            with cols[1]:
+                st.markdown("**Protected Unaffected PMTs**")
+                if protected.empty:
+                    st.info("No protected PMTs found.")
+                else:
+                    st.dataframe(protected, use_container_width=True, hide_index=True)
+
+        st.divider()
+        st.markdown(
+            """
+            <style>
+            .pmt-next-steps {
+                border: 2px solid #f59e0b;
+                background: #fff7ed;
+                padding: 1.1rem 1.25rem;
+                border-radius: 8px;
+                margin: .75rem 0 1rem 0;
+                color: #111827;
+            }
+            .pmt-next-steps h3 {
+                margin: 0 0 .65rem 0;
+                font-size: 1.45rem;
+                line-height: 1.2;
+            }
+            .pmt-next-steps ol {
+                margin: .3rem 0 0 1.25rem;
+                padding: 0;
+                font-size: 1.08rem;
+                line-height: 1.65;
+            }
+            .pmt-next-steps strong {
+                font-weight: 800;
+            }
+            .pmt-action-label {
+                font-size: 1.05rem;
+                font-weight: 800;
+                margin-bottom: .25rem;
+                color: #111827;
+            }
+            </style>
+            <div class="pmt-next-steps">
+                <h3>Where To Get The New Schedule</h3>
+                <ol>
+                    <li><strong>Before applying:</strong> use <strong>Compare Old vs New</strong> to review what will change.</li>
+                    <li><strong>After applying:</strong> the updated active schedule is in <strong>Manage Existing PMT Schedule</strong>.</li>
+                    <li>Select the same schedule plan, then open <strong>View all schedule rows</strong> and click <strong>Export Full Schedule</strong>.</li>
+                    <li>If you need the old version later, select the schedule plan marked <strong>Snapshot</strong>.</li>
+                </ol>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        next_cols = st.columns([0.34, 0.33, 0.33])
+        next_cols[0].markdown('<div class="pmt-action-label">Jump to Manage</div>', unsafe_allow_html=True)
+        if next_cols[0].button(
+            "Set Manage Tab To This Schedule",
+            disabled=selected_reconcile_run is None,
+            key="pmt_reconciliation_prepare_manage_schedule",
+        ):
+            st.session_state["pmt_manage_selected_run"] = int(selected_reconcile_run)
+            st.session_state["pmt_reconciliation_manage_notice"] = (
+                "Open `Manage Existing PMT Schedule` above. The schedule plan you reconciled is preselected there."
             )
-
-    with st.expander("Affected and Protected PMTs", expanded=not affected.empty):
-        cols = st.columns(2)
-        with cols[0]:
-            st.markdown("**Affected PMTs**")
-            if affected.empty:
-                st.success("No affected PMTs found.")
-            else:
-                st.dataframe(affected, use_container_width=True, hide_index=True)
-        with cols[1]:
-            st.markdown("**Protected Unaffected PMTs**")
-            if protected.empty:
-                st.info("No protected PMTs found.")
-            else:
-                st.dataframe(protected, use_container_width=True, hide_index=True)
-
-    st.divider()
-    st.markdown(
-        """
-        <style>
-        .pmt-next-steps {
-            border: 2px solid #f59e0b;
-            background: #fff7ed;
-            padding: 1.1rem 1.25rem;
-            border-radius: 8px;
-            margin: .75rem 0 1rem 0;
-            color: #111827;
-        }
-        .pmt-next-steps h3 {
-            margin: 0 0 .65rem 0;
-            font-size: 1.45rem;
-            line-height: 1.2;
-        }
-        .pmt-next-steps ol {
-            margin: .3rem 0 0 1.25rem;
-            padding: 0;
-            font-size: 1.08rem;
-            line-height: 1.65;
-        }
-        .pmt-next-steps strong {
-            font-weight: 800;
-        }
-        .pmt-action-label {
-            font-size: 1.05rem;
-            font-weight: 800;
-            margin-bottom: .25rem;
-            color: #111827;
-        }
-        </style>
-        <div class="pmt-next-steps">
-            <h3>Where To Get The New Schedule</h3>
-            <ol>
-                <li><strong>Before applying:</strong> use <strong>Compare Old vs New</strong> to review what will change.</li>
-                <li><strong>After applying:</strong> the updated active schedule is in <strong>Manage Existing PMT Schedule</strong>.</li>
-                <li>Select the same schedule plan, then open <strong>View all schedule rows</strong> and click <strong>Export Full Schedule</strong>.</li>
-                <li>If you need the old version later, select the schedule plan marked <strong>Snapshot</strong>.</li>
-            </ol>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    next_cols = st.columns([0.34, 0.33, 0.33])
-    next_cols[0].markdown('<div class="pmt-action-label">Jump to Manage</div>', unsafe_allow_html=True)
-    if next_cols[0].button(
-        "Set Manage Tab To This Schedule",
-        disabled=selected_reconcile_run is None,
-        key="pmt_reconciliation_prepare_manage_schedule",
-    ):
-        st.session_state["pmt_manage_selected_run"] = int(selected_reconcile_run)
-        st.session_state["pmt_reconciliation_manage_notice"] = (
-            "Open `Manage Existing PMT Schedule` above. The schedule plan you reconciled is preselected there."
+            st.success(st.session_state["pmt_reconciliation_manage_notice"])
+        if selected_reconcile_run is None:
+            next_cols[0].warning("Pick one schedule run scope above first.")
+        updated_schedule_export = pd.DataFrame()
+        if selected_reconcile_run is not None:
+            reconcile_run_row = reconcile_runs.set_index("id").loc[selected_reconcile_run] if not reconcile_runs.empty and selected_reconcile_run in reconcile_runs["id"].tolist() else {}
+            updated_schedule_export = get_current_active_pmt_schedule_rows(
+                selected_reconcile_run,
+                start_date=scalar_date(reconcile_run_row.get("cycle_start")) if hasattr(reconcile_run_row, "get") else None,
+                end_date=scalar_date(reconcile_run_row.get("cycle_end")) if hasattr(reconcile_run_row, "get") else None,
+            )
+            updated_schedule_export = current_month_forward_schedule_rows(updated_schedule_export)
+            export_cols = [
+                col for col in [
+                    "schedule_date", "sequence_number", "technician", "assigned_technician", "store_number",
+                    "address", "city", "state", "zip", "status", "cycle_label", "schedule_source", "notes"
+                ] if col in updated_schedule_export.columns
+            ]
+            if export_cols:
+                updated_schedule_export = updated_schedule_export[export_cols]
+        next_cols[1].markdown('<div class="pmt-action-label">Get New Schedule</div>', unsafe_allow_html=True)
+        next_cols[1].download_button(
+            "Export Updated Schedule",
+            data=pmt_excel_bytes(updated_schedule_export),
+            file_name=f"pmt_updated_schedule_run_{selected_reconcile_run or 'all'}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            disabled=selected_reconcile_run is None or updated_schedule_export.empty,
+            key="pmt_reconciliation_export_updated_schedule",
         )
-        st.success(st.session_state["pmt_reconciliation_manage_notice"])
-    if selected_reconcile_run is None:
-        next_cols[0].warning("Pick one schedule run scope above first.")
-    updated_schedule_export = pd.DataFrame()
-    if selected_reconcile_run is not None:
-        reconcile_run_row = reconcile_runs.set_index("id").loc[selected_reconcile_run] if not reconcile_runs.empty and selected_reconcile_run in reconcile_runs["id"].tolist() else {}
-        updated_schedule_export = get_current_active_pmt_schedule_rows(
-            selected_reconcile_run,
-            start_date=scalar_date(reconcile_run_row.get("cycle_start")) if hasattr(reconcile_run_row, "get") else None,
-            end_date=scalar_date(reconcile_run_row.get("cycle_end")) if hasattr(reconcile_run_row, "get") else None,
+        next_cols[2].markdown('<div class="pmt-action-label">Get Change Package</div>', unsafe_allow_html=True)
+        next_cols[2].download_button(
+            "Export Reconciliation Package",
+            data=pmt_reconciliation_package_bytes(scan, reconciliation_effective_date, reconciliation_reason),
+            file_name=f"pmt_territory_schedule_change_package_{reconciliation_effective_date}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            disabled=conflicts.empty and assigned_not_scheduled.empty,
+            key="pmt_reconciliation_bottom_compare_export",
         )
-        updated_schedule_export = current_month_forward_schedule_rows(updated_schedule_export)
-        export_cols = [
-            col for col in [
-                "schedule_date", "sequence_number", "technician", "assigned_technician", "store_number",
-                "address", "city", "state", "zip", "status", "cycle_label", "schedule_source", "notes"
-            ] if col in updated_schedule_export.columns
-        ]
-        if export_cols:
-            updated_schedule_export = updated_schedule_export[export_cols]
-    next_cols[1].markdown('<div class="pmt-action-label">Get New Schedule</div>', unsafe_allow_html=True)
-    next_cols[1].download_button(
-        "Export Updated Schedule",
-        data=pmt_excel_bytes(updated_schedule_export),
-        file_name=f"pmt_updated_schedule_run_{selected_reconcile_run or 'all'}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        disabled=selected_reconcile_run is None or updated_schedule_export.empty,
-        key="pmt_reconciliation_export_updated_schedule",
-    )
-    next_cols[2].markdown('<div class="pmt-action-label">Get Change Package</div>', unsafe_allow_html=True)
-    next_cols[2].download_button(
-        "Export Reconciliation Package",
-        data=pmt_reconciliation_package_bytes(scan, reconciliation_effective_date, reconciliation_reason),
-        file_name=f"pmt_territory_schedule_change_package_{reconciliation_effective_date}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        disabled=conflicts.empty and assigned_not_scheduled.empty,
-        key="pmt_reconciliation_bottom_compare_export",
-    )
 
 
 with tab_manage:
@@ -3744,85 +3760,86 @@ with tab_manage:
     )
     if st.session_state.get("pmt_reconciliation_manage_notice"):
         st.success(st.session_state.pop("pmt_reconciliation_manage_notice"))
-    with st.expander("Optional: Import an Existing PMT Schedule", expanded=False):
-        st.caption(
-            "Use this only when a PMT schedule was created outside this application and needs to be brought into the system. "
-            "Skip this section when managing a schedule that is already in the app."
-        )
-        schedule_upload = st.file_uploader(
-            "Upload existing PMT schedule Excel/CSV",
-            type=["xlsx", "xls", "xlsm", "csv"],
-            key="pmt_existing_schedule_upload",
-        )
-        if schedule_upload:
-            schedule_sheets = upload_sheet_names(schedule_upload)
-            schedule_sheet = st.selectbox("Schedule sheet", schedule_sheets, key="pmt_existing_schedule_sheet")
-            schedule_raw = read_upload_sheet(schedule_upload, schedule_sheet)
-            original_columns = schedule_raw.columns.tolist()
-            mapping_options = [""] + original_columns
-            schedule_defaults = {
-                field: best_column(original_columns, field, "schedule")
-                for field in SCHEDULE_COLUMN_CANDIDATES
-            }
-            st.caption(f"Rows detected: {len(schedule_raw):,}. Map the columns below before importing.")
-            mc1, mc2, mc3 = st.columns(3)
-            import_tech_col = selectbox_with_default(mc1, "Technician", mapping_options, schedule_defaults["technician_name"], "pmt_existing_schedule_tech_col")
-            import_store_col = selectbox_with_default(mc2, "Store Number", mapping_options, schedule_defaults["store_number"], "pmt_existing_schedule_store_col")
-            import_date_col = selectbox_with_default(mc3, "Schedule Date", mapping_options, schedule_defaults["schedule_date"], "pmt_existing_schedule_date_col")
-            mc4, mc5, mc6, mc7 = st.columns(4)
-            import_month_col = selectbox_with_default(mc4, "Month if no date", mapping_options, schedule_defaults["schedule_month"], "pmt_existing_schedule_month_col")
-            import_sequence_col = selectbox_with_default(mc5, "Stop / Sequence", mapping_options, schedule_defaults["sequence_number"], "pmt_existing_schedule_sequence_col")
-            import_status_col = selectbox_with_default(mc6, "Status", mapping_options, schedule_defaults["status"], "pmt_existing_schedule_status_col")
-            import_notes_col = selectbox_with_default(mc7, "Notes", mapping_options, schedule_defaults["notes"], "pmt_existing_schedule_notes_col")
-            import_mapping = {
-                "technician_name": import_tech_col,
-                "store_number": import_store_col,
-                "schedule_date": import_date_col,
-                "schedule_month": import_month_col,
-                "sequence_number": import_sequence_col,
-                "status": import_status_col,
-                "notes": import_notes_col,
-            }
-            required_missing = [label for label, field in [("Technician", "technician_name"), ("Store Number", "store_number")] if not import_mapping.get(field)]
-            if not import_mapping.get("schedule_date") and not import_mapping.get("schedule_month"):
-                required_missing.append("Schedule Date or Month")
-            imported_preview, import_problems = normalize_existing_pmt_schedule_upload(schedule_raw, import_mapping) if not required_missing else (pd.DataFrame(), pd.DataFrame())
-            if required_missing:
-                st.error("Missing required schedule mapping: " + ", ".join(required_missing))
-            else:
-                pv1, pv2, pv3, pv4 = st.columns(4)
-                pv1.metric("Rows Ready", len(imported_preview))
-                pv2.metric("Technicians", imported_preview["employee_id"].nunique() if not imported_preview.empty else 0)
-                pv3.metric("Stores", imported_preview["store_id"].nunique() if not imported_preview.empty else 0)
-                pv4.metric("Warnings / Problems", len(import_problems))
-                if not import_problems.empty:
-                    with st.expander("Import warnings and skipped rows", expanded=True):
-                        st.dataframe(import_problems, use_container_width=True, hide_index=True)
-                if not imported_preview.empty:
-                    preview_columns = ["technician", "month", "schedule_date", "sequence_number", "store_number", "city", "state", "status", "notes"]
-                    st.dataframe(imported_preview[preview_columns].head(100), use_container_width=True, hide_index=True)
-                    imported_start = imported_preview["schedule_date"].min()
-                    imported_end = imported_preview["schedule_date"].max()
-                    import_run_name = st.text_input(
-                        "Imported schedule run name",
-                        value=f"Imported PMT Schedule {month_label(month_start(imported_start))} - {month_label(month_start(imported_end))}",
-                        key="pmt_existing_schedule_run_name",
-                    )
-                    confirm_import = st.checkbox("I reviewed this imported schedule and want to create a PMT schedule run.", key="pmt_confirm_existing_schedule_import")
-                    import_success = st.session_state.get("pmt_existing_schedule_import_success")
-                    if import_success:
-                        st.success(import_success)
-                        st.info("The imported run is saved. Refresh the page or clear the upload to select it below.")
-                    if st.button("Import Existing PMT Schedule", type="primary", disabled=not confirm_import, key="pmt_import_existing_schedule_button"):
-                        try:
-                            with st.spinner(f"Importing {len(imported_preview):,} PMT schedule item(s)..."):
-                                result = import_existing_pmt_schedule(imported_preview, import_run_name)
-                            success_message = f"Imported PMT schedule run #{result['run_id']} with {result['created']} schedule item(s)."
-                            st.session_state["pmt_existing_schedule_import_success"] = success_message
-                            st.success(success_message)
-                        except Exception as exc:
-                            st.error(f"PMT schedule import failed: {exc}")
-                            st.stop()
+    if module_available("PMT schedule import"):
+        with st.expander("Optional: Import an Existing PMT Schedule", expanded=False):
+            st.caption(
+                "Use this only when a PMT schedule was created outside this application and needs to be brought into the system. "
+                "Skip this section when managing a schedule that is already in the app."
+            )
+            schedule_upload = st.file_uploader(
+                "Upload existing PMT schedule Excel/CSV",
+                type=["xlsx", "xls", "xlsm", "csv"],
+                key="pmt_existing_schedule_upload",
+            )
+            if schedule_upload:
+                schedule_sheets = upload_sheet_names(schedule_upload)
+                schedule_sheet = st.selectbox("Schedule sheet", schedule_sheets, key="pmt_existing_schedule_sheet")
+                schedule_raw = read_upload_sheet(schedule_upload, schedule_sheet)
+                original_columns = schedule_raw.columns.tolist()
+                mapping_options = [""] + original_columns
+                schedule_defaults = {
+                    field: best_column(original_columns, field, "schedule")
+                    for field in SCHEDULE_COLUMN_CANDIDATES
+                }
+                st.caption(f"Rows detected: {len(schedule_raw):,}. Map the columns below before importing.")
+                mc1, mc2, mc3 = st.columns(3)
+                import_tech_col = selectbox_with_default(mc1, "Technician", mapping_options, schedule_defaults["technician_name"], "pmt_existing_schedule_tech_col")
+                import_store_col = selectbox_with_default(mc2, "Store Number", mapping_options, schedule_defaults["store_number"], "pmt_existing_schedule_store_col")
+                import_date_col = selectbox_with_default(mc3, "Schedule Date", mapping_options, schedule_defaults["schedule_date"], "pmt_existing_schedule_date_col")
+                mc4, mc5, mc6, mc7 = st.columns(4)
+                import_month_col = selectbox_with_default(mc4, "Month if no date", mapping_options, schedule_defaults["schedule_month"], "pmt_existing_schedule_month_col")
+                import_sequence_col = selectbox_with_default(mc5, "Stop / Sequence", mapping_options, schedule_defaults["sequence_number"], "pmt_existing_schedule_sequence_col")
+                import_status_col = selectbox_with_default(mc6, "Status", mapping_options, schedule_defaults["status"], "pmt_existing_schedule_status_col")
+                import_notes_col = selectbox_with_default(mc7, "Notes", mapping_options, schedule_defaults["notes"], "pmt_existing_schedule_notes_col")
+                import_mapping = {
+                    "technician_name": import_tech_col,
+                    "store_number": import_store_col,
+                    "schedule_date": import_date_col,
+                    "schedule_month": import_month_col,
+                    "sequence_number": import_sequence_col,
+                    "status": import_status_col,
+                    "notes": import_notes_col,
+                }
+                required_missing = [label for label, field in [("Technician", "technician_name"), ("Store Number", "store_number")] if not import_mapping.get(field)]
+                if not import_mapping.get("schedule_date") and not import_mapping.get("schedule_month"):
+                    required_missing.append("Schedule Date or Month")
+                imported_preview, import_problems = normalize_existing_pmt_schedule_upload(schedule_raw, import_mapping) if not required_missing else (pd.DataFrame(), pd.DataFrame())
+                if required_missing:
+                    st.error("Missing required schedule mapping: " + ", ".join(required_missing))
+                else:
+                    pv1, pv2, pv3, pv4 = st.columns(4)
+                    pv1.metric("Rows Ready", len(imported_preview))
+                    pv2.metric("Technicians", imported_preview["employee_id"].nunique() if not imported_preview.empty else 0)
+                    pv3.metric("Stores", imported_preview["store_id"].nunique() if not imported_preview.empty else 0)
+                    pv4.metric("Warnings / Problems", len(import_problems))
+                    if not import_problems.empty:
+                        with st.expander("Import warnings and skipped rows", expanded=True):
+                            st.dataframe(import_problems, use_container_width=True, hide_index=True)
+                    if not imported_preview.empty:
+                        preview_columns = ["technician", "month", "schedule_date", "sequence_number", "store_number", "city", "state", "status", "notes"]
+                        st.dataframe(imported_preview[preview_columns].head(100), use_container_width=True, hide_index=True)
+                        imported_start = imported_preview["schedule_date"].min()
+                        imported_end = imported_preview["schedule_date"].max()
+                        import_run_name = st.text_input(
+                            "Imported schedule run name",
+                            value=f"Imported PMT Schedule {month_label(month_start(imported_start))} - {month_label(month_start(imported_end))}",
+                            key="pmt_existing_schedule_run_name",
+                        )
+                        confirm_import = st.checkbox("I reviewed this imported schedule and want to create a PMT schedule run.", key="pmt_confirm_existing_schedule_import")
+                        import_success = st.session_state.get("pmt_existing_schedule_import_success")
+                        if import_success:
+                            st.success(import_success)
+                            st.info("The imported run is saved. Refresh the page or clear the upload to select it below.")
+                        if st.button("Import Existing PMT Schedule", type="primary", disabled=not confirm_import, key="pmt_import_existing_schedule_button"):
+                            try:
+                                with st.spinner(f"Importing {len(imported_preview):,} PMT schedule item(s)..."):
+                                    result = import_existing_pmt_schedule(imported_preview, import_run_name)
+                                success_message = f"Imported PMT schedule run #{result['run_id']} with {result['created']} schedule item(s)."
+                                st.session_state["pmt_existing_schedule_import_success"] = success_message
+                                st.success(success_message)
+                            except Exception as exc:
+                                st.error(f"PMT schedule import failed: {exc}")
+                                st.stop()
 
     section_header("Step 1: Select the Schedule You Want to Manage", "Choose one published or imported PMT schedule. The rest of this workspace follows that selection.", "gray")
     runs = safe_query(
@@ -5218,78 +5235,79 @@ with tab_preview:
         )
 
 
-with tab_history:
-    section_header(
-        "Schedule History & Revisions",
-        "View current active PMT schedules separately from historical snapshots and revisions.",
-        "gray",
-    )
-    history_runs = schedule_history(safe_query)
-    if history_runs.empty:
-        st.info("No PMT schedule history is available yet.")
-    else:
-        st.dataframe(history_runs, use_container_width=True, hide_index=True)
-
-        run_lookup = history_runs.set_index("id")
-        if compare_history:
-            apply_comparison_run("Published schedules", history_runs["id"].tolist())
-        history_run = st.selectbox(
-            "View a saved route",
-            history_runs["id"].tolist(),
-            format_func=lambda value: (
-                f"#{value} · {run_lookup.at[value, 'run_name']} "
-                f"({run_lookup.at[value, 'cycle_start']} to {run_lookup.at[value, 'cycle_end']})"
-            ),
-            key="pmt_history_route_run",
+if tab_history is not None:
+    with tab_history:
+        section_header(
+            "Schedule History & Revisions",
+            "View current active PMT schedules separately from historical snapshots and revisions.",
+            "gray",
         )
-        from src.pmt_schedule_reader import distinguish_technicians
-        history_items = distinguish_technicians(pmt_manage_run_items(history_run))
-        if history_items.empty:
-            st.info("This run has no saved stops.")
+        history_runs = schedule_history(safe_query)
+        if history_runs.empty:
+            st.info("No PMT schedule history is available yet.")
         else:
-            tech_key = f"pmt_history_route_tech_{history_run}"
-            comparison_scope = (st.session_state.get("effective_user_id") or st.session_state.get("user_id"), int(history_run))
-            seed_history = (compare_history and str(comparison_scope[0]) == st.query_params.get("fp_workspace")
-                            and str(history_run) == st.query_params.get("fp_run")
-                            and st.session_state.get("_history_filters_applied") != comparison_scope)
-            if seed_history:
-                st.session_state["_history_filters_applied"] = comparison_scope
-                requested = st.query_params.get("fp_technician", "")
-                if requested.isascii() and requested.isdecimal() and len(requested) <= 9:
-                    matches = history_items.loc[history_items["employee_id"].eq(int(requested)), "technician"].dropna()
-                    if not matches.empty:
-                        st.session_state[tech_key] = matches.iloc[0]
-            technician = st.selectbox(
-                "Filter historical route by technician",
-                ["All technicians", *sorted(history_items["technician"].dropna().unique())],
-                key=tech_key,
+            st.dataframe(history_runs, use_container_width=True, hide_index=True)
+
+            run_lookup = history_runs.set_index("id")
+            if compare_history:
+                apply_comparison_run("Published schedules", history_runs["id"].tolist())
+            history_run = st.selectbox(
+                "View a saved route",
+                history_runs["id"].tolist(),
+                format_func=lambda value: (
+                    f"#{value} · {run_lookup.at[value, 'run_name']} "
+                    f"({run_lookup.at[value, 'cycle_start']} to {run_lookup.at[value, 'cycle_end']})"
+                ),
+                key="pmt_history_route_run",
             )
-            if technician != "All technicians":
-                history_items = history_items[history_items["technician"].eq(technician)]
-            history_route = historical_route(history_items)
-            st.dataframe(history_route, use_container_width=True, hide_index=True)
-            if technician != "All technicians":
-                month_key = f"pmt_history_route_month_{history_run}_{technician}"
+            from src.pmt_schedule_reader import distinguish_technicians
+            history_items = distinguish_technicians(pmt_manage_run_items(history_run))
+            if history_items.empty:
+                st.info("This run has no saved stops.")
+            else:
+                tech_key = f"pmt_history_route_tech_{history_run}"
+                comparison_scope = (st.session_state.get("effective_user_id") or st.session_state.get("user_id"), int(history_run))
+                seed_history = (compare_history and str(comparison_scope[0]) == st.query_params.get("fp_workspace")
+                                and str(history_run) == st.query_params.get("fp_run")
+                                and st.session_state.get("_history_filters_applied") != comparison_scope)
                 if seed_history:
-                    requested_month = st.query_params.get("fp_month", "")
-                    matching = history_items[history_items["month_start"].astype(str).str[:7].eq(requested_month)]
-                    if not matching.empty:
-                        st.session_state[month_key] = matching["month"].iloc[0]
-                route_month = st.selectbox(
-                    "Saved route month",
-                    history_items.sort_values("month_start")["month"].unique().tolist(),
-                    key=month_key,
+                    st.session_state["_history_filters_applied"] = comparison_scope
+                    requested = st.query_params.get("fp_technician", "")
+                    if requested.isascii() and requested.isdecimal() and len(requested) <= 9:
+                        matches = history_items.loc[history_items["employee_id"].eq(int(requested)), "technician"].dropna()
+                        if not matches.empty:
+                            st.session_state[tech_key] = matches.iloc[0]
+                technician = st.selectbox(
+                    "Filter historical route by technician",
+                    ["All technicians", *sorted(history_items["technician"].dropna().unique())],
+                    key=tech_key,
                 )
-                if st.checkbox("Show saved route map", key=f"pmt_history_show_map_{history_run}"):
-                    route_image = pmt_route_map_png(
-                        history_items[history_items["month"].eq(route_month)], f"{technician} · {route_month}",
+                if technician != "All technicians":
+                    history_items = history_items[history_items["technician"].eq(technician)]
+                history_route = historical_route(history_items)
+                st.dataframe(history_route, use_container_width=True, hide_index=True)
+                if technician != "All technicians":
+                    month_key = f"pmt_history_route_month_{history_run}_{technician}"
+                    if seed_history:
+                        requested_month = st.query_params.get("fp_month", "")
+                        matching = history_items[history_items["month_start"].astype(str).str[:7].eq(requested_month)]
+                        if not matching.empty:
+                            st.session_state[month_key] = matching["month"].iloc[0]
+                    route_month = st.selectbox(
+                        "Saved route month",
+                        history_items.sort_values("month_start")["month"].unique().tolist(),
+                        key=month_key,
                     )
-                    if route_image is not None:
-                        st.image(route_image.getvalue())
-            st.download_button(
-                "Download Saved Route Excel", data=pmt_excel_bytes(history_route),
-                file_name=f"pmt_saved_route_{history_run}.xlsx",
-            )
+                    if st.checkbox("Show saved route map", key=f"pmt_history_show_map_{history_run}"):
+                        route_image = pmt_route_map_png(
+                            history_items[history_items["month"].eq(route_month)], f"{technician} · {route_month}",
+                        )
+                        if route_image is not None:
+                            st.image(route_image.getvalue())
+                st.download_button(
+                    "Download Saved Route Excel", data=pmt_excel_bytes(history_route),
+                    file_name=f"pmt_saved_route_{history_run}.xlsx",
+                )
 
 
 with tab_export:

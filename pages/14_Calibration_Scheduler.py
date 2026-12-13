@@ -20,7 +20,7 @@ from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_
 
 
 apply_theme()
-sidebar_nav()
+sidebar_nav(__file__)
 ensure_database_or_stop()
 page_header("Calibration Scheduler", "Build, review, publish, and manage individual Calibration technician schedules.")
 

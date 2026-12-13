@@ -37,7 +37,7 @@ from src.utils import apply_theme, ensure_database_or_stop, page_header, require
 
 
 apply_theme()
-sidebar_nav()
+sidebar_nav(__file__)
 ensure_database_or_stop()
 require_page_access("Settings")
 page_header("Settings", "Database status, folders, demo data, backups, city anchors, security warnings, and admin actions.")

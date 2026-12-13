@@ -15,7 +15,7 @@ from src.utils import apply_theme, directory_comparison, effective_rollup_user_i
 
 
 apply_theme()
-sidebar_nav()
+sidebar_nav(__file__)
 
 
 def mark_deferred_work_orders_complete(wo_ids, completed_on=None, completion_note="", completed_team_id=None):

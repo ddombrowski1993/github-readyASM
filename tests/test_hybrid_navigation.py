@@ -190,3 +190,28 @@ def test_pmt_comparison_scope_guards_and_return(monkeypatch):
     st.session_state["manager_rollup_active"] = True
     utils.hybrid_return_link()
     assert "&run=" not in links.pop()
+
+
+def test_hosted_modules_cover_legacy_scripts_and_preserve_independent_access(monkeypatch):
+    from src import hybrid_modules as modules
+
+    pages = Path(__file__).parents[1] / "pages"
+    assert set(modules.LEGACY) == {"app.py"} | {f.name for f in pages.glob("*.py") if f.name[0].isdigit()}
+    choices = {name: False for name in modules.MODULES}
+    for filename in modules.LEGACY:
+        assert not modules.legacy_enabled(filename, choices)
+    monkeypatch.setattr(utils, "st", SimpleNamespace(session_state={"_render_modules": choices}))
+    monkeypatch.delenv("FIELD_PLANNER_HYBRID", raising=False)
+    assert utils.module_available(modules.FOLLOW)
+    assert utils.legacy_page_available("pages/7_Follow_Ups.py")
+    monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
+    monkeypatch.setattr(utils, "is_all_managed_view", lambda: False)
+    assert not utils.legacy_page_available("pages/7_Follow_Ups.py")
+    choices["equipment"] = True
+    assert utils.legacy_page_available("pages/19_PM_Work_Order_Analytics.py")
+    assert not utils.module_available(modules.ORDERS)
+    assert modules.required("/api/workspaces/3/stores/1/related/followups", {}) == {"Stores", modules.FOLLOW}
+    assert modules.required("/api/workspaces/3/dashboard/details/today", {"table": "off"}) == {"dashboard", modules.ATTENDANCE}
+    assert modules.required("/api/workspaces/3/pmt-planning/priority", {}) == {modules.PMT, modules.CARRYOVER}
+    assert modules.required("/api/workspaces/3/pmt-planning/draft", {}) == {modules.PMT}
+    assert not modules.required("/api/modules", {})

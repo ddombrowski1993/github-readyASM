@@ -39,10 +39,13 @@ from src.work_order_detail import DETAIL_COLUMNS, prepare_snapshot, technician_s
 apply_theme()
 if not require_login():
     st.stop()
-sidebar_nav()
+sidebar_nav(__file__)
+from src.utils import module_available
+
+options = [title for key, title in (("Work Order Analytics", "Work Order Analytics"), ("equipment", "Equipment Reporting"))
+           if module_available(key)]
 equipment_requested = hybrid_session_active() and st.query_params.get("fp_page") == "equipment"
-workspace = st.radio("Analytics workspace", ["Work Order Analytics", "Equipment Reporting"],
-                     index=int(equipment_requested), horizontal=True)
+workspace = st.radio("Analytics workspace", options, index=int(equipment_requested and len(options) > 1), horizontal=True)
 if hybrid_session_active():
     hybrid_return_link(analytics_page="equipment" if workspace == "Equipment Reporting" else "Work Order Analytics")
 if workspace == "Equipment Reporting":

@@ -1,3 +1,4 @@
+import { useEnabled } from './availability'
 import React, { useRef, useState } from 'react'
 import { MapPin, Store, Users, UserCheck } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -31,6 +32,7 @@ function ReviewTable({ rows, columns }) {
 }
 
 export default function PmtAssignmentImport({ workspace, onExpired, openSchedule, onSaved, onPlan }) {
+  const enabled = useEnabled()
   const input = useRef(null)
   const [file, setFile] = useState(null)
   const [review, setReview] = useState(null)
@@ -86,7 +88,7 @@ export default function PmtAssignmentImport({ workspace, onExpired, openSchedule
     </div>
     {error && <p role="alert">{error}</p>}
     {saved && <p role="status">Saved {saved.stores} stores for {saved.technicians} technicians · {saved.created} new employees · {saved.locations} locations added.</p>}
-    {(schedule || review?.dated) && <div className="filterbar">
+    {enabled('PMT schedule import') && (schedule || review?.dated) && <div className="filterbar">
       <strong>This file appears to include schedule dates.</strong>
       <Button disabled={busy} onClick={() => openSchedule(schedule || handoff())}>Use file for schedule import</Button>
     </div>}

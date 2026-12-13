@@ -2479,7 +2479,8 @@ def apply_auto_assign_preview_records(apply_group, preview_records):
 
 
 apply_theme()
-sidebar_nav()
+from src.utils import legacy_page_available
+sidebar_nav(__file__)
 
 if is_all_managed_view():
     page_header("Areas and Maps", "Manager roll-up view of store assignments across managed areas.")
@@ -2603,11 +2604,13 @@ view_mode = control_cols[0].selectbox("Select Work Group View", view_options,
 if view_mode == "Landscaping Map":
     if hasattr(st, "switch_page"):
         st.switch_page("pages/20_Landscaping_Map.py")
-    st.page_link("pages/20_Landscaping_Map.py", label="Open Landscaping Map")
+    if legacy_page_available("pages/20_Landscaping_Map.py"):
+        st.page_link("pages/20_Landscaping_Map.py", label="Open Landscaping Map")
     st.stop()
 selected_group = None if view_mode == "All Stores Overview" else view_mode
 if selected_group == "Brand Enhancement":
-    st.page_link("pages/21_BET_Service_Tracker.py", label="BET Service Completion — Overview, Log Work, Service Map, History")
+    if legacy_page_available("pages/21_BET_Service_Tracker.py"):
+        st.page_link("pages/21_BET_Service_Tracker.py", label="BET Service Completion — Overview, Log Work, Service Map, History")
 config = group_config(selected_group)
 if selected_group:
     group_teams = teams_for_group(team_df, stores_df, selected_group)
@@ -2635,11 +2638,16 @@ map_scope = control_cols[3].selectbox(
 )
 
 nav_cols = st.columns(5)
-nav_cols[0].page_link("pages/3_Stores.py", label="Stores")
-nav_cols[1].page_link("pages/5_Scheduler.py", label="Brand Scheduler")
-nav_cols[2].page_link("pages/13_PMT_Monthly_Scheduler.py", label="PMT Scheduler")
-nav_cols[3].page_link("pages/14_Calibration_Scheduler.py", label="Calibration Scheduler")
-nav_cols[4].page_link("pages/20_Landscaping_Map.py", label="Landscaping Map")
+if legacy_page_available("pages/3_Stores.py"):
+    nav_cols[0].page_link("pages/3_Stores.py", label="Stores")
+if legacy_page_available("pages/5_Scheduler.py"):
+    nav_cols[1].page_link("pages/5_Scheduler.py", label="Brand Scheduler")
+if legacy_page_available("pages/13_PMT_Monthly_Scheduler.py"):
+    nav_cols[2].page_link("pages/13_PMT_Monthly_Scheduler.py", label="PMT Scheduler")
+if legacy_page_available("pages/14_Calibration_Scheduler.py"):
+    nav_cols[3].page_link("pages/14_Calibration_Scheduler.py", label="Calibration Scheduler")
+if legacy_page_available("pages/20_Landscaping_Map.py"):
+    nav_cols[4].page_link("pages/20_Landscaping_Map.py", label="Landscaping Map")
 
 areas_df = active_areas(None if view_mode == "All Stores Overview" else selected_group)
 visible_stores = stores_df.copy()
@@ -3522,7 +3530,8 @@ if selected_group in ("PMT", "Calibration"):
                 st.info("Technician saved. Refresh the page if the table below has not updated yet.")
             elif save_message:
                 st.error(save_message)
-        st.page_link("pages/2_Employees.py", label="Open full Employees page")
+        if legacy_page_available("pages/2_Employees.py"):
+            st.page_link("pages/2_Employees.py", label="Open full Employees page")
 
     st.subheader(f"{selected_group} Technician Assignments")
     if tech_summary.empty:

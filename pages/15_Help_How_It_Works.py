@@ -6,7 +6,7 @@ from src.utils import apply_theme, ensure_database_or_stop, page_header, sidebar
 
 
 apply_theme()
-sidebar_nav()
+sidebar_nav(__file__)
 ensure_database_or_stop()
 
 
