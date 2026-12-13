@@ -8433,6 +8433,41 @@ def test_dashboard_alerts_and_weather_drilldown(api_environment, monkeypatch):
         assert not missing["forecasts"] and missing["covered"] == 0 and not missing["rows"]
 
 
+def test_weather_weekly_requests_and_provider_errors(monkeypatch):
+    import pandas as pd
+    from src import weather
+
+    calls = []
+    def unavailable(*args):
+        calls.append(args)
+        raise OSError("private provider detail")
+
+    days = pd.date_range("2026-12-01", periods=7).date
+    source = pd.DataFrame([{"City":"Dallas", "Area Latitude":lat, "Area Longitude":-96.8, "Date":day}
+                           for lat in (32.78, 32.9) for day in days])
+    monkeypatch.setattr(weather, "fetch_hourly_weather", unavailable)
+    assert weather.add_rain_timeframes(source)["Rain Timeframes"].eq("Unavailable").all()
+    assert len(calls) == 2
+
+    def working(*args):
+        calls.append(args)
+        return pd.DataFrame([dict(Date=d, Hour=9, weather_code=61, precipitation=0.2,
+                                  precipitation_probability=80) for d in days])
+
+    monkeypatch.setattr(weather, "fetch_hourly_weather", working)
+    assert weather.add_rain_timeframes(source)["Rain Timeframes"].eq("9 AM-10 AM").all()
+    assert len(calls) == 4
+    teams = pd.DataFrame([{"team_name":"North","city":"Dallas","state":"TX"}])
+    monkeypatch.setattr(weather, "geocode_weather_city", unavailable)
+    _, errors = weather.weekly_weather_for_brand_areas(teams)
+    assert errors and "private provider detail" not in str(errors)
+    monkeypatch.setattr(weather, "geocode_weather_city", lambda *_:dict(key="Dallas", label="Dallas",
+                                                                   latitude=32.78, longitude=-96.8))
+    monkeypatch.setattr(weather, "fetch_weekly_weather", unavailable)
+    _, errors = weather.weekly_weather_for_brand_areas(teams)
+    assert errors == ["Dallas: Daily forecast unavailable."]
+
+
 def test_weather_same_city_risk_and_hourly_scope(monkeypatch):
     import pandas as pd
     from src import react_weather, weather
@@ -8456,8 +8491,14 @@ def test_weather_same_city_risk_and_hourly_scope(monkeypatch):
     _, _, errors, hours = react_weather.weather_window(None, filters, summary=risk)
     assert not seen and not hours and "single location" in errors[0]
     assert risk["areas"] == 1 and risk["worst"]["Area / Team"] == "South"
+    for direction in react_weather.SORT_DIRECTIONS:
+        rows, _, _, _ = react_weather.weather_window(None, dict(sort="Max Wind Gust", direction=direction), summary=risk)
+        assert rows.iloc[risk["daily"][0]]["Area / Team"] == risk["worst"]["Area / Team"] == "South"
     _, _, errors, hours = react_weather.weather_window(None, dict(filters,area="North"))
     assert seen == [41] and not errors and len(hours) == 1
+    monkeypatch.setattr(react_weather, "fetch_hourly_weather", lambda *_:pd.DataFrame([{"Date":day}]))
+    _, _, errors, hours = react_weather.weather_window(None, dict(filters,area="North"))
+    assert not hours and "unavailable" in errors[-1]
 
 
 @pytest.mark.skipif(os.getenv("FIELD_PLANNER_PUBLIC_CITY_CHECK") != "1", reason="Opt-in public weather and Census requests")

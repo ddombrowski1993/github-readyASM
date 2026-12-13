@@ -29,19 +29,6 @@ function dateLabel(value) {
   return value?.slice(0, 10) ?? '—'
 }
 
-function dailyHighlights(rows) {
-  const days = new Map()
-  for (const row of rows) {
-    if (!row.Date) continue
-    const date = dateLabel(row.Date)
-    const priority = Object.keys(bands).indexOf(row.Severity)
-    const old = days.get(date)
-    if (!old || priority < Object.keys(bands).indexOf(old.Severity) ||
-        (row.Severity === old.Severity && row['Rain Chance %'] > old['Rain Chance %'])) days.set(date, row)
-  }
-  return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(0, 7)
-}
-
 export default function Weather({ workspace, role, navigate, onExpired, initial, manager }) {
   const [filters, setFilters] = useState({ ...empty, ...initial })
   const [severity, setSeverity] = useState(Object.keys(bands))
@@ -54,7 +41,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
   function focus(row) {
     const day = dateLabel(row.Date)
     setFilters(previous => ({ ...previous, owner: row['Owner / Managed User'], area: row['Area / Team'],
-      city: row.City, start: day, end: day }))
+      city: row.City, state:row.State||'', start: day, end: day }))
     setHourly(false); setPage(1)
   }
   function set(key, value) {
@@ -115,7 +102,9 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
           </div>)}
       </Panel>}
       {data.rows.length ? <Panel title="Highest risk by day">
-        <div className="stats-grid weather-cards">{dailyHighlights(data.rows).map(([date, row]) => {
+        <div className="stats-grid weather-cards">{(data.risk.daily||[]).map(index => {
+          const row = data.rows[index]
+          const date = dateLabel(row.Date)
           const Icon = conditionIcon(row.Forecast)
           const [tone, label] = bands[row.Severity]
           return <button className="stat clickable" type="button" key={date} onClick={() => focus(row)}>
@@ -123,6 +112,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
             <span className="stat-label">{date} · {row.City}{date < data.risk.today ? ' · Past' : ''}</span>
             <strong>{row['High Temp'] ?? '—'}°</strong>
             <small>{label} · {row['Rain Chance %'] ?? '—'}% rain · Low {row['Low Temp'] ?? '—'}°</small>
+            <small>{row.Forecast} · Gusts {row['Max Wind Gust'] ?? '—'} mph</small>
           </button>
         })}</div>
       </Panel> : <Panel title="Forecast unavailable"><p>No forecast matches the selected scope and filters.</p></Panel>}
@@ -133,8 +123,9 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
             <Download size={16} /> {format === 'xlsx' ? 'Daily forecast Excel' : 'Daily forecast CSV'}
           </a>)}
         </div>
-        {hourly ? <Grid rows={data.hourly.slice((page - 1) * 25, page * 25)}
-          columns={{ Hour: 'Local hour', Forecast: 'Conditions', 'Rain Chance %': 'Rain chance %', 'Rain/Snow Total': 'Precipitation (in)' }} />
+        {hourly && !data.hourly.length ? <p role="status">Hourly details unavailable. Daily downloads are still available.</p>
+          : hourly ? <Grid rows={data.hourly.slice((page - 1) * 25, page * 25)}
+          columns={{ Hour: 'Eastern time', Forecast: 'Conditions', 'Rain Chance %': 'Rain chance %', 'Rain/Snow Total': 'Precipitation (in)' }} />
           : <Grid rows={data.rows.slice((page - 1) * 25, page * 25).map(row => ({
             ...row, Date: dateLabel(row.Date), Severity: <span className={'badge ' + (bands[row.Severity]?.[0] ?? 'gray')}>{row.Severity}</span>,
           }))} columns={dayColumns} />}

@@ -63,7 +63,7 @@ def weather_window(teams, filters, *, summary=None):
     if sort_by not in SORT_OPTIONS or direction not in SORT_DIRECTIONS:
         raise ValueError("Choose a supported forecast sort order.")
     if summary is not None and not frame.empty:
-        from src.weather import weather_risk_summary
+        from src.weather import ranked_weather_risk, weather_risk_summary
 
         today = datetime.now(ZoneInfo("America/New_York")).date()
         current = frame[frame["Date"].notna() & (frame["Date"] >= today)]
@@ -71,10 +71,15 @@ def weather_window(teams, filters, *, summary=None):
         def detail(row):
             if row is None:
                 return None
-            return {key: str(row[key]) for key in ("City", "Owner / Managed User", "Area / Team", "Date", "Severity")}
+            return {key: str(row[key]) if pd.notna(row[key]) else "" for key in
+                    ("City", "State", "Owner / Managed User", "Area / Team", "Date", "Severity")}
         summary.update(areas=areas, worst=detail(worst), first=detail(first), expired=len(frame) - len(current),
                        today=today.isoformat(), upcoming=detail(weather_risk_summary(current)[2]) if len(current) != len(frame) else detail(first))
+        # Keep the original order for exact ties even if the table is sorted differently.
+        daily = ranked_weather_risk(frame.dropna(subset=["Date"])).drop_duplicates("Date").sort_values("Date")
     frame = sort_weather(frame, sort_by, direction)
+    if summary is not None and not frame.empty:
+        summary["daily"] = [int(i) for i in frame.index.get_indexer(daily.index[:7])]
     if filters.get("hourly") != "true":
         return frame.reindex(columns=EXPORT_COLUMNS), options, failures, []
     if not filters.get("city"):
@@ -92,9 +97,16 @@ def weather_window(teams, filters, *, summary=None):
         )
     except (ValueError, OSError, TypeError, KeyError):
         return frame.reindex(columns=EXPORT_COLUMNS), options, [*failures, "Hourly forecast is unavailable."], []
-    if hourly.empty:
+    required = {"Date", "Hour", "time", "weather_code", "precipitation_probability", "precipitation"}
+    if hourly.empty or not required.issubset(hourly.columns):
         return frame.reindex(columns=EXPORT_COLUMNS), options, [*failures, "Hourly forecast is unavailable."], []
     hourly = hourly[hourly["Date"].isin(frame["Date"])].copy()
+    if hourly.empty:
+        return frame.reindex(columns=EXPORT_COLUMNS), options, [
+            *failures, "No hourly forecast is available for the selected dates."
+        ], []
+    if set(frame["Date"].dropna()) - set(hourly["Date"]):
+        failures = [*failures, "Hourly coverage is incomplete for the selected dates."]
     hourly["Forecast"] = hourly["weather_code"].apply(weather_code_label)
     display = hourly.drop(columns="Hour").rename(columns={"time": "Hour", "precipitation_probability": "Rain Chance %",
                                       "precipitation": "Rain/Snow Total"})

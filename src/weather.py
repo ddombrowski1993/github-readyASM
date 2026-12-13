@@ -199,8 +199,8 @@ def weather_area_for_team(team):
     for city_candidate in split_city_candidates(candidate):
         try:
             area = geocode_weather_city(city_candidate, team.get("state", ""))
-        except Exception as exc:
-            errors.append(f"{city_candidate}: {exc}")
+        except Exception:
+            errors.append(f"{city_candidate}: City lookup unavailable.")
             area = None
         if area:
             return area, None
@@ -339,8 +339,16 @@ def format_hour(hour):
     return f"{value} {marker}"
 
 
-def rain_timeframes(area_key_value, label, latitude, longitude, target_date):
-    hourly = fetch_hourly_weather(area_key_value, label, latitude, longitude)
+def rain_timeframes(area_key_value, label, latitude, longitude, target_date, forecasts=None):
+    key = (area_key_value, label, latitude, longitude)
+    if forecasts is None:
+        hourly = fetch_hourly_weather(*key)
+    else:
+        if key not in forecasts:
+            # Each response covers the entire week. Retry failures on the next request.
+            forecasts[key] = pd.DataFrame()
+            forecasts[key] = fetch_hourly_weather(*key)
+        hourly = forecasts[key]
     if hourly.empty:
         return "Unavailable"
     rainy_codes = {51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99}
@@ -381,6 +389,7 @@ def add_rain_timeframes(alerts):
         return alerts
     updated = alerts.copy()
     windows = []
+    forecasts = {}
     for _, row in updated.iterrows():
         area_key_value = row.get("Area Key") or city_key_for_label(row.get("City"))
         if not area_key_value:
@@ -394,6 +403,7 @@ def add_rain_timeframes(alerts):
                     float(row.get("Area Latitude")),
                     float(row.get("Area Longitude")),
                     row.get("Date"),
+                    forecasts,
                 )
             )
         except Exception:
@@ -438,8 +448,10 @@ def weekly_weather_for_brand_areas(team_df):
                 forecast["Area Latitude"] = area["latitude"]
                 forecast["Area Longitude"] = area["longitude"]
                 rows.append(forecast)
-        except Exception as exc:
-            errors.append(f"{area['label']}: {exc}")
+            else:
+                errors.append(f"{area['label']}: No daily forecast returned.")
+        except Exception:
+            errors.append(f"{area['label']}: Daily forecast unavailable.")
     return (pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()), errors
 
 
@@ -505,12 +517,16 @@ def prepare_weather(df, owner="My Workspace"):
     return prepared
 
 
+def ranked_weather_risk(frame):
+    return frame.sort_values(["_severity_rank", "Rain Chance %", "Max Wind Gust"], ascending=[False, False, False])
+
+
 def weather_risk_summary(frame):
     """Return the filtered owner/city count, highest risk and earliest high-risk day."""
     if frame.empty:
         return 0, None, None
     areas = frame[["Owner / Managed User", "City"]].drop_duplicates().shape[0]
-    worst = frame.sort_values(["_severity_rank", "Rain Chance %", "Max Wind Gust"], ascending=[False, False, False]).iloc[0]
+    worst = ranked_weather_risk(frame).iloc[0]
     bad = frame[frame["_severity_rank"] >= 3].sort_values(["Date", "_severity_rank"], ascending=[True, False])
     return areas, worst, bad.iloc[0] if not bad.empty else None
 
