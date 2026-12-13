@@ -939,6 +939,12 @@ def directory_comparison(page):
             or st.query_params.get("fp_page") != page or st.query_params.get("fp_workspace") != str(workspace)):
         return None
     view = st.query_params.get("fp_view")
+    if page == "equipment":
+        return {"overview":"Overview", "team":"Team & Technician Analysis", "performance":"Performance Comparison",
+                "planned":"Schedule & Store Progress", "references":"Schedule & Store Progress",
+                "incomplete":"Incomplete Stores & Work Orders", "orders":"Incomplete Stores & Work Orders",
+                "outstanding":"Incomplete Stores & Work Orders", "reports":"Import & Reports",
+                "history":"Import & Reports", "import":"Import & Reports", "help":"Overview"}.get(view)
     if page == "Call-Off & PTO":
         return {"calendar":"Calendar/List", "summary":"Employee Summary", "monthly":"Monthly Report",
                 "exports":"Import/Export", "add":"Add Event"}.get(view)
@@ -959,6 +965,13 @@ def directory_comparison(page):
         return sections.get(view)
     if page == "Stores":
         return {"import":"Upload Stores", "add":"Add Individual Store Manually"}.get(view)
+
+
+def equipment_comparison_snapshot():
+    value = st.query_params.get("fp_snapshot", "")
+    if (directory_comparison("equipment") and 1 <= len(value) <= 10 and value.isascii()
+            and value.isdecimal() and 0 < int(value) <= 2147483647):
+        return int(value)
 
 
 def bet_comparison_year():
@@ -1050,6 +1063,8 @@ def hybrid_return_link(*, analytics_page=None):
     params = {"page": page, "workspace": workspace or ""}
     if directory_comparison(page):
         params["view"] = st.query_params["fp_view"]
+        if page == "equipment" and equipment_comparison_snapshot():
+            params["snapshot"] = equipment_comparison_snapshot()
         if page == "Call-Off & PTO":
             params.update(attendance_comparison_dates())
         if page == "Brand Enhancement" and bet_comparison_year():

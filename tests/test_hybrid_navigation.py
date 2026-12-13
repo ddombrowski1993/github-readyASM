@@ -88,6 +88,22 @@ def test_operations_comparison_rejects_unknown_tabs_and_unrelated_dates(monkeypa
     assert not utils.attendance_comparison_dates()
 
 
+def test_equipment_comparison_is_workspace_scoped(monkeypatch):
+    monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
+    state = {"effective_user_id":3, "user_id":2, "account_role":"Manager"}
+    params = {"fp_workspace":"3","fp_page":"equipment","fp_snapshot":"17","fp_view":"team"}
+    monkeypatch.setattr(utils, "st", SimpleNamespace(session_state=state, query_params=params))
+    assert utils.equipment_comparison_snapshot() == 17
+    for field, value in (("fp_snapshot","2147483648"), ("fp_snapshot","0"), ("fp_snapshot","-1"),
+                         ("fp_page","Work Order Analytics"), ("fp_workspace","2"), ("fp_view","unknown")):
+        old = params[field]
+        params[field] = value
+        assert utils.equipment_comparison_snapshot() is None
+        params[field] = old
+    state["manager_rollup_active"] = True
+    assert utils.equipment_comparison_snapshot() is None
+
+
 def test_pmt_comparison_uses_scoped_options_and_preserves_user_selection(monkeypatch):
     from streamlit.testing.v1 import AppTest
 

@@ -1454,6 +1454,8 @@ function EquipmentDataset({ snapshots, selected, onSelect }) {
       }))} />
     </div>
     <p>{selected.work_orders.toLocaleString()} work orders · {selected.file} · Imported by {selected.imported_by || 'unknown'}</p>
+    {(selected.cycle!==recent[0].cycle || series(selected)!==series(recent[0])) &&
+      <Button onClick={()=>onSelect('')}>Open latest dataset</Button>}
     {selected.id !== comparable[0].id && <Button onClick={() => onSelect(String(comparable[0].id))}>Return to active snapshot</Button>}
   </Panel>
 }
@@ -1471,7 +1473,7 @@ function useReportingSchedule(reset) {
   return selection
 }
 
-export function EquipmentReporting({ workspace, onExpired, initial }) {
+export function EquipmentReporting({ workspace, onExpired, initial, rememberView }) {
   const [byCycle, setByCycle] = useState({})
   const base = 'workspaces/' + workspace + '/equipment'
   const [revision, setRevision] = useState(0)
@@ -1486,6 +1488,9 @@ export function EquipmentReporting({ workspace, onExpired, initial }) {
   const recent = data?.reduce((latest, row) => !latest || row.id > latest.id ? row : latest, null)
   const snapshot = selected ? data?.find(row => String(row.id) === String(selected))
     : data?.find(row => row.cycle === recent.cycle && row.scope === recent.scope && row.label === recent.label)
+  useEffect(()=>{
+    if(data && !snapshot) rememberView?.('')
+  },[data,snapshot,rememberView])
   return <><div className="page-title"><div><p className="eyebrow">REPORTING & ANALYTICS</p><h1>Equipment Reporting</h1></div></div>
     <EquipmentImport path={base + "/import"} onExpired={onExpired} onImported={id => { selectSnapshot(String(id)); setRevision(value => value + 1) }} />
     <details className="panel"><summary>Equipment reporting settings</summary>
@@ -1495,7 +1500,8 @@ export function EquipmentReporting({ workspace, onExpired, initial }) {
       <EquipmentDataset snapshots={data} selected={snapshot} onSelect={selectSnapshot} />
       <ReportingSchedule.Provider value={[byCycle[snapshot.cycle] || '', value =>
         setByCycle(previous => ({ ...previous, [snapshot.cycle]: value }))]}>
-        <EquipmentSnapshot key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data} onExpired={onExpired} initial={preset} />
+        <EquipmentSnapshot key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data}
+          onExpired={onExpired} initial={preset} rememberView={rememberView} />
       </ReportingSchedule.Provider>
     </> : selected && data.length ? <>
       <p role="alert">The selected reporting snapshot is no longer available.</p>
@@ -1615,8 +1621,12 @@ function useSectionLoad(activation, loaded = false) {
   return state
 }
 
-function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
+function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial, rememberView }) {
   const [jump, setJump] = useState(null)
+  const landing = useRef(Object.hasOwn(equipmentSections,initial?.view) ? initial.view : '')
+  useEffect(()=>{
+    rememberView?.(jump?.section || landing.current || 'overview', undefined, {snapshot:String(snapshot.id)})
+  },[rememberView,snapshot.id,jump])
   function visit(section) {
     const target = document.getElementById('equipment-' + section)
     if (!target) return
@@ -1662,6 +1672,12 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
     ...scope, ...releaseFilters, ...orderFilters, q: query, page, orders_only: 1,
   }) : null, onExpired)
   const orders = pending ? null : separateOrders ? register.data : data
+  useEffect(()=>{
+    if (!data || pending || error || !landing.current) return
+    const section = landing.current
+    landing.current = ''
+    if (section!=='overview') visit(section)
+  },[data,pending,error])
   useEffect(() => {
     if (data && !pending && focusOrders.current && ordersPanel.current) {
       focusOrders.current = false

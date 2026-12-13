@@ -61,6 +61,7 @@ const legacyUrl = (page, workspace, run, history = false, technician, manager, r
   ...(route?.start ? { fp_start: route.start } : {}),
   ...(route?.end ? { fp_end: route.end } : {}),
   ...(route?.year ? { fp_year: route.year } : {}),
+  ...(page === 'equipment' && route?.snapshot ? {fp_snapshot:route.snapshot} : {}),
   ...(technician && page === 'Carryover & Backlog' ? { fp_technician: technician } : {}),
   ...(manager && page === 'Manager tools' ? { fp_manager: manager } : {}),
   ...(directory ? {fp_view: directory} : {}),
@@ -69,7 +70,8 @@ function browserSelection() {
   const params = new URLSearchParams(window.location.search)
   return { page: params.get('page'), workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
     technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1',
-    month: params.get('month'), start: params.get('start'), end: params.get('end'), year: params.get('year') }
+    month: params.get('month'), start: params.get('start'), end: params.get('end'), year: params.get('year'),
+    snapshot:params.get('snapshot') }
 }
 function scheduleDate(value) {
   if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return ''
@@ -165,6 +167,7 @@ function App() {
     if (route?.start) parameters.set('start', route.start)
     if (route?.end) parameters.set('end', route.end)
     if (route?.year) parameters.set('year', route.year)
+    if (page==='equipment' && route?.snapshot) parameters.set('snapshot', route.snapshot)
     if (carryoverTech) parameters.set('technician', carryoverTech)
     if (manager) parameters.set('manager', manager)
     if (view && !['import','add'].includes(view)) parameters.set('view', view)
@@ -176,6 +179,10 @@ function App() {
     const requested = browserSelection()
     const allowed = current.workspaces.some(row => row.id === requested.workspace)
     setWorkspace(allowed ? requested.workspace : String(current.user.id))
+    if (allowed && requested.page==='equipment' && /^[1-9]\d{0,9}$/.test(requested.snapshot)
+        && Number(requested.snapshot)<=2147483647) {
+      setDrilldown({workspace:requested.workspace, snapshot:requested.snapshot, view:requested.view})
+    }
     if (allowed && requested.page === 'Areas & Maps' && ['pmt','bet','calibration','overview'].includes(requested.view)) {
       setDrilldown({workspace: requested.workspace, view: requested.view})
     }
@@ -342,7 +349,7 @@ function App() {
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} role={session.user.role}
           initialLayer={context?.layer || context?.view} showCoverage={Boolean(context?.layer)} rememberView={rememberView} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire}
-          initial={context} />}
+          initial={context} rememberView={rememberView} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}
         {(page === 'Help' || page === 'Manager Playbook') && <Suspense fallback={<p role="status">Loading guide…</p>}>
           <Help key={page} playbook={page === 'Manager Playbook'} navigate={navigate} />

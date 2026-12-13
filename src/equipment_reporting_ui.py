@@ -608,11 +608,21 @@ def render_equipment_reporting():
                    f"{recent.row_count:,} work orders · {recent.scope_kind} · snapshot #{recent.id}")
     nav_key = prefix + "section"
     pending = st.session_state.pop(prefix + "activate_snapshot", None)
+    from src.utils import directory_comparison, equipment_comparison_snapshot
+    requested = equipment_comparison_snapshot()
+    landing = (requested, directory_comparison("equipment"))
+    comparing = requested and pending is None and st.session_state.get(prefix + "landing") != landing
+    if comparing:
+        if not any(item.id == requested for item in available):
+            st.warning("This reporting snapshot is unavailable in the selected workspace.")
+            return
+        pending = requested
+        st.session_state[prefix + "landing"] = landing
     activated = next((item for item in available if item.id == pending), None)
     if activated:
         for field in ("director", "rsm", "asm", "technician", "status", "type"):
             st.session_state.pop(prefix + field, None)
-        st.session_state[nav_key] = SECTIONS[0]
+        st.session_state[nav_key] = landing[1] if comparing else SECTIONS[0]
         st.session_state[prefix + "cycle"] = activated.cycle
         st.session_state[prefix + "dataset_scope"] = f"{activated.scope_kind} · {activated.scope_label}"
     section = st.radio("Equipment Reporting section", SECTIONS, horizontal=True, key=nav_key)

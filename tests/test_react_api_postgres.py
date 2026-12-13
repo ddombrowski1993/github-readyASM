@@ -5611,6 +5611,23 @@ def test_hybrid_manager_browser(api_environment, tmp_path):
     run_hybrid_browser(tmp_path, "hybrid_manager.cjs")
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_hybrid_equipment_browser(api_environment, tmp_path):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.equipment_reporting_snapshots
+                (cycle, scope_kind, scope_label, as_of, imported_by, filename, worksheet, fingerprint, row_count, validation, status)
+            values ('2027-H1','Full regional snapshot','Ohio','2027-02-12','Fixture','recent.xlsx','Data','second',1,'{}','Validated');
+            insert into fp_member.equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            select 2, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp
+            from fp_member.equipment_reporting_work_orders where snapshot_id=1 and wo='WO-open';
+        """)
+    run_hybrid_browser(tmp_path, "hybrid_equipment.cjs")
+
+
 def run_hybrid_browser(tmp_path, script):
     import shutil
     import socket
