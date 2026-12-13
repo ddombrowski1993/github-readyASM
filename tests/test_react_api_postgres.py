@@ -10765,7 +10765,7 @@ def test_operation_edit_browser(api_environment, monkeypatch):
         assert conn.scalar(text("select count(*) from fp_member.uploaded_files where file_name='missing.png'")) == 1
 
 
-def test_followup_create_complete_and_workspace_isolation(api_environment):
+def test_followup_create_complete_and_workspace_isolation(api_environment, monkeypatch):
     import json
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
@@ -10810,6 +10810,25 @@ def test_followup_create_complete_and_workspace_isolation(api_environment):
         files = client.get(attachment_url).json()
         assert len(files) == 1 and files[0]["file_name"] == "work-note.csv"
         assert client.get(f"{attachment_url}/{files[0]['id']}").content == attachment[1]
+        from src import react_api
+        read_file = react_api.read_file
+
+        async def disconnect_manager(request, limit):
+            upload = await read_file(request, limit)
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("update public.app_users set manager_user_id=null where id=3")
+            return upload
+
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "manager", "password": "test-password"}).is_success
+        upload_headers = {**headers, "Content-Type": "application/octet-stream"}
+        with monkeypatch.context() as patch:
+            patch.setattr(react_api, "read_file", disconnect_manager)
+            assert client.post(attachment_url, headers=upload_headers, params={"name": "later.csv"},
+                               content=attachment[1]).status_code == 403
+        assert client.post("/api/login", headers=headers,
+                           json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(attachment_url).json() == files
         history = base + "/attachment-history"
         rows = client.get(history).json()["rows"]
         assert any(row["file_name"] == "missing.png" and not row["available"] for row in rows)

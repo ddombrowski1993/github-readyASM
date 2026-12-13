@@ -1673,9 +1673,9 @@ def list_attachments(session, register, record_id):
     table = attachment_parent(session, register, record_id)
     installed = inspect(session.connection()).has_table("attachment_content")
     join = "left join attachment_content c on c.attachment_id = f.id" if installed else ""
-    available = "c.attachment_id is not null" if installed else "false"
+    size = "octet_length(c.content)" if installed else "null"
     return records(session.execute(text(f"""
-        select f.id, f.file_name, f.uploaded_at, {available} as available
+        select f.id, f.file_name, f.uploaded_at, {size} as byte_count, {size} is not null as available
         from uploaded_files f {join}
         where f.related_table = :table and f.related_id = :id order by f.uploaded_at desc, f.id desc
     """), {"table": table, "id": record_id}))

@@ -4437,8 +4437,9 @@ async def operation_upload_payload(request):
 
 
 def save_operation_form(request, target, register, service, data, attachment):
-    actor, _, schema = target
+    actor, slug, schema = target
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             # A newly attached record cannot be removed without orphaning its file.
             identifier = service.save(session, data, actor["email"] or actor["username"], request.path_params.get("record"),
@@ -4460,15 +4461,15 @@ def save_operation_form(request, target, register, service, data, attachment):
 
 
 def attachment_target(request):
-    actor, _, schema = workspace_context(request)
+    context = workspace_context(request)
     register = request.path_params["register"]
     if register not in {"deferred", "followups"}:
         raise ApiError(404, "Attachment record not found.")
-    return actor, schema, register, request.path_params["record"]
+    return context, register, request.path_params["record"]
 
 
 def attachment_list(request):
-    _, schema, register, record = attachment_target(request)
+    (_, _, schema), register, record = attachment_target(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
             return safe_json(workflows.list_attachments(session, register, record))
@@ -4498,8 +4499,9 @@ async def attachment_upload(request):
 
 
 def save_attachment(request, target, filename, content):
-    actor, schema, register, record = target
+    (actor, slug, schema), register, record = target
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             identifier = workflows.add_attachment(session, register, record, filename, content, actor["id"])
         except LookupError:
@@ -4513,7 +4515,7 @@ def save_attachment(request, target, filename, content):
 
 
 def attachment_download(request):
-    _, schema, register, record = attachment_target(request)
+    (_, _, schema), register, record = attachment_target(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
             item = workflows.get_attachment(session, register, record, request.path_params["attachment"])

@@ -2962,6 +2962,7 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
   const [editing, setEditing] = useState(register === 'deferred' && initial?.view === 'add' ? 'new' : null)
   const [manageLookups, setManageLookups] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
+  const [attachmentRevision, setAttachmentRevision] = useState(0)
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
   const [queue, setQueue] = useState('all')
@@ -2982,6 +2983,7 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
   }
   const { data, error, pending } = useResource(managed ? null : base + '?' + params, onExpired, true)
   const changing = pending || text !== query
+  useEffect(() => { setSelected(null) }, [text, page, queue, filters, managed, deferredView, editing])
   const filter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setPage(1) }
   const scopeSwitch = ['followups', 'deferred'].includes(register) && ['Admin', 'Manager'].includes(role) &&
     <Button onClick={() => setManaged(value => !value)}>{managed ? 'Return to workspace' : 'Managed areas'}</Button>
@@ -3013,7 +3015,7 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
     {deferredView === 'import' && <DeferredImport path={base + '/import'} onExpired={onExpired}
       onSaved={() => { setPage(1); setRevision(value => value + 1) }} />}
     {manageLookups && <FollowupLookups base={base} onExpired={onExpired} />}
-    {showHistory && <FollowupAttachmentHistory base={base} revision={revision} onExpired={onExpired} />}
+    {showHistory && <FollowupAttachmentHistory base={base} revision={revision + attachmentRevision} onExpired={onExpired} />}
     {notice && <p role="status">{notice}</p>}
     {editing !== null && <OperationForm key={editing} path={base + (editing === 'new' ? '/form' : '/' + editing + '/form')} register={register}
       creating={editing === 'new'} onExpired={onExpired} onClose={() => setEditing(null)} onSaved={() => {
@@ -3038,9 +3040,10 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
       </> : null} />
         <Pager page={page} total={data.total} setPage={setPage} /></> : <Pending error={error} />}
     </Panel>
-    {selected && <Attachments key={selected.id} path={base + '/' + selected.id + '/attachments'}
+    {selected && !changing && !error && data?.rows.some(row => row.id === selected.id) &&
+      <Attachments key={selected.id} path={base + '/' + selected.id + '/attachments'}
       title={selected.issue_title ?? selected.title} spreadsheets={register === "followups"}
-      onUploaded={() => setRevision(value => value + 1)} onClose={() => setSelected(null)} onExpired={onExpired} />}
+      onUploaded={() => setAttachmentRevision(value => value + 1)} onClose={() => setSelected(null)} onExpired={onExpired} />}
   </>
 }
 
@@ -3342,7 +3345,7 @@ function FollowupAttachmentHistory({ base, revision, onExpired }) {
   const { data, error } = useResource(base + '/attachment-history?' + params, onExpired)
   return <Panel title="Follow-up attachment history" action={<SearchBox value={input} placeholder="Search files or follow-ups…"
     onChange={value => { setInput(value); setPage(1) }} />}>
-    {data ? <>
+    {input !== query ? <Pending /> : data ? <>
       <Grid id="id" rows={data.rows} columns={{ file_name: 'File', issue_title: 'Follow-up', file_type: 'Type', uploaded_at: 'Uploaded' }}
         action={row => row.available
           ? <a className="button" href={`/api/${base}/${row.related_id}/attachments/${row.id}`}><Download size={16} />Download</a>
@@ -3501,7 +3504,7 @@ function Attachments({ path, title, spreadsheets, onUploaded, onClose, onExpired
     event.preventDefault()
     const form = event.currentTarget
     const file = new FormData(form).get('attachment')
-    if (!file?.size) return
+    if (!file?.size) { setNotice({ error: true, text: 'Choose a file that is not empty.' }); return }
     if (file.size > 10 * 1024 * 1024) { setNotice({ error: true, text: 'Attachments must be 10 MB or smaller.' }); return }
     setBusy(true)
     setNotice(null)
@@ -3518,9 +3521,12 @@ function Attachments({ path, title, spreadsheets, onUploaded, onClose, onExpired
       else setNotice({ error: true, text: error.message })
     } finally { setBusy(false) }
   }
-  return <Panel title="Attachments" subtitle={title} action={<Button onClick={onClose}>Close attachments</Button>}>
+  return <Panel title="Attachments" subtitle={title} action={<Button disabled={busy} onClick={onClose}>Close attachments</Button>}>
     {data ? <div className="attachment-list">{data.length ? data.map(file => <div className="attachment-row" key={file.id}>
-      <span>{file.file_name}</span>{file.available
+      <div><strong>{file.file_name}</strong><br />
+        <small>{file.uploaded_at ? new Date(file.uploaded_at + 'Z').toLocaleString() : 'Upload date unavailable'}
+          {file.byte_count != null && ' · ' + file.byte_count.toLocaleString() + ' bytes'}</small>
+      </div>{file.available
         ? <a className="button" href={'/api/' + path + '/' + file.id}><Download size={16} />Download</a>
         : <span className="badge gray">File unavailable</span>}
     </div>) : <p>No attachments yet.</p>}</div> : <Pending error={error} />}
