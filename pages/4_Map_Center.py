@@ -42,7 +42,7 @@ from src.territory_assignments import (
     record_pmt_assignment_change as record_assignment_change,
 )
 from src.smart_import import display_field, mapped_dataframe, mapping_summary, preview_summary, review_table, scan_issue_rows, scan_workbook
-from src.utils import apply_theme, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, sidebar_nav
+from src.utils import apply_theme, directory_comparison, effective_rollup_user_id, ensure_database_or_stop, is_all_managed_view, metric_help_card, page_header, sidebar_nav
 
 
 FIELD_SERVICE_STORE_TYPE = "Standard"
@@ -2623,7 +2623,9 @@ if find_store_number:
         )
 
 control_cols = st.columns([0.25, 0.25, 0.25, 0.25])
-view_mode = control_cols[0].selectbox("Select Work Group View", ["All Stores Overview", "Brand Enhancement", "PMT", "Calibration", "Landscaping Map"])
+view_options = ["All Stores Overview", "Brand Enhancement", "PMT", "Calibration", "Landscaping Map"]
+view_mode = control_cols[0].selectbox("Select Work Group View", view_options,
+                                      index=view_options.index(directory_comparison("Areas & Maps") or view_options[0]))
 if view_mode == "Landscaping Map":
     if hasattr(st, "switch_page"):
         st.switch_page("pages/20_Landscaping_Map.py")

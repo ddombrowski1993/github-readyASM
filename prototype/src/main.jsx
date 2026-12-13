@@ -176,6 +176,9 @@ function App() {
     const requested = browserSelection()
     const allowed = current.workspaces.some(row => row.id === requested.workspace)
     setWorkspace(allowed ? requested.workspace : String(current.user.id))
+    if (allowed && requested.page === 'Areas & Maps' && ['pmt','bet','calibration'].includes(requested.view)) {
+      setDrilldown({workspace: requested.workspace, view: requested.view})
+    }
     if (allowed && ['Brand Enhancement','Site Visits','Deferred Work Orders'].includes(requested.page)) {
       setDrilldown({workspace: requested.workspace, view: requested.view,
         year: requested.page === 'Brand Enhancement' && /^(20\d\d|21\d\d|2200)$/.test(requested.year) ? requested.year : ''})
@@ -337,7 +340,7 @@ function App() {
         </Suspense>}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
         {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} role={session.user.role}
-          initialLayer={context?.layer} onExpired={expire} />}
+          initialLayer={context?.layer || context?.view} showCoverage={Boolean(context?.layer)} rememberView={rememberView} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire}
           initial={context} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}

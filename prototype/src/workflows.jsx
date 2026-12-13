@@ -163,11 +163,11 @@ export function WorkspaceMap({ role, ...props }) {
       <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
     </div>
     {managed && <Suspense fallback={<Pending />}><ManagedMap onExpired={props.onExpired} /></Suspense>}
-    <div style={{ display: managed ? 'none' : 'contents' }}><AssignmentEditor {...props} /></div>
+    <div style={{ display: managed ? 'none' : 'contents' }}><AssignmentEditor {...props} managed={managed} /></div>
   </>
 }
 
-function AssignmentEditor({ workspace, onExpired, initialLayer }) {
+function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, rememberView, managed }) {
   const [revision, setRevision] = useState(0)
   const path = 'workspaces/' + workspace + '/map'
   const { data, error } = useResource(path + '?rev=' + revision, onExpired, true)
@@ -183,11 +183,12 @@ function AssignmentEditor({ workspace, onExpired, initialLayer }) {
   const mapStart = useRef(null)
   const [showHistory, setShowHistory] = useState(false)
   const [showUnassigned, setShowUnassigned] = useState(false)
-  const [showSummary, setShowSummary] = useState(Boolean(initialLayer))
+  const [showSummary, setShowSummary] = useState(showCoverage)
   const [showBases, setShowBases] = useState(false)
   const [groupMarkers, setGroupMarkers] = useState(true)
   const [areaType, setAreaType] = useState('')
   const [service, setService] = useState(initialLayer || 'pmt')
+  useEffect(() => { rememberView?.(managed ? '' : service) }, [managed, service, rememberView])
   const [employee, setEmployee] = useState('')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState([])
@@ -238,7 +239,7 @@ function AssignmentEditor({ workspace, onExpired, initialLayer }) {
     subtitle={visible.length.toLocaleString() + ' stores with coordinates'}
     action={<SearchBox value={query} onChange={setQuery} placeholder="Search store or address…" />}>
     <div className="filterbar">
-      <Select label="Assignment layer" value={service} onChange={value => {
+      <Select label="Assignment layer" value={service} disabled={Boolean(editor)} onChange={value => {
         setService(value); setEmployee(''); setAreaType(''); setShowBases(false); setHideUnassigned(false); setSelected([])
       }}
         options={Object.entries(serviceLabels).map(([value, label]) => ({ value, label }))} />
@@ -278,12 +279,13 @@ function AssignmentEditor({ workspace, onExpired, initialLayer }) {
         {showSummary ? 'Hide assignment summary' : 'Assignment summary and coverage'}
       </Button>
       <Button disabled={!visible.length} onClick={() => setSelected(visible.map(row => row.id))}>Select visible stores</Button>
-      <Button onClick={() => setEditor({})}>New territory</Button>
+      <Button disabled={Boolean(editor)} onClick={() => setEditor({area_type:serviceLabels[service]})}>New territory</Button>
+      {editor && <small>Save or close the territory editor before changing layers.</small>}
       {service === 'bet' && <Button aria-expanded={showBrand} onClick={() => setShowBrand(value => !value)}>
         {showBrand ? 'Close team areas' : 'Manage team areas'}
       </Button>}
-      <Select label="Edit saved territory" value={editor?.id ? String(editor.id) : ''}
-        options={[{ label: 'Choose territory', value: '' }, ...data.areas.map(area => ({ label: area.area_name, value: String(area.id) }))]}
+      <Select label="Edit saved territory" disabled={Boolean(editor)} value={editor?.id ? String(editor.id) : ''}
+        options={[{ label: 'Choose territory', value: '' }, ...data.areas.map(area => ({ label: area.area_name + ' · ' + area.area_type, value: String(area.id) }))]}
         onChange={value => setEditor(data.areas.find(area => String(area.id) === value) ?? null)} />
       {service !== 'bet' && <Button onClick={() => setShowRebalance(value => !value)}>Suggest territory rebalance</Button>}
       {service !== 'bet' && <Button aria-expanded={showTechs} onClick={() => setShowTechs(value => !value)}>
@@ -533,6 +535,7 @@ function TerritoryEditor({ area, path, stores, onExpired, onClose, onSave }) {
       <label>Territory name<input value={name} maxLength={180} required onChange={event => setName(event.target.value)} /></label>
       <label>Territory color<input type="color" value={color} onChange={event => setColor(event.target.value)} /></label>
       {!area.id && <Select label="Service" value={type} onChange={setType} options={Object.values(serviceLabels)} />}
+      {area.id && <strong>Service · {area.area_type}</strong>}
       {area.id && <label className="checkbox-row"><input type="checkbox" checked={remove}
         onChange={event => setRemove(event.target.checked)} />Remove territory without changing store assignments</label>}
       <Button variant="primary" type="submit" disabled={busy || (!area.id && !vertices)}>

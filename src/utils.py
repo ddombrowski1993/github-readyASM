@@ -944,6 +944,8 @@ def directory_comparison(page):
                 "exports":"Import/Export", "add":"Add Event"}.get(view)
     if page == "Site Visits":
         return {"year":"Year Plan", "plan":"Plan Visits", "complete":"Complete Visit", "list":"Visit List"}.get(view)
+    if page == "Areas & Maps":
+        return {"pmt":"PMT", "bet":"Brand Enhancement", "calibration":"Calibration"}.get(view)
     if page == "Brand Enhancement":
         return {"overview":"Overview", "map":"Service Map", "log":"Log Service Completion",
                 "history":"Completed Stores / History"}.get(view)

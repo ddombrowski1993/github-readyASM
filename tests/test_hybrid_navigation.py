@@ -67,6 +67,7 @@ def test_operations_comparison_rejects_unknown_tabs_and_unrelated_dates(monkeypa
     params = {"fp_workspace":"3","fp_year":"2025","fp_start":"2024-02-01","fp_end":"2024-02-29"}
     monkeypatch.setattr(utils, "st", SimpleNamespace(session_state=state, query_params=params))
     for page, view, title in (("Site Visits","complete","Complete Visit"),
+                              ("Areas & Maps","calibration","Calibration"),
                               ("Deferred Work Orders","import","Upload WOs"),
                               ("Brand Enhancement","map","Service Map"),
                               ("Call-Off & PTO","calendar","Calendar/List")):

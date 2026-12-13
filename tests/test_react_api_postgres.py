@@ -5508,6 +5508,18 @@ def test_hybrid_operations_browser(api_environment, tmp_path):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_hybrid_map_layers_browser(api_environment, tmp_path):
+    run_hybrid_browser(tmp_path, "hybrid_map_layers.cjs")
+    with api_environment.connect() as conn:
+        assert conn.execute(text("""select area_type,active from fp_member.map_areas order by id""")).all() == [
+            ("Brand Enhancement",False), ("Calibration",False), ("PMT",False)]
+        assert conn.scalar(text("""select count(*) from fp_member.map_areas
+            where jsonb_array_length(geometry_json::jsonb->'coordinates'->0)=5""")) == 3
+        assert conn.execute(text("""select assigned_brand_team_id, assigned_calibration_employee_id,
+            assigned_pmt_employee_id from fp_member.stores""")).one() == (1,None,1)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_hybrid_undo_browser(api_environment, tmp_path):
     from src.database import write_undo_snapshot
     with api_environment.begin() as conn:
