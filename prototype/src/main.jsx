@@ -400,7 +400,7 @@ function App() {
           initial={context} rememberView={rememberView}
           kind={page.toLowerCase()} role={session.user.role} onExpired={expire} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
-          <PmtPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate}
+          <PmtPlanning key={workspace+':'+enabled('PMT draft route editing')} workspace={workspace} role={session.user.role} navigate={navigate}
             initialRun={initialRun} route={route} rememberRun={rememberRun} onExpired={expire} />
         </Suspense>}
         {page === 'Schedule reconciliation' && <Suspense fallback={<p role="status">Loading reconciliation…</p>}>
@@ -409,7 +409,7 @@ function App() {
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire}
           initialTechnician={context?.technician} initialScope={context?.scope} rememberTechnician={rememberTechnician} />}
         {page === 'Report generation' && <Suspense fallback={<p role="status">Loading report generation…</p>}>
-          <Reports key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
+          <Reports key={workspace+JSON.stringify(session.modules)} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
             preset={context?.filters} rememberView={rememberView} />
         </Suspense>}
         {page === 'Weather' && <Suspense fallback={<p role="status">Loading weather…</p>}>

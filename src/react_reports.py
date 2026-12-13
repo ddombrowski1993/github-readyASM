@@ -33,7 +33,7 @@ def properties(query, *, managed=False):
     }
 
 
-def generate(query, body, *, actor, label, rollup=False, manager_data=None):
+def generate(query, body, *, actor, label, rollup=False, manager_data=None, availability=None):
     kind, period = body.get("type"), body.get("range", "This Week")
     report_types = report_builder.REPORT_ORDER if rollup else WORKSPACE_REPORTS
     if kind not in report_types or period not in RANGES:
@@ -63,6 +63,7 @@ def generate(query, body, *, actor, label, rollup=False, manager_data=None):
             raise ValueError("Choose a valid PM upload week.") from None
     return report_builder.build_report(
         kind, start, end, filters=filters, query=query, rollup=rollup, generated_by=actor, scope=label, manager_data=manager_data,
+        availability=availability,
     )
 
 

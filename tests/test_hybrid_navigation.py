@@ -215,3 +215,27 @@ def test_hosted_modules_cover_legacy_scripts_and_preserve_independent_access(mon
     assert modules.required("/api/workspaces/3/pmt-planning/priority", {}) == {modules.PMT, modules.CARRYOVER}
     assert modules.required("/api/workspaces/3/pmt-planning/draft", {}) == {modules.PMT}
     assert not modules.required("/api/modules", {})
+
+
+def test_module_registry_covers_operational_api_routes():
+    """A new API destination must declare its module or justify shared access."""
+    import ast
+    from src import hybrid_modules as modules
+    from src.react_api import DIRECTORIES
+    from src.react_workflows import OPERATION_REGISTERS
+
+    tree = ast.parse((Path(__file__).parents[1] / "src/react_api.py").read_text())
+    shared = {"/api/" + name for name in ("health", "login", "register", "recover", "logout", "session",
+                                          "modules", "{path:path}", "workspaces/{workspace}/stores/coordinates")}
+    paths = {node.args[0].value for node in ast.walk(tree)
+             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Route"
+             and isinstance(node.args[0], ast.Constant) and node.args[0].value.startswith("/api/")}
+    assert len(paths) > 140
+    for path in paths - shared:
+        for directory in DIRECTORIES:
+            for register in OPERATION_REGISTERS:
+                url = path.replace("{directory}", directory).replace("{register}", register)
+                required = modules.required(url, {})
+                assert required and required <= modules.MODULES, url
+    assert modules.required("/api/workspaces/3/map/scenarios", {}) == {modules.MAPS, modules.SCENARIOS}
+    assert modules.required("/api/workspaces/3/pmt-planning/save-route", {}) == {modules.PMT, modules.ROUTES}

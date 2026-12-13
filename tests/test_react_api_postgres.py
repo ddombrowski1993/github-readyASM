@@ -1254,6 +1254,7 @@ def test_registration_provisions_isolated_workspace_and_regular_role(api_environ
                 add column state text, add column zip_code text, add column secret_question text, add column secret_answer_hash text;
             select setval('public.app_users_id_seq', 5);
             create schema fp_registered_user;
+            update public.app_metadata set metadata_value='{"Weather":false}' where metadata_key='hybrid.modules';
         """)
     with TestClient(create_app(), base_url=origin) as client:
         question = client.get("/api/register").json()["questions"][0]
@@ -1272,6 +1273,8 @@ def test_registration_provisions_isolated_workspace_and_regular_role(api_environ
         assert client.post("/api/login", headers=headers, json=credentials).is_success
         session = client.get("/api/session").json()
         assert session["user"]["role"] == "User" and [row["id"] for row in session["workspaces"]] == ["6"]
+        assert not session["modules"]["Weather"] and not session["modules"]["Follow-Ups"]
+        assert client.get("/api/workspaces/6/weather").status_code == 403
         assert client.get("/api/workspaces/6/dashboard").json()["active_stores"] == 0
         assert client.get("/api/workspaces/3/dashboard").status_code == 403
     with api_environment.connect() as connection:
@@ -10018,7 +10021,7 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
     monkeypatch.setattr(legacy, "workspace_key", lambda: "member")
     monkeypatch.setattr(legacy, "analytics_session", lambda *_: workspace_session(api_environment, "fp_member"))
     for name in ("apply_theme", "sidebar_nav", "ensure_database_or_stop"):
-        monkeypatch.setattr(utils, name, lambda: None)
+        monkeypatch.setattr(utils, name, lambda script="app.py": None)
     monkeypatch.setattr(utils, "require_login", lambda: True)
     monkeypatch.setattr(utils, "metric_help_card", lambda label, value, _: st.metric(label, value))
     legacy_file = Path(__file__).resolve().parents[1] / "pages/19_PM_Work_Order_Analytics.py"
@@ -11678,7 +11681,7 @@ def test_work_order_import_persists_baseline_and_changes(api_environment, monkey
     monkeypatch.setattr(legacy, "workspace_key", lambda: "outside")
     monkeypatch.setattr(legacy, "current_user_label", lambda: "Fixture")
     for name in ("apply_theme", "sidebar_nav", "ensure_database_or_stop"):
-        monkeypatch.setattr(utils, name, lambda: None)
+        monkeypatch.setattr(utils, name, lambda script="app.py": None)
     monkeypatch.setattr(utils, "require_login", lambda: True)
     upload = SimpleNamespace(name=params["name"], getvalue=lambda: first)
     monkeypatch.setattr(st, "file_uploader", lambda *args, **kwargs: upload)
@@ -12730,3 +12733,55 @@ def test_scenario_browser(api_environment, monkeypatch):
     with api_environment.connect() as c:
         assert c.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
         assert c.scalar(text("select count(*) from fp_member.audit_log where action_type like 'Scenario %'")) == 2
+
+
+def test_disabled_mixed_reports_and_planning_tools(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src import hybrid_modules as modules
+
+    origin = "https://field-planner.example.test"
+    workspace = "/api/workspaces/3/"
+    reports = workspace + "reports"
+    body = {"type":"Executive Summary","range":"Custom Date Range","start":"2027-01-01","end":"2027-01-31"}
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"admin","password":"test-password"}).is_success
+        initial = client.post(reports+"/preview",json=body).json()
+        choices = client.get("/api/modules").json()["choices"]
+        for key in (modules.FOLLOW,modules.DEFERRED,modules.CARRYOVER,modules.ROUTES,modules.SCENARIOS,"Weather"):
+            if choices[key]:
+                choices = client.post("/api/modules",json={"module":key,"enabled":False,"previous":choices}).json()["choices"]
+        assert client.get(workspace+"map").is_success
+        assert client.post(workspace+"map/scenarios",json={"action":"list"}).status_code == 403
+        assert client.post(workspace+"pmt-planning/save-route",json={}).status_code == 403
+        assert "saved_route" not in client.get(workspace+"pmt-planning").json()
+        assert client.post(workspace+"pmt-planning/draft",json={"preview_route":{}}).status_code == 403
+        assert client.post(workspace+"pmt-planning/draft",json={}).status_code == 400
+        options = client.get(reports).json()
+        assert not set(options["groups"]).intersection((modules.FOLLOW, modules.DEFERRED))
+        assert "Weather Impact" not in options["types"]
+        assert client.post(reports+"/preview",json={**body,"work_group":modules.FOLLOW}).status_code == 403
+        assert client.post(reports+"/xlsx",json={**body,"revision":initial["revision"]}).status_code == 409
+        hidden = ("Follow-Up","Deferred","Carryover","Backlog")
+        preview = client.post(reports+"/preview",json=body).json()
+        assert preview["summary"]["Scheduled Items"] == 1
+        assert not any(key in str(preview["summary"]) for key in hidden)
+        assert not any(key in table["name"] for key in hidden for table in preview["tables"])
+        assert "weather_notes" not in next(t for t in preview["tables"] if t["name"]=="Schedule Detail")["rows"][0]
+        book = load_workbook(BytesIO(client.post(reports+"/xlsx",json=body).content),read_only=True)
+        assert not any(key in title for key in hidden for title in book.sheetnames)
+        assert not any(key in str(item) for key in hidden for item in book["Summary"].values)
+        assert client.post("/api/modules",json={"module":"*","enabled":True,"previous":choices,"confirm":True}).is_success
+        assert client.post(workspace+"map/scenarios",json={"action":"list"}).is_success
+        assert "Open Follow-Ups" in client.post(reports+"/preview",json=body).json()["summary"]
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_all_modules_disabled_browser(api_environment, monkeypatch):
+    import json
+    from src.hybrid_modules import MODULES
+    with api_environment.begin() as conn:
+        conn.execute(text("update public.app_metadata set metadata_value=:value where metadata_key='hybrid.modules'"),
+                     {"value": json.dumps({name:False for name in MODULES})})
+    run_browser_workflow(monkeypatch, "no_modules.cjs", timeout=360)

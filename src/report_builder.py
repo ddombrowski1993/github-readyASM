@@ -399,17 +399,31 @@ def metric_value(df, condition=None):
         return 0
 
 
-def build_report(report_type, start, end, rollup=False, filters=None, *, query, generated_by="", scope="My Workspace", manager_data=None):
+def build_report(report_type, start, end, rollup=False, filters=None, *, query, generated_by="", scope="My Workspace", manager_data=None,
+                 availability=None):
+    from src import hybrid_modules as modules
+
+    def enabled(key):
+        return (availability or {}).get(key, True)
+
+    def visible(values):
+        return {name:value for name,value in values.items() if enabled(modules.metric_module(name))}
+
     filters = filters or {}
     scope = "All Managed Users" if rollup else scope
     sched = schedule_df(start, end, rollup=rollup, query=query)
+    if availability and not sched.empty:
+        hidden = {key for key, module in modules.WORK_MODULES.items() if not enabled(module)}
+        sched = sched[~sched.work_type.isin(hidden)].copy()
+        if not enabled("Weather"):
+            sched = sched.drop(columns="weather_notes", errors="ignore")
     stores = stores_df(rollup=rollup, query=query)
     emps = employees_df(rollup=rollup, query=query)
-    fups = followups_df(start, end, rollup=rollup, query=query)
-    dwos = deferred_df(start, end, rollup=rollup, query=query)
-    pto = pto_df(start, end, rollup=rollup, query=query)
+    fups = followups_df(start, end, rollup=rollup, query=query) if enabled(modules.FOLLOW) else pd.DataFrame()
+    dwos = deferred_df(start, end, rollup=rollup, query=query) if enabled(modules.DEFERRED) else pd.DataFrame()
+    pto = pto_df(start, end, rollup=rollup, query=query) if enabled(modules.ATTENDANCE) else pd.DataFrame()
     pm = pm_rows(rollup=rollup, query=query, report_week=filters.get("report_week"))
-    pmt_backlog = pmt_backlog_df(rollup=rollup, query=query)
+    pmt_backlog = pmt_backlog_df(rollup=rollup, query=query) if enabled(modules.CARRYOVER) else pd.DataFrame()
     today = date.today()
 
     work_group = filters.get("work_group", "All Work Groups")
@@ -497,20 +511,20 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
         "Needs Rescheduled": sched[sched["status"].isin(["Needs Rescheduled", "Rain Delay", "Not Completed"])] if not sched.empty else pd.DataFrame(),
         "Employees Missing Home Coordinates": emps[(emps["home_latitude"].isna() | emps["home_longitude"].isna()) & emps["active"].astype(str).isin(["1", "True", "true"])] if not emps.empty else pd.DataFrame(),
     }
-    exception_count = sum(len(df) for df in exceptions.values())
+    exception_count = sum(len(df) for df in visible(exceptions).values())
 
     summary = {
         "Active Stores": len(stores),
         "Active Employees": metric_value(emps, lambda df: df["active"].astype(str).isin(["1", "True", "true"])),
         "Scheduled Items": scheduled,
         "Completed Items": completed,
-        "Completion Rate": f"{completion_rate}%",
+        "Completion Rate": f"{completion_rate}%" if scheduled else "No scheduled items",
         "Open Follow-Ups": open_followups,
         "Overdue Follow-Ups": overdue_followups,
         "Open Deferred WOs": open_dwos,
         "Deferred WOs Total": total_dwos,
         "Deferred WOs Completed": completed_dwos,
-        "Deferred WO Completion Rate": f"{dwo_completion_rate}%",
+        "Deferred WO Completion Rate": f"{dwo_completion_rate}%" if total_dwos else "No deferred work orders",
         "Missing Coordinates": missing_coords,
         "Unassigned Stores": unassigned,
         "Exception Items": exception_count,
@@ -578,7 +592,7 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
         tables = {"Follow-Up Priority": followup_priority, "Follow-Up Detail": fups, "Overdue Follow-Ups": exceptions["Overdue Follow-Ups"]}
     elif report_type == "Deferred Work Order Report":
         tables = {"Deferred WO By Team And Type": dwo_team_type, "Deferred WO By Type": dwo_type, "Deferred WO Priority": dwo_priority, "Deferred WO Detail": dwos, "Past Due Deferred WOs": exceptions["Deferred WOs Past Due"]}
-        summary["Completion Rate"] = f"{dwo_completion_rate}%"
+        summary["Completion Rate"] = f"{dwo_completion_rate}%" if total_dwos else "No deferred work orders"
         summary["Completed Items"] = completed_dwos
         summary["Scheduled Items"] = total_dwos
     elif report_type == "Workload / Store Assignment":
@@ -658,7 +672,7 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
             }
         )
         tables = {
-            "Manager Summary": rollup_df,
+            "Manager Summary": rollup_df[[col for col in rollup_df if enabled(modules.metric_module(col))]],
             "Stores By Manager": stores_by_manager,
             "Schedules By Manager": schedules_by_manager,
             "Deferred WOs By Manager": deferred_by_manager,
@@ -675,10 +689,10 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
         "date_range": f"{start} to {end}",
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "generated_by": generated_by,
-        "summary": summary,
+        "summary": visible(summary),
         "insights": insights,
         "actions": actions,
-        "tables": tables,
+        "tables": visible(tables),
     }
 
 

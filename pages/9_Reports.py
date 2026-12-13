@@ -29,7 +29,9 @@ apply_theme()
 from src.utils import legacy_page_available
 sidebar_nav(__file__)
 from src.utils import module_available
-from src.hybrid_modules import REPORT_MODULES
+from src.hybrid_modules import MODULES, REPORT_MODULES, WORK_MODULES
+
+availability = {key: module_available(key) for key in MODULES}
 ensure_database_or_stop()
 
 def step_header(number, title, text):
@@ -71,7 +73,7 @@ def import_pm_report(df, report_week):
 
 def build_report(report_type, start, end, rollup=False, filters=None):
     return report_builder.build_report(
-        report_type, start, end, rollup=rollup, filters=filters, query=run_query,
+        report_type, start, end, rollup=rollup, filters=filters, query=run_query, availability=availability,
         generated_by=st.session_state.get("user_email") or st.session_state.get("username", ""),
         scope=st.session_state.get("active_account_label", "My Workspace"),
         manager_data=lambda: manager_rollup_dataframe(effective_rollup_user_id(), include_self=False),
@@ -154,7 +156,7 @@ with st.container(border=True):
         if template != "Custom":
             st.caption(f"Template selected: {template}. Suggested date range: {default_range}.")
     generated = st.session_state.get("generated_analysis_report")
-    if generated and generated.get("title") != report_type:
+    if generated and (generated.get("title") != report_type or st.session_state.get("report_modules") != availability):
         st.session_state.pop("generated_analysis_report", None)
 
 with st.container(border=True):
@@ -171,7 +173,7 @@ with st.container(border=True):
     team_data = teams(active_only=False)
     stores = report_builder.stores_df(rollup=rollup, query=run_query)
     c1, c2, c3, c4 = st.columns(4)
-    work_group = c1.selectbox("Work group", WORK_GROUPS)
+    work_group = c1.selectbox("Work group", [group for group in WORK_GROUPS if availability.get(WORK_MODULES.get(group), True)])
     employee_options = ["All"] + sorted([value for value in employees.get("full_name", pd.Series(dtype=str)).dropna().astype(str).unique().tolist() if value])
     team_options = ["All"] + sorted([value for value in team_data.get("team_name", pd.Series(dtype=str)).dropna().astype(str).unique().tolist() if value])
     city_options = ["All"] + sorted([value for value in stores.get("city", pd.Series(dtype=str)).fillna("").astype(str).unique().tolist() if value.strip()])
@@ -208,6 +210,7 @@ with st.container(border=True):
     for item in missing:
         st.warning(item)
     if st.button("Generate Report", type="primary", disabled=bool(missing)):
+        st.session_state["report_modules"] = availability
         st.session_state["generated_analysis_report"] = build_report(
             report_type,
             start,

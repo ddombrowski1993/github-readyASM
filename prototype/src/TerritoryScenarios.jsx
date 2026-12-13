@@ -1,4 +1,5 @@
 import React, {lazy, Suspense, useEffect, useState} from 'react'
+import {useEnabled} from './availability'
 import {Pending, post} from './live'
 import {Button, Select, Panel, SearchBox} from './ui'
 import {Grid, MapDownload, Pager} from './workflows'
@@ -160,6 +161,12 @@ function Review({review, submit, close}) {
 }
 
 export default function TerritoryScenarios({path, live, onExpired, refresh, initialLayer, locked, children}) {
+  const enabled = useEnabled()
+  if (!enabled('Territory scenarios')) return children
+  return <ScenarioWorkspace {...{path, live, onExpired, refresh, initialLayer, locked}}>{children}</ScenarioWorkspace>
+}
+
+function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked, children}) {
   const [catalog, list]=useState({scenarios:[],history:[]})
   const [id, select]=useState('')
   const [layer, change]=useState(initialLayer)
@@ -218,13 +225,13 @@ export default function TerritoryScenarios({path, live, onExpired, refresh, init
         <div className="filterbar">
           <Select label="Assignment map" value={id} disabled={locked||!!review}
             options={[{value:'',label:'Live Assignment Map'},...options,{value:'new',label:'Create New Scenario'}]}
-            onChange={value=>navigate(value)}/>
+            onChange={value=>navigate(value,id?layer:initialLayer)}/>
           <strong className={'scenario-status '+(review?'review':id?'planning':'live')}>{review?'Review':id?'Planning only':'Live'}</strong>
           {data && !review && <>
             <Select label="Planning service" value={layer} onChange={value=>navigate(id,value,compare)} options={layerOptions}/>
             <Select label="Compare with" value={compare} onChange={value=>navigate(id,layer,value)}
               options={[{value:'',label:'Live assignments'},...options.filter(item=>item.value!==id)]}/>
-            <Button onClick={()=>edit(!editing)}>{editing?'Close details':'Edit or duplicate scenario'}</Button>
+            <Button onClick={()=>{if(!editing || window.confirm('Discard the unsaved scenario details?')) edit(!editing)}}>{editing?'Close details':'Edit or duplicate scenario'}</Button>
             <Button onClick={()=>run({action:data.archived?'restore':'archive'})}>{data.archived?'Restore scenario':'Archive scenario'}</Button>
             {data.archived && <Button onClick={()=>{
               const entered=window.prompt('Delete this archived scenario? Enter its exact name to confirm.')

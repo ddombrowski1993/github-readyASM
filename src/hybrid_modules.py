@@ -17,6 +17,8 @@ REPORTS = "Report generation"
 PUBLISHED = "Published schedules"
 RECONCILE = "Schedule reconciliation"
 CARRYOVER = "Carryover & Backlog"
+SCENARIOS = "Territory scenarios"
+ROUTES = "PMT draft route editing"
 DEFAULT_OFF = {FOLLOW, DEFERRED}
 
 # Keys are React destinations. Additional tools share their parent's location.
@@ -27,6 +29,7 @@ CATALOG = {
     },
     "Planning": {
         PMT: "Generate, review and manage monthly PMT routes.",
+        ROUTES: "Reverse or customize a generated draft. Automatic planning remains available.",
         "PMT assignment import": "Load a PMT assignment workbook in planning.",
         "PMT schedule import": "Import an existing monthly plan.",
         "View Schedule": "Combined agendas and operational status.",
@@ -43,6 +46,7 @@ CATALOG = {
         ATTENDANCE: "Availability, events and attendance reports.",
         "Stores": "Store directory, imports and details.",
         MAPS: "Geographic assignments, territories and map exports.",
+        SCENARIOS: "Plan, compare, publish and roll back assignment scenarios. Live assignments stay available.",
         "Site Visits": "Plan visits, record outcomes and review coverage.",
         FOLLOW: "Follow-up register, attachments and reports.",
         DEFERRED: "Deferred orders, scheduling, attachments and reports.",
@@ -62,8 +66,11 @@ CATALOG = {
     },
 }
 MODULES = {key for entries in CATALOG.values() for key in entries}
-PARENTS = {"PMT assignment import": PMT, "PMT schedule import": PMT}
-REPORT_MODULES = {"Follow-Up Report": FOLLOW, "Deferred Work Order Report": DEFERRED,
+PARENTS = {SCENARIOS: MAPS, ROUTES: PMT, "PMT assignment import": PMT, "PMT schedule import": PMT}
+WORK_MODULES = {"PMT": PMT, "Brand Enhancement": BET, "Calibration": "Calibration", FOLLOW: FOLLOW,
+                DEFERRED: DEFERRED, "Deferred Work Order": DEFERRED, "Follow-Up": FOLLOW}
+REPORT_MODULES = {"Geographic Coverage Report": MAPS, "Workload / Store Assignment": MAPS,
+                  "Schedule Completion": "View Schedule", "Follow-Up Report": FOLLOW, "Deferred Work Order Report": DEFERRED,
                   "Weather Impact": "Weather", "Manager Roll-Up": MANAGER}
 PATHS = {
     "profile": "My profile", "dashboard": "dashboard", "undo": "Undo last change",
@@ -96,6 +103,10 @@ def required(path, params):
     if root == "stores" and parts[1:] == ["coordinates"]:
         return set()  # Shared with employee home lookup.
     modules = {service, PARENTS.get(service)}
+    if root == "map" and parts[1:2] == ["scenarios"]:
+        modules.add(SCENARIOS)
+    if root == "pmt-planning" and parts[1:2] in (["save-route"], ["discard-route"]):
+        modules.add(ROUTES)
     if root in {"dashboard", "managed-dashboard"} and len(parts) > 1:
         modules.add({"equipment": "equipment", "pmt": PMT, "readiness": PMT,
                      "open_followups": FOLLOW, "followups": FOLLOW, "deferred_available": DEFERRED,
@@ -204,6 +215,10 @@ DASHBOARD_TABLES = {
 
 
 def metric_module(name):
+    if name.startswith(("PMT Carryover", "PMT Backlog", "PMT Stores Not Scheduled", "PMT Overdue Stores")):
+        return CARRYOVER
+    if name.startswith("Geographic Coverage"):
+        return MAPS
     if "Follow-Up" in name:
         return FOLLOW
     if "Deferred" in name:

@@ -94,7 +94,7 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
       layers={data?.technicians || []} receivers={data?.receivers || []} initialRun={initialRun} route={route}
       rememberRun={rememberRun} onExpired={onExpired} /></Suspense>}
     {error && data && <p role="alert">{error}</p>}
-    {temporary ? <>
+    {enabled('PMT assignment import') && temporary ? <>
       <Panel title="Temporary assignment draft" subtitle="The workbook is used only while you stay on this page. Reloading clears the temporary draft.">
         <p>Planning from {temporary.file.name} · {temporary.source.sheet}. Check the proposed owners before saving assignments.</p>
         <Button onClick={() => setTemporary(null)}>Discard temporary draft</Button>
@@ -138,6 +138,7 @@ function CycleCapacity({ months, rows, missingRelease }) {
 const validTarget = value => Number.isInteger(value) && value >= 1 && value <= 60
 
 function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublished }) {
+  const enabled = useEnabled()
   const [locations, setLocations] = useState(false)
   const [start, setStart] = useState(currentMonth)
   const [end, setEnd] = useState(currentMonth)
@@ -279,7 +280,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
       else setProblem(error.message)
     } finally {setBusy(false)}
   }
-  const sequence = temporary || editorOpen ? null : {
+  const sequence = !enabled('PMT draft route editing') || temporary || editorOpen ? null : {
     choices:draft?.route_comparisons || [], pending:pendingRoute,
     begin:item=>{setReview(null);setPublishConfirmed(false);setPendingRoute(item);setNotice('')},
     save:saveOrder, preview:previewOrder, cancel:()=>resumed && savedRoute?.pending ? invalidate() : setPendingRoute(null), targets:capacity,

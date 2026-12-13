@@ -1684,7 +1684,9 @@ def process_weekly_pm_report_upload(request, context, filename, payload):
 
 def limit_reports(options, choices):
     available = [name for name in options["types"] if choices.get(modules.REPORT_MODULES.get(name), True)]
-    return {**options, "types": available, "guides": {name: options["guides"][name] for name in available},
+    return {**options, "types": available,
+            "groups": [key for key in options["groups"] if choices.get(modules.WORK_MODULES.get(key), True)],
+            "guides": {name: options["guides"][name] for name in available},
             "templates": {key: value for key, value in options["templates"].items() if value[0] in available}}
 
 
@@ -1729,6 +1731,9 @@ def process_reports(request, body):
 
     actor, slug, schema = workspace_context(request)
     report_module = modules.REPORT_MODULES.get(str(body.get("type")))
+    group = modules.WORK_MODULES.get(str(body.get("work_group")))
+    if group and not request.state.modules[group]:
+        raise ApiError(403, f"{group} is currently disabled by an administrator.")
     if report_module and not request.state.modules[report_module]:
         raise ApiError(403, f"{report_module} is currently disabled by an administrator.")
     format_name = request.path_params["operation"]
@@ -1746,12 +1751,13 @@ def process_reports(request, body):
             if request.query_params.get("reporting_manager"):
                 label += " · Manager #" + request.query_params["reporting_manager"]
             report = react_reports.generate(query, body, actor=name, label=label,
-                                            rollup=True, manager_data=manager_data)
+                                            rollup=True, manager_data=manager_data, availability=request.state.modules)
             if unavailable:
                 report["insights"].append("Reporting data was unavailable for " + ", ".join(unavailable) + ".")
         else:
             with workflows.workspace_session(engine, schema) as session:
-                report = react_reports.generate(react_reports.workspace_query(session), body, actor=name, label=slug)
+                report = react_reports.generate(react_reports.workspace_query(session), body, actor=name, label=slug,
+                                                availability=request.state.modules)
     except ValueError as error:
         raise ApiError(400, str(error)) from None
     if format_name != "preview" and "revision" in body and body["revision"] != react_reports.report_revision(report):
@@ -3130,7 +3136,8 @@ def pmt_planning_properties(request):
         if request.query_params.get("locations") == "1":
             return safe_json(react_pmt_planning.missing_locations(session))
         result = react_pmt_planning.properties(session)
-        result["saved_route"] = react_pmt_routes.stored(session, react_pmt_routes.draft_key(actor, request.path_params["workspace"]))
+        if request.state.modules[modules.ROUTES]:
+            result["saved_route"] = react_pmt_routes.stored(session, react_pmt_routes.draft_key(actor, request.path_params["workspace"]))
         return safe_json(result)
 
 
@@ -3204,6 +3211,11 @@ def process_pmt_planning(request, data, upload=None, context=None):
                     return Response(response, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                     headers={"Content-Disposition": f'attachment; filename="pmt-{operation}.xlsx"'})
                 return JSONResponse(response)
+            if not request.state.modules[modules.ROUTES] and any(
+                    key in data for key in ("route_choices","preview_route","saved_version")):
+                raise ApiError(403, "Draft route editing is disabled by an administrator.")
+            if upload and not request.state.modules["PMT assignment import"]:
+                raise ApiError(403, "PMT assignment import is disabled by an administrator.")
             temporary = None
             if upload:
                 from src.react_pmt_assignments import assignments
