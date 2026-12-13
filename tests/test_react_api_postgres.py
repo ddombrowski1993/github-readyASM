@@ -10512,7 +10512,7 @@ def test_site_visit_undo_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "visit_undo.cjs")
     with api_environment.connect() as conn:
         assert conn.scalar(text("select count(*) from fp_member.site_visits")) == 0
-        assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='Workspace undo'")) == 9
+        assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='Workspace undo'")) == 12
 
 
 def _undo_operation(client, headers, label):
@@ -10558,6 +10558,49 @@ def test_operational_pdf_rows_and_fields(api_environment):
             if path == "operations/deferred/schedule/reports":
                 assert contents.count("Completed") >= 85
             assert client.get("/api/workspaces/4/" + path, params={"format":"pdf"}).status_code == 403
+
+
+def test_reschedule_site_visit_and_undo(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.site_visits(store_id,scheduled_date,visit_date,visit_type,status,comments,created_at,updated_at)
+            values (1,'2027-01-11','2027-01-11','Other','In Progress','Retain',now(),now()),
+                   (1,'2027-01-12','2027-01-12','Other','Completed','Keep closed',now(),now())
+        """)
+        conn.exec_driver_sql("""
+            update fp_member.site_visits set lot_striping='Good', landscaping='Critical',
+              equipment_audit='Needs Attention', pest_issues='No Issue', fire_extinguishers='Current',
+              next_action='Check with vendor' where id=1
+        """)
+    origin = "https://field-planner.example.test"
+    headers = {"Origin":origin}
+    base = "/api/workspaces/3/site-visits/"
+    path = base + "reschedule"
+    with TestClient(create_app(), base_url=origin, headers=headers) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        detail = base + "complete?visit=1"
+        before = client.get(detail).json()
+        change = {"visit_id":1, "scheduled_date":"2027-01-13", "confirmed":True, "version":before["updated_at"]}
+        assert client.post(path.replace("/3/", "/4/"), json=change).status_code == 403
+        for invalid in ({"confirmed":False},{"scheduled_date":"2027-02-30"},{"scheduled_date":"2027-01-11"}):
+            assert client.post(path, json=change | invalid).status_code == 400
+        assert client.post(path, json=change | {"visit_id":2}).status_code == 409
+        assert client.post(path, json=change).is_success
+        assert client.post(path, json=change | {"scheduled_date":"2027-01-14"}).status_code == 409
+        after = client.get(detail).json()
+        assert after["scheduled_date"] == "2027-01-13"
+        for key in ("comments","visit_date","status","visit_type","store_number","lot_striping","landscaping",
+                    "equipment_audit","pest_issues","fire_extinguishers","next_action"):
+            assert after[key] == before[key]
+        assert b"2027-01-13" in client.get(base + "list?format=csv").content
+        _undo_operation(client, headers, "Reschedule site visit")
+        assert client.get(detail).json()["scheduled_date"] == "2027-01-11"
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='site visit rescheduled'")) == 1
+        assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 1
 
 
 def test_site_visits_plan_and_complete_in_workspace(api_environment):

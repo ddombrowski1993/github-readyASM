@@ -25,13 +25,51 @@ export default function SiteVisits({ workspace, role, onExpired, initial, rememb
     </nav>
     {['year', 'list', 'managed'].includes(tab)
       ? <VisitReport key={tab} base={tab === 'managed' ? 'managed-site-visits' : base}
-        view={tab} revision={revision} onExpired={onExpired} />
+        visitBase={`workspaces/${workspace}/site-visits`} view={tab} revision={revision} onExpired={onExpired} onSaved={() => setRevision(value => value + 1)} />
       : <VisitForm key={tab} base={base} planning={tab === 'plan'} revision={revision}
         onSaved={() => setRevision(value => value + 1)} onExpired={onExpired} />}
   </>
 }
 
-function VisitReport({ base, view, revision, onExpired }) {
+function ScheduleChange({ base, visit, onExpired, onSaved, onClose }) {
+  const { data, error } = useResource(base + '/complete?visit=' + visit, onExpired)
+  const [day, setDay] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const submit = async event => {
+    event.preventDefault()
+    if (busy || !confirmed || !data) return
+    setBusy(true)
+    try {
+      await post(base + '/reschedule', { visit_id: visit, version: data.updated_at, scheduled_date: day, confirmed })
+      onSaved('Visit for store ' + data.store_number + ' moved to ' + day + '.')
+    } catch (err) {
+      if (err.status === 401) onExpired()
+      else setFailure(err.message)
+      setConfirmed(false)
+      setBusy(false)
+    }
+  }
+  return <Panel title="Reschedule site visit" action={<Button disabled={busy} onClick={onClose}>Cancel change</Button>}>
+    {data ? <form onSubmit={submit}>
+      <p><strong>Store {data.store_number}</strong> · {data.visit_type} · {data.status}</p>
+      <p>Current date · {data.scheduled_date || 'Unscheduled'}. Changing this date keeps the existing checklist and visit notes.</p>
+      <div className="filterbar">
+        <label className="select-control">New scheduled date<input autoFocus type="date" required value={day} disabled={busy}
+          onChange={event => { setDay(event.target.value); setConfirmed(false) }} /></label>
+        {day && day !== data.scheduled_date && <label><input type="checkbox" checked={confirmed} disabled={busy}
+          onChange={event => setConfirmed(event.target.checked)} /> Move visit to {day}</label>}
+        <Button variant="primary" type="submit" disabled={!confirmed || busy}>Save scheduled date</Button>
+      </div>
+      {failure && <p role="alert">{failure}</p>}
+    </form> : <Pending error={error} />}
+  </Panel>
+}
+
+function VisitReport({ base, visitBase, view, revision, onExpired, onSaved }) {
+  const [selected, setSelected] = useState(null)
+  const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
   const [input, setInput] = useState('')
   const [page, setPage] = useState(1)
@@ -75,8 +113,15 @@ function VisitReport({ base, view, revision, onExpired }) {
         <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
           <Download size={16} />{format === 'xlsx' ? 'Excel' : format.toUpperCase()}</a>)}
     </form>
+    {notice && <p role="status">{notice}</p>}
+    {selected && <ScheduleChange base={visitBase} visit={selected} key={selected}
+      onExpired={onExpired} onClose={() => setSelected(null)}
+      onSaved={message => { setSelected(null); setNotice(message); onSaved() }} />}
     {data ? <><Grid {...sorting} id="id" rows={managed ? data.rows.map(row => ({ ...row,
-      visit_date: row.visit_date?.slice(0, 10), scheduled_date: row.scheduled_date?.slice(0, 10) })) : data.rows} columns={columns[view]} />
+      visit_date: row.visit_date?.slice(0, 10), scheduled_date: row.scheduled_date?.slice(0, 10) })) : data.rows} columns={columns[view]}
+      action={view === 'list' ? row => ['Planned', 'In Progress'].includes(row.status) &&
+        <Button disabled={!!selected || unapplied} onClick={() => { setNotice(''); setSelected(row.id) }}>
+          Reschedule store {row.store_number}</Button> : null} />
       <Pager page={page} total={data.total} setPage={setPage} allowJump />
     </> : <Pending error={error} />}
   </Panel>

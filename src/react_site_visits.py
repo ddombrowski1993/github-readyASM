@@ -136,7 +136,8 @@ def completion_options(session, today):
 
 
 def editable_visit(session, identifier):
-    columns = [SiteVisit.id, SiteVisit.updated_at, SiteVisit.visit_date, SiteVisit.visit_type, SiteVisit.status,
+    columns = [SiteVisit.id, Store.store_number, SiteVisit.updated_at, SiteVisit.scheduled_date,
+               SiteVisit.visit_date, SiteVisit.visit_type, SiteVisit.status,
                SiteVisit.comments, SiteVisit.next_action, *(getattr(SiteVisit, key) for key in CHECKLIST)]
     row = session.execute(select(*columns).join(Store).where(
         SiteVisit.id == identifier, SiteVisit.status.in_(("Planned", "In Progress")))).mappings().one_or_none()
@@ -171,16 +172,37 @@ def create_plan(session, data, actor, today):
     return {"count": len(stores)}
 
 
+def locked_open_visit(session, data):
+    selected = data.get("visit_id")
+    if type(selected) is not int or not 1 <= selected <= 2147483647:
+        raise ValueError("Select a planned visit.")
+    visit = session.scalar(select(SiteVisit).where(SiteVisit.id == selected).with_for_update())
+    if (visit is None or visit.status not in ("Planned", "In Progress")
+            or not visit.updated_at or visit.updated_at.isoformat() != data.get("version")):
+        raise TerritoryConflict("The planned visit changed. Reload the visit list before saving.")
+    return visit
+
+
+def reschedule(session, data, actor):
+    if data.get("confirmed") is not True:
+        raise ValueError("Confirm the new scheduled date.")
+    when = parse_date(data.get("scheduled_date"))
+    visit = locked_open_visit(session, data)
+    previous = visit.scheduled_date
+    if previous == when:
+        raise ValueError("Choose a different scheduled date.")
+    track_operation(session, "site_visits", "Reschedule site visit")
+    visit.scheduled_date = when
+    session.add(AuditLog(action_type="site visit rescheduled", table_name="site_visits", record_id=visit.id,
+                         description=f"{previous or 'Unscheduled'} to {when}. Saved by {actor}."))
+    return {"id": visit.id}
+
+
 def save_visit(session, data, actor):
     when = parse_date(data.get("visit_date"))
     selected, store_id = data.get("visit_id"), data.get("store_id")
     if selected is not None:
-        if type(selected) is not int:
-            raise ValueError("Select a planned visit.")
-        visit = session.scalar(select(SiteVisit).where(SiteVisit.id == selected).with_for_update())
-        if (visit is None or visit.status not in ("Planned", "In Progress")
-                or visit.updated_at.isoformat() != data.get("version")):
-            raise TerritoryConflict("The planned visit changed. Reload the visit list before saving.")
+        visit = locked_open_visit(session, data)
     else:
         store = session.get(Store, store_id) if type(store_id) is int else None
         if not store or not store.active:

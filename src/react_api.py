@@ -4321,14 +4321,18 @@ def save_site_visit(request, data):
 
     actor, slug, schema = workspace_context(request)
     action = request.path_params["action"]
-    if action not in {"plan", "complete"}:
+    if action not in {"plan", "complete", "reschedule"}:
         raise ApiError(404, "Site visit action not found.")
     label = actor["email"] or actor["username"]
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         actor = confirm_workspace_access(request, session, actor, slug)
         try:
-            result = (react_site_visits.create_plan(session, data, label, date.today()) if action == "plan"
-                      else react_site_visits.save_visit(session, data, label))
+            if action == "plan":
+                result = react_site_visits.create_plan(session, data, label, date.today())
+            elif action == "reschedule":
+                result = react_site_visits.reschedule(session, data, label)
+            else:
+                result = react_site_visits.save_visit(session, data, label)
         except territories.TerritoryConflict as error:
             raise ApiError(409, str(error)) from None
         except ValueError as error:
