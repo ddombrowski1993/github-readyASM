@@ -51,7 +51,8 @@ export default function PmtManage({ workspace, navigate, initialRun = '', onExpi
     setRevision(value => value + 1)
   }
   return <Panel title="Manage published PMT schedules" subtitle="Edit active routes without changing store assignments."
-    action={<Button onClick={() => navigate('Schedule reconciliation', selected)}>Reconcile assignments</Button>}>
+    action={<Button disabled={!runs.data || (!!selected && !runs.data.some(run => String(run.id) === selected))}
+      onClick={() => navigate('Schedule reconciliation', selected)}>Reconcile assignments</Button>}>
     {message && <p role="status">{message}</p>}
     {receipt && <details open>
       <summary>Saved route verification · {receipt.technician}</summary>

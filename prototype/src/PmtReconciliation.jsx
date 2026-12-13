@@ -40,8 +40,10 @@ function ScanSummary({ data }) {
   const info = data.diagnostics
   return <>
     <p>{info.assignments_loaded} assignments · {info.schedule_runs_scanned} runs · {info.schedule_items_loaded} unfinished stops · Refreshed {new Date(info.scan_timestamp).toLocaleString()}</p>
+    {data.preview_available === false && <p role="alert">Transfers are unavailable because the database account lacks temporary table access. You can still review conflicts and download the scan.</p>}
     {info.assignment_source && <details>
       <summary>Reconciliation scan diagnostics</summary>
+      <p>Temporary tables for transfer previews · {data.preview_available ? 'Available' : 'Unavailable'}</p>
       <Grid id="name" columns={{ name: 'Diagnostic', value: 'Scan result' }} rows={Object.entries(info).map(([key, value]) => ({
         name: key.replaceAll('_', ' '), value: Array.isArray(value) ? value.join(', ') : String(value),
       }))} />
@@ -314,7 +316,7 @@ export default function PmtReconciliation({ workspace, initialRun = '', navigate
         <div className="filterbar">
           <label className="select-control">Monthly target <input type="number" min={1} max={50} value={target} disabled={busy}
             onChange={event => { setTarget(event.target.value); choose(selection) }} /></label>
-          <Button onClick={() => compare()} disabled={busy || !selection.length || !Number.isInteger(Number(target)) || target < 1 || target > 50}>Preview selected changes</Button>
+          <Button onClick={() => compare()} disabled={busy || !data.preview_available || !selection.length || !Number.isInteger(Number(target)) || target < 1 || target > 50}>Preview selected changes</Button>
         </div>
         {comparison && <Panel title="Proposed schedule changes">
           <p>{selection.length} selected · {comparison.compare.filter(row => row.change_status !== 'No change').length} changed or resequenced · {comparison.protected.length} protected PMTs · {comparison.compare.length} rows compared</p>

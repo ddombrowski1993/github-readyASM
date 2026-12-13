@@ -1958,8 +1958,9 @@ async def pmt_reconciliation_compare(request):
     data = await json_payload(request, limit=16 * 1024)
     selected, target = data.get("stops"), data.get("target")
     if (not isinstance(selected, list) or not 1 <= len(selected) <= 500
-            or any(type(item) is not int or item < 1 for item in selected)):
-        raise ApiError(400, "Select up to 500 affected stops.")
+            or any(type(item) is not int or not 1 <= item <= 2147483647 for item in selected)
+            or len(set(selected)) != len(selected)):
+        raise ApiError(400, "Select up to 500 distinct affected stops.")
     if type(target) is not int or not 1 <= target <= 50:
         raise ApiError(400, "Select a monthly target from 1 to 50.")
     apply = data.get("apply") is True
@@ -1981,6 +1982,10 @@ async def pmt_reconciliation_compare(request):
         raise ApiError(409, str(error)) from None
 
 
+def reconciliation_preview_available(session):
+    return bool(session.scalar(text("select has_database_privilege(current_database(), 'TEMP')")))
+
+
 def pmt_reconciliation_response(request, *, reason=None, comparison=None, transfer=None, export_signature=None):
     from src.pmt_planning import add_months, first_workday, month_start
     from src.pmt_reconciliation import (
@@ -2000,6 +2005,9 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
     except ValueError:
         raise ApiError(400, "Enter a valid effective date.") from None
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        can_preview = reconciliation_preview_available(session)
+        if comparison is not None and not can_preview:
+            raise ApiError(503, "Reconciliation preview needs PostgreSQL temporary table access. No changes saved.")
         if transfer:
             lock_import_writes(session)
             session.execute(text("""
@@ -2033,8 +2041,6 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
             if not set(selected).issubset(eligible["schedule_item_id"]):
                 raise ApiError(409, "Selected stops changed or no longer have an assigned receiving technician in a published run.")
             from src.react_pmt_projection import projection, temporary_plan
-            if not session.scalar(text("select has_database_privilege(current_database(), 'TEMP')")):
-                raise ApiError(503, "Reconciliation preview needs PostgreSQL temporary table access. No changes saved.")
             with temporary_plan(session) as trial:
                 projected, preview = projection(trial, result, selected, start, target, actor["username"])
             if session.scalar(text("select current_schema()")) != schema:
@@ -2089,6 +2095,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
         )}
     return safe_json({
         "runs": runs, "snapshots": snapshots, "linked_snapshots": linked, "diagnostics": diagnostics, "presets": presets,
+        "preview_available": can_preview,
         "legend": [{"color": name, "meaning": meaning} for _, name, meaning in RECONCILIATION_COLOR_RULES],
         "conflicts": issues("conflicts", common + [
             "schedule_item_id", "pmt_schedule_run_id", "month", "schedule_name", "scheduled_employee_id",

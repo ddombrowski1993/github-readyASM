@@ -4322,7 +4322,87 @@ def test_pmt_transfer_preserves_other_cycles(api_environment):
         assert other == before[1:] and len(other) == 2
 
 
-def test_pmt_transfer_projection(api_environment):
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_reconciliation_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('202',40.5,-82.6,1,true,now(),now()), ('321',40.3,-82.3,2,true,now(),now()),
+                   ('322',40.4,-82.4,2,true,now(),now());
+            insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2026-12-15',1,1,1,1,'PMT','Completed',false,now(),now()),
+                   (1,'2027-07-12',1,1,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-01-20',2,3,1,1,'PMT','Scheduled',false,now(),now())
+        """)
+    monkeypatch.setenv("FIELD_PLANNER_RECON_FIXTURE", str(tmp_path))
+    run_browser_workflow(monkeypatch, "reconciliation.cjs")
+    for user in ("member", "manager", "admin"):
+        paths = list(tmp_path.glob(f"{user}-*.xlsx"))
+        assert len(paths) == 4
+        for path in paths:
+            workbook = load_workbook(path, read_only=True)
+            try:
+                assert any(str(cell) == "321" for sheet in workbook for row in sheet.values for cell in row), path.name
+            finally:
+                workbook.close()
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("""select employee_id from fp_member.schedule_items
+            where store_id=3 and pmt_schedule_run_id=1 and status='Scheduled'""")) == 2
+        assert conn.scalar(text("select status from fp_member.schedule_items where id=2")) == "Completed"
+
+
+def test_pmt_large_transfer_review(api_environment):
+    import time
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-reconciliation"
+    params = {"date": "2027-01-01", "run": 1, "all-dates": "true"}
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+            select (61000+i)::text,40.0+i/1000.0,-82.4,2,true,now(),now() from generate_series(1,120) i;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            select 1,date '2027-01-01'+id,id,id,1,1,'PMT','Scheduled',false,now(),now() from stores where id>1
+        """)
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        scan = client.get(base, params=params).json()
+        ids = [row["schedule_item_id"] for row in scan["conflicts"]]
+        assert len(ids) == 120
+        payload = {"target":20,"stops":ids}
+        start = time.monotonic()
+        review = client.post(base + "/compare", params=params, json=payload)
+        assert review.is_success, review.text[:250]
+        data = review.json()
+        print(f"120 transfers previewed in {time.monotonic()-start:.2f}s")
+        assert data["impact"]["transferred"] == 120
+        assert not data["overlaps"]
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=2")) == 0
+        start = time.monotonic()
+        result = client.post(base + "/compare", params=params,
+                             json=payload | {"apply":True,"signature":data["signature"],"reason":"Bulk fixture"})
+        assert result.is_success, result.text[:250]
+        assert result.json() == data["impact"]
+        print(f"120 transfers applied in {time.monotonic()-start:.2f}s")
+        with api_environment.connect() as conn:
+            rows = conn.execute(text("""
+                select s.store_number, i.schedule_date, i.sequence_number from fp_member.schedule_items i
+                join fp_member.stores s on i.store_id=s.id
+                where i.pmt_schedule_run_id=1 and i.employee_id=2 and i.status='Scheduled'
+            """)).all()
+        assert len(rows) == len({row.store_number for row in rows}) == 120
+        assert sorted(rows) == sorted((row["store_number"], date.fromisoformat(row["schedule_date"][:10]),
+                                       row["sequence_number"]) for row in data["new_schedule"]
+                                      if row["technician"] == "Second PMT")
+
+
+def test_pmt_transfer_projection(api_environment, monkeypatch):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -4365,6 +4445,15 @@ def test_pmt_transfer_projection(api_environment):
             return client.post(base + "/compare", params=params, headers=headers,
                                json={"stops": [1, 2], "target": 1, **extra})
 
+        assert compare(stops=[1, 1]).status_code == 400
+        assert compare(stops=[2**64]).status_code == 400
+        with monkeypatch.context() as restricted:
+            restricted.setattr("src.react_api.reconciliation_preview_available", lambda _: False)
+            assert client.get(base, params=params).json()["preview_available"] is False
+            assert compare().status_code == 503
+            assert compare(apply=True, signature="a" * 64).status_code == 503
+            assert state() == before
+        assert client.get(base, params=params).json()["preview_available"] is True
         preview = compare().json()
         assert preview["impact"]["transferred"] == 1 and preview["impact"]["superseded"] == 1
         assert preview["impact"]["rebuild_overflow"] == 1
