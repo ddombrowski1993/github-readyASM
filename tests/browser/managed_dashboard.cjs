@@ -47,6 +47,18 @@ const assert=require('node:assert/strict')
   await label('Reporting manager').selectOption('2')
   await button('Open area').waitFor()
   assert.equal(await button('Open area').count(),1)
+  for(const [name,group,status] of [['View Brand today','Brand Enhancement','Scheduled or in progress'],
+     ['View Calibration completed','Calibration','Completed'],['View monthly PMT stops','PMT','']]){
+    const response=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/managed-schedules')
+    await button(name).click()
+    const params=new URL((await response).url()).searchParams
+    assert.equal(params.get('reporting_manager'),'2')
+    assert.equal(params.get('work_type'),group)
+    assert.equal(params.get('status'),status)
+    const span=(Date.parse(params.get('end'))-Date.parse(params.get('start')))/86400000
+    assert(group==='PMT'?span>=27&&span<=30:span===(status==='Completed'?6:0))
+    await button('Back to comparison').click()
+  }
   for (const [name, endpoint] of [[/Active stores/,'stores'],[/Active employee records/,'employees'],
       [/Off today/,'attendance'],[/Schedule problems/,'schedules'],[/Open follow-ups/,'followups'],
       [/Deferred WOs available/,'deferred']]) {
@@ -88,10 +100,12 @@ const assert=require('node:assert/strict')
  }
  await label('Area ranking').selectOption('Most scheduled')
  await label('Find area or manager…').fill('member')
- for (const section of ['Schedule health','PMT progress','Field teams','Store coverage']){
+ for (const section of ['Schedule health','PMT progress','Field teams','Store coverage','Managed area breakdown']){
   await label('Comparison columns').selectOption(section)
   assert.equal(await button('Open area').count(),1)
  }
+ await p.getByRole('columnheader',{name:'Calibration Techs With Zero Stores'}).waitFor()
+ assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
  await button('Open area').click()
  await p.getByText('Operations overview',{exact:true}).waitFor()
  assert.equal(await label('Workspace').inputValue(),'3')

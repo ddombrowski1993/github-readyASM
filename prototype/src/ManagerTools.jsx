@@ -6,6 +6,12 @@ import { Grid, ManagedFollowups, ManagedDeferred, Pager } from './workflows'
 import ManagedAccountSummary from './ManagedAccountSummary'
 
 const sections = {
+  'Managed area breakdown': ['Active Stores', 'Brand Scheduled Today', 'Brand Completed This Week',
+    'Calibration Scheduled Today', 'Calibration Completed This Week', 'Brand Delayed', 'Calibration Delayed',
+    'PMT Scheduled This Month', 'PMT Carryover Stores', 'PMT Stores Not Scheduled', 'PMT Overdue Stores',
+    'Open Follow-Ups', 'Overdue Follow-Ups', 'Employees Off Today', 'Needs Rescheduled', 'Unassigned Stores',
+    'Schedule Problems', 'Duplicate Open Schedule Items', 'Paused Schedules', 'PMTs Missing Home',
+    'PMTs With Zero Stores', 'Calibration Techs With Zero Stores', 'Database Status'],
   Operations: ['Active Stores', 'Active Employees', 'Active employees off', 'Employees Off Today', 'Deferred WOs Available',
     'Deferred WOs Completed', 'Open Follow-Ups', 'Overdue Follow-Ups', 'Completed Follow-Ups', 'Schedule Problems', 'Needs Rescheduled'],
   'PMT progress': ['PMT Scheduled This Month', 'PMT Completed This Month', 'PMT Remaining This Month',
@@ -91,14 +97,24 @@ function StoreTrend({ manager, onExpired }) {
 function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
   const { distinct, unnumbered, totals: t } = data
   const [registerName, setDetail] = useState('')
+  const [schedule, setSchedule] = useState(null)
   const Register = registers[registerName]
-  const managed = page => () => manager ? setDetail(page) : navigate(page, '', { managed: true })
+  const managed = (page, schedule = null) => () => {
+    if (!manager) return navigate(page, '', { managed: true, schedule })
+    setSchedule(schedule)
+    setDetail(page)
+  }
+  const routes = (service, period, status = '') => {
+    const [start,end] = data.periods[period]
+    return managed('View Schedule', { start, end, status, work_type: service === 'Brand' ? 'Brand Enhancement' : service })
+  }
   if (manager && Register) return <>
     <div className="filterbar"><Button onClick={() => setDetail('')}>Back to comparison</Button>
       <strong>{data.managers[manager]} · {registerName}</strong></div>
     <React.Suspense fallback={<p role="status">Loading managed records…</p>}>
       <Register scope={{ reporting_manager: manager }} onExpired={onExpired} workspace={workspace}
-        navigate={navigate} manager={manager} preset={{ scope: 'managed', type: 'Manager Roll-Up' }} initial={{ scope: 'managed' }} />
+        navigate={navigate} manager={manager} preset={registerName === 'View Schedule' ? schedule :
+          { scope: 'managed', type: 'Manager Roll-Up' }} initial={{ scope: 'managed' }} />
     </React.Suspense>
   </>
   const total = key => distinct[key] + (unnumbered[key] || 0)
@@ -130,12 +146,17 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
               <p>{t[service + ' Completed This Week']} completed this week · {t[service + ' Remaining This Week']} remaining this week</p>
               <p>{t[service + ' Delayed']} delayed or rescheduled across all dates</p>
               <p>{t[service + ' Scheduled']} open scheduled stops</p>
+              <div className="filterbar">
+                <Button onClick={routes(service, 'today', 'Scheduled or in progress')}>View {service} today</Button>
+                <Button onClick={routes(service, 'week', 'Completed')}>View {service} completed</Button>
+              </div>
             </section>)}
           <section className="weekly-service deferred"><h3>PMT this month</h3>
             <div><strong>{scheduled(t) ? t['PMT Month Progress'] + '%' : '—'}</strong> completion</div>
             <p>{done(t)} completed of {scheduled(t)} scheduled · {t['PMT Scheduled']} open across all dates</p>
             <p>{t['PMT Remaining This Month']} remaining this month · {t['PMT Not Completed This Month']} missed or delayed</p>
             <p>{t['PMT Carryover Stores']} carryover · {t['PMT Stores Not Scheduled']} not scheduled · {t['PMT Overdue Stores']} overdue</p>
+            <Button onClick={routes('PMT', 'month')}>View monthly PMT stops</Button>
           </section>
         </div>
         <details><summary>Assignment and schedule readiness</summary>

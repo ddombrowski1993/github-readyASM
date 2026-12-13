@@ -556,7 +556,9 @@ def managed_schedule_queue(engine, accounts, user_id, query, params):
     if frame.empty:
         return frame, totals, {}
     for field in ("work_type", "status"):
-        if params.get(field):
+        if field == "status" and params.get(field) == "Scheduled or in progress":
+            frame = frame[frame[field].isin(["Scheduled", "In Progress"])]
+        elif params.get(field):
             frame = frame[frame[field].eq(params[field])]
     if query:
         frame = frame[frame.fillna("").astype(str).apply(

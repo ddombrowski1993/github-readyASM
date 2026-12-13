@@ -524,6 +524,17 @@ def test_managed_schedule_scope_breakdown_and_exports(api_environment):
         summary = client.get(endpoint, params=calibration).json()
         assert summary["total"] == 1 and summary["rows"][0]["status"] == "Completed"
         assert summary["totals"]["calibration"] == {"today": 1, "completed": 1, "remaining": 1, "delayed": 1}
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.schedule_items(schedule_id,schedule_date,store_id,work_type,status,rain_delay,created_at,updated_at)
+                values(1,current_date,1,'Calibration','In Progress',false,now(),now())
+            """)
+        active = {**calibration, "status": "Scheduled or in progress"}
+        actual = client.get(endpoint, params=active).json()
+        assert actual["total"] == actual["totals"]["calibration"]["today"] == 2
+        assert {row["status"] for row in actual["rows"]} == {"Scheduled", "In Progress"}
+        exported = client.get(endpoint, params={**active,"format":"csv"}).text
+        assert "In Progress" in exported and "Scheduled" in exported and "Completed" not in exported
 
 
 def test_settings_maintenance_is_additive_idempotent_and_scoped(api_environment):

@@ -1,6 +1,6 @@
 """Read-only operational comparisons for authorized manager subtrees."""
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 from sqlalchemy import inspect, text
@@ -89,7 +89,13 @@ def managed_dashboard(engine, accounts, actor_id, selected):
                      "Roll-Up Manager": _rollup_manager_label(account, root, areas)})
     totals = manager_rollup_totals(pd.DataFrame(rows)) if rows else None
     distinct = {key: len(identifiers[key]) for key in ("stores", "employees", "off", "deferred", "missing", "unassigned")}
-    return {"rows": rows, "totals": totals, "distinct": distinct, "unnumbered": dict(unnumbered),
+    today = date.today()
+    monday = today - timedelta(days=today.weekday())
+    next_month = date(today.year + (today.month == 12), today.month % 12 + 1, 1)
+    periods = {"today": (today, today), "week": (monday, monday + timedelta(days=6)),
+               "month": (today.replace(day=1), next_month - timedelta(days=1))}
+    return {"periods": {key: [d.isoformat() for d in pair] for key, pair in periods.items()},
+            "rows": rows, "totals": totals, "distinct": distinct, "unnumbered": dict(unnumbered),
             "unavailable": unavailable, "managers": managers}
 
 

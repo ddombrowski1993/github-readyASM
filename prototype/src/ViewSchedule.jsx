@@ -135,17 +135,17 @@ export default function ViewSchedule({ workspace, role, navigate, onExpired, ini
       <Button aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace schedule</Button>
       <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
     </div>}
-    {managed ? <ManagedSchedule onExpired={onExpired} /> :
+    {managed ? <ManagedSchedule onExpired={onExpired} preset={initial?.schedule} /> :
       <WorkspaceSchedule workspace={workspace} navigate={navigate} onExpired={onExpired} initial={initial} />}
   </>
 }
 
-export function ManagedSchedule({ onExpired, fixedGroup = '', scope = {} }) {
+export function ManagedSchedule({ onExpired, fixedGroup = '', scope = {}, preset }) {
   const start = new Date()
   start.setDate(start.getDate() - (start.getDay() + 6) % 7)
   const end = new Date(start)
   end.setDate(end.getDate() + (fixedGroup ? 6 : 7))
-  const [filters, setFilters] = useState({ start: dateText(start), end: dateText(end), work_type: fixedGroup, status: '' })
+  const [filters, setFilters] = useState({ start: dateText(start), end: dateText(end), work_type: fixedGroup, status: '', ...preset })
   const [page, setPage] = useState(1)
   const change = (field, value) => { setFilters(current => ({ ...current, [field]: value })); setPage(1) }
   const path = 'managed-schedules'
@@ -161,7 +161,7 @@ export function ManagedSchedule({ onExpired, fixedGroup = '', scope = {} }) {
       {!fixedGroup && <Select label="Work group" value={filters.work_type} onChange={value => change('work_type', value)}
         options={[{ label: 'All work groups', value: '' }, 'Brand Enhancement', 'PMT', 'Calibration']} />}
       <Select label="Status" value={filters.status} onChange={value => change('status', value)}
-        options={[{ label: 'All statuses', value: '' }, 'Scheduled', 'In Progress', 'Completed', 'Needs Rescheduled', 'Not Completed', 'Rescheduled', 'Rain Delay', 'Skipped', 'Cancelled']} />
+        options={[{ label: 'All statuses', value: '' }, 'Scheduled or in progress', 'Scheduled', 'In Progress', 'Completed', 'Needs Rescheduled', 'Not Completed', 'Rescheduled', 'Rain Delay', 'Skipped', 'Cancelled']} />
       {data?.total > 0 && ['xlsx', 'csv'].map(format => <a key={format} className="button secondary"
         href={'/api/' + path + '?' + new URLSearchParams({ ...scope, ...filters, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
     </div>
