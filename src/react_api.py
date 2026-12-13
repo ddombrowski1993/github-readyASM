@@ -1140,7 +1140,10 @@ def workspace_undo(request, payload=None):
                 status = request.query_params.get("status", "")
                 if payload is not None or export is not None or status not in ("", "Changed", "Same", "Unmatched"):
                     raise ApiError(400, "Choose a valid PMT comparison.")
-                comparison = (request.query_params["comparison"], *search_params(request), status)
+                section = request.query_params.get("section", "assignments")
+                if section not in ("assignments", "orders", "events") or (section != "assignments" and status):
+                    raise ApiError(400, "Choose a valid recovery section.")
+                comparison = (section, request.query_params["comparison"], *search_params(request), status)
             result = latest(session, schema, actor, payload, slug=slug, export=export, comparison=comparison)
             if export is not None:
                 name = export.split("-", 1)[0]

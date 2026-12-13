@@ -1,7 +1,38 @@
 import React, { useEffect, useState } from 'react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
-import { Pager } from './workflows'
+import { Grid, Pager } from './workflows'
+
+function PriorWorkOrders({ path, data, onExpired }) {
+  const [section, setSection] = useState('')
+  const [page, setPage] = useState(1)
+  const [text, setText] = useState('')
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(text), 300)
+    return () => clearTimeout(timer)
+  }, [text])
+  const params = new URLSearchParams({ comparison: data.version, section, page, q: query })
+  const review = useResource(section && text === query ? path + '?' + params : null, onExpired)
+  const columns = { work_order_id: 'Work order', store_number: 'Store', pm_technician: 'PM technician',
+    ...(section === 'orders'
+      ? { normalized_status: 'Status', assigned_to: 'Assigned to', category: 'Category', short_description: 'Description', close_notes: 'Closing notes' }
+      : { event_type: 'Event', field_name: 'Field', previous_value: 'Previous value', new_value: 'New value', detected_at: 'Detected' }) }
+  return <section aria-label="Prior work order review">
+    <div className="filterbar">
+      {['orders', 'events'].map(key => data.analytics[key] > 0 && <Button key={key}
+        aria-pressed={key === section} variant={key === section ? 'primary' : 'secondary'}
+        onClick={() => { setSection(key === section ? '' : key); setPage(1); setText('') }}>
+        {key === 'orders' ? 'Review prior work orders' : 'Review prior changes'}
+      </Button>)}
+      {section && <SearchBox placeholder="Search prior records…" value={text} onChange={value => { setText(value); setPage(1) }} />}
+    </div>
+    {section && (review.data ? <>
+      <Grid columns={columns} rows={review.data.rows} />
+      <Pager page={page} total={review.data.total} setPage={setPage} allowJump />
+    </> : <Pending error={review.error} />)}
+  </section>
+}
 
 function PriorAssignments({ path, data, onExpired }) {
   const [page, setPage] = useState(1)
@@ -64,7 +95,8 @@ export default function WorkspaceUndo({ workspace, name, onExpired, onClose, onR
     </> : data.analytics ? <>
       <h3>Work order upload · {new Date(data.created + 'Z').toLocaleString()}</h3>
       <p role="alert">This legacy backup lacks upload history. Restoring it would leave reports inconsistent.
-        You can download the prior records for review. Your current reports stay unchanged.</p>
+        Review the saved records below. Your current reports stay unchanged.</p>
+      <PriorWorkOrders key={data.version} path={path} data={data} onExpired={onExpired} />
       <div className="filterbar">{Object.entries(data.analytics).map(([key, count]) => {
         const label = key === 'orders' ? 'work orders' : 'change events'
         const parts = Math.ceil(count / data.part_size)

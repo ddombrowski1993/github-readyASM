@@ -11443,6 +11443,16 @@ def test_prior_analytics_recovery_browser(api_environment, monkeypatch, tmp_path
         assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
         review = client.get(path).json()
         assert review["analytics"] == {"orders": 1, "events": 1}
+        for section, field, value in (("orders","normalized_status","Open"), ("events","new_value","=1+1")):
+            params = {"comparison": review["version"], "section":section, "q":"WO-member"}
+            result = client.get(path, params=params).json()
+            assert result["total"] == 1 and result["rows"][0][field] == value
+            assert "workspace_key" not in result["rows"][0] and "source_hash" not in result["rows"][0]
+            assert client.get(path, params=params | {"q":"outside"}).json()["total"] == 0
+            assert client.get(path, params=params | {"page":2}).json()["rows"] == []
+            assert client.get(path, params=params | {"comparison":"stale"}).status_code == 409
+            assert client.get(path, params=params | {"section":"invalid"}).status_code == 400
+            assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403
         for part in ["0", "2", "bad"]:
             assert client.get(path + "?recovery=orders-" + review["version"] + "-" + part).status_code == 409
         assert client.get(path + "?recovery=orders-stale").status_code == 409

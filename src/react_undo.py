@@ -396,7 +396,7 @@ def _prior_owners(session, row, saved, slug, export, comparison=None):
             "unmatched": sum(item["Comparison"] == "Unmatched" for item in rows)}
 
 
-def _analytics_review(row, saved, slug, export):
+def _analytics_review(row, saved, slug, export, comparison=None):
     """A legacy flush saved the run header before the undo point. Never replay a partial import."""
     from src.models import PMWorkOrderSnapshot, PMWorkOrderChangeEvent
     from src.react_workflows import WORK_ORDER_EXPORT_SIZE, work_order_workbook
@@ -405,6 +405,8 @@ def _analytics_review(row, saved, slug, export):
     if not slug or set(saved) - {model.__tablename__ for model in models.values()}:
         raise TerritoryConflict(INCOMPATIBLE)
     version = sha256(f"{slug}/{row['id']}/".encode() + row["snapshot_json"].encode()).hexdigest()
+    if comparison and comparison[1] != version:
+        raise TerritoryConflict("The backup changed. Refresh the undo review.")
     counts = {}
     for key, model in models.items():
         table = model.__tablename__
@@ -416,6 +418,20 @@ def _analytics_review(row, saved, slug, export):
             raise TerritoryConflict(INCOMPATIBLE)
         matching = [item for item in records if item["workspace_key"] == slug]
         counts[key] = len(matching)
+        if comparison and comparison[0] == key:
+            _, _, query, page, _ = comparison
+            fields = ("work_order_id", "store_number", "pm_technician") + (
+                ("normalized_status", "assigned_to", "category", "short_description", "close_notes")
+                if key == "orders" else ("event_type", "field_name", "previous_value", "new_value", "detected_at")
+            )
+            if query:
+                term = query.casefold()
+                matching = [item for item in matching if any(
+                    term in str(item.get(field) or "").casefold() for field in fields
+                )]
+            return {"total": len(matching), "rows": [
+                {field: item.get(field) for field in fields} for item in matching[(page - 1) * 25:page * 25]
+            ]}
         if matching and export is not None and export.startswith(f"{key}-{version}-"):
             part = export.removeprefix(f"{key}-{version}-")
             if not part.isascii() or not part.isdigit() or len(part) > 6 or int(part) < 1:
@@ -427,7 +443,7 @@ def _analytics_review(row, saved, slug, export):
             columns = [column.name for column in model.__table__.columns
                        if column.name not in {"workspace_key", "source_hash"}]
             return work_order_workbook(columns, ({name: item.get(name) for name in columns} for item in matching))
-    if export is not None:
+    if export is not None or comparison is not None:
         raise TerritoryConflict("Review the current undo point before downloading.")
     return {"available": True, "label": row["action_label"], "created": row["created_at"],
             "analytics": counts, "part_size": WORK_ORDER_EXPORT_SIZE, "version": version}
@@ -473,9 +489,10 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None, comp
         from undo_snapshots where coalesce(action_label,'') not in ('Archived work order reversal','Work order data part v1')
         order by id desc limit 1
     """)).mappings().first() if "undo_snapshots" in installed else None
-    if comparison is not None and (not row or row["action_label"] != "PMT cycle assignment changes"
-                                   or applying or export is not None):
-        raise TerritoryConflict("The latest undo point changed. Refresh the undo review.")
+    if comparison is not None:
+        expected = "PMT cycle assignment changes" if comparison[0] == "assignments" else "PM work order upload"
+        if not row or row["action_label"] != expected or applying or export is not None:
+            raise TerritoryConflict("The latest undo point changed. Refresh the undo review.")
     if not row:
         if applying or export is not None:
             raise TerritoryConflict("No undo point remains. Refresh the list.")
@@ -491,14 +508,14 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None, comp
         raise TerritoryConflict(INCOMPATIBLE) from None
     if row["action_label"] == "PMT cycle assignment changes":
         if not applying and isinstance(saved, dict) and saved.get("stores"):
-            return _prior_owners(session, row, saved, slug, export, comparison)
+            return _prior_owners(session, row, saved, slug, export, comparison[1:] if comparison else None)
         raise TerritoryConflict("This older undo point omits the published route. Review the schedule and assignments together.")
     if (row["action_label"] == "PM work order upload" and isinstance(saved, dict)
             and "pm_work_order_snapshots" in saved):
         if applying:
             raise TerritoryConflict("The legacy undo point lacks upload history. Nothing was changed.")
-        return _analytics_review(row, saved, slug, export)
-    if export is not None:
+        return _analytics_review(row, saved, slug, export, comparison)
+    if export is not None or comparison is not None:
         raise TerritoryConflict("Review the current undo point before downloading.")
     targeted = isinstance(saved, dict) and set(saved) == {SCOPED}
     if targeted:
