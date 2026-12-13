@@ -2564,9 +2564,52 @@ def test_managed_dashboard_browser(api_environment, monkeypatch):
             insert into fp_member.stores(store_number,active,created_at,updated_at) values (' ',true,now(),now());
             insert into fp_member.schedule_items
                 (schedule_id,schedule_date,sequence_number,store_id,employee_id,work_type,status,rain_delay,created_at,updated_at)
-            values (1,current_date,1,1,1,'Brand Enhancement','Scheduled',false,now(),now());
+            values (1,current_date,1,1,1,'Brand Enhancement','Scheduled',false,now(),now()),
+                   (1,'2034-03-10',1,1,1,'PMT','Completed',false,now(),now()),
+                   (1,'2034-03-11',1,1,1,'PMT','Scheduled',false,now(),now());
         """)
     run_browser_workflow(monkeypatch, 'managed_dashboard.cjs')
+
+
+def test_management_current_pmt_coverage(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_outside.stores set store_number=' 101 ' where id=1;
+            insert into fp_outside.schedules(schedule_name,start_date,end_date,status,created_at,updated_at)
+            values ('Regional','2031-01-01','2031-12-31','Published',now(),now());
+            insert into fp_outside.schedule_items(schedule_id,schedule_date,store_id,work_type,status,rain_delay,created_at,updated_at)
+            select id,'2031-02-08',1,'PMT','Completed',false,now(),now() from fp_outside.schedules where schedule_name='Regional';
+            insert into fp_member.schedule_items(schedule_id,schedule_date,store_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2031-02-01',1,'PMT','Not Completed',false,now(),now()),
+                   (1,'2031-02-05',1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2031-02-06',1,'Calibration','Completed',false,now(),now()),
+                   (1,'2031-02-07',1,'PMT','Archived',false,now(),now()),
+                   (1,'2030-02-28',1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2030-03-01',1,'PMT','Completed',false,now(),now());
+        """)
+    path = "/api/managed-dashboard/pmt?month=2031-02"
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        for user in ("member","manager","admin"):
+            assert client.post("/api/login", json={"identifier":user,"password":"test-password"}).is_success
+            response = client.get(path)
+            if user == "member":
+                assert response.status_code == 403
+                continue
+            rows = response.json()["trend"]
+            assert [row["month"] for row in rows] == ["2030-03","2031-02"]
+            assert rows[1] == {"month":"2031-02", "scheduled":1, "visits":3 if user=="admin" else 2,
+                               "completed":int(user=="admin"), "exceptions":int(user=="manager"), "mixed":int(user=="admin")}
+            assert "fp_member" not in response.text and "101" not in response.text
+            if user=="manager":
+                expected = rows
+                assert client.get(path+"&reporting_manager=2").status_code == 403
+            else:
+                assert client.get(path+"&reporting_manager=2").json()["trend"] == expected
+            assert client.get("/api/managed-dashboard/pmt?month=2031-13").status_code == 400
 
 
 def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):

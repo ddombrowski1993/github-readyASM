@@ -3779,6 +3779,19 @@ def managed_dashboard(request, *, equipment=False):
         raise ApiError(400, "Choose an available reporting period and scope.") from None
 
 
+def managed_pmt_trend(request):
+    from src.react_management import managed_pmt_trend as trend
+
+    actor = auth_required(request)
+    if actor["account_role"] not in {"Manager", "Admin"}:
+        raise ApiError(403, "Only managers and administrators can compare areas.")
+    accounts, root = managed_register_scope(request, actor)
+    try:
+        return JSONResponse(trend(request.app.state.engine, accounts, root, request.query_params.get("month")))
+    except ValueError as error:
+        raise ApiError(400, str(error)) from None
+
+
 def managed_equipment_dashboard(request):
     return managed_dashboard(request, equipment=True)
 
@@ -4606,6 +4619,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/work-orders/duration-rules", write_work_order_duration_rule, methods=["POST"]),
         Route("/api/managed-dashboard", managed_dashboard),
         Route("/api/managed-dashboard/equipment", managed_equipment_dashboard),
+        Route("/api/managed-dashboard/pmt", managed_pmt_trend),
         Route("/api/managed-attendance", managed_attendance),
         Route("/api/managed-followups", managed_followups),
         Route("/api/managed-deferred", managed_deferred),

@@ -93,6 +93,56 @@ def managed_dashboard(engine, accounts, actor_id, selected):
             "unavailable": unavailable, "managers": managers}
 
 
+def managed_pmt_trend(engine, accounts, user_id, month):
+    """Combine current visits by business number within a month, without exporting identifiers."""
+    from src.react_pmt_planning import calendar_month
+    from src.schedule_views import CURRENT_SCHEDULE
+
+    end = calendar_month(month) if month else date.today().replace(day=1)
+    through = date(end.year + (end.month == 12), end.month % 12 + 1, 1)
+    start = through.replace(year=through.year - 1)
+    periods, unavailable, seen = defaultdict(dict), [], set()
+    sql = text(f"""
+        select to_char(si.schedule_date, 'YYYY-MM') as month, s.store_number, si.store_id,
+               count(*) as visits, count(*) filter (where si.status='Completed') as completed,
+               bool_or(si.status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped')) as missed
+        from schedule_items si left join stores s on s.id=si.store_id
+        where si.work_type='PMT' and si.schedule_date>=:start and si.schedule_date<:through
+          and si.store_id is not null {CURRENT_SCHEDULE}
+        group by 1,2,3
+    """)
+    for account in accounts:
+        slug = account["account_slug"]
+        if account["id"] == user_id or slug in seen:
+            continue
+        if not slug:
+            unavailable.append(_account_label(account))
+            continue
+        try:
+            with workspace_session(engine, "fp_" + slug) as session:
+                rows = session.execute(sql, {"start": start, "through": through}).all()
+        except SQLAlchemyError:
+            unavailable.append(_account_label(account))
+            continue
+        seen.add(slug)
+        for period, number, local_id, visits, done, missed in rows:
+            key = (number or "").strip().casefold() or (slug, local_id)
+            entry = periods[period].setdefault(key, [0, 0, False])
+            entry[0] += visits
+            entry[1] += done
+            entry[2] |= bool(missed)
+    trend = []
+    for period, stores in sorted(periods.items()):
+        trend.append({
+            "month": period, "scheduled": len(stores),
+            "completed": sum(done > 0 for _, done, _ in stores.values()),
+            "exceptions": sum(missed and not done for _, done, missed in stores.values()),
+            "visits": sum(count for count, _, _ in stores.values()),
+            "mixed": sum(0 < done < count for count, done, _ in stores.values()),
+        })
+    return {"month": end.strftime("%Y-%m"), "trend": trend, "unavailable": unavailable, "areas": len(seen)}
+
+
 def managed_equipment(engine, accounts, actor_id, params):
     """Compare only the same cycle and as-of date. Never send order rows to the dashboard."""
     _, _, areas = managed_scope(accounts, actor_id, params.get("manager"))

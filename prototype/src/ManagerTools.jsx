@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Building2, CalendarDays, ClipboardList, Store, Users } from 'lucide-react'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
-import { ManagedStores, ManagedEmployees, Pending, useResource } from './live'
+import { ManagedStores, ManagedEmployees, Pending, PmtTrend, useResource } from './live'
 import { Grid, ManagedFollowups, ManagedDeferred, Pager } from './workflows'
 import ManagedAccountSummary from './ManagedAccountSummary'
 
@@ -65,6 +65,29 @@ const registers = {
   'View Schedule': React.lazy(() => import('./ViewSchedule').then(m => ({default: m.ManagedSchedule}))),
 }
 
+function StoreTrend({ manager, onExpired }) {
+  const [open, setOpen] = useState(false)
+  const [month, setMonth] = useState('')
+  const params = new URLSearchParams({ month, ...(manager ? { reporting_manager: manager } : {}) })
+  const { data, error } = useResource(open ? 'managed-dashboard/pmt?' + params : null, onExpired)
+  const selected = data?.trend.find(row => row.month === data.month)
+  return <details className="panel" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Monthly PMT store coverage</summary>
+    <label className="select-control">Coverage through<input type="month" value={month || data?.month || ''}
+      onChange={event => setMonth(event.target.value)} /></label>
+    {!data ? <Pending error={error} /> : <>
+      {!!data.unavailable.length && <p role="alert">Excluded unavailable areas · {data.unavailable.join(', ')}</p>}
+      <p>{data.areas} areas · Each store number counts once per month across current schedules. A recorded completion covers that store for the month. Unnumbered stores remain separate.</p>
+      {selected ? <div className="import-counts">
+        <span><b>{selected.completed} / {selected.scheduled}</b>Stores with completion</span>
+        <span><b>{selected.visits}</b>Scheduled visits</span>
+        <span><b>{selected.mixed}</b>Stores with both completed and unfinished visits</span>
+      </div> : <p>No current PMT stores scheduled for {data.month} in the available areas.</p>}
+      {!!data.trend.length && <PmtTrend stores month={data.month} trend={data.trend} onMonth={setMonth} />}
+    </>}
+  </details>
+}
+
 function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
   const { distinct, unnumbered, totals: t } = data
   const [registerName, setDetail] = useState('')
@@ -124,6 +147,7 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
           <p>Schedule problems count inactive scheduled stores, duplicate open stops and stops needing rescheduling. Unnumbered records remain separate because names alone cannot establish identity.</p>
         </details>
       </Panel>
+      <StoreTrend manager={manager} onExpired={onExpired} />
       <Comparison data={data} openArea={openArea} />
     </>}
   </>

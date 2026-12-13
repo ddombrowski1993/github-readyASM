@@ -153,7 +153,7 @@ const pmtSort = {
   'Published goal attainment': (a, b) => publishedAttainment(b) - publishedAttainment(a),
 }
 const publishedAttainment = row => row.published_target ? row.completed_stores / row.published_target : -1
-function PmtTrend({ month, trend, onMonth }) {
+export function PmtTrend({ month, trend, onMonth, stores = false }) {
   const [year, number] = month.split('-').map(Number)
   const periods = Array.from({ length: 12 }, (_, index) => {
     const first = new Date(Date.UTC(year, number - 12 + index, 1))
@@ -190,7 +190,7 @@ function PmtTrend({ month, trend, onMonth }) {
         </button>
       })}
     </div>
-    <p className="thresholds">Monthly stops (YY/MM) · Green shows completed stops, blue shows the rest. Select a month to inspect it. A dash means no schedule records.</p>
+    <p className="thresholds">{stores ? 'Distinct stores per month' : 'Monthly stops'} (YY/MM) · Green shows completion, blue shows the rest. Select a month to inspect it. A dash means no schedule records.</p>
   </>
 }
 
