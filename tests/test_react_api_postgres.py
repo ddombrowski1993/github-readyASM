@@ -2960,7 +2960,8 @@ def test_dashboard_recorded_travel_browser(api_environment, monkeypatch):
         conn.exec_driver_sql("""
             insert into fp_member.schedule_items(schedule_id, schedule_date,sequence_number,store_id,employee_id,
                 pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
-            values (1,'2027-01-09',2,1,1,1,'PMT','Canceled',false,now(),now());
+            values (1,'2027-01-09',2,1,2,1,'PMT','Canceled',false,now(),now());
+            update fp_member.employees set full_name='Field Technician' where id=2;
             insert into fp_member.pm_work_order_snapshots(workspace_key, work_order_id, pm_technician,
                 actual_travel_duration_minutes, actual_work_duration_minutes, actual_work_start,
                 first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
@@ -6971,6 +6972,19 @@ def test_pmt_run_register_preview_and_exports(api_environment):
         assert client.get(endpoint + "/3", params=dict(params, page=0)).status_code == 400
         assert client.get(endpoint + "/3", params=dict(params, page=3)).status_code == 400
         assert len(client.get(endpoint + "/3", params=dict(params, format="csv")).text.splitlines()) == 29
+        with api_environment.begin() as c:
+            c.exec_driver_sql("""
+                update fp_member.employees set full_name='Field Technician' where id=2;
+                update fp_member.schedule_items set employee_id=1 where completion_notes='Prior stop';
+            """)
+        second = client.get(endpoint + "/3", params=dict(params, page=2)).json()
+        assert {row["Technician"] for row in second["rows"]} == {"Field Technician · PMT #2"}
+        first = client.get(endpoint + "/3", params=dict(params, search="PMT #1")).json()
+        assert first["total"] == 1 and first["rows"][0]["Technician"] == "Field Technician · PMT #1"
+        tagged = client.get(endpoint + "/3", params=dict(params, format="xlsx"))
+        book = load_workbook(BytesIO(tagged.content), read_only=True)
+        assert {row[4] for row in list(book.active.values)[1:]} == {"Field Technician · PMT #1", "Field Technician · PMT #2"}
+        book.close()
         assert client.get(endpoint.replace("/3/", "/4/") + "/3", params=params).status_code == 403
 
 

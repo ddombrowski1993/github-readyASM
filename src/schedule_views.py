@@ -410,20 +410,39 @@ def agenda(query, group, start=None, end=None, *, exception_register=False):
 
 
 def pmt_run_export(run_id, *, query, page=None, search=""):
+    from src.pmt_schedule_reader import distinguish_technicians
+
     params = {"run_id": int(run_id)}
+    # Resolve shared names across the entire run before search or pagination.
+    roster = query("""
+        select distinct si.employee_id, e.full_name as technician
+        from schedule_items si join employees e on e.id = si.employee_id
+        where si.pmt_schedule_run_id = :run_id and si.work_type = 'PMT'
+    """, params)
+    labels = distinguish_technicians(roster)
+    technician = "e.full_name"
+    if labels is not roster:
+        cases = []
+        for index in labels.index[labels["technician"].ne(roster["technician"])]:
+            key = len(cases)
+            cases.append(f"when :employee{key} then :label{key}")
+            params[f"employee{key}"] = int(labels.at[index, "employee_id"])
+            params[f"label{key}"] = labels.at[index, "technician"]
+        if cases:
+            technician = "case si.employee_id " + " ".join(cases) + " else e.full_name end"
     condition = ""
     pagination = ""
     if page is not None:
         params["offset"] = (page - 1) * 25
         pagination = "limit 25 offset :offset"
         if search:
-            condition = """and strpos(lower(concat_ws(' ', s.store_number, e.full_name, s.address, s.city,
+            condition = f"""and strpos(lower(concat_ws(' ', s.store_number, {technician}, s.address, s.city,
                          s.state, s.zip, si.status, si.cycle_label, si.completion_notes)), lower(:search)) > 0"""
             params["search"] = search
     df = query(
         f"""
         select {"count(*) over() as match_count," if page is not None else ""}
-               si.schedule_date, si.sequence_number, e.full_name as technician,
+               si.schedule_date, si.sequence_number, {technician} as technician,
                s.store_number, s.address, s.city, s.state, s.zip,
                si.status, si.cycle_label, coalesce(si.completion_notes, '') as notes
         from schedule_items si

@@ -345,7 +345,7 @@ function PmtProgress({ workspace, onExpired, navigate }) {
       </div>
       {!!scheduled && detail && <Suspense fallback={<Pending />}>
         <DashboardStops key={[data.month, employee, scope, detail].join('/')} workspace={workspace}
-          month={data.month} employee={employee} scope={scope} stops={detail} onExpired={onExpired}
+          month={data.month} employee={employee} people={people} scope={scope} stops={detail} onExpired={onExpired}
           close={() => setDetail('')} navigate={navigate} />
       </Suspense>}
       <div className="rankings">{visible.map(row => <button className="rank-row pmt-rank" key={String(row.employee_id)}

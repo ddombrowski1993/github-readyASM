@@ -1825,7 +1825,7 @@ def pmt_dashboard_stops(session, month, scope, employee, status, search, page):
         {CURRENT_SCHEDULE if scope == "current" else ""}
         {filters[status]} {employee_clause}
         and (:q='' or strpos(lower(concat_ws(' ', s.store_number, s.store_name, s.city, s.state,
-             e.full_name, r.run_name, si.status)), lower(:q)) > 0)
+             e.full_name || ' · PMT #' || si.employee_id, r.run_name, si.status)), lower(:q)) > 0)
     """
     params = {"start": month, "end": date(month.year + (month.month == 12), month.month % 12 + 1, 1),
               "today": date.today(), "q": search, "offset": (page - 1) * 25,
@@ -1867,7 +1867,7 @@ def recorded_travel(session, slug, month):
 
 
 def pmt_dashboard_summary(session, month, scope="original"):
-    from src.pmt_schedule_reader import PMT_ACTIVE_STATUSES
+    from src.pmt_schedule_reader import PMT_ACTIVE_STATUSES, distinguish_technicians
     from src.schedule_views import CURRENT_SCHEDULE
 
     next_month = date(month.year + (month.month == 12), month.month % 12 + 1, 1)
@@ -1893,6 +1893,10 @@ def pmt_dashboard_summary(session, month, scope="original"):
         order by month, scheduled desc, technician, si.employee_id
     """), {"start": start, "end": next_month, "today": date.today(), "active_statuses": sorted(PMT_ACTIVE_STATUSES)}))
     _published_goals(session, trend)
+    if trend:
+        labels = distinguish_technicians(pd.DataFrame(trend, columns=["employee_id", "technician"]))
+        for row, label in zip(trend, labels["technician"]):
+            row["technician"] = label
     month_key = month.strftime("%Y-%m")
     stats = [row for row in trend if row["month"] == month_key]
     counts = records(session.execute(text("""

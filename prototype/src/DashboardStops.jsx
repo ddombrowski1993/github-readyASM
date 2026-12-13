@@ -3,7 +3,7 @@ import { Button, SearchBox } from './ui'
 import { Grid, Pager } from './workflows'
 import { Pending, useResource } from './live'
 
-export default function DashboardStops({ workspace, month, scope, employee, stops, onExpired, close, navigate }) {
+export default function DashboardStops({ workspace, month, scope, employee, people, stops, onExpired, close, navigate }) {
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
@@ -21,7 +21,9 @@ export default function DashboardStops({ workspace, month, scope, employee, stop
     {!data ? <Pending error={error} /> : <>
       <h3>{month} · {data.total} stops · {data.stores} distinct linked stores</h3>
       <p className="thresholds">Run default is the plan target before overrides. Published target includes the technician’s override when recorded.</p>
-      <Grid id="id" rows={data.rows} columns={{
+      <Grid id="id" rows={data.rows.map(row => ({
+        ...row, technician: people.get(String(row.employee_id)) ?? row.technician,
+      }))} columns={{
         schedule_date: 'Date', sequence_number: 'Order', technician: 'Technician', store_number: 'Store',
         store_name: 'Location', city: 'City', state: 'State', status: 'Stop status', completion_notes: 'Notes',
         run_name: 'Plan', run_status: 'Plan status', default_monthly_target: 'Run default',
