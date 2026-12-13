@@ -65,6 +65,7 @@ const GeographicMap = lazy(() => import('./GeographicMap'))
 const BetMapCompletion = lazy(() => import('./BetServices').then(module => ({default:module.Completion})))
 const PmtSavedMap = lazy(() => import('./PmtSavedMap'))
 const TerritoryRebalance = lazy(() => import('./TerritoryRebalance'))
+const TerritoryScenarios = lazy(()=>import('./TerritoryScenarios'))
 const serviceLabels = { pmt: 'PMT', bet: 'Brand Enhancement', calibration: 'Calibration' }
 
 function exportSelection(rows, service) {
@@ -327,7 +328,10 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
     ...Object.entries(serviceLabels).map(([key, name]) => name + ': ' + ([row[key], row[key + '_team']].filter(Boolean).join(' · ') || 'Unassigned'))]
   if (overview) return <OverviewList path={path} stores={data.stores} revision={revision} refresh={refresh}
     onExpired={onExpired} details={details} close={()=>setOverview(false)} />
-  return <><h1 ref={mapStart}>Areas & Maps</h1><Panel title="Workspace territory map"
+  return <><h1 ref={mapStart}>Areas & Maps</h1>
+  <Suspense fallback={<Pending/>}><TerritoryScenarios key={path} path={path} live={data} onExpired={onExpired} refresh={refresh}
+    initialLayer={service} locked={Boolean(editor)||teamDrawing}>
+  <Panel title="Workspace territory map"
     subtitle={visible.length.toLocaleString() + ' stores with coordinates'}
     action={<SearchBox value={query} onChange={setQuery} placeholder="Search store or address…" />}>
     <div className="filterbar">
@@ -491,7 +495,7 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   {editor && <TerritoryEditor key={editor.id ?? 'new'} area={editor} path={path} stores={visible}
     onExpired={onExpired} onClose={() => setEditor(null)} onSave={() => { setEditor(null); refresh() }} />}
   {showHistory && <TerritoryHistory path={path + '/history?rev=' + revision} onExpired={onExpired} />}
-  </>
+  </TerritoryScenarios></Suspense></>
 }
 
 function AreaRefresh({ layer, path, onSaved, onExpired }) {

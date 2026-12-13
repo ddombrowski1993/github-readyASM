@@ -2553,7 +2553,7 @@ def map_history(request):
 
 async def map_edit(request):
     require_origin(request)
-    limit = 1024 * 1024 if request.path_params["operation"] in ("preview", "assign", "split", "auto") else 4096
+    limit = 1024 * 1024 if request.path_params["operation"] in ("preview", "assign", "split", "auto", "scenarios") else 4096
     return await run_in_threadpool(map_edit_transaction, request, await json_payload(request, limit=limit))
 
 
@@ -2564,6 +2564,12 @@ def map_edit_transaction(request, data):
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         actor = confirm_workspace_access(request, session, actor, slug)
         try:
+            if operation == "scenarios" and not request.path_params.get("territory"):
+                from src.react_scenarios import run
+                result = run(session, request.path_params["workspace"], actor_label, data)
+                response = safe_json(result)
+                session.commit()
+                return response
             if operation in {"preview", "assign"}:
                 edit = territories.store_layers if "targets" in data else territories.manual_assignment
                 result = edit(session, data, actor_label, save=operation == "assign")

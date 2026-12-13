@@ -12618,3 +12618,115 @@ def test_equipment_combined_cycle_scope(api_environment):
         evidence = client.get(path.removesuffix("/planned"), params={"source":"combined"}).json()["scheduled_evidence"]
         assert evidence == {"Field Technician":["2027-01-01"], "Second PMT":["2027-01-01", "2027-05-01"]}
         assert client.get(path.replace("/3/", "/4/"), params={"source":"combined"}).status_code == 403
+
+
+def test_scenario_publication_and_rollback(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src import react_territories
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/map/scenarios"
+    with api_environment.begin() as c:
+        c.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into employees(full_name,role,active,created_at,updated_at)
+              values ('Cal','Calibration',true,now(),now());
+            insert into stores(store_number,active,assigned_pmt_employee_id,created_at,updated_at)
+              values ('202',true,2,now(),now());
+            insert into stores(store_number,active,service_type,created_at,updated_at)
+              values ('303',true,'CODO',now(),now());
+        """)
+    def state():
+        with api_environment.connect() as c:
+            return [tuple(row) for row in c.exec_driver_sql("""
+                select assigned_pmt_employee_id,assigned_pmt_team_id,assigned_brand_team_id,assigned_calibration_employee_id
+                from fp_member.stores order by id""")]
+    initial = state()
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        def call(action, plan=None, status=200, **fields):
+            response = client.post(path, json={**(plan or {}), **fields, "action":action})
+            assert response.status_code == status, (action, response.text[:280])
+            return response.json()
+        for method in ("list","create","assign","review","publish","rollback","history","view"):
+            assert client.post(path.replace("/3/","/4/"),json={"action":method}).status_code == 403
+        current = call("create", initial="live", name="West")
+        empty = call("create", initial="empty", name="Empty")
+        assert len(call("view",empty)["changes"]) == 2
+        assert len(call("view",current)["stores"]) == 2
+        assert not call("view",current)["changes"]
+        old = current
+        current = call("placeholder",current,name="Future technician",target=12, latitude=40,longitude=-82, date="2030-01-01")
+        call("rename",old,status=409,name="Stale")
+        key = next(r["id"] for r in call("view",current)["recipients"] if r["name"]=="Future technician")
+        call("assign",current,stores=[1,1],target=key,status=400)
+        call("assign",current,stores=[3],target=key,status=400)
+        call("assign",current,stores=[1],layer="bet",target=key,status=400)
+        current = call("assign",current,stores=[1],target=key)
+        blocked = call("review",current)
+        assert blocked["blocked"] and len(blocked["schedules"]) == 1
+        call("publish",current,signature=blocked["signature"],confirm=True,status=409)
+        current = call("resolve",current,person=key,target=2)
+        current = call("assign",current,stores=[2],target=1)
+        current = call("assign",current,layer="calibration",stores=[1],target=3)
+        current = call("assign",current,layer="bet",stores=[1],target=None)
+        other = call("duplicate",current,name="Alternate")
+        other = call("assign",other,stores=[2],target=None)
+        assert len(call("view",current,compare=other["id"])["changes"]) == 1
+        assert state() == initial
+        review = call("review",current)
+        assert not review["blocked"] and len(review["changes"]) == 2
+        call("publish",current,signature=review["signature"],status=400)
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=null where id=1")
+        call("publish",current,signature=review["signature"],confirm=True,status=409)
+        conflict = call("review",current)["conflicts"][0]
+        assert conflict["id"] == 1
+        current = call("resolve-conflict",current,store=1,current=conflict["current"],decision="proposed",confirm=True)
+        review = call("review",current)
+        before = state()
+        with monkeypatch.context() as m:
+            original = react_territories.assignment_changes
+            calls = []
+            def fail_second(*args,**kwargs):
+                if calls:
+                    raise ValueError("Simulate failed second assignment")
+                calls.append(1)
+                return original(*args,**kwargs)
+            m.setattr(react_territories,"assignment_changes",fail_second)
+            call("publish",current,signature=review["signature"],confirm=True,status=400)
+            assert calls and state() == before and not call("list")["history"]
+        published = call("publish",current,signature=review["signature"],confirm=True)
+        event = published.pop("event")
+        assert [s[0] for s in state()] == [2,1,None]
+        assert [s[2:] for s in state()] == [s[2:] for s in initial]
+        assert call("history",event=event["id"])["before"] == event["before"]
+        rollback = call("rollback-review",event=event["id"])
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=1 where id=1")
+        call("rollback",event=event["id"],confirm=True,signature=rollback["signature"],status=409)
+        assert call("rollback-review",event=event["id"])["blocked"]
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=2 where id=1")
+        fresh = call("rollback-review",event=event["id"])
+        call("rollback",event=event["id"],confirm=True,signature=fresh["signature"])
+        assert state() == before
+        call("rollback-review",event=event["id"],status=409)
+        assert len(call("list")["history"]) == 2
+        archived = call("archive",published)
+        call("assign",archived,stores=[1],target=2,status=400)
+        call("delete",archived,confirm=True,name="Wrong",status=400)
+        call("delete",archived,confirm=True,name="West")
+        assert len(call("list")["scenarios"]) == 2 and call("history",event=event["id"]) == event
+        with api_environment.connect() as c:
+            assert c.scalar(text("select employee_id from fp_member.schedule_items where store_id=1")) == 1
+            assert c.scalar(text("select count(*) from fp_member.employees")) == 3
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_scenario_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "territory_scenarios.cjs", timeout=480)
+    with api_environment.connect() as c:
+        assert c.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
+        assert c.scalar(text("select count(*) from fp_member.audit_log where action_type like 'Scenario %'")) == 2

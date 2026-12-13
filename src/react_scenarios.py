@@ -1,0 +1,345 @@
+"""Workspace territory proposals. Only reviewed publication and rollback edit live stores."""
+from collections import defaultdict
+from datetime import date, datetime, timezone
+from hashlib import sha256
+import json
+from uuid import uuid4
+
+from sqlalchemy import select, text
+
+from src import react_territories as maps
+from src.models import AuditLog, Employee, ScheduleItem, Store, Team
+from src.scheduler import haversine_miles
+
+LAYERS = maps.LAYERS
+Conflict = maps.TerritoryConflict
+
+
+def digest(value):
+    return sha256(json.dumps(value, sort_keys=True, default=str, allow_nan=False).encode()).hexdigest()
+
+
+def field(data, key, limit=220, required=False):
+    value = data.get(key, "")
+    if not isinstance(value, str) or len(value) > limit or (required and not value.strip()):
+        raise ValueError(f"Check {key.replace('_',' ')} (maximum {limit} characters).")
+    return value.strip()
+
+
+def optional_date(data):
+    label = field(data, "date", 10)
+    return date.fromisoformat(label).isoformat() if label else ""
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def read(session, prefix, identifier):
+    if not isinstance(identifier, str) or len(identifier) != 32 or not identifier.isalnum():
+        raise ValueError("Select a saved scenario or publication.")
+    raw = session.scalar(text("select metadata_value from public.app_metadata where metadata_key=:key"),
+                         {"key": prefix + identifier})
+    if not raw:
+        raise Conflict("This item is unavailable in the selected workspace.")
+    return json.loads(raw)
+
+
+def write(session, prefix, record):
+    session.execute(text("""
+        insert into public.app_metadata(metadata_key, metadata_value, updated_at) values (:key,:value,now())
+        on conflict (metadata_key) do update set metadata_value=excluded.metadata_value, updated_at=now()
+    """), {"key": prefix + record["id"], "value": json.dumps(record, allow_nan=False)})
+
+
+def catalog(session, prefix):
+    return [dict(row) for row in session.execute(text("""
+        select payload->>'id' as id, payload->>'name' as name, payload->>'version' as version,
+               payload->>'actor' as actor, payload->>'time' as time, payload->>'layer' as layer,
+               payload->>'rollback_of' as rollback_of, (payload->>'archived')::boolean as archived
+        from (select cast(metadata_value as json) as payload, updated_at
+              from public.app_metadata where metadata_key like :prefix) items
+        order by updated_at desc
+    """), {"prefix": prefix + "%"}).mappings()]
+
+
+def fields(layer):
+    group = maps.GROUPS[LAYERS[layer]]
+    pair = [group["employee_field"], group["team_field"]]
+    return pair[::-1] if layer == "bet" else pair
+
+
+def state(store, layer):
+    return [getattr(store, name) for name in fields(layer)]
+
+
+def inventory(session):
+    return {str(s.id): s for s in session.scalars(select(Store).where(Store.active.is_(True)).order_by(Store.id))
+            if (s.service_type or "Standard").strip() == "Standard"}
+
+
+def baseline(stores, layer):
+    return {key: state(store, layer) for key, store in stores.items()}
+
+
+def profile(data, layer):
+    lat, lon = data.get("latitude"), data.get("longitude")
+    if lat is not None or lon is not None:
+        for coordinate, bound in ((lat, 90), (lon, 180)):
+            if type(coordinate) not in (float, int) or not -bound <= coordinate <= bound:
+                raise ValueError("Enter both valid home coordinates or leave both blank.")
+    target = data.get("target")
+    if target is not None and (layer != "pmt" or type(target) is not int or not 1 <= target <= 60):
+        raise ValueError("A PMT monthly target must be between 1 and 60.")
+    return dict(name=field(data, "name", required=True), team=field(data, "team"), home=field(data, "home", 400),
+                latitude=lat, longitude=lon, target=target, date=optional_date(data))
+
+
+def people(session, layer, plan):
+    roster = {row["id"]:row for row in maps.options(session)[layer]}
+    if layer != "bet":
+        for employee in session.scalars(select(Employee).where(Employee.active.is_(True))):
+            if employee.id in roster:
+                roster[employee.id].update(latitude=employee.home_latitude, longitude=employee.home_longitude,
+                                           target=employee.monthly_pmt_store_target if layer == "pmt" else None)
+    return {**roster, **plan["people"]}
+
+
+def amend(plan, data, stores, roster, layer):
+    action = data["action"]
+    if action == "placeholder":
+        key = data.get("person")
+        if key is not None and (not isinstance(key,str) or key not in plan["people"]):
+            raise ValueError("Select an existing planning profile.")
+        plan["people"][key or uuid4().hex] = profile(data, layer)
+    elif action == "resolve":
+        person, target = data.get("person"), data.get("target")
+        if not isinstance(person,str) or person not in plan["people"]:
+            raise ValueError("Choose a planning profile to resolve.")
+        if type(target) is not int or target not in roster:
+            raise ValueError("Choose an eligible operational recipient.")
+        for key, value in plan["owners"].items():
+            if value == person:
+                plan["owners"][key] = target
+        del plan["people"][person]
+    elif action == "assign":
+        ids, target = data.get("stores"), data.get("target")
+        if (not isinstance(ids,list) or not ids or any(type(i) is not int or str(i) not in stores for i in ids)
+                or len(set(ids)) != len(ids)):
+            raise ValueError("Select distinct active field-service stores.")
+        if target is not None and (type(target) not in (int,str) or target not in roster):
+            raise ValueError("Choose a recipient from this service layer.")
+        for identifier in ids:
+            key = str(identifier)
+            plan["base"].setdefault(key, state(stores[key], layer))
+            plan["owners"][key] = target
+    elif action == "resolve-conflict":
+        identifier = str(data.get("store"))
+        if identifier not in plan["base"] or data.get("decision") not in ("live","proposed"):
+            raise ValueError("Choose the assignment to keep.")
+        current = state(stores[identifier], layer) if identifier in stores else None
+        if current != data.get("current") or data.get("confirm") is not True:
+            raise Conflict("Review the live assignment and confirm this resolution.")
+        if current is None:
+            if data["decision"] != "live":
+                raise ValueError("This store is no longer eligible. Keep the live inventory.")
+            del plan["base"][identifier], plan["owners"][identifier]
+        else:
+            plan["base"][identifier] = current
+            if data["decision"] == "live":
+                plan["owners"][identifier] = current[0]
+    else:
+        raise ValueError("Choose an available planning action.")
+
+
+def label(roster, key):
+    if key is None:
+        return "Unassigned"
+    return roster.get(key, {}).get("name") or f"Unavailable #{key}"
+
+
+def compare(session, stores, layer, plan, other=None):
+    roster = people(session, layer, plan)
+    previous = people(session, layer, other) if other else roster
+    live = baseline(stores, layer)
+    changes, conflicts = [], []
+    loads = defaultdict(lambda: dict(before=0, after=0, gained=0, lost=0, miles=0, located=0))
+    rows = []
+    for key, store in stores.items():
+        owner = live[key][0]
+        source = other["owners"].get(key, owner) if other else owner
+        target = plan["owners"].get(key, owner)
+        loads[source]["before"] += 1
+        loads[target]["after"] += 1
+        recipient = roster.get(target, {})
+        coords = [recipient.get("latitude"),recipient.get("longitude"),store.latitude,store.longitude]
+        if all(v is not None and abs(v) <= bound for v,bound in zip(coords,(90,180,90,180))):
+            loads[target]["miles"] += haversine_miles(*coords)
+            loads[target]["located"] += 1
+        item = dict(id=store.id, store=store.store_number, city=store.city, address=store.address, state=store.state,
+                    latitude=store.latitude, longitude=store.longitude, source=source, target=target,
+                    before=label(previous, source), after=label(roster, target))
+        rows.append(item)
+        if source != target:
+            changes.append(item)
+            loads[source]["lost"] += 1
+            loads[target]["gained"] += 1
+        if not other and key in plan["base"] and plan["base"][key] != live[key] and target != owner:
+            conflicts.append(dict(id=store.id, store=store.store_number, current=live[key],
+                                  original=label(roster,plan["base"][key][0]), live=item["before"], proposed=item["after"]))
+    for key in plan["owners"].keys() - live.keys():
+        conflicts.append(dict(id=int(key),store=f"ID {key}",current=None,live="Unavailable",
+                              original=label(roster,plan["base"][key][0]),proposed=label(roster,plan["owners"][key])))
+    distribution = []
+    for key, values in loads.items():
+        values["miles"] = round(values["miles"],1) if values["located"] else None
+        distribution.append(dict(id=key, name=label({**previous, **roster},key), target=roster.get(key,{}).get("target"),
+                                 **values))
+    return dict(stores=rows, changes=changes, conflicts=conflicts, distribution=distribution,
+                recipients=[dict(info,id=key) for key,info in roster.items()])
+
+
+def impacts(session, changes):
+    ids = {row["id"] for row in changes}
+    if not ids:
+        return []
+    query = select(ScheduleItem.id, ScheduleItem.store_id, ScheduleItem.schedule_date, ScheduleItem.work_type,
+                   ScheduleItem.status).where(ScheduleItem.store_id.in_(ids)).order_by(ScheduleItem.id)
+    return [dict(row) for row in session.execute(query).mappings()]
+
+
+def publication(session, stores, record, layer, data, actor, events, rollback=None):
+    applying = data["action"] in ("publish", "rollback")
+    if rollback:
+        plan = {"owners":{key:pair[0] for key,pair in rollback["before"].items()},
+                "base":rollback["after"], "people":{}}
+    else:
+        plan = record["layers"][layer]
+    report = compare(session, stores, layer, plan)
+    changes = report["changes"]
+    blocked = []
+    if report["conflicts"]:
+        blocked.append("Resolve changed live assignments before applying this review.")
+    if plan["people"]:
+        blocked.append("Resolve all planning profiles for this layer.")
+    if not changes:
+        blocked.append("There are no assignment changes to apply.")
+    if rollback and any(key not in stores or state(stores[key],layer) != pair for key,pair in rollback["after"].items()):
+        blocked.append("Assignments changed after publication. Rollback would overwrite newer work.")
+    valid = {recipient["id"] for recipient in report["recipients"] if type(recipient["id"]) is int}
+    if any(row["target"] is not None and row["target"] not in valid for row in changes):
+        blocked.append("Choose active operational recipients for all proposed changes.")
+    if layer != "bet":
+        # The live editor can repurpose a same-named team. Do not let scenario
+        # publication change another service's team or reactivate old records.
+        existing = {team.team_name:team for team in session.scalars(select(Team))}
+        targets = {row["target"] for row in changes}
+        for person in report["recipients"]:
+            team = existing.get(person["name"])
+            if person["id"] in targets and team and (not team.active or team.team_type != LAYERS[layer]):
+                blocked.append(f"Review the existing team for {person['name']} before assigning stores.")
+    schedules = impacts(session, changes)
+    before = {str(item["id"]):state(stores[str(item["id"])], layer) for item in changes}
+    signature = digest([record["id"], record["version"], layer, (rollback or {}).get("id"),
+                        before, report, blocked, schedules])
+    if not applying:
+        return {**report, "signature":signature, "blocked":blocked, "schedules":schedules,
+                "name":record["name"], "layer":layer}
+    if data.get("confirm") is not True:
+        raise ValueError("Confirm the reviewed service layer and store changes.")
+    if data.get("signature") != signature or blocked:
+        raise Conflict(" ".join(blocked) or "The review changed. Preview again before applying.")
+    batch = uuid4().hex
+    reason = "Scenario rollback" if rollback else "Scenario publication"
+    maps.track_map_changes(session, reason)
+    grouped = defaultdict(list)
+    for item in changes:
+        store = stores[str(item["id"])]
+        grouped[item["target"]].append({"id":store.id, "version":store.updated_at.isoformat()})
+    for target, versions in grouped.items():
+        payload = {"layer":layer, "stores":versions, "target":target, "confirm":True}
+        updates = maps.assignment_changes(session, payload, actor, save=True, snapshot=False, batch=batch,
+                                           change_source=reason)
+        if len(updates) != len(versions):
+            raise Conflict("Some assignments changed. Review again.")
+    if rollback:
+        # Restore the exact auxiliary team/employee link, including a null link.
+        for key, pair in rollback["before"].items():
+            setattr(stores[key], fields(layer)[1], pair[1])
+    session.flush()
+    after = {key:state(stores[key],layer) for key in before}
+    event = dict(id=batch, name=record["name"], scenario=record["id"], version=record["version"], actor=actor,
+                 layer=layer, time=now(), before=before, after=after, rollback_of=(rollback or {}).get("id"),
+                 changes=[{key:item[key] for key in ("id","store","before","after")} for item in changes])
+    write(session, events, event)
+    session.add(AuditLog(action_type=reason, table_name="stores",
+                         description=f"{actor} · {record['name']} · {layer} · {batch} · {len(before)} stores"))
+    if not rollback:
+        plan["base"] = baseline(stores, layer)
+        plan["owners"] = {key:value[0] for key,value in plan["base"].items()}
+    return {"event":event}
+
+
+def run(session, workspace, actor, data):
+    action = field(data, "action", 28, required=True)
+    prefix = f"hybrid.territory.{int(workspace)}."
+    events = f"hybrid.publication.{int(workspace)}."
+    if action == "list":
+        return {"scenarios":catalog(session, prefix), "history":catalog(session, events)}
+    if action == "history":
+        return read(session, events, data.get("event"))
+    layer = field(data,"layer") or "pmt"
+    if layer not in LAYERS:
+        raise ValueError("Choose a service layer.")
+    if action not in ("view","export","review","rollback-review"):
+        session.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key":prefix})
+    if action in ("publish","rollback"):
+        session.execute(text("lock table employees, teams, stores, map_areas, schedule_items in share row exclusive mode"))
+    stores = inventory(session)
+    if action in ("rollback-review","rollback"):
+        event = read(session, events, data.get("event"))
+        if event["rollback_of"] or any(row["rollback_of"] == event["id"] for row in catalog(session, events)):
+            raise Conflict("Select a publication that has not already been rolled back.")
+        original = dict(id=event["scenario"], version=event["version"], name=event["name"])
+        return publication(session, stores, original, event["layer"], data, actor, events, event)
+    if action == "create":
+        if data.get("initial") not in ("live","empty"):
+            raise ValueError("Choose a live or empty starting map.")
+        record = dict(id=uuid4().hex, archived=False, layers={})
+        for service in LAYERS:
+            base = baseline(stores, service)
+            owners = {key:pair[0] if data["initial"] == "live" else None for key,pair in base.items()}
+            record["layers"][service] = dict(base=base, owners=owners, people={})
+    else:
+        record = read(session, prefix, data.get("id"))
+        if action != "view" and data.get("version") != record["version"]:
+            raise Conflict("This scenario changed. Reload it before editing.")
+        if record["archived"] and action not in ("view","export","restore","duplicate","delete"):
+            raise ValueError("Restore the archived scenario before editing it.")
+    plan = record["layers"][layer]
+    result = {}
+    if action in ("view","export"):
+        other = read(session, prefix, data["compare"])["layers"][layer] if data.get("compare") else None
+        return {**{k:v for k,v in record.items() if k != "layers"}, **compare(session,stores,layer,plan,other)}
+    if action in ("create","duplicate","rename"):
+        if action == "duplicate":
+            record.update(id=uuid4().hex, archived=False)
+        record.update(name=field(data,"name",120,True), description=field(data,"description",1200), date=optional_date(data))
+    elif action in ("archive","restore"):
+        record["archived"] = action == "archive"
+    elif action == "delete":
+        if not record["archived"] or data.get("confirm") is not True or data.get("name") != record["name"]:
+            raise ValueError("Archive first, then enter the exact name to confirm deletion.")
+        session.execute(text("delete from public.app_metadata where metadata_key=:key"), {"key":prefix + record["id"]})
+        session.add(AuditLog(action_type="Scenario deleted", table_name="stores",
+                             description=f"{actor} · {record['name']} · {record['id']}"))
+        return {"deleted":record["id"]}
+    elif action in ("review","publish"):
+        result = publication(session, stores, record, layer, data, actor, events)
+        if action == "review":
+            return result
+    else:
+        amend(plan, data, stores, people(session,layer,plan), layer)
+    record.update(version=uuid4().hex, actor=actor, time=now())
+    write(session,prefix,record)
+    return dict(id=record["id"],version=record["version"],**result)

@@ -443,3 +443,12 @@ td:last-child{border-radius:0 8px 8px 0}
 .technician-route {background:var(--base);border-radius:8px;padding:12px;min-width:0;margin-top:12px}
 .technician-route .button {white-space:normal;max-width:100%;height:auto;min-height:40px}
 .technician-route .route-tools {width:100%;max-width:100%}
+.scenario-controls{border:0;margin:0;padding:0;min-width:0;width:100%}
+.scenario-controls .button{white-space:normal;max-width:100%;height:auto;min-height:40px}
+.scenario-controls details,.scenario-review{margin-block:12px;padding:12px;border:1px solid var(--track);border-radius:7px}
+.scenario-controls summary{cursor:pointer;font-weight:650}
+.scenario-controls .table-wrap{max-height:420px;overflow:auto}
+.scenario-review{border-left:4px solid #dd7409}
+.scenario-status{padding:6px 10px;font-size:.85rem;border-radius:5px;color:white;background:#087758}
+.scenario-status.planning{background:#185cba}
+.scenario-status.review{background:#a84c06}

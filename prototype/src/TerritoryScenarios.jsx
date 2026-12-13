@@ -1,0 +1,275 @@
+import React, {lazy, Suspense, useEffect, useState} from 'react'
+import {Pending, post} from './live'
+import {Button, Select, Panel, SearchBox} from './ui'
+import {Grid, MapDownload, Pager} from './workflows'
+import {assignmentLayer} from './assignmentLayer'
+
+const GeographicMap = lazy(()=>import('./GeographicMap'))
+const layers = {pmt:'PMT', bet:'Brand Enhancement', calibration:'Calibration'}
+const layerOptions = Object.entries(layers).map(([value,label])=>({value,label}))
+const recipient = key=>!key ? null : /^\d+$/.test(key) ? Number(key) : key
+const located = item=>Number.isFinite(item.latitude) && Number.isFinite(item.longitude) &&
+  Math.abs(item.latitude)<=90 && Math.abs(item.longitude)<=180
+const changeColumns = {store:'Store', before:'Previous assignment', after:'Proposed assignment'}
+const name = row=>row.name+(typeof row.id==='string'?' (planning)':' · #'+row.id)
+const input = event=>Object.fromEntries(new FormData(event.currentTarget))
+
+function Metadata({data, create, busy, submit, cancel}) {
+  return <form className="inline-edit" onSubmit={event=>{
+    event.preventDefault()
+    submit({...input(event), action:create?'create':event.nativeEvent.submitter.value})
+  }}>
+    <label>Scenario name<input name="name" required maxLength={120} defaultValue={data?.name}/></label>
+    <label>Description<input name="description" maxLength={1200} defaultValue={data?.description}/></label>
+    <label>Implementation date (optional)<input name="date" type="date" defaultValue={data?.date}/></label>
+    {create && <label>Start from<select name="initial"><option value="live">Live assignments</option>
+      <option value="empty">Empty assignments with current stores</option></select></label>}
+    {!data?.archived && <Button type="submit" variant="primary" disabled={busy} value="rename">{create?'Create scenario':'Save details'}</Button>}
+    {!create && <Button type="submit" value="duplicate" disabled={busy}>Duplicate scenario</Button>}
+    <Button type="button" disabled={busy} onClick={cancel}>Cancel</Button>
+  </form>
+}
+
+function Profile({person, layer, recipients, run}) {
+  const choices = recipients.filter(item=>typeof item.id==='number')
+  return <details><summary>{person ? name(person) : '+ Add planning '+(layer==='bet'?'team':'technician')}</summary>
+    <form className="inline-edit" onSubmit={e=>{
+      e.preventDefault()
+      const values=input(e)
+      for (const key of ['target','latitude','longitude']) values[key]=values[key]?Number(values[key]):null
+      run({action:'placeholder',person:person?.id,...values})
+    }}>
+      <label>Planning name<input name="name" required maxLength={220} defaultValue={person?.name}/></label>
+      <label>Home or base<input name="home" defaultValue={person?.home}/></label>
+      <label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" defaultValue={person?.latitude}/></label>
+      <label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" defaultValue={person?.longitude}/></label>
+      <label>Proposed team<input name="team" defaultValue={person?.team}/></label>
+      {layer==='pmt' && <label>Proposed monthly target<input name="target" type="number" min="1" max="60" defaultValue={person?.target}/></label>}
+      <label>Anticipated start<input name="date" type="date" defaultValue={person?.date}/></label>
+      <Button type="submit">Save planning profile</Button>
+    </form>
+    {person && <form className="inline-edit" onSubmit={e=>{
+      e.preventDefault()
+      if(window.confirm('Replace this placeholder throughout the proposed layer?')) run({action:'resolve',person:person.id,target:Number(input(e).target)})
+    }}>
+      <label>Operational recipient<select name="target" required><option value="">Select an existing recipient</option>
+        {choices.map(row=><option key={row.id} value={row.id}>{name(row)}</option>)}</select></label>
+      <Button type="submit">Resolve placeholder</Button>
+    </form>}
+  </details>
+}
+
+function download(data,layer) {
+  const cell=value=>'"'+String(value??'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"'
+  const rows=[['Scenario','Service','Store','Address','City','State','Previous assignment','Proposed assignment'],
+    ...data.stores.map(r=>[data.name,layers[layer],r.store,r.address,r.city,r.state,r.before,r.after])]
+  const url=URL.createObjectURL(new Blob([rows.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}))
+  const link=document.createElement('a')
+  link.href=url
+  link.download=layer+'-scenario.csv'
+  link.click()
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+
+function PlanningMap({data, live, layer, run, comparing}) {
+  const [query, search]=useState('')
+  const [selected, choose]=useState([])
+  const [filter, narrow]=useState('*')
+  const [target, assign]=useState('*')
+  const [page, go]=useState(1)
+  const [homes, show]=useState(false)
+  const bet=layer==='bet'
+  const key=bet?'bet_team':layer
+  const stores=data.stores.map(row=>({...row,store_number:row.store,eligible:true,[key]:row.after,[key+'_id']:row.target}))
+  const {technicians,areas,owner,color}=assignmentLayer({stores,areas:live.areas},layer,layers[layer])
+  const visible=stores.filter(row=>(filter==='*'||(filter==='changed'?row.target!==row.source:String(row.target??'')===filter)) &&
+    [row.store,row.city,row.address,row.state].some(value=>String(value??'').toLowerCase().includes(query.trim().toLowerCase())))
+  const mapped=visible.filter(located)
+  const visibleIds=new Set(visible.map(row=>row.id))
+  const chosen=selected.filter(id=>visibleIds.has(id))
+  const toggle=id=>choose(chosen.includes(id)?chosen.filter(key=>key!==id):[...chosen,id])
+  const choices=data.recipients.map(row=>({value:String(row.id),label:name(row)}))
+  const bases=homes?data.recipients.filter(located):[]
+  const details=row=>[row.address,row.city,row.state,'Previous · '+row.before,'Proposed · '+row.after]
+  return <>
+    <p>{stores.length} eligible stores · {visible.length} visible · {mapped.length} mapped · {visible.length-mapped.length} missing coordinates.
+      Orange outlines mark selections. Black targets are unassigned. Boundaries show the current live territories.</p>
+    <div className="filterbar">
+      <SearchBox placeholder="Find scenario store" value={query} onChange={value=>{search(value);go(1);choose([])}}/>
+      <Select label="Show assignments" value={filter} options={[{value:'*',label:'All eligible stores'},{value:'changed',label:'Changed stores'},
+        {value:'',label:'Unassigned stores'},...choices]} onChange={value=>{narrow(value);go(1);choose([])}}/>
+      <label className="checkbox-row"><input type="checkbox" checked={homes} onChange={e=>show(e.target.checked)}/>Show bases and include in map download</label>
+      <MapDownload title={data.name+' · '+layers[layer]} filename={layer+'-scenario.html'} stores={mapped} areas={areas} bases={bases}
+        color={color} selected={chosen} details={details} label={row=>row.after}>Download planning map</MapDownload>
+      <Button onClick={async()=>{const fresh=await run({action:'export',compare:comparing});if(fresh)download(fresh,layer)}}>Download all proposed assignments</Button>
+    </div>
+    <Suspense fallback={<Pending/>}><GeographicMap title="Scenario assignment map" areas={areas} stores={mapped} bases={bases}
+      selected={chosen} onSelection={choose} onStore={toggle} colorFor={color} targetFor={row=>!owner(row)} describe={details}
+      fitKey={JSON.stringify([layer,query,filter])} focusStores={!!query}/></Suspense>
+    <div className="map-legend">{technicians.map(t=><span key={t.value}><i style={{background:t.color}}/>{t.label}</span>)}</div>
+    {!data.archived && !comparing && <div className="filterbar">
+      <Button onClick={()=>choose([...visibleIds])}>Select visible stores</Button>
+      <Button onClick={()=>choose([])}>Clear selection</Button>
+      <Select label="Proposed recipient" value={target} onChange={assign}
+        options={[{value:'*',label:'Choose recipient'},{value:'',label:'Unassign'},...choices]}/>
+      <Button variant="primary" disabled={!chosen.length || target==='*'} onClick={async()=>{
+        if(await run({action:'assign',stores:chosen,target:recipient(target)})) {choose([]);assign('*');go(1)}
+      }}>Save {chosen.length} proposed assignments</Button>
+    </div>}
+    <details><summary>Store list including unmapped locations</summary>
+      <Grid id="id" rows={visible.slice((page-1)*25,page*25).map(row=>({...row,location:located(row)?'Mapped':'Missing coordinates'}))}
+        columns={{...changeColumns,city:'City',location:'Location'}} action={row=>
+          <Button aria-pressed={chosen.includes(row.id)} onClick={()=>toggle(row.id)}>{chosen.includes(row.id)?'Deselect':'Select'} store {row.store}</Button>}/>
+      <Pager page={page} total={visible.length} setPage={go}/>
+    </details>
+  </>
+}
+
+function Comparison({data}) {
+  return <>
+    <h3>{data.changes.length} proposed assignment changes</h3>
+    <Grid rows={data.distribution} columns={{name:'Recipient',before:'Before',after:'Proposed',gained:'Gained',lost:'Lost',target:'Monthly target',
+      located:'Measured stores',miles:'Miles from base'}}/>
+    <p>Distance sums straight-line trips from each available base to each assigned store. It excludes returns, routes and stores missing coordinates.</p>
+    <details><summary>Changed stores and recipients</summary>
+      <Grid rows={data.changes} columns={changeColumns} id="id"/>
+    </details>
+  </>
+}
+
+function Review({review, submit, close}) {
+  const [confirmed, confirm]=useState(false)
+  const rollback=Boolean(review.event)
+  return <section className="scenario-review" aria-label="Assignment review">
+    <h3>{rollback?'Rollback':'Publication'} review · {review.name} · {layers[review.layer]}</h3>
+    <Comparison data={review}/>
+    <p>{review.schedules.length} schedule records reference these stores across all services. All saved schedules will be preserved.</p>
+    {!!review.schedules.length && <details><summary>Related schedule records</summary>
+      <Grid id="id" rows={review.schedules} columns={{id:'Item',store_id:'Store ID',work_type:'Service',schedule_date:'Date',status:'Status'}}/>
+    </details>}
+    {review.blocked.map(issue=><p key={issue} role="alert">{issue}</p>)}
+    {!review.blocked.length && <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={e=>confirm(e.target.checked)}/>
+      I reviewed these {layers[review.layer]} changes and authorize updating live assignments now.</label>}
+    <div className="filterbar">
+      <Button disabled={!confirmed || !!review.blocked.length} variant="primary" onClick={()=>submit({
+        action:rollback?'rollback':'publish',signature:review.signature,confirm:true,event:review.event
+      })}>{rollback?'Confirm rollback':'Publish reviewed layer'}</Button>
+      <Button onClick={close}>Close review</Button>
+    </div>
+  </section>
+}
+
+export default function TerritoryScenarios({path, live, onExpired, refresh, initialLayer, locked, children}) {
+  const [catalog, list]=useState({scenarios:[],history:[]})
+  const [id, select]=useState('')
+  const [layer, change]=useState(initialLayer)
+  const [compare, contrast]=useState('')
+  const [data, display]=useState(null)
+  const [busy, wait]=useState(false)
+  const [error, fail]=useState('')
+  const [message, notify]=useState('')
+  const [review, inspect]=useState(null)
+  const [event, history]=useState(null)
+  const [editing, edit]=useState(false)
+  const endpoint=path+'/scenarios'
+  const call=values=>post(endpoint,values)
+  async function request(callback) {
+    if(busy) return
+    wait(true); fail(''); notify('')
+    try {return await callback()}
+    catch(e) {
+      if(e.status===401) onExpired()
+      else fail(e.message)
+    } finally {wait(false)}
+  }
+  useEffect(()=>{request(async()=>list(await call({action:'list'})))},[path])
+  async function load(next,service=layer,other='') {
+    const value = !next || next==='new' ? null : await call({action:'view',id:next,layer:service,compare:other})
+    select(next); change(service); contrast(other); display(value); inspect(null); edit(false); history(null)
+  }
+  async function run(values) {
+    return request(async()=>{
+      const result=await call({id,layer,version:data?.version,...values})
+      if(values.action==='history') return history(result)
+      if(values.action==='review'||values.action==='rollback-review') {
+        inspect({...result,event:values.event})
+        return
+      }
+      if(values.action==='export') return result
+      if(result.event) refresh()
+      const next=result.deleted?'':result.id||id
+      const items=await call({action:'list'})
+      list(items)
+      await load(next)
+      notify(result.event?'Live assignments updated. Existing schedules were preserved.':
+        result.deleted?'Archived scenario deleted. Publication records retained.':'Scenario saved. Live assignments are unchanged.')
+      return result
+    })
+  }
+  function navigate(next,service,other) {
+    if((editing||id==='new') && !window.confirm('Discard the unsaved scenario form?')) return
+    request(()=>load(next,service,other))
+  }
+  const options=catalog.scenarios.map(row=>({value:row.id,label:row.name+(row.archived?' (archived)':'')}))
+  const unresolved=data?.recipients.filter(person=>typeof person.id==='string') || []
+  return <>
+    <Panel title={review?'Review live changes':id?'Territory planning':'Live Assignment Map'}>
+      <fieldset disabled={busy} className="scenario-controls">
+        <div className="filterbar">
+          <Select label="Assignment map" value={id} disabled={locked||!!review}
+            options={[{value:'',label:'Live Assignment Map'},...options,{value:'new',label:'Create New Scenario'}]}
+            onChange={value=>navigate(value)}/>
+          <strong className={'scenario-status '+(review?'review':id?'planning':'live')}>{review?'Review':id?'Planning only':'Live'}</strong>
+          {data && !review && <>
+            <Select label="Planning service" value={layer} onChange={value=>navigate(id,value,compare)} options={layerOptions}/>
+            <Select label="Compare with" value={compare} onChange={value=>navigate(id,layer,value)}
+              options={[{value:'',label:'Live assignments'},...options.filter(item=>item.value!==id)]}/>
+            <Button onClick={()=>edit(!editing)}>{editing?'Close details':'Edit or duplicate scenario'}</Button>
+            <Button onClick={()=>run({action:data.archived?'restore':'archive'})}>{data.archived?'Restore scenario':'Archive scenario'}</Button>
+            {data.archived && <Button onClick={()=>{
+              const entered=window.prompt('Delete this archived scenario? Enter its exact name to confirm.')
+              if(entered) run({action:'delete',confirm:true,name:entered})
+            }}>Delete archived scenario</Button>}
+          </>}
+        </div>
+        {error && <p role="alert">{error} <Button onClick={()=>request(async()=>{
+          list(await call({action:'list'}));await load('')
+        })}>Reload live assignments</Button></p>}
+        {message && <p role="status">{message}</p>}
+        {busy && <p role="status">Checking workspace assignments…</p>}
+        {review ? <Review review={review} submit={run} close={()=>inspect(null)}/> : <>
+          {(id==='new'||editing) && <Metadata data={data} create={id==='new'} busy={busy} submit={run} cancel={()=>navigate(data?id:'')}/>}
+          {data && <>
+            <p>{data.description} {data.date && ' · Implementation planned for '+data.date} · {data.archived?'Archived':'Last saved by '+data.actor}
+              {' · '}{new Date(data.time).toLocaleString()}</p>
+            {compare && <p>Comparing saved proposals. Select Live assignments to edit or publish.</p>}
+            <Comparison data={data}/>
+            {!compare && !data.archived && <>
+              <h3>Planning profiles · {unresolved.length} unresolved</h3>
+              <p>These people and teams exist only here. Resolve each to an active recipient before publication.</p>
+              {[...unresolved,null].map(row=><Profile key={(row?.id||'new')+layer+data.id} person={row} layer={layer}
+                recipients={data.recipients} run={run}/>)}
+              {data.conflicts.map(row=><div key={row.id} className="scenario-review">
+                <p role="alert">Store {row.store} changed from {row.original} to {row.live}. Proposed · {row.proposed}</p>
+                {['live','proposed'].map(decision=><Button key={decision} disabled={!row.current&&decision==='proposed'}
+                  onClick={()=>{if(window.confirm('Use this '+decision+' assignment for the next review?')) run({
+                    action:'resolve-conflict',decision,store:row.id,current:row.current,confirm:true})}}>Keep {decision} assignment</Button>)}
+              </div>)}
+              <Button variant="primary" onClick={()=>run({action:'review'})}>Review {layers[layer]} publication</Button>
+            </>}
+            <PlanningMap key={id+layer+compare} data={data} live={live} layer={layer} run={run} comparing={!!compare}/>
+          </>}
+          {catalog.history.length>0 && <details><summary>Assignment publications and rollback history</summary>
+            <Grid rows={catalog.history.map(row=>({...row,kind:row.rollback_of?'Rollback':'Publication'}))}
+              columns={{name:'Scenario',layer:'Layer',kind:'Action',actor:'By',time:'Time'}} id="id"
+              action={row=><><Button onClick={()=>run({action:'history',event:row.id})}>View changes</Button>
+                {!row.rollback_of && !catalog.history.some(h=>h.rollback_of===row.id) &&
+                <Button onClick={()=>run({action:'rollback-review',event:row.id})}>Preview rollback</Button>}</>}/>
+            {event && <><h3>{event.name} · {event.time}</h3><Grid rows={event.changes} id="id" columns={changeColumns}/></>}
+          </details>}
+        </>}
+      </fieldset>
+    </Panel>
+    {!id && !review && children}
+  </>
+}
