@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import fnmatch
 import re
 import traceback
@@ -779,7 +780,45 @@ def preview_summary(mapped, review):
     }
 
 
+def _workspace_patterns(kind=None, name=None, mapping=None):
+    """The comparison pages share React's private mappings, never the global file."""
+    import streamlit as st
+    from sqlalchemy import text
+    from src.auth import _engine, _safe_identifier, accessible_accounts, get_effective_account_context
+    from src.store_import_mapping import save_store_pattern, store_patterns
+
+    if not st.session_state.get("authenticated") or st.session_state.get("manager_rollup_active"):
+        raise PermissionError
+    context = get_effective_account_context()
+    actor = context["authenticated_user_id"]
+    workspace = context["effective_user_id"]
+    slug = context["effective_account_slug"]
+    with _engine().begin() as connection:
+        accounts = connection.execute(text("""
+            select id, account_slug, account_role, manager_user_id, coalesce(active,1) as active
+            from public.app_users
+        """)).mappings().all()
+        user = next((row for row in accounts if row.id == actor and row.active), None)
+        if not user or not slug or not any(
+            row.id == workspace and row.account_slug == slug
+            for row in accessible_accounts(accounts, actor, user.account_role)
+        ):
+            raise PermissionError
+        schema = _safe_identifier(f"fp_{slug}")
+        if kind is None:
+            return {key: store_patterns(connection, workspace, schema, key) for key in ("stores", "employees")}
+        return save_store_pattern(connection, workspace, schema, name, mapping, kind)
+
+
 def load_saved_mappings():
+    if os.getenv("FIELD_PLANNER_HYBRID") == "true":
+        import streamlit as st
+        from sqlalchemy.exc import SQLAlchemyError
+        try:
+            return _workspace_patterns()
+        except (PermissionError, SQLAlchemyError, OSError, ValueError):
+            st.warning("Saved mappings are unavailable for this workspace. Review detected columns before importing.")
+            return {}
     if not MAPPING_PATH.exists():
         return {}
     try:
@@ -789,6 +828,17 @@ def load_saved_mappings():
 
 
 def save_mapping_pattern(import_type, name, mapping):
+    if os.getenv("FIELD_PLANNER_HYBRID") == "true":
+        import streamlit as st
+        from sqlalchemy.exc import SQLAlchemyError
+        try:
+            storage = _workspace_patterns(import_type, name, mapping)
+        except (PermissionError, SQLAlchemyError, OSError, ValueError):
+            st.warning("The import finished, but the column mapping could not be saved. Check the workspace and mapping name.")
+            return
+        if storage == "file":
+            st.warning("Mapping saved in temporary workspace files. A service restart can remove it.")
+        return
     saved = load_saved_mappings()
     saved.setdefault(import_type, {})[name] = mapping
     MAPPING_PATH.parent.mkdir(exist_ok=True)

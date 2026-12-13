@@ -193,6 +193,49 @@ def test_store_workbook_preview_preserves_detection_and_remapping(api_environmen
         assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
 
 
+@pytest.mark.parametrize("durable", [False, True])
+def test_hybrid_workbook_mappings(api_environment, monkeypatch, tmp_path, durable):
+    from streamlit.testing.v1 import AppTest
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src import smart_import
+
+    monkeypatch.setenv("FIELD_PLANNER_HYBRID", "true")
+    monkeypatch.setattr("src.auth._engine", lambda: api_environment)
+    monkeypatch.setattr("src.store_import_mapping.PATTERN_DIRECTORY", tmp_path / "private")
+    monkeypatch.setattr(smart_import, "MAPPING_PATH", tmp_path / "global.json")
+    smart_import.MAPPING_PATH.write_text('{"stores":{"private legacy":{"store_number":"Hidden"}}}')
+    if durable:
+        with api_environment.begin() as conn:
+            for kind in ("employee", "store"):
+                conn.exec_driver_sql(Path(f"database_migrations/react_{kind}_import_patterns.sql").read_text())
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        assert client.post(base+"store-import/patterns", json={"name":"Local","mapping":{"store_number":"Site"}}).is_success
+        for actor, workspace, slug, allowed in [(3,3,"member",True),(2,3,"member",True),(1,3,"member",True),
+                                                 (4,3,"member",False),(3,4,"member",False),(5,3,"member",False)]:
+            app = AppTest.from_string(f"""
+import streamlit as st
+from src.smart_import import load_saved_mappings, save_mapping_pattern
+st.session_state.update(authenticated=True, authenticated_user_id={actor}, effective_user_id={workspace},
+                        effective_account_slug={slug!r})
+st.session_state["patterns"] = load_saved_mappings()
+save_mapping_pattern("employees", "Roster{actor}", {{"full_name":"Tech"}})
+""").run()
+            assert not app.exception
+            patterns = app.session_state["patterns"]
+            if allowed:
+                assert patterns["stores"] == {"Local":{"store_number":"Site"}}
+                assert bool(app.warning) is not durable
+            else:
+                assert patterns == {} and app.warning
+        assert client.get(base+"employee-import/patterns").json() == {
+            f"Roster{actor}":{"full_name":"Tech"} for actor in (3,2,1)}
+    assert "Roster" not in smart_import.MAPPING_PATH.read_text()
+
+
 def test_store_template_matches_streamlit(api_environment, monkeypatch):
     from contextlib import contextmanager
     import pandas as pd

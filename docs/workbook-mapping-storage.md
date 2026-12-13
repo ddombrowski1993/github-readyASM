@@ -1,6 +1,8 @@
 # Workbook mapping storage
 
-The React import forms use separate, workspace-owned mappings for Employees and Stores. The two optional tables hold column names only. They preserve named mappings across Render restarts. Neither is created at startup. The legacy interface remains compatible and keeps its own mappings.
+React and the same-origin Streamlit comparison forms share workspace-owned column mappings for Employees and Stores. The two optional tables preserve named mappings across Render restarts. Neither is created at startup. The independent Streamlit site keeps its own mapping file.
+
+Older global mappings lack a workspace owner. The hybrid app leaves that file untouched and does not display it to other accounts. To reuse a format, select the intended workspace, preview the original workbook, check Advanced column mapping and save the mapping there. Do this separately for each authorized workspace.
 
 ## Before any production change
 
