@@ -147,7 +147,44 @@ def _guard_removal(session, name, ids, installed):
                 raise TerritoryConflict("A map area still references a store that would be removed.")
 
 
-def latest(session, schema, actor, payload=None, *, slug=None):
+def _analytics_review(row, saved, slug, export):
+    """A legacy flush saved the run header before the undo point. Never replay a partial import."""
+    from src.models import PMWorkOrderSnapshot, PMWorkOrderChangeEvent
+    from src.react_workflows import WORK_ORDER_EXPORT_SIZE, work_order_workbook
+
+    models = {"orders": PMWorkOrderSnapshot, "events": PMWorkOrderChangeEvent}
+    if not slug or set(saved) - {model.__tablename__ for model in models.values()}:
+        raise TerritoryConflict(INCOMPATIBLE)
+    version = sha256(f"{slug}/{row['id']}/".encode() + row["snapshot_json"].encode()).hexdigest()
+    counts = {}
+    for key, model in models.items():
+        table = model.__tablename__
+        if table not in saved:
+            continue
+        records = saved[table]
+        if not isinstance(records, list) or any(not isinstance(item, dict) or not item.get("workspace_key")
+                                                or not item.get("work_order_id") for item in records):
+            raise TerritoryConflict(INCOMPATIBLE)
+        matching = [item for item in records if item["workspace_key"] == slug]
+        counts[key] = len(matching)
+        if matching and export is not None and export.startswith(f"{key}-{version}-"):
+            part = export.removeprefix(f"{key}-{version}-")
+            if not part.isascii() or not part.isdigit() or len(part) > 6 or int(part) < 1:
+                raise TerritoryConflict(INCOMPATIBLE)
+            offset = (int(part) - 1) * WORK_ORDER_EXPORT_SIZE
+            if offset >= len(matching):
+                raise TerritoryConflict(INCOMPATIBLE)
+            matching = matching[offset:offset + WORK_ORDER_EXPORT_SIZE]
+            columns = [column.name for column in model.__table__.columns
+                       if column.name not in {"workspace_key", "source_hash"}]
+            return work_order_workbook(columns, ({name: item.get(name) for name in columns} for item in matching))
+    if export is not None:
+        raise TerritoryConflict("Review the current undo point before downloading.")
+    return {"available": True, "label": row["action_label"], "created": row["created_at"],
+            "analytics": counts, "part_size": WORK_ORDER_EXPORT_SIZE, "version": version}
+
+
+def latest(session, schema, actor, payload=None, *, slug=None, export=None):
     applying = payload is not None
     inspector = inspect(session.connection())
     installed = set(inspector.get_table_names(schema=schema))
@@ -160,13 +197,20 @@ def latest(session, schema, actor, payload=None, *, slug=None):
         select id, action_label, created_at, table_names, snapshot_json from undo_snapshots order by id desc limit 1
     """)).mappings().first() if "undo_snapshots" in installed else None
     if not row:
-        if applying:
+        if applying or export is not None:
             raise TerritoryConflict("No undo point remains. Refresh the list.")
         return {"available": False}
     try:
         saved = json.loads(row["snapshot_json"])
     except (ValueError, TypeError):
         raise TerritoryConflict(INCOMPATIBLE) from None
+    if (row["action_label"] == "PM work order upload" and isinstance(saved, dict)
+            and "pm_work_order_snapshots" in saved):
+        if applying:
+            raise TerritoryConflict("The legacy undo point lacks upload history. Nothing was changed.")
+        return _analytics_review(row, saved, slug, export)
+    if export is not None:
+        raise TerritoryConflict("Review the current undo point before downloading.")
     targeted = isinstance(saved, dict) and set(saved) == {SCOPED}
     if targeted:
         saved = saved[SCOPED]

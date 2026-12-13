@@ -25,7 +25,19 @@ export default function WorkspaceUndo({ workspace, name, onExpired, onClose, onR
 
   return <Panel title="Undo last change" subtitle={name}
     action={<Button disabled={saving} onClick={onClose}>Close review</Button>}>
-    {!data ? <Pending error={error} /> : !data.available ? <p>No undo point saved yet.</p> : <>
+    {!data ? <Pending error={error} /> : !data.available ? <p>No undo point saved yet.</p> : data.analytics ? <>
+      <h3>Work order upload · {new Date(data.created + 'Z').toLocaleString()}</h3>
+      <p role="alert">This legacy backup lacks upload history. Restoring it would leave reports inconsistent.
+        You can download the prior records for review. Your current reports stay unchanged.</p>
+      <div className="filterbar">{Object.entries(data.analytics).map(([key, count]) => {
+        const label = key === 'orders' ? 'work orders' : 'change events'
+        const parts = Math.ceil(count / data.part_size)
+        return count ? Array.from({ length: parts }, (_, index) =>
+          <a key={key + index} className="button" download href={'/api/' + path + '?recovery=' + key + '-' + data.version + '-' + (index + 1)}>
+            Download {count.toLocaleString()} prior {label} · Excel{parts > 1 && ' · Part ' + (index + 1) + ' of ' + parts}</a>
+        ) : <span key={key}>No prior {label}</span>
+      })}</div>
+    </> : <>
       <h3>{data.label}</h3>
       <p>Saved {new Date(data.created + 'Z').toLocaleString()}. {data.targeted
         ? 'Only records changed by this schedule action will be restored. Later edits to those records block undo.'

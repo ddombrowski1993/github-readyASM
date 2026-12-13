@@ -9414,6 +9414,47 @@ def test_work_order_duration_rules_persist_and_are_workspace_scoped(api_environm
             assert conn.scalar(text("select rule_name from fp_member.pm_work_order_duration_rules")) == "Keep"
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_prior_analytics_recovery_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.database import write_undo_snapshot
+    from src.react_api import create_app
+
+    monkeypatch.setenv("FIELD_PLANNER_ORDER_FIXTURE", str(tmp_path))
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into pm_work_order_change_events
+                (workspace_key,work_order_id,event_type,new_value,detected_at,created_at,updated_at)
+            select workspace_key,work_order_id,'STATUS_CHANGED','=1+1',now(),now(),now()
+            from pm_work_order_snapshots
+        """)
+        write_undo_snapshot(conn, ["pm_work_order_snapshots", "pm_work_order_change_events"], "PM work order upload")
+        conn.exec_driver_sql("update pm_work_order_snapshots set normalized_status='Completed'")
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/undo"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        review = client.get(path).json()
+        assert review["analytics"] == {"orders": 1, "events": 1}
+        for part in ["0", "2", "bad"]:
+            assert client.get(path + "?recovery=orders-" + review["version"] + "-" + part).status_code == 409
+        assert client.get(path + "?recovery=orders-stale").status_code == 409
+        assert client.get("/api/workspaces/4/undo?recovery=orders-" + review["version"]).status_code == 403
+        assert client.post(path, json={"confirmation":"UNDO", "version":review["version"]}).status_code == 409
+    run_browser_workflow(monkeypatch, "prior_analytics.cjs")
+    for role in ["member", "manager", "admin"]:
+        for key, expected in [("orders","Open"), ("events","=1+1")]:
+            sheet = load_workbook(tmp_path / f"{role}-{key}.xlsx")["Report"]
+            rows = list(sheet.values)
+            assert len(rows) == 2 and expected in rows[1] and "WO-member" in rows[1]
+            assert "workspace_key" not in rows[0] and all(cell.data_type != "f" for cell in sheet[2])
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
+        assert conn.scalar(text("select count(*) from fp_member.pm_work_order_snapshots where normalized_status='Completed'")) == 2
+
+
 def test_legacy_undo_incompatible_snapshots_are_preserved(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
