@@ -13,10 +13,16 @@ const origin = 'http://127.0.0.1:' + port
  p.setDefaultTimeout(20000)
  const label=s=>p.getByLabel(s,{exact:true}), button=name=>p.getByRole('button',{name,exact:true})
  await p.route('https://tile.openstreetmap.org/**',r=>r.abort())
- await p.goto(origin + '/?page=Carryover+%26+Backlog&workspace=3')
+ await p.goto(origin + '/?page=dashboard&workspace=3')
  await p.locator('[name=identifier]').fill(user)
  await p.locator('[name=password]').fill('test-password')
- await button('Sign in').click()
+ const [summary] = await Promise.all([p.waitForResponse(r=>r.url().endsWith('/pmt-carryover?summary=dashboard')), button('Sign in').click()])
+ const data = await summary.json()
+ assert.equal(data.totals['Carryover Stores'],user==='member'?1:2)
+ assert.equal(data.details,undefined)
+ await button('Review carryover for Field Technician').click()
+ assert.equal(await label('Technician').inputValue(),'1')
+ assert.equal(await label('Assignment status').inputValue(),'assigned')
 
  const filename='prior.'+({member:'csv',manager:'xlsx',admin:'xls'})[user]
  await button('Import cancelled PM work orders').click()

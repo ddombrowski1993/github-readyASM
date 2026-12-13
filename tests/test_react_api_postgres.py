@@ -3058,6 +3058,12 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         assert backlog_view.status_code == 200
         assert backlog_view.json()["totals"]["Carryover Stores"] == 1
         assert backlog_view.json()["details"][0]["WO Numbers"] == "PM-1001"
+        dashboard_path = backlog + "?summary=dashboard"
+        assert client.get(dashboard_path.replace("/3/", "/4/")).status_code == 403
+        prior = client.get(dashboard_path).json()
+        assert prior["totals"] == backlog_view.json()["totals"]
+        assert [row["employee_id"] for row in prior["summary"]] == [2]
+        assert "PM-1001" not in str(prior)
         assert client.get(backlog, params={"scope": "unassigned"}).json()["details"] == []
         assert client.get(backlog.replace("/3/", "/4/")).status_code == 403
         from openpyxl import load_workbook
@@ -3074,6 +3080,7 @@ def test_real_login_dashboard_and_workspace_isolation(api_environment):
         assert client.post(backlog + "/records/1", json={**review, "confirm": True}, headers=headers).status_code == 200
         assert client.post(backlog + "/records/1", json={**review, "confirm": True}, headers=headers).status_code == 409
         assert client.get(backlog).json()["totals"]["Carryover Stores"] == 0
+        assert client.get(dashboard_path).json()["summary"] == []
         with api_environment.begin() as connection:
             connection.exec_driver_sql("insert into fp_member.stores (store_number, assigned_pmt_employee_id, active, created_at, updated_at) values ('45555', 2, true, now(), now())")
         importer = backlog + "/imports"

@@ -3380,12 +3380,12 @@ function CarryoverMap({ data, fitKey }) {
 
 const BacklogRotation = lazy(() => import('./PmtRotation'))
 
-export function PmtCarryover({ workspace, onExpired }) {
+export function PmtCarryover({ workspace, onExpired, initialTechnician = '', initialScope = 'all' }) {
   const [opened, setOpened] = useState(false)
   const [planning, setPlanning] = useState(false)
   const endpoint = 'workspaces/' + workspace + '/pmt-carryover'
-  const [technician, setTechnician] = useState('')
-  const [scope, setScope] = useState('all')
+  const [technician, setTechnician] = useState(initialTechnician)
+  const [scope, setScope] = useState(initialScope)
   const [input, setInput, query] = useSearch()
   const [showMap, setShowMap] = useState(false)
   const [reviews, setReviews] = useState(false)

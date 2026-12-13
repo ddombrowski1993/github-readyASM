@@ -94,6 +94,7 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
       <WeeklyWork activity={data.activity} navigate={navigate} />
       <Suspense fallback={<Pending />}><DashboardWeather workspace={workspace} role={role} navigate={navigate} onExpired={onExpired} /></Suspense>
       <PmtProgress key={'progress' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />
+      <PriorCycle key={'carryover' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />
       <RecordedTravel key={'travel' + workspace} workspace={workspace} onExpired={onExpired} />
       <PmtReadiness key={'readiness' + revision} workspace={workspace} onExpired={onExpired} navigate={navigate} />
       <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>
@@ -239,6 +240,28 @@ function PmtReadiness({ workspace, onExpired, navigate }) {
   </>
 }
 
+
+function PriorCycle({ workspace, onExpired, navigate }) {
+  const { data, error } = useResource('workspaces/' + workspace + '/pmt-carryover?summary=dashboard', onExpired)
+  if (error || data?.available === false) return <p role="alert">Prior-cycle carryover unavailable. {error}</p>
+  if (!data?.totals['Carryover Stores']) return null
+  const show = (scope = 'all', technician = '') => navigate('Carryover & Backlog', '', { scope, technician })
+  return <Panel title="Prior-cycle carryover" subtitle="Cancelled PM work orders grouped by the store’s current assignment."
+    action={<Button onClick={() => show()}>Review all carryover</Button>}>
+    <div className="stats">
+      {Object.entries(data.totals).map(([label, value], i) =>
+        <Stat key={label} label={label} value={value} icon={i === 1 ? Users : Store}
+          tone={['blue','violet','orange','mint','orange'][i]}
+          onClick={label === 'Unassigned' ? () => show('unassigned') : undefined} />)}
+    </div>
+    <div className="rankings">{data.summary.map(row => <button key={row.employee_id} className="rank-row service-coverage"
+      aria-label={'Review carryover for ' + row['Current PMT']} onClick={() => show('assigned', String(row.employee_id))}>
+      <b>{row['Current PMT']}</b><Progress value={Math.round(100 * row['Carryover Scheduled'] / row['Carryover Stores'])} />
+      <span>{row['Carryover Scheduled']} / {row['Carryover Stores']} scheduled</span>
+      <small>{row['Cancelled WOs']} cancelled work orders · {row['Assigned Stores']} assigned stores</small>
+    </button>)}</div>
+  </Panel>
+}
 
 function RecordedTravel({ workspace, onExpired }) {
   const [open, setOpen] = useState(false)

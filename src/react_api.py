@@ -2282,6 +2282,8 @@ def pmt_carryover_view(request):
     if scope not in {"all", "assigned", "unassigned"} or export_format not in {None, "xlsx", "pdf"}:
         raise ApiError(400, "Choose valid carryover filters.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if request.query_params.get("summary") == "dashboard" and not export_format:
+            return safe_json(react_carryover.dashboard(session))
         overview = react_carryover.overview(session, technician, scope, search,
                                             include_map=not export_format and request.query_params.get("map") == "true")
     if not export_format:

@@ -3,7 +3,7 @@ from datetime import date
 from io import BytesIO
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from src import pmt_carryover as carryover
 from src.database import write_undo_snapshot
@@ -15,6 +15,18 @@ DETAIL_COLUMNS = [
     "Store", "Address", "City", "Current PMT", "Cancelled WOs", "Source Cycle", "Current Schedule Status",
     "Last Completed", "Coordinates", "Previous PM Tech", "WO Numbers", "Priority", "Status",
 ]
+
+
+def dashboard(session):
+    """Keep workbook evidence, store locations and detailed routes out of the dashboard response."""
+    if not session.scalar(text("select to_regclass('pmt_carryover_stores')")):
+        return {"available": False}
+    if not session.scalar(select(PMTCarryoverStore.id).where(PMTCarryoverStore.status == carryover.OPEN).limit(1)):
+        return {"available": True, "totals": carryover.backlog_totals([], []), "summary": []}
+    summary, details, *_ = carryover.load_backlog(session, date.today())
+    rows = [row for row in summary if row["Carryover Stores"]]
+    rows.sort(key=lambda row: (-row["Carryover Stores"], row["employee_id"]))
+    return {"available": True, "totals": carryover.backlog_totals(summary, details), "summary": rows}
 
 
 def overview(session, technician=None, scope="all", search="", *, include_map=False):
