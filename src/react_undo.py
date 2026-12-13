@@ -25,7 +25,7 @@ PMT_TABLES = {"schedules", "schedule_items", "pmt_schedule_runs", "pmt_schedule_
               "map_areas", "pmt_carryover_imports", "pmt_carryover_stores", "employees"}
 
 
-def _pmt_guard(session, run, changes):
+def _pmt_guard(session, run, changes, *, assignment_import=False):
     """A deleted stop has no current row to fingerprint. Check its coverage and ownership too."""
     affected = []
     for name in ("schedule_items", "pmt_schedule_backlog"):
@@ -35,6 +35,24 @@ def _pmt_guard(session, run, changes):
     stores = sorted({row["store_id"] for row in affected if row.get("store_id") is not None})
     people = sorted({row["employee_id"] for row in affected if row.get("employee_id") is not None})
     digest = sha256()
+    # Imported ownership must not be reversed over newly assigned work.
+    if assignment_import:
+        staff = changes.get("employees", {}).get("ids", [])
+        locations = changes.get("stores", {}).get("ids", [])
+        for sql in (
+            """select id, assigned_pmt_employee_id, assigned_brand_employee_id, assigned_calibration_employee_id
+               from stores where assigned_pmt_employee_id=any(:staff) or assigned_brand_employee_id=any(:staff)
+               or assigned_calibration_employee_id=any(:staff) order by id""",
+            """select i.id, i.employee_id, i.store_id, i.schedule_date, i.status from schedule_items i
+               left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+               where (i.employee_id=any(:staff) or (i.work_type='PMT' and i.store_id=any(:locations)))
+                 and (i.work_type is distinct from 'PMT' or lower(trim(coalesce(r.status,''))) <> 'snapshot')
+               order by i.id""",
+            """select id, employee_id, store_id, status from pmt_schedule_backlog
+               where employee_id=any(:staff) or store_id=any(:locations) order by id""",
+        ):
+            for row in session.execute(text(sql), {"staff": staff, "locations": locations}):
+                digest.update(json.dumps(list(row), default=_json_default).encode())
     for sql in (
         "select id, status, cycle_start, cycle_end, store_count from pmt_schedule_runs where id=any(:runs) order by id",
         "select id, active, assigned_pmt_employee_id, service_type from stores where id=any(:stores) order by id",
@@ -62,7 +80,7 @@ def _fingerprint(records):
     return sha256(json.dumps(records, default=_json_default, sort_keys=True).encode()).hexdigest()
 
 
-def track_schedule_changes(session, label, *, pmt_run=None, publication=False):
+def track_schedule_changes(session, label, *, pmt_run=None, publication=False, assignment_import=False):
     """Capture only ORM rows touched by this transaction, including intermediate flushes."""
     original = {}
     tables = PMT_TABLES if pmt_run is not None or publication else SCHEDULE_TABLES
@@ -117,6 +135,11 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False):
         changes = {}
         for name, previous in original.items():
             current = _records(active, name, previous)
+            if assignment_import and name == "employees":
+                # Keep the foreign keys of both assignment audit events intact.
+                for key, record in current.items():
+                    if previous[key] is None:
+                        previous[key] = dict(record, active=False)
             # On undo keep the entire newly published route as read-only history.
             # Existing stops displaced during publication regain their exact prior state.
             if publication:
@@ -149,7 +172,8 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False):
                                         [*rows["before"], *_records(active, table, rows["ids"]).values()]
                                         if row["pmt_schedule_run_id"])
                     scope = sorted(runs)
-                changes["_pmt"] = {"run": scope, "guard": _pmt_guard(active, scope, changes)}
+                changes["_pmt"] = {"run": scope, "assignment_import": assignment_import,
+                                   "guard": _pmt_guard(active, scope, changes, assignment_import=assignment_import)}
             active.execute(text("""
                 insert into undo_snapshots(action_label, table_names, snapshot_json, created_at)
                 values (:label, :names, :payload, now() at time zone 'UTC')
@@ -333,7 +357,7 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
         columns = {column["name"] for column in inspector.get_columns(name, schema=schema)}
         counts, changes[name] = _plan(session, name, saved[name], digest, columns, slug, targeted=targeted)
         summary.append(counts)
-    if pmt and pmt.get("guard") != _pmt_guard(session, pmt["run"], saved):
+    if pmt and pmt.get("guard") != _pmt_guard(session, pmt["run"], saved, assignment_import=pmt.get("assignment_import")):
         raise TerritoryConflict("The PMT plan, store coverage or assignments have changed. Nothing was restored.")
     if not applying:
         return {"available": True, "label": row["action_label"], "created": row["created_at"],
@@ -347,8 +371,10 @@ def latest(session, schema, actor, payload=None, *, slug=None, export=None):
             store = session.get(Store, prior["id"])
             if store is None:
                 raise TerritoryConflict(INCOMPATIBLE)
+            source = ("React PMT assignment undo" if row["action_label"] == "Import PMT store assignments"
+                      else "React PMT publication undo")
             record_pmt_assignment_change(session, store, store.assigned_pmt_employee_id,
-                                         prior["assigned_pmt_employee_id"], "React PMT publication undo",
+                                         prior["assigned_pmt_employee_id"], source,
                                          "Restored", f"undo-{row['id']}", actor=actor["username"])
         session.flush()
     # Both ends can be new or missing. Stage the nullable drop-ship reference

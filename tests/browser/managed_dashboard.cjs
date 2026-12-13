@@ -34,6 +34,8 @@ const assert=require('node:assert/strict')
  await p.getByText(/1 remaining this week/).first().waitFor()
  assert.match(await p.getByRole('button',{name:/Active stores/i}).first().innerText(),/\b2\b/)
  await p.getByText('Managed area comparison',{exact:true}).waitFor()
+ await p.getByText('Off today · 1 active · 2 attendance events',{exact:true}).waitFor()
+ await p.getByRole('columnheader',{name:'Attendance events today'}).waitFor()
  assert.equal(await button('Open area').count(),user==='manager'?1:2)
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
  if(user==='admin'){

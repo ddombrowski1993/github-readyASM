@@ -48,6 +48,19 @@ const assert=require('node:assert/strict')
  await p.reload()
  await route.click()
  assert(await label('Include New Tech '+user).isChecked())
+ if(user==='admin'){
+   for(const prompt of [/The imported plan and completed visits/,/Previous owners and territories/]){
+     await button('Undo last change').click()
+     await p.getByText(prompt).waitFor()
+     await label('Type UNDO to confirm').fill('UNDO')
+     await button('Run undo').click()
+     await p.getByText(/Restored the reviewed workspace/).waitFor()
+     await p.reload()
+   }
+   await button('Import PMT assignments').waitFor()
+   await p.locator('.planning-technicians summary').first().waitFor()
+   assert.equal(await route.count(),0)
+ }
  assert.deepEqual(errors,[])
  console.log(user,width,'PMT assignment import passed')
  await p.close()

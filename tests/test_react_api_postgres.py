@@ -2558,6 +2558,8 @@ def test_large_manager_counts_match_unbatched_report(api_environment):
 def test_managed_dashboard_browser(api_environment, monkeypatch):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
+            insert into fp_member.calloff_pto(employee_id,event_date,event_type,status,created_at,updated_at)
+            values (1,current_date,'PTO','Approved',now(),now()),(1,current_date,'Call-Off','Logged',now(),now());
             insert into fp_member.stores(store_number,active,created_at,updated_at) values (' ',true,now(),now());
             insert into fp_member.schedule_items
                 (schedule_id,schedule_date,sequence_number,store_id,employee_id,work_type,status,rain_delay,created_at,updated_at)
@@ -2575,6 +2577,14 @@ def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):
             UPDATE fp_member.employees SET employee_number='TECH1' WHERE id=1;
             INSERT INTO fp_outside.employees (full_name,employee_number,role,active,created_at,updated_at)
             VALUES ('Other assignment','tech1','PMT',true,now(),now());
+            INSERT INTO fp_member.calloff_pto(employee_id,event_date,end_date,event_type,status,created_at,updated_at)
+            VALUES (1,current_date-1,current_date,'PTO','Approved',now(),now()),
+                   (1,current_date,null,'Call-Off','Logged',now(),now()),
+                   (2,current_date,null,'PTO',' Denied ',now(),now()),
+                   (2,current_date,null,'PTO','Canceled',now(),now()),
+                   (2,current_date-1,null,'PTO','Approved',now(),now());
+            INSERT INTO fp_outside.calloff_pto(employee_id,event_date,event_type,status,created_at,updated_at)
+            SELECT id,current_date,'PTO','Approved',now(),now() FROM fp_outside.employees WHERE employee_number='tech1';
             INSERT INTO fp_outside.stores (store_number, active, created_at, updated_at) VALUES ('OT1',true,now(),now());
             INSERT INTO fp_member.deferred_work_orders (work_order_number,title,status,created_at,updated_at)
             VALUES ('Test Number','Review','Available',now(),now());
@@ -2604,6 +2614,9 @@ def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):
             assert data["totals"]["PMT Completed This Month"] == 1
             assert data["distinct"]["deferred"] == data["distinct"]["employees"] == 1
             assert data["unnumbered"]["employees"] == 1
+            assert data["distinct"]["off"] == 1 and not data["unnumbered"].get("off")
+            assert data["totals"]["Employees Off Today"] == (2 if name == "manager" else 3)
+            assert all(r["Active employees off"] == 1 for r in data["rows"])
             assert client.get(path + "?manager=4").status_code == 403
             if name == "manager":
                 assert [row["id"] for row in data["rows"]] == ["3"]
@@ -3548,7 +3561,15 @@ def test_pmt_assignment_schedule_handoff_browser(api_environment, monkeypatch, t
             join fp_member.schedule_items i on i.store_id=s.id and i.employee_id=e.id
             where i.schedule_date='2031-03-11' order by s.store_number
         """)).all()
-        assert rows == [(n, "New Tech " + u, 40.1, 1, 1) for n, u in zip(("202", "303", "404"), ("member", "manager", "admin"))]
+        assert rows == [(n, "New Tech " + u, 40.1, 1, 1) for n, u in zip(("202", "303"), ("member", "manager"))]
+        assert conn.execute(text("""
+            select s.assigned_pmt_employee_id, s.assigned_brand_team_id, s.assigned_calibration_employee_id,
+                   e.active, r.status from fp_member.stores s
+            join fp_member.schedule_items i on i.store_id=s.id
+            join fp_member.employees e on e.id=i.employee_id
+            join fp_member.pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+            where s.store_number='404' and i.schedule_date='2031-03-11'
+        """)).one() == (1, 1, 1, False, "Snapshot")
 
 
 def test_pmt_assignment_workbook(api_environment):
@@ -3636,6 +3657,8 @@ def test_pmt_assignment_workbook(api_environment):
         assert upload(save | {"signature": "stale"}).status_code == 409
         duplicate = upload({}, payload=b"Store,PMT\n101,Second PMT\n101,Field Technician\n", filename="test.csv")
         assert duplicate.json()["blocked"]
+        tagged = upload({}, payload="Store,PMT\n101,Field Technician · PMT #1\n".encode(), filename="test.csv")
+        assert tagged.status_code == 400 and "Import existing schedule" in tagged.text
         with api_environment.begin() as conn:
             assert conn.scalar(text("select count(*) from fp_member.employees")) == 2
             assert conn.scalar(text("select active from fp_member.employees where id=2")) is False
@@ -3657,6 +3680,19 @@ def test_pmt_assignment_workbook(api_environment):
                 (40.1, -82.4), (40, -82)]
             assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 1
             assert conn.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 1
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set city='Keep edit' where id=3")
+            conn.exec_driver_sql("update fp_member.stores set assigned_calibration_employee_id=3 where id=3")
+        assert client.get("/api/workspaces/3/undo").status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set assigned_calibration_employee_id=null where id=3")
+        _undo_operation(client, {"Origin": origin}, "Import PMT store assignments")
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select city from fp_member.stores where id=3")) == "Keep edit"
+            assert conn.scalars(text("select active from fp_member.employees order by id")).all() == [True, False, False]
+            assert conn.scalars(text("select assigned_pmt_employee_id from fp_member.stores order by id")).all() == [1, 1, 1]
+            assert conn.scalar(text("select count(*) from fp_member.pmt_assignment_changes")) == 4
+            assert conn.scalars(text("select assigned_store_ids from fp_member.map_areas")).all() == ["[1,2,3]"]
 
 
 def test_pmt_import_existing_schedule(api_environment):

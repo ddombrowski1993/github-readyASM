@@ -1,5 +1,6 @@
 """Read-only operational comparisons for authorized manager subtrees."""
 from collections import defaultdict
+from datetime import date
 
 import pandas as pd
 from sqlalchemy import inspect, text
@@ -51,6 +52,12 @@ def managed_dashboard(engine, accounts, actor_id, selected):
                 numbers = session.execute(text("""
                     select 'stores', store_number from stores where active is true
                     union all select 'employees', employee_number from employees where active is true
+                    union all select 'off', e.employee_number from employees e
+                        where e.active is true and exists (
+                            select 1 from calloff_pto c where c.employee_id=e.id
+                            and :today between c.event_date and coalesce(c.end_date,c.event_date)
+                            and lower(trim(coalesce(c.status,''))) not in ('denied','cancelled','canceled')
+                        )
                     union all select 'deferred', work_order_number from deferred_work_orders where status='Available'
                     union all select 'missing', store_number from stores where active is true
                         and (latitude is null or longitude is null)
@@ -58,7 +65,7 @@ def managed_dashboard(engine, accounts, actor_id, selected):
                         and assigned_brand_team_id is null and assigned_pmt_team_id is null
                         and assigned_calibration_team_id is null and assigned_pmt_employee_id is null
                         and assigned_calibration_employee_id is null
-                """), execution_options={"yield_per": 500})
+                """), {"today": date.today()}, execution_options={"yield_per": 500})
                 area_numbers = defaultdict(set)
                 blanks = defaultdict(int)
                 for group, value in numbers:
@@ -77,10 +84,11 @@ def managed_dashboard(engine, accounts, actor_id, selected):
             unnumbered[group] += count
         # Keep account metadata, schema names and individual business numbers off the wire.
         metrics = {key: value for key, value in counts.items() if isinstance(value, (int, float))}
+        metrics["Active employees off"] = len(area_numbers["off"]) + blanks["off"]
         rows.append({**metrics, "id": str(identifier), "Managed Area": label, "Database Status": counts["Database Status"],
                      "Roll-Up Manager": _rollup_manager_label(account, root, areas)})
     totals = manager_rollup_totals(pd.DataFrame(rows)) if rows else None
-    distinct = {key: len(identifiers[key]) for key in ("stores", "employees", "deferred", "missing", "unassigned")}
+    distinct = {key: len(identifiers[key]) for key in ("stores", "employees", "off", "deferred", "missing", "unassigned")}
     return {"rows": rows, "totals": totals, "distinct": distinct, "unnumbered": dict(unnumbered),
             "unavailable": unavailable, "managers": managers}
 

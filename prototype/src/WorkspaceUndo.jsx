@@ -39,6 +39,8 @@ export default function WorkspaceUndo({ workspace, name, onExpired, onClose, onR
       })}</div>
     </> : <>
       <h3>{data.label}</h3>
+      {data.targeted && data.label === 'Import PMT store assignments' && <p>Previous owners and territories will be restored. Newly created technicians will be inactive so their assignment history stays available.</p>}
+      {data.label === 'Import existing PMT schedule' && <p>The imported plan and completed visits will remain in history as a read-only snapshot.</p>}
       {data.label === 'Publish PMT cycle' && <p>The published cycle will remain in history as a read-only snapshot. Displaced stops, backlog and any PMT store transfers from this publication will be reversed together.</p>}
       {data.label === 'Reconcile PMT schedules' && <p>Undo restores the previous routes and backlog. The review snapshots stay in history and store ownership stays unchanged.</p>}
       <p>Saved {new Date(data.created + 'Z').toLocaleString()}. {data.targeted

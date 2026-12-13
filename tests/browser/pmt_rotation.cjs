@@ -44,7 +44,7 @@ const assert=require('node:assert/strict')
  await button('Save published changes').click()
  await p.getByText(/1 stops updated/).waitFor()
  await p.reload()
- await button('Manage published routes').click()
+ assert.equal(await label('Published PMT plan').inputValue(),'1')
  }
  await p.getByText(/1 completed or no longer assigned stops/).click()
  await p.getByText('Completed on 2027-02-03 | Work checked',{exact:true}).waitFor()

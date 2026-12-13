@@ -12,7 +12,7 @@ import pandas as pd
 from sqlalchemy import select
 
 from src import pmt_imports as imports
-from src.database import write_undo_snapshot
+from src.react_undo import track_schedule_changes
 from src.models import AuditLog, Employee, MapArea, Store, Team
 from src.pmt_carryover import lock_import_writes
 from src.pmt_schedule_reader import read_query
@@ -122,6 +122,9 @@ def proposed_people(employees, mapped):
         name = imports.clean(value)
         if not name:
             continue
+        if "· pmt #" in name.casefold():
+            raise ValueError("This file contains schedule identifiers. Use Import existing schedule for routes, "
+                             "or Areas & Maps to assign stores to employees with matching names.")
         keys = imports.employee_name_keys(name)
         if not keys or len(name) > 120 or "\x00" in name:
             raise ValueError("Use technician names with letters or numbers and at most 120 characters.")
@@ -250,8 +253,7 @@ def assignments(session, schema, actor, filename, payload, options, *, temporary
 def save_assignments(session, actor, matched, profiles, stores, coordinates):
     from src.maps import stable_color
 
-    write_undo_snapshot(session.connection(), ["employees", "stores", "teams", "map_areas", "pmt_assignment_changes"],
-                        "Import PMT store assignments")
+    track_schedule_changes(session, "Import PMT store assignments", pmt_run=[], assignment_import=True)
     staff = profiles.fillna("")
     changes = imports.ensure_uploaded_pmt_employees(staff, session_scope=lambda: nullcontext(session), preserve_role=True)
     by_number = {store.store_number: store for store in stores.values()}

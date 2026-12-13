@@ -6,7 +6,7 @@ import { Grid, Pager } from './workflows'
 import ManagedAccountSummary from './ManagedAccountSummary'
 
 const sections = {
-  Operations: ['Active Stores', 'Active Employees', 'Employees Off Today', 'Deferred WOs Available',
+  Operations: ['Active Stores', 'Active Employees', 'Active employees off', 'Employees Off Today', 'Deferred WOs Available',
     'Deferred WOs Completed', 'Open Follow-Ups', 'Overdue Follow-Ups', 'Completed Follow-Ups', 'Schedule Problems', 'Needs Rescheduled'],
   'PMT progress': ['PMT Scheduled This Month', 'PMT Completed This Month', 'PMT Remaining This Month',
     'PMT Not Completed This Month', 'PMT Carryover Stores', 'PMT Stores Not Scheduled', 'PMT Overdue Stores', 'PMT Expected By Today', 'PMT Technicians Behind Pace'],
@@ -50,7 +50,7 @@ function Comparison({ data, openArea }) {
         <small>{scheduled(row) ? done(row) + ' / ' + scheduled(row) : 'No stops'}</small>
         <small>{scheduled(row) - done(row)} without completion</small><small>Open workspace</small>
       </button>)}</div>
-    <Grid rows={rows} id="id" columns={Object.fromEntries(columns.map(name => [name, name]))}
+    <Grid rows={rows} id="id" columns={Object.fromEntries(columns.map(name => [name, name === 'Employees Off Today' ? 'Attendance events today' : name]))}
       action={row => <Button onClick={() => openArea(row.id)}>Open area</Button>} />
     <Pager page={page} setPage={setPage} total={matches.length} />
   </Panel>
@@ -75,7 +75,7 @@ function Overview({ data, navigate, openArea, nested }) {
       </div>
       <Panel title="Field operations" subtitle={data.rows.length + ' available workspaces · Counts follow the original manager report. Overlapping store, employee and available work order numbers count once in the cards above.'}>
         <div className="filterbar">
-          <Button onClick={managed('Call-Off & PTO')} disabled={nested}>Off today · {t['Employees Off Today']}</Button>
+          <Button onClick={managed('Call-Off & PTO')} disabled={nested}>Off today · {total('off')} active · {t['Employees Off Today']} attendance events</Button>
           <Button icon={CalendarDays} onClick={managed('View Schedule')} disabled={nested}>Schedule problems · {t['Schedule Problems']}</Button>
         </div>
         <div className="weekly-services">
