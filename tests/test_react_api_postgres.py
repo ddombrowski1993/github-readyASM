@@ -5457,10 +5457,14 @@ def test_unavailable_mapping_store_import_browser(api_environment, monkeypatch, 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_store_browser_lifecycle(api_environment, monkeypatch, tmp_path):
-    import csv
-    from openpyxl import load_workbook
     with api_environment.begin() as conn:
         conn.exec_driver_sql(Path("database_migrations/react_store_import_patterns.sql").read_text())
+    _store_directory_browser(api_environment, monkeypatch, tmp_path)
+
+
+def _store_directory_browser(api_environment, monkeypatch, tmp_path):
+    import csv
+    from openpyxl import load_workbook
     monkeypatch.setattr("src.store_import_mapping.PATTERN_DIRECTORY", tmp_path)
     monkeypatch.setenv("FIELD_PLANNER_STORE_FIXTURE", str(tmp_path))
     run_browser_workflow(monkeypatch, "store_lifecycle.cjs")
@@ -5486,9 +5490,25 @@ def test_store_browser_lifecycle(api_environment, monkeypatch, tmp_path):
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_employee_import_browser(api_environment, monkeypatch, tmp_path):
-    from openpyxl import load_workbook
     with api_environment.begin() as conn:
         conn.exec_driver_sql(Path("database_migrations/react_employee_import_patterns.sql").read_text())
+    _employee_directory_browser(api_environment, monkeypatch, tmp_path)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+@pytest.mark.parametrize("directory", ["employees", "stores"])
+def test_temporary_directory_browser(api_environment, monkeypatch, tmp_path, directory):
+    monkeypatch.setenv("FIELD_PLANNER_TEMPORARY_MAPPING_FIXTURE", "1")
+    run = _employee_directory_browser if directory == "employees" else _store_directory_browser
+    run(api_environment, monkeypatch, tmp_path)
+    with api_environment.connect() as conn:
+        for kind in ("store", "employee"):
+            assert not inspect(conn).has_table(f"react_{kind}_import_patterns", schema="public")
+        assert conn.scalar(text("select count(*) from fp_outside.stores")) == 1
+
+
+def _employee_directory_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
     monkeypatch.setattr("src.store_import_mapping.PATTERN_DIRECTORY", tmp_path)
     monkeypatch.setenv("FIELD_PLANNER_EMPLOYEE_FIXTURE", str(tmp_path))
     run_browser_workflow(monkeypatch, "employee_import.cjs")

@@ -45,8 +45,9 @@ const origin = 'http://127.0.0.1:' + port
    continue
  }
  await button('Save workbook mapping').click()
- await p.getByRole('link',{name:'View Legacy Interface'}).waitFor()
- await p.getByText('Workbook mapping saved for this workspace.').waitFor()
+ const temporary=process.env.FIELD_PLANNER_TEMPORARY_MAPPING_FIXTURE==='1'
+ await p.getByRole('link',{name:temporary?'Open remaining legacy workflow':'View Legacy Interface'}).waitFor()
+ await p.getByText(temporary?/Mapping saved on this server only/:'Workbook mapping saved for this workspace.').waitFor()
  await p.reload()
  await scan('Site Number')
  await require('./mapping_backup.cjs')(p,user,'store')

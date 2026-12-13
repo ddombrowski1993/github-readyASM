@@ -33,10 +33,11 @@ const origin = 'http://127.0.0.1:' + port
    if(!await mapping.evaluate(d=>d.open))await mapping.locator(':scope > summary').click()
  }
  await scan()
- await p.getByRole('link',{name:'View Legacy Interface'}).waitFor()
+ const temporary=process.env.FIELD_PLANNER_TEMPORARY_MAPPING_FIXTURE==='1'
+ await p.getByRole('link',{name:temporary?'Open remaining legacy workflow':'View Legacy Interface'}).waitFor()
  await label('Mapping name').fill('Vendor '+user)
  await button('Save workbook mapping').click()
- await p.getByText('Workbook mapping saved for this workspace.').waitFor()
+ await p.getByText(temporary?/Mapping saved on this server only/:'Workbook mapping saved for this workspace.').waitFor()
  await p.reload()
  await scan('Full Name')
  await require('./mapping_backup.cjs')(p,user,'employee')
