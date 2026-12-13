@@ -2811,6 +2811,9 @@ def test_dashboard_recorded_travel_browser(api_environment, monkeypatch):
 
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
+            insert into fp_member.schedule_items(schedule_id, schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-09',2,1,1,1,'PMT','Canceled',false,now(),now());
             insert into fp_member.pm_work_order_snapshots(workspace_key, work_order_id, pm_technician,
                 actual_travel_duration_minutes, actual_work_duration_minutes, actual_work_start,
                 first_seen_at, last_seen_at, present_in_latest_upload, created_at, updated_at)
@@ -2883,6 +2886,9 @@ def test_pmt_dashboard_trend_and_target_scope(api_environment):
                 return client.get(endpoint + "&scope=" + scope + "&stops=" + status + suffix)
             assert details("scheduled").json()["total"] == current["scheduled"]
             assert details("remaining").json()["total"] == current["scheduled"] - current["completed"]
+            assert details("cancelled").json()["total"] == first["cancelled"] == 1
+            assert details("active").json()["total"] == second["active"] == 1
+            assert details("active", "&employee=1").json()["total"] == first["active"] == 0
             assert details("exceptions").json()["total"] == current["exceptions"]
             assert details("completed", scope="original").json()["total"] == original["completed"]
             completed = details("completed", "&employee=1&q=101").json()

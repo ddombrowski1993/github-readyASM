@@ -1787,13 +1787,20 @@ def _published_goals(session, rows):
         row["published_target"] = targets.get(row["run_id"], {}).get(str(row["employee_id"]))
 
 
+_PMT_ACTIVE = "coalesce(nullif(lower(trim(si.status)), ''), 'scheduled') = any(:active_statuses)"
+_PMT_CANCELLED = "lower(trim(si.status)) in ('canceled','cancelled')"
+
+
 def pmt_dashboard_stops(session, month, scope, employee, status, search, page):
+    from src.pmt_schedule_reader import PMT_ACTIVE_STATUSES
     from src.schedule_views import CURRENT_SCHEDULE
 
     filters = {
         "scheduled": "",
         "completed": "and si.status='Completed'",
         "remaining": "and si.status is distinct from 'Completed'",
+        "active": "and " + _PMT_ACTIVE,
+        "cancelled": "and " + _PMT_CANCELLED,
         "exceptions": "and si.status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped')",
         "overdue": "and si.schedule_date < :today and si.status in ('Scheduled','Rescheduled') and si.rain_delay is not true",
     }
@@ -1821,7 +1828,7 @@ def pmt_dashboard_stops(session, month, scope, employee, status, search, page):
     """
     params = {"start": month, "end": date(month.year + (month.month == 12), month.month % 12 + 1, 1),
               "today": date.today(), "q": search, "offset": (page - 1) * 25,
-              "employee": employee_id}
+              "employee": employee_id, "active_statuses": sorted(PMT_ACTIVE_STATUSES)}
     totals = session.execute(text("select count(*) as total, count(distinct si.store_id) as stores " + source), params).mappings().one()
     stops = records(session.execute(text("""
         select si.id, si.employee_id, si.schedule_date, si.sequence_number, si.status, si.completion_notes,
@@ -1859,6 +1866,7 @@ def recorded_travel(session, slug, month):
 
 
 def pmt_dashboard_summary(session, month, scope="original"):
+    from src.pmt_schedule_reader import PMT_ACTIVE_STATUSES
     from src.schedule_views import CURRENT_SCHEDULE
 
     next_month = date(month.year + (month.month == 12), month.month % 12 + 1, 1)
@@ -1873,7 +1881,8 @@ def pmt_dashboard_summary(session, month, scope="original"):
                     and min(si.pmt_schedule_run_id) = max(si.pmt_schedule_run_id)
                     then min(si.pmt_schedule_run_id) end as run_id,
                count(*) filter (where si.status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped')) as exceptions,
-               count(*) filter (where si.status = 'Cancelled') as cancelled,
+               count(*) filter (where {_PMT_CANCELLED}) as cancelled,
+               count(*) filter (where {_PMT_ACTIVE}) as active,
                count(*) filter (where si.schedule_date < :today and si.status in ('Scheduled','Rescheduled')
                                  and si.rain_delay is not true) as overdue,
                case when e.active and e.monthly_pmt_store_target > 0 then e.monthly_pmt_store_target end as profile_target
@@ -1881,7 +1890,7 @@ def pmt_dashboard_summary(session, month, scope="original"):
         where si.work_type = 'PMT' and si.schedule_date >= :start and si.schedule_date < :end {schedule_filter}
         group by si.employee_id, e.full_name, e.active, e.monthly_pmt_store_target, to_char(si.schedule_date, 'YYYY-MM')
         order by month, scheduled desc, technician, si.employee_id
-    """), {"start": start, "end": next_month, "today": date.today()}))
+    """), {"start": start, "end": next_month, "today": date.today(), "active_statuses": sorted(PMT_ACTIVE_STATUSES)}))
     _published_goals(session, trend)
     month_key = month.strftime("%Y-%m")
     stats = [row for row in trend if row["month"] == month_key]

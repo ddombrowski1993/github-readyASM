@@ -148,6 +148,7 @@ const pmtSort = {
   'Lowest completion': (a, b) => completion(a) - completion(b),
   'Highest workload': (a, b) => b.scheduled - a.scheduled,
   'Most remaining': (a, b) => (b.scheduled - b.completed) - (a.scheduled - a.completed),
+  'Most active stops': (a, b) => b.active - a.active,
   'Monthly goal attainment': (a, b) => attainment(b) - attainment(a),
   'Published goal attainment': (a, b) => publishedAttainment(b) - publishedAttainment(a),
 }
@@ -334,6 +335,8 @@ function PmtProgress({ workspace, onExpired, navigate }) {
         {Object.entries({
           scheduled: ['Scheduled stops', scheduled], completed: ['Completed stops', completed],
           remaining: ['Stops without completion', scheduled - completed],
+          active: ['Active PMT stops', visible.reduce((n, r) => n + r.active, 0)],
+          cancelled: ['Cancelled stops', visible.reduce((n, r) => n + r.cancelled, 0)],
           exceptions: ['Carryover statuses', visible.reduce((n, r) => n + r.exceptions, 0)],
           overdue: ['Past due scheduled stops', visible.reduce((n, r) => n + r.overdue, 0)],
         }).map(([key, [label, count]]) => <button key={key} disabled={!scheduled} aria-pressed={detail === key}
@@ -349,13 +352,14 @@ function PmtProgress({ workspace, onExpired, navigate }) {
         onClick={() => setEmployee(employee ? '' : String(row.employee_id))} aria-pressed={!!employee}>
         <b>{row.technician}</b><Progress value={Math.round(completion(row) * 100)} />
         <span>{Math.round(completion(row) * 100)}%</span><small>{row.completed} / {row.scheduled}</small>
-        <small>{row.scheduled - row.completed} remaining · {row.exceptions + row.cancelled} exceptions</small>
+        <small>{row.active} active · {row.cancelled} cancelled · {row.exceptions + row.cancelled} exceptions</small>
         <small>{row.profile_target ? row.completed_stores + ' / ' + row.profile_target + ' stores · ' + Math.round(attainment(row) * 100) + '% of current target' : 'Profile target unavailable'}
           <br />{row.published_target ? row.completed_stores + ' / ' + row.published_target + ' stores · ' + Math.round(publishedAttainment(row) * 100) + '% of published target' : 'Published target unavailable'}</small>
       </button>)}</div>
       {!visible.length && <p className="empty">No recorded PMT stops match the selected month and technician.</p>}
       <p className="thresholds">Targets compare distinct completed stores with the current profile and the target recorded at publication.
         Months with multiple plans or no saved target have no single published goal.
+        Stops without completion include skipped and cancelled visits. Active stops follow the scheduler and exclude both.
         Carryover statuses include not completed, needs rescheduling, rescheduled, rain delay and skipped. Exceptions also include cancellations.</p>
       {trend.length > 0 && <PmtTrend month={data.month} trend={trend} onMonth={setMonth} />}
       <div className="filterbar"><Button onClick={() => navigate('PMT Monthly Scheduler')}>Monthly scheduler</Button>
