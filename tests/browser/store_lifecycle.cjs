@@ -36,6 +36,7 @@ const origin = 'http://127.0.0.1:' + port
  await p.getByText('Workbook mapping saved for this workspace.').waitFor()
  await p.reload()
  await scan('Site Number')
+ await require('./mapping_backup.cjs')(p,user,'store')
  await label('Saved mapping').selectOption('Vendor '+user)
  await button('Apply saved mapping').click()
  await p.getByText(/Some saved columns are missing/).waitFor()

@@ -30,7 +30,7 @@ const origin = 'http://127.0.0.1:' + port
    await button('Scan workbook').click()
    const mapping=p.locator('details').filter({has:p.locator('summary',{hasText:'Advanced column mapping'})})
    await mapping.waitFor()
-   if(!await mapping.evaluate(d=>d.open))await mapping.locator('summary').click()
+   if(!await mapping.evaluate(d=>d.open))await mapping.locator(':scope > summary').click()
  }
  await scan()
  await label('Mapping name').fill('Vendor '+user)
@@ -38,6 +38,7 @@ const origin = 'http://127.0.0.1:' + port
  await p.getByText('Workbook mapping saved for this workspace.').waitFor()
  await p.reload()
  await scan('Full Name')
+ await require('./mapping_backup.cjs')(p,user,'employee')
  await label('Saved mapping').selectOption('Vendor '+user)
  await button('Apply saved mapping').click()
  await p.getByText(/Some saved columns are missing/).waitFor()

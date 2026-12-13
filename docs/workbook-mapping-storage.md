@@ -4,6 +4,13 @@ React and the same-origin Streamlit comparison forms share workspace-owned colum
 
 Older global mappings lack a workspace owner. The hybrid app leaves that file untouched and does not display it to other accounts. To reuse a format, select the intended workspace, preview the original workbook, check Advanced column mapping and save the mapping there. Do this separately for each authorized workspace.
 
+## Keep a private copy before restarting Render
+
+1. In the selected workspace open Employees → Review employee workbook or Stores → Review store workbook.
+2. Choose **Back up saved mappings**. The button appears when saved mappings are available. Keep the JSON file in approved private storage. It contains the workspace number, mapping names and headers. A header may contain sensitive text.
+3. To recover a mapping, scan a workbook in the same workspace and directory. Open **Advanced column mapping → Recover mappings from a backup**. Choose the JSON file (up to 5 MB), select a mapping and click **Preview backup mapping**.
+4. Check missing or renamed columns, update the preview and save the reviewed mapping under a new name. Repeat for each needed mapping. The preview does not import any employees or stores.
+
 ## Before any production change
 
 An Admin can inspect **Settings → Status** on the existing website. Employee and store workbook mappings are checked separately. **Temporary server files** means the corresponding optional table is absent. **Database privileges verified** confirms the expected column types, primary key and application role privileges. Test a saved mapping after reload to verify actual persistence. Review other results before changing the database. **Recheck database access** refreshes these read-only checks and the PMT reconciliation TEMP permission.

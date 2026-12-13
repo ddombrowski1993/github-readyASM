@@ -68,11 +68,14 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const [patternName, setPatternName] = useState('')
   const [patternRevision, setPatternRevision] = useState(0)
   const [patternNotice, setPatternNotice] = useState('')
-  const { data: patterns, error: patternError } = useResource(base + '/patterns?rev=' + patternRevision, onExpired, true)
+  const [backup, setBackup] = useState(null)
+  const [backupName, setBackupName] = useState('')
+  const { data: patterns, error: patternError } = useResource(base + '/patterns?rev=' + patternRevision, onExpired)
   const [missingColumns, setMissingColumns] = useState([])
   const mappingChanged = preview && (missingColumns.length > 0 || preview.fields.some(field => (mapping[field] || '') !== (preview.mapping[field] || '')))
 
   function selectFile(next) {
+    setBackup(null); setBackupName('')
     setClearBlanks(false)
     setFile(next); setPreview(null); setMapping({}); setError(''); setResult(null); setConfirmReplace(false)
     setPattern(''); setPatternNotice(''); setMissingColumns([]); setPatternName('')
@@ -96,8 +99,40 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
     }
   }
 
-  function applyPattern() {
-    const fields = Object.entries(patterns[pattern])
+  function downloadMappings() {
+    const json = JSON.stringify({ version: 1, workspace: String(workspace), record, patterns }, null, 2)
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = record + '-mappings.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  async function readMappings(source) {
+    setBackup(null); setBackupName(''); setError('')
+    if (!source) return
+    setBusy(true)
+    try {
+      if (source.size > 5 * 1024 * 1024) throw new Error()
+      const saved = JSON.parse(await source.text())
+      if (saved.version !== 1 || saved.workspace !== String(workspace) || saved.record !== record ||
+          !saved.patterns || typeof saved.patterns !== 'object' || Array.isArray(saved.patterns) ||
+          !Object.keys(saved.patterns).length) throw new Error()
+      for (const [name, fields] of Object.entries(saved.patterns)) {
+        if (!name.trim() || name.length > 80 || !fields || typeof fields !== 'object' || Array.isArray(fields) ||
+            !Object.entries(fields).every(([key, value]) => preview.fields.includes(key) &&
+              typeof value === 'string' && value.length <= 128) ||
+            !(employees ? fields.full_name || (fields.first_name && fields.last_name) : fields.store_number)) throw new Error()
+      }
+      setBackup(saved.patterns)
+    } catch {
+      setError('Choose a valid ' + record + ' mapping backup from this workspace (up to 5 MB).')
+    } finally { setBusy(false) }
+  }
+
+  function applyPattern(saved) {
+    const fields = Object.entries(saved)
     const missing = fields.filter(([, column]) => column && !preview.columns.includes(column))
     const compatible = Object.fromEntries(fields.filter(([field, column]) =>
       !preview.locked.includes(field) && (!column || preview.columns.includes(column))))
@@ -197,6 +232,10 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
 
   return <Panel title={title + ' workbook review'} action={<Button onClick={onClose} disabled={busy}>Close workbook review</Button>}>
     <p>Check the sheet, columns, and rows before importing.</p>
+    {!!Object.keys(patterns || {}).length && <div className="filterbar">
+      <Button disabled={busy} onClick={downloadMappings}>Back up saved mappings</Button>
+      <small>Includes mapping names and column headers. Keep this file private.</small>
+    </div>}
     <div className="filterbar">
       <label className="select-control">{title} workbook<input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy}
         onChange={event => selectFile(event.target.files[0] || null)} /></label>
@@ -224,13 +263,26 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         <div className="filterbar">
           <Select label="Saved mapping" value={pattern} onChange={setPattern} disabled={busy}
             options={[{ label: 'Choose a saved mapping', value: '' }, ...Object.keys(patterns || {}).sort()]} />
-          <Button disabled={busy || !pattern || !Object.hasOwn(patterns || {}, pattern)} onClick={applyPattern}>Apply saved mapping</Button>
+          <Button disabled={busy || !pattern || !Object.hasOwn(patterns || {}, pattern)} onClick={() => applyPattern(patterns[pattern])}>Apply saved mapping</Button>
           <label className="select-control">Mapping name<input value={patternName} maxLength={80} disabled={busy}
             onChange={event => setPatternName(event.target.value)} /></label>
           <Button disabled={busy || mappingChanged || !patternName.trim() || !preview.identity_mapped}
             onClick={savePattern}>Save workbook mapping</Button>
         </div>
         {patternNotice && <p role="status">{patternNotice}</p>}
+        <details><summary>Recover mappings from a backup</summary>
+          <p>Preview one mapping against this workbook. Check the columns and save it under a new name to keep it.</p>
+          <div className="filterbar">
+            <label className="select-control">Mapping backup<input type="file" accept=".json" disabled={busy}
+              onChange={event => readMappings(event.target.files[0])} /></label>
+            {backup && <><Select label="Backup mapping" value={backupName} disabled={busy} onChange={setBackupName}
+              options={[{value:'',label:'Choose a mapping'}, ...Object.keys(backup).sort()]} />
+              <Button disabled={busy || !backupName || !Object.hasOwn(backup, backupName)} onClick={() => {
+                setPatternName(Object.hasOwn(patterns || {}, backupName) ? '' : backupName)
+                setPattern(''); setPatternNotice(''); applyPattern(backup[backupName])
+              }}>Preview backup mapping</Button></>}
+          </div>
+        </details>
         {!!missingColumns.length && <div role="alert">
           <strong>Some saved columns are missing from this sheet.</strong>
           <ul>{missingColumns.map(([field, column]) => <li key={field}>{label(field)} · {column}
