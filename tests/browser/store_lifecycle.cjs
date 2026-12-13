@@ -24,9 +24,9 @@ const origin = 'http://127.0.0.1:' + port
  }
  const number={member:'3001',manager:'3002',admin:'3003'}[user]
  const row=number+',Sample '+user+',Dallas,TX,32.9,-96.8\n'
- async function scan(){
+ async function scan(header='Store Number'){
    await button('Review store workbook').click()
-   await label('Store workbook').setInputFiles({name:'fixture.csv',mimeType:'text/csv',buffer:Buffer.from('Store Number,Store Name,City,State,Latitude,Longitude\n'+row+row)})
+   await label('Store workbook').setInputFiles({name:'fixture.csv',mimeType:'text/csv',buffer:Buffer.from(header+',Store Name,City,State,Latitude,Longitude\n'+row+row)})
    await button('Scan workbook').click()
    await label('Mapping name').waitFor()
  }
@@ -35,9 +35,15 @@ const origin = 'http://127.0.0.1:' + port
  await button('Save workbook mapping').click()
  await p.getByText('Workbook mapping saved for this workspace.').waitFor()
  await p.reload()
- await scan()
+ await scan('Site Number')
  await label('Saved mapping').selectOption('Vendor '+user)
  await button('Apply saved mapping').click()
+ await p.getByText(/Some saved columns are missing/).waitFor()
+ assert.ok(await button('Import stores').isDisabled())
+ assert.ok(await button('Download review CSV').isDisabled())
+ await label('Store number').selectOption('Site Number')
+ await button('Update preview').click()
+ await p.getByText(/Some saved columns are missing/).waitFor({state:'hidden'})
  await download(button('Download review CSV'),'review.csv')
  await button('Import stores').click()
  const report=p.getByRole('region',{name:'Import results'})

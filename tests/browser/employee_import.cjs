@@ -23,10 +23,10 @@ const origin = 'http://127.0.0.1:' + port
    await result.saveAs(require('node:path').join(process.env.FIELD_PLANNER_EMPLOYEE_FIXTURE,user+'-'+file))
  }
  const name='Imported '+user
- async function scan(){
+ async function scan(header='Employee Name'){
    await button('Review employee workbook').click()
    await label('Employee workbook').setInputFiles({name:'fixture.csv',mimeType:'text/csv',
-     buffer:Buffer.from('Employee Name,Employee Number,Phone\n'+name+',E'+width+',555-0141\n')})
+     buffer:Buffer.from(header+',Employee Number,Phone\n'+name+',E'+width+',555-0141\n')})
    await button('Scan workbook').click()
    const mapping=p.locator('details').filter({has:p.locator('summary',{hasText:'Advanced column mapping'})})
    await mapping.waitFor()
@@ -37,9 +37,15 @@ const origin = 'http://127.0.0.1:' + port
  await button('Save workbook mapping').click()
  await p.getByText('Workbook mapping saved for this workspace.').waitFor()
  await p.reload()
- await scan()
+ await scan('Full Name')
  await label('Saved mapping').selectOption('Vendor '+user)
  await button('Apply saved mapping').click()
+ await p.getByText(/Some saved columns are missing/).waitFor()
+ assert.ok(await button('Import employees').isDisabled())
+ assert.equal(await label('Full name').inputValue(),'')
+ await label('Full name').selectOption('Full Name')
+ await button('Update preview').click()
+ await p.getByText(/Some saved columns are missing/).waitFor({state:'hidden'})
  await label('Default role when blank').selectOption('Calibration')
  await button('Import employees').click()
  await p.getByText(/1 created, 0 updated/).waitFor()

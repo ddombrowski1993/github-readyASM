@@ -69,12 +69,13 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const [patternRevision, setPatternRevision] = useState(0)
   const [patternNotice, setPatternNotice] = useState('')
   const { data: patterns, error: patternError } = useResource(base + '/patterns?rev=' + patternRevision, onExpired, true)
-  const mappingChanged = preview && preview.fields.some(field => (mapping[field] || '') !== (preview.mapping[field] || ''))
+  const [missingColumns, setMissingColumns] = useState([])
+  const mappingChanged = preview && (missingColumns.length > 0 || preview.fields.some(field => (mapping[field] || '') !== (preview.mapping[field] || '')))
 
   function selectFile(next) {
     setClearBlanks(false)
     setFile(next); setPreview(null); setMapping({}); setError(''); setResult(null); setConfirmReplace(false)
-    setPattern(''); setPatternNotice('')
+    setPattern(''); setPatternNotice(''); setMissingColumns([]); setPatternName('')
   }
 
   async function savePattern() {
@@ -96,9 +97,21 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   }
 
   function applyPattern() {
-    const compatible = Object.fromEntries(Object.entries(patterns[pattern]).filter(
-      ([, column]) => !column || preview.columns.includes(column),
-    ))
+    const fields = Object.entries(patterns[pattern])
+    const missing = fields.filter(([, column]) => column && !preview.columns.includes(column))
+    const compatible = Object.fromEntries(fields.filter(([field, column]) =>
+      !preview.locked.includes(field) && (!column || preview.columns.includes(column))))
+    if (missing.length) {
+      setPatternNotice('')
+      setResult(null)
+      setConfirmReplace(false)
+      setClearBlanks(false)
+      setMissingColumns(missing)
+      const revised = { ...preview.mapping, ...compatible }
+      for (const [field] of missing) if (!preview.locked.includes(field)) revised[field] = ''
+      setMapping(revised)
+      return
+    }
     scan(preview.sheet, compatible)
   }
 
@@ -165,6 +178,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         const result = await api(path, options)
         setPreview(result)
         if (!page) {
+          setMissingColumns([])
           setClearBlanks(false)
           setConfirmReplace(false)
         }
@@ -214,12 +228,19 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
             onClick={savePattern}>Save workbook mapping</Button>
         </div>
         {patternNotice && <p role="status">{patternNotice}</p>}
+        {!!missingColumns.length && <div role="alert">
+          <strong>Some saved columns are missing from this sheet.</strong>
+          <ul>{missingColumns.map(([field, column]) => <li key={field}>{label(field)} · {column}
+            {preview.locked.includes(field) && ' · Using the protected assignment column'}</li>)}</ul>
+          Choose replacement columns or skip optional fields, then update the preview before importing.
+        </div>}
         <div className="filterbar">{preview.fields.map(field => <Select key={field} label={label(field)}
           value={mapping[field] || ''} disabled={busy || preview.locked.includes(field)}
           options={[{ label: 'Skip this field', value: '' }, ...preview.columns]}
           onChange={value => setMapping(current => ({ ...current, [field]: value }))} />)}</div>
         <Button disabled={busy || !mappingChanged} onClick={() => scan(preview.sheet, mapping)}>Update preview</Button>
       </details>
+      {mappingChanged && <p role="status">The rows below reflect the previous preview. Update the preview to review your mapping changes.</p>}
       {!preview.identity_mapped && <p role="alert">{employees
         ? 'Map the employee name or both first and last name columns in Advanced column mapping.'
         : 'Select the Store number column in Advanced column mapping.'}</p>}
