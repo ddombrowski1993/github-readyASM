@@ -2264,6 +2264,12 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
 def workspace_map(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if "overview" in request.query_params:
+            category = request.query_params["overview"]
+            if category not in ("all", "outside", "missing"):
+                raise ApiError(400, "Choose an overview list.")
+            query, page = search_params(request)
+            return safe_json(workflows.map_overview(session, category, query, page))
         if "summary" in request.query_params:
             layer = request.query_params["summary"]
             if layer not in territories.LAYERS:

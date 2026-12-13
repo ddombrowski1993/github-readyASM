@@ -132,6 +132,47 @@ def schedule_download(frame, run, format_name):
     return output.getvalue()
 
 
+def map_overview(session, category, query, page):
+    """Include active stores not plottable on Leaflet, without sending full profiles."""
+    params = {"category":category, "query":query.lower(), "offset":(page-1)*25}
+    source = """
+        with locations as (
+            select id, store_number, address, city, state, zip,
+                   trim(coalesce(service_type, 'Standard')) = 'Standard' as serviced,
+                   (latitude between -90 and 90 and longitude between -180 and 180) is not true as missing,
+                   assigned_pmt_employee_id, assigned_calibration_team_id, assigned_brand_team_id,
+                   strpos(lower(concat_ws(' ',store_number,store_name,address,city,state,zip)), :query)>0 as matches
+            from stores where active is true
+        ), selected as (
+            select * from locations where matches and
+                (:category='all' or (:category='missing' and missing) or (:category='outside' and not serviced))
+        )
+    """
+    totals = session.execute(text(source + """
+        select count(*) as active, count(*) filter(where serviced) as serviced,
+               count(*) filter(where missing) as missing,
+               count(assigned_pmt_employee_id) as pmt, count(assigned_brand_team_id) as bet,
+               count(assigned_calibration_team_id) as calibration,
+               (select count(*) from selected) as total from locations
+    """), params).mappings().one()
+    rows = records(session.execute(text(source + """
+        select s.id,s.store_number,s.address,s.city,s.state,s.zip,s.updated_at,
+               coalesce(s.service_type,'Standard') as service_type,l.missing,
+               p.full_name as pmt, b.full_name as bet, c.full_name as calibration,
+               pt.team_name as pmt_team,bt.team_name as bet_team,ct.team_name as calibration_team
+        from (select * from selected order by store_number,id limit 25 offset :offset) l
+        join stores s on s.id=l.id
+        left join employees p on p.id=s.assigned_pmt_employee_id
+        left join employees b on b.id=s.assigned_brand_employee_id
+        left join employees c on c.id=s.assigned_calibration_employee_id
+        left join teams pt on pt.id=s.assigned_pmt_team_id
+        left join teams bt on bt.id=s.assigned_brand_team_id
+        left join teams ct on ct.id=s.assigned_calibration_team_id
+        order by s.store_number,s.id
+    """), params))
+    return {**totals, "rows":rows}
+
+
 def map_overlays(session):
     areas = records(session.execute(text("""
         select a.id, a.area_name, a.area_type, a.assignment_type, a.employee_id, a.team_id,

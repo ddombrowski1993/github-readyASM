@@ -176,7 +176,7 @@ function App() {
     const requested = browserSelection()
     const allowed = current.workspaces.some(row => row.id === requested.workspace)
     setWorkspace(allowed ? requested.workspace : String(current.user.id))
-    if (allowed && requested.page === 'Areas & Maps' && ['pmt','bet','calibration'].includes(requested.view)) {
+    if (allowed && requested.page === 'Areas & Maps' && ['pmt','bet','calibration','overview'].includes(requested.view)) {
       setDrilldown({workspace: requested.workspace, view: requested.view})
     }
     if (allowed && ['Brand Enhancement','Site Visits','Deferred Work Orders'].includes(requested.page)) {

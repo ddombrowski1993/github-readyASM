@@ -6861,6 +6861,36 @@ def test_map_bulk_query_count(api_environment):
             where previous_technician like 'Previous %' and new_technician='Second PMT'""")) == 520
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_all_store_map_browser(api_environment, monkeypatch):
+    from src.react_api import create_app
+    from starlette.testclient import TestClient
+    from openpyxl import load_workbook
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""set local search_path to fp_member;
+            insert into stores(store_number,service_type,address,assigned_brand_team_id,active,created_at,updated_at)
+            select (90000+i)::text,'Standard','Gap '||i,1,true,now(),now() from generate_series(1,27)i;
+            insert into stores(store_number,service_type,latitude,longitude,active,created_at,updated_at)
+            values('33333','COCM',39.8,-83,true,now(),now()),('88888','Standard',null,null,false,now(),now())""")
+    path = "/api/workspaces/3/map"
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        assert client.get(path.replace("/3/","/4/")+"?overview=missing").status_code == 403
+        assert client.get(path+"?overview=invalid").status_code == 400
+        assert client.get(path+"?overview=missing&q=%25").json()["total"] == 0
+        data = client.get(path+"?overview=missing&page=2").json()
+        assert {key:value for key,value in data.items() if key!='rows'} == dict(
+            active=29,serviced=28,missing=27,pmt=1,bet=28,calibration=0,total=27)
+        assert [row["store_number"] for row in data["rows"]] == ['90026','90027']
+        book = load_workbook(BytesIO(client.get(path+"/export?layer=all&scope=all").content))
+        assert book.active.max_row == 30
+    run_browser_workflow(monkeypatch, "all_store_map.cjs")
+    with api_environment.connect() as conn:
+        assert conn.execute(text("""select assigned_pmt_employee_id,assigned_brand_team_id,assigned_calibration_employee_id
+            from fp_member.stores where store_number in ('90025','90026','90027')""")).all() == [(2,1,None)]*3
+
+
 def test_map_store_layer_editor(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

@@ -68,6 +68,7 @@ def test_operations_comparison_rejects_unknown_tabs_and_unrelated_dates(monkeypa
     monkeypatch.setattr(utils, "st", SimpleNamespace(session_state=state, query_params=params))
     for page, view, title in (("Site Visits","complete","Complete Visit"),
                               ("Areas & Maps","calibration","Calibration"),
+                              ("Areas & Maps","overview","All Stores Overview"),
                               ("Deferred Work Orders","import","Upload WOs"),
                               ("Brand Enhancement","map","Service Map"),
                               ("Call-Off & PTO","calendar","Calendar/List")):

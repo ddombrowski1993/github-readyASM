@@ -945,7 +945,7 @@ def directory_comparison(page):
     if page == "Site Visits":
         return {"year":"Year Plan", "plan":"Plan Visits", "complete":"Complete Visit", "list":"Visit List"}.get(view)
     if page == "Areas & Maps":
-        return {"pmt":"PMT", "bet":"Brand Enhancement", "calibration":"Calibration"}.get(view)
+        return {"pmt":"PMT", "bet":"Brand Enhancement", "calibration":"Calibration", "overview":"All Stores Overview"}.get(view)
     if page == "Brand Enhancement":
         return {"overview":"Overview", "map":"Service Map", "log":"Log Service Completion",
                 "history":"Completed Stores / History"}.get(view)
