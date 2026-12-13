@@ -1429,8 +1429,10 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   const [assignee, setAssignee] = useState(initial?.technician || '')
   const [openOnly, setOpenOnly] = useState(Boolean(initial?.openOnly))
   const ordersPanel = useRef(null)
-  const focusOrders = useRef(Boolean(initial?.technician))
+  const [dispatch, setDispatch] = useState(initial?.dispatchMonth || '')
+  const focusOrders = useRef(Boolean(initial?.technician || initial?.dispatchMonth))
   function resetOrders() {
+    setDispatch('')
     setAssignee('')
     setOpenOnly(false)
     setPage(1)
@@ -1446,14 +1448,14 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
   const [rank, setRank] = useState('Highest completion')
-  const releaseFilters = release ? { release_month: release.month, reported_technician: release.technician } : {}
+  const releaseFilters = release ? { release_month: release.month, reported_technician: release.technician } : dispatch ? { dispatch_month: dispatch } : {}
   const orderFilters = { order_technician: assignee, order_scope: openOnly ? 'open' : 'all' }
   const scope = { ...filters, ...(overviewTech && { technician: overviewTech }) }
   const scheduleFilters = { ...filters, ...(overviewTech && { overview_technician: overviewTech }) }
   const root = base + '/' + snapshot.id + '?'
-  const [defaults, setDefaults] = useState({ order_technician: initial?.technician || '', order_scope: initial?.openOnly ? 'open' : 'all' })
+  const [defaults, setDefaults] = useState(() => ({ ...orderFilters, ...releaseFilters }))
   const { data, error, pending } = useResource(root + new URLSearchParams({ ...scope, ...defaults }), onExpired, true)
-  const separateOrders = release || query || page !== 1 || defaults.order_technician !== assignee || defaults.order_scope !== orderFilters.order_scope
+  const separateOrders = release || query || page !== 1 || defaults.order_technician !== assignee || defaults.order_scope !== orderFilters.order_scope || (defaults.dispatch_month || '') !== dispatch
   const register = useResource(separateOrders && !pending && !error ? root + new URLSearchParams({
     ...scope, ...releaseFilters, ...orderFilters, q: query, page, orders_only: 1,
   }) : null, onExpired)
@@ -1479,6 +1481,7 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
   function drill(key, name, outstanding) {
     if (key === 'technician') {
       setAssignee(name)
+      setDispatch('')
       setRelease(null)
       setText('')
       setPage(1)
@@ -1605,6 +1608,9 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial }) {
         <Select label="Work order assignee" value={assignee} options={[{ value: '', label: 'All assignees' },
           ...data.summary.technician.map(row => row.technician).filter(Boolean).sort()]}
           onChange={value => { setAssignee(value); setRelease(null); setPage(1) }} />
+        {!release && <Select label="Dispatch month" value={dispatch} options={[{ value: '', label: 'All months' },
+          ...data.release_months.map(value => ({ value, label: formatReleaseMonth(value) }))]}
+          onChange={value => { setDispatch(value); setPage(1) }} />}
         <label><input type="checkbox" checked={openOnly} onChange={event => { setOpenOnly(event.target.checked); setPage(1) }} /> Outstanding only</label>
         <Button onClick={() => { resetOrders(); setText(''); setRelease(null) }}>Reset work orders</Button>
       </div>

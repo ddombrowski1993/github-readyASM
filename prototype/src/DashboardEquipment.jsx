@@ -40,8 +40,8 @@ export default function DashboardEquipment({ workspace, navigate, onExpired }) {
     if (value) next[field] = value
     setFilters(next)
   }
-  function report(technician = '', openOnly = false) {
-    navigate('equipment', '', { snapshot: String(active.id), filters, technician, openOnly })
+  function report(technician = '', openOnly = false, dispatchMonth = '') {
+    navigate('equipment', '', { snapshot: String(active.id), filters, technician, openOnly, dispatchMonth })
   }
   return <Panel title="Equipment work orders"
     subtitle={active ? active.scope + ' · ' + active.label + ' · ' + active.date : 'Uploaded reporting snapshots'}
@@ -86,10 +86,13 @@ export default function DashboardEquipment({ workspace, navigate, onExpired }) {
           <p className="thresholds">Choose a category to see its contributors. Choose an assignee to open their work orders.</p>
           {data.released.length > 0 && <>
             <h3>Completion by dispatch month</h3>
-            <div className="import-counts">{data.released.map(row => <span key={row.month}>
+            <p className="thresholds">Select a dispatch month to review its outstanding orders, or all orders if none remain open. Dispatch dates can differ from scheduled visits.</p>
+            <div className="import-counts pmt-stop-counts">{data.released.map(row => <button key={row.month}
+              aria-label={`Review ${row.open ? row.open + ' open' : 'all'} ${row.open === 1 ? 'order' : 'orders'} dispatched ${row.month}`}
+              onClick={() => report('', row.open > 0, row.month + '-01')}>
               {row.month}<b>{percent(row.eligible ? row.closed / row.eligible : null)}</b>
               {row.open} open {row.month < active.date.slice(0, 7) && row.open > 0 && <em>Earlier month</em>}
-            </span>)}</div>
+            </button>)}</div>
           </>}
           {totals.total > data.released.reduce((n, row) => n + row.total, 0) &&
             <p className="thresholds">Some orders have no dispatch month in this cycle. They remain in the totals.</p>}

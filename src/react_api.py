@@ -2943,6 +2943,11 @@ def equipment_snapshot(request):
         technician = request.query_params.get("reported_technician")
         if (release_month is None) != (technician is None) or (technician is not None and len(technician) > 250):
             raise ApiError(400, "Select a release month and reported technician together.")
+        dispatch = request.query_params.get("dispatch_month")
+        if dispatch is not None:
+            if release_month is not None or not re.fullmatch(r"[0-9]{4}-(?:0[1-9]|1[012])-01", dispatch):
+                raise ApiError(400, "Choose one dispatch month or a technician release.")
+            release_month = dispatch
         assignee = request.query_params.get("order_technician", "")
         scope = request.query_params.get("order_scope", "all")
         if len(assignee) > 250 or scope not in ("all", "open"):

@@ -2224,10 +2224,7 @@ def test_workspace_store_forms_preserve_assignments_and_guard_reclassification(a
         assert connection.scalar(text("select count(*) from fp_member.undo_snapshots")) == 3
 
 
-def test_dashboard_equipment_workload_and_order_links(api_environment):
-    from starlette.testclient import TestClient
-    from src.react_api import create_app
-
+def _seed_dashboard_equipment(api_environment):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
             UPDATE fp_member.equipment_reporting_snapshots SET as_of='2027-02-20', row_count=5;
@@ -2250,6 +2247,19 @@ def test_dashboard_equipment_workload_and_order_links(api_environment):
                    director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp
             FROM fp_member.equipment_reporting_work_orders WHERE wo='WO-excluded';
         """)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_dashboard_equipment_browser(api_environment, monkeypatch):
+    _seed_dashboard_equipment(api_environment)
+    run_browser_workflow(monkeypatch, "equipment_dashboard.cjs")
+
+
+def test_dashboard_equipment_workload_and_order_links(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    _seed_dashboard_equipment(api_environment)
     origin = "https://field-planner.example.test"
     endpoint = "/api/workspaces/3/dashboard/equipment"
     report = "/api/workspaces/3/equipment/1"
@@ -2274,6 +2284,14 @@ def test_dashboard_equipment_workload_and_order_links(api_environment):
             selected = client.get(endpoint, params={**scope, "snapshot": 1}).json()
             assert selected["scope"] == scope and selected["filters"]["equipment"] == ["Bean-to-Cup"]
             assert selected["totals"]["completion"] == pytest.approx(1 / 3)
+            january = {"dispatch_month": "2027-01-01", "order_scope": "open"}
+            month = client.get(report, params=january).json()
+            assert month["totals"] == original["totals"]
+            assert {r["wo"] for r in month["orders"]} == {"WO-open", "WO-different"}
+            scoped = client.get(report, params={**scope, **january, "orders_only": 1}).json()
+            assert [r["wo"] for r in scoped["orders"]] == ["WO-open"]
+            assert client.get(report, params={"dispatch_month": "2027-13-01"}).status_code == 400
+            assert client.get(report, params={**january, "release_month": "2027-01-01", "reported_technician": ""}).status_code == 400
             assert len(selected["rankings"]["technician"]) == 2
             who = {**scope, "order_technician": "Unscheduled Tech"}
             register = client.get(report, params={**who, "order_scope": "open"}).json()

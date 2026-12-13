@@ -262,8 +262,10 @@ def dashboard_equipment(session, snapshot, filters, detailed):
 
 def _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, open_only, query, page):
     if release_month in release_months:
-        frame = frame[frame["technician"].eq(technician)]
-        dispatched_month = frame["dispatched"].map(lambda value: equipment_schedule.release_month(value, cycle))
+        if technician is not None:
+            frame = frame[frame["technician"].eq(technician)]
+        months = {value: equipment_schedule.release_month(value, cycle) for value in frame["dispatched"].unique()}
+        dispatched_month = frame["dispatched"].map(months)
         frame = frame[dispatched_month.astype(str).eq(release_month)]
     elif release_month is not None:
         frame = frame.iloc[:0]
