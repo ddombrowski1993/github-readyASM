@@ -4,8 +4,8 @@ import { ArrowUpRight, Search, X, Zap } from 'lucide-react'
 export function Brand({ compact = false }) {
   return <div className="brand"><span className="brand-symbol"><Zap size={19} fill="currentColor" /></span>{!compact && <div>Field<span>Planner</span><small>OPERATIONS SUITE</small></div>}</div>
 }
-export function Panel({ title, subtitle, action, children, className = '' }) {
-  return <section className={'panel ' + className}><header className="panel-head"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{action}</header>{children}</section>
+export function Panel({ title, subtitle, action, children, className = '', id }) {
+  return <section id={id} className={'panel ' + className}><header className="panel-head"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{action}</header>{children}</section>
 }
 export function Button({ children, icon: Icon, variant = 'secondary', ...props }) {
   return <button className={'button ' + variant} {...props}>{Icon && <Icon size={17} />}{children}</button>

@@ -30,7 +30,7 @@ from src.pm_work_order_analytics import (
     workspace_key,
 )
 from src.utils import (
-    apply_theme, ensure_database_or_stop, hybrid_return_link, hybrid_session_active,
+    apply_theme, directory_comparison, ensure_database_or_stop, hybrid_return_link, hybrid_session_active,
     metric_help_card, page_header, require_login, section_header, sidebar_nav,
 )
 from src.work_order_detail import DETAIL_COLUMNS, prepare_snapshot, technician_summary
@@ -339,19 +339,21 @@ if st.session_state.get("pm_wo_import_summary"):
         )
 
 
-@st.cache_data(show_spinner=False)
-def cached_snapshot(key):
+@st.cache_data(show_spinner=False, max_entries=8)
+def cached_snapshot(key, revision):
     return query_snapshot_df()
 
 
-@st.cache_data(show_spinner=False)
-def cached_events(key):
+@st.cache_data(show_spinner=False, max_entries=8)
+def cached_events(key, revision):
     return query_events_df()
 
 
-snapshot = cached_snapshot(workspace_key())
-events = cached_events(workspace_key())
 runs = upload_runs_df()
+# Imports and reversals in the React service cannot clear this process's cache.
+revision = tuple(runs["id"]) if not runs.empty else ()
+snapshot = cached_snapshot(workspace_key(), revision)
+events = cached_events(workspace_key(), revision)
 
 if snapshot.empty:
     st.warning("No PM work-order baseline has been uploaded for this workspace yet.")
@@ -392,7 +394,7 @@ overview_tab, daily_tab, tech_tab, category_tab, duration_tab, cancel_tab, explo
         "Work Order Explorer",
         "Upload History",
         "Settings",
-    ]
+    ], default=directory_comparison("Work Order Analytics") or "Overview"
 )
 
 with overview_tab:

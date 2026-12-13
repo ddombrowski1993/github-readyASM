@@ -9619,6 +9619,19 @@ def test_work_order_overview_matches_legacy_and_enforces_roles(api_environment, 
             assert "pm_work_order_filtered_overview.xlsx" in client.get(path, params={"format": "overview"}).headers["content-disposition"]
             assert "pm_work_order_active_filter_detail.xlsx" in client.get(path, params={"format": "active"}).headers["content-disposition"]
 
+    # A separate process recorded a new upload. The comparison page must refresh without a cache clear.
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.pm_work_order_upload_runs
+                (workspace_key, uploaded_at, original_filename, validation_status, created_at, updated_at)
+            values ('member', now(), 'next.xlsx', 'Validated', now(), now());
+            update fp_member.pm_work_order_snapshots set normalized_status='Completed', original_status='Closed Complete'
+            where workspace_key='member' and work_order_id='WO-member';
+        """)
+    legacy_page.run()
+    assert not legacy_page.exception
+    assert next(metric.value for metric in legacy_page.metric if metric.label == 'Completed') == '2'
+
 
 def test_managed_site_visits_matches_streamlit_scope_and_totals(api_environment, monkeypatch, tmp_path):
     import sqlite3

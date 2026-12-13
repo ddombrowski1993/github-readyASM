@@ -37,6 +37,22 @@ const origin = 'http://127.0.0.1:' + Number(process.argv[2])
       assert.equal(await page.getByLabel('Service year').inputValue(),'2025')
       await button('BET territories').click()
       assert.equal(await page.getByLabel('Assignment layer').inputValue(),'bet')
+      await page.goto(origin+'/?page=Work+Order+Analytics&workspace=3')
+      const nav=page.getByRole('navigation',{name:'Work order sections'})
+      for(const section of ['Overview','Daily changes','Technician performance','Work categories',
+          'Duration review','Cancellations','Upload history','Duration settings','Work order explorer']) {
+        const control=nav.getByRole('button',{name:section,exact:true})
+        await control.click()
+        assert.equal(await control.getAttribute('aria-pressed'),'true')
+        assert.ok(await page.evaluate(()=>document.activeElement.closest('[id^=order-]')!==null))
+      }
+      await button('View WO-member').waitFor()
+      await page.locator('a[href*="fp_view=explorer"]').click()
+      await page.getByRole('tab',{name:'Work Order Explorer',selected:true,exact:true}).waitFor()
+      assert.equal(await page.locator('[data-testid=stException]').count(),0)
+      await page.getByRole('link',{name:'← Return to React Work Order Analytics'}).click()
+      await page.locator('#order-explorer h2:focus').waitFor()
+      await button('View WO-member').waitFor()
       await page.close()
     }
   } finally {await browser.close()}

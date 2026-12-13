@@ -939,6 +939,10 @@ def directory_comparison(page):
             or st.query_params.get("fp_page") != page or st.query_params.get("fp_workspace") != str(workspace)):
         return None
     view = st.query_params.get("fp_view")
+    if page == "Work Order Analytics":
+        return {"overview":"Overview", "daily":"Daily Changes", "technicians":"Technician Performance",
+                "categories":"Work Categories", "duration":"Duration Review", "cancellations":"Cancellations",
+                "explorer":"Work Order Explorer", "history":"Upload History", "settings":"Settings"}.get(view)
     if page == "equipment":
         return {"overview":"Overview", "team":"Team & Technician Analysis", "performance":"Performance Comparison",
                 "planned":"Schedule & Store Progress", "references":"Schedule & Store Progress",

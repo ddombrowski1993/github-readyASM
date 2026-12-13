@@ -866,7 +866,15 @@ function OrderDownload({ data, path, children }) {
   </details>
 }
 
-export function WorkOrderRegister({ workspace, onExpired }) {
+const orderSections = {
+  overview:'Overview',daily:'Daily changes',technicians:'Technician performance',categories:'Work categories',
+  duration:'Duration review',cancellations:'Cancellations',explorer:'Work order explorer',
+  history:'Upload history',settings:'Duration settings'
+}
+
+export function WorkOrderRegister({ workspace, onExpired, initial, rememberView }) {
+  const [jump,setJump]=useState(null)
+  const landing=useRef(Object.hasOwn(orderSections,initial)?initial:'')
   const [text, setText, query] = useSearch()
   const [page, setPage] = useState(1)
   const [size, setSize] = useState('50')
@@ -885,6 +893,25 @@ export function WorkOrderRegister({ workspace, onExpired }) {
   const base = 'workspaces/' + workspace + '/work-orders'
   const path = base + '?' + params + '&rev=' + revision
   const { data, error, pending } = useResource(path, onExpired, true)
+  function visit(section){
+    const panel=document.getElementById('order-'+section)
+    if(!panel) return
+    if(panel.tagName==='DETAILS') panel.open=true
+    if(section==='daily') setChangeOpened(true)
+    setJump({section})
+    rememberView?.(section)
+    const heading=panel.querySelector('summary, h2')
+    if(heading){
+      if(heading.tagName==='H2') heading.tabIndex=-1
+      heading.focus({preventScroll:true})
+      heading.scrollIntoView({block:'center'})
+    }
+  }
+  useEffect(()=>{
+    if(!data||!landing.current) return
+    visit(landing.current)
+    landing.current=''
+  },[data])
   const update = (key, value) => setDraft(previous => ({ ...previous, [key]: value }))
   const resetPage = value => { setPage(value); setSelected(null) }
   const statusNames = ['Open', 'In Progress', 'Completed', 'Canceled', 'Other']
@@ -915,35 +942,40 @@ export function WorkOrderRegister({ workspace, onExpired }) {
     present_in_latest_upload: 'Present in latest upload', first_seen_at: 'First seen in an upload', last_seen_at: 'Last seen in an upload',
     additional_comments: 'Additional comments', close_notes: 'Close notes', work_notes: 'Work notes' }
   return <><h1>Work Order Analytics</h1>
+    <nav className="filterbar" aria-label="Work order sections">
+      {Object.entries(orderSections).map(([section,label])=><Button key={section}
+        disabled={!data||pending} aria-pressed={jump?.section===section}
+        onClick={()=>visit(section)}>{label}</Button>)}
+    </nav>
     <details className="panel"><summary>Snapshot schema diagnostic</summary>
       <WorkOrderSchema path={base + '/schema?rev=' + revision} onExpired={onExpired} />
     </details>
     <WorkOrderImport path={base + '/import'} onExpired={onExpired}
       onImported={() => { resetPage(1); setRevision(previous => previous + 1) }} />
-    <details className="panel"><summary>Upload history</summary>
-      <WorkOrderHistory key={revision} path={base + '/history'} onExpired={onExpired} onReview={run => {
+    <details className="panel" id="order-history"><summary>Upload history</summary>
+      <WorkOrderHistory activation={jump?.section==='history'?jump:null} key={revision} path={base + '/history'} onExpired={onExpired} onReview={run => {
         setChangeRun(run)
         setChangeOpened(true)
         changePanel.current.open = true
         changePanel.current.querySelector('summary').focus()
       }} />
     </details>
-    <details className="panel" ref={changePanel}><summary>Daily work-order changes</summary>
+    <details className="panel" id="order-daily" ref={changePanel}><summary>Daily work-order changes</summary>
       <WorkOrderChanges key={`${revision}:${changeRun?.id ?? ''}`} path={base + '/changes'} run={changeRun}
         loaded={changeOpened} onLoad={() => setChangeOpened(true)} onClearRun={() => setChangeRun(null)} onExpired={onExpired} />
     </details>
-    <details className="panel"><summary>Category and line-of-service analysis</summary>
-      <WorkOrderCategories key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
+    <details id="order-categories" className="panel"><summary>Category and line-of-service analysis</summary>
+      <WorkOrderCategories activation={jump?.section==='categories'?jump:null} key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
     </details>
-    <details className="panel"><summary>Work order technician performance</summary>
-      <WorkOrderTechnicians key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
+    <details id="order-technicians" className="panel"><summary>Work order technician performance</summary>
+      <WorkOrderTechnicians activation={jump?.section==='technicians'?jump:null} key={JSON.stringify([filters, query, revision])} path={base} filters={params} onExpired={onExpired} />
     </details>
-    {['duration', 'cancellations'].map(review => <details className="panel" key={review}>
+    {['duration', 'cancellations'].map(review => <details id={'order-'+review} className="panel" key={review}>
       <summary>{review === 'duration' ? 'Work order duration review' : 'Work order cancellations'}</summary>
-      <WorkOrderReview key={JSON.stringify([filters, query, revision])} path={base} filters={params} review={review} onExpired={onExpired} />
+      <WorkOrderReview activation={jump?.section===review?jump:null} key={JSON.stringify([filters, query, revision])} path={base} filters={params} review={review} onExpired={onExpired} />
     </details>)}
-    <details className="panel"><summary>Work order duration settings</summary>
-      <WorkOrderDurationRules path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
+    <details id="order-settings" className="panel"><summary>Work order duration settings</summary>
+      <WorkOrderDurationRules activation={jump?.section==='settings'?jump:null} path={'workspaces/' + workspace + '/work-orders/duration-rules'} onExpired={onExpired} />
     </details>
     {error && data && <p role="alert">{error}</p>}
     {data ? <>
@@ -955,7 +987,7 @@ export function WorkOrderRegister({ workspace, onExpired }) {
           <OrderDownload data={data} path={path + '&format=active'}>Download matching work orders</OrderDownload>
         </>}
       </Panel>}
-      <Panel title="Work order overview">
+      <Panel title="Work order overview" id="order-overview">
         {!data.overview.total && <p role="status">No work orders are available. Upload a baseline workbook to start tracking changes.</p>}
         {counted !== data.overview.total && <p role="alert">Snapshot status groups account for {counted} of {data.overview.total} orders. Review status diagnostics below.</p>}
         <div className="stats">
@@ -985,7 +1017,7 @@ export function WorkOrderRegister({ workspace, onExpired }) {
             <Download size={16} />Export status diagnostics</a>}
         </details>
       </Panel>
-      <Panel title="Work Order Explorer" action={<SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" />}>
+      <Panel title="Work Order Explorer" id="order-explorer" action={<SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" />}>
         {Object.entries(filters).some(([, value]) => value.length > 0) && <p>
           Active filters · {Object.entries(filters).filter(([, value]) => value.length > 0)
             .map(([key, value]) => (fields[key] ?? searches[key]) + ': ' + (Array.isArray(value) ? value.join(', ') : value)).join(' · ')}
@@ -1036,8 +1068,8 @@ function WorkOrderSchema({ path, onExpired }) {
   </>
 }
 
-function WorkOrderReview({ path, filters, review, onExpired }) {
-  const [opened, setOpened] = useState(false)
+function WorkOrderReview({ path, filters, review, onExpired, activation }) {
+  const [opened, setOpened] = useSectionLoad(activation)
   const [page, setPage] = useState(1)
   const [applied, setApplied] = useState({})
   const params = new URLSearchParams(filters)
@@ -1114,8 +1146,8 @@ function workOrderStacks(rows) {
   return { fields, rows: [...counts.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)) }
 }
 
-function WorkOrderTechnicians({ path, filters, onExpired }) {
-  const [opened, setOpened] = useState(false)
+function WorkOrderTechnicians({ path, filters, onExpired, activation }) {
+  const [opened, setOpened] = useSectionLoad(activation)
   const [technician, setTechnician] = useState('')
   const [page, setPage] = useState(1)
   const params = new URLSearchParams(filters)
@@ -1157,8 +1189,8 @@ function WorkOrderTechnicians({ path, filters, onExpired }) {
   </>
 }
 
-function WorkOrderCategories({ path, filters, onExpired }) {
-  const [opened, setOpened] = useState(false)
+function WorkOrderCategories({ path, filters, onExpired, activation }) {
+  const [opened, setOpened] = useSectionLoad(activation)
   const [mode, setMode] = useState('Planned Maintenance')
   const [category, setCategory] = useState('')
   const [subcategory, setSubcategory] = useState('')
@@ -1310,8 +1342,8 @@ function WorkOrderImport({ path, onExpired, onImported }) {
   </details>
 }
 
-function WorkOrderDurationRules({ path, onExpired }) {
-  const [loaded, setLoaded] = useState(false)
+function WorkOrderDurationRules({ path, onExpired, activation }) {
+  const [loaded, setLoaded] = useSectionLoad(activation)
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
@@ -1411,8 +1443,8 @@ function ReversedUploads({ path, onExpired }) {
   </>
 }
 
-function WorkOrderHistory({ path, onExpired, onReview }) {
-  const [loaded, setLoaded] = useState(false)
+function WorkOrderHistory({ path, onExpired, onReview, activation }) {
+  const [loaded, setLoaded] = useSectionLoad(activation)
   const [archives, setArchives] = useState(false)
   const [page, setPage] = useState(1)
   const { data, error } = useResource(loaded ? path + '?page=' + page : null, onExpired)

@@ -186,7 +186,7 @@ function App() {
     if (allowed && requested.page === 'Areas & Maps' && ['pmt','bet','calibration','overview'].includes(requested.view)) {
       setDrilldown({workspace: requested.workspace, view: requested.view})
     }
-    if (allowed && ['Brand Enhancement','Site Visits','Deferred Work Orders'].includes(requested.page)) {
+    if (allowed && ['Brand Enhancement','Site Visits','Deferred Work Orders','Work Order Analytics'].includes(requested.page)) {
       setDrilldown({workspace: requested.workspace, view: requested.view,
         year: requested.page === 'Brand Enhancement' && /^(20\d\d|21\d\d|2200)$/.test(requested.year) ? requested.year : ''})
     }
@@ -350,7 +350,8 @@ function App() {
           initialLayer={context?.layer || context?.view} showCoverage={Boolean(context?.layer)} rememberView={rememberView} onExpired={expire} />}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire}
           initial={context} rememberView={rememberView} />}
-        {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace} onExpired={expire} />}
+        {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace}
+          initial={context?.view} rememberView={rememberView} onExpired={expire} />}
         {(page === 'Help' || page === 'Manager Playbook') && <Suspense fallback={<p role="status">Loading guide…</p>}>
           <Help key={page} playbook={page === 'Manager Playbook'} navigate={navigate} />
         </Suspense>}
