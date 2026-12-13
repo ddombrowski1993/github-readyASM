@@ -2399,6 +2399,8 @@ def map_assignment_options(request):
 def map_history(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if request.query_params.get("report") == "audit":
+            return safe_json(territories.map_audit(session, *search_params(request)))
         if "report" in request.query_params:
             try:
                 report = territories.history_report(session, request.query_params)
@@ -2409,7 +2411,7 @@ def map_history(request):
                 return Response(report, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                 headers={"Content-Disposition": f'attachment; filename="{name}"'})
             return safe_json(report)
-        return safe_json(territories.history(session))
+        return safe_json(territories.history(session, options_only=request.query_params.get("options") == "1"))
 
 
 async def map_edit(request):

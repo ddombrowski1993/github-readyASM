@@ -6926,6 +6926,26 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
             assert diagnostics["assignments_loaded"] == 2
 
 
+def seed_map_audit(engine):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.audit_log(action_type,table_name,description,created_at)
+            select 'Boundary updated','map_areas','Boundary ' || n,now() from generate_series(1,101) n;
+            insert into fp_member.audit_log(action_type,table_name,description,created_at) values
+              ('Bulk area assignment','stores','Review old transfer',now()),
+              ('Team anchor updated','teams','Review east anchor',now()),
+              ('Assignments cleared','stores','Review cleared',now()),
+              ('pmt technician deactivated','employees','Review inactive',now()),
+              ('Bulk area assignment','settings','Review private settings',now());
+        """)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_map_audit_browser(api_environment, monkeypatch):
+    seed_map_audit(api_environment)
+    run_browser_workflow(monkeypatch, "map_audit.cjs")
+
+
 def test_assignment_history_reports(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
@@ -6933,6 +6953,7 @@ def test_assignment_history_reports(api_environment):
     origin = "https://field-planner.example.test"
     path = "/api/workspaces/3/map/history"
     filters = {"report": "consolidated", "start": "2029-01-01", "end": "2029-01-31"}
+    seed_map_audit(api_environment)
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
             insert into fp_member.pmt_assignment_changes (store_id,store_number,city,state,previous_technician,
@@ -6950,7 +6971,15 @@ def test_assignment_history_reports(api_environment):
                                json={"identifier": role, "password": "test-password"}).is_success
             history = client.get(path).json()
             assert "Previous" in history["technicians"] and "PMT Map" in history["sources"]
+            audit = {"report":"audit"}
+            assert client.get(path, params=audit | {"page":0}).status_code == 400
+            assert client.get(path, params=audit | {"q":"REVIEW"}).json()["total"] == 4
+            last_events = client.get(path, params=audit | {"page":5}).json()
+            assert last_events["total"] == 105
+            assert last_events["rows"][-1]["description"] == "Boundary 1"
+            assert not client.get(path, params={"options":1}).json()["events"]
             if role == "member":
+                assert client.get(path.replace("/3/", "/4/"), params=audit).status_code == 403
                 assert client.get(path.replace("/3/", "/4/"), params=filters | {"export": "xlsx"}).status_code == 403
             assert client.get(path, params=filters | {"start": "2029-02-01"}).status_code == 400
             assert client.get(path, params=filters | {"page": "-1"}).status_code == 400

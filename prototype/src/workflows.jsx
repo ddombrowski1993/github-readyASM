@@ -420,7 +420,7 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
       {service !== 'bet' && <Button aria-expanded={showRefresh} onClick={() => setShowRefresh(value => !value)}>
         {showRefresh ? 'Close area refresh' : 'Refresh ' + serviceLabels[service] + ' map areas'}
       </Button>}
-      <Button onClick={() => setShowHistory(value => !value)}>Territory and assignment history</Button>
+      <Button aria-expanded={showHistory} onClick={() => setShowHistory(value => !value)}>Territory and assignment history</Button>
       <Button aria-expanded={showAuto} onClick={() => setShowAuto(value => !value)}>
         {showAuto ? 'Close bulk auto assignment' : 'Bulk auto assignment'}
       </Button>
@@ -671,11 +671,21 @@ function TerritoryEditor({ area, path, stores, onExpired, onClose, onSave }) {
 }
 
 function TerritoryHistory({ path, onExpired }) {
-  const { data, error } = useResource(path, onExpired)
+  const { data, error } = useResource(path + '&options=1', onExpired)
+  const [page, setPage] = useState(1)
+  const [text, setText, query] = useSearch()
+  const audit = useResource(text === query ? path + '&' + new URLSearchParams({ report: 'audit', page, q: query }) : null, onExpired)
   return <Panel title="Territory and assignment history">{data ? <>
     <AssignmentHistory path={path} options={data} onExpired={onExpired} />
-    <h3>Recent map audit entries</h3>
-    <Grid rows={data.events} columns={{ created_at: 'Changed', action_type: 'Action', description: 'Details' }} />
+    <section aria-label="Map audit history">
+      <h3>Map audit history</h3>
+      <SearchBox placeholder="Search map actions and details…" value={text} onChange={value => { setText(value); setPage(1) }} />
+      {audit.data ? <>
+        <Grid rows={audit.data.rows.map(row => ({ ...row, created_at: row.created_at?.slice(0, 19).replace('T', ' ') }))}
+          columns={{ created_at: 'Changed', action_type: 'Action', description: 'Details' }} />
+        <Pager page={page} total={audit.data.total} setPage={setPage} allowJump />
+      </> : <Pending error={audit.error} />}
+    </section>
   </> : <Pending error={error} />}</Panel>
 }
 

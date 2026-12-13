@@ -719,13 +719,36 @@ def technician_replacement(session, data, actor):
     return {"updated": 0 if action == "keep" else len(stores)}
 
 
-def history(session):
+def map_audit(session, query, page):
+    # Constrain each action to its original table before applying a text filter.
+    scope = """
+        from audit_log where (
+            table_name = 'map_areas'
+            or (table_name = 'stores' and (action_type like '% store assignment changed'
+                or action_type in ('Assignments cleared', 'Bulk area assignment')))
+            or (table_name in ('employees', 'stores') and action_type like '% technician deactivated')
+            or (table_name = 'teams' and action_type = 'Team anchor updated')
+        )
+    """
+    params = {"offset": (page - 1) * 25}
+    if query:
+        scope += " and strpos(lower(concat_ws(' ', action_type, description)), lower(:query)) > 0"
+        params["query"] = query
+    rows = session.execute(text(f"""
+        select action_type, description, created_at {scope}
+        order by created_at desc, id desc limit 25 offset :offset
+    """), params)
+    return {"rows": [dict(row) for row in rows.mappings()],
+            "total": session.scalar(text(f"select count(*) {scope}"), params)}
+
+
+def history(session, *, options_only=False):
     from datetime import date, timedelta
-    assignment = session.execute(text("""
+    assignment = [] if options_only else session.execute(text("""
         select store_number, previous_technician, new_technician, changed_at, change_action
         from pmt_assignment_changes order by changed_at desc, id desc limit 100
     """)).mappings()
-    events = session.execute(text("""
+    events = [] if options_only else session.execute(text("""
         select action_type, description, created_at
         from audit_log where table_name = 'map_areas' or action_type like '% store assignment changed'
         order by created_at desc, id desc limit 100
