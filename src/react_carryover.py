@@ -1,4 +1,5 @@
 """React adapter for the existing PMT prior-cycle evidence and review workflow."""
+from collections import Counter
 from datetime import date
 from io import BytesIO
 
@@ -17,6 +18,24 @@ DETAIL_COLUMNS = [
 ]
 
 
+def _owner_labels(summary, details):
+    """Keep unique names and distinguish duplicate labels before searching or exporting."""
+    def key(row):
+        return (row["Current PMT"] or "").strip().casefold()
+
+    counts = Counter(map(key, summary))
+    labels = {}
+    for row in summary:
+        name = row["Current PMT"]
+        employee = row["employee_id"]
+        if counts[key(row)] > 1 or key(row) in {"", "unassigned"}:
+            name = f"{name or 'Technician'} · PMT #{employee}"
+        row["Current PMT"] = labels[employee] = name
+    for row in details:
+        row["Current PMT"] = labels.get(row["employee_id"], row["Current PMT"])
+    return labels
+
+
 def dashboard(session):
     """Keep workbook evidence, store locations and detailed routes out of the dashboard response."""
     if not session.scalar(text("select to_regclass('pmt_carryover_stores')")):
@@ -24,6 +43,7 @@ def dashboard(session):
     if not session.scalar(select(PMTCarryoverStore.id).where(PMTCarryoverStore.status == carryover.OPEN).limit(1)):
         return {"available": True, "totals": carryover.backlog_totals([], []), "summary": []}
     summary, details, *_ = carryover.load_backlog(session, date.today())
+    _owner_labels(summary, details)
     rows = [row for row in summary if row["Carryover Stores"]]
     rows.sort(key=lambda row: (-row["Carryover Stores"], row["employee_id"]))
     return {"available": True, "totals": carryover.backlog_totals(summary, details), "summary": rows}
@@ -31,6 +51,7 @@ def dashboard(session):
 
 def overview(session, technician=None, scope="all", search="", *, include_map=False):
     summary, details, unresolved, assignments, _ = carryover.load_backlog(session, date.today(), include_completion=True)
+    labels = _owner_labels(summary, details)
     query = search.strip().casefold()
     searchable = ("Store", "Address", "City", "Current PMT", "Previous PM Tech")
     visible = [
@@ -43,21 +64,29 @@ def overview(session, technician=None, scope="all", search="", *, include_map=Fa
         "totals": carryover.backlog_totals(summary, details),
     }
     if include_map:
-        from src.maps import stable_color
+        from src.maps import PALETTE, stable_color
 
         points = []
-        colors = {row["Current PMT"]: stable_color(row["Current PMT"]) for row in summary}
+        colors = {}
+        used = set()
+        for name in sorted(labels.values()):
+            color = stable_color(name)
+            if color in used:
+                color = next((candidate for candidate in PALETTE if candidate not in used), color)
+            colors[name] = color
+            used.add(color)
         if scope != "unassigned":
             for row in assignments.itertuples(index=False):
                 if technician is not None and row.employee_id != technician:
                     continue
+                owner = labels[row.employee_id]
                 if query and not any(query in str(value or "").casefold() for value in
-                                     (row.store_number, row.store_address, row.store_city, row.technician_name)):
+                                     (row.store_number, row.store_address, row.store_city, owner)):
                     continue
                 if carryover.coordinates_available(row):
                     points.append({"id": int(row.store_id), "store_number": row.store_number,
                                    "latitude": row.latitude, "longitude": row.longitude,
-                                   "Address": row.store_address, "City": row.store_city, "Current PMT": row.technician_name})
+                                   "Address": row.store_address, "City": row.store_city, "Current PMT": owner})
         result["territory"] = points
         result["colors"] = colors
     return result

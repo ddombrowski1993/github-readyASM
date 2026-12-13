@@ -467,13 +467,20 @@ def load_backlog(session, today, include_completion=False):
     completed = {}
     if include_completion and store_ids:
         from sqlalchemy import func
-        from src.models import ScheduleItem
+        from src.models import PMTScheduleRun, ScheduleItem
 
+        # Undo and reconciliation retain immutable copies. Those copies are
+        # not additional evidence of service, even if they contain completed rows.
+        copies = select(PMTScheduleRun.id).where(
+            func.lower(func.trim(PMTScheduleRun.status)).in_(("snapshot", "draft", "deleted"))
+        )
         query = select(ScheduleItem.store_id, func.max(ScheduleItem.schedule_date)).where(
             ScheduleItem.work_type == "PMT",
+            ScheduleItem.store_id.in_(store_ids),
+            ScheduleItem.pmt_schedule_run_id.is_(None) | ScheduleItem.pmt_schedule_run_id.not_in(copies),
             func.lower(func.trim(ScheduleItem.status)).in_(("completed", "complete")),
         ).group_by(ScheduleItem.store_id)
-        completed = {store_id: value for store_id, value in session.execute(query) if store_id in store_ids}
+        completed = {store_id: value for store_id, value in session.execute(query)}
     summary, details, review = build_backlog_view(records, assignments, stores, future, completed)
     return summary, details, review, assignments, run
 

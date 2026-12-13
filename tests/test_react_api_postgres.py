@@ -5124,7 +5124,9 @@ def test_priority_route_browser(api_environment, monkeypatch, tmp_path):
             update pmt_carryover_stores set source_start='2024-01-01', source_end='2024-06-30';
             insert into stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
             values ('45202',40.5,-82.4,1,true,now(),now()),('303',40.3,-82.4,1,true,now(),now()),
-                   ('404',40.2,-82.4,1,true,now(),now()),('505',null,null,1,true,now(),now())
+                   ('404',40.2,-82.4,1,true,now(),now()),('505',null,null,1,true,now(),now()),
+                   ('606',40.6,-82.4,2,true,now(),now());
+            update employees set full_name='Field Technician' where id=2
         """)
     for ext in ("csv", "xlsx", "xls"):
         content = pmt_workbook_payload(ext, [
@@ -5150,6 +5152,29 @@ def test_priority_route_browser(api_environment, monkeypatch, tmp_path):
     with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
         assert client.post("/api/login", json={"identifier":"admin","password":"test-password"}).is_success
         _undo_operation(client, {"Origin":origin}, "Apply PMT priority route")
+        from openpyxl import load_workbook
+        path = "/api/workspaces/3/pmt-carryover"
+        labels = ["Field Technician · PMT #1", "Field Technician · PMT #2"]
+        mapped = client.get(path, params={"map":"true"}).json()
+        assert len({mapped["colors"][name] for name in labels}) == 2
+        second = client.get(path, params={"map":"true","q":"PMT #2"}).json()
+        assert [point["store_number"] for point in second["territory"]] == ["606"]
+        assert second["details"] == []
+        book = load_workbook(BytesIO(client.get(path, params={"format":"xlsx"}).content), read_only=True)
+        assert [row[0] for row in list(book["Technician backlog"].values)[1:]] == labels
+        assert {row[3] for row in list(book["Carryover stores"].values)[1:]} == {labels[0]}
+        book.close()
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                set local search_path to fp_member;
+                update schedule_items set status='Completed' where pmt_schedule_run_id in
+                    (select id from pmt_schedule_runs where status='Snapshot');
+                insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2024-05-03',1,1,1,'PMT','Complete',false,now(),now())
+            """)
+        evidence = {r["Store"]:r["Last Completed"] for r in client.get(path).json()["details"]}
+        assert evidence == {"101":"2024-05-03","45202":None}
     with api_environment.connect() as conn:
         assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_backlog")) == 0
         assert conn.execute(text("select store_id,status from fp_member.schedule_items where pmt_schedule_run_id=1")).all() == [(1,"Scheduled")]
