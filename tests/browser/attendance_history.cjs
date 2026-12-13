@@ -37,6 +37,26 @@ const assert = require('node:assert/strict')
       await button('Cancel').click()
       await button('Reset filters').click()
       assert.equal(await field('Through').inputValue(), '2027-01-13')
+      if (user === 'member') {
+        await page.goto('http://127.0.0.1:' + Number(process.argv[2]) + '/?page=Call-Off+%26+PTO&workspace=3&view=managed')
+        await button('Show calendar').waitFor()
+        assert.equal(await button('Managed areas').count(), 0)
+      } else {
+        await button('Managed areas').click()
+        await field('Managed attendance start').fill('2027-01-11')
+        await field('Managed attendance through').fill('2027-01-12')
+        await page.getByText('Active absence', {exact:true}).waitFor()
+        await button('Calendar & List').click()
+        assert.equal(await field('Through').inputValue(), '2027-01-13')
+        await button('Managed areas').click()
+        await page.getByText('Active absence', {exact:true}).waitFor()
+        await page.reload()
+        assert.equal(await field('Managed attendance start').inputValue(), '2027-01-11')
+        assert.equal(await field('Managed attendance through').inputValue(), '2027-01-12')
+        await page.getByText('Active absence', {exact:true}).waitFor()
+        const link = await page.getByRole('link', {name:'CSV', exact:true}).getAttribute('href')
+        assert.match(link, /start=2027-01-11&end=2027-01-12/)
+      }
       await page.close()
     }
   } finally { await browser.close() }

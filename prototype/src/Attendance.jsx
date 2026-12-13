@@ -50,15 +50,23 @@ function Calendar({ rows, start, end }) {
 
 const views = ['calendar','add','summary','monthly','exports']
 export default function Attendance({ workspace, role, onExpired, initial, rememberView }) {
-  const [tab, setTab] = useState(initial?.managed ? 'Managed areas' : tabs[views.indexOf(initial?.view)] || tabs[0])
+  const [tab, setTab] = useState(initial?.managed && ['Manager', 'Admin'].includes(role)
+    ? 'Managed areas' : tabs[views.indexOf(initial?.view)] || tabs[0])
   const [calendar, setCalendar] = useState(false)
-  const [filters, setFilters] = useState(() => initial?.start && initial?.end ? {...initialFilters(),start:initial.start,end:initial.end} : initialFilters())
+  const [filters, setFilters] = useState(() => !initial?.managed && initial?.start && initial?.end
+    ? {...initialFilters(),start:initial.start,end:initial.end} : initialFilters())
+  const [managedRange, setManagedRange] = useState(() => initial?.managed && initial?.start && initial?.end
+    ? {start:initial.start,end:initial.end} : undefined)
   const [month, setMonth] = useState(() => initial?.month || localDay().slice(0, 7))
   const reporting = tab === tabs[2] || tab === tabs[3]
   useEffect(() => {
+    if (tab === 'Managed areas') {
+      rememberView?.('managed', undefined, managedRange)
+      return
+    }
     rememberView?.(views[tabs.indexOf(tab)], undefined, reporting ? {month} :
       tab === tabs[0] && filters.start <= filters.end ? {start:filters.start,end:filters.end} : undefined)
-  }, [tab, reporting, month, filters.start, filters.end, rememberView])
+  }, [tab, reporting, month, filters.start, filters.end, rememberView, managedRange])
   const [form, setForm] = useState(blank)
   const [revision, refresh] = useState(0)
   const [feedback, setFeedback] = useState(null)
@@ -103,7 +111,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
         onClick={() => name === 'Add Event' ? openForm() : setTab(name)}>{name}</Button>)}
     </nav>
     {feedback && <p className="panel" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
-    {tab === 'Managed areas' ? <ManagedAttendance onExpired={onExpired} /> : needsEvents && !data ? <Pending error={error} /> : <>
+    {tab === 'Managed areas' ? <ManagedAttendance onExpired={onExpired} initialRange={managedRange} rememberRange={setManagedRange} /> : needsEvents && !data ? <Pending error={error} /> : <>
     {tab === tabs[0] && <>
       {!pending && !error && <div className="stats-grid">{['Call Off', 'PTO', 'Left Early', 'No Call No Show'].map((kind, index) =>
         <Stat key={kind} label={kind} value={data.totals[kind]} detail="Days in the selected range" icon={CalendarDays} tone={['blue', 'green', 'orange', 'teal'][index]} />)}</div>}
@@ -162,14 +170,17 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
 }
 
 
-export function ManagedAttendance({ onExpired, scope = {} }) {
-  const [start, setStart] = useState(() => initialFilters().start)
-  const [end, setEnd] = useState(localDay)
+export function ManagedAttendance({ onExpired, scope = {}, initialRange, rememberRange }) {
+  const [start, setStart] = useState(() => initialRange?.start || initialFilters().start)
+  const [end, setEnd] = useState(() => initialRange?.end || localDay())
   const params = { ...scope, start, end }
   const path = 'managed-attendance?' + new URLSearchParams(params)
   const invalid = start > end ? 'End date cannot be before the start date.' :
     Date.parse(end) - Date.parse(start) > 370 * 86400000 ? 'Select a date range up to one year.' : ''
   const { data, error } = useResource(invalid ? null : path, onExpired)
+  useEffect(() => {
+    if (!invalid) rememberRange?.({start,end})
+  }, [start, end, invalid, rememberRange])
   const totals = data?.totals
   return <Panel title="Managed attendance" subtitle="Review attendance across managed workspaces. Choose an individual workspace to make changes.">
     <div className="attendance-fields">

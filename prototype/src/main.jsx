@@ -195,6 +195,7 @@ function App() {
       const start = scheduleDate(requested.start)
       const end = scheduleDate(requested.end)
       setDrilldown({workspace: requested.workspace, view: requested.view,
+        managed: requested.view === 'managed' && ['Manager', 'Admin'].includes(current.user.role),
         ...(start && end && start <= end && Date.parse(end)-Date.parse(start) <= 370*86400000 ? {start,end} : {}),
         month: /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(requested.month) && requested.month >= '1900' && requested.month < '9999' ? requested.month : ''})
     }
@@ -287,6 +288,8 @@ function App() {
         </Suspense>}
         {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
         <div className="legacy-toolbar">
+          {page === 'Call-Off & PTO' && view === 'managed' &&
+            <small>Managed attendance is selected. The legacy comparison opens the individual workspace.</small>}
           {page === 'Manager tools' && session.user.role === 'Admin' && !manager &&
             <small>Choose a reporting manager to compare a roll-up. Otherwise the legacy dashboard opens your selected workspace.</small>}
           {page === 'Manager tools' && session.user.role === 'Manager' && manager &&
