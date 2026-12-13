@@ -92,7 +92,7 @@ function RecoverLibrary({ base, busy, setBusy, onExpired, refresh, setMessage })
   </details>
 }
 
-export default function StoreImport({ workspace, onExpired, onClose, onImported, employees = false }) {
+export default function StoreImport({ workspace, onExpired, onClose, onImported, onStorage, employees = false }) {
   const record = employees ? 'employee' : 'store'
   const title = employees ? 'Employee' : 'Store'
   const base = 'workspaces/' + workspace + '/' + record + '-import'
@@ -119,6 +119,10 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const [backupName, setBackupName] = useState('')
   const { data: library, error: patternError } = useResource(base + '/patterns?details=1&rev=' + patternRevision, onExpired)
   const patterns = library?.patterns
+  React.useEffect(() => {
+    if (library) onStorage?.(library.storage)
+    else if (patternError) onStorage?.('unavailable')
+  }, [library, patternError, onStorage])
   const canSavePattern = ['database','temporary'].includes(library?.storage)
   const [missingColumns, setMissingColumns] = useState([])
   const mappingChanged = preview && (missingColumns.length > 0 || preview.fields.some(field => (mapping[field] || '') !== (preview.mapping[field] || '')))

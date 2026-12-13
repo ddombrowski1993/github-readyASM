@@ -941,6 +941,20 @@ def directory_order(params, fields, default):
     return f"{field} {direction} nulls last, id"
 
 
+def directory_mapping_status(request, session, kind):
+    """Check once on directory entry. A catalog issue must not block browsing."""
+    if request.query_params.get("mapping_status") != "1":
+        return {}
+    from src.store_import_mapping import mapping_storage_status
+
+    try:
+        with session.begin_nested():
+            status = mapping_storage_status(session.connection(), kind)
+    except SQLAlchemyError:
+        status = "unavailable"
+    return {"mapping_storage":status if status in {"database","temporary","readonly"} else "unavailable"}
+
+
 def store_register(request):
     from src.react_stores import EXPORT_COLUMNS, store_filter_options, store_list
     from src.store_service_rules import STORE_SERVICE_TYPES
@@ -961,7 +975,7 @@ def store_register(request):
         if not output:
             options = store_filter_options(session)
             options["services"] = sorted(set(options["services"]).union(STORE_SERVICE_TYPES))
-            return safe_json({**data, "options": options})
+            return safe_json({**data, "options": options, **directory_mapping_status(request,session,"stores")})
     return register_export(data, output, "store_list")
 
 
@@ -982,6 +996,8 @@ def employee_list(request):
         order = directory_order(params, EMPLOYEE_EXPORT_COLUMNS + ", drop_ship_store, inactive_reason, updated_at",
                                 "active desc, full_name, id")
         data = employee_register(session, filters, None if output else page, order)
+        if not output:
+            data.update(directory_mapping_status(request,session,"employees"))
     return register_export(data, output, "employees") if output else safe_json(data)
 
 

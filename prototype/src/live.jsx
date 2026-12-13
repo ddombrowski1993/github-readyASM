@@ -471,8 +471,15 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
   const browsing = !managed && !showTeams && !showClaims
   const view = managed ? '' : showClaims ? 'claims' : showTeams ? 'teams' : edit?.id === null ? 'add'
     : showImport ? 'import' : inactiveEmployees ? 'inactive' : ''
-  useEffect(() => { rememberView(view) }, [view, rememberView])
+  const [storage, setStorage] = useState(null)
+  // Keep the same URL during the first response so the directory is not fetched twice.
+  const initialQuery = React.useRef(params.toString())
+  if (initialQuery.current === params.toString()) params.set('mapping_status', '1')
   const { data, pending, error } = useResource(browsing ? path + '?' + params : null, onExpired, browsing)
+  useEffect(() => {
+    if (data?.mapping_storage && !pending) setStorage(data.mapping_storage)
+  }, [data, pending])
+  useEffect(() => { rememberView(view, storage) }, [view, storage, rememberView])
   const updating = pending || query !== request.query
   const canDownload = data?.total > 0 && !error && !updating
   const resetFilters = () => {
@@ -527,6 +534,7 @@ export function LiveDirectory({ workspace, kind, role, actor, onExpired, onClaim
       identifier={edit.id} onExpired={onExpired} onClose={() => setEdit(null)}
       onSaved={message => { setEdit(null); setNotice(message || ''); setRevision(value => value + 1) }} /></Suspense>}
     {showImport && <Suspense fallback={<Pending />}><StoreImport key={workspace} workspace={workspace} employees={employees}
+      onStorage={setStorage}
       onExpired={onExpired} onClose={() => setShowImport(false)} onImported={() => setRevision(value => value + 1)} /></Suspense>}
     {!employees && edit && <StoreForm key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
       onExpired={onExpired} onClose={() => setEdit(null)} onSaved={message => {

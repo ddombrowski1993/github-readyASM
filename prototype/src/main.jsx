@@ -138,8 +138,10 @@ function App() {
   const [drilldown, setDrilldown] = useState(null)
   const context = drilldown?.workspace === workspace ? drilldown : null
   const [directory, setDirectory] = useState(null)
-  const view = directory?.workspace === workspace && directory.page === page ? directory.view : ''
-  const rememberView = useCallback(view => setDirectory({workspace, page, view}), [workspace, page])
+  const currentDirectory = directory?.workspace === workspace && directory.page === page ? directory : null
+  const view = currentDirectory?.view
+  const comparison = comparisonPages.has(page) || currentDirectory?.storage === 'database'
+  const rememberView = useCallback((view, storage) => setDirectory({workspace, page, view, storage}), [workspace, page])
   const manager = page === 'Manager tools' ? context?.manager || '' : ''
   const rememberTechnician = useCallback((technician, scope) => {
     setDrilldown({ workspace, technician, scope })
@@ -261,11 +263,13 @@ function App() {
             <small>Choose a reporting manager to compare a roll-up. Otherwise the legacy dashboard opens your selected workspace.</small>}
           {page === 'Manager tools' && session.user.role === 'Manager' && manager &&
             <small>The legacy dashboard supports your own managed roll-up. Nested comparisons stay in React.</small>}
-          {!comparisonPages.has(page) && <small>{['Employees','Stores'].includes(page)
-            ? 'Check mapping storage before relying on saved workbook formats. Legacy import tools remain available.'
-            : 'Additional actions are available in the legacy interface.'}</small>}
+          {!comparison && ['Employees','Stores'].includes(page) && <small>{({
+            temporary: 'Workbook mappings are temporary. Back them up before a restart. Legacy import tools remain available.',
+            readonly: 'Workbook mappings are read only. Legacy import tools remain available.',
+            unavailable: 'Mapping storage needs review. Legacy import tools remain available.',
+          })[currentDirectory?.storage] || 'Check mapping storage before relying on saved workbook formats. Legacy import tools remain available.'}</small>}
           {['import','add'].includes(view) && <small>Unsaved fields and files do not transfer.</small>}
-          <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparisonPages.has(page) ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
+          <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>

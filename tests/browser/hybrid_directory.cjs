@@ -12,6 +12,7 @@ async function exercise(browser, user, view, modern, legacy) {
   await page.locator('[name=password]').fill('test-password')
   await button('Sign in').click()
   await button('Employee list').waitFor()
+  await page.getByText(/Workbook mappings are temporary/).waitFor()
   if (user==='member') assert.equal(await button('User accounts').count(),0)
   async function compare(name, key) {
     await page.locator('a[href*="fp_view='+key+'"]').click()
@@ -29,6 +30,7 @@ async function exercise(browser, user, view, modern, legacy) {
   assert.equal(await button(modern).getAttribute('aria-pressed'),'true')
   await page.goto(origin + '/?page=Stores&workspace=3')
   await button('Review store workbook').click()
+  await page.getByText(/Workbook mappings are temporary/).waitFor()
   await compare('Stores','import')
   await page.getByLabel('Store workbook',{exact:true}).waitFor({state:'attached'})
   await page.close()

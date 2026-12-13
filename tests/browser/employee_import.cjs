@@ -33,6 +33,7 @@ const origin = 'http://127.0.0.1:' + port
    if(!await mapping.evaluate(d=>d.open))await mapping.locator(':scope > summary').click()
  }
  await scan()
+ await p.getByRole('link',{name:'View Legacy Interface'}).waitFor()
  await label('Mapping name').fill('Vendor '+user)
  await button('Save workbook mapping').click()
  await p.getByText('Workbook mapping saved for this workspace.').waitFor()
