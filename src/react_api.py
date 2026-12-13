@@ -794,12 +794,13 @@ async def store_import_preview(request, kind="stores"):
     require_origin(request)
     if request.path_params["action"] not in {"preview", "apply"}:
         raise ApiError(404, "Workbook import action not found.")
-    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    context = await run_in_threadpool(workspace_context, request)
     filename, content = await read_file(request, STORE_UPLOAD_LIMIT)
-    return await run_in_threadpool(preview_store_upload, request, actor, schema, filename, content, kind)
+    return await run_in_threadpool(preview_store_upload, request, context, filename, content, kind)
 
 
-def preview_store_upload(request, actor, schema, filename, content, kind):
+def preview_store_upload(request, context, filename, content, kind):
+    actor, slug, schema = context
     from src.store_import_mapping import inspect_workbook
 
     params = request.query_params
@@ -814,12 +815,13 @@ def preview_store_upload(request, actor, schema, filename, content, kind):
     if request.path_params.get("action") == "apply":
         if params.get("fingerprint") != fingerprint:
             raise ApiError(409, "Review the current workbook and mapping before importing.")
-        return commit_store_import(request, actor, schema, mapped, kind)
+        return commit_store_import(request, context, mapped, kind)
     preview["fingerprint"] = fingerprint
     if kind == "stores" and params.get("format") in (None, "replacement"):
         from src.react_stores import replacement_preview
         full = params.get("format") == "replacement"
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
             preview["active_stores"] = session.scalar(text("select count(*) from stores where active"))
             preview["replacement"] = replacement_preview(session, schema, mapped, full=full)
         if full:
@@ -839,7 +841,8 @@ def preview_store_upload(request, actor, schema, filename, content, kind):
     return safe_json(preview)
 
 
-def commit_store_import(request, actor, schema, mapped, kind):
+def commit_store_import(request, context, mapped, kind):
+    actor, slug, schema = context
     from src.react_employees import import_employee_workbook
     from src.react_stores import import_workbook
 
@@ -853,6 +856,7 @@ def commit_store_import(request, actor, schema, mapped, kind):
         raise ApiError(400, "Confirm deactivating active stores absent from the workbook.")
     try:
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
             if kind == "employees":
                 result = import_employee_workbook(session, schema, actor["username"], mapped, mode, geocode,
                                                   params.get("default_role", ""))
@@ -1562,15 +1566,17 @@ async def weekly_pm_report_upload(request):
     from src.react_reports import PM_UPLOAD_LIMIT
 
     require_origin(request)
-    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    context = await run_in_threadpool(workspace_context, request)
     filename, payload = await read_file(request, PM_UPLOAD_LIMIT)
-    return await run_in_threadpool(process_weekly_pm_report_upload, request, actor, schema, filename, payload)
+    return await run_in_threadpool(process_weekly_pm_report_upload, request, context, filename, payload)
 
 
-def process_weekly_pm_report_upload(request, actor, schema, filename, payload):
+def process_weekly_pm_report_upload(request, context, filename, payload):
+    actor, slug, schema = context
     from src.react_reports import import_weekly_pm
 
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             result = import_weekly_pm(session, filename, payload, request.query_params, actor["username"])
         except territories.TerritoryConflict as error:
@@ -3474,6 +3480,7 @@ def process_work_order_import(request, actor, slug, schema, filename, payload):
         raise ApiError(429, "Another workbook is being processed. Try again shortly.")
     try:
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
             result = workflows.work_order_import(session, slug, actor["email"] or actor["username"], filename, payload, params)
             if params.get("confirm") == "true":
                 session.commit()
@@ -4151,17 +4158,19 @@ def landscaping_map(request):
 
 async def landscaping_import(request):
     require_origin(request)
-    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    context = await run_in_threadpool(workspace_context, request)
     filename, content = await read_file(request, 10 * 1024 * 1024)
-    return await run_in_threadpool(process_landscaping_import, request, actor, schema, filename, content)
+    return await run_in_threadpool(process_landscaping_import, request, context, filename, content)
 
 
-def process_landscaping_import(request, actor, schema, filename, content):
+def process_landscaping_import(request, context, filename, content):
+    actor, slug, schema = context
     from src.react_landscaping import import_upload, scan_upload
 
     try:
         scans = scan_upload(filename, content)
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
             data = import_upload(session, scans, filename, content, request.query_params, actor["email"] or actor["username"])
             if request.query_params.get("stage") == "apply":
                 session.commit()
@@ -4295,12 +4304,13 @@ async def deferred_import(request):
     from src.react_deferred import IMPORT_LIMIT
 
     require_origin(request)
-    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    context = await run_in_threadpool(workspace_context, request)
     filename, content = await read_file(request, IMPORT_LIMIT)
-    return await run_in_threadpool(process_deferred_import, request, actor, schema, filename, content)
+    return await run_in_threadpool(process_deferred_import, request, context, filename, content)
 
 
-def process_deferred_import(request, actor, schema, filename, content):
+def process_deferred_import(request, context, filename, content):
+    actor, slug, schema = context
     from src import react_deferred
 
     try:
@@ -4312,6 +4322,7 @@ def process_deferred_import(request, actor, schema, filename, content):
     if details["errors"] or not details["rows"] or request.query_params.get("digest") != details["digest"]:
         raise ApiError(409, "Preview a valid work order file before importing.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             result = react_deferred.save_import(session, frame, actor["email"] or actor["username"])
             session.commit()
@@ -4534,12 +4545,13 @@ def attachment_response(item):
 
 async def equipment_import(request):
     require_origin(request)
-    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    context = await run_in_threadpool(workspace_context, request)
     filename, payload = await read_file(request, workflows.EQUIPMENT_UPLOAD_LIMIT)
-    return await run_in_threadpool(process_equipment_import, request, actor, schema, filename, payload)
+    return await run_in_threadpool(process_equipment_import, request, context, filename, payload)
 
 
-def process_equipment_import(request, actor, schema, filename, payload):
+def process_equipment_import(request, context, filename, payload):
+    actor, slug, schema = context
     params = request.query_params
     if not request.app.state.equipment_import_lock.acquire(blocking=False):
         raise ApiError(429, "An equipment workbook is already being processed. Try again shortly.")
@@ -4553,6 +4565,7 @@ def process_equipment_import(request, actor, schema, filename, payload):
         if prepared.preview is None or params.get("digest") != prepared.details["digest"]:
             raise ApiError(409, "Validate this workbook and worksheet again before importing.")
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
             try:
                 result = workflows.save_equipment_import(session, actor, filename, prepared, params)
             except ValueError as error:
@@ -4565,12 +4578,13 @@ def process_equipment_import(request, actor, schema, filename, payload):
 
 async def equipment_reference_import(request):
     require_origin(request)
-    actor, _, schema = await run_in_threadpool(workspace_context, request)
+    context = await run_in_threadpool(workspace_context, request)
     filename, payload = await read_file(request, workflows.EQUIPMENT_UPLOAD_LIMIT)
-    return await run_in_threadpool(process_equipment_reference, request, actor, schema, filename, payload)
+    return await run_in_threadpool(process_equipment_reference, request, context, filename, payload)
 
 
-def process_equipment_reference(request, actor, schema, filename, payload):
+def process_equipment_reference(request, context, filename, payload):
+    actor, slug, schema = context
     lock = request.app.state.equipment_import_lock
     if not lock.acquire(blocking=False):
         raise ApiError(429, "Another workbook is being processed. Try again shortly.")
@@ -4578,6 +4592,7 @@ def process_equipment_reference(request, actor, schema, filename, payload):
         params = request.query_params
         snapshot_id = request.path_params["snapshot"]
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
             snapshot = next((row for row in workflows.reporting_snapshots(session) if row["id"] == snapshot_id), None)
             if snapshot is None:
                 raise ApiError(404, "Reporting snapshot not found.")

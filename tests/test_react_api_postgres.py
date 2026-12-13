@@ -1556,6 +1556,23 @@ def test_employee_workbook_geocoding_and_overwrite(api_environment, monkeypatch)
         review = client.post(path + "/preview", params=params, headers=headers, content=content).json()
         params.update(sheet=review["sheet"], mapping=json.dumps(review["mapping"]), fingerprint=review["fingerprint"],
                       default_role="PMT", geocode="true")
+        from src import react_api
+        read_file = react_api.read_file
+
+        async def change_area(request, limit):
+            uploaded = await read_file(request, limit)
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("update public.app_users set manager_user_id=null where id=3")
+            return uploaded
+
+        assert client.post("/api/login", headers={"Origin":origin}, json={"identifier":"manager","password":"test-password"}).is_success
+        with monkeypatch.context() as patch:
+            patch.setattr(react_api, "read_file", change_area)
+            assert client.post(path + "/apply", params=params | {"mode":"overwrite"}, headers=headers, content=content).status_code == 403
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select phone from fp_member.employees where id=1")) == "original"
+            assert not conn.scalar(text("select count(*) from fp_member.employees where employee_number='E420'"))
+        assert client.post("/api/login", headers={"Origin":origin}, json={"identifier":"member","password":"test-password"}).is_success
         for mode, phone in [("fill_missing","original"),("overwrite","replacement")]:
             result = client.post(path + "/apply", params=params | {"mode":mode}, headers=headers, content=content)
             assert result.is_success, result.text
