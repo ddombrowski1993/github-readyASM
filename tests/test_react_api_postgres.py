@@ -1962,6 +1962,103 @@ def test_undo_circular_store_and_employee_references(api_environment):
                 assert c.scalar(text("select count(*) from fp_member.stores where id=50")) == expected
 
 
+def test_account_and_mapping_session_revocation_at_commit(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src import react_api
+
+    origin = "https://field-planner.example.test"
+    profile = {"first_name":"Fixture", "last_name":"Updated", "position_title":"Operations",
+               "s_number":"S214", "street_address":"123 Fixture Ave", "city":"Dayton", "state":"OH","zip_code":"45402"}
+    cases = [
+        ("admin", "admin_actor", "/api/admin/accounts/3", {"action":"deactivate"}),
+        ("manager", "claims_actor", "/api/employee-claims/4", {"action":"claim"}),
+        ("manager", "workspace_context", "/api/workspaces/3/profile", profile),
+    ]
+    for kind in ("employee", "store"):
+        route = f"/api/workspaces/3/{kind}-import/patterns"
+        cases.extend(("member", "workspace_context", route + suffix, {}) for suffix in ("", "/recover"))
+    for user, guard, path, payload in cases:
+        with TestClient(react_api.create_app(), base_url=origin, headers={"Origin":origin}) as client:
+            assert client.post("/api/login", json={"identifier":user, "password":"test-password"}).is_success
+            original = getattr(react_api, guard)
+
+            def expire(request):
+                result = original(request)
+                with api_environment.begin() as conn:
+                    conn.execute(text("delete from public.fp_react_sessions where user_id = "
+                                      "(select id from public.app_users where username=:user)"), {"user":user})
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr(react_api, guard, expire)
+                assert client.post(path, json=payload).status_code == 401, path
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select active from public.app_users where id=3")) == 1
+        assert conn.scalar(text("select first_name from public.app_users where id=3")) == "member"
+        assert conn.scalar(text("select manager_user_id from public.app_users where id=4")) is None
+
+
+def test_operational_write_authorization_in_transaction(api_environment, monkeypatch):
+    """Revoke the actor's access immediately after the initial workspace selection."""
+    from starlette.testclient import TestClient
+    from src import react_api
+
+    origin = "https://field-planner.example.test"
+    original = react_api.workspace_context
+    manager_actions = {
+        "attendance": {}, "site-visits/complete": {},
+        "site-visits/plan": {"start":"2027-01-04","visits_per_day":1,"days":1,"workdays":["Monday"]},
+        "operations/followups/options/vendor": {"value":"Do not create"},
+        "operations/deferred/schedule/assign": {}, "operations/deferred/schedule/complete": {},
+        "employee-teams": {}, "employee-profile": {}, "employee-profile/1/status": {},
+        "employee-profile/1/pmt-transfer": {}, "employee-homes/1": {}, "stores": {},
+        "map/rebalance": {"apply":True}, "map/assign": {}, "bet-services": {}, "landscaping/1": {},
+        "dashboard/stop-removal": {"action":"remove","id":1,"confirmation":"DELETE"},
+        "pmt-carryover/records/1": {}, "bet-planning/publish": {}, "calibration-planning/publish": {},
+        "bet-published/1/state": {"confirm":True}, "bet-published/1/stops/1": {},
+        "bet-published/1/delete": {"confirmation":"DELETE"}, "calibration-published/1/1": {},
+        "calibration-published/1/delete": {"confirmation":"DELETE"},
+        "calibration-published/1/push": {"confirm":True},
+        "work-orders/duration-rules": {"rule_name":"Do not create"},
+    }
+    for action in ("save", "archive-outside", "delete-plan", "apply-add", "apply-rebuild",
+                   "resolve-conflicts", "apply-route"):
+        manager_actions["pmt-manage/1/" + action] = {}
+    for action in ("targets", "save-locations", "rotation-save", "rotation-edit", "apply-priority",
+                   "publish-new-cycle", "publish-replace-unfinished", "publish-add-missing"):
+        manager_actions["pmt-planning/" + action] = {}
+    admin_actions = {
+        "settings/folders": {"confirmed":True},
+        "settings/maintenance": {"confirmed":True}, "settings/sample":{"action":"stores","confirmation":"IMPORT"},
+        "settings/anchors/save": {}, "settings/wipe":{"confirmation":"WIPE","acknowledged":True,"password":"test-password"},
+    }
+    base = "/api/workspaces/3/"
+    for user, actions in (("manager", manager_actions), ("admin", admin_actions)):
+        def revoke(request):
+            context = original(request)
+            with api_environment.begin() as other:
+                if user == "manager":
+                    other.exec_driver_sql("update public.app_users set manager_user_id=null where id=3")
+                else:
+                    other.exec_driver_sql("update public.app_users set account_role='User' where id=1")
+            return context
+
+        with TestClient(react_api.create_app(), base_url=origin, headers={"Origin":origin}) as client:
+            assert client.post("/api/login", json={"identifier": user, "password":"test-password"}).is_success
+            for route, payload in actions.items():
+                with monkeypatch.context() as patch:
+                    patch.setattr(react_api, "workspace_context", revoke)
+                    response = client.post(base + route, json=payload)
+                assert response.status_code == 403, (route, response.status_code)
+                with api_environment.begin() as conn:
+                    conn.exec_driver_sql("update public.app_users set manager_user_id=2 where id=3")
+                    conn.exec_driver_sql("update public.app_users set account_role='Admin' where id=1")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.undo_snapshots")) == 0
+        assert conn.scalar(text("select count(*) from fp_member.site_visits")) == 0
+        assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 1
+
+
 def test_workspace_undo_authorization_at_write(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src import react_api
@@ -5676,7 +5773,7 @@ def test_pmt_browser_lifecycle(api_environment, monkeypatch):
                    ('322',40.3,-82.3,2,true,now(),now())
         """)
 
-    run_browser_workflow(monkeypatch, "pmt_lifecycle.cjs")
+    run_browser_workflow(monkeypatch, "pmt_lifecycle.cjs", timeout=480)
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")

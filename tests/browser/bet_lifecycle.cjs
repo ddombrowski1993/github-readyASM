@@ -70,7 +70,7 @@ const origin = 'http://127.0.0.1:' + port
  }
  if(width<500) await button('Open navigation').click()
  await button('Undo last change').click()
- await p.getByText(/Only records changed by this schedule action/).waitFor()
+ await p.getByText(/Only records changed by this action will be restored/).waitFor()
  await label('Type UNDO to confirm').fill('UNDO')
  await button('Run undo').click()
  await p.getByText(/Restored the reviewed workspace/).waitFor()

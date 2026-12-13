@@ -365,11 +365,13 @@ async def settings_folders(request):
 
 
 def create_settings_folders(request, payload):
-    admin_actor(request)
-    workspace_schema(request)
+    actor = admin_actor(request)
+    _, slug, schema = workspace_context(request)
     if payload.get("confirmed") is not True:
         raise ApiError(400, "Confirm folder creation.")
-    return JSONResponse(workspace_folders(True))
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        confirm_workspace_access(request, session, actor, slug)
+        return JSONResponse(workspace_folders(True))
 
 
 def settings_status(request):
@@ -405,11 +407,12 @@ def commit_settings_maintenance(request, payload):
     from src.models import AuditLog
 
     actor = admin_actor(request)
-    schema = workspace_schema(request)
+    _, slug, schema = workspace_context(request)
     if payload.get("confirmed") is not True:
         raise ApiError(400, "Confirm workspace table maintenance.")
     try:
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
             connection = session.connection()
             connection.execute(text("set local lock_timeout = '5s'"))
             connection.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key": "workspace-schema:" + schema})
@@ -503,7 +506,7 @@ def commit_settings_wipe(request, payload):
     from src.workspace_cleanup import workspace_wipe_counts, workspace_wipe_dependencies
 
     actor = admin_actor(request)
-    _, _, schema = workspace_context(request)
+    _, slug, schema = workspace_context(request)
     password = payload.get("password")
     if (payload.get("confirmation") != "WIPE" or payload.get("acknowledged") is not True
             or not isinstance(password, str) or not 1 <= len(password) <= 1024):
@@ -512,6 +515,7 @@ def commit_settings_wipe(request, payload):
     limit_auth_attempts(state, "workspace-wipe", str(actor["id"]), 4, 20)
     try:
         with workflows.workspace_session(state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
             connection = session.connection()
             account = connection.execute(text("""
                 select password_hash from public.app_users
@@ -551,7 +555,7 @@ def commit_settings_delete(request, payload):
     from src.record_dependencies import related_record_count
 
     actor = admin_actor(request)
-    schema = workspace_schema(request)
+    _, slug, schema = workspace_context(request)
     model, label = settings_delete_target(payload.get("kind"))
     identifier = payload.get("id")
     if type(identifier) is not int or identifier < 1 or payload.get("confirmation") != "DELETE":
@@ -559,6 +563,7 @@ def commit_settings_delete(request, payload):
     table = model.__tablename__
     try:
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
             row = session.get(model, identifier, with_for_update=True)
             if row is None:
                 raise ApiError(404, "Record not found in this workspace.")
@@ -589,13 +594,14 @@ def commit_settings_sample(request, payload):
     from src.models import AuditLog
 
     actor = admin_actor(request)
-    schema = workspace_schema(request)
+    _, slug, schema = workspace_context(request)
     action = payload.get("action")
     if action not in ("employees", "stores", "activate"):
         raise ApiError(400, "Choose a sample data action.")
     if payload.get("confirmation") != ("ACTIVATE" if action == "activate" else "IMPORT"):
         raise ApiError(400, "Confirm the selected sample data action.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         tables = (["employees", "teams"] if action == "employees" else
                   ["pmt_schedule_backlog", "schedule_items", "stores", "teams"] if action == "stores" else ["employees", "stores"])
         session.execute(text(f"lock table {', '.join(tables)} in share row exclusive mode"))
@@ -705,9 +711,10 @@ def commit_settings_anchor(request, payload):
     from src.react_stores import workspace_geocoder
 
     actor = admin_actor(request)
-    schema = workspace_schema(request)
+    _, slug, schema = workspace_context(request)
     action = request.path_params["action"]
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         identifier = None
         if action in ("lookup", "save"):
             city, state, notes = (payload.get(key, "") for key in ("city", "state", "notes"))
@@ -753,11 +760,12 @@ def profile_values(payload):
 
 
 def commit_workspace_profile(request, payload):
-    actor, _, _ = workspace_context(request)
+    actor, slug, _ = workspace_context(request)
     values = profile_values(payload)
     identifier = int(request.path_params["workspace"])
     with request.app.state.engine.begin() as connection:
         connection.execute(text("lock table public.app_users in share row exclusive mode"))
+        actor = confirm_connection_access(request, connection, actor, slug)
         accounts = connection.execute(text(f"select {ACCOUNT_COLUMNS} from public.app_users")).mappings().all()
         current = next((row for row in accounts if row["id"] == actor["id"] and row["active"] == 1), None)
         if not current or not any(row["id"] == identifier for row in accessible_accounts(accounts, current["id"], current["account_role"])):
@@ -896,9 +904,10 @@ async def store_import_pattern_write(request, kind="stores"):
 def commit_store_import_pattern(request, data, kind):
     from src.store_import_mapping import save_store_pattern
 
-    schema = workspace_schema(request)
+    actor, slug, schema = workspace_context(request)
     try:
         with request.app.state.engine.begin() as connection:
+            confirm_connection_access(request, connection, actor, slug)
             storage = save_store_pattern(connection, int(request.path_params["workspace"]), schema, data.get("name"), data.get("mapping"), kind)
     except ValueError as error:
         raise ApiError(400, str(error)) from None
@@ -914,9 +923,10 @@ async def recover_import_patterns(request, kind="stores"):
     data = await json_payload(request, limit=5 * 1024 * 1024 + 1024)
 
     def recover():
-        schema = workspace_schema(request)
+        actor, slug, schema = workspace_context(request)
         try:
             with request.app.state.engine.begin() as connection:
+                confirm_connection_access(request, connection, actor, slug)
                 result = recover_patterns(connection, int(request.path_params["workspace"]), schema, kind, data)
         except ValueError as error:
             raise ApiError(400, str(error)) from None
@@ -1074,8 +1084,9 @@ async def store_coordinate_lookup(request):
 def process_store_form(request, payload, locate=False):
     from src import react_stores
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             if locate:
                 return JSONResponse(react_stores.lookup_coordinates(session, payload))
@@ -1097,19 +1108,25 @@ async def undo_write(request):
 
 
 def confirm_workspace_access(request, session, actor, slug):
+    return confirm_connection_access(request, session.connection(), actor, slug)
+
+
+def confirm_connection_access(request, connection, actor, slug=None):
     """Recheck and lock only the account path that authorizes this transaction."""
-    session.execute(text("set local lock_timeout = '2s'"))
-    current = locked_session_user(session.connection(), request.cookies.get(COOKIE))
+    connection.execute(text("set local lock_timeout = '2s'"))
+    current = locked_session_user(connection, request.cookies.get(COOKIE))
     if not current or current["id"] != actor["id"]:
         raise ApiError(401, "Sign in to continue.")
     if current["account_role"] != actor["account_role"]:
         raise ApiError(403, "Your permissions changed. Reload the workspace.")
+    if "workspace" not in request.path_params:
+        return current
     workspace = int(request.path_params["workspace"])
     key = workspace
     chain = []
     seen = set()
     while key and key not in seen:
-        account = session.execute(text("""
+        account = connection.execute(text("""
             select id, account_slug, manager_user_id from public.app_users where id=:key for share
         """), {"key": key}).mappings().first()
         if not account or (key == workspace and account["account_slug"] != slug):
@@ -1178,8 +1195,9 @@ async def employee_home_write(request):
 def commit_employee_home(request, payload):
     from src.react_employees import repair_home
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             result = repair_home(session, actor["username"], request.path_params["record"], payload)
             session.commit()
@@ -1234,8 +1252,9 @@ async def employee_pmt_apply(request):
 def commit_employee_pmt_transfer(request, payload):
     from src.react_employees import pmt_transfer
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             result = pmt_transfer(session, request.path_params["record"], payload, actor["username"])
             session.commit()
@@ -1258,8 +1277,9 @@ async def employee_delete(request):
 def commit_employee_status(request, payload, delete=False):
     from src.react_employees import change_employee_status, delete_inactive_employee
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             change = delete_inactive_employee if delete else change_employee_status
             result = change(session, request.path_params["record"], payload, actor["username"])
@@ -1293,8 +1313,9 @@ async def employee_team_write(request):
 def commit_employee_team(request, payload):
     from src.react_employees import save_team
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             result = save_team(session, request.path_params.get("record"), payload, actor["username"])
             if result is None:
@@ -1317,8 +1338,9 @@ async def employee_profile_write(request):
 def commit_employee_profile(request, payload):
     from src.react_employees import save_profile
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             result = save_profile(session, request.path_params.get("record"), payload, actor["username"])
             if result is None:
@@ -1356,7 +1378,7 @@ async def directory_edit(request):
 
 
 def edit_record(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     directory_name = request.path_params["directory"]
     fields = DIRECTORY_EDITS.get(directory_name)
     changes = data.get("changes")
@@ -1372,7 +1394,9 @@ def edit_record(request, data):
     params = {key: value.strip() or None for key, value in changes.items()}
     identifier = request.path_params["record"]
     engine = request.app.state.engine
-    with engine.begin() as connection:
+    with workflows.workspace_session(engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
+        connection = session.connection()
         updated = connection.scalar(text(f"""
             update "{schema}".{directory_name} set {assigns}, updated_at = timezone('UTC', clock_timestamp())
             where id = :id and updated_at = :version returning id
@@ -1384,6 +1408,7 @@ def edit_record(request, data):
             values ('React directory edited', :table, :id, :description, timezone('UTC', now()))
         """), {"table": directory_name, "id": identifier,
                "description": f"Account #{actor['id']} edited {', '.join(sorted(changes))}"})
+        session.commit()
     return JSONResponse({"ok": True})
 
 
@@ -1460,7 +1485,7 @@ def review_dashboard_removal(request, data):
     from src.models import AuditLog, DeferredWorkOrder, Schedule, ScheduleItem
     from src.scheduler import release_deferred_order
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     item_id = data.get("id")
     save = data.get("action") == "remove"
     if type(item_id) is not int or item_id < 1 or data.get("action") not in ("review", "remove"):
@@ -1468,6 +1493,7 @@ def review_dashboard_removal(request, data):
     if save and data.get("confirmation") != "DELETE":
         raise ApiError(400, "Type DELETE to confirm removal.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             item = session.get(ScheduleItem, item_id)
             if not item or item.schedule_date != date.today():
@@ -1765,7 +1791,7 @@ def past_stop_batch(request, data):
     from src.database import past_scheduled_items, auto_complete_schedule_items
     from src.models import AuditLog, Employee, Schedule, ScheduleItem, Store, Team
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     service = {"bet": "Brand Enhancement", "calibration": "Calibration"}.get(str(data.get("group")))
     page = data.get("page", 1)
     if not service or type(page) is not int or not 1 <= page <= 1000000:
@@ -1778,6 +1804,7 @@ def past_stop_batch(request, data):
         raise ApiError(400, "Select and confirm completed stops from one page.")
     today = date.today()
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         statement = (past_scheduled_items(today)
             .join(Schedule, Schedule.id == ScheduleItem.schedule_id)
             .outerjoin(Employee, Employee.id == ScheduleItem.employee_id)
@@ -2196,7 +2223,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
     from src.pmt_carryover import lock_import_writes
     from src.pmt_schedule_reader import read_query
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     params = request.query_params
     run_id = params.get("run", "")
     if run_id and (not run_id.isascii() or not run_id.isdecimal() or len(run_id) > 10 or not 0 < int(run_id) <= 2147483647):
@@ -2206,6 +2233,8 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
     except ValueError:
         raise ApiError(400, "Enter a valid effective date.") from None
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if reason is not None or transfer is not None:
+            actor = confirm_workspace_access(request, session, actor, slug)
         can_preview = reconciliation_preview_available(session)
         if comparison is not None and not can_preview:
             raise ApiError(503, "Reconciliation preview needs PostgreSQL temporary table access. No changes saved.")
@@ -2346,7 +2375,7 @@ async def map_rebalance(request):
 
 
 def process_map_rebalance(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
             if "export" in data:
@@ -2354,6 +2383,7 @@ def process_map_rebalance(request, data):
                 return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                 headers={"Content-Disposition": f'attachment; filename="{data["layer"]}_store_change_preview.xlsx"'})
             if data.get("apply") is True:
+                actor = confirm_workspace_access(request, session, actor, slug)
                 result = territories.apply_rebalance(session, data, actor["username"])
             else:
                 result = territories.rebalance_preview(session, data)
@@ -2430,10 +2460,11 @@ async def map_edit(request):
 
 
 def map_edit_transaction(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     actor_label = actor["email"] or actor["username"]
     operation = request.path_params["operation"]
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             if operation in {"preview", "assign"}:
                 edit = territories.store_layers if "targets" in data else territories.manual_assignment
@@ -2502,8 +2533,9 @@ async def pmt_carryover_review(request):
 
 
 def write_pmt_carryover_review(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             react_carryover.save_review(session, request.path_params["record"], data, actor["email"] or actor["username"])
         except territories.TerritoryConflict as error:
@@ -2623,13 +2655,14 @@ async def bet_published_state(request):
 
 
 def apply_bet_published_state(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     preview = data.get("preview") is True
     if preview and (data.get("action") != "adjust" or data.get("reason") == react_brand_schedule.MARK_UNFINISHED):
         raise ApiError(400, "Choose a scheduling adjustment to preview.")
     if not preview and data.get("confirm") is not True:
         raise ApiError(400, "Confirm the schedule change.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             if not preview:
                 track_schedule_changes(session, "Change BET schedule")
@@ -2653,8 +2686,9 @@ async def bet_published_stop(request):
 
 
 def update_bet_published_stop(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             track_schedule_changes(session, "Edit BET stop")
             updated = react_brand_schedule.edit_published_stop(
@@ -2676,10 +2710,11 @@ async def bet_published_delete(request):
 
 
 def delete_bet_published_run(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     if data.get("confirmation") != "DELETE":
         raise ApiError(400, "Type DELETE to confirm.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             track_schedule_changes(session, "Delete BET schedule")
             result = react_brand_schedule.delete_published_run(
@@ -2772,8 +2807,9 @@ async def calibration_published_edit(request):
 
 
 def update_calibration_published_item(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             track_schedule_changes(session, "Edit Calibration stop")
             updated = react_calibration_schedule.update_published_item(
@@ -2793,10 +2829,11 @@ async def calibration_published_delete(request):
 
 
 def delete_calibration_published(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     if data.get("confirmation") != "DELETE":
         raise ApiError(400, "Type DELETE to confirm.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             track_schedule_changes(session, "Delete Calibration stop" if request.path_params.get("item") else "Delete Calibration schedule")
             result = react_calibration_schedule.delete_published(
@@ -2816,11 +2853,12 @@ async def calibration_published_push(request):
 
 
 def push_calibration_published(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     preview = data.get("preview") is True
     if not preview and data.get("confirm") is not True:
         raise ApiError(400, "Confirm the reviewed pushback before applying it.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             if not preview:
                 track_schedule_changes(session, "Push Calibration schedule")
@@ -2852,7 +2890,7 @@ async def calibration_planning_action(request):
 
 
 def process_service_planning(request, data, adapter, prefix):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     operation = request.path_params["operation"]
     if operation not in {"draft", "publish", "xlsx", "pdf", "csv", "html", "route-csv"} and not (
         prefix == "bet" and operation in {"check", "area-route", "manual-csv"}
@@ -2869,6 +2907,7 @@ def process_service_planning(request, data, adapter, prefix):
                     "Content-Disposition": 'attachment; filename="brand_enhancement_manual_route.csv"',
                 })
             if operation == "publish":
+                actor = confirm_workspace_access(request, session, actor, slug)
                 track_schedule_changes(session, "Publish BET schedule" if prefix == "bet" else "Publish Calibration schedule")
             result = adapter.prepare(session, data, actor=actor["username"] if operation == "publish" else None)
         except territories.TerritoryConflict as error:
@@ -2942,13 +2981,15 @@ async def pmt_manage_write(request):
 
 
 def process_pmt_change(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     action = request.path_params["action"]
     if action not in ("review", "save", "archive-outside", "delete-plan", "preview-add", "apply-add",
                       "preview-rebuild", "apply-rebuild", "resolve-conflicts", "match-line", "preview-route", "apply-route"):
         raise ApiError(404, "Unknown schedule action.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
+            if action not in {"review", "preview-add", "preview-rebuild", "match-line", "preview-route"}:
+                actor = confirm_workspace_access(request, session, actor, slug)
             if action == "resolve-conflicts":
                 return JSONResponse(react_pmt_manage.resolve_conflicts(
                     session, request.path_params["run"], data, actor["email"] or actor["username"],
@@ -3043,7 +3084,8 @@ def process_pmt_planning(request, data, upload=None, context=None):
     operation = request.path_params["operation"]
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
-            if upload or operation in {"publish-" + action for action in react_pmt_planning.PUBLISH_ACTIONS}:
+            if (upload or operation in {"publish-" + action for action in react_pmt_planning.PUBLISH_ACTIONS}
+                    or operation in {"rotation-save", "rotation-edit", "save-locations", "targets", "apply-priority"}):
                 actor = confirm_workspace_access(request, session, actor, slug)
             if operation in ("rotation", "rotation-save", "rotation-edit", "rotation-export", "rotation-backlog"):
                 from src.react_pmt_rotation import review
@@ -3112,13 +3154,14 @@ async def write_equipment_settings(request):
 def save_equipment_settings(request, data):
     from src import equipment_reporting_settings as settings, equipment_reporting_store as storage
 
-    schema = workspace_schema(request)
+    actor, slug, schema = workspace_context(request)
     revision = data.get("revision")
     if not isinstance(revision, str) or len(revision) != 64:
         raise ApiError(400, "Load the latest reporting settings before saving.")
     try:
         parsed = settings.parse_form(data.get("values"))
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            actor = confirm_workspace_access(request, session, actor, slug)
             storage.save_configuration(session, parsed, expected_revision=revision)
             session.commit()
     except storage.EquipmentConfigurationConflict as error:
@@ -3523,7 +3566,7 @@ def save_work_order_duration_rule(request, data):
     from src.react_undo import track_operation
     from src.pm_work_order_analytics import add_duration_rule
 
-    _, slug, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     fields = {"rule_name": 180, "category": 180, "subcategory": 180, "line_of_service": 180,
               "work_type": 120, "short_description_pattern": 255, "notes": 4000}
     rule = {}
@@ -3543,6 +3586,7 @@ def save_work_order_duration_rule(request, data):
     if minimum is not None and maximum is not None and minimum > maximum:
         raise ApiError(400, "Minimum duration must be at most the maximum duration.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         session.execute(text("set local lock_timeout = '2s'"))
         session.execute(text("lock table undo_snapshots, pm_work_order_duration_rules in share row exclusive mode"))
         track_operation(session, "pm_work_order_duration_rules", "PM work order duration rule")
@@ -3834,6 +3878,7 @@ def commit_admin_account(request, payload):
     engine = request.app.state.engine
     with engine.begin() as connection:
         connection.execute(text("lock table public.app_users in share row exclusive mode"))
+        actor = confirm_connection_access(request, connection, actor)
         records = connection.execute(text(f"select {ACCOUNT_COLUMNS} from public.app_users")).mappings().all()
         accounts = {row["id"]: row for row in records}
         current, target = accounts.get(actor["id"]), accounts.get(identifier)
@@ -3935,6 +3980,8 @@ def commit_employee_claim(request, payload):
         raise ApiError(400, "Choose claim or release.")
     identifier = request.path_params["record"]
     with request.app.state.engine.begin() as connection:
+        connection.execute(text("lock table public.app_users in share row exclusive mode"))
+        actor = confirm_connection_access(request, connection, actor)
         saved, message = change_manager_claim(connection, identifier, actor["id"], release=action == "release")
         if not saved:
             raise ApiError(409, message)
@@ -4041,8 +4088,9 @@ async def attendance_write(request):
 
 
 def save_attendance(request, data):
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             identifier = react_attendance.save(session, data, actor["email"] or actor["username"],
                                                request.path_params.get("record"))
@@ -4145,9 +4193,10 @@ def save_bet_service(request, payload):
     from src import react_bet_services
     from src.bet_schema import BetSchemaRequired, require_bet_schema
 
-    user, _, schema = workspace_context(request)
+    user, slug, schema = workspace_context(request)
     try:
         with workflows.workspace_session(request.app.state.engine, schema) as session:
+            user = confirm_workspace_access(request, session, user, slug)
             require_bet_schema(session.connection(), schema)
             data = react_bet_services.write_completion(session, react_bet_services.actor_for(user), payload)
             session.commit()
@@ -4211,8 +4260,9 @@ async def landscaping_assignment(request):
 def save_landscaping_assignment(request, data):
     from src.react_landscaping import save_assignment
 
-    schema = workspace_schema(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             saved = save_assignment(session, request.path_params["store"], data)
         except ValueError as error:
@@ -4269,12 +4319,13 @@ async def site_visit_write(request):
 def save_site_visit(request, data):
     from src import react_site_visits
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     action = request.path_params["action"]
     if action not in {"plan", "complete"}:
         raise ApiError(404, "Site visit action not found.")
     label = actor["email"] or actor["username"]
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             result = (react_site_visits.create_plan(session, data, label, date.today()) if action == "plan"
                       else react_site_visits.save_visit(session, data, label))
@@ -4363,11 +4414,12 @@ async def deferred_schedule_write(request):
 def save_deferred_schedule(request, data):
     from src import react_deferred
 
-    actor, _, schema = workspace_context(request)
+    actor, slug, schema = workspace_context(request)
     action = request.path_params["action"]
     if action not in {"assign", "complete"}:
         raise ApiError(404, "Schedule action not found.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             result = react_deferred.change_schedule(session, action, data, actor["email"] or actor["username"])
         except territories.TerritoryConflict as error:
@@ -4416,8 +4468,9 @@ async def followup_option_write(request):
 def save_followup_option(request, data):
     from src import react_followups
 
-    schema = workspace_schema(request)
+    actor, slug, schema = workspace_context(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
+        actor = confirm_workspace_access(request, session, actor, slug)
         try:
             identifier = react_followups.save_option(session, request.path_params["kind"], data)
         except ValueError as error:
