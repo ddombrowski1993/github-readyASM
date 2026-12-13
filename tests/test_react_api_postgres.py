@@ -4676,6 +4676,27 @@ def test_employee_import_browser(api_environment, monkeypatch, tmp_path):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_employee_homes_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update employees set full_name='Same Name', home_address='Fixture ' || id,
+                home_latitude=null, home_longitude=null, updated_at=now();
+            insert into employees(full_name,role,home_address,active,created_at,updated_at)
+            values ('Third Employee','PMT','Fixture 3',true,now(),now())
+        """)
+    def lookup(address, *args, **kwargs):
+        if address == "Fixture 3":
+            return {"latitude":40, "longitude":-83}, []
+        return None, [{"Attempt":"Fixture source","Result":"Error: internal provider detail"}]
+    monkeypatch.setattr("src.react_employees.workspace_geocoder", lambda session: lookup)
+    run_browser_workflow(monkeypatch, "employee_homes.cjs")
+    with api_environment.connect() as conn:
+        assert conn.exec_driver_sql("select home_latitude,home_longitude from fp_member.employees order by id").all() == [
+            (None,None),(39,-84),(40,-83)]
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_employee_browser_lifecycle(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "employee_lifecycle.cjs")
 
