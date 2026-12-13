@@ -29,7 +29,7 @@ export default function DashboardStops({ workspace, month, scope, employee, peop
         run_name: 'Plan', run_status: 'Plan status', default_monthly_target: 'Run default',
         published_target: 'Published target',
       }} action={row => row.run_status?.trim().toLowerCase() === 'published' &&
-        <Button onClick={() => navigate('PMT Monthly Scheduler', row.run_id)}>Manage plan</Button>} />
+        <Button destination="PMT Monthly Scheduler" onClick={() => navigate('PMT Monthly Scheduler', row.run_id)}>Manage plan</Button>} />
       {data.total > 25 && <Pager page={page} total={data.total} setPage={setPage} allowJump />}
     </>}
   </section>

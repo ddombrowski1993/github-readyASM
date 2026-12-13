@@ -166,10 +166,10 @@ export default function PmtHealth({ plan, path, onExpired, navigate, onRebuild, 
       {diagnosis === 'export' && <p>Compare assigned stores with export counts first. Use Published exports for the full team Excel or PDF for this plan.</p>}
     </div>
     <div className="filterbar">
-      <Button variant={rank(current) === 0 ? 'primary' : 'secondary'} onClick={() => navigate('Schedule reconciliation', plan.id)}>Review territory changes</Button>
+      <Button variant={rank(current) === 0 ? 'primary' : 'secondary'} destination="Schedule reconciliation" onClick={() => navigate('Schedule reconciliation', plan.id)}>Review territory changes</Button>
       {canRebuild && <Button variant={rank(current) === 1 ? 'primary' : 'secondary'} onClick={() => onRebuild(id)}>Review this PMT for rebuild</Button>}
       <Button onClick={() => setCheck(!check)}>{check ? 'Close export check' : 'Compare export counts'}</Button>
-      <Button icon={ArrowRight} onClick={() => navigate('Published schedules', plan.id)}>Published exports</Button>
+      <Button icon={ArrowRight} destination="Published schedules" onClick={() => navigate('Published schedules', plan.id)}>Published exports</Button>
     </div>
     {check && <ExportCheck key={id} path={path} plan={plan} employee={id} onExpired={onExpired} />}
   </Panel>

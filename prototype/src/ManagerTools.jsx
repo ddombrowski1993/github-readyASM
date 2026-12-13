@@ -37,29 +37,36 @@ function rank(a, b, order) {
 }
 
 function Comparison({ data, openArea }) {
+  const enabled = useEnabled()
+  const dashboard = enabled('dashboard')
+  const RankRow = dashboard ? 'button' : 'div'
+  const available = Object.keys(sections).filter(group=>sections[group].some(key=>key in data.rows[0]))
+  const sortChoices = sorts.filter(item=>item==='Most active stores' ? enabled('Stores') : enabled('PMT Monthly Scheduler'))
   const [section, setSection] = useState('Operations')
   const [order, setOrder] = useState(sorts[0])
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
+  const activeSection = available.includes(section) ? section : available[0]
+  const activeOrder = sortChoices.includes(order) ? order : sortChoices[0]
   const matches = data.rows.filter(row => [row['Managed Area'], row['Roll-Up Manager']].some(
-    name => name.toLowerCase().includes(query.trim().toLowerCase()))).sort((a,b) => rank(a,b,order))
+    name => name.toLowerCase().includes(query.trim().toLowerCase()))).sort((a,b) => activeOrder ? rank(a,b,activeOrder) : 0)
   const rows = matches.slice((page - 1) * 25, page * 25)
-  const columns = ['Managed Area', 'Roll-Up Manager', ...sections[section].filter(key => key in data.rows[0])]
-  return <Panel title="Managed area comparison" subtitle="PMT completion uses recorded completed stops divided by monthly scheduled stops. Search filters the rankings and table.">
+  const columns = ['Managed Area', 'Roll-Up Manager', ...(sections[activeSection] || []).filter(key => key in data.rows[0])]
+  return <Panel title="Managed area comparison" subtitle={enabled('PMT Monthly Scheduler') ? "PMT completion uses recorded completed stops divided by monthly scheduled stops. Search filters the rankings and table." : "Search filters the area table."}>
     <div className="filterbar">
       <SearchBox value={query} onChange={value => { setQuery(value); setPage(1) }} placeholder="Find area or manager…" />
       <Select label="Area ranking" value={order} options={sorts} onChange={value => { setOrder(value); setPage(1) }} />
-      <Select label="Comparison columns" value={section} options={Object.keys(sections)} onChange={setSection} />
+      {activeSection && <Select label="Comparison columns" value={activeSection} options={available} onChange={setSection} />}
     </div>
     {'PMT Scheduled This Month' in data.rows[0] && <div className="rankings">{rows.map(row =>
-      <button className="rank-row pmt-rank" key={row.id} onClick={() => openArea(row.id)}>
+      <RankRow className="rank-row pmt-rank" key={row.id} onClick={dashboard ? () => openArea(row.id) : undefined}>
         <b>{row['Managed Area']}</b><Progress value={scheduled(row) ? Math.round(completion(row) * 100) : null} />
         <span>{scheduled(row) ? row['PMT Month Progress'] + '%' : '—'}</span>
         <small>{scheduled(row) ? done(row) + ' / ' + scheduled(row) : 'No stops'}</small>
-        <small>{scheduled(row) - done(row)} without completion</small><small>Open workspace</small>
-      </button>)}</div>}
+        <small>{scheduled(row) - done(row)} without completion</small>{dashboard && <small>Open workspace</small>}
+      </RankRow>)}</div>}
     <Grid rows={rows} id="id" columns={Object.fromEntries(columns.map(name => [name, name === 'Employees Off Today' ? 'Attendance events today' : name]))}
-      action={row => <Button onClick={() => openArea(row.id)}>Open area</Button>} />
+      action={dashboard && (row => <Button onClick={() => openArea(row.id)}>Open area</Button>)} />
     <Pager page={page} setPage={setPage} total={matches.length} />
   </Panel>
 }
@@ -158,7 +165,7 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
             <div><strong>{scheduled(t) ? t['PMT Month Progress'] + '%' : '—'}</strong> completion</div>
             <p>{done(t)} completed of {scheduled(t)} scheduled · {t['PMT Scheduled']} open across all dates</p>
             <p>{t['PMT Remaining This Month']} remaining this month · {t['PMT Not Completed This Month']} missed or delayed</p>
-            <p>{t['PMT Carryover Stores']} carryover · {t['PMT Stores Not Scheduled']} not scheduled · {t['PMT Overdue Stores']} overdue</p>
+            {enabled('Carryover & Backlog') && <p>{t['PMT Carryover Stores']} carryover · {t['PMT Stores Not Scheduled']} not scheduled · {t['PMT Overdue Stores']} overdue</p>}
             {enabled('View Schedule') && <Button onClick={routes('PMT', 'month')}>View monthly PMT stops</Button>}
           </section>}
         </div>
@@ -260,7 +267,7 @@ export default function ManagerTools({ actor, initialClaims, onClaimsChanged, na
   const { data, error } = useResource('managed-dashboard?' + new URLSearchParams({ manager, revision }), onExpired)
   return <>
     <div className="hero"><div><p className="hero-label"><Building2 size={15} /> MANAGEMENT</p>
-      <h1>Managed operations</h1><p>Compare the areas reporting to you. Choose an area to work in its dashboard.</p>
+      <h1>Managed operations</h1><p>Compare the areas reporting to you. {enabled('dashboard') && 'Choose an area to work in its dashboard.'}</p>
       <Button variant="hero-button" aria-expanded={claims} onClick={() => setClaims(!claims)}>Manage account claims</Button>
     </div></div>
     {claims && <EmployeeClaims actor={actor.id} admin={actor.role === 'Admin'} onExpired={onExpired}

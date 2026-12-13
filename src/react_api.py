@@ -76,6 +76,10 @@ def auth_required(request):
 
 
 def check_modules(request, choices):
+    # The managed summary is shared by Settings and Manager tools. The handler
+    # still checks the actor's role, available entry point and account scope.
+    if request.scope["path"] == "/api/settings/managed-summary" and choices[modules.MANAGER]:
+        return
     for name in modules.required(request.scope["path"], request.query_params):
         if not choices[name]:
             raise ApiError(403, f"{name} is currently disabled by an administrator.")
@@ -482,6 +486,9 @@ def commit_settings_maintenance(request, payload):
 
 def settings_managed_summary(request):
     user = claims_actor(request)
+    choices = request.state.modules
+    if not choices[modules.MANAGER] and user["account_role"] != "Admin":
+        raise ApiError(403, "Manager tools is currently disabled by an administrator.")
     engine = request.app.state.engine
     accounts = managed_account_details(engine, user)
     definitions = {
@@ -491,6 +498,9 @@ def settings_managed_summary(request):
         "open_followups": ("followups", "status not in ('Completed','Cancelled')"),
         "deferred_orders": ("deferred_work_orders", "status in ('Available','Assigned','In Progress')"),
     }
+    dependencies = {"stores":"Stores", "employees":"Employees", "open_stops":"View Schedule",
+                    "open_followups":modules.FOLLOW, "deferred_orders":modules.DEFERRED}
+    definitions = {field:query for field,query in definitions.items() if choices[dependencies[field]]}
     rows = []
     with engine.connect() as connection:
         inspector = inspect(connection)
@@ -503,8 +513,8 @@ def settings_managed_summary(request):
                 if table in tables else f"null as {field}"
                 for field, (table, condition) in definitions.items()
             ]
-            counts = connection.execute(text("select " + ", ".join(columns))).mappings().one()
-            rows.append({**account, **dict(counts)})
+            counts = connection.execute(text("select " + ", ".join(columns))).mappings().one() if columns else {}
+            rows.append({**account, **dict(counts), "workspace_ready": "stores" in tables})
     return safe_json({"rows": rows})
 
 
@@ -1628,7 +1638,10 @@ def review_dashboard_removal(request, data):
 def dashboard_readiness(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        return JSONResponse(workflows.dashboard_readiness(session))
+        result = workflows.dashboard_readiness(session)
+        if not request.state.modules[modules.REPORTS]:
+            result.pop("weekly", None)
+        return JSONResponse(result)
 
 
 def pmt_dashboard(request):

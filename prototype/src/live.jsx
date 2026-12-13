@@ -64,7 +64,7 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
   const { data, error } = useResource('workspaces/' + workspace + '/dashboard?rev=' + revision, onExpired, true)
   return <>
     <div className="hero"><div><p className="hero-label"><CalendarDays size={15} /> FIELD OPERATIONS</p><h1>Operations overview</h1><p>Review current activity in this workspace.</p>{enabled('Stores') && <Button variant="hero-button" icon={Store} onClick={() => navigate('Stores')}>Browse stores</Button>}</div></div>
-    {enabled('Manager tools') && ['Manager', 'Admin'].includes(role) && <div className="filterbar"><Button onClick={() => navigate('Manager tools')}>Compare managed areas</Button></div>}
+    {enabled('Manager tools') && ['Manager', 'Admin'].includes(role) && <div className="filterbar"><Button destination="Manager tools" navigate={navigate}>Compare managed areas</Button></div>}
     {error && data && <p role="alert">{error} Dashboard totals could be out of date.</p>}
     {data ? <>
       <div className="stats">
@@ -126,7 +126,7 @@ function WeeklyWork({ activity, navigate }) {
           <div><strong>{deferred ? counts.deferred_wo_week : complete}</strong> {deferred ? 'on schedule' : 'completed'}</div>
           {deferred ? <>
             <p>Excludes cancelled and skipped stops.</p>
-            <Button onClick={() => navigate('Deferred Work Orders')}>Open deferred work</Button>
+            <Button destination="Deferred Work Orders" navigate={navigate}>Open deferred work</Button>
           </> : <>
             <div className="workday-bar" aria-hidden="true">
               <span style={{ flex: complete }} /><span style={{ flex: remaining }} />
@@ -203,6 +203,7 @@ export function PmtTrend({ month, trend, onMonth, stores = false }) {
 }
 
 function PmtReadiness({ workspace, onExpired, navigate }) {
+  const enabled = useEnabled()
   const [metric, setMetric] = useState('')
   const { data, error } = useResource('workspaces/' + workspace + '/dashboard/readiness', onExpired)
   if (!data) return <Pending error={error} />
@@ -212,7 +213,7 @@ function PmtReadiness({ workspace, onExpired, navigate }) {
   })
   return <>
     <Panel title="PMT readiness" subtitle="Workspace-wide assignment and routing checks across all months."
-      action={<Button onClick={() => navigate('PMT Monthly Scheduler')}>Plan routes</Button>}>
+      action={<Button destination="PMT Monthly Scheduler" navigate={navigate}>Plan routes</Button>}>
       <div className="stats">
         <Stat icon={CalendarDays} tone="blue" label="Active PMT runs" value={readiness.active_runs}
           detail="Published schedules" onClick={() => setMetric('active_runs')} />
@@ -230,7 +231,7 @@ function PmtReadiness({ workspace, onExpired, navigate }) {
         <p>The all-dates check looks for any PMT stop marked Scheduled, Completed, Needs Rescheduled, Rescheduled or Rain Delay.</p>
       </details>
     </Panel>
-    <Panel title="Weekly PM completion" subtitle={weekly ? 'Work orders from the report dated ' + weekly.week : 'No weekly PM upload available.'}
+    {enabled('Report generation') && <Panel title="Weekly PM completion" subtitle={weekly ? 'Work orders from the report dated ' + weekly.week : 'No weekly PM upload available.'}
       action={<Button onClick={report}>{weekly ? 'Open weekly PM report' : 'Upload weekly PM data'}</Button>}>
       {weekly && <>
         <div className="import-counts equipment-counts">
@@ -248,7 +249,7 @@ function PmtReadiness({ workspace, onExpired, navigate }) {
             </div>)}</div>
         </details>
       </>}
-    </Panel>
+    </Panel>}
   </>
 }
 
@@ -331,7 +332,7 @@ function PmtProgress({ workspace, onExpired, navigate }) {
   const completed = visible.reduce((total, row) => total + row.completed, 0)
   const percent = scheduled ? Math.round(completed * 100 / scheduled) : null
   return <Panel title="PMT monthly progress" subtitle="Completion counts stops marked Completed. Backlog totals cover the workspace."
-    action={<Button onClick={() => navigate('Published schedules')}>Published schedules</Button>}>
+    action={<Button destination="Published schedules" navigate={navigate}>Published schedules</Button>}>
     <div className="filterbar">
       <label className="select-control">Month <input type="month" aria-label="Month" value={month || data?.month || ''}
         onChange={event => { setMonth(event.target.value); setEmployee('') }} /></label>
@@ -393,8 +394,8 @@ function PmtProgress({ workspace, onExpired, navigate }) {
         Stops without completion include skipped and cancelled visits. Active stops follow the scheduler and exclude both.
         Carryover statuses include not completed, needs rescheduling, rescheduled, rain delay and skipped. Exceptions also include cancellations.</p>
       {trend.length > 0 && <PmtTrend month={data.month} trend={trend} onMonth={setMonth} />}
-      <div className="filterbar"><Button onClick={() => navigate('PMT Monthly Scheduler')}>Monthly scheduler</Button>
-        <Button onClick={() => navigate('Carryover & Backlog')}>Workspace backlog</Button>
+      <div className="filterbar"><Button destination="PMT Monthly Scheduler" navigate={navigate}>Monthly scheduler</Button>
+        <Button destination="Carryover & Backlog" navigate={navigate}>Workspace backlog</Button>
         <span>{data.backlog.carryover} carryover · {data.backlog.not_scheduled} marked not scheduled in backlog · {data.backlog.overdue} overdue</span>
       </div>
     </>}

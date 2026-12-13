@@ -391,7 +391,7 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
   if (!options.data) return <Pending error={options.error} />
   const manualStores = options.data.stores
   return <>
-    <Panel title="Build Brand Enhancement schedule" action={<Button onClick={() => navigate('View Schedule')}>View schedules</Button>}>
+    <Panel title="Build Brand Enhancement schedule" action={<Button destination="View Schedule" navigate={navigate}>View schedules</Button>}>
       {options.error && <Pending error={options.error} />}
       <form onSubmit={event => { event.preventDefault(); run('draft') }}>
         <div className="filterbar">

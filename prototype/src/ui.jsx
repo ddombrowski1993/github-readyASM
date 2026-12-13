@@ -1,3 +1,4 @@
+import {useEnabled} from './availability'
 import React from 'react'
 import { ArrowUpRight, Search, X, Zap } from 'lucide-react'
 
@@ -7,7 +8,10 @@ export function Brand({ compact = false }) {
 export function Panel({ title, subtitle, action, children, className = '', id }) {
   return <section id={id} className={'panel ' + className}><header className="panel-head"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{action}</header>{children}</section>
 }
-export function Button({ children, icon: Icon, variant = 'secondary', ...props }) {
+export function Button({ children, icon: Icon, variant = 'secondary', destination, navigate, ...props }) {
+  const enabled = useEnabled()
+  if (destination && !enabled(destination)) return null
+  if (navigate) props.onClick = () => navigate(destination)
   return <button className={'button ' + variant} {...props}>{Icon && <Icon size={17} />}{children}</button>
 }
 export function IconButton({ icon: Icon, label, ...props }) {

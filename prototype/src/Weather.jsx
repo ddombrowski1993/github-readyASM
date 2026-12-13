@@ -68,7 +68,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
   }
 
   return <>
-    <Panel title="Weather outlook" action={<Button onClick={() => navigate('BET Scheduler')}>Open BET Scheduler</Button>}>
+    <Panel title="Weather outlook" action={<Button destination="BET Scheduler" navigate={navigate}>Open BET Scheduler</Button>}>
       {filters.coverage === 'dashboard' && <p>Dashboard coverage includes all active Brand Enhancement and Other teams. Reset weather filters to return to standard coverage.</p>}
       <div className="filterbar">
         {['Manager', 'Admin'].includes(role) && <Select label="Weather scope" value={scope}

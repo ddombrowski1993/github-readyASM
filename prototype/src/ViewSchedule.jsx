@@ -318,10 +318,10 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
         <Button variant="secondary" onClick={() => selectWeek(1)}>Next week</Button>
       </div>}
       <div className="filterbar" role="group" aria-label="Related workflows">
-        {schedulerPages[group] && <Button variant="secondary" onClick={() => navigate(schedulerPages[group])}>
+        {schedulerPages[group] && <Button variant="secondary" destination={schedulerPages[group]} navigate={navigate}>
           Open {group === 'calibration' ? 'Calibration Scheduler' : schedulerPages[group]}
         </Button>}
-        <Button variant="secondary" onClick={() => navigate('Areas & Maps')}>Open Areas &amp; Maps</Button>
+        <Button variant="secondary" destination="Areas & Maps" navigate={navigate}>Open Areas &amp; Maps</Button>
       </div>
     </Panel>
     {!data ? <Pending error={error} /> : <>

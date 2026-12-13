@@ -390,14 +390,14 @@ function App() {
         </Suspense>}
         {page === 'dashboard' && <LiveDashboard key={workspace+JSON.stringify(session.modules)} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />}
         {page === 'Manager tools' && ['Manager', 'Admin'].includes(session.user.role) && <Suspense fallback={<p role="status">Loading managed areas…</p>}>
-          <ManagerTools actor={session.user} initialClaims={context?.claims} onClaimsChanged={loadSession} workspace={workspace} navigate={navigate} onExpired={expire}
+          <ManagerTools key={JSON.stringify(session.modules)} actor={session.user} initialClaims={context?.claims} onClaimsChanged={loadSession} workspace={workspace} navigate={navigate} onExpired={expire}
             manager={manager} setManager={value => setDrilldown({workspace, manager: value})}
             openEquipment={source => {
               setWorkspace(source.workspace)
               navigate('equipment')
               setDrilldown({ workspace: source.workspace, snapshot: source.snapshot })
             }}
-            openArea={id => { setWorkspace(id); navigate('dashboard') }} />
+            openArea={id => { if(navigate('dashboard')) setWorkspace(id) }} />
         </Suspense>}
         {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace}
           initial={context} rememberView={rememberView}

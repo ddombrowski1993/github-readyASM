@@ -12927,3 +12927,25 @@ def test_equipment_distinct_employee_numbers_and_aliases(api_environment):
         assert progress["stores"][0]["eligible_assigned"] == 2
         assert progress["stores"][0]["other_assignee_wos"] == 4
         assert session.scalar(text("select technician from equipment_reporting_work_orders where wo='WO-open'")) == "EMP-1"
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_responsive_workspace_pages(api_environment, monkeypatch):
+    seed_weather_provider(api_environment, monkeypatch)
+    monkeypatch.setenv("FIELD_PLANNER_LAYOUT_CHECK", "1")
+    run_browser_workflow(monkeypatch, "react_navigation.cjs", timeout=720)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_profile_security_browser(api_environment, monkeypatch):
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            alter table public.app_users add column updated_at timestamp, add column street_address text,
+                add column position_title text, add column s_number text, add column city text,
+                add column state text, add column zip_code text, add column secret_question text, add column secret_answer_hash text;
+            select setval('public.app_users_id_seq',5);
+        """)
+    run_browser_workflow(monkeypatch, "account_lifecycle.cjs", timeout=480)
+    with api_environment.connect() as connection:
+        for width in (390,1280):
+            assert connection.scalar(text(f"select count(*) from fp_fixture{width}.employees")) == 0

@@ -1,6 +1,41 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 
+const responsive = process.env.FIELD_PLANNER_LAYOUT_CHECK === '1'
+const issues = []
+async function checkLayout(page, name) {
+  for (const width of [390,820,1440]) {
+    await page.setViewportSize({width,height:850})
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
+    const problems = await page.evaluate(()=>{
+      const errors=[]
+      const root=document.documentElement
+      if (root.scrollWidth>innerWidth+1) errors.push('document width '+root.scrollWidth)
+      for (const item of document.querySelectorAll('main button, main select, main input, main summary, main h1, main h2')) {
+        const rect=item.getBoundingClientRect()
+        if (!item.checkVisibility() || !rect.width || !rect.height || item.closest('.leaflet-container')) continue
+        const title=(item.innerText||item.getAttribute('aria-label')||item.name||item.outerHTML).slice(0,60)
+        if (rect.right > innerWidth+1 || rect.left < -1) {
+          let node=item.parentElement
+          while (node && !['auto','scroll'].includes(getComputedStyle(node).overflowX)) node=node.parentElement
+          if (!node || node.getBoundingClientRect().right>innerWidth+1) errors.push('outside viewport '+title)
+        }
+        if(item.matches('button') && !item.textContent.trim() && !item.getAttribute('aria-label') &&
+           !item.title && !item.getAttribute('aria-labelledby')) errors.push('button needs name '+title)
+      }
+      return [...new Set(errors)].slice(0,8)
+    })
+    if (problems.length) {
+      const issue={name,width,problems}
+      issues.push(issue)
+      console.error(JSON.stringify(issue))
+    }
+    if (process.env.FIELD_PLANNER_SCREENSHOTS) {
+      await page.screenshot({path:process.env.FIELD_PLANNER_SCREENSHOTS+'/'+width+'-'+name+'.png'})
+    }
+  }
+}
+
 const pages = [
   'PMT Monthly Scheduler', 'View Schedule', 'Published schedules', 'Schedule reconciliation',
   'Carryover & Backlog', 'Brand Enhancement', 'BET Scheduler', 'Calibration', 'Landscaping',
@@ -13,9 +48,9 @@ const pages = [
 ;(async () => {
   const browser = await chromium.launch()
   try {
-    for (const [user, width] of [['member',390], ['manager',1440], ['admin',1280]]) {
+    for (const [user, width] of responsive ? [['admin',1440]] : [['member',390], ['manager',1440], ['admin',1280]]) {
       const page = await browser.newPage({viewport:{width,height:850}, isMobile:width<500})
-      page.setDefaultTimeout(15000)
+      page.setDefaultTimeout(responsive ? 45000 : 15000)
       const errors = []
       page.on('pageerror', e => errors.push(e.message))
       page.on('response', r => {
@@ -62,10 +97,12 @@ const pages = [
         assert.equal(legacy.searchParams.get('fp_page'),id,name)
         assert.equal(legacy.searchParams.get('fp_workspace'),'3',name)
         assert.deepEqual(errors,[],user + ' ' + name + ' ' + errors.join(', '))
-        if (process.env.FIELD_PLANNER_SCREENSHOTS) await page.screenshot({path:process.env.FIELD_PLANNER_SCREENSHOTS+'/'+user+'-'+name+'.png'})
+        if (responsive) await checkLayout(page,name)
+        else if (process.env.FIELD_PLANNER_SCREENSHOTS) await page.screenshot({path:process.env.FIELD_PLANNER_SCREENSHOTS+'/'+user+'-'+name+'.png'})
         if (name !== 'Dashboard') await open()
       }
       await page.close()
     }
+    assert.deepEqual(issues,[])
   } finally { await browser.close() }
 })().catch(error => {console.error(error); process.exitCode=1})

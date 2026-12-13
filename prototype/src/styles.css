@@ -447,3 +447,19 @@ td:last-child{border-radius:0 8px 8px 0}
 .team-fields label{display:grid;gap:6px}
 .team-fields label.checkbox-row{display:flex}
 .team-fields input:not([type=checkbox]),.team-fields textarea,.team-fields select{width:100%;min-height:42px}
+
+/* Keep the workspace picker and account menu reachable on compact laptops and tablets. */
+.breadcrumbs,.top-actions,.top-workspace,.profile-trigger>span:nth-child(2){min-width:0}
+.breadcrumbs b,.profile-trigger>span:nth-child(2){overflow:hidden;text-overflow:ellipsis}
+.top-workspace .select-control{max-width:100%}
+.profile-trigger>span:nth-child(2){max-width:14rem;white-space:nowrap}
+.profile-menu{max-width:calc(100vw - 20px)}
+@media(min-width:761px) {
+  .top-workspace select{max-width:clamp(135px,18vw,320px)}
+  .content{grid-template-columns:minmax(0,1fr)}
+}
+@media(min-width:761px) and (max-width:1050px){
+  .breadcrumbs>span,.profile-trigger>span:nth-child(2),.profile-trigger>svg{display:none}
+  .top-actions{gap:8px;flex:none}
+  .topbar{padding-inline:16px}
+}

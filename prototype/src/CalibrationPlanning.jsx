@@ -353,7 +353,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
   return <>
     <Button aria-expanded={teams} onClick={() => setTeams(!teams)}>{teams ? 'Close Calibration teams' : 'Manage Calibration teams'}</Button>
     {teams && <Suspense fallback={<Pending />}><EmployeeTeams calibration workspace={workspace} onExpired={onExpired} /></Suspense>}
-    <Panel title="Build Calibration schedule" action={<Button onClick={() => navigate('View Schedule')}>View schedules</Button>}>
+    <Panel title="Build Calibration schedule" action={<Button destination="View Schedule" navigate={navigate}>View schedules</Button>}>
       {!selected ? <p>No active Calibration technicians are available.</p> : <form onSubmit={e => { e.preventDefault(); run('draft', []) }}>
         <div className="filterbar">
           <Select label="Calibration technician" value={String(selected.id)} onChange={value => { setTechnician(value); reset() }}

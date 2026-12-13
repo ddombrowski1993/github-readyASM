@@ -20,7 +20,7 @@ export default function PmtExportReview({ review, path, busy, download, manage }
       {!!review.conflicts.length && <Grid id="schedule_item_id" columns={{ store_number: 'Store', assigned_technician: 'Assigned technician',
         technician: 'Scheduled technician', month: 'Month', schedule_date: 'Date', sequence_number: 'Stop', status: 'Status', conflict_type: 'Issue' }}
         rows={review.conflicts.map(row => ({ ...row, schedule_date: row.schedule_date?.slice(0, 10) }))} />}
-      {manage && <Button onClick={manage}>Review plan in PMT scheduler</Button>}
+      {manage && <Button destination="PMT Monthly Scheduler" onClick={manage}>Review plan in PMT scheduler</Button>}
     </>}
     <details open={!review.valid}>
       <summary>Export integrity and monthly counts</summary>

@@ -118,7 +118,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
       <Suspense fallback={<Pending />}><WeeklyPmUpload path={path + '/weekly-pm'} onExpired={onExpired} /></Suspense>
     </details>}
     <Panel title="Generate an operations report"
-      action={<Button onClick={() => navigate('Work Order Analytics')}>Open Work Order Analytics</Button>}>
+      action={<Button destination="Work Order Analytics" navigate={navigate}>Open Work Order Analytics</Button>}>
       {error && <Pending error={error} />}
       {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
       <form onSubmit={generate} aria-busy={busy || pending}>

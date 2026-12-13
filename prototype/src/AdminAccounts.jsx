@@ -1,3 +1,4 @@
+import {useDraftGuard} from './draftGuard'
 import { ProfileFields } from './AccountProfile'
 import React, { useState } from 'react'
 import { Pending, post, useResource } from './live'
@@ -10,6 +11,24 @@ export default function AdminAccounts({ onExpired, onSaved }) {
   const [revision, setRevision] = useState(0)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(null)
+  const [folded, fold] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const drafts = React.useRef(new Set())
+  useDraftGuard(()=>drafts.current.size>0)
+  function choose(next) {
+    if (busy) return
+    if (next && next===selected) { fold(!folded); return }
+    if (drafts.current.size && !window.confirm('Discard unsaved changes for this account?')) return
+    drafts.current.clear()
+    setSelected(next)
+    setMessage('')
+    fold(false)
+  }
+  function hide() {
+    // A destructive confirmation by itself should never survive a target change.
+    if (drafts.current.size || busy) fold(true)
+    else setSelected(null)
+  }
   const [view, setView] = useState('Access')
   const [page, setPage] = useState(1)
   const [message, setMessage] = useState('')
@@ -24,15 +43,15 @@ export default function AdminAccounts({ onExpired, onSaved }) {
       .some(value => value?.toLowerCase().includes(query.trim().toLowerCase())))
   const current = Math.min(page, Math.max(1, Math.ceil(visible.length / 25)))
   const rows = visible.slice((current - 1) * 25, current * 25)
-  const row = rows.find(account => account.id === selected)
-  const manage = account => <Button onClick={() => { setSelected(account.id); setMessage('') }}>Manage account</Button>
+  const row = data?.find(account => account.id === selected)
+  const manage = account => <Button disabled={busy} onClick={() => choose(account.id)}>Manage account</Button>
   return <>
     {message && <p role="status">{message}</p>}
     <AccountDiagnostics onExpired={onExpired} revision={revision} />
-    <Panel title="Account access" action={<SearchBox value={query} onChange={value => { setSelected(null); setQuery(value); setPage(1) }} placeholder="Find an account…" />}>
+    <Panel title="Account access" action={<SearchBox value={query} onChange={value => { hide(); setQuery(value); setPage(1) }} placeholder="Find an account…" />}>
       <div className="filterbar">{['Access', 'Account details', 'Manager assignments'].map(tab =>
         <Button key={tab} aria-pressed={view === tab} variant={view === tab ? 'primary' : 'secondary'}
-          onClick={() => { setSelected(null); setView(tab); setPage(1) }}>{tab}</Button>)}</div>
+          onClick={() => { hide(); setView(tab); setPage(1) }}>{tab}</Button>)}</div>
       {error || !data ? <Pending error={error} /> : view !== 'Access' ?
         <Grid id="id" rows={rows} action={manage} columns={{ name: 'Name', email: 'Email', account_role: 'Role',
           manager: 'Manager email', position_title: 'Position', s_number: 'S number', city: 'City', state: 'State', zip_code: 'ZIP',
@@ -49,14 +68,18 @@ export default function AdminAccounts({ onExpired, onSaved }) {
           </tr>
         })}</tbody>
       </table>{!visible.length && <p className="empty">No matching accounts.</p>}</div>}
-      {visible.length > 25 && <Pager page={current} total={visible.length} setPage={value => { setSelected(null); setPage(value) }} allowJump />}
+      {visible.length > 25 && <Pager page={current} total={visible.length} setPage={value => { hide(); setPage(value) }} allowJump />}
     </Panel>
-    {row && <AccountActions key={row.id + ':' + row.updated_at} row={row} accounts={data} onExpired={onExpired}
-      onClose={() => setSelected(null)} onSaved={async message => {
+    {row && <Button disabled={busy} aria-expanded={!folded} onClick={()=>fold(!folded)}>
+      {folded?'+ Resume':'− Collapse'} account controls · {name(row)} · {row.email}
+    </Button>}
+    {row && <div hidden={folded}><AccountActions busy={busy} setBusy={setBusy} drafts={drafts} folded={folded} key={row.id + ':' + row.updated_at} row={row} accounts={data} onExpired={onExpired}
+      onClose={() => choose(null)} onSaved={async message => {
+        drafts.current.clear()
         setMessage(message)
         setRevision(value => value + 1)
         await onSaved()
-      }} />}
+      }} /></div>}
   </>
 }
 
@@ -96,17 +119,20 @@ function AccountDiagnostics({ onExpired, revision }) {
   </Panel>
 }
 
-function AccountActions({ row, accounts, onExpired, onClose, onSaved }) {
+function AccountActions({ busy, setBusy, drafts, folded, row, accounts, onExpired, onClose, onSaved }) {
   const [role, setRole] = useState(row.account_role)
   const [manager, setManager] = useState(String(row.manager_user_id || ''))
   const [assignment, setAssignment] = useState('')
   const [confirm, setConfirm] = useState('')
-  const [busy, setBusy] = useState(false)
+  React.useEffect(()=>{if(folded) setConfirm('')},[folded])
   const [error, setError] = useState('')
   const managers = accounts.filter(account => account.active && account.id !== row.id &&
     ['Admin', 'Manager'].includes(account.account_role))
   const selectedManager = role !== 'Admin' && managers.some(account => String(account.id) === manager) ? manager : ''
   async function update(fields) {
+    if (busy) return
+    if ([...drafts.current].some(name=>name!==fields.action) &&
+        !window.confirm('Saving will discard other unsaved changes to this account. Continue?')) return
     setError('')
     setBusy(true)
     try {
@@ -121,14 +147,15 @@ function AccountActions({ row, accounts, onExpired, onClose, onSaved }) {
   }
   return <Panel title={'Manage ' + name(row)} action={<Button disabled={busy} onClick={onClose}>Close account controls</Button>}>
     <p>{row.email} · {row.account_role} · {row.active ? 'Active' : 'Inactive'}</p>
-    <div className="filterbar">
+    <fieldset className="team-fields" disabled={busy}>
+    <div className="filterbar" onChangeCapture={()=>drafts.current.add('access')}>
       <Select label="New role" value={role} onChange={setRole} options={['User', 'Manager', 'Admin']} disabled={busy} />
       <Select label="Manager for this user" value={selectedManager} onChange={setManager} disabled={busy || role === 'Admin'}
         options={[{ value: '', label: 'No manager' }, ...managers.map(account => ({ value: String(account.id), label: name(account) + " · " + account.email }))]} />
       <Button variant="primary" disabled={busy} onClick={() => update({ action: 'access', role, manager_id: selectedManager ? Number(selectedManager) : null })}>Update role</Button>
     </div>
     <details><summary>Edit user profile</summary>
-      <form onSubmit={event => {
+      <form onChangeCapture={()=>drafts.current.add('profile')} onSubmit={event => {
         event.preventDefault()
         update({ action: 'profile', ...Object.fromEntries(new FormData(event.currentTarget)) })
       }}>
@@ -137,7 +164,7 @@ function AccountActions({ row, accounts, onExpired, onClose, onSaved }) {
         <Button type="submit" variant="primary" disabled={busy}>Save user profile</Button>
       </form>
     </details>
-    <details><summary>Temporary password</summary><form className="filterbar" onSubmit={event => {
+    <details><summary>Temporary password</summary><form className="inline-edit" onChangeCapture={()=>drafts.current.add('password')} onSubmit={event => {
       event.preventDefault()
       update({ action: 'password', ...Object.fromEntries(new FormData(event.currentTarget)) })
     }}>
@@ -151,13 +178,14 @@ function AccountActions({ row, accounts, onExpired, onClose, onSaved }) {
         <Button disabled={busy || confirm !== 'DISABLE'} onClick={() => update({ action: 'status', active: false, confirmation: confirm })}>Disable user</Button></>
         : <Button variant="primary" disabled={busy} onClick={() => update({ action: 'status', active: true })}>Reactivate user</Button>}
     </div></details>
-    <details><summary>Manager assignment</summary><div className="filterbar">
+    <details><summary>Manager assignment</summary><div className="filterbar" onChangeCapture={()=>drafts.current.add('assign_manager')}>
       <Select label="Assign to manager" value={assignment} onChange={setAssignment} disabled={busy || !row.active || !!row.manager_user_id}
         options={[{ value: '', label: 'Choose a manager' }, ...managers.map(account => ({ value: String(account.id), label: name(account) + " · " + account.email }))]} />
       <Button variant="primary" disabled={busy || !row.active || !assignment || !!row.manager_user_id}
         onClick={() => update({ action: 'assign_manager', manager_id: Number(assignment) })}>Assign manager</Button>
       <Button disabled={busy || !row.manager_user_id} onClick={() => update({ action: 'remove_manager', expected_manager: row.manager_user_id })}>Remove manager assignment</Button>
     </div></details>
+    </fieldset>
     {error && <p role="alert">{error}</p>}
   </Panel>
 }

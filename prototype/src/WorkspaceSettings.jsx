@@ -1,3 +1,4 @@
+import {useDraftGuard} from './draftGuard'
 import React, { useState } from 'react'
 import { api, Pending, post, useResource } from './live'
 import { Button, Panel, Select } from './ui'
@@ -13,15 +14,16 @@ export default function WorkspaceSettings({ workspace, onExpired, navigate, open
     <div className="filterbar" role="group" aria-label="Settings sections">
       {['Status', 'Sample data', 'City anchors', 'Backup', 'Audit log', 'Managed accounts', 'Hard delete', 'Workspace wipe'].map(label => <Button key={label} aria-pressed={tab === label}
         variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
-      <Button onClick={() => navigate('Admin controls')}>Account access</Button>
-      <Button onClick={() => navigate('My profile')}>My profile</Button>
+      <Button destination="Admin controls" navigate={navigate}>Account access</Button>
+      <Button destination="My profile" navigate={navigate}>My profile</Button>
     </div>
+    <div hidden={tab!=='City anchors'}><CityAnchors workspace={workspace} onExpired={onExpired} /></div>
     {tab === 'Status' ? <WorkspaceStatus workspace={workspace} onExpired={onExpired} />
       : tab === 'Sample data' ? <WorkspaceSamples workspace={workspace} onExpired={onExpired} />
       : tab === 'Managed accounts' ? <ManagedAccountSummary onExpired={onExpired} openWorkspace={openWorkspace} />
       : tab === 'Hard delete' ? <HardDelete workspace={workspace} onExpired={onExpired} />
       : tab === 'Workspace wipe' ? <WorkspaceWipe workspace={workspace} onExpired={onExpired} />
-      : tab === 'City anchors' ? <CityAnchors workspace={workspace} onExpired={onExpired} />
+      : tab === 'City anchors' ? null
       : <WorkspaceBackup key={tab} workspace={workspace} onExpired={onExpired} audit={tab === 'Audit log'} />}
   </>
 }
@@ -385,6 +387,19 @@ function CityAnchors({ workspace, onExpired }) {
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
   const [form, setForm] = useState(blank)
+  const [initial, setInitial] = useState(blank)
+  const [folded, fold] = useState(false)
+  const dirty = Object.keys(blank).some(key=>form[key]!==initial[key])
+  useDraftGuard(()=>dirty)
+  function start(row) {
+    if (dirty && !window.confirm('Discard unsaved changes to this city anchor?')) return
+    const next = Object.fromEntries(Object.keys(fields).map(key=>[key,String(row[key]??'')]))
+    setInitial(next)
+    setForm(next)
+    setError('')
+    setNotice('')
+    fold(row===blank)
+  }
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -402,6 +417,7 @@ function CityAnchors({ workspace, onExpired }) {
         setForm(current => ({ ...current, latitude: String(response.latitude), longitude: String(response.longitude) }))
         setNotice('Anchor found' + (response.match_quality ? ' · ' + response.match_quality : '') + '.')
       } else {
+        if (action==='save') { setInitial(blank); setForm(blank); fold(true) }
         setNotice(response.message)
         setRevision(value => value + 1)
       }
@@ -433,24 +449,27 @@ function CityAnchors({ workspace, onExpired }) {
         </div></div>
       </>}
     </Panel>
-    <Panel title="Check or save a custom anchor">
-      <form className="filterbar" onSubmit={event => {
+    <Panel title={initial.city?'Edit anchor · '+initial.city+', '+initial.state:'Check or save a custom anchor'}
+      action={<Button disabled={busy} aria-expanded={!folded} onClick={()=>fold(!folded)}>{folded?'+ Show anchor form':'− Collapse anchor form'}</Button>}>
+      <form hidden={folded} onSubmit={event => {
         event.preventDefault()
         change(event.nativeEvent.submitter?.value === 'lookup' ? 'lookup' : 'save', form)
       }}>
+        <fieldset disabled={busy} className="team-fields inline-edit">
         {Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
           <input value={form[key]} required={key !== 'notes'} maxLength={key === 'state' ? 2 : undefined}
             onChange={event => setForm({ ...form, [key]: event.target.value })} />
         </label>)}
         <Button type="submit" value="lookup" formNoValidate disabled={busy || !form.city.trim() || form.state.trim().length !== 2}>Check anchor</Button>
         <Button type="submit" variant="primary" disabled={busy}>Save custom anchor</Button>
+        <Button type="button" onClick={()=>start(blank)}>Cancel anchor changes</Button>
+        </fieldset>
       </form>
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
     </Panel>
     {data && <Panel title="Custom anchor overrides">
-      <AnchorTable rows={data.custom} onEdit={row => setForm(Object.fromEntries(Object.keys(fields).map(
-        key => [key, String(row[key] ?? '')])))} onDeactivate={id => change('deactivate', { id })} busy={busy} />
+      <AnchorTable rows={data.custom} onEdit={start} onDeactivate={id => change('deactivate', { id })} busy={busy} />
     </Panel>}
   </>
 }

@@ -24,8 +24,8 @@ export default function BetServices({ workspace, onExpired, navigate, initial, r
   }, [tab, selectedYear, rememberView])
   return <><h1>BET Service Tracker</h1>
     <nav className="filterbar" aria-label="Related BET workflows">
-      <Button onClick={() => navigate('Areas & Maps', '', {layer:'bet'})}>BET territories</Button>
-      <Button onClick={() => navigate('BET Scheduler')}>BET scheduling and routes</Button>
+      <Button destination="Areas & Maps" onClick={() => navigate('Areas & Maps', '', {layer:'bet'})}>BET territories</Button>
+      <Button destination="BET Scheduler" navigate={navigate}>BET scheduling and routes</Button>
     </nav>
     <div className="filterbar">
       <form className="filterbar" onSubmit={event => {
