@@ -54,9 +54,12 @@ def departure_review(session, run, departing, effective, selected, withdraw=()):
         raise ValueError("Choose a technician with visits in this run.")
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
     options = sources(session, {"cycle_start":start, "cycle_end":end})
+    from src.pmt_equipment_review import action_labels
+    holds = {}
     evidence = defaultdict(list)
     for history in group_sources(options):
         orders, incomplete = release_evidence(session, history)
+        holds[history[0]["id"]] = action_labels(session, history[0])[1]
         for number, items in orders.items():
             evidence[history[0]["cycle"], number].append((history[0]["id"], items, incomplete))
     targets = published_targets(run.notes)
@@ -105,6 +108,10 @@ def departure_review(session, run, departing, effective, selected, withdraw=()):
             reason = "Unreliable store identity"
         elif info["progress"] == "Complete" or normalize_schedule_status(old.status) in PMT_COMPLETED_STATUSES:
             state = "Completed"
+        elif any(o.get("reopened") or (old.store_id, o["release"], o["wo"]) in holds.get(source, {})
+                 for o in items.values() if o["status"] in OPEN):
+            state = "Missing evidence"
+            reason = "Resolve outstanding order review before moving this visit"
         elif other:
             valid = [v for v in other if v.active and v.employee_id != departing and v.employee_id == old.owner
                      and (v.run_status or "").strip().lower() in ("published","active","current","imported")

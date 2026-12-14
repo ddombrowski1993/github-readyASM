@@ -36,7 +36,7 @@ function Visits({ rows, scope, fitKey, mode, source }) {
       <p>Original month {(selected.original_schedule_date || selected.schedule_date).slice(0,7)} · Released {selected.releases.join(', ') || 'unknown'} · {source.file} · As of {source.date}</p>
       <p>{selected.closed} confirmed complete · {selected.open} open · {selected.unknown} unknown · {selected.cancelled} cancelled</p>
       {selected.reason && <p>{selected.reason}</p>}
-      {selected.outstanding.map(order => <p key={order.wo}>{order.wo} · {order.equipment} · {order.status} · {order.technician} · {order.release || 'Unknown release'}</p>)}
+      {selected.outstanding.map(order => <p key={order.wo}>{order.wo} · {order.equipment} · {order.status} · {order.technician} · {order.release || 'Unknown release'} · {selected.final_periods.includes(order.release) ? 'Final' : 'Provisional'} {order.action}</p>)}
     </div>}
     {visible.slice(25*(current-1),25*current).map(row =>
       <div className={'progress-visit' + (selected === row ? ' chosen' : '')} key={row.schedule_item_id}>

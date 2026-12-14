@@ -1,0 +1,132 @@
+import React, { useState } from 'react'
+import { Button, Select } from './ui'
+import { Pending, post, useResource } from './live'
+import { EquipmentDownloads, Grid, Pager } from './workflows'
+import SectionActions from './SectionActions'
+
+const help = <>At month end, choose the original release month and the published schedule. Check the report cutoff and scope before confirming the final source. For example, defer a repair until parts arrive and assign a review date. Decisions hold orders for review. They never add a stop or change the published schedule.</>
+
+export default function FinalEquipmentReview({ workspace, snapshot, onExpired }) {
+  const [open,setOpen] = useState(false)
+  return <>
+    <Button onClick={() => setOpen(!open)}>{open ? 'Close unfinished stores' : snapshot ? 'Review unfinished stores' : 'Use final equipment report'}</Button>
+    {open && <SectionActions title="Unfinished stores" help={help}>
+      <Choose base={'workspaces/' + workspace} snapshot={snapshot} onExpired={onExpired} />
+    </SectionActions>}
+  </>
+}
+
+function Choose({ base, snapshot, onExpired }) {
+  const reports = useResource(base + '/equipment', onExpired)
+  const schedules = useResource(base + '/published-schedules', onExpired)
+  const [id,setId] = useState(String(snapshot?.id || ''))
+  const [run,setRun] = useState('')
+  const [period,setPeriod] = useState('')
+  if (!reports.data || !schedules.data) return <Pending error={reports.error || schedules.error} />
+  const source = reports.data.find(s => String(s.id) === id) || reports.data[0]
+  if (!source) return <p>Import a validated equipment report first.</p>
+  const year = source.cycle.slice(0,4)
+  const months = Array.from({length:6},(_,i) => year + '-' + String(i + (source.cycle.endsWith('1') ? 1 : 7)).padStart(2,'0'))
+  const month = period || months.filter(m => m <= source.date.slice(0,7)).at(-1) || months[0]
+  const runs = schedules.data.filter(r => r.status.trim().toLowerCase() === 'published' &&
+    r.cycle_start.slice(0,7) <= months[5] && r.cycle_end.slice(0,7) >= months[0])
+  const selected = run || String(runs[0]?.id || '')
+  const path = base + '/pmt-carryover/' + selected + '/equipment/' + source.id + '?month=' + month
+  return <>
+    <div className="filterbar">
+      <Select label="Evidence snapshot" value={String(source.id)} options={reports.data.map(s => ({
+        value:String(s.id),label:s.cycle + ' · ' + s.label + ' · ' + s.date + ' #' + s.id
+      }))} onChange={value => { setId(value); setPeriod(''); setRun('') }} />
+      <Select label="Original release month" options={months} value={month} onChange={setPeriod} />
+      {!!runs.length && <Select label="Published PMT schedule" options={runs.map(r => ({
+        value:String(r.id),label:'#' + r.id + ' · ' + r.run_name
+      }))} value={selected} onChange={setRun} />}
+    </div>
+    {selected ? <Review key={path} path={path} onExpired={onExpired} /> : <p>No published schedule for this cycle.</p>}
+  </>
+}
+
+function ReviewTable({ rows, columns }) {
+  const [page,setPage] = useState(1)
+  return <>
+    <Pager page={page} setPage={setPage} total={rows.length} />
+    <Grid rows={rows.slice((page-1)*25,page*25)} columns={columns} />
+  </>
+}
+
+function Review({ path, onExpired }) {
+  const [rev,refresh] = useState(0)
+  const {data,error} = useResource(path + '&rev=' + rev,onExpired)
+  const [busy,setBusy] = useState(false)
+  const [message,setMessage] = useState('')
+  const [page,setPage] = useState(1)
+  const [search,setSearch] = useState('')
+  if (!data) return <Pending error={error} />
+  const {source,rows,warnings} = data
+  const filtered = rows.filter(r => String(r.store).includes(search.trim()))
+  async function save(values) {
+    setBusy(true)
+    try {
+      await post(path,{...values,revision:data.revision,confirm:true})
+      setMessage('Saved. Published schedule unchanged.')
+      refresh(n => n+1)
+    } catch (e) { setMessage(e.message) }
+    finally { setBusy(false) }
+  }
+  return <>
+    <h4>{data.final ? 'Final' : 'Provisional'} · {source.scope} · {source.label}</h4>
+    <p>{source.file} through {source.date} · Uploaded {source.uploaded}. Coverage start unavailable.</p>
+    <p>{rows.length} visits · {data.missing} without reporting · {data.unknown_release} unknown releases · {data.duplicates} duplicate rows · {data.backlog} in schedule backlog</p>
+    {warnings.map(w => <p key={w} role="alert">{w}</p>)}
+    {!data.final && !warnings.length && <Button disabled={busy} onClick={() => {
+      if (window.confirm('Use report #' + source.id + ' as final for ' + source.label + ' · ' + data.period + '? Prior decisions may need review. No visit will be scheduled.')) save({action:'Final'})
+    }}>Confirm final source</Button>}
+    <p role="status">{message}</p>
+    <EquipmentDownloads query={path} parts={data.parts} label="unfinished stores" />
+    {!!data.history.length && <details><summary>Decision history · {data.history.length}</summary><ReviewTable rows={data.history} columns={{
+      recorded:'Recorded',actor:'Reviewer',action:'Decision',snapshot:'Snapshot',run:'Run',store:'Store',orders:'Orders',
+      reason:'Reason',responsible:'Responsible',review_date:'Review date',target:'Target visit'
+    }} /></details>}
+    {!!data.unmatched.length && <details><summary>{data.unmatched.length} orders unmatched to schedule</summary><ReviewTable rows={data.unmatched} columns={{
+      store:'Store',wo:'Work order',equipment:'Equipment',status:'Outcome'
+    }} /></details>}
+    <label>Find store <input value={search} onChange={e => { setSearch(e.target.value); setPage(1) }} /></label>
+    <Pager page={page} setPage={setPage} total={filtered.length} />
+    {filtered.slice((page-1)*25,page*25).map(r => <details className="panel" key={data.revision + r.visit}>
+      <summary>Store {r.store} · {r.decision}{r.due && ' · Review due'} · {r.closed} of {r.eligible} eligible complete · {r.completion == null ? 'Percentage unavailable' : (100*r.completion).toFixed(1)+'%'} · {r.open} open · {r.unknown} unknown</summary>
+      <p>{r.technician} · Original {r.original} · Scheduled {r.scheduled} · Owner {r.owner || 'unassigned'}</p>
+      <p>{r.released} released · {r.cancelled} canceled · {r.reopened} reopened · {r.reason || r.category}</p>
+      {r.visits.map(v => <p key={v.id}>Visit #{v.id} · {v.date} · {v.technician} · {v.status}</p>)}
+      <p>{!r.visits.length && 'No later visit found. '}Extra travel estimate unavailable.</p>
+      {r.outstanding.map(o => <p key={o.wo}>{o.wo} · {o.equipment} · {o.status} · Report #{o.source} as of {source.date}</p>)}
+      {!!r.unknown_orders.length && <p>Check evidence for {r.unknown_orders.join(', ')}</p>}
+      {r.previous && <p>Last review by {r.actor} · {r.previous.reason} {r.previous.responsible} {r.previous.review_date}</p>}
+      {data.final && !warnings.length && r.category !== 'Complete' && <Decision row={r} busy={busy} save={save} />}
+    </details>)}
+  </>
+}
+
+function Decision({ row, busy, save }) {
+  const [action,setAction] = useState('Investigate')
+  const choices = [{value:'Investigate',label:'Check reporting evidence'}]
+  if (row.category === 'Scheduled but unfinished') {
+    choices.push({value:'Deferred',label:'Defer and review later'})
+    if (!row.visits.length) choices.push({value:'Return',label:'Schedule separate return'})
+    if (row.visits.length === 1 && row.visits[0].available) choices.push({value:'Combine',label:'Add to existing visit'})
+  }
+  return <form onSubmit={e => {
+    e.preventDefault()
+    save({...Object.fromEntries(new FormData(e.currentTarget)),action,store:row.store_id})
+  }}>
+    <div className="filterbar">
+      <Select label="Review decision" options={choices} value={action} onChange={setAction} />
+      <label>Reason <input required name="reason" maxLength={1000} /></label>
+      {action === 'Deferred' && <>
+        <label>Responsible person <input required name="responsible" maxLength={160} /></label>
+        <label>Review date <input required name="review_date" type="date" /></label>
+      </>}
+    </div>
+    <p>Saving records the decision only. Changes to visits require a separate schedule revision.</p>
+    <Button type="submit" disabled={busy}>Save review decision</Button>
+  </form>
+}

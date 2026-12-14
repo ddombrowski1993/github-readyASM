@@ -1,0 +1,245 @@
+"""Workspace PMT release review. Decisions never edit schedules or equipment snapshots."""
+from collections import Counter, defaultdict
+from calendar import monthrange
+from datetime import date
+from hashlib import sha256
+import json
+
+import pandas as pd
+from sqlalchemy import text
+
+from src.equipment_reporting import OPEN, store_number
+from src.models import AuditLog
+from src.pmt_evidence import cycle_for, group_sources, release_evidence, sources, summarize
+from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status
+from src.react_territories import TerritoryConflict
+
+
+def installed(session):
+    return session.scalar(text("select to_regclass('pmt_equipment_review') is not null"))
+
+
+def events(session, source):
+    if not installed(session):
+        return []
+    return session.execute(text("""
+        select d.*, s.as_of from pmt_equipment_review d
+        join equipment_reporting_snapshots s on s.id=d.snapshot_id
+        where s.id<=:id and s.scope_kind=:scope and s.scope_label=:label
+          and replace(s.cycle,'-H',' H')=:cycle
+        order by d.id
+    """), source).mappings().all()
+
+
+def latest_decisions(records):
+    finals, decisions = {}, {}
+    for event in records:
+        period = event.release_month.isoformat()[:7]
+        if event.action == "Final":
+            finals[period] = event
+        else:
+            decisions[period, event.store_id] = event
+    return finals, decisions
+
+
+def action_labels(session, source):
+    finals, decisions = latest_decisions(events(session, source))
+    labels = {}
+    for (period, store), record in decisions.items():
+        final = finals.get(period)
+        current = final and record.details.get("final") == final.id and record.snapshot_id == source["id"]
+        label = {"Deferred":"Deferred", "Return":"Approved return", "Combine":"Already planned",
+                 "Investigate":"Check evidence"}[record.action] if current else "Review correction"
+        for wo in record.details["orders"]:
+            labels[store, period, wo] = label
+    return {period for period, event in finals.items() if event.snapshot_id == source["id"]}, labels
+
+
+def review_data(session, run, identifier, month):
+    from src.react_workflows import json_records
+    from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows
+
+    options = sources(session, run)
+    group = next((g for g in group_sources(options) if any(s["id"] == identifier for s in g)), None)
+    if not group:
+        raise ValueError("Choose a validated snapshot for the selected cycle.")
+    index = next(i for i,s in enumerate(group) if s["id"] == identifier)
+    source = group[index]
+    if cycle_for(month) != source["cycle"] or month.day != 1:
+        raise ValueError("Choose a release month within the selected report cycle.")
+    period = month.isoformat()[:7]
+    coverage = month.replace(day=monthrange(month.year,month.month)[1])
+    evidence, incomplete = release_evidence(session, group[index:])
+    records = events(session, source)
+    finals, decisions = latest_decisions(records)
+    history = [dict(recorded=r.recorded_at.isoformat(), actor=r.actor, action=r.action, snapshot=r.snapshot_id,
+                    run=r.run_id, store=r.details.get("store"), orders=", ".join(r.details.get("orders", [])),
+                    reason=r.details.get("reason"), responsible=r.details.get("responsible"),
+                    review_date=r.details.get("review_date"), target=r.details.get("target"))
+               for r in reversed(records) if r.release_month == month]
+    final = finals.get(period)
+    current = index == 0
+    is_final = final is not None and final.snapshot_id == identifier and final.run_id == run["id"]
+    saved = installed(session)
+    validation = session.scalar(text("select validation from equipment_reporting_snapshots where id=:id"), {"id":identifier}) or {}
+    stops = get_current_active_pmt_schedule_rows(run["id"], include_completed=True, deduplicate=False, session=session)
+    fields = ["store_id","store_number","schedule_item_id","technician","schedule_date","assigned_technician","status","original_schedule_date"]
+    schedule = json_records(stops.reindex(columns=fields))
+    directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
+    counts = Counter(r["store_id"] for r in schedule)
+    future = defaultdict(list)
+    for visit in session.execute(text("""
+        select i.id, i.store_id, i.status, i.schedule_date, e.full_name, e.active, r.id as run, r.status as state
+        from schedule_items i join pmt_schedule_runs r on i.pmt_schedule_run_id=r.id
+        left join employees e on e.id=i.employee_id
+        where i.work_type='PMT' and i.schedule_date>=:first
+          and lower(trim(r.status)) in ('published','imported','current','active','draft')
+        order by i.schedule_date, i.id
+    """), {"first":month}).mappings():
+        if normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES | {"voided","void"}:
+            future[visit.store_id].append(visit)
+    backlog = set(session.scalars(text("""
+        select store_id from pmt_schedule_backlog where pmt_schedule_run_id=:run and status='Not Scheduled'
+    """), {"run":run["id"]}))
+    rows, matched = [], set()
+    for stop in schedule:
+        store = stop["store_id"]
+        number = store_number(stop["store_number"])
+        reliable = bool(number and directory[number] == 1)
+        if reliable:
+            matched.add(number)
+        items = [o for o in evidence.get(number, {}).values() if o["release"] in (period, None)] if reliable else []
+        day = stop["schedule_date"][:10]
+        original = (stop["original_schedule_date"] or day)[:10]
+        reason = None
+        if not reliable:
+            reason = "Unmapped or conflicting store"
+        elif incomplete:
+            reason = "Incomplete snapshot"
+        elif counts[store] > 1:
+            reason = "Multiple visits need an order link"
+        elif not items:
+            reason = "No Reporting Data"
+        elif day[:7] < period or cycle_for(date.fromisoformat(original)) != source["cycle"]:
+            reason = "Check schedule and release dates"
+        summary = summarize(items, reason)
+        outstanding = sorted((o for o in items if o["status"] in OPEN), key=lambda o:o["wo"])
+        candidates = [v for v in future[store] if v.id != stop["schedule_item_id"] and v.schedule_date.isoformat() >= day]
+        visits = [dict(id=v.id, date=v.schedule_date.isoformat(), run=v.run, technician=v.full_name, status=v.status,
+                       available=bool(v.active and v.state.lower() != "draft" and v.schedule_date > source["date"]
+                                      and v.schedule_date >= date.today() and normalize_schedule_status(v.status) in ("scheduled","rescheduled")))
+                  for v in candidates]
+        category = ("Awaiting evidence" if summary["reason"] else "Excluded" if not summary["eligible"] else
+                    "Complete" if not outstanding else "Scheduled but unfinished" if day <= source["date"].isoformat()
+                    else "Future visit")
+        prior = decisions.get((period,store))
+        action = prior.action if prior else None
+        orders = [o["wo"] for o in outstanding]
+        stale = bool(prior and (not current or not is_final or prior.details["final"] != final.id
+                     or prior.details["orders"] != orders or prior.details["visit"] != stop["schedule_item_id"]
+                     or prior.details.get("scheduled") != day or prior.details.get("owner") != stop["assigned_technician"]
+                     or prior.details.get("technician") != stop["technician"]
+                     or prior.details.get("visits") != visits))
+        decision = ("Review correction" if stale else {"Deferred":"Deferred","Investigate":"Awaiting evidence",
+                    "Return":"Approved carryover","Combine":"Add to existing visit"}.get(action,category))
+        due = prior.details.get("review_date") if prior else None
+        rows.append(dict(**summary, store_id=store, store=stop["store_number"], technician=stop["technician"],
+                         owner=stop["assigned_technician"], visit=stop["schedule_item_id"], scheduled=day,
+                         original=original, released=len(items), orders=orders, outstanding=outstanding,
+                         unknown_orders=[o["wo"] for o in items if o["status"] in ("Missing","Other","Check identity")],
+                         reopened=sum(bool(o.get("reopened")) for o in outstanding),
+                         category=category, decision=decision, visits=visits, stale=stale,
+                         previous=prior.details if prior else None, actor=prior.actor if prior else None,
+                         due=bool(due and due <= date.today().isoformat() and not stale),
+                         last=prior.id if prior else None))
+    unmatched = [dict(store=number,wo=item["wo"],equipment=item["equipment"],status=item["status"])
+                 for number,entries in evidence.items() if number not in matched
+                 for item in entries.values() if item["release"] in (period,None)]
+    unmatched.sort(key=lambda r:(r["store"],r["wo"]))
+    unknown = sum(not o["release"] for values in evidence.values() for o in values.values())
+    matched_dates = any(o["release"] == period for values in evidence.values() for o in values.values())
+    warnings = []
+    if not saved:
+        warnings.append("Decision storage is unavailable. Review is read-only.")
+    if not current:
+        warnings.append("A newer report covers this scope. Review corrections before making decisions.")
+    if source["date"] < coverage:
+        warnings.append("Report cutoff precedes the end of the release month.")
+    if incomplete or not matched_dates:
+        warnings.append("Release coverage is missing or incomplete.")
+    if validation.get("conflicting_duplicates") or validation.get("invalid_rows"):
+        warnings.append("Source validation needs review.")
+    revision = sha256(json.dumps([run,source,period,rows,history,unmatched,sorted(backlog),sorted(v.id for v in finals.values()),group[0]["id"]],
+                                 default=str,sort_keys=True).encode()).hexdigest()
+    return dict(source=source, run=run["id"], period=period, revision=revision, final=is_final,
+                final_id=final.id if final else None, current=current, warnings=warnings,
+                duplicates=validation.get("identical_duplicates",0), unknown_release=unknown,
+                rows=rows, history=history, unmatched=unmatched,
+                backlog=len(backlog), missing=sum(r["reason"]=="No Reporting Data" for r in rows))
+
+
+def save(session, review, data, actor):
+    if data.get("confirm") is not True or data.get("revision") != review["revision"] or review["warnings"]:
+        raise TerritoryConflict("Refresh the report and confirm its current coverage.")
+    action = data.get("action")
+    store = None
+    details = {}
+    if action == "Final":
+        if review["final"]:
+            raise TerritoryConflict("This source is already final.")
+    else:
+        store = data.get("store")
+        row = next((r for r in review["rows"] if r["store_id"] == store),None)
+        if type(store) is not int or not review["final"] or not row:
+            raise ValueError("Choose a scheduled store and a confirmed final source.")
+        if action not in ("Investigate","Deferred","Combine","Return"):
+            raise ValueError("Choose a review decision.")
+        if action != "Investigate" and row["category"] != "Scheduled but unfinished":
+            raise ValueError("Only confirmed unfinished scheduled work is eligible.")
+        reason = data.get("reason")
+        if not isinstance(reason,str) or not 1 <= len(reason.strip()) <= 1000:
+            raise ValueError("Enter a review reason of up to 1,000 characters.")
+        details = dict(reason=reason.strip(), orders=row["orders"], visit=row["visit"], visits=row["visits"],
+                       final=review["final_id"], original=row["original"], scheduled=row["scheduled"], owner=row["owner"],
+                       store=row["store"], technician=row["technician"])
+        if action == "Deferred":
+            responsible = data.get("responsible")
+            review_date = data.get("review_date")
+            if (not isinstance(responsible,str) or not 1 <= len(responsible.strip()) <= 160
+                    or not isinstance(review_date,str) or date.fromisoformat(review_date) < date.today()):
+                raise ValueError("Enter a responsible person and a review date today or later.")
+            details.update(responsible=responsible.strip(), review_date=review_date)
+        if action == "Combine":
+            if len(row["visits"]) != 1 or not row["visits"][0]["available"]:
+                raise TerritoryConflict("Review competing visits and availability before combining.")
+            details["target"] = row["visits"][0]["id"]
+        if action == "Return" and row["visits"]:
+            raise TerritoryConflict("Check existing coverage before requesting a separate return.")
+    session.execute(text("""
+        insert into pmt_equipment_review(release_month,snapshot_id,run_id,store_id,action,details,actor)
+        values (:month,:snapshot,:run,:store,:action,cast(:details as jsonb),:actor)
+    """), dict(month=date.fromisoformat(review["period"]+"-01"),snapshot=review["source"]["id"],
+               run=review["run"],store=store,action=action,details=json.dumps(details),actor=actor))
+    session.add(AuditLog(action_type="PMT equipment review",table_name="pmt_equipment_review",
+                         description=f"{actor} · {action} · {review['period']} · source #{review['source']['id']} · store {store}"))
+
+
+def export_review(review):
+    source = review["source"]
+    context = (f"PMT · Run #{review['run']} · {review['period']} · {source['label']} · {source['file']} "
+               f"#{source['id']} as of {source['date']} · " + ("Final" if review["final"] else "Provisional"))
+    rows = []
+    for r in review["rows"]:
+        if r["decision"] == "Complete":
+            continue
+        prior = r["previous"] or {}
+        for order in r["outstanding"] or [{}]:
+            rows.append(dict(store=r["store"], original=r["original"], technician=r["technician"], owner=r["owner"],
+                             decision=r["decision"], wo=order.get("wo"), equipment=order.get("equipment"),
+                             reason=prior.get("reason") or r["reason"], responsible=prior.get("responsible"),
+                             review_date=prior.get("review_date"), actor=r["actor"]))
+    return context, {
+        "Remaining orders": pd.DataFrame(rows, columns="store original technician owner decision wo equipment reason responsible review_date actor".split()),
+        "Decision history": pd.DataFrame(review["history"], columns="recorded actor action snapshot run store orders reason responsible review_date target".split()),
+        "Unmatched": pd.DataFrame(review["unmatched"], columns=["store", "wo", "equipment", "status"]),
+    }

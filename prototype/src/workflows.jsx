@@ -69,6 +69,7 @@ function useSearch() {
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const BetMapCompletion = lazy(() => import('./BetServices').then(module => ({default:module.Completion})))
+const FinalEquipmentReview = lazy(() => import('./FinalEquipmentReview'))
 const RemainingWork = lazy(() => import('./RemainingWork'))
 const PmtSavedMap = lazy(() => import('./PmtSavedMap'))
 const TerritoryRebalance = lazy(() => import('./TerritoryRebalance'))
@@ -1699,6 +1700,9 @@ export function EquipmentReporting({ workspace, onExpired, initial, rememberView
       </div>}
       {enabled('Published schedules') && <ScheduleProgressLink key={'progress-' + snapshot.id} workspace={workspace} imported={receipt?.id === snapshot.id}
         snapshot={snapshot} navigate={navigate} onExpired={onExpired} />}
+      {enabled('Published schedules') && enabled('Carryover & Backlog') && <Suspense fallback={<Pending />}>
+        <FinalEquipmentReview key={'review-' + snapshot.id} workspace={workspace} onExpired={onExpired} snapshot={snapshot} />
+      </Suspense>}
       <EquipmentReferenceImport key={snapshot.id} path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
         importing={importing} setPending={setReferencePending} setBusy={setReferenceBusy} busy={referenceBusy}
         onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
@@ -4042,6 +4046,9 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
     ['summary','details',!!data?.unresolved.length && 'unresolved'], !!data && !changing && !missing && !error)
   return <>
     <h1>Carryover &amp; Backlog</h1>
+    {enabled('Published schedules') && enabled('equipment') && <Suspense fallback={<Pending />}>
+      <FinalEquipmentReview workspace={workspace} onExpired={onExpired} />
+    </Suspense>}
     {enabled('PMT Monthly Scheduler') && <details className="help-section" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
       <summary>Manage schedule backlog and rotation gaps</summary>
       {opened && <Suspense fallback={<Pending />}>

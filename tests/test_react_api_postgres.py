@@ -14751,3 +14751,131 @@ def test_employee_departure_browser(api_environment, monkeypatch):
     with api_environment.connect() as conn:
         assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 2
         assert conn.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 1
+
+
+def install_review(engine, suffix=""):
+    with engine.begin() as conn:
+        conn.execute(text(Path(f"database_migrations/pmt_equipment_review{suffix}.sql").read_text()))
+
+
+def seed_review(engine):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path = fp_member;
+            insert into stores(store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+            select (100+i)::text,2,true,now(),now() from generate_series(2,5) i;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            select 1,date '2027-01-10',i,i,1,1,'PMT','Scheduled',false,now(),now() from generate_series(2,5) i;
+            insert into equipment_reporting_snapshots
+                (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+            values ('2027 H1','Full regional snapshot','East','2027-01-15','Fixture','first.xlsx','Data','base',48,'{}','Validated'),
+                   ('2027 H1','Full regional snapshot','East','2027-01-31','Fixture','last.xlsx','Data','last',47,'{}','Validated');
+            insert into equipment_reporting_work_orders
+            select v,'PM-'||i||'-'||num,(100+i)::text,(100+i)::text,'PM','Field Technician','field technician',
+                true,'Ohio','ohio','Region','Director',outcome,outcome,'Cappuccino','','','January','','','',''
+            from generate_series(1,4) i cross join generate_series(1,12) num cross join generate_series(2,3) v
+            cross join lateral (select case when i=3 or (i=2 and num=12) then 'Accepted'
+                else 'Closed Complete' end as outcome) s where not(v=3 and i=4 and num=12)
+        """)
+
+
+def test_final_review(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_review(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-carryover/1/equipment/3?month=2027-01"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        login = {"identifier":"member","password":"test-password"}
+        assert client.post("/api/login",json=login).is_success
+        assert client.get(path.replace("/3/pmt","/4/pmt")).status_code == 403
+        assert client.get(path).json()["warnings"]
+        install_review(api_environment)
+        install_review(api_environment)
+        review = client.get(path).json()
+        assert not review["warnings"]
+        a,b,c,d,e = sorted(review["rows"],key=lambda r:r["store"])
+        assert a["completion"] == 1 and a["decision"] == "Complete"
+        assert b["completion"] == pytest.approx(11/12) and len(b["orders"]) == 1
+        assert c["completion"] == 0 and c["open"] == 12
+        assert d["closed"] == 11 and d["unknown"] == 1 and d["completion"] is None
+        assert e["reason"] == "No Reporting Data" and e["completion"] is None
+        final = dict(action="Final",revision=review["revision"],confirm=True)
+        assert client.post(path,json=final).is_success
+        assert client.post(path,json=final).status_code == 409
+        review = client.get(path).json()
+        assert review["final"]
+        decision = dict(action="Deferred",store=2,revision=review["revision"],confirm=True,
+                        reason="Repair pending",responsible="Manager",review_date=date.today().isoformat())
+        for store in (1,4,5):
+            assert client.post(path,json={**decision,"store":store}).status_code == 400
+        assert client.post(path,json=decision).is_success
+        assert client.post("/api/logout").is_success
+        assert client.post("/api/login",json=login).is_success
+        review = client.get(path).json()
+        deferred = next(r for r in review["rows"] if r["store_id"] == 2)
+        assert deferred["due"] and deferred["decision"] == "Deferred"
+        for fmt in ("xlsx","pdf"):
+            response = client.get(path+"&format="+fmt+"&review="+review["parts"]["review"])
+            assert response.is_success, response.content[:200]
+            if fmt == "xlsx":
+                from openpyxl import load_workbook
+                book = load_workbook(BytesIO(response.content))
+                assert book["Decision history"].cell(6,3).value == "Deferred"
+                assert book["Remaining orders"].cell(6,6).value == "PM-2-12"
+            else:
+                from pypdf import PdfReader
+                report = " ".join(p.extract_text() for p in PdfReader(BytesIO(response.content)).pages)
+                assert "Cappuccino" in report and "Deferred" in report
+        install_review(api_environment,"_rollback")
+        assert client.get(path).json()["warnings"]
+        install_review(api_environment)
+        assert client.get(path).json()["revision"] == review["revision"]
+        progress = "/api/workspaces/3/published-schedules/1/progress?snapshot="
+        def held(snapshot):
+            rows = client.get(progress+str(snapshot)).json()["rows"]
+            return next(r for r in rows if r["store_id"] == 2)["outstanding"]
+        assert held(3)[0]["action"] == "Deferred"
+        dispatch = client.get(progress+"3&dispatch=1").json()
+        assert any(r["reason"] == "Deferred" for r in dispatch["excluded"])
+        for snapshot,status in [(4,"Closed Complete"),(5,"Accepted")]:
+            with api_environment.begin() as conn:
+                conn.execute(text("set local search_path=fp_member"))
+                conn.execute(text("""
+                    insert into equipment_reporting_snapshots
+                        (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+                    select cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,:key,row_count,validation,status
+                    from equipment_reporting_snapshots where id=3
+                """), {"key":str(snapshot)})
+                conn.execute(text("""
+                    insert into equipment_reporting_work_orders
+                    select :id,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                        raw_status,case when wo='PM-2-12' then :outcome else status end,equipment,priority,vendor,
+                        dispatched,al,ml,regional_director,zone_vp
+                    from equipment_reporting_work_orders where snapshot_id=3
+                """), dict(id=snapshot,outcome=status))
+            corrected = client.get(path.replace("equipment/3","equipment/"+str(snapshot))).json()
+            row = next(r for r in corrected["rows"] if r["store_id"] == 2)
+            assert row["stale"] and not corrected["final"]
+            if snapshot == 4:
+                assert row["category"] == "Complete" and held(4) == []
+            else:
+                assert row["reopened"] == 1 and held(5)[0]["action"] == "Review correction"
+        assert held(3)[0]["action"] == "Deferred"
+        assert client.post(path,json=decision).status_code == 409
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 5
+            conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
+                         {"v":'{"Carryover & Backlog":false}'})
+        assert client.get(path).status_code == 403
+        assert client.post(path,json=decision).status_code == 403
+        assert held(5)[0]["action"] == "Held for review"
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_final_review_browser(api_environment, monkeypatch):
+    seed_review(api_environment)
+    install_review(api_environment)
+    run_browser_workflow(monkeypatch, "final_review.cjs")

@@ -47,6 +47,7 @@ def release_evidence(session, history):
     identities = defaultdict(set)
     versions = {identifier: i for i, identifier in enumerate(ids)}
     observed = Counter()
+    previously_closed = set()
 
     @lru_cache(maxsize=512)
     def month(value):
@@ -55,6 +56,8 @@ def release_evidence(session, history):
 
     for snapshot, raw, wo, dispatched, status, equipment, technician in session.execute(query).yield_per(5000):
         observed[snapshot] += 1
+        if snapshot != current["id"] and status == CLOSED:
+            previously_closed.add(wo)
         number = store_number(raw)
         period = month(dispatched)
         identities[wo].add((number, period))
@@ -67,6 +70,8 @@ def release_evidence(session, history):
         for wo, item in orders.items():
             if len(identities[wo]) > 1 or not item["release"]:
                 item["status"] = "Check identity"
+            elif item["status"] in OPEN and wo in previously_closed:
+                item["reopened"] = True
     return by_store, incomplete
 
 
@@ -87,7 +92,8 @@ def summarize(orders, reason=None):
                 completion=closed / eligible if eligible and not reason else None)
 
 
-def schedule_evidence(session, run, history):
+def schedule_evidence(session, run, history, show_review=True):
+    from src.pmt_equipment_review import action_labels
     from src.react_workflows import json_records
 
     frame = get_current_active_pmt_schedule_rows(run["id"], include_completed=True,
@@ -97,6 +103,7 @@ def schedule_evidence(session, run, history):
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
     visits = Counter(row["store_id"] for row in rows)
     evidence, incomplete = release_evidence(session, history)
+    finals, labels = action_labels(session, history[0])
     for row in rows:
         number = store_number(row["store_number"])
         orders = sorted(evidence.get(number, {}).values(), key=lambda o: o["wo"]) if number else []
@@ -113,7 +120,17 @@ def schedule_evidence(session, run, history):
         elif visits[row["store_id"]] > 1:
             reason = "Multiple visits need an explicit order link"
         row.update(summarize(orders, reason))
-        row["outstanding"] = [o for o in orders if o["status"] not in (CANCELLED, CLOSED)]
+        row["outstanding"] = []
+        row["final_periods"] = sorted(finals.intersection(row["releases"])) if show_review else []
+        for order in orders:
+            if order["status"] in (CANCELLED, CLOSED):
+                continue
+            action = labels.get((row["store_id"], order["release"], order["wo"]))
+            if order.get("reopened") and not action:
+                action = "Review correction"
+            if action and not show_review:
+                action = "Held for review"
+            row["outstanding"].append({**order, "action":action} if action else order)
     linked = {store_number(row["store_number"]) for row in rows}
     unmatched = {key: evidence[key] for key in sorted(evidence) if key not in linked or directory[key] != 1}
     return rows, unmatched
@@ -148,11 +165,14 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
         group = ("Review exceptions" if row["reason"] else "No applicable work" if not row["eligible"]
                  else "Confirmed open work")
         for item in row["outstanding"] or [{}]:
-            groups[group].append(dict(store=row["store_number"], technician=row["technician"],
+            action = item.get("action")
+            section = action if action in ("Deferred", "Already planned", "Approved return") else (
+                "Review exceptions" if action else group)
+            groups[section].append(dict(store=row["store_number"], technician=row["technician"],
                                       date=day, stop=row["sequence_number"], visit=row["schedule_item_id"],
                                       progress=row["progress"], release=item.get("release"), wo=item.get("wo"),
                                       equipment=item.get("equipment"), outcome=item.get("status"),
-                                      reason=row["reason"], source=item.get("source", source["id"])))
+                                      reason=action or row["reason"], source=item.get("source", source["id"])))
     if not employee:
         for number, orders in unmatched.items():
             for item in sorted(orders.values(), key=lambda o: o["wo"]):
@@ -212,6 +232,11 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
         visit = row["schedule_item_id"]
         others = [item for item in competing[row["store_id"]] if item.id != visit]
         reason = row["reason"]
+        held = [o for o in row["outstanding"] if o.get("action")]
+        actionable = [o for o in row["outstanding"] if o["status"] in OPEN and not o.get("action")]
+        hold_reason = ", ".join(sorted({o["action"] for o in held}))
+        if not reason and held and not actionable:
+            reason = hold_reason
         if not reason and not row["open"]:
             reason = row["progress"]
         if not reason and normalize_schedule_status(row["status"]) not in ("scheduled", "rescheduled"):
@@ -234,10 +259,11 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
         group = (row["employee_id"],day.year,day.month)
         sequences[group] += 1
         base.update(remaining_stop=sequences[group], address=", ".join(filter(None,[row["address"],row["city"],row["state"]])))
-        visits.append({**base,"orders":row["open"]})
-        for order in row["outstanding"]:
-            if order["status"] in OPEN:
-                records.append({**base, "release":order["release"], "wo":order["wo"], "equipment":order["equipment"]})
+        if held:
+            excluded.append({**base, "reason":f"{len(held)} orders held · {hold_reason}"})
+        visits.append({**base,"orders":len(actionable)})
+        for order in actionable:
+            records.append({**base, "release":order["release"], "wo":order["wo"], "equipment":order["equipment"]})
     context = (f"PMT #{run['id']} · {run['run_name']} · {source['label']} · {source['cycle']} · "
                f"As of {source['date']} · {source['file']} #{source['id']} · "
                f"{start or run['cycle_start']} to {end or run['cycle_end']} · "

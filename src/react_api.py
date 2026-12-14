@@ -2238,7 +2238,7 @@ def schedule_progress(request):
         current = any(group[0]["id"] == history[0]["id"] for group in groups)
         if "dispatch" in params and not current:
             raise ApiError(409, "Refresh current evidence before preparing a route.")
-        rows, unmatched = schedule_evidence(session, run, history)
+        rows, unmatched = schedule_evidence(session, run, history, request.state.modules[modules.CARRYOVER])
         if not any(key in params for key in ("format", "checklist", "dispatch")):
             return safe_json(dict(sources=options, source=history[0], rows=rows, current=current))
         try:
@@ -2849,6 +2849,57 @@ def map_edit_transaction(request, data):
         if operation != "preview":
             session.commit()
         return JSONResponse(result)
+
+
+async def final_equipment(request):
+    data = None
+    if request.method == "POST":
+        require_origin(request)
+        data = await json_payload(request)
+    return await run_in_threadpool(final_equipment_response, request, data)
+
+
+def final_equipment_response(request, data):
+    from src import pmt_equipment_review as review
+    from src.pmt_carryover import lock_import_writes
+
+    actor, slug, schema = workspace_context(request)
+    params = request.query_params
+    try:
+        month = date.fromisoformat(params.get("month", "") + "-01")
+    except ValueError:
+        raise ApiError(400, "Choose a release month.") from None
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if data is not None:
+            actor = confirm_workspace_access(request, session, actor, slug)
+            lock_import_writes(session)
+            session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_import'))"))
+            session.execute(text("lock table schedule_items, pmt_schedule_runs, employees, stores in share mode"))
+        run = next((r for r in workflows.published_runs(session) if r["id"] == request.path_params["run"]
+                    and r["status"].strip().lower() == "published"), None)
+        if not run:
+            raise ApiError(404, "Published PMT schedule not found.")
+        try:
+            result = review.review_data(session, run, request.path_params["snapshot"], month)
+            if data is not None:
+                review.save(session, result, data, actor["username"])
+                session.commit()
+                return safe_json({"saved": True})
+        except territories.TerritoryConflict as exc:
+            raise ApiError(409, str(exc)) from None
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from None
+    title = "PMT unfinished stores"
+    context, tables = review.export_review(result)
+    parts = equipment_parts(title, context, tables, result["revision"])
+    if "format" in params:
+        if params["format"] not in EQUIPMENT_EXPORT_LIMITS:
+            raise ApiError(400, "Choose PDF or Excel.")
+        if params.get("review") != parts["review"]:
+            raise ApiError(409, "Review the latest evidence and decisions before downloading.")
+        return equipment_document(title,context,tables,params["format"],"unfinished-stores",params,parts)
+    return safe_json({**result, "parts": parts})
+
 
 
 def pmt_carryover_view(request):
@@ -5338,6 +5389,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/pmt-manage/{run:int}/{action}", pmt_manage_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),
         Route("/api/workspaces/{workspace}/pmt-planning/{operation}", pmt_planning_action, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-carryover/{run:int}/equipment/{snapshot:int}", final_equipment, methods=["GET", "POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover", pmt_carryover_view),
         Route("/api/workspaces/{workspace}/pmt-carryover/records", pmt_carryover_records),
         Route("/api/workspaces/{workspace}/pmt-carryover/imports", pmt_import_choices),
