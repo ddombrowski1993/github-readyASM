@@ -13224,6 +13224,34 @@ def test_imported_schedule_identity_and_release_coverage(api_environment):
         alex = next(row for row in info["released_progress"] if row["technician"]=="Alex West")
         assert alex["release_month"].startswith("2026-09") and alex["completion"] == pytest.approx(2/3)
         assert info["totals"]["completion"] == pytest.approx(3/5)
+        from starlette.datastructures import QueryParams
+        from src.equipment_reporting_exports import excel_report, pdf_report
+        from openpyxl import load_workbook
+
+        matrix = info["release_matrix"]
+        assert matrix["Alex West"]["2026-09-01"] == pytest.approx(2/3)
+        assert matrix["Blair North"]["2026-08-01"] == 0
+        assert matrix["Blair North"]["2026-09-01"] == "Not Assigned"
+        assert matrix["Dana East"]["2026-09-01"] == "No Reporting Data"
+        assert matrix["Casey South"]["2026-09-01"] == "No Reporting Data"
+        assert matrix["Alex West"]["2026-12-01"] == "No Reporting Data"
+        params = QueryParams({"template":"Team Performance Report","source":"reference"})
+        _, (title, context, tables, _) = reports.equipment_report(session, snapshot, {}, params)
+        release = tables["Release Month Completion"].set_index("technician")
+        scheduled = tables["WO Completion Matrix"].set_index("scheduled_technician")
+        assert scheduled.loc["Casey South","Sep 2026"] == 1
+        assert release.loc["Casey South","Sep 2026"] == "No Reporting Data"
+        assert "Month Dispatched" in context
+        book = load_workbook(BytesIO(excel_report(title, context, tables)), read_only=True)
+        exported = {row[0]:row[1:] for row in list(book["Release Month Completion"].values)[5:]}
+        assert set(exported) == set(matrix)
+        for name, values in matrix.items():
+            for actual, expected in zip(exported[name], values.values(), strict=True):
+                assert actual == (pytest.approx(expected) if isinstance(expected, float) else expected)
+        book.close()
+        pdf = pytest.importorskip("pypdf").PdfReader(BytesIO(pdf_report(title,context,tables)))
+        content = " ".join(page.extract_text() for page in pdf.pages)
+        assert "Release Month Completion" in content and "66.7%" in content and "Not Assigned" in content
         assert len(reference(session,"2026 H2","schedule")) == 6
 
 
@@ -13869,5 +13897,35 @@ def test_equipment_trends_follow_population_and_retain_full_backlog(api_environm
         filters = {"source":"reference","overview_technician":"Field Technician",
                    "population":"All outstanding work orders in reporting scope"}
         quick = client.get(path+"outstanding", params=filters).json()
+        # A reported-only employee stays in the release export even without a schedule.
+        unscheduled = {"source":"none","template":"Team Performance Report"}
+        unplanned = client.get(path+"report", params=unscheduled).json()
+        sheets = {section["title"]:section["rows"] for section in unplanned["sections"]}
+        assert not sheets["WO Completion Matrix"]
+        assert {row["technician"] for row in sheets["Release Month Completion"]} == {"Field Technician","Second PMT"}
+        assert next(row for row in sheets["Release Month Completion"] if row["technician"]=="Second PMT")["Jan 2027"] == 0
+        assert all(row["scheduled_stores"]=="No schedule" for row in sheets["Overall Equipment"])
         assert quick["totals"]["open"] == 1 and quick["categories"] == ["Bean-to-Cup"]
         assert client.get(path.replace("/3/", "/4/")+"report", params=params).status_code == 403
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_release_schedule_evidence_browser(api_environment, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            update fp_member.equipment_reporting_work_orders set
+                dispatched = case when wo='WO-open' then 'February' else 'January' end,
+                technician = case when wo='WO-open' then 'Field Technician' else 'Second PMT' end,
+                technician_key = case when wo='WO-open' then 'field technician' else 'second pmt' end
+        """)
+    workbook = tmp_path / "team.xlsx"
+    monkeypatch.setenv("FIELD_PLANNER_ORDER_FIXTURE", str(workbook))
+    run_browser_workflow(monkeypatch, "release_evidence.cjs")
+    from contextlib import closing
+    with closing(load_workbook(workbook, read_only=True)) as book:
+        rows = {row[0]:row[1:4] for row in list(book["Release Month Completion"].values)[5:]}
+        assert rows == {"Field Technician":("No Reporting Data",0,"No Reporting Data"),
+                        "Second PMT":(1,"Not Assigned","No Reporting Data")}
+        assert list(book["WO Completion Matrix"].values)[5][:2] == ("Field Technician",.5)
+        assert list(book["Outstanding Work Orders"].values)[5][2] == "WO-open"

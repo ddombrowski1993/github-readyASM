@@ -3076,9 +3076,7 @@ function EquipmentReleaseHeatmap({ data, release, onSelect }) {
   for (const name of Object.keys(data.scheduled_evidence)) {
     if (!technicians.has(name)) technicians.set(name,new Map())
   }
-  const covered = new Set(data.released_progress.map(row => row.release_month.slice(0,10)))
-  const uncertain = new Set(data.undated_assignees)
-  const missing = (name, month) => !covered.has(month) || uncertain.has(name) || data.scheduled_evidence[name]?.includes(month) ? 'No Reporting Data' : 'Not Assigned'
+  const missing = (name, month) => data.release_matrix[name]?.[month] ?? 'No Reporting Data'
   const selectedRow = release && technicians.get(release.technician)?.get(release.month)
   return <Panel title="Work order completion by release month">
     <p>Uses the workbook’s Month Dispatched field, independent of schedule month. Not Assigned means no assignment in this filtered snapshot for a reported month. Scheduled work without a matching release, missing months and unclear dispatch dates show No Reporting Data. Schedule dates never supply a release date. Select a cell to inspect its work orders.</p>

@@ -344,6 +344,43 @@ def _equipment_orders(frame, cycle, release_months, release_month, technician, o
     return {"orders_total": len(frame), "orders": json_records(lookup[ORDER_FIELDS])}
 
 
+def _release_evidence(plan, regional, aliases, selected_names=None):
+    """Schedule months indicate expected evidence, never a dispatch date."""
+    labels = dict(zip(regional.technician_key, regional.technician))
+    expected = {}
+    for stop in plan.itertuples():
+        key = metrics.person_key(stop.scheduled_technician)
+        if not key:
+            continue
+        name = labels.get(key, labels.get(aliases.get(key), stop.scheduled_technician))
+        if selected_names is None or name in selected_names:
+            expected.setdefault(name, set()).add(str(stop.scheduled_month)[:10])
+    return {name: sorted(values) for name, values in expected.items()}
+
+
+def _release_results(frame, cycle, expected):
+    """Use the same evidence for the clickable overview and exported cells."""
+    progress = equipment_schedule.released_monthly_progress(frame, cycle)
+    invalid = {label for label in frame.dispatched.unique() if not equipment_schedule.release_month(label, cycle)}
+    uncertain = set(frame.loc[frame.dispatched.isin(invalid), "technician"])
+    reported = _options(frame[frame["is_person"]], "technician")
+    people = dict.fromkeys([*reported, *progress.technician, *expected])
+    covered = set(progress.release_month)
+    matrix = {}
+    for name in people:
+        matrix[name] = {
+            month.isoformat(): "No Reporting Data" if (
+                month not in covered or name in uncertain or month.isoformat() in expected.get(name, ())
+            ) else "Not Assigned"
+            for month in metrics.cycle_months(cycle)
+        }
+    for row in progress.itertuples():
+        matrix[row.technician][row.release_month.isoformat()] = (
+            row.completion if pd.notna(row.completion) else "No eligible WOs"
+        )
+    return progress, reported, sorted(uncertain), matrix
+
+
 def equipment_overview(session, snapshot, filters, query, page, release_month=None, technician=None,
                        *, order_technician=None, open_only=False, profile="", orders_only=False, schedule_source=None):
     cycle = snapshot["cycle"].replace("-H", " H")
@@ -419,31 +456,21 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     summaries = {key: json_records(metrics.aggregate(frame, [key]).sort_values("completion", ascending=False))
                  for key in (*ORG_FILTERS, "technician")}
     filtered = frame
-    undated = set()
     expected = {}
-    released = filtered
     if release_months and schedule_source and schedule_source != "none":
         catalog = equipment_schedule_choices(session, cycle)
         if any(option["value"] == schedule_source for option in catalog[0]):
             _, _, plan = equipment_schedule_source(session, cycle, schedule_source, catalog=catalog)
             _, _, plan = equipment_schedule_scope(session, cycle, regional_orders, filters, plan)
-            aliases = configuration.get("aliases") or {}
-            release_labels = dict(zip(regional_orders.technician_key, regional_orders.technician))
-            selected_names = set(released.technician) if "technician" in filters else None
-            for stop in plan.itertuples():
-                key = metrics.person_key(stop.scheduled_technician)
-                if not key:
-                    continue
-                name = release_labels.get(key, release_labels.get(aliases.get(key), stop.scheduled_technician))
-                if selected_names is not None and name not in selected_names:
-                    continue
-                expected.setdefault(name, set()).add(str(stop.scheduled_month)[:10])
+            selected_names = set(filtered.technician) if "technician" in filters else None
+            expected = _release_evidence(plan, regional_orders, configuration.get("aliases") or {}, selected_names)
     if release_months:
-        invalid = {label for label in filtered.dispatched.unique() if not equipment_schedule.release_month(label, cycle)}
-        undated = set(released.loc[released.dispatched.isin(invalid), "technician"])
+        progress, reported, undated, matrix = _release_results(filtered, cycle, expected)
+    else:
+        progress, reported, undated, matrix = pd.DataFrame(), _options(filtered[filtered.is_person], "technician"), [], {}
     return {
-        "scheduled_evidence": {name: sorted(values) for name, values in expected.items()},
-        "undated_assignees": sorted(undated),
+        "scheduled_evidence": expected, "release_matrix": matrix,
+        "undated_assignees": undated,
         "thresholds": metrics.configured_completion_thresholds(configuration), "totals": json_records(pd.DataFrame([totals]))[0],
         "filters": choices, "summary": summaries,
         "population": {"technician_key": int(filtered["technician_key"].nunique()),
@@ -459,8 +486,8 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
         "benchmarks": json_records(pd.DataFrame([benchmark]))[0],
         "criteria": {"heavy": thresholds.heavy, "low": thresholds.low, "gap": thresholds.gap},
         "release_months": release_months,
-        "reported_people": _options(released[released["is_person"]], "technician"),
-        "released_progress": json_records(equipment_schedule.released_monthly_progress(released, cycle)) if release_months else [],
+        "reported_people": reported,
+        "released_progress": json_records(progress),
         **_equipment_orders(filtered, cycle, release_months, release_month, technician, order_technician, open_only, query, page),
     }
 
@@ -997,9 +1024,10 @@ def equipment_report(session, snapshot, filters, params):
 
     # Retain the original team backlog and trend sheets alongside the newer
     # equipment totals and heatmap without changing the standalone templates.
-    templates = {**TEMPLATES, "Team Performance Report": [
-        *TEMPLATES["Team Performance Report"], "Outstanding Work Orders", "Equipment Trends",
-    ]}
+    templates = dict(TEMPLATES)
+    for title in ("Team Performance Report", "Individual Technician Action Report", "Monthly Schedule Progress Report"):
+        templates[title] = [*templates[title], "Release Month Completion"]
+    templates["Team Performance Report"].extend(["Outstanding Work Orders", "Equipment Trends"])
 
     cycle = snapshot["cycle"].replace("-H", " H")
     months = metrics.cycle_months(cycle)
@@ -1097,12 +1125,19 @@ def equipment_report(session, snapshot, filters, params):
     stores = tables["Store Progress"]
     if "completion_status" in stores:
         stores["completion_status"] = stores["completion_status"].replace({equipment_schedule.MISSING: "No Reporting Data"})
-    options["sections"] = list(tables)
+    sections = list(dict.fromkeys(params.getlist("section"))) if template == "Custom Report" else templates[template]
+    if "Release Month Completion" in sections:
+        evidence = _release_evidence(progress, regional, aliases)
+        _, _, _, matrix = _release_results(scoped, cycle, evidence)
+        tables["Release Month Completion"] = pd.DataFrame([
+            [name or "Unassigned", *(values[month.isoformat()] for month in months)]
+            for name, values in matrix.items()
+        ], columns=["technician", *(month.strftime("%b %Y") for month in months)])
+        context.append("Release Month Completion uses Month Dispatched. WO Completion Matrix uses scheduled months.")
     if template in {"ASM Comparison Report", "RSM and Director Comparison Report"}:
         table = tables["Management Comparison"]
         asm_rows = table["comparison_level"].eq("ASM")
         tables["Management Comparison"] = table[asm_rows if template == "ASM Comparison Report" else ~asm_rows]
-    sections = list(dict.fromkeys(params.getlist("section"))) if template == "Custom Report" else templates[template]
     if not sections or any(section not in tables for section in sections):
         raise ValueError("Choose valid report sections.")
     if template != "Custom Report" and "Team Outstanding Equipment PMs" in sections and mode != EQUIPMENT_POPULATIONS[-1]:

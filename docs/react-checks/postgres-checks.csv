@@ -121,7 +121,7 @@ test_pmt_rotation_browser,PASSED,FAILED
 test_pmt_staged_previews_browser[member],PASSED,
 test_pmt_staged_previews_browser[manager],PASSED,
 test_pmt_staged_previews_browser[admin],PASSED,
-test_pmt_import_browser,PASSED,
+test_pmt_import_browser,PASSED,FAILED
 test_pmt_browser_lifecycle,PASSED,FAILED
 test_map_browser_lifecycle,PASSED,
 test_guide_browser,PASSED,
@@ -284,3 +284,5 @@ test_disabled_report_findings_and_employee_exceptions,PASSED,
 test_brand_area_drafts_browser,PASSED,
 test_equipment_report_schedule_only_technician,PASSED,
 test_equipment_overview_requests_browser,PASSED,FAILED
+test_equipment_trends_follow_population_and_retain_full_backlog,PASSED,FAILED
+test_release_schedule_evidence_browser,PASSED,
