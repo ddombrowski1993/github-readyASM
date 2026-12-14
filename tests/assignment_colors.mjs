@@ -18,3 +18,16 @@ test('Technician, supporting team and boundary colors stay distinct by identity'
   assert.equal(assignmentLayer({stores,areas},'calibration','Calibration').technicians.length,0)
   assert(areas.every(row=>row.color==='#ffffff'))
 })
+
+test('A large territory layer never reuses a rounded color or an existing outline',()=>{
+  const stores=Array.from({length:1200},(_,i)=>({id:i+1, calibration_id:i+1, calibration:'Cal '+i, eligible:true}))
+  const areas=stores.map(row=>({id:row.id, area_type:'Calibration', employee_id:row.id, employee_name:row.calibration}))
+  areas.push({id:1500,area_type:'Calibration',color:'#2563eb'})
+  const layer=assignmentLayer({stores,areas},'calibration','Calibration')
+  const colors=new Set(layer.areas.map(area=>area.color))
+  assert.equal(colors.size,1201)
+  for(const reserved of ['#ffffff','#000000','#717780']) assert(!colors.has(reserved))
+  for(const row of stores) assert.equal(layer.areas[row.id-1].color,layer.color(row))
+  assert.deepEqual(assignmentLayer({stores:stores.slice(0,45),areas:areas.slice(0,45)},'calibration','Calibration').areas,
+    layer.areas.slice(0,45))
+})

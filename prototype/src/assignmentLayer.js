@@ -3,8 +3,9 @@
 const colors = ['#2563eb','#007d57','#9b46d5','#bd4c06','#078392','#b12667','#386514','#845121',
   '#db2828','#46529b','#ab7900','#008f89','#80224d','#5c6605','#0073aa','#624392']
 
-export function shade(index) {
-  if (colors[index]) return colors[index]
+const allocated = new Set([...colors, '#ffffff', '#000000', '#717780'])
+
+function hueColor(index) {
   const hue = (index * 137.508) % 360
   const channel = offset => {
     const k = (offset + hue / 30) % 12
@@ -12,6 +13,25 @@ export function shade(index) {
     return Math.round(255 * v).toString(16).padStart(2, '0')
   }
   return '#' + channel(0) + channel(8) + channel(4)
+}
+
+// Similar hues eventually round to identical RGB values. Keep every earlier
+// swatch stable and vary brightness for collisions in large service layers.
+export function shade(index) {
+  if (!Number.isSafeInteger(index) || index < 0) return '#475569'
+  while (colors.length <= index) {
+    const base = hueColor(colors.length)
+    let color = base
+    for (let attempt = 1; allocated.has(color); attempt++) {
+      // An odd stride traverses the full RGB space. The first step shifts
+      // all channels by 32, keeping the usual fallback away from white.
+      const rgb = (parseInt(base.slice(1), 16) + attempt * 0x202021) & 0xffffff
+      color = '#' + rgb.toString(16).padStart(6, '0')
+    }
+    allocated.add(color)
+    colors.push(color)
+  }
+  return colors[index]
 }
 
 export function assignmentLayer(data, service, type) {
