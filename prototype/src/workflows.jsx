@@ -919,6 +919,16 @@ function OrderDownload({ data, path, children }) {
   </details>
 }
 
+function AnalysisMenu({title,groups,sections,active='overview',busy,visit}) {
+  return <nav className="analysis-menu" aria-label={title}>
+    {Object.entries(groups).map(([name,ids])=><div role="group" aria-label={name} key={name}>
+      <strong>{name}</strong>
+      {ids.map(id=><Button key={id} aria-pressed={active===id} variant={active===id?'primary':'secondary'}
+        disabled={busy} onClick={()=>visit(id)}>{sections[id]}</Button>)}
+    </div>)}
+  </nav>
+}
+
 const orderSections = {
   overview:'Overview',daily:'Daily changes',technicians:'Technician performance',categories:'Work categories',
   duration:'Duration review',cancellations:'Cancellations',explorer:'Work order explorer',
@@ -998,11 +1008,10 @@ export function WorkOrderRegister({ workspace, onExpired, initial, rememberView 
     present_in_latest_upload: 'Present in latest upload', first_seen_at: 'First seen in an upload', last_seen_at: 'Last seen in an upload',
     additional_comments: 'Additional comments', close_notes: 'Close notes', work_notes: 'Work notes' }
   return <><h1>Work Order Analytics</h1>
-    <nav className="filterbar" aria-label="Work order sections">
-      {Object.entries(orderSections).map(([section,label])=><Button key={section}
-        disabled={!data||pending} aria-pressed={jump?.section===section}
-        onClick={()=>visit(section)}>{label}</Button>)}
-    </nav>
+    <p>Compare uploaded snapshots, investigate changes and explore the full filtered order list. The first import establishes the baseline.</p>
+    <AnalysisMenu title="Work order sections" sections={orderSections} busy={!data||pending} active={jump?.section} visit={visit}
+      groups={{'Current work':['overview','daily','explorer'], 'People & services':['technicians','categories'],
+        'Exceptions':['duration','cancellations'], 'Sources & settings':['history','settings']}}/>
     <details className="panel"><summary>Snapshot schema diagnostic</summary>
       <WorkOrderSchema path={base + '/schema?rev=' + revision} onExpired={onExpired} />
     </details>
@@ -1626,7 +1635,7 @@ export function EquipmentReporting({ workspace, onExpired, initial, rememberView
   useEffect(()=>{
     if(data && !snapshot) rememberView?.('')
   },[data,snapshot,rememberView])
-  return <><div className="page-title"><div><p className="eyebrow">REPORTING & ANALYTICS</p><h1>Equipment Reporting</h1></div></div>
+  return <><div className="page-title"><div><p className="eyebrow">REPORTING & ANALYTICS</p><h1>Equipment Reporting</h1><p>Review completion and outstanding work by source and reporting period. Release month identifies when work was released. Scheduled month identifies the planned visit.</p></div></div>
     <EquipmentImport canImport={!referenceBusy && !referencePending} setImporting={setImporting} path={base + "/import"} onExpired={onExpired} onImported={id => { activateSnapshot(String(id)); setRevision(value => value + 1) }} />
     <details className="panel"><summary>Equipment reporting settings</summary>
       <EquipmentSettings path={base + '/settings'} onExpired={onExpired} onSaved={() => setSettingsRevision(value => value + 1)} />
@@ -1898,11 +1907,9 @@ function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExp
         <small>Changes apply to every schedule-based panel and export for this reporting cycle.</small>
       </> : <Pending error={choices.error} />}
     </div>
-    <nav className="filterbar" aria-label="Equipment reporting sections">
-      {Object.entries(equipmentSections).map(([key, label]) =>
-        <Button key={key} disabled={pending} variant={jump?.section === key ? 'primary' : 'secondary'}
-          onClick={() => visit(key)}>{label}</Button>)}
-    </nav>
+    <AnalysisMenu title="Equipment reporting sections" sections={equipmentSections} busy={pending} active={jump?.section} visit={visit}
+      groups={{'Overview & downloads':['overview','reports'], 'Explore results':['team','performance','planned'],
+        'Investigate work':['incomplete','outstanding','orders'], 'Sources & configuration':['import','references','history','help']}}/>
     <details className="panel" id="equipment-help"><summary>Help and application build</summary>
       <p>Uploaded snapshots stay in the authorized PostgreSQL workspace. Schedule references are read-only and leave PMT schedules unchanged.</p>
       <p>Choose a reporting cycle and dataset above. Use the hierarchy to narrow the team, then open a section to inspect its work orders.</p>
@@ -3191,6 +3198,7 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
   const scopeSwitch = ['followups', 'deferred'].includes(register) && ['Admin', 'Manager'].includes(role) &&
     <Button onClick={() => setManaged(value => !value)}>{managed ? 'Return to workspace' : 'Managed areas'}</Button>
   return <><h1>{config.title}</h1>
+    <p>{register==='deferred'?'Review available orders, assign work and track completion and attachments.':'Review open and overdue tasks, update owners and record outcomes.'}</p>
     {managed && <>{scopeSwitch}
     {register === 'followups' ? <ManagedFollowups onExpired={onExpired} /> : <ManagedDeferred onExpired={onExpired} />}
     </>}

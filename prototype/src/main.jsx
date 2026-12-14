@@ -3,7 +3,7 @@ import {mayLeavePage} from './draftGuard'
 import { Availability, pageKey, label as moduleLabel } from './availability'
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, Building2, ChevronDown, ChevronsLeft, Eye, EyeOff, LogOut, Menu, Moon, Shield, Sun, Undo2, Users, X } from 'lucide-react'
+import { ArrowRight, CircleHelp, Building2, ChevronDown, ChevronsLeft, Eye, EyeOff, LogOut, Menu, Moon, Shield, Sun, Undo2, Users, X } from 'lucide-react'
 import { Navigation, landing, modernPages, permitted, sidebarState } from './navigation'
 import Setup from './Setup'
 import { Brand, Button, IconButton, Select } from './ui'
@@ -119,6 +119,16 @@ function Login({ enter, startupError }) {
   </main>
 }
 
+function PageHelp({page,role}) {
+  const [open,setOpen]=useState(false)
+  return <>
+    <Button icon={CircleHelp} onClick={()=>setOpen(true)}>Help on this page</Button>
+    {open && <Suspense fallback={<span role="status">Loading help…</span>}>
+      <Help page={page} role={role} close={()=>setOpen(false)}/>
+    </Suspense>}
+  </>
+}
+
 function App() {
   const [session, setSession] = useState(null)
   const [checkingSession, setCheckingSession] = useState(true)
@@ -129,7 +139,10 @@ function App() {
   const standalone = page === 'Module management' && session?.user.role === 'Admin'
   const unavailable = !enabled(page)
   const changed = choices => setSession(old => old && ({...old,modules: choices}))
-  const [theme, setTheme] = useState(() => localStorage.getItem('field-planner-preview-theme') === 'dark' ? 'dark' : 'light')
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('field-planner-preview-theme') === 'dark' ? 'dark' : 'light' }
+    catch { return 'light' }
+  })
   const [collapsed, setCollapsed] = useState(false)
   const [mobile, setMobile] = useState(false)
   const [undo, setUndo] = useState(null)
@@ -143,13 +156,16 @@ function App() {
   }
   const [workspace, setWorkspace] = useState(null)
   const [guided,setGuided] = useState(false)
-  const [entry,setEntry] = useState(0)
+  const [entry,setEntry] = useState(()=>Number.isSafeInteger(window.history.state?.index) ? window.history.state.index : 0)
   const [accessIssue,setAccessIssue] = useState('')
   const lastUrl = React.useRef('')
-  const historyIndex = React.useRef(0)
-  const directoryHistory = React.useRef(new Map())
-  const keepDirectory = useCallback(value=>directoryHistory.current.set(historyIndex.current,value),[])
+  const historyIndex = React.useRef(entry)
+  const viewHistory = React.useRef(new Map())
+  const keepDirectory = useCallback(value=>viewHistory.current.set(entry,value),[entry])
   function newEntry() {
+    for (const id of viewHistory.current.keys()) {
+      if (id>historyIndex.current || id<historyIndex.current-50) viewHistory.current.delete(id)
+    }
     window.history.pushState({index:++historyIndex.current},'',window.location.href)
     setEntry(historyIndex.current)
     setAccessIssue('')
@@ -188,7 +204,7 @@ function App() {
       event.preventDefault()
       setMobile(false)
     } else if (event.key === 'Tab') {
-      const controls = [...event.currentTarget.querySelectorAll('button:enabled,a[href]')]
+      const controls = [...event.currentTarget.querySelectorAll('button:enabled,a[href],input:enabled,select:enabled')]
         .filter(item => item.getClientRects().length)
       const first = controls[0], last = controls.at(-1)
       if (event.target === (event.shiftKey ? first : last)) {
@@ -241,6 +257,7 @@ function App() {
     const parameters = new URLSearchParams({ page, workspace })
     if ((planPages.has(page) || servicePages.has(page)) && initialRun) parameters.set('run', initialRun)
     if (savedHistory) parameters.set('history', '1')
+    if (page==='View Schedule' && route?.team) parameters.set('team',route.team)
     if (route?.employee) parameters.set('technician', route.employee)
     if (route?.month) parameters.set('month', route.month)
     if (route?.start) parameters.set('start', route.start)
@@ -250,18 +267,22 @@ function App() {
     if (carryoverTech) parameters.set('technician', carryoverTech)
     if (manager) parameters.set('manager', manager)
     if (view && (!['import','add'].includes(view) || guided)) parameters.set('view', view)
-    else if (planPages.has(page) && context?.view==='download') parameters.set('view','download')
+    else if (page==='PMT Monthly Scheduler' && ['download','resume'].includes(context?.view)) parameters.set('view',context.view)
     if (guided && enabled('Getting Started')) parameters.set('setup','1')
     lastUrl.current = '/?' + parameters
     window.history.replaceState({index:historyIndex.current}, '', lastUrl.current)
-  }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager, route, view, guided, entry])
-  const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); directoryHistory.current.clear(); setDirectory(null); setGuided(false); setProfile(false); setMobile(false); setCollapsed(false); setScheduleLink(null); setDrilldown(null) }, [])
+  }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager, route, view, guided, entry, context?.view])
+  const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); viewHistory.current.clear(); setDirectory(null); setGuided(false); setProfile(false); setMobile(false); setCollapsed(false); setScheduleLink(null); setDrilldown(null) }, [])
   const restore = useCallback(current => {
     const requested = browserSelection()
+    if(!requested.workspace && current.workspaces.some(row=>row.id===String(current.user.id))) {
+      requested.workspace=String(current.user.id)
+    }
     const allowed = current.workspaces.some(row => row.id === requested.workspace)
-    const denied = Boolean(requested.workspace && !allowed)
+    const denied = !allowed
     setWorkspace(denied ? '' : requested.workspace || String(current.user.id))
-    setAccessIssue(denied ? 'This workspace is unavailable. Select an authorized workspace to continue.'
+    setAccessIssue(!current.workspaces.length ? 'You have no authorized workspaces. Ask an administrator to review access.'
+      : denied ? 'This workspace is unavailable. Select an authorized workspace to continue.'
       : requested.page && !permitted(current,requested.page) ? 'You do not have access to the requested page.'
       : requested.page && !modernPages.has(requested.page) && !['Module management','No modules'].includes(requested.page)
         ? 'This page is unavailable. Choose a page from navigation.' : '')
@@ -284,6 +305,18 @@ function App() {
         && ['Site Visits','Follow-Ups','Deferred Work Orders','Areas & Maps','View Schedule','Weather','Report generation'].includes(requested.page)) {
       setDrilldown({ workspace: requested.workspace, managed: true, view: 'managed', filters: {scope: 'managed'} })
     }
+    if (allowed && requested.page==='View Schedule' && requested.view!=='managed') {
+      const saved=viewHistory.current.get(historyIndex.current)
+      const start=scheduleDate(requested.start), end=scheduleDate(requested.end)
+      const group=['pmt','bet','calibration'].includes(requested.view)?requested.view:'all'
+      const team=new URLSearchParams(window.location.search).get('team')
+      setDrilldown(saved?.workspace===requested.workspace && saved.page===requested.page ? saved : {
+        workspace:requested.workspace, group,
+        range:start && end && start<=end ? {start,end} : undefined,
+        employee:group!=='all' && /^[1-9]\d{0,8}$/.test(requested.technician)?requested.technician:'',
+        team:group!=='all' && /^[1-9]\d{0,8}$/.test(team)?team:'',
+      })
+    }
     if (allowed && requested.page === 'Call-Off & PTO') {
       const start = scheduleDate(requested.start)
       const end = scheduleDate(requested.end)
@@ -301,7 +334,7 @@ function App() {
           setDrilldown({workspace: requested.workspace, claims: true})
         }
       }
-      const saved=directoryHistory.current.get(historyIndex.current)
+      const saved=viewHistory.current.get(historyIndex.current)
       if (requested.view==='managed' && ['Admin','Manager'].includes(current.user.role))
         setDrilldown({workspace:requested.workspace,managed:true})
       else if (saved?.workspace===requested.workspace && saved.page===requested.page)
@@ -316,8 +349,8 @@ function App() {
         && Number(requested.technician) <= 2147483647) {
       setDrilldown({workspace: requested.workspace, technician: requested.technician, scope: 'assigned'})
     }
-    if (allowed && requested.page==='PMT Monthly Scheduler' && requested.view==='download')
-      setDrilldown({workspace:requested.workspace,view:'download'})
+    if (allowed && requested.page==='PMT Monthly Scheduler' && ['download','resume'].includes(requested.view))
+      setDrilldown({workspace:requested.workspace,view:requested.view})
     if (allowed && (planPages.has(requested.page) || servicePages.has(requested.page)) && /^[1-9]\d{0,9}$/.test(requested.run) && Number(requested.run) <= 2147483647) {
       setScheduleLink({workspace: requested.workspace, run: requested.run, history: requested.history,
         route: requested.page==='PMT Monthly Scheduler' && /^[1-9]\d{0,9}$/.test(requested.technician)
@@ -391,7 +424,7 @@ function App() {
     if (!mayLeavePage()) return
     try { await post('logout'); window.history.replaceState(null, '', '/'); expire() } catch (error) { setStartupError(error.message) }
   }
-  const toggleTheme = () => { const next = theme === 'light' ? 'dark' : 'light'; setTheme(next); localStorage.setItem('field-planner-preview-theme', next) }
+  const toggleTheme = () => { const next = theme === 'light' ? 'dark' : 'light'; setTheme(next); try { localStorage.setItem('field-planner-preview-theme', next) } catch { /* Use for this session. */ } }
   React.useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
   if (checkingSession) return <main className="content"><div role="status" className="panel loading">Opening Field Planner…</div></main>
   if (!session) return <Login enter={loadSession} startupError={startupError} />
@@ -447,7 +480,8 @@ function App() {
         </Suspense>}
         {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
         {guided && enabled('Getting Started') && <div className="setup-return"><Button onClick={()=>navigate('Getting Started')}>Return to Setup</Button> Save changes on this page before returning.</div>}
-        {page !== 'Getting Started' && <div className="legacy-toolbar">
+        <div className="legacy-toolbar">
+          {page!=='Help' && enabled('Help') && <PageHelp page={page} role={session.user.role}/>}
           {view === 'managed' && session.user.role === 'Admin' &&
             <small>All managed areas are selected. The legacy comparison opens the individual workspace.</small>}
           {page === 'Manager tools' && session.user.role === 'Admin' && !manager &&
@@ -460,8 +494,8 @@ function App() {
             unavailable: 'Mapping storage needs review. Legacy import tools remain available.',
           })[currentDirectory?.storage] || 'Check mapping storage before relying on saved workbook formats. Legacy import tools remain available.'}</small>}
           {['import','add'].includes(view) && <small>Unsaved fields and files do not transfer.</small>}
-          <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
-        </div>}
+          {page!=='Getting Started' && <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>}
+        </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
           <WorkspaceSettings key={workspace} workspace={workspace} onExpired={expire} navigate={navigate}
@@ -482,8 +516,8 @@ function App() {
           <ManagerTools key={JSON.stringify(session.modules)} actor={session.user} initialClaims={context?.claims} onClaimsChanged={loadSession} workspace={workspace} navigate={navigate} onExpired={expire}
             manager={manager} setManager={value => setDrilldown({workspace, manager: value})}
             openEquipment={source => {
+              if(!navigate('equipment')) return
               setWorkspace(source.workspace)
-              navigate('equipment')
               setDrilldown({ workspace: source.workspace, snapshot: source.snapshot })
             }}
             openArea={id => { if(navigate('dashboard')) setWorkspace(id) }} />
@@ -493,7 +527,7 @@ function App() {
           kind={page.toLowerCase()} role={session.user.role} onExpired={expire} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
           <PmtPlanning intent={context?.view} key={workspace+':'+enabled('PMT draft route editing')} workspace={workspace} role={session.user.role} navigate={navigate}
-            initialRun={initialRun} route={route} rememberRun={rememberRun} onExpired={expire} />
+            area={workspaceName} initialRun={initialRun} route={route} rememberRun={rememberRun} onExpired={expire} />
         </Suspense>}
         {page === 'Schedule reconciliation' && <Suspense fallback={<p role="status">Loading reconciliation…</p>}>
           <PmtReconciliation key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} rememberRun={rememberRun} onExpired={expire} />
@@ -515,7 +549,7 @@ function App() {
           <BetPlanning initialRun={initialRun} rememberRun={rememberRun} key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'View Schedule' && <Suspense fallback={<p role="status">Loading schedule views…</p>}>
-          <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
+          <ViewSchedule keepView={keepDirectory} key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
             initial={context} rememberView={rememberView} />
         </Suspense>}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}

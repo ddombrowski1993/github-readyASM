@@ -84,7 +84,7 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
       </div>
       {card && <Suspense fallback={<Pending />}><CardRecords key={workspace + ':' + card + ':' + revision}
         metric={card} workspace={workspace} navigate={navigate} onExpired={onExpired} close={() => setCard('')} /></Suspense>}
-      {enabled('Areas & Maps') && <Panel title="Staffing and assignment coverage" subtitle="Each service opens its own assignment summary in Areas & Maps.">
+      {enabled('Areas & Maps') && <Panel title="Staffing and assignment coverage" subtitle="Each service opens its own summary in Areas & Assignments.">
         <div className="rankings">{data.coverage?.map(row => <button className="rank-row service-coverage" key={row.layer}
           onClick={() => navigate('Areas & Maps', '', { layer: row.layer })}>
           <b>{row.service}</b>
@@ -346,7 +346,7 @@ function PmtProgress({ workspace, onExpired, navigate }) {
       <Select label="Rank by" value={order} onChange={setOrder} options={Object.keys(pmtSort)} />
     </div>
     {error ? <Pending error={error} /> : !data ? <Pending /> : <>
-      <p className="thresholds">{scope === 'current' ? 'Uses View Schedule exclusions for drafts, historical copies and removed stops.'
+      <p className="thresholds">{scope === 'current' ? 'Uses All Schedules exclusions for drafts, historical copies and removed stops.'
         : 'Includes draft, archived and snapshot rows for comparison with Streamlit. A stop may appear more than once.'}</p>
       <div className="import-counts pmt-stop-counts">
         {Object.entries({
@@ -519,7 +519,7 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
   const exportUrl = format => '/api/' + path + '?' + new URLSearchParams({ ...scope, ...order, q: query, format })
   const title = employees ? 'Employees' : 'Stores'
   const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
-  const switcher = !employees && ['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Store directory scope">
+  const switcher = !employees && ['Manager', 'Admin'].includes(role) && <div className="store-scope" role="group" aria-label="Store directory scope">
     <Select label="Store scope" value={managed ? area ? 'area:'+area : 'all' : 'local'}
       options={[{value:'local',label:'My Stores · '+name},{value:'all',label:'All authorized ASM stores (read-only)'},
         ...owners.map(owner=>({value:'area:'+owner,label:owner+' (read-only)'}))]}
@@ -738,7 +738,7 @@ export function ManagedStores({ onExpired, scope = {}, owner='', onOwners }) {
   </Panel>
 }
 
-function StoreForm({ workspace, area, identifier, onExpired, onClose, onSaved }) {
+export function StoreForm({ workspace, area, identifier, onExpired, onClose, onSaved }) {
   const base = 'workspaces/' + workspace + '/stores'
   const path = identifier ? base + '/' + identifier : base
   const { data, error } = useResource(identifier ? path : null, onExpired)

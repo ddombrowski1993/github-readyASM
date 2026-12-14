@@ -233,22 +233,22 @@ function PublishedBet({ workspace, revision, initialRun, rememberRun, onExpired 
   const [area, setArea] = useState('')
   const teams = Object.assign({}, ...(runs.data || []).map(row => row.areas))
   const filtered = (runs.data || []).filter(row => !area || row.areas?.[area])
-  const run = filtered.find(row => String(row.id) === selected) ?? filtered[0]
+  const missing = Boolean(runs.data && selected && !runs.data.some(row=>String(row.id)===selected))
+  const run = missing ? null : filtered.find(row => String(row.id) === selected) ?? filtered[0]
   React.useEffect(()=>{
-    if (runs.data && run) rememberRun(run.id)
-    else if (runs.data && !run) rememberRun('')
-  },[runs.data,run?.id,rememberRun])
+    if (runs.data && !missing) rememberRun(selected && run ? run.id : '')
+  },[runs.data,run?.id,rememberRun,missing,selected])
   const path = run ? base + '/' + run.id : null
   const scope = area ? '&team=' + area : ''
   const details = useResource(path ? path + '?revision=' + updates + scope + '&deferred=' + Number(deferredEnabled) : null, onExpired)
   return <Panel id="published" title="Saved BET schedules">
-    {runs.data && selected && !runs.data.some(row=>String(row.id)===selected) &&
-      <p role="alert">The requested schedule is unavailable. Check the selected run before making changes.</p>}
-    {runs.data && <Select label="Revision team or area" value={area} onChange={value => { setArea(value); setNotice('') }}
+    {missing && <p role="alert">The requested schedule is unavailable in this workspace.
+      <Button onClick={()=>setSelected('')}>Browse available runs</Button></p>}
+    {runs.data && <Select label="Revision team or area" value={area} onChange={value => { setArea(value); setSelected(''); setNotice('') }}
       options={[{ value: '', label: 'All BET teams' }, ...Object.entries(teams).map(([value, label]) => ({ value, label }))]} />}
     {area && <p>Showing team stops, revisions and exports. Select all teams to pause, resume or delete the entire run.</p>}
     {notice && <p role="status">{notice}</p>}
-    {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No BET schedules found.</p> : <>
+    {!runs.data ? <Pending error={runs.error} /> : missing && runs.data.length ? null : !run ? <p>No BET schedules found.</p> : <>
       <Select label="BET schedule run" value={String(run.id)} onChange={value => { setSelected(value); setNotice('') }}
         options={filtered.map(row => ({ value: String(row.id), label: '#' + row.id + ' · ' + row.schedule_name + ' · ' + row.status }))} />
       <p>{run.owner} · {run.start_date?.slice(0, 10)} to {run.end_date?.slice(0, 10)} · {run.unfinished} unfinished BET stops across this run</p>
@@ -271,7 +271,7 @@ function PublishedBet({ workspace, revision, initialRun, rememberRun, onExpired 
         {!area && <BetRunDelete key={run.id + ':delete:' + updates} run={run} path={path} stops={details.data.stops} onExpired={onExpired}
           onDeleted={result => {
             setNotice('Deleted ' + result.name + ' and ' + result.items + ' stops.')
-            setSelected('')
+            setSelected(''); rememberRun('')
             setUpdates(value => value + 1)
           }} />}
         <BetStopEditor key={run.id + ':' + updates + scope} path={path} area={area} versions={details.data.versions} rows={details.data.stops} onExpired={onExpired}

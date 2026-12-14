@@ -130,6 +130,8 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
 
   const sections = ['Manager', 'Admin'].includes(role) ? [...tabs, 'Managed areas'] : tabs
   return <>
+    <h1>Call-Off &amp; PTO</h1>
+    <p>Record an attendance event to update availability. Review any required schedule adjustments separately in the scheduler.</p>
     <nav className="attendance-tabs" aria-label="Attendance sections">
       {sections.map(name => <Button key={name} aria-pressed={tab === name} variant={tab === name ? 'primary' : 'secondary'}
         disabled={busy} onClick={() => name === tabs[1] && !dirty ? openForm() : switchTab(name)}>

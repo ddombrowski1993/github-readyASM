@@ -91,7 +91,8 @@ const origin = 'http://127.0.0.1:' + port
    await p.getByText(/Import outcome unknown/).waitFor()
    assert(await button('Import stores').isDisabled())
    await p.reload()
-   await button('Review store workbook').click()
+   await p.goto(new URL('/?workspace=3&page=dashboard',p.url()).toString())
+   await button('Check store import').click()
    await button('Check import result').click()
    await p.getByText(/Import confirmed · 1 created/).waitFor()
  } else {

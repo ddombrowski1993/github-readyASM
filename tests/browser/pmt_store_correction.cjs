@@ -1,0 +1,38 @@
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+;(async()=>{
+  const browser=await chromium.launch()
+  const p=await browser.newPage({viewport:{width:390,height:850}})
+  const label=name=>p.getByLabel(name,{exact:true})
+  const button=name=>p.getByRole('button',{name,exact:true})
+  p.setDefaultTimeout(12000)
+  let generations=0
+  p.on('request',r=>{if(r.url().endsWith('/pmt-planning/draft')) generations++})
+  p.on('pageerror',e=>console.error(e.message))
+  try {
+    await p.goto('http://127.0.0.1:'+Number(process.argv[2])+'/?workspace=3&page=PMT+Scheduler')
+    await p.locator('[name=identifier]').fill('member')
+    await p.locator('[name=password]').fill('test-password')
+    await button('Sign in').click()
+    await label('Start month').fill('2030-03')
+    await label('End month').fill('2030-04')
+    await button('Generate draft').click()
+    await label('Preview technician').selectOption('1')
+    await label('Fix missing store coordinates').selectOption({label:'Store 202'})
+    await label('Latitude').fill('40.2')
+    assert.equal(await label('Store number').inputValue(),'202')
+    assert(await p.getByRole('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    await button('Save store').click()
+    await p.getByText(/preview still shows the previous store data/).waitFor()
+    assert.equal(await label('Preview technician').inputValue(),'1')
+    assert.equal(await label('Start month').inputValue(),'2030-03')
+    assert.equal(generations,1)
+    assert(await button('Review new cycle').isDisabled())
+    await button('Generate draft').click()
+    await p.getByText(/5 stops proposed · 0 unscheduled/).waitFor()
+    assert.equal(generations,2)
+  } catch(e){
+    console.error((await p.locator('main').innerText()).slice(0,2000))
+    throw e
+  } finally {await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1})

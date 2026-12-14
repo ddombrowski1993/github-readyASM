@@ -371,7 +371,19 @@ def service_progress(query, group, today):
     """, {"group": group, "today": today})
 
 
-def agenda(query, group, start=None, end=None, *, exception_register=False):
+def agenda(query, group, start=None, end=None, *, exception_register=False, editor=False):
+    # Only link records present in that service's management catalog. The
+    # legacy report and download projections never request this metadata.
+    link = ""
+    if editor:
+        link = {
+            "PMT": """(select r.id from pmt_schedule_runs r where r.id=si.pmt_schedule_run_id
+                       and r.status='Published') as editor_id,""",
+            "Brand Enhancement": """(select r.id from schedules r where r.id=si.schedule_id
+                       and r.status in ('Published','Draft','Paused')) as editor_id,""",
+            "Calibration": """(select r.id from schedules r where r.id=si.schedule_id
+                       and r.schedule_type='Calibration Scheduler') as editor_id,""",
+        }[group]
     problem_statuses = (
         "'Needs Rescheduled','Rain Delay','Not Completed'" if group == "Brand Enhancement"
         else "'Not Completed','Skipped','Cancelled','Needs Rescheduled'"
@@ -391,7 +403,7 @@ def agenda(query, group, start=None, end=None, *, exception_register=False):
         else "si.schedule_date, t.team_name, e.full_name, si.sequence_number, si.id"
     )
     return add_schedule_day(query(f"""
-        select si.id, si.schedule_date, si.sequence_number, si.employee_id, si.team_id, si.store_id,
+        select {link} si.id, si.schedule_date, si.sequence_number, si.employee_id, si.team_id, si.store_id,
                t.team_name, e.full_name as technician, s.store_number, s.address, s.city, s.state,
                s.latitude, s.longitude, si.work_type, si.status, si.rain_delay, si.completion_notes,
                case

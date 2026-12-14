@@ -51,7 +51,7 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
   const change = (key, value) => { setFilters(current => ({ ...current, [key]: value })); setPage(1) }
   const columns = { 'Landscaping Vendor': 'Vendor', Stores: 'Stores', '% of Landscaping Stores': 'Share of stores' }
   const largest = data?.summary.find(row => row['Landscaping Vendor'] !== 'Unassigned')
-  return <><h1>Landscaping</h1>
+  return <><h1>Landscaping</h1><p>Find a store or vendor and check coverage before importing or correcting vendor assignments.</p>
     <details className="panel"><summary>Import landscaping assignments</summary>
       <LandscapingImport path={base + '/import'} onExpired={onExpired} onSaved={() => {
         setPage(1); setRevision(value => value + 1)

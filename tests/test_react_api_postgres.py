@@ -14048,3 +14048,51 @@ def test_setup_journey_browser(api_environment, monkeypatch):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("delete from fp_outside.stores")
     run_browser_workflow(monkeypatch, "setup_journey.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_pmt_store_correction_browser(api_environment, monkeypatch):
+    seed_draft_routes(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update fp_member.stores set latitude=null where store_number='202'")
+    run_browser_workflow(monkeypatch, "pmt_store_correction.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select latitude from fp_member.stores where store_number='202'")) == 40.2
+        assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Published'")) == 1
+
+
+def test_schedule_editor_links_follow_service_switches(api_environment):
+    import csv
+    import json
+    from starlette.testclient import TestClient
+    from src import hybrid_modules as modules
+    from src.react_api import create_app
+
+    seed_combined_schedule(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.schedules set status='Published' where id=1;
+            insert into fp_member.schedules
+                (schedule_name, schedule_type, status, start_date, end_date, created_at, updated_at)
+            values ('Calibration run', 'Calibration Scheduler', 'Published', '2027-01-01', '2027-01-31', now(), now());
+            update fp_member.schedule_items set schedule_id=2 where work_type='Calibration';
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/schedule-view"
+    groups = {"pmt": 1, "bet": 1, "calibration": 2}
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        for group, run in groups.items():
+            params = {"group": group, "start": "2027-01-01", "end": "2027-01-31"}
+            row, = client.get(path, params=params).json()["rows"]
+            assert row["editor_id"] == run
+            response = client.get(path, params=params | {"format": "csv"})
+            exported, = csv.DictReader(response.content.decode("utf-8-sig").splitlines())
+            assert "editor_id" not in exported and exported["store_number"] == "101"
+        with api_environment.begin() as conn:
+            conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
+                         {"v": json.dumps(dict.fromkeys((modules.PMT, modules.BET, "Calibration"), False))})
+        for group in groups:
+            row, = client.get(path, params=params | {"group": group}).json()["rows"]
+            assert "editor_id" not in row
+        assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403

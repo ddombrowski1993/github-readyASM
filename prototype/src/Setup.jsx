@@ -1,4 +1,5 @@
 import React, {useState} from 'react'
+import {useDraftGuard} from './draftGuard'
 import {Button, Panel, Select} from './ui'
 import {useResource} from './live'
 import {label, useEnabled} from './availability'
@@ -39,17 +40,20 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
   const storage='setup:'+workspace
   const [choices,setChoices]=useState(()=>preference(owner,storage) || {})
   const [failure,setFailure]=useState('')
+  const unsaved=React.useRef(false)
+  useDraftGuard(()=>unsaved.current)
   const [revision,refresh]=useState(0)
   const {data,error}=useResource('workspaces/'+workspace+'/setup?rev='+revision,onExpired)
   const home=landing(session)
   function save(next) {
     setChoices(next)
     const ok=remember(owner,storage,next)
+    unsaved.current=!ok
     setFailure(ok?'':'Save failed. Allow browser storage and try again, or exit without saving guide choices.')
     return ok
   }
-  if(!data) return <div className="panel">{error
-    ? <><p role="alert">Could not check setup for {name}. {error}</p><Button onClick={()=>refresh(revision+1)}>Retry</Button></>
+  if(!data?.services) return <div className="panel">{(error || data)
+    ? <><p role="alert">Could not check setup for {name}. {error || 'Incomplete response.'}</p><Button onClick={()=>refresh(revision+1)}>Retry</Button></>
     : <p role="status">Checking your setup.</p>}</div>
   const options=serviceList(data)
   const key=options.includes(choices.service)?choices.service:''
@@ -61,11 +65,17 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
     const c=data.services[id].coverage
     return c && (c.review || c.unassigned || c.missing)
   })
+  const pendingImports=[['Stores','store'],['Employees','employee']].filter(([id,kind])=>
+    enabled(id) && preference(owner,'workspaces/'+workspace+'/'+kind+'-import/pending'))
   const page=service?.page
   const journey=choices[key] || {}
   const suggested=nextStep(data,key)
   const step=Number.isInteger(journey.step) && titles[journey.step] ? journey.step : suggested
   const open=(id,view,run='')=>navigate(id,run,{view,guided:!dashboard})
+  const importNotice=pendingImports.length>0 && <div role="status" className="setup-gaps">
+    Check the previous import before trying again. Its outcome is unknown.
+    {pendingImports.map(([id,kind])=><Button key={id} onClick={()=>open(id,'import')}>Check {kind} import</Button>)}
+  </div>
   const openRun=id=>{
     const run=data.services[id].published
     open(id==='pmt'?'Published schedules':services[id].page,'published',run.id)
@@ -80,13 +90,15 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
   const unavailable=missing && <p role="status">Some setup tools are unavailable. Ask an administrator about access or use the available tasks below.</p>
   const heading=<>{name} · Individual workspace</>
   if(dashboard) {
-    const empty=!missing && !data.stores.total && !data.employees.total && !published.length && !draft &&
+    const empty=!missing && !pendingImports.length && !data.stores.total && !data.employees.total && !published.length && !draft &&
       !options.some(id=>data.services[id].people) && (!data.services.pmt || enabled('Published schedules'))
     const started=choices.started && !choices.dismissed
-    const welcome=!choices.dismissed && !started && !draft
+    const welcome=!choices.dismissed && !started && !draft && !pendingImports.length
     const create=options.length===1?options[0]:key
     return <Panel className="setup-home" title={welcome ? empty ? "Let’s set up your area" : "Your workspace" : "Continue your work"} subtitle={heading}>
       {overview}
+      {['Manager','Admin'].includes(session.user.role) && enabled('Manager tools') &&
+        <p>Setup and schedule actions apply to {name}. Use Manager Tools to review multiple areas.</p>}
       {unavailable}
       {welcome && <p>{empty?'Add your stores and people, assign the work and build your first schedule. You can return to Getting Started at any time.'
         :'Review existing work and pick up where needed. You can reuse saved records without importing them again.'}</p>}
@@ -94,7 +106,7 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
       <div className="help-actions">
         {draft && <Button variant="primary" onClick={()=>open(services.pmt.page,'resume')}>Resume Draft · PMT #{draft.id} · {draft.start} to {draft.end}</Button>}
         {(welcome || started) && <Button variant={draft?'secondary':'primary'} onClick={()=>{
-          save({...choices,started:true,dismissed:false});navigate('Getting Started')
+          if(save({...choices,started:true,dismissed:false})) navigate('Getting Started')
         }}>{started?'Resume Setup':empty?'Start Guided Setup':'Explore Getting Started'}</Button>}
         {welcome && <Button onClick={()=>save({...choices,dismissed:true})}>{empty?'Skip for Now':'Continue to Dashboard'}</Button>}
         {create ? <Button onClick={()=>open(services[create].page)}>Create {services[create].name} Schedule</Button> :
@@ -107,6 +119,7 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
         {enabled(maps) && <Button onClick={()=>open(maps,key || 'overview')}>Assign Stores</Button>}
       </div>
       {alert}
+      {importNotice}
       {(gaps.length>0 || draft?.unfinished>0) && <div className="setup-gaps"><strong>Needs Attention</strong>
         {draft?.unfinished>0 && <p>PMT · {draft.unfinished} unfinished custom routes. Resume the draft before publishing.</p>}
         {gaps.map(id=><div key={id}><Button onClick={()=>navigate(maps,'',{layer:id})}>{services[id].name} coverage</Button> <span>{attention(data.services[id].coverage)}</span></div>)}
@@ -122,6 +135,7 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
   }
   function choose(id) {
     save({...choices,service:id,started:true,dismissed:false})
+    refresh(value=>value+1)
   }
   const needs='Needs Attention', progress='In Progress', ready='Ready'
   const states=[key?ready:'Not Started',
@@ -129,8 +143,8 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
     !data.employees?needs:facts?.people?ready:data.employees.total?progress:'Not Started',
     !coverage?needs:coverage.assigned?(coverage.review?needs:ready):'Not Started',
     !coverage?.assigned?needs:progress,
-    currentDraft?.unfinished?needs:currentDraft?progress:'Not Started',
-    currentDraft?progress:run?ready:'Not Started', 'Optional']
+    currentDraft?.unfinished?needs:currentDraft?progress:run?'No current draft':'Not Started',
+    currentDraft?progress:run?'No current draft':'Not Started', 'Optional']
   const task=(id,text,view)=>id && enabled(id) && <Button variant="primary" onClick={()=>open(id,view)}>{text}</Button>
   const steps=[
     <><p>Use Workspace above to change area. Choose one service at a time. This only changes your guide.</p>{overview}
@@ -151,8 +165,9 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
       {task(page,currentDraft?'Resume Draft':'Open scheduler',currentDraft?'resume':undefined)}</>,
     <><p>Review scope and conflicts in the scheduler. Publishing changes operational schedules. Moving through this guide never publishes work.</p>
       {run && <p>Published #{run.id} · {run.start} to {run.end}. {currentDraft && 'The saved draft still awaits review.'}</p>}
-      {task(page,currentDraft?'Resume Draft':'Open publication review in scheduler',currentDraft?'resume':undefined)}</>,
+      {task(page,currentDraft?'Resume Draft':'Open scheduler',currentDraft?'resume':undefined)}</>,
     <div className="help-actions">
+      {currentDraft && <Button variant="primary" onClick={()=>open(page,'resume')}>Resume Draft</Button>}
       {run && <Button onClick={()=>openRun(key)}>View Published Schedule #{run.id}</Button>}
       {run && <Button onClick={()=>open(page,'download',run.id)}>Download Schedule</Button>}
       {enabled('View Schedule') && <Button onClick={()=>open('View Schedule')}>Browse All Schedules</Button>}
@@ -165,6 +180,7 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
     <div className="page-title"><div><h1>Getting Started</h1><p>{heading} · {service?.name || 'No service selected'}</p></div>
       <Select label="Guide service" value={key} options={[{value:'',label:'Choose later'},...options.map(id=>({value:id,label:services[id].name}))]} onChange={choose}/></div>
     {unavailable}
+    {importNotice}
     <div className="setup-grid">
       <nav className="setup-list" aria-label="Setup steps">{titles.map((title,i)=>
         <button key={title} aria-current={step===i?'step':undefined} onClick={()=>go(i)}>
@@ -178,9 +194,12 @@ export default function Setup({session,workspace,name,dashboard,navigate,onExpir
           {step<7 && <Button onClick={()=>go(step+1)}>Continue to {titles[step+1]}</Button>}
           {step<7 && <Button onClick={()=>go(step+1,true)}>Skip This Step</Button>}
         </div>
-        {journey.skipped?.[step-1] && <p role="status">Skipped for now. You can keep exploring. Scheduling still checks required data.</p>}
+        {journey.skipped?.[step-1] && <p role="status">Skipped for now. You can keep exploring. {service
+          ? service.name+' planning from your area needs eligible assignments. The scheduler checks your selection.'
+          : 'Choose a service to check assignment and scheduling requirements.'}</p>}
         <p>Only guide choices are saved here, for this account and area in this browser. Save records in their own workflow.</p>
         {alert}
+        {failure && <p>Exiting without a successful save loses the latest guide choices.</p>}
         <div className="help-actions"><Button onClick={()=>{
           if(save({...choices,started:true,dismissed:step===7,[key]:{...journey,step}})) navigate(home)
         }}>Save &amp; Exit</Button>

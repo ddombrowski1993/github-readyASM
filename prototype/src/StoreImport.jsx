@@ -111,7 +111,8 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const [receipt,setReceipt]=useState(null)
   const retry=useRef(preference(owner,storage+'/retry'))
   function track(id) {
-    remember(owner,storage,id)
+    const stored=remember(owner,storage,id)
+    if(id && !stored) setError('Browser storage is unavailable. Stay here until the import is confirmed so you can check its result.')
     setPending(id)
   }
   async function reconcile() {
@@ -166,7 +167,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   function selectFile(next) {
     setBackup(null); setBackupName('')
     setClearBlanks(false)
-    setFile(next); setPreview(null); setMapping({}); setError(''); setResult(null); setConfirmReplace(false)
+    setReceipt(null); setFile(next); setPreview(null); setMapping({}); setError(''); setResult(null); setConfirmReplace(false)
     setPattern(''); setPatternNotice(''); setMissingColumns([]); setPatternName('')
   }
 
@@ -307,7 +308,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         track(null)
         retry.current=null
         remember(owner,storage+'/retry',null)
-        setResult(saved)
+        setError(''); setResult(saved)
         onImported()
       } else {
         const result = await api(path, options)
@@ -350,9 +351,9 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       <small>Includes mapping names and column headers. Keep this file private.</small>
     </div>}
     <div className="filterbar">
-      <label className="select-control">{title} workbook<input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy}
+      <label className="select-control">{title} workbook<input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy || !!pending}
         onChange={event => selectFile(event.target.files[0] || null)} /></label>
-      {!employees && <Button disabled={busy} onClick={loadBundled}>Load bundled store list</Button>}
+      {!employees && <Button disabled={busy || !!pending} onClick={loadBundled}>Load bundled store list</Button>}
       <Button variant="primary" disabled={!file || busy || !!pending} onClick={() => scan()}>{busy ? 'Reading workbook…' : 'Scan workbook'}</Button>
       <a className="button secondary" href={'/api/' + base + '/template'}>Download {record} template</a>
     </div>

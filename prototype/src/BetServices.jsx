@@ -24,6 +24,7 @@ export default function BetServices({ workspace, onExpired, navigate, initial, r
     rememberView?.(Object.keys(sections).find(key => sections[key] === tab), undefined, {year:selectedYear})
   }, [tab, selectedYear, rememberView])
   return <><h1>BET Service Tracker</h1>
+    <p>Record completed work here. A planned visit alone earns no credit. Changing the current owner preserves the team or person credited when the work was completed.</p>
     <nav className="filterbar" aria-label="Related BET workflows">
       <Button destination="Areas & Maps" onClick={() => navigate('Areas & Maps', '', {layer:'bet'})}>BET territories</Button>
       <Button destination="BET Scheduler" navigate={navigate}>BET scheduling and routes</Button>

@@ -1,3 +1,4 @@
+import {label, useEnabled} from './availability'
 import React, { lazy, Suspense, useState } from 'react'
 import { Activity, CalendarDays, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -16,7 +17,7 @@ const combinedColumns = { 'Store Number': 'Store', City: 'City', 'PMT Service Mo
   Address: 'Address', State: 'State', ZIP: 'ZIP', Latitude: 'Latitude', Longitude: 'Longitude' }
 
 function AgendaControls({ group, title, review, onChange, onDraft }) {
-  const [term, setTerm] = useState('')
+  const [term, setTerm] = useState(review.search || '')
   return <form className="filterbar" onSubmit={e => { e.preventDefault(); onChange({ ...review, search: term.trim() }) }}>
     <label className="select-control">Search {title}<input value={term} onChange={e => {
       setTerm(e.target.value); onDraft?.(e.target.value.trim())
@@ -130,16 +131,16 @@ function PMTRunRegister({ workspace, onExpired }) {
   </Panel>
 }
 
-export default function ViewSchedule({ workspace, role, navigate, onExpired, initial, rememberView }) {
+export default function ViewSchedule({ workspace, role, navigate, onExpired, initial, rememberView, keepView }) {
   const [managed, setManaged] = useState(Boolean(initial?.managed))
-  React.useEffect(() => rememberView?.(managed ? 'managed' : ''), [managed, rememberView])
+  React.useEffect(() => { if(managed) rememberView?.('managed') }, [managed, rememberView])
   return <>
     {['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Schedule scope">
       <Button aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace schedule</Button>
       <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
     </div>}
     {managed ? <ManagedSchedule onExpired={onExpired} preset={initial?.schedule} /> :
-      <WorkspaceSchedule workspace={workspace} navigate={navigate} onExpired={onExpired} initial={initial} />}
+      <WorkspaceSchedule rememberView={rememberView} keepView={keepView} workspace={workspace} navigate={navigate} onExpired={onExpired} initial={initial} />}
   </>
 }
 
@@ -245,7 +246,8 @@ function PastStops({ base, group, refresh, onExpired }) {
   </details>
 }
 
-function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
+function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberView, keepView }) {
+  const enabled=useEnabled()
   const today = new Date()
   const monday = new Date(today)
   monday.setDate(today.getDate() - (today.getDay() + 6) % 7)
@@ -256,14 +258,18 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
   const [group, setGroup] = useState(initial?.group || 'all')
   const [range, setRange] = useState(initial?.range || year)
   const [keepDates, setKeepDates] = useState(Boolean(initial?.range))
-  const [filters, setFilters] = useState({ status: '', employee: '', team: '', problems: false, active: false })
-  const [map, setMap] = useState(false)
-  const [page, setPage] = useState(1)
+  const [filters, setFilters] = useState(initial?.agendaFilters || { status: '', employee: initial?.employee || '', team: initial?.team || '', problems: false, active: false })
+  const [map, setMap] = useState(initial?.map || false)
+  const [page, setPage] = useState(initial?.number || 1)
   const groupIsAll = group === 'all'
   const base = 'workspaces/' + workspace + '/schedule-view'
   const [revision, setRevision] = useState(0)
-  const [review, setReview] = useState({})
-  const [draftSearch, setDraftSearch] = useState('')
+  const [review, setReview] = useState(initial?.review || {})
+  const [draftSearch, setDraftSearch] = useState(initial?.review?.search || '')
+  React.useEffect(()=>{
+    rememberView(group,undefined,{...range,employee:filters.employee,team:filters.team})
+    keepView({workspace,page:'View Schedule',group,range,agendaFilters:filters,map,number:page,review})
+  },[rememberView,keepView,workspace,group,range,filters,map,page,review])
   const unapplied = draftSearch !== (review.search || '')
   const query = { group, ...range, ...filters, ...review, revision }
   const { data, error } = useResource(base + '?' + new URLSearchParams(query), onExpired)
@@ -284,6 +290,7 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
   }
   const mapStores = rows.filter(row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude))
   return <>
+    <h1>All Schedules</h1>
     <Panel title="Schedule view" subtitle="Review store visits by service or compare all three services side by side.">
       <div className="filterbar">
         <Select label="Schedule group" value={group} options={Object.entries(groups).map(([value, label]) => ({ value, label }))}
@@ -319,9 +326,9 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
       </div>}
       <div className="filterbar" role="group" aria-label="Related workflows">
         {schedulerPages[group] && <Button variant="secondary" destination={schedulerPages[group]} navigate={navigate}>
-          Open {group === 'calibration' ? 'Calibration Scheduler' : schedulerPages[group]}
+          Open {label(schedulerPages[group])}
         </Button>}
-        <Button variant="secondary" destination="Areas & Maps" navigate={navigate}>Open Areas &amp; Maps</Button>
+        <Button variant="secondary" destination="Areas & Maps" navigate={navigate}>Open Areas &amp; Assignments</Button>
       </div>
     </Panel>
     {!data ? <Pending error={error} /> : <>
@@ -361,7 +368,11 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial }) {
           <a key={format} className="button" href={'/api/' + base + '?' + new URLSearchParams({ ...query, format })}>
             <Download size={16} /> {({ csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' })[format]}
           </a>)}</div>}
-        <Grid columns={groupIsAll ? combinedColumns : agendaColumns} id="id" rows={rows.slice((page - 1) * 25, page * 25)} />
+        <Grid columns={groupIsAll ? combinedColumns : agendaColumns} id="id" rows={rows.slice((page - 1) * 25, page * 25)}
+          action={!groupIsAll && enabled(schedulerPages[group]) ? row=>row.editor_id
+            ? <Button onClick={()=>navigate(schedulerPages[group],row.editor_id,{route:{
+                employee:row.employee_id?String(row.employee_id):'',month:row.schedule_date.slice(0,7),
+              }})}>Manage run #{row.editor_id}</Button> : 'View only' : undefined}/>
         <Pager page={page} total={rows.length} setPage={setPage} allowJump />
       </Panel>
     </>}

@@ -80,6 +80,10 @@ const origin = 'http://127.0.0.1:' + port
    await button('Reset weather filters').click()
    await p.getByRole('heading',{name:'Forecast details'}).waitFor()
  }
+ if (user!=='member') {
+   assert.equal(await button('Open BET Scheduler').count(),0)
+   await label('Weather scope').selectOption('workspace')
+ }
  await button('Open BET Scheduler').click()
  await button('Generate BET draft').waitFor()
  assert.ok((await legacy.getAttribute('href')).startsWith('/legacy/Scheduler?'))

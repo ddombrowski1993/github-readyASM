@@ -52,8 +52,15 @@ const origin = 'http://127.0.0.1:' + port
      if(group!=='all'||ext!=='pdf') await download(panel.getByRole('link',{name,exact:true}),group+'.'+ext)
    }
  }
- await button('Open PMT Monthly Scheduler').click()
- await p.getByRole('heading',{name:'PMT Monthly Scheduler',exact:true}).first().waitFor()
+ await button('Manage run #1').click()
+ await label('Published PMT plan').waitFor()
+ assert.equal(await label('Published PMT plan').inputValue(),'1')
+ await p.goBack()
+ await button('Manage run #1').waitFor()
+ assert.equal(await label('Schedule group').inputValue(),'pmt')
+ assert.equal(await label('Start date').inputValue(),'2027-01-01')
+ await button('Open PMT Scheduler').click()
+ await p.getByRole('heading',{name:'PMT Scheduler',exact:true}).first().waitFor()
  assert.deepEqual(errors,[])
  await p.close()
  }

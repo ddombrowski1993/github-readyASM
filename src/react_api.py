@@ -2032,7 +2032,9 @@ def combined_schedule(request):
             totals = {label: int(frame[column].fillna("").ne("").sum()) for label, column in
                       [("pmt", "PMT Service Month"), ("bet", "Brand Enhancement Date"), ("calibration", "Calibration Date")]}
         else:
-            frame = schedule_views.agenda(query, schedule_views.WORK_GROUPS[view], start, end)
+            scheduler = {"pmt": modules.PMT, "bet": modules.BET, "calibration": "Calibration"}[view]
+            frame = schedule_views.agenda(query, schedule_views.WORK_GROUPS[view], start, end,
+                                          editor=not format_name and request.state.modules[scheduler])
             filters = {
                 key: [{"value": str(int(identifier)), "label": name} for identifier, name in
                       sorted(frame[[identifier_key, name_key]].dropna().drop_duplicates().itertuples(index=False, name=None),

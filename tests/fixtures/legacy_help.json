@@ -1,0 +1,393 @@
+{
+  "notice": "Rule of thumb: Stores holds the master list. Areas and Maps owns assignments. Schedulers build from assignments. Reports and Dashboard show what needs attention.",
+  "sections": [
+    {
+      "title": "Start Here",
+      "items": [
+        {
+          "title": "1. Stores",
+          "text": "Upload stores, fix addresses/coordinates, and keep active status clean."
+        },
+        {
+          "title": "2. Employees",
+          "text": "Add people, roles, active status, home/base locations, and user cleanup."
+        },
+        {
+          "title": "3. Areas and Maps",
+          "text": "Assign Brand, PMT, and Calibration stores. Use this for staffing changes."
+        },
+        {
+          "title": "4. Schedulers",
+          "text": "Build schedules only after assignments and coordinates are ready."
+        }
+      ]
+    },
+    {
+      "title": "Where To Go",
+      "items": [
+        {
+          "title": "Dashboard",
+          "text": "Daily status: scheduled work, missed work, follow-ups, weather, and setup problems."
+        },
+        {
+          "title": "Stores",
+          "text": "Master store list only. Assignment fields may show, but assignment changes belong in Areas and Maps."
+        },
+        {
+          "title": "Employees",
+          "text": "Employee profile, role, active/inactive status, home/base address, and PMT removal flow."
+        },
+        {
+          "title": "Areas and Maps",
+          "text": "Main assignment control center for Brand Enhancement, PMT, Calibration, rebalance, and replacement."
+        },
+        {
+          "title": "Schedulers",
+          "text": "Brand Enhancement, PMT Monthly, and Calibration schedules pull from Areas and Maps."
+        },
+        {
+          "title": "View Schedule",
+          "text": "Published schedules, completion status, rescheduled work, and schedule problems."
+        },
+        {
+          "title": "Follow-Ups",
+          "text": "Manual follow-ups, dropdown list management, open/overdue/completed tracking."
+        },
+        {
+          "title": "Reports",
+          "text": "Export management-ready summaries for assignments, workload, exceptions, follow-ups, and schedule completion."
+        }
+      ]
+    },
+    {
+      "title": "Assignments",
+      "items": [
+        {
+          "heading": "Assignment Layers"
+        },
+        {
+          "text": "**Brand Enhancement:** team/crew/area assignment."
+        },
+        {
+          "text": "**PMT:** individual technician territory, normally routed from home/base."
+        },
+        {
+          "text": "**Calibration:** individual technician territory, routed from home, base city, or manual start."
+        },
+        {
+          "text": "Changing one layer does not overwrite the other layers."
+        },
+        {
+          "heading": "Assign or rebalance stores"
+        },
+        {
+          "text": "Open **Areas and Maps**."
+        },
+        {
+          "text": "Choose **Brand Enhancement**, **PMT**, or **Calibration**."
+        },
+        {
+          "text": "Use upload, map selection, manual selection, or **Staffing Change & Territory Rebalance**."
+        },
+        {
+          "text": "Preview changes, export if needed, check the reviewed box, then save."
+        }
+      ]
+    },
+    {
+      "title": "PMT Changes",
+      "items": [
+        {
+          "heading": "PMT reassignment from Employees"
+        },
+        {
+          "text": "Open **Employees** and mark the PMT inactive."
+        },
+        {
+          "text": "Use **PMT Technician Removal & Territory Redistribution**."
+        },
+        {
+          "text": "Pick unassigned, closest single tech, or split across nearby techs."
+        },
+        {
+          "text": "Download **PMT Reassignment Preview Excel**."
+        },
+        {
+          "text": "Workbook sheet: **Store Changes**."
+        },
+        {
+          "text": "Compare **Original Technician** to **Newly Assigned Technician**."
+        },
+        {
+          "text": "Check the reviewed box, then click **Apply PMT Reassignment**."
+        },
+        {
+          "heading": "PMT rebalance from Areas and Maps"
+        },
+        {
+          "text": "Open **Areas and Maps -> PMT -> Staffing Change & Territory Rebalance**."
+        },
+        {
+          "text": "Choose **Move stores to one selected technician** or **Spread stores across multiple nearby technicians**."
+        },
+        {
+          "text": "For spread mode, select every PMT that should be allowed to receive stores."
+        },
+        {
+          "text": "Generate the assignment preview."
+        },
+        {
+          "text": "Use **All stores** when a new/zero-store PMT should receive stores from several nearby technicians."
+        },
+        {
+          "text": "The auto-suggest avoids dropping one source technician too low unless that technician is truly overloaded."
+        },
+        {
+          "text": "Download **Store Change Excel Export** at the bottom of the reassignment section."
+        },
+        {
+          "text": "After saving, the same export remains at the bottom as the last saved reassignment export."
+        },
+        {
+          "text": "Workbook sheet: **Report**."
+        },
+        {
+          "text": "Compare **Original Technician** to **Newly Assigned Technician**."
+        },
+        {
+          "text": "Check the reviewed box, then click **Save Assignment Plan**."
+        },
+        {
+          "text": "To reverse the latest saved change, use **Undo Last Change** in the sidebar."
+        }
+      ]
+    },
+    {
+      "title": "Schedules",
+      "items": [
+        {
+          "heading": "Publish any schedule"
+        },
+        {
+          "text": "Select the assigned team or technician."
+        },
+        {
+          "text": "Fix missing assignment or coordinate warnings."
+        },
+        {
+          "text": "Set dates, workdays, capacity, and route options."
+        },
+        {
+          "text": "Generate the draft."
+        },
+        {
+          "text": "Review table, route/map, and exports."
+        },
+        {
+          "text": "Check the reviewed box, then publish."
+        },
+        {
+          "heading": "PMT Monthly Scheduler"
+        },
+        {
+          "text": "**Part 1:** build and publish monthly PMT route."
+        },
+        {
+          "text": "**Part 2:** mark completed stores and review carryover/not scheduled."
+        },
+        {
+          "text": "**Part 3:** adjust a published PMT schedule."
+        },
+        {
+          "text": "**Part 4:** export PMT schedule, carryover, and not-scheduled details."
+        },
+        {
+          "text": "PMT work counts completed at month end only when no exception was recorded."
+        },
+        {
+          "heading": "PMT Pace"
+        },
+        {
+          "text": "PMT Pace compares scheduled PMT stores against completed PMT stores for the current month."
+        },
+        {
+          "text": "If it says no completions are logged, go to **PMT Monthly Scheduler -> Part 2**."
+        },
+        {
+          "text": "Select the run, PMT, and month, check completed stores, then click **Save Completed PMT Stores**."
+        },
+        {
+          "text": "At month end, PMT work with no recorded exception can count as completed automatically."
+        }
+      ]
+    },
+    {
+      "title": "Reports",
+      "items": [
+        {
+          "heading": "Use Reports when you need to explain what is happening."
+        },
+        {
+          "text": "**Assignment / Workload:** who owns which stores and where workload is uneven."
+        },
+        {
+          "text": "**Data Quality:** missing coordinates, missing assignments, bad setup records."
+        },
+        {
+          "text": "**Schedule Completion:** completed, missed, delayed, duplicate, or open schedule work."
+        },
+        {
+          "text": "**Follow-Up:** open, overdue, completed, vendor/person/company issues."
+        },
+        {
+          "text": "**Manager Roll-Up:** combined view across managed workspaces."
+        }
+      ]
+    },
+    {
+      "title": "Fix Problems",
+      "items": [
+        {
+          "title": "No stores show up",
+          "text": "Upload stores in Stores and confirm you are in the right workspace."
+        },
+        {
+          "title": "Map is empty",
+          "text": "Stores need latitude/longitude. Fix coordinates in Stores or re-import with addresses."
+        },
+        {
+          "title": "Wrong stores imported",
+          "text": "If Excel is filtered, make sure hidden rows are actually hidden before upload."
+        },
+        {
+          "title": "PMT/Calibration tech has zero stores",
+          "text": "Use Areas and Maps -> staffing rebalance or manual assignment."
+        },
+        {
+          "title": "Cannot build schedule",
+          "text": "Fix assignments and coordinates first, then return to the scheduler."
+        },
+        {
+          "title": "PMT not scheduled is high",
+          "text": "Monthly capacity was lower than assigned workload. Review carryover before next cycle."
+        },
+        {
+          "title": "PMT pace shows no completions",
+          "text": "Mark completed stores in PMT Monthly Scheduler -> Part 2."
+        },
+        {
+          "title": "Manager cannot edit",
+          "text": "Switch from All Managed Users to one specific workspace in the sidebar."
+        },
+        {
+          "title": "Report is empty",
+          "text": "Check date range, scope, work group, and filters."
+        },
+        {
+          "title": "Duplicate schedule count",
+          "text": "A schedule may have been published twice. Delete the accidental duplicate run."
+        }
+      ]
+    },
+    {
+      "title": "Imports",
+      "items": [
+        {
+          "text": "Preview uploads before saving when possible."
+        },
+        {
+          "text": "Bad rows go to review instead of crashing the app."
+        },
+        {
+          "text": "Blank uploaded cells should not overwrite good existing data."
+        },
+        {
+          "text": "Store imports can fill missing coordinates from addresses when possible."
+        },
+        {
+          "text": "Multi-sheet PMT/Calibration workbooks scan for assignment and home-address sheets."
+        },
+        {
+          "text": "Employee matching prefers S number/employee number, email, exact name, first/last, then phone."
+        }
+      ]
+    },
+    {
+      "title": "Schedule Changes",
+      "items": [
+        {
+          "text": "Use **Brand Enhancement Scheduler -> Schedule Adjustment Center** for rain, snow, call-off, pause/resume, deferred WO swaps, pull-forward, or manual changes."
+        },
+        {
+          "text": "Flow: select schedule -> choose reason -> select date -> review original work -> preview revision -> confirm -> export."
+        },
+        {
+          "text": "Completed stores stay locked. Unfinished stores move forward. The change is logged."
+        },
+        {
+          "text": "Deferred WO swaps show what normal stores were pushed and which deferred work replaced them."
+        }
+      ]
+    },
+    {
+      "title": "Follow-Ups",
+      "items": [
+        {
+          "text": "Enter follow-ups manually from Follow-Ups."
+        },
+        {
+          "text": "Use **Manage Follow-Up Dropdown Lists** for type, category, vendor, person, or company options."
+        },
+        {
+          "text": "Old values stay visible on saved records even if removed from the active dropdown list."
+        }
+      ]
+    },
+    {
+      "title": "Manager/Admin",
+      "items": [
+        {
+          "text": "**User:** works in their own workspace."
+        },
+        {
+          "text": "**Manager:** can review managed-user roll-ups and switch into one workspace to edit."
+        },
+        {
+          "text": "**Admin:** can access Admin Controls."
+        },
+        {
+          "text": "Manager roll-up is read-only. Switch to one specific workspace before editing assignments or downloading a store-change reassignment export."
+        },
+        {
+          "text": "Use Admin Controls -> Account Storage Check if accounts disappear after sleep or redeploy."
+        }
+      ]
+    },
+    {
+      "title": "Rules To Remember",
+      "items": [
+        {
+          "text": "Assignments belong in **Areas and Maps**, not Stores."
+        },
+        {
+          "text": "Brand Enhancement, PMT, and Calibration are separate assignment layers."
+        },
+        {
+          "text": "Schedulers use existing assignments; do not re-upload assignment files unless data changed."
+        },
+        {
+          "text": "Preview staffing/rebalance changes, check reviewed, then save."
+        },
+        {
+          "text": "Use **Undo Last Change** in the sidebar for the latest saved schedule, staffing, or assignment change."
+        },
+        {
+          "text": "Fix missing coordinates before trusting maps or routes."
+        },
+        {
+          "text": "In manager roll-up mode, choose one workspace before editing."
+        }
+      ]
+    }
+  ]
+}

@@ -23,7 +23,7 @@ export default function SiteVisits({ workspace, role, onExpired, initial, rememb
   const [drafts, setDrafts] = useState({})
   useDraftGuard(() => Object.values(drafts).some(value => value != null))
   return <>
-    <h1>Site Visits</h1>
+    <h1>Site Visits</h1><p>Plan visits for the year, record outcomes and check which stores still need a visit.</p>
     <nav className="filterbar" aria-label="Site Visit sections">
       {Object.entries(tabs).map(([key, label]) => <Button key={key} aria-pressed={tab === key}
         variant={tab === key ? 'primary' : 'secondary'} onClick={() => setTab(key)}>{label}</Button>)}

@@ -8,7 +8,7 @@ import PmtExportReview from './PmtExportReview'
 import PmtSequence, {TeamRouteReview} from './PmtSequence'
 import { ArrowDown, ArrowUp, CalendarDays, GripVertical, MapPin } from 'lucide-react'
 import { Grid, Pager } from './workflows'
-import { api, Pending, post, useResource } from './live'
+import { api, Pending, post, StoreForm, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
@@ -47,7 +47,7 @@ export default function PmtPlanning({ role, ...props }) {
   </PlanningScope>
 }
 
-function WorkspacePlanning({ workspace, navigate, intent, initialRun = '', rememberRun, route, onExpired }) {
+function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '', rememberRun, route, onExpired }) {
   const enabled = useEnabled()
   const endpoint = 'workspaces/' + workspace + '/pmt-planning'
   const [revision, setRevision] = useState(0)
@@ -113,7 +113,7 @@ function WorkspacePlanning({ workspace, navigate, intent, initialRun = '', remem
       <DraftBuilder key={'temporary' + assignmentRevision} data={temporary.data} temporary={temporary}
         endpoint={endpoint} onExpired={onExpired} onPublished={savedPlan} refresh={() => setRevision(value => value + 1)} />
     </> : !data ? <Pending error={error} /> : data.technicians.length ? <>
-      <DraftBuilder resumeRequested={intent==='resume'} key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired}
+      <DraftBuilder workspace={workspace} area={area} resumeRequested={intent==='resume'} key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired}
         onPublished={savedPlan} refresh={() => setRevision(value => value + 1)} />
       {enabled('Carryover & Backlog') && <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
         refresh={() => setRevision(value => value + 1)} onExpired={onExpired} />}
@@ -170,9 +170,30 @@ function CycleReview({draft, roster, start}) {
   </section>
 }
 
-function DraftBuilder({ data, endpoint, resumeRequested, onExpired, refresh, temporary, onPublished }) {
+function StoreCorrection({workspace, area, store, onExpired, onClose}) {
+  const dialog = React.useRef(null)
+  const dirty = React.useRef(false)
+  useDraftGuard(()=>dirty.current)
+  React.useEffect(()=>{dialog.current.showModal()},[])
+  function close(message) {
+    if (dirty.current && !message && !window.confirm('Discard changes to the store and return to the draft?')) return
+    dirty.current=false
+    dialog.current.close()
+    onClose(message)
+  }
+  return <dialog className="context-help store-correction" ref={dialog} aria-label="Fix missing store coordinates"
+    onChangeCapture={()=>{dirty.current=true}} onCancel={event=>{event.preventDefault();close()}}>
+    <p>Editing store {store.store_number} in {area}. Saving updates live inventory. Your draft stays open for review.</p>
+    <StoreForm workspace={workspace} area={area} identifier={store.store_id} onExpired={onExpired}
+      onClose={()=>close()} onSaved={close}/>
+  </dialog>
+}
+
+function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpired, refresh, temporary, onPublished }) {
   const enabled = useEnabled()
   const [locations, setLocations] = useState(false)
+  const [correction,setCorrection]=useState(null)
+  const [changedStore,setChangedStore]=useState('')
   const [start, setStart] = useState(currentMonth)
   const [end, setEnd] = useState(currentMonth)
   const [mode, setMode] = useState(data.modes[0])
@@ -202,7 +223,7 @@ function DraftBuilder({ data, endpoint, resumeRequested, onExpired, refresh, tem
   const ordering = choices.length ? {route_choices:choices,source_version:source} : {}
   const [editorOpen, setEditorOpen] = useState(false)
   const [editorDirty, setEditorDirty] = useState(false)
-  useDraftGuard(()=>editorDirty || Boolean(draft && !resumed && edits.length))
+  useDraftGuard(()=>editorDirty || Boolean(draft && !resumed))
   React.useEffect(()=>{
     if(resumeRequested && savedRoute) resume()
   },[])
@@ -230,6 +251,8 @@ function DraftBuilder({ data, endpoint, resumeRequested, onExpired, refresh, tem
     body.append('workbook', temporary.file, 'assignments.' + temporary.file.name.split('.').pop())
     return { method: 'POST', body }
   }
+  const missingLocations = draft && !temporary && enabled('Stores') ? draft.unscheduled.filter(row=>
+    row.store_id && row.Reason==='Store missing latitude/longitude') : []
   const activeTarget = row => Number(overrides[row.id] ?? (useSaved ? row.saved_target ?? target : target))
   const months = monthIndex(end) - monthIndex(start) + 1
   // Match pmt_monthly_target_summary until the server returns the authoritative draft.
@@ -244,7 +267,7 @@ function DraftBuilder({ data, endpoint, resumeRequested, onExpired, refresh, tem
   const missingHome = homeBased.filter(row => !row.has_home)
   const missingRelease = selected.some(row => !(stores[row.id] ?? row.stores).length)
   const ready = !missingHome.length && targetsValid && validTarget(Number(target)) && months >= 1 && months <= 12 && !missingRelease
-  function invalidate() { setTeamPreview(null); setEditorDirty(false); setChoices([]); setPendingRoute(null); setResumed(false); setDraft(null); setEdits([]); setEditorOpen(false); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
+  function invalidate() { setChangedStore(''); setTeamPreview(null); setEditorDirty(false); setChoices([]); setPendingRoute(null); setResumed(false); setDraft(null); setEdits([]); setEditorOpen(false); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
   function draftParameters() {
     return {
       start, end, mode, direction, default_target: Number(target), use_saved: useSaved, ...options,
@@ -342,7 +365,7 @@ function DraftBuilder({ data, endpoint, resumeRequested, onExpired, refresh, tem
         return
       }
       setPendingRoute(null)
-      setNotice('Route saved in your draft. Review the monthly stops before publishing.')
+      setNotice(next.length ? 'Route saved in your draft. Review the monthly stops before publishing.' : 'Draft saved. Resume it here or from Dashboard before publishing.')
     } catch(error) {
       if(error.status===401) onExpired()
       else setProblem(error.message)
@@ -358,6 +381,7 @@ function DraftBuilder({ data, endpoint, resumeRequested, onExpired, refresh, tem
   async function submit(event) {
     event.preventDefault()
     if (busy || !ready) return
+    if (draft && (edits.length || choices.length) && !window.confirm('Generate a new preview without the current manual route changes? Saved drafts remain available until replaced.')) return
     invalidate()
     setBusy(true)
     setGenerating(true)
@@ -491,9 +515,13 @@ function DraftBuilder({ data, endpoint, resumeRequested, onExpired, refresh, tem
       </div>
       {!!homeBased.length && <p className="thresholds">Home-Based orders each month by distance from home for single-store days. Next-Closest starts from home and continues from the last store. Farthest release fills earlier months with distant stores first. Imported carryover keeps priority.</p>}
       {!!missingHome.length && <p role="alert">Missing starting coordinates for {missingHome.map(row => row.name).join(', ')}. {temporary ? 'Check the workbook home sheet' : 'Open Missing home locations'} or choose a different route.</p>}
+      <h3>Technicians and released stores · {selected.length} of {data.technicians.length} selected</h3>
+      <p>Expand a technician to change who is included, override a monthly target or choose which assignments to release.
+        {useSaved ? ' Saved targets apply unless overridden.' : ' The default applies unless overridden. Check Use saved technician targets to use individual profiles.'}
+        {' '}Only Save monthly targets changes employee profiles. Changing setup clears the current preview.</p>
       <div className="planning-technicians">
       {data.technicians.map(row => <details key={row.id} className="help-section">
-        <summary>{row.name} · {(stores[row.id] ?? row.stores).length} released · {activeTarget(row)} stores/month · {directions[row.id] || direction}</summary>
+        <summary>{row.name} · {(stores[row.id] ?? row.stores).length} released · {disabled.includes(row.id) ? 'Excluded' : 'Included'} · {row.stores.length} assigned · {row.saved_target ?? 'None'} saved target · {activeTarget(row)} stores/month · {directions[row.id] || direction}</summary>
         <div className="inline-edit">
           <label className="checkbox-row"><input type="checkbox" checked={!disabled.includes(row.id)}
             onChange={event => { setDisabled(event.target.checked ? disabled.filter(id => id !== row.id) : [...disabled, row.id]); invalidate() }} />
@@ -573,7 +601,23 @@ function DraftBuilder({ data, endpoint, resumeRequested, onExpired, refresh, tem
           close={()=>{setTeamPreview(null);setProblem('')}}
           save={()=>saveChoices(teamPreview.next,[],teamPreview.draft_version)}/>}
       </>}
-      {!!draft.draft.length && <SchedulePreview sequence={sequence} rows={draft.draft} overflow={draft.unscheduled} technicians={data.technicians} months={draft.months} dateField="schedule_date"
+      {!!missingLocations.length && !pendingRoute && !editorOpen && <Select label="Fix missing store coordinates"
+        disabled={busy} value="" options={[{label:'Choose an unscheduled store',value:''},
+          ...missingLocations.map(row=>({value:String(row.store_id),label:'Store '+row['Store Number']}))]}
+        onChange={value=>{
+          const row=missingLocations.find(item=>String(item.store_id)===value)
+          if(row) setCorrection({store_id:row.store_id,store_number:row['Store Number']})
+        }}/>}
+      {correction && enabled('Stores') && <StoreCorrection workspace={workspace} area={area} store={correction}
+        onExpired={onExpired} onClose={message=>{
+          setCorrection(null)
+          if (message) {
+            setReview(null); setPublishConfirmed(false); setChangedStore(message); refresh()
+          }
+        }}/>}
+      {changedStore && <p role="alert">{changedStore}. The preview still shows the previous store data. Generate a new draft to include the change. Review your route choices again before publishing.</p>}
+      {!!draft.draft.length && <SchedulePreview sequence={sequence}
+        fixLocation={!temporary && enabled('Stores') && !pendingRoute && !editorOpen ? setCorrection : null} rows={draft.draft} overflow={draft.unscheduled} technicians={data.technicians} months={draft.months} dateField="schedule_date"
         orderField="sequence_number" technicianField="technician" download={downloadDraft} busy={busy || editorOpen || editorDirty}
         useRange={(first, last) => { setStart(first); setEnd(last); setRunName(''); invalidate() }} />}
       {!pendingRoute && <>
@@ -615,7 +659,7 @@ function DraftBuilder({ data, endpoint, resumeRequested, onExpired, refresh, tem
         <Select label="How do you want to publish?" disabled={busy || !!draft.owner_changes.length} value={publication}
           options={Object.entries(publications).map(([value, item]) => ({ value, label: item.label }))}
           onChange={value => { setPublication(value); setReview(null); setPublishConfirmed(false); setProblem('') }} />
-        <Button onClick={() => publish(false)} disabled={busy}>{choice.review}</Button>
+        <Button onClick={() => publish(false)} disabled={busy || !!changedStore}>{choice.review}</Button>
       </div><p className="thresholds">{choice.description}</p></>}
       {review && <Panel title={choice.review} subtitle={effectiveName + ' · ' + start + ' to ' + end}>
         {!!review.coverage.length && <Grid id="employee_id" columns={{ technician: 'Technician', assigned_stores: 'Assigned stores', draft_stops: 'Draft stops' }} rows={review.coverage} />}
@@ -911,7 +955,7 @@ function PriorityRoute({ data, endpoint, onExpired, refresh }) {
   </Panel>
 }
 
-function SchedulePreview({ sequence, rows, overflow = [], technicians = [], dateField, orderField, technicianField, months, download, useRange, busy }) {
+function SchedulePreview({ sequence, fixLocation, rows, overflow = [], technicians = [], dateField, orderField, technicianField, months, download, useRange, busy }) {
   const [show, setShow] = useState(false)
   const [technician, setTechnician] = useState(() => String(sequence?.pending?.employee_id ?? ''))
   const [first, setFirst] = useState('')
@@ -1038,6 +1082,9 @@ function SchedulePreview({ sequence, rows, overflow = [], technicians = [], date
     {show && <Suspense fallback={<Pending />}>
       <p role="status">{shown.length - missing.length} mapped · {missing.length} without usable coordinates · {visible.length - shown.length} hidden · {visible.length} scheduled in range</p>
       {!!missing.length && <p>Unmapped stores · {missing.map(row=>row.store_number).join(', ')}</p>}
+      {fixLocation && !!missing.length && <Select label="Fix missing coordinates for a scheduled store" disabled={busy} value=""
+        options={[{label:'Choose a store',value:''},...missing.map(row=>({value:String(row.store_id),label:'Store '+row.store_number}))]}
+        onChange={value=>value && fixLocation(missing.find(row=>String(row.store_id)===value))}/>}
       <div className="map-legend">
         {keys.filter(key => !byMonth || inRange(key)).map(key => <label key={key} className="checkbox-row">
           {byMonth && <input type="checkbox" checked={!hidden.includes(key)}

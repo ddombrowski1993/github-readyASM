@@ -25,8 +25,16 @@ const origin='http://127.0.0.1:'+Number(process.argv[2])
   try {
     await p.route('https://**',r=>r.abort())
     await p.goto(origin)
-    await p.route('**/setup?*',r=>r.fulfill({status:503,json:{error:'Test outage'}}),{times:1})
+    let release
+    const pending=new Promise(resolve=>{release=resolve})
+    await p.route('**/setup?*',async r=>{
+      await pending
+      await r.fulfill({status:503,json:{error:'Test outage'}})
+    },{times:1})
     await login('outside')
+    await p.getByText('Checking your setup.').waitFor()
+    assert.equal(await button('Start Guided Setup').count(),0)
+    release()
     await p.getByText(/Could not check setup/).waitFor()
     assert.equal(await button('Start Guided Setup').count(),0)
     await button('Retry').click()
@@ -97,6 +105,23 @@ const origin='http://127.0.0.1:'+Number(process.argv[2])
     assert.equal(await label('Search stores…').count(),0)
     await label('Workspace').selectOption('3')
     await label('Search stores…').waitFor()
+    await logout()
+    await login('admin')
+    let finishFirst
+    const holdFirst=new Promise(resolve=>{finishFirst=resolve})
+    await p.route('**/workspaces/3/setup?*',async route=>{
+      await holdFirst
+      await route.fulfill({json:{services:{},stores:{active:99,total:99}}})
+    },{times:1})
+    await p.goto(origin+'/?page=Getting+Started&workspace=3')
+    await p.getByText('Checking your setup.').waitFor()
+    await label('Workspace').selectOption('4')
+    await p.getByText('Stores · 0 active of 0').waitFor()
+    finishFirst()
+    await label('Guide service').selectOption('pmt')
+    await button('Open store directory').waitFor()
+    await p.getByText('Stores · 0 active of 0').waitFor()
+    assert.equal(await p.getByText(/99 active/).count(),0)
     assert.deepEqual(errors,[])
   } catch(error) {
     console.error(errors, p.url(),(await p.locator('body').innerText()).slice(0,1300))

@@ -66,6 +66,15 @@ const origin = 'http://127.0.0.1:' + port
  await p.getByText(/Published Calibration schedule #/).waitFor()
  const run=label('Calibration schedule run')
  assert.ok((await run.locator('option:checked').innerText()).includes(name))
+ if (user==='member') {
+   const missing=new URL(p.url())
+   missing.searchParams.set('run','123456789')
+   await p.goto(missing.toString())
+   await p.getByText(/The requested schedule is unavailable/).waitFor()
+   assert.equal(await run.count(),0)
+   await button('Browse available runs').click()
+   await run.waitFor()
+ }
  await p.reload()
  await p.getByText(/Calibration schedule history/).click()
  await label('Search Calibration history').fill('no-such-schedule')

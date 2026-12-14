@@ -223,11 +223,11 @@ function PublishedCalibration({ workspace, revision, initialRun, rememberRun, st
   const [saved, setSaved] = useState(false)
   const [deleted, setDeleted] = useState('')
   const [pushed, setPushed] = useState('')
-  const run = runs.data?.find(row => String(row.id) === selection) ?? runs.data?.[0]
+  const missing = Boolean(runs.data && selection && !runs.data.some(row=>String(row.id)===selection))
+  const run = missing ? null : runs.data?.find(row => String(row.id) === selection) ?? runs.data?.[0]
   React.useEffect(()=>{
-    if (runs.data && run) rememberRun(run.id)
-    else if (runs.data && !run) rememberRun('')
-  },[runs.data,run?.id,rememberRun])
+    if (runs.data && !missing) rememberRun(selection && run ? run.id : '')
+  },[runs.data,run?.id,rememberRun,missing,selection])
   const path = run ? basePath + '/' + run.id : null
   const stops = useResource(path ? path + '?revision=' + stopRevision : null, onExpired)
   const stop = stops.data?.find(row => String(row.id) === item)
@@ -235,11 +235,11 @@ function PublishedCalibration({ workspace, revision, initialRun, rememberRun, st
     setSelection(value); setItem(''); setSaved(false); setDeleted(''); setPushed('')
   }
   return <Panel id="published" title="Published Calibration schedules">
-    {runs.data && selection && !runs.data.some(row=>String(row.id)===selection) &&
-      <p role="alert">The requested schedule is unavailable. Check the selected run before making changes.</p>}
+    {missing && <p role="alert">The requested schedule is unavailable in this workspace.
+      <Button onClick={()=>selectRun('')}>Browse available runs</Button></p>}
     {deleted && <p role="status">{deleted}</p>}
     {pushed && <p role="status">{pushed}</p>}
-    {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No Calibration schedules have been published yet.</p> : <>
+    {!runs.data ? <Pending error={runs.error} /> : missing && runs.data.length ? null : !run ? <p>No Calibration schedules have been published yet.</p> : <>
       <RunHistory runs={runs.data} select={selectRun} />
       <div className="filterbar">
         <Select label="Calibration schedule run" value={String(run.id)} onChange={selectRun}
@@ -271,7 +271,7 @@ function PublishedCalibration({ workspace, revision, initialRun, rememberRun, st
       {saved && <p role="status">Published Calibration stop saved.</p>}
       <CalibrationDelete key={'run-' + run.id} path={path} label="Delete Calibration schedule"
         message={'Permanently remove ' + run.schedule_name + ' and all its stops.'} onExpired={onExpired}
-        onDeleted={result => { setSelection(''); setItem(''); setSaved(false); setRunRevision(value => value + 1)
+        onDeleted={result => { setSelection(''); rememberRun(''); setItem(''); setSaved(false); setRunRevision(value => value + 1)
           setDeleted('Calibration schedule deleted with ' + result.items + ' stop(s).') }} />
     </>}
   </Panel>

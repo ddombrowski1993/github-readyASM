@@ -7,6 +7,11 @@ import { Grid } from './workflows'
 const WeeklyPmUpload = lazy(() => import('./WeeklyPmUpload'))
 const ReportChart = lazy(() => import('./ReportChart'))
 
+const reportGroups = {
+  'Where do we need attention?':['Executive Summary','Exception / Problem Report','Data Quality','Weather Impact'],
+  'Who is covering the work?':['Individual Performance','Team Performance','Workload / Store Assignment','Geographic Coverage Report','Manager Roll-Up'],
+  'What was completed?':['Schedule Completion','PM Completion','Follow-Up Report','Deferred Work Order Report'],
+}
 const initial = {
   type: 'Executive Summary', range: 'This Week', work_group: 'All Work Groups', scope: 'workspace',
   employee: 'All', team: 'All', city: 'All', status: 'All', priority: 'All', exceptions_only: false,
@@ -139,7 +144,9 @@ function ReportBuilder({ path, role, navigate, onExpired, manager, template, set
   const chartTables = report?.tables.filter(item => item.total && item.columns.includes('Count'))
   return <>
     <Panel title="Generate an operations report"
-      action={<Button destination="Work Order Analytics" navigate={navigate}>Open Work Order Analytics</Button>}>
+      subtitle="Choose a report and period, preview the results, then download Excel, PDF or available detail CSV."
+      action={!manager && <div className="help-actions"><Button destination="Work Order Analytics" navigate={navigate}>Open Work Order Analytics</Button>
+        <Button destination="equipment" navigate={navigate}>Open Equipment Reporting</Button></div>}>
       {error && <Pending error={error} />}
       {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
       {removed && !valid && <p role="alert">A report option is no longer available. Choose a report type and work group before generating.</p>}
@@ -154,9 +161,17 @@ function ReportBuilder({ path, role, navigate, onExpired, manager, template, set
         <fieldset disabled={busy || pending || !!error} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <div className="filterbar form-fields">
           <Select label="Report template" value={template} options={['Custom', ...Object.keys(data.templates)]} onChange={selectTemplate} />
-          <Select label="Report type" value={form.type} options={form.type ? data.types : ['', ...data.types]} onChange={value => {
-            setTemplate('Custom'); change('type', value)
-          }} />
+          <label className="select-control"><span>Report type</span><select aria-label="Report type" value={form.type} onChange={event=>{
+            setTemplate('Custom'); change('type',event.target.value)
+          }}>
+            {!form.type && <option value="">Choose a report</option>}
+            {Object.entries(reportGroups).map(([question,types])=>{
+              const choices=types.filter(type=>data.types.includes(type))
+              return choices.length ? <optgroup key={question} label={question}>
+                {choices.map(type=><option key={type} value={type}>{type}</option>)}</optgroup> : null
+            })}
+            {data.types.filter(type=>!Object.values(reportGroups).flat().includes(type)).map(type=><option key={type} value={type}>{type}</option>)}
+          </select></label>
           <Select label="Date range" value={form.range} options={data.ranges} onChange={value => change('range', value)} />
           {form.type === 'PM Completion' && <label className="select-control">PM upload week
             <input type="date" aria-label="PM upload week" value={form.report_week || ''} onChange={e => change('report_week', e.target.value)} />
