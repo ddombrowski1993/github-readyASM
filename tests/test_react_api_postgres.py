@@ -13715,3 +13715,14 @@ def test_disabled_report_findings_and_employee_exceptions(api_environment):
         for removed in ("missing coordinates","unassigned stores","assignment layer","areas and maps",
                         "employees missing home","private home fixture","geographic coverage ranking"):
             assert removed not in content.lower()
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_brand_area_drafts_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "brand_area_drafts.cjs")
+    with api_environment.connect() as conn:
+        assert conn.exec_driver_sql("select team_name from fp_member.teams order by id").scalars().all() == [
+            "Existing BET team", "Fixture North"]
+        assert conn.exec_driver_sql("select area_name,area_type from fp_member.map_areas").all() == [
+            ("Fixture North","Brand Enhancement")]
+        assert conn.exec_driver_sql("select assigned_pmt_employee_id,assigned_brand_team_id from fp_member.stores").one() == (1,1)

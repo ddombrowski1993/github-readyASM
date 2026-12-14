@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useDraftGuard } from './draftGuard'
 import { useEnabled } from './availability'
 import { assignmentLayer } from './assignmentLayer'
@@ -259,8 +260,14 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   const [teamDrawing,setTeamDrawing] = useState(false)
   const [drawingNotice,setDrawingNotice] = useState('')
   const [showReplacement, setShowReplacement] = useState(false)
-  const [showTechs, setShowTechs] = useState(false)
-  const [showBrand, setShowBrand] = useState(false)
+  const [rosters, setRosters] = useState({})
+  // The live map slot unmounts during overview and scenario review. Keep the
+  // edit forms in a stable host while that slot is detached.
+  const [rosterHost] = useState(() => document.createElement('div'))
+  const attachRoster = React.useCallback(slot => {
+    if (slot) slot.appendChild(rosterHost)
+    else rosterHost.remove()
+  }, [rosterHost])
   const [hideUnassigned, setHideUnassigned] = useState(false)
   const mapStart = useRef(null)
   const [showHistory, setShowHistory] = useState(false)
@@ -335,9 +342,25 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
       const names = same ? [person + ' (technician and team)'] : [person, team].filter(Boolean)
       return name + ' · ' + (names.join(' · ') || 'Unassigned')
     })]
-  if (overview) return <OverviewList path={path} stores={data.stores} revision={revision} refresh={refresh}
-    onExpired={onExpired} details={details} close={()=>setOverview(false)} />
-  return <><h1 ref={mapStart}>Areas & Maps</h1>
+  const rosterOpen = !!rosters[service]
+  const toggleRoster = () => setRosters(previous => ({...previous, [service]: !previous[service]}))
+  // Keep opened profiles mounted, scoped to their original layer and workspace.
+  const rosterPanels = createPortal(<div hidden={!rosterOpen}>
+    {Object.keys(rosters).map(layer => <div key={layer} hidden={service !== layer}>
+      <Suspense fallback={<Pending />}>
+        {layer === 'bet' ? <BrandAreas path={path} revision={revision} onExpired={onExpired}
+          onSaved={() => { setEmployee(''); setSelected([]); setEditor(null); setShowAuto(false); refresh() }}
+          view={row => { setEmployee('team:' + row.id); setQuery(''); setSelected([]); mapStart.current.scrollIntoView() }}
+          edit={id => setEditor(data.areas.find(area => area.id === id))} /> :
+        <MapTechnicians workspace={workspace} layer={layer} group={serviceLabels[layer]} revision={revision}
+          onExpired={onExpired} onSaved={() => { setShowRebalance(false); setShowReplacement(false); refresh() }}
+          view={id => { setEmployee(String(id)); setQuery(''); mapStart.current.scrollIntoView() }} />}
+      </Suspense>
+    </div>)}
+  </div>, rosterHost)
+  if (overview) return <>{rosterPanels}<OverviewList path={path} stores={data.stores} revision={revision} refresh={refresh}
+    onExpired={onExpired} details={details} close={()=>setOverview(false)} /></>
+  return <>{rosterPanels}<h1 ref={mapStart}>Areas & Maps</h1>
   <Suspense fallback={<Pending/>}><TerritoryScenarios key={path} path={path} live={data} onExpired={onExpired} refresh={refresh}
     initialLayer={service} locked={Boolean(editor)||teamDrawing}>
   <Panel title="Workspace territory map"
@@ -420,15 +443,15 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
       <Button disabled={!visible.length} onClick={() => setSelected(visible.map(row => row.id))}>Select visible stores</Button>
       <Button disabled={Boolean(editor)||teamDrawing} onClick={() => setEditor({area_type:serviceLabels[service]})}>New territory</Button>
       {editor && <small>Save or close the territory editor before changing layers.</small>}
-      {service === 'bet' && <Button aria-expanded={showBrand} onClick={() => setShowBrand(value => !value)}>
-        {showBrand ? 'Close team areas' : 'Manage team areas'}
+      {service === 'bet' && <Button aria-expanded={rosterOpen} onClick={toggleRoster}>
+        {rosterOpen ? 'Close team areas' : 'Manage team areas'}
       </Button>}
       <Select label="Edit saved territory" disabled={Boolean(editor)||teamDrawing} value={editor?.id ? String(editor.id) : ''}
         options={[{ label: 'Choose territory', value: '' }, ...layerAreas.map(area => ({ label: area.area_name + ' · ' + area.area_type, value: String(area.id) }))]}
         onChange={value => setEditor(data.areas.find(area => String(area.id) === value) ?? null)} />
       {service !== 'bet' && <Button onClick={() => setShowRebalance(value => !value)}>Suggest territory rebalance</Button>}
-      {service !== 'bet' && <Button aria-expanded={showTechs} onClick={() => setShowTechs(value => !value)}>
-        {showTechs ? 'Close technician list' : 'Technician assignments'}
+      {service !== 'bet' && <Button aria-expanded={rosterOpen} onClick={toggleRoster}>
+        {rosterOpen ? 'Close technician list' : 'Technician assignments'}
       </Button>}
       {service !== 'bet' && <Button aria-expanded={showReplacement} onClick={() => setShowReplacement(value => !value)}>
         {showReplacement ? 'Close technician changes' : 'Deactivate or replace technician'}
@@ -453,17 +476,7 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
     <Suspense fallback={<Pending />}><BetMapCompletion key={selectedStores[0].id+':'+completion.data.year}
       data={completion.data} base={betBase} selectedStore={selectedStores[0].id} onExpired={onExpired}
       onSaved={message=>{setCompletionNotice('Store '+selectedStores[0].store_number+' · '+message);refresh()}} /></Suspense>}
-  {showBrand && service === 'bet' && <Suspense fallback={<Pending />}>
-    <BrandAreas path={path} revision={revision} onExpired={onExpired}
-      onSaved={() => { setEmployee(''); setSelected([]); setEditor(null); setShowAuto(false); refresh() }}
-      view={row => { setEmployee('team:' + row.id); setQuery(''); setSelected([]); mapStart.current.scrollIntoView() }}
-      edit={id => setEditor(data.areas.find(area => area.id === id))} />
-  </Suspense>}
-  {showTechs && service !== 'bet' && <Suspense fallback={<Pending />}>
-    <MapTechnicians key={service} workspace={workspace} layer={service} group={serviceLabels[service]} revision={revision}
-      onExpired={onExpired} onSaved={() => { setShowRebalance(false); setShowReplacement(false); refresh() }}
-      view={id => { setEmployee(String(id)); setQuery(''); mapStart.current.scrollIntoView() }} />
-  </Suspense>}
+  <div ref={attachRoster} hidden={!rosterOpen} />
   {showReplacement && service !== 'bet' && <Suspense fallback={<Pending />}>
     <TechnicianReplacement key={service} layer={service} group={serviceLabels[service]} path={path}
       onExpired={onExpired} onSaved={() => {

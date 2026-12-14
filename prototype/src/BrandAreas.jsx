@@ -1,23 +1,35 @@
+import { useDraftGuard } from './draftGuard'
 import React, { useState } from 'react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
 
 export default function BrandAreas({ path, revision, onExpired, onSaved, view, edit }) {
   const base = path + '/brand-team'
-  const { data, error } = useResource(base + '?rev=' + revision, onExpired)
+  const { data, error } = useResource(base + '?rev=' + revision, onExpired, true)
   const [search, setSearch] = useState('')
   const [form, setForm] = useState(null)
   const [notice, setNotice] = useState('')
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmation, setConfirmation] = useState('')
+  const dirty = React.useRef(false)
+  const [collapsed, setCollapsed] = useState(false)
+  useDraftGuard(() => dirty.current || busy)
   const open = (action, team) => {
+    if (action && action === form?.action && team?.id === form?.team?.id) {
+      setCollapsed(value => !value)
+      return
+    }
+    if (dirty.current && !window.confirm('Discard unsaved changes to this BET team area?')) return
+    dirty.current = false
+    setCollapsed(false)
     setFailure(''); setNotice(''); setConfirmation('')
     setForm(action ? { action, team } : null)
   }
   const { action, team } = form || {}
   async function save(event) {
     event.preventDefault()
+    if (busy) return
     const values = Object.fromEntries(new FormData(event.currentTarget))
     const members = [values.first, values.second].filter(Boolean).map(Number)
     setFailure(''); setBusy(true)
@@ -25,6 +37,7 @@ export default function BrandAreas({ path, revision, onExpired, onSaved, view, e
       const result = await post(base + (team ? '/' + team.id : ''), {
         ...values, members, action, confirmation, version: team?.version,
       })
+      dirty.current = false
       open(null); setNotice(result.message); onSaved()
     } catch (err) {
       if (err.status === 401) onExpired()
@@ -33,7 +46,9 @@ export default function BrandAreas({ path, revision, onExpired, onSaved, view, e
   }
   const rows = data?.rows.filter(row => [row.name, row.city, row.state].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   return <Panel title="Brand Enhancement teams" subtitle="Manage areas and their store assignments separately from PMT and Calibration."
-    action={<Button variant="primary" disabled={busy} onClick={() => open('create')}>Create team area</Button>}>
+    action={<Button variant="primary" disabled={busy} onClick={() => open('create')}
+      aria-expanded={action === 'create' && !team && !collapsed}>
+      {action === 'create' && !team && !collapsed ? '− Collapse team form' : 'Create team area'}</Button>}>
     {notice && <p role="status">{notice}</p>}
     {data ? <>
       <SearchBox value={search} onChange={setSearch} placeholder="Find a team or city…" />
@@ -41,7 +56,14 @@ export default function BrandAreas({ path, revision, onExpired, onSaved, view, e
         value={action === 'reactivate' ? String(team.id) : ''}
         options={[{ value: '', label: 'Choose inactive team' }, ...data.inactive.map(row => ({ value: String(row.id), label: row.name }))]}
         onChange={id => open(id ? 'reactivate' : null, data.inactive.find(row => String(row.id) === id))} />}
-      {form && <form key={action + team?.id} onSubmit={save}>
+      {error && <Pending error={error} />}
+      {form && team && <Button aria-expanded={!collapsed} disabled={busy} onClick={() => setCollapsed(!collapsed)}>
+        {collapsed ? '+ Resume' : '− Collapse'} · {team.name}
+      </Button>}
+      {form && !collapsed && <h3>{action === 'rename' ? 'Rename or relocate' : action === 'reactivate' ?
+        'Reactivate' : action === 'retire' ? 'Retire' : team ? 'Add boundary' : 'New team area'} {team?.name}</h3>}
+      {form && <form hidden={collapsed} key={action + team?.id} onSubmit={save} onChange={() => {dirty.current=true}}>
+        <fieldset disabled={busy}>
         {action === 'reactivate' && <p>Reactivating creates a new empty area. Previously cleared store assignments stay unassigned.</p>}
         {action === 'create' && !team && <p>If another service uses this name, the team name will include Brand Enhancement.</p>}
         {action === 'retire' ? <>
@@ -66,6 +88,7 @@ export default function BrandAreas({ path, revision, onExpired, onSaved, view, e
           </Button>
           <Button type="button" disabled={busy} onClick={() => open(null)}>Cancel</Button>
         </div>
+        </fieldset>
       </form>}
       <div className="table-wrap"><table><thead><tr>{['Team','Active stores','City','Areas','Actions'].map(title =>
         <th key={title} scope="col">{title}</th>)}</tr></thead><tbody>
