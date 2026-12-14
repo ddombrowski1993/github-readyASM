@@ -46,7 +46,7 @@ export function ServiceForm({identity, busy, children, save}) {
         form.reset()
       }
     }}>
-    <fieldset className="filterbar" disabled={busy}>
+    <fieldset className="filterbar form-fields" disabled={busy}>
       {children}
       <Button type="button" onClick={discard}>Reset form</Button>
     </fieldset>

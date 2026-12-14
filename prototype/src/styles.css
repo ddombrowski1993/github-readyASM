@@ -464,3 +464,25 @@ td:last-child{border-radius:0 8px 8px 0}
   .top-actions{gap:8px;flex:none}
   .topbar{padding-inline:16px}
 }
+
+/* Shared data entry fields keep their labels visible above the editable value. */
+.filterbar.form-fields{align-items:flex-end;padding:10px;gap:10px}
+fieldset.form-fields{margin:0;min-width:0;border:1px solid #8c9baa70}
+.form-fields .select-control{display:grid;align-items:start;flex:1 1 175px;gap:5px;white-space:normal}
+.form-fields .select-control :is(select,input:not([type=checkbox]),textarea){
+  box-sizing:border-box;width:100%;min-width:0;min-height:40px;padding:8px 10px;
+  border:1px solid #8c9baa;border-radius:6px;background:var(--base);color:var(--ink);font:inherit;font-size:14px
+}
+.form-fields textarea:focus-visible{outline:2px solid #3b82f6;outline-offset:3px}
+.form-fields details{flex-basis:100%}
+.form-fields.service-year{margin-bottom:10px}
+.service-year .select-control{flex:0 1 140px}
+.service-year .button{margin-left:0}
+.service-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px}
+.service-metrics .stat{padding:12px;border:1px solid #8c9baa44;border-radius:10px}
+.service-metrics .stat strong{font-size:24px;overflow-wrap:anywhere}
+@media(max-width:760px){
+  .service-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .service-metrics .stat:last-child:nth-child(odd){grid-column:1/-1}
+  .service-year .select-control{flex:1 1 100px}
+}

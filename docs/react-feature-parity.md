@@ -484,3 +484,15 @@ distRosterHost passed module controls, assignment appearance and 520-store map l
 The report selector previously listed only people present in snapshot rows. Choosing an ASM, RSM or Director also intersected scheduled stores with observed orders, excluding stores with missing evidence. src/react_workflows.py now includes authorized schedule names, resolves configured aliases and uses the same schedule membership helper as Store Progress for the additional dimension. Store and monthly detail label missing evidence explicitly. Existing denominators and source data were unchanged.
 
 test_equipment_report_schedule_only_technician used a January–June 2027 cycle with three imported assignments. Area Manager and Regional Manager each showed stores 101 and 303. The organization reference linked 303 to the area without snapshot evidence. Store 404 belonged to another area and was excluded. Second PMT remained selectable with store 303 alone. Both preview and workbook distinguished January Not Assigned from February No Reporting Data. The individual action template also reported one missing store and both monthly percentage cells showed No Reporting Data. The shared-technician ASM isolation case, active/historical ranking test and all-template preview/download test also passed. These 284 cumulative fixture results do not establish the named employees' operational totals.
+
+### Field definition and responsive review (areas 1, 8 and 9, following dbdc021)
+
+The first 78 Chromium captures showed a short BET service year input, detached view buttons and a misleading largest-vendor zero for an unassigned store. Updated the scoped form-fields and service-metrics rules in styles.css, the connected BET view group, and the named consumers in BetServices, BrandAreas, EmployeeHomes, Landscaping, Reports, ServiceDrafts and WeeklyPmUpload. Landscaping distinguishes no assigned vendor from no matching stores.
+
+| 390-pixel fixture view | Before | After |
+| --- | --- | --- |
+| Brand Enhancement | [Before](react-checks/fields/brand-enhancement-before.png) | [After](react-checks/fields/brand-enhancement-after.png) |
+| Landscaping | [Before](react-checks/fields/landscaping-before.png) | [After](react-checks/fields/landscaping-after.png) |
+| Report generation | [Before](react-checks/fields/report-generation-before.png) | [After](react-checks/fields/report-generation-after.png) |
+
+distFields production build passed. The second 78 captures covered 26 admin destinations at 390, 820 and 1440 pixels. tests/browser/react_navigation.cjs checked visible main-content form labels, clipped button text, minimum 40-pixel heights on the targeted fields, viewport containment, compact summaries and active BET state. The six-case batch passed with 135 warnings, including BET logging and voiding, BET area edits, home coordinates, landscaping import and report generation. The checks cover the exercised views and do not establish universal accessibility compliance.

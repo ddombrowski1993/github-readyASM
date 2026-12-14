@@ -91,14 +91,14 @@ export default function EmployeeHomes({ workspace, revision, onExpired, onSaved 
       <Button onClick={() => { stop.current = true }}>Stop after this address</Button>
     </> : !rows.length ? <p>No missing coordinates for active employees with addresses.</p> : <>
       <p>Address lookup uses US Census and OpenStreetMap services and may save approximate positions. Manual entry stays in this workspace.</p>
-      <div className="filterbar">
+      <div className="filterbar form-fields">
         <Select label="Employee to locate" value={current.id} onChange={setSelected}
           options={rows.map(row => ({ value: row.id, label: names.get(row.name) > 1 ? row.name + ' · ' + row.address.filter(Boolean).join(', ') : row.name }))} />
         <span>{current.address.filter(Boolean).join(', ')}</span>
         <Button variant="primary" onClick={() => run([current])}>Find and save coordinates</Button>
       </div>
       {stale && <p role="alert">The employee record changed. Review the address and discard the previous coordinates before entering a new pair.</p>}
-      <form key={current.id + ':' + current.version + ':' + reset} className="filterbar"
+      <form key={current.id + ':' + current.version + ':' + reset} className="filterbar form-fields"
         onChange={event => {
           const values = Object.fromEntries(new FormData(event.currentTarget))
           setDrafts(previous => ({...previous, [current.id]:{ id:current.id, name:current.name, version:current.version, ...values }}))
@@ -114,7 +114,7 @@ export default function EmployeeHomes({ workspace, revision, onExpired, onSaved 
       <details open={confirm}><summary>Review all {rows.length} addresses</summary>
         <ul>{rows.map(row => <li key={row.id}><strong>{row.name}</strong> · {row.address.filter(Boolean).join(', ')}</li>)}</ul>
       </details>
-      <div className="filterbar">{confirm ? <>
+      <div className="filterbar form-fields">{confirm ? <>
         <Button variant="primary" onClick={() => run(rows)}>Confirm lookup and save all</Button>
         <Button onClick={() => setConfirm(false)}>Cancel</Button>
       </> : <Button onClick={() => setConfirm(true)}>Find all missing coordinates</Button>}</div>
@@ -125,7 +125,7 @@ export default function EmployeeHomes({ workspace, revision, onExpired, onSaved 
         <p><strong>{row.name}</strong> · {row.saved
           ? row.quality + ' · ' + row.latitude + ', ' + row.longitude
           : row.error || 'No match. Correct the address or enter coordinates manually.'}</p>
-        {!row.saved && <div className="filterbar">
+        {!row.saved && <div className="filterbar form-fields">
           <span>{row.address.filter(Boolean).join(', ')}</span>
           {!count && candidates.has(row.id) && <Button onClick={() => locate(row)}>
             {candidates.get(row.id).version === row.version ? 'Enter coordinates for ' : 'Review changed address for '}{row.name}

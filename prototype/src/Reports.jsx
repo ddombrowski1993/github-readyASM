@@ -145,14 +145,14 @@ function ReportBuilder({ path, role, navigate, onExpired, manager, template, set
       {removed && !valid && <p role="alert">A report option is no longer available. Choose a report type and work group before generating.</p>}
       <details open><summary>Report configuration</summary>
       <form onSubmit={generate} aria-busy={busy || pending}>
-        <div className="filterbar">
+        <div className="filterbar form-fields">
           {['Manager', 'Admin'].includes(role) && <Select label="Report scope" value={form.scope} disabled={busy}
             options={[{ value: 'workspace', label: 'Current workspace' }, { value: 'managed', label: 'All managed areas' }]}
             onChange={switchScope} />}
         </div>
         {pending && !error && <p role="status">Loading reporting filters…</p>}
         <fieldset disabled={busy || pending || !!error} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        <div className="filterbar">
+        <div className="filterbar form-fields">
           <Select label="Report template" value={template} options={['Custom', ...Object.keys(data.templates)]} onChange={selectTemplate} />
           <Select label="Report type" value={form.type} options={form.type ? data.types : ['', ...data.types]} onChange={value => {
             setTemplate('Custom'); change('type', value)
@@ -173,7 +173,7 @@ function ReportBuilder({ path, role, navigate, onExpired, manager, template, set
           {data.templates[template] && <p>Suggested date range for {template} · {data.templates[template][1]}</p>}
         </div>}
         {form.type === 'PM Completion' && <p className="thresholds">PM work orders use the selected upload week independently of the schedule date range. Leave it blank to include every upload.</p>}
-        <div className="filterbar">
+        <div className="filterbar form-fields">
           <Select label="Work group" value={form.work_group} options={form.work_group ? data.groups : ['', ...data.groups]} onChange={value => change('work_group', value)} />
           {Object.entries(data.choices).map(([key, choices]) => <Select key={key} label={readable(key)} value={form[key]}
             options={choices} onChange={value => change(key, value)} />)}

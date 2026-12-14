@@ -20,7 +20,7 @@ async function checkLayout(page, name) {
         }
       }
       if (root.scrollWidth>innerWidth+1) errors.push('document width '+root.scrollWidth)
-      for (const item of document.querySelectorAll('main button, main select, main input, main summary, main h1, main h2')) {
+      for (const item of document.querySelectorAll('main button, main select, main input, main textarea, main summary, main h1, main h2')) {
         const rect=item.getBoundingClientRect()
         if (!item.checkVisibility() || !rect.width || !rect.height || item.closest('.leaflet-container')) continue
         const title=(item.innerText||item.getAttribute('aria-label')||item.name||item.outerHTML).slice(0,60)
@@ -29,6 +29,16 @@ async function checkLayout(page, name) {
           while (node && !['auto','scroll'].includes(getComputedStyle(node).overflowX)) node=node.parentElement
           if (!node || node.getBoundingClientRect().right>innerWidth+1) errors.push('outside viewport '+title)
         }
+        if (item.matches('.form-fields .select-control :is(select,input:not([type=checkbox]),textarea)') &&
+            rect.height < 40) errors.push('short field '+title)
+        if (item.matches('input:not([type=hidden]),select,textarea') &&
+            !item.getAttribute('aria-label')?.trim() && !item.title &&
+            !item.getAttribute('aria-labelledby')?.split(/\s+/).some(id=>document.getElementById(id)?.textContent.trim()) &&
+            ![...(item.labels || [])].some(label=>label.textContent.trim())) {
+          errors.push('form control needs a label '+title)
+        }
+        if (item.matches('button') && item.scrollWidth>item.clientWidth+2 &&
+            ['clip','hidden'].includes(getComputedStyle(item).overflowX)) errors.push('button text clipped '+title)
         if(item.matches('button') && !item.textContent.trim() && !item.getAttribute('aria-label') &&
            !item.title && !item.getAttribute('aria-labelledby')) errors.push('button needs name '+title)
       }
@@ -106,6 +116,13 @@ const pages = [
         assert.equal(legacy.searchParams.get('fp_page'),id,name)
         assert.equal(legacy.searchParams.get('fp_workspace'),'3',name)
         assert.deepEqual(errors,[],user + ' ' + name + ' ' + errors.join(', '))
+        if (responsive && name==='Landscaping') {
+          await page.getByText('No assigned vendor',{exact:true}).waitFor()
+        }
+        if (responsive && name==='Brand Enhancement') {
+          const tabs=page.getByRole('group',{name:'BET service views'})
+          assert.equal(await tabs.locator('button[aria-pressed=true]').innerText(),'Overview')
+        }
         if (responsive) await checkLayout(page,name)
         else if (process.env.FIELD_PLANNER_SCREENSHOTS) await page.screenshot({path:process.env.FIELD_PLANNER_SCREENSHOTS+'/'+user+'-'+name+'.png'})
         if (name !== 'Dashboard') await open()

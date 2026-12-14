@@ -49,7 +49,7 @@ export default function WeeklyPmUpload({ path, onExpired }) {
   }
 
   return <div>
-    <div className="filterbar">
+    <div className="filterbar form-fields">
       <label className="select-control">Week ending <input aria-label="Week ending" disabled={busy} type="date" value={week}
         onChange={event => { setWeek(event.target.value); reset() }} /></label>
       <label className="select-control">Weekly PM workbook <input aria-label="Weekly PM workbook" disabled={busy} type="file" accept=".xlsx,.csv"
@@ -67,7 +67,7 @@ export default function WeeklyPmUpload({ path, onExpired }) {
       <Button variant="primary" disabled={busy || !file || !week} onClick={() => upload(false)}>Preview PM import</Button>
     </div>
     {review && <>
-      <div className="filterbar">{Object.entries(review.fields).map(([key, label]) => <Select key={key} disabled={busy} label={'Workbook ' + label}
+      <div className="filterbar form-fields">{Object.entries(review.fields).map(([key, label]) => <Select key={key} disabled={busy} label={'Workbook ' + label}
         value={mapping[key] == null ? '' : String(mapping[key])}
         options={[{ value: '', label: 'Detect automatically' }, ...review.columns.map((column, index) => ({ value: String(index), label: column }))]}
         onChange={value => {

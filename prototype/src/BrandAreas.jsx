@@ -69,7 +69,7 @@ export default function BrandAreas({ path, revision, onExpired, onSaved, view, e
         {action === 'retire' ? <>
           <p role="alert">Retire {team.name} and its {team.areas.length} saved areas. This clears BET team and technician assignments on {team.active} active and {team.total - team.active} inactive stores. Schedule history stays intact.</p>
           <label className="select-control">Type DELETE to retire this team<input value={confirmation} onChange={event => setConfirmation(event.target.value)} /></label>
-        </> : <div className="filterbar">
+        </> : <div className="filterbar form-fields">
           <label className="select-control">Team name<input name="name" defaultValue={team?.name} maxLength={120} required /></label>
           <label className="select-control">Area city<input name="city" defaultValue={team?.city} maxLength={120} required /></label>
           <label className="select-control">Area state<input name="state" defaultValue={team?.state} maxLength={2} required /></label>

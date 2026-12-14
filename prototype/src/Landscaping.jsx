@@ -57,21 +57,21 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
         setPage(1); setRevision(value => value + 1)
       }} />
     </details>
-    {data && <div className="stats">{[
+    {data && <div className="stats service-metrics">{[
       ['Total stores', data.total, 'blue'], ['Vendors', data.vendors, 'teal'], ['Assigned', data.assigned, 'green'],
-      ['Unassigned', data.total - data.assigned, 'orange'], ['Largest vendor', largest?.Stores ?? 0, 'violet', largest?.['Landscaping Vendor']],
+      ['Unassigned', data.total - data.assigned, 'orange'], ['Largest vendor', largest?.Stores ?? 'None', 'violet', largest?.['Landscaping Vendor'] ?? (data.total ? 'No assigned vendor' : 'No matching stores')],
     ].map(([label, value, tone, detail]) => <Stat key={label} label={label} value={value} icon={MapPin} tone={tone} detail={detail} />)}</div>}
     <Panel title="Landscaping assignments">
       {data && filters.state && !data.choices.state.includes(filters.state) &&
         <p role="alert">State {filters.state} is unavailable. <Button onClick={() => change('state', '')}>Show all states</Button></p>}
-      <div className="filterbar">
+      <div className="filterbar form-fields">
         {Object.entries({ vendor: 'Landscaping vendor', state: 'State', market: 'Market' }).map(([key, label]) =>
           <Select label={label} key={key} value={filters[key]} onChange={value => change(key, value)}
             options={[{ value: '', label: 'All' }, ...(data?.choices[key] ?? [])]} />)}
         <Select label="Assignment status" value={filters.status} onChange={value => change('status', value)}
           options={[{ value: '', label: 'All' }, { value: 'assigned', label: 'Assigned' }, { value: 'unassigned', label: 'Unassigned' }]} />
       </div>
-      <form className="filterbar" onSubmit={event => {
+      <form className="filterbar form-fields" onSubmit={event => {
         event.preventDefault(); setQuery(input.trim()); setPage(1)
       }}>
         <label className="select-control">Find store on map<input name="store" maxLength={120}
@@ -79,7 +79,7 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
         <Button type="submit">Find store</Button>
         <Button type="button" onClick={() => { setInput(''); setQuery(''); setPage(1) }}>Clear search</Button>
       </form>
-      <div className="filterbar">
+      <div className="filterbar form-fields">
         <label><input type="checkbox" checked={dots || !!query} disabled={!!query} onChange={event => setDots(event.target.checked)} /> Store dots</label>
         {Object.entries({ territories: 'Vendor territory shading', labels: 'Vendor labels', unassigned: 'Unassigned stores' })
           .map(([key, label]) => <label key={key}><input type="checkbox" checked={filters[key]}
@@ -168,7 +168,7 @@ function LandscapingImport({ path, onExpired, onSaved }) {
     }
   }
   return <>
-    <div className="filterbar">
+    <div className="filterbar form-fields">
       <label className="select-control">Landscaping workbook<input type="file" accept=".xlsx,.xls,.xlsm,.csv" disabled={busy}
         onChange={event => {
           const next = event.target.files[0]
@@ -179,7 +179,7 @@ function LandscapingImport({ path, onExpired, onSaved }) {
       {file && !result && <Button disabled={busy} onClick={() => replaceFile(null)}>Cancel landscaping import</Button>}
       <Button disabled={!file?.size || busy || !!sheets} onClick={() => send('scan')}>Detect worksheets</Button>
     </div>
-    {sheets && <div className="filterbar">
+    {sheets && <div className="filterbar form-fields">
       <Select label="Workbook sheet" value={sheet} options={Object.keys(sheets)} disabled={busy}
         onChange={value => { setMappings(previous => ({ ...previous, [sheet]:mapping }))
           setSheet(value); setMapping(Object.hasOwn(mappings,value) ? mappings[value] : sheets[value].mapping); setPreview(null) }} />
@@ -263,7 +263,7 @@ function AssignmentForm({ row, vendors, path, onExpired, onClose, onSaved, onCha
       onChange(!!fields.get('new_vendor') || fields.get('vendor') !== (row.landscaping_vendor ?? '') ||
         fields.get('schedule') !== (row.landscaping_schedule ?? ''))
     }} onSubmit={save}>
-      <fieldset className="filterbar" disabled={busy}>
+      <fieldset className="filterbar form-fields" disabled={busy}>
       <label className="select-control">Assigned vendor<select aria-label="Assigned vendor" name="vendor" defaultValue={row.landscaping_vendor}>
         <option value="">Unassigned</option>
         {vendors.filter(vendor => vendor !== 'Unassigned').map(vendor => <option key={vendor}>{vendor}</option>)}

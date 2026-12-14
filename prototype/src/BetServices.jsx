@@ -28,16 +28,18 @@ export default function BetServices({ workspace, onExpired, navigate, initial, r
       <Button destination="Areas & Maps" onClick={() => navigate('Areas & Maps', '', {layer:'bet'})}>BET territories</Button>
       <Button destination="BET Scheduler" navigate={navigate}>BET scheduling and routes</Button>
     </nav>
-    <div className="filterbar">
-      <form className="filterbar" onSubmit={event => {
+    <div>
+      <form className="filterbar form-fields service-year" onSubmit={event => {
         event.preventDefault(); setYear(String(new FormData(event.currentTarget).get('year'))); setOwner('')
       }}>
         <label className="select-control">Service year<input name="year" type="number" min="2000" max="2200"
           required defaultValue={year || data?.year || new Date().getFullYear()} /></label>
         <Button type="submit">Load service year</Button>
       </form>
+      <div className="directory-tabs" role="group" aria-label="BET service views">
       {Object.values(sections).map(label => <Button key={label} aria-pressed={tab === label}
         variant={tab === label ? 'primary' : 'secondary'} onClick={() => setTab(label)}>{label}</Button>)}
+      </div>
     </div>
     {!data || (year && String(data.year) !== year) ? <Pending error={error} /> : tab === 'Overview' ? <>
       <ProgressCards totals={data.totals} />
@@ -109,7 +111,7 @@ function HistoricalCredit({ data, base, revision, onExpired }) {
 
 function ProgressCards({ totals }) {
   if (!totals) return null
-  return <div className="stats">{[
+  return <div className="stats service-metrics">{[
     ['Power washing', totals.power_washing_applicable_completed + ' / ' + totals.power_washing_expected, 'blue'],
     ['Lot striping', totals.lot_striping_applicable_completed + ' / ' + totals.lot_striping_expected, 'teal'],
     ['Both complete', totals.both_complete, 'green'], ['Total services completed', totals.total_services_completed, 'violet'],
