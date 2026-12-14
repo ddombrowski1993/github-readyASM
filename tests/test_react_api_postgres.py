@@ -14143,3 +14143,168 @@ def test_schedule_editor_links_follow_service_switches(api_environment):
             row, = client.get(path, params=params | {"group": group}).json()["rows"]
             assert "editor_id" not in row
         assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403
+
+
+def seed_store_territory(engine):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.stores set store_number='4101' where id=1;
+            insert into fp_member.stores(store_number,city,state,latitude,longitude,active,created_at,updated_at)
+            values ('4201','Dayton','OH',39.76,-84.19,true,now(),now()),
+                   ('4202','Cincinnati','OH',39.10,-84.51,true,now(),now()),
+                   ('4203','Cleveland','OH',41.50,-81.69,true,now(),now()),
+                   ('4204','Canton','OH',40.79,-81.38,true,now(),now()),
+                   ('4205','Akron','OH',41.08,-81.52,true,now(),now()),
+                   ('4206','Unknown','OH',null,null,true,now(),now()),
+                   ('4207','Inactive','OH',41.08,-81.52,false,now(),now());
+        """)
+
+
+def test_store_territory_release(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_store_territory(api_environment)
+    origin = 'https://field-planner.example.test'
+    path = '/api/workspaces/3/stores/territory'
+    with TestClient(create_app(), base_url=origin, headers={'Origin':origin}) as client:
+        def login(user):
+            assert client.post('/api/login', json={'identifier':user, 'password':'test-password'}).is_success
+        login('member')
+        assert client.get(path.replace('/3/', '/4/')).status_code == 403
+        data = client.get(path).json()
+        assert [r['metro'] for r in data['stores']] == [
+            'Columbus, OH','Dayton, OH','Cincinnati, OH','Cleveland, OH','Akron/Canton, OH','Akron/Canton, OH',None]
+        body = dict(ids=[1, 2], version=data['version'])
+        assert client.post(path, json=dict(body, action='review', ids=[1,1])).status_code == 400
+        assert client.post(path, json=dict(body, action='review', ids=[8])).status_code == 400
+        preview = client.post(path, json=dict(body, action='review')).json()
+        assert preview['counts'] == {'PMT':1,'BET':1,'Calibration':0}
+        xlsx = client.post(path, json=dict(body, action='download'))
+        sheet = load_workbook(BytesIO(xlsx.content)).active
+        assert [row[0] for row in list(sheet.values)[1:]] == ['4101','4201']
+        assert client.post('/api/workspaces/3/store-import/preview?name=handoff.xlsx',
+                           content=xlsx.content, headers={'Content-Type':'application/octet-stream'}).json()['replacement']['total'] == 5
+        save = dict(body, action='apply', review=preview['version'])
+        assert client.post(path, json=save).status_code == 400
+        save['confirm'] = True
+        assert client.post(path, json=dict(save, ids=[2])).status_code == 409
+        login('manager')
+        assert client.post(path, json=save).status_code == 403
+        login('member')
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set latitude=40.15 where id=1")
+        assert client.post(path, json=save).status_code == 409
+        save['version'] = client.get(path).json()['version']
+        save['review'] = client.post(path, json=dict(save, action='review')).json()['version']
+        assert client.post(path, json=save).json() == {'released':2,'remaining':5}
+        assert client.post(path, json=save).status_code == 409
+        with api_environment.begin() as conn:
+            assert conn.exec_driver_sql('select active,assigned_pmt_employee_id,assigned_brand_team_id from fp_member.stores where id=1').one() == (False,None,None)
+            assert conn.exec_driver_sql('select status from fp_member.schedule_items where store_id=1').scalar() == 'Scheduled'
+            assert conn.exec_driver_sql('select active from fp_outside.stores where id=1').scalar()
+        undo = '/api/workspaces/3/undo'
+        version = client.get(undo).json()['version']
+        assert client.post(undo, json={'version':version,'confirmation':'UNDO'}).is_success
+        assert len(client.get(path).json()['stores']) == 7
+
+
+def test_store_territory_browser(api_environment, monkeypatch):
+    seed_store_territory(api_environment)
+    run_browser_workflow(monkeypatch, 'store_territory.cjs')
+
+
+def seed_sharing(engine):
+    seed_store_territory(engine)
+    with engine.begin() as conn:
+        sql = Path('database_migrations/asm_store_transfers.sql').read_text()
+        conn.exec_driver_sql(sql)
+        conn.exec_driver_sql(sql)
+        conn.exec_driver_sql("""
+            insert into public.fp_asm_members values (3,'OH'),(4,'OH'),(2,'another group');
+            update fp_outside.stores set store_number='5100';
+            update fp_member.employees set employee_number='PM123' where id=1;
+            insert into fp_outside.employees(full_name,employee_number,role,active,created_at,updated_at)
+            values ('Another employee','321','PMT',true,now(),now()),('Local PMT','PM123','PMT',true,now(),now());
+        """)
+
+
+def test_asm_transfers(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_sharing(api_environment)
+    origin = 'https://field-planner.example.test'
+    with TestClient(create_app(), base_url=origin, headers={'Origin':origin}) as client:
+        def login(name,number):
+            assert client.post('/api/login', json={'identifier':name,'password':'test-password'}).is_success
+            return f'/api/workspaces/{number}/stores/territory'
+        def send(path,op,**kw):
+            return client.post(path,json=dict(action='handoff',operation=op,**kw))
+        def apply(path,op,**kw):
+            preview = send(path,op,**kw)
+            assert preview.is_success,preview.text
+            response = send(path,op,**kw,review=preview.json()['review'],confirm=True)
+            assert response.is_success,response.text
+            return response.json()['batch']
+        src = login('member',3)
+        assert len(client.get(src+'?view=all').json()['stores'])==8
+        assert len(client.get(src+'?view=inactive').json()['stores'])==1
+        assert send(src,'transfer',ids=[1],recipient=2).status_code==403
+        offer = apply(src,'transfer',ids=[1],recipient=4,retain=True)
+        assert send(src,'pool',ids=[1]).status_code==409
+        def replace(numbers):
+            content=('Store Number,City\n'+''.join(n+',Test\n' for n in numbers)).encode()
+            path='/api/workspaces/3/store-import/'
+            headers={'Content-Type':'application/octet-stream'}
+            params={'name':'stores.csv'}
+            scan=client.post(path+'preview',content=content,params=params,headers=headers).json()
+            assert scan['replacement']['active_after']==len(numbers)
+            params.update(fingerprint=scan['fingerprint'],replace='true',confirm_replace='true',
+                          replacement_version=scan['replacement']['version'])
+            return client.post(path+'apply',content=content,params=params,headers=headers)
+        assert replace(['4201']).status_code==409
+        assert len(client.get(src).json()['stores'])==7
+        bad = login('manager',2)
+        assert client.get(bad+'?view=transfers').json()['batches']==[]
+        assert send(bad,'accept',batch=offer).status_code==403
+        dst = login('outside',4)
+        details = send(dst,'accept',batch=offer).json()
+        assert details['rows'][0]['scheduled']==1 and details['target_after']==2
+        assert 'retained' in details['rows'][0]['assignments']
+        assert 'unassigned' in details['rows'][0]['assignments']
+        apply(dst,'accept',batch=offer)
+        assert send(dst,'accept',batch=offer).status_code==403
+        with api_environment.begin() as c:
+            assert c.exec_driver_sql("select assigned_pmt_employee_id,assigned_brand_team_id from fp_outside.stores where store_number='4101'").one()==(2,None)
+            assert c.exec_driver_sql('select active,assigned_pmt_employee_id from fp_member.stores where id=1').one()==(False,1)
+            assert c.exec_driver_sql('select status from fp_member.schedule_items where store_id=1').scalar()=='Scheduled'
+        src = login('member',3)
+        assert replace(['4101']).status_code==409
+        dst = login('outside',4)
+        apply(dst,'reverse',batch=offer)
+        src = login('member',3)
+        pool = apply(src,'pool',ids=[2,3])
+        assert len(client.get(src).json()['stores'])==5
+        assert send(src,'claim',batch=pool).status_code==403
+        assert replace(['4201']).status_code==409
+        assert len(client.get(src+'?view=inactive').json()['stores'])==1
+        dst = login('outside',4)
+        assert len(client.get(dst+'?view=transfers').json()['batches'])==2
+        apply(dst,'claim',batch=pool)
+        with api_environment.begin() as c:
+            c.exec_driver_sql("update fp_outside.stores set city='Edited' where store_number='4201'")
+        assert send(dst,'reverse',batch=pool).status_code==409
+        src = login('member',3)
+        apply(src,'return',batch=apply(src,'pool',ids=[4]))
+        apply(src,'cancel',batch=apply(src,'transfer',ids=[4],recipient=4))
+        decline = apply(src,'transfer',ids=[4],recipient=4)
+        dst = login('outside',4)
+        apply(dst,'decline',batch=decline)
+        assert len(client.get(dst).json()['stores'])==3
+
+
+def test_asm_transfer_browser(api_environment, monkeypatch):
+    seed_sharing(api_environment)
+    run_browser_workflow(monkeypatch, 'asm_transfers.cjs')

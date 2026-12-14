@@ -140,6 +140,8 @@ def required(path, params):
             modules.add(DASHBOARD_TABLES.get(params.get("table", default.get(parts[-1]))))
     if root == "pmt-planning" and len(parts) > 1 and (parts[1].startswith("rotation") or parts[1] in {"priority", "apply-priority"}):
         modules.add(CARRYOVER)
+    if root == "stores" and parts[1:2] == ["territory"]:
+        modules.add(MAPS)
     if root == "stores" and "related" in parts:
         modules.add("View Schedule" if parts[-1] == "schedule" else PATHS.get(parts[-1]))
     return modules - {None}

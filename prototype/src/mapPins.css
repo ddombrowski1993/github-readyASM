@@ -8,3 +8,12 @@
 .field-map-dot.target{background:radial-gradient(circle,var(--map-marker) 0 35%,white 39%);border-color:var(--map-marker)}
 .field-map-dot.diamond{border-radius:2px;transform:rotate(45deg)}
 .map-controls .map-stepper{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.metro-badge{display:grid;place-items:center;box-sizing:border-box;height:52px;width:52px;border:3px solid white;border-radius:50%;background:#204876;color:white;box-shadow:0 2px 10px #13233966;font:800 15px/1 system-ui}
+.metro-badge.picked{background:#047857;outline:3px solid #34d399}
+.metro-badge.partial{background:#9a4306;font-size:12px}
+.metro-badge b{position:absolute;top:52px;padding:3px 6px;background:#fffffff5;color:#182f4c;border-radius:6px;white-space:nowrap;font:700 12px/1.2 system-ui;box-shadow:0 1px 4px #13233940}
+.territory-totals{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.territory-totals span{display:grid;flex:1 1 100px;gap:3px;background:var(--base);border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--muted)}
+.territory-totals b{font-size:22px;color:var(--ink)}
+.territory-totals span:last-child{border-color:#10b981}
+.territory-planner .button[aria-pressed=true]{background:#047857;color:white;border-color:#047857}

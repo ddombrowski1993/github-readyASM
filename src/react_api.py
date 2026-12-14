@@ -1078,6 +1078,53 @@ def directory_mapping_status(request, session, kind):
     return {"mapping_storage":status if status in {"database","temporary","readonly"} else "unavailable"}
 
 
+def store_territory(request, payload=None):
+    from src.react_stores import workspace_territory
+    from src import asm_transfers
+
+    actor, slug, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if payload is not None:
+            actor = confirm_workspace_access(request, session, actor, slug)
+        action = payload.get("action") if payload is not None else "map"
+        if action == "apply" and str(actor["id"]) != request.path_params["workspace"]:
+            raise ApiError(403, "Only the owner can release stores from this workspace.")
+        try:
+            view = request.query_params.get("view", "own")
+            own = str(actor["id"]) == request.path_params["workspace"]
+            if not own and (view != "own" or action == "handoff"):
+                raise ApiError(403, "Open your own workspace to manage ownership.")
+            if action == "handoff":
+                result = asm_transfers.handoff(session, actor["id"], payload)
+                if payload.get("confirm") is True:
+                    session.commit()
+                return safe_json(result)
+            if payload is None and view != "own":
+                result = (asm_transfers.directory(session, actor["id"]) if view == "transfers"
+                          else asm_transfers.inventory(session, actor, view))
+                return safe_json(result)
+            result = workspace_territory(session, schema, actor, payload)
+            if action == "download":
+                return register_export(result, "xlsx", "store_handoff")
+            if action == "apply":
+                asm_transfers.guard_inventory(session)
+                session.commit()
+            return safe_json(result)
+        except PermissionError as error:
+            raise ApiError(403, str(error)) from None
+        except IntegrityError:
+            raise ApiError(409, "The receiving inventory changed. Review again.") from None
+        except territories.TerritoryConflict as error:
+            raise ApiError(409, str(error)) from None
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+
+
+async def territory_request(request):
+    require_origin(request)
+    return await run_in_threadpool(store_territory, request, await json_payload(request, limit=256 * 1024))
+
+
 def store_register(request):
     from src.react_stores import EXPORT_COLUMNS, store_filter_options, store_list
     from src.store_service_rules import STORE_SERVICE_TYPES
@@ -1191,6 +1238,8 @@ def process_store_form(request, payload, locate=False):
             if locate:
                 return JSONResponse(react_stores.lookup_coordinates(session, payload))
             result = react_stores.save(session, payload, actor["email"] or actor["username"], request.path_params.get("record"))
+            from src.asm_transfers import guard_inventory
+            guard_inventory(session)
             if result is None:
                 raise ApiError(404, "Store not found.")
             session.commit()
@@ -1277,6 +1326,8 @@ def workspace_undo(request, payload=None):
                 return Response(result, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                 headers={"Content-Disposition": f'attachment; filename="prior_{name}_{int(export.split("-")[-1])}.xlsx"'})
             if payload is not None:
+                from src.asm_transfers import guard_inventory
+                guard_inventory(session)
                 session.commit()
     except PermissionError as error:
         raise ApiError(403, str(error)) from None
@@ -5037,6 +5088,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/employee-teams", employee_team_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-teams/{record:int}", employee_team_write, methods=["PATCH"]),
         Route("/api/workspaces/{workspace}/store-register", store_register),
+        Route("/api/workspaces/{workspace}/stores/territory", store_territory),
+        Route("/api/workspaces/{workspace}/stores/territory", territory_request, methods=["POST"]),
         Route("/api/workspaces/{workspace}/store-import/result", workbook_result),
         Route("/api/workspaces/{workspace}/employee-import/result", partial(workbook_result, kind="employees")),
         Route("/api/workspaces/{workspace}/store-import/patterns", store_import_patterns),

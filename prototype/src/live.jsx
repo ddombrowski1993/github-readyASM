@@ -5,6 +5,7 @@ import React, { lazy, Suspense, useEffect, useState } from 'react'
 import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, MapPin, Store, Users } from 'lucide-react'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
+const StoreTerritory = lazy(() => import('./StoreTerritory'))
 const ManagedMap = lazy(() => import('./ManagedMap'))
 const DashboardCharts = lazy(() => import('./dashboardCharts'))
 const DashboardEquipment = lazy(() => import('./DashboardEquipment'))
@@ -457,7 +458,7 @@ function DirectoryTable({ rows, employees, inactive, order, onSort, onEdit }) {
 
 const directoryDefaults = { city: '', status: '', service: '', activity: 'active', role: '', team: '' }
 
-export function LiveDirectory({ workspace, name, kind, role, onExpired, initial, rememberView, keepDirectory, navigate }) {
+export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExpired, initial, rememberView, keepDirectory, navigate }) {
   const [ownership,showOwnership]=useState(initial?.view==='ownership')
   const [area,setArea]=useState('')
   const [owners,setOwners]=useState([])
@@ -486,6 +487,8 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
   const [inactiveEmployees, setInactiveEmployees] = useState(initial?.view === 'inactive')
   const enabled = useEnabled()
   const [mapOpen, setMapOpen] = useState(false)
+  const [territoryView,setTerritoryView] = useState('own')
+  const [planning, setPlanning] = useState(false)
   const canReviewAddresses = kind === 'stores' && enabled('GPS Activity & Store Visits') && ['Manager','Admin'].includes(role)
   const [addressReview, showAddresses] = useState(false)
   const [showHomes, setShowHomes] = useState(null)
@@ -531,9 +534,9 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
   const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
   const switcher = !employees && ['Manager', 'Admin'].includes(role) && <div className="store-scope" role="group" aria-label="Store directory scope">
     <Select label="Store scope" value={managed ? area ? 'area:'+area : 'all' : 'local'}
-      options={[{value:'local',label:'My Stores · '+name},{value:'all',label:'Managed areas only · excludes my stores'},
+      options={[{value:'local',label:(ownWorkspace?'My Stores · ':'Workspace · ')+name},{value:'all',label:'Managed areas only · excludes my stores'},
         ...owners.map(owner=>({value:'area:'+owner,label:owner+' (read-only)'}))]}
-      onChange={value=>{setArea(value.startsWith('area:')?value.slice(5):'');setManaged(value!=='local')}}/>
+      onChange={value=>{setPlanning(false);setArea(value.startsWith('area:')?value.slice(5):'');setManaged(value!=='local')}}/>
   </div>
   const employeeViews = employees && <div className="directory-tabs" role="group" aria-label="Employee views">
     <Button variant={browsing && !inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={browsing && !inactiveEmployees}
@@ -560,13 +563,28 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
       <Button destination="PMT Monthly Scheduler" navigate={navigate}>Review PMT monthly targets</Button>
     </div> : <>
       <div className="filterbar">
+        {enabled('Areas & Maps') && <Button variant="primary" icon={MapPin} aria-expanded={planning} onClick={() => {
+          setTerritoryView('own'); setPlanning(!planning); setMapOpen(false); setManaged(false); setArea('')
+        }}>{planning ? 'Close territory planner' : ownWorkspace ? 'My stores map' : 'Workspace store map'}</Button>}
         {enabled('Areas & Maps') && (['Manager', 'Admin'].includes(role)
-          ? <Button variant="primary" icon={MapPin} aria-expanded={mapOpen} onClick={() => setMapOpen(!mapOpen)}>{mapOpen ? 'Close store map' : 'Map all stores'}</Button>
+          ? <Button variant="primary" icon={MapPin} aria-expanded={mapOpen} onClick={() => {setPlanning(false); setMapOpen(!mapOpen)}}>{mapOpen ? 'Close store map' : 'Map all stores'}</Button>
           : <Button icon={MapPin} onClick={() => navigate('Areas & Maps', '', { view: 'overview' })}>Map all stores</Button>)}
-        {switcher}
+        {!planning && switcher}
+        {!showImport && browsing && <Button onClick={() => { setPlanning(false); setMapOpen(false); setImportMounted(true); setShowImport(true) }}>Upload new store list</Button>}
+        {ownWorkspace && !planning && enabled('Areas & Maps') && <Button onClick={() => {
+          setTerritoryView('pending'); setPlanning(true); setMapOpen(false); setManaged(false); setArea('')
+        }}>Pending Transfers</Button>}
         <Button aria-expanded={ownership} onClick={()=>showOwnership(!ownership)}>ASM Ownership</Button>
         <Button destination="Areas & Maps" navigate={navigate}>Edit service assignments</Button>
       </div>
+      {planning && notice && <p role="status">{notice}</p>}
+      {planning && enabled('Areas & Maps') && <Suspense fallback={<Pending />}>
+        <StoreTerritory view={territoryView} setView={setTerritoryView} key={revision} workspace={workspace} own={ownWorkspace} name={name} onExpired={onExpired}
+          canSave={!edit && !showImport} onRefresh={result => {
+            setNotice(result?.message || (result ? result.released + (result.released===1?' store':' stores') + ' released · ' + result.remaining + ' active stores remain.' : ''))
+            setRequest(r=>({...r,page:1})); setRevision(v => v + 1)
+          }} />
+      </Suspense>}
       {mapOpen && enabled('Areas & Maps') && <Suspense fallback={<Pending />}>
         <ManagedMap workspace={workspace} onExpired={onExpired} includeOwn />
       </Suspense>}
@@ -574,11 +592,11 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
         <h2>ASM Ownership</h2>
         <p>Current inventory · {name}. Store records belong to the selected workspace. Changing service assignments does not transfer records between areas.</p>
         {['Manager','Admin'].includes(role) && <p>Choose Managed areas only to see the areas you oversee. Map all stores also includes your own workspace. Use Workspace above to edit a permitted inventory.</p>}
-        <p>Store transfers are unavailable here. Deactivating a store or releasing a managed account does not transfer ownership.</p>
+        <p>Use your own stores map to plan a handoff. Releasing stores removes them from your active list. Send a direct transfer, release to your group’s pool or remove locally and hand off a workbook.</p>
       </section>}
     </>}
     {employeeViews}
-    {notice && <p role="status">{notice}</p>}
+    {!planning && notice && <p role="status">{notice}</p>}
     {managed && (employees ? <ManagedEmployees onExpired={onExpired} /> : <ManagedStores key={area} owner={area} onOwners={setOwners} onExpired={onExpired} />)}
     {teamsMounted && <div hidden={!showTeams}>
       <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense>
@@ -613,7 +631,7 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
     {browsing && canReviewAddresses && addressReview && <Suspense fallback={<Pending/>}>
       <StoreAddresses key={workspace+':'+revision} workspace={workspace} onExpired={onExpired} onSaved={()=>setRevision(v=>v+1)}/>
     </Suspense>}
-    {browsing && <Panel title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}
+    {browsing && !planning && <Panel title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}
       action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
       {employees && data?.options && <div className="filterbar">
         {!inactiveEmployees && <Select label="Directory status" value={filters.activity}

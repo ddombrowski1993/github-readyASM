@@ -350,6 +350,11 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       <Button disabled={busy} onClick={downloadMappings}>Back up saved mappings</Button>
       <small>Includes mapping names and column headers. Keep this file private.</small>
     </div>}
+    {!employees && <div className="store-import-mode">
+      <strong>Update or replace your active stores</strong>
+      <p>Leave replacement off to add or update stores. For a complete new territory list, select replacement and scan the workbook to review removals before saving.</p>
+      <label><input type="checkbox" checked={replace} disabled={busy || !!pending || !!result || !!receipt} onChange={event => { setReplace(event.target.checked); setConfirmReplace(false) }} /> Replace active store list</label>
+    </div>}
     <div className="filterbar">
       <label className="select-control">{title} workbook<input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy || !!pending}
         onChange={event => selectFile(event.target.files[0] || null)} /></label>
@@ -455,10 +460,11 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         {!employees && Object.keys(mapping).some(key => mapping[key] && (key.startsWith('assigned_') || key.endsWith('_team'))) &&
           <label><input type="checkbox" checked={clearBlanks} disabled={busy || mappingChanged}
             onChange={event => setClearBlanks(event.target.checked)} /> Clear existing assignments where mapped assignment cells are blank</label>}
-        {!employees && <label><input type="checkbox" checked={replace} disabled={busy} onChange={event => { setReplace(event.target.checked); setConfirmReplace(false) }} /> Replace active store list</label>}
+
         {!employees && replace && (!preview.replacement ? <p role="alert">Correct invalid store numbers and update the preview before replacing the list.</p> : <section aria-label="Active stores absent from workbook">
           <h3>{preview.replacement.total} active stores absent from this workbook</h3>
-          <p>Replacement deactivates these stores and clears their assignments. This count excludes status or assignment changes on uploaded rows.</p>
+          <p><strong>{preview.active_stores} → {preview.replacement.active_after} active stores after replacement</strong></p>
+          <p>Replacement deactivates these stores and clears their assignments. Scheduled records and history stay in this workspace. This count excludes status or assignment changes on uploaded rows.</p>
           <div className="import-counts">{Object.entries(preview.replacement.counts).map(([service,count]) =>
             <span key={service}><b>{count}</b>{service} assignments cleared</span>)}</div>
           {preview.replacement.total > 25 && <p>Showing the first 25 affected stores.</p>}

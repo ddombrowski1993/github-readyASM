@@ -31,7 +31,7 @@ const origin = 'http://127.0.0.1:' + port
    await label('Mapping name').waitFor()
  }
  await button('ASM Ownership').click()
- await p.getByText(/Store transfers are unavailable/).waitFor()
+ await p.getByText(/Send a direct transfer/).waitFor()
  if(user==='member') assert.equal(await p.getByRole('combobox',{name:'Store scope',exact:true}).count(),0)
  else {
    await p.getByRole('combobox',{name:'Store scope',exact:true}).selectOption('all')

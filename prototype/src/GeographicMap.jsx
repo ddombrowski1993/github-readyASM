@@ -60,7 +60,7 @@ function validColor(value) {
 export default function GeographicMap({
   stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, title,
   onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
-  onLine, numberFor, bases = [], clusterStores = false, focusStores = false, clickTolerance,
+  onLine, numberFor, bubbles, onBubble, bases = [], clusterStores = false, focusStores = false, clickTolerance,
 }) {
   const validBases = bases.filter(located)
   const account = React.useContext(PreferenceOwner)
@@ -180,7 +180,7 @@ export default function GeographicMap({
   }, [])
 
   function fit(bounds) {
-    if (bounds?.isValid()) mapRef.current?.fitBounds(bounds, { padding: [32, 32], maxZoom: 16 })
+    if (bounds?.isValid()) mapRef.current?.fitBounds(bounds, { padding: bubbles ? [70, 56] : [32, 32], maxZoom: 16 })
   }
 
   function storeBounds() {
@@ -241,7 +241,21 @@ export default function GeographicMap({
         .bindPopup(details).addTo(layers.markers)
     }
     const selectedIds = new Set(selected)
-    let points = showMarkers ? stores.filter(located) : []
+    if (bubbles && !drawing) {
+      for (const group of bubbles) {
+        const count = group.ids.filter(id => selectedIds.has(id)).length
+        const title = group.name + ' · ' + count + ' of ' + group.ids.length + ' selected'
+        const badge = document.createElement('span')
+        badge.className = 'metro-badge' + (count === group.ids.length ? ' picked' : count ? ' partial' : '')
+        const label = document.createElement('b')
+        label.textContent = group.name
+        badge.append(String(count && count < group.ids.length ? count + '/' + group.ids.length : group.ids.length), label)
+        L.marker(group.center, {title, alt:title, icon:L.divIcon({
+          className:'field-map-marker', html:badge, iconSize:[52,52]
+        })}).on('click', () => onBubble(group.ids)).addTo(layers.markers)
+      }
+    }
+    let points = showMarkers && (!bubbles || drawing) ? stores.filter(located) : []
     if (clusterStores && zoom < (points.length >= 500 ? 16 : 8)) {
       const buckets = new Map()
       for (const row of points) {
@@ -317,7 +331,7 @@ export default function GeographicMap({
       }
       activeFit.current = fitKey
     }
-  }, [routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
+  }, [bubbles, onBubble, routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
 
   useEffect(() => {
     const map = mapRef.current

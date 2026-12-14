@@ -217,13 +217,14 @@ def lookup_coordinates(session, data):
     return point
 
 
-def replacement_impact(schema, stores, *, full=False):
+def replacement_impact(schema, stores, *, full=False, session=None, lock=False):
     """Match the importer's absent-store cleanup, including both assignment levels."""
     digest = sha256(schema.encode())
     counts = {"PMT": 0, "BET": 0, "Calibration": 0}
-    preview = []
+    preview, ids = [], []
     total = 0
     for store in stores:
+        ids.append(store.id)
         total += 1
         assignments = [(store.assigned_pmt_employee_id, store.assigned_pmt_team_id),
                        (store.assigned_brand_employee_id, store.assigned_brand_team_id),
@@ -235,6 +236,18 @@ def replacement_impact(schema, stores, *, full=False):
         if full or total <= 25:
             preview.append({"Store": store.store_number, "Location": store.store_name, "City": store.city,
                             "Assignments cleared": ", ".join(affected) or "None"})
+    if session is not None and ids:
+        from collections import Counter
+        schedule = Counter()
+        jobs = session.execute(text("""select id,store_id,schedule_date,status,updated_at from schedule_items
+            where store_id=any(:ids) order by id""" + (" for update" if lock else "")), {"ids":ids})
+        for job in jobs:
+            digest.update(repr(job).encode())
+            schedule[job.store_id] += 1
+        for row, identifier in zip(preview, ids):
+            assignments = row.pop("Assignments cleared")
+            row["Scheduled records"] = schedule[identifier]
+            row["Assignments cleared"] = assignments
     return {"version": digest.hexdigest(), "total": total, "counts": counts, "rows": preview}
 
 
@@ -250,7 +263,12 @@ def replacement_preview(session, schema, mapped, *, full=False):
         from stores where active and store_number <> all(:numbers) order by id
     """)
     rows = session.execute(statement, {"numbers": list(numbers)}, execution_options={"yield_per":500})
-    return replacement_impact(schema, rows, full=full)
+    from src.imports import parse_active
+    result = replacement_impact(schema, rows, full=full, session=session)
+    incoming = {clean_store_number(row["store_number"]): parse_active(row.get("active"))
+                for row in mapped.to_dict("records")}
+    result["active_after"] = sum(incoming.values())
+    return result
 
 
 def import_workbook(session, schema, actor, mapped, mode, replace, geocode, *, clear_blanks=False,
@@ -267,7 +285,7 @@ def import_workbook(session, schema, actor, mapped, mode, replace, geocode, *, c
     has_assignments = any(column in mapped and mapped[column].str.strip().ne("").any()
                           for column in ("assigned_pmt", "assigned_brand", "assigned_calibration"))
     def validate(stores):
-        if replacement_impact(schema, stores)["version"] != replacement_version:
+        if replacement_impact(schema, stores, session=session, lock=True)["version"] != replacement_version:
             raise TerritoryConflict("The stores or assignments to deactivate changed. Scan the workbook again.")
 
     result = import_stores(mapped, replace_active=replace, update_mode=mode, geocode_missing=geocode,
@@ -275,6 +293,8 @@ def import_workbook(session, schema, actor, mapped, mode, replace, geocode, *, c
                            create_missing_assignment_employees=has_assignments and create_employees, workspace_session=session,
                            preserve_blank_assignments=not clear_blanks,
                            locate=workspace_geocoder(session) if geocode else None)
+    from src.asm_transfers import guard_inventory
+    guard_inventory(session)
     session.add(AuditLog(action_type="store import completed", table_name="stores",
                          description=f'{actor}: {result["created"]} created, {result["updated"]} updated, '
                                      f'{result["deactivated"]} deactivated, {result["skipped"]} skipped.'))
@@ -406,3 +426,55 @@ def save(session, data, actor, identifier=None):
             "assigned": any(getattr(store, f"assigned_{service}_{kind}_id") is not None
                             for service in ("pmt", "brand", "calibration") for kind in ("employee", "team")),
             "removed_stops": removed, "removed_backlog": backlog}
+
+
+def workspace_territory(session, schema, actor, payload):
+    """Preview a territory from one consistent inventory and revalidate before release."""
+    from src.imports import retire_workspace_store
+    from src.store_metros import group_stores
+
+    action = payload.get("action") if payload is not None else "map"
+    if payload is not None and action not in ("review", "download", "apply"):
+        raise ValueError("Choose a territory action.")
+    statement = select(Store).where(Store.active.is_(True)).order_by(Store.id)
+    if action == "apply":
+        if payload.get("confirm") is not True:
+            raise ValueError("Confirm the stores to release.")
+        if not session.scalar(text("select pg_try_advisory_xact_lock(hashtext(:key))"),
+                              {"key": "store-import:" + schema}):
+            raise TerritoryConflict("A store import is in progress. Refresh after it finishes.")
+        statement = statement.with_for_update()
+    stores = session.scalars(statement).all()
+    fields = ("id", "store_number", "store_name", "address", "city", "state", "zip", "latitude", "longitude")
+    rows = [{key: getattr(store, key) for key in fields} for store in stores]
+    digest = sha256(replacement_impact(schema, stores)["version"].encode())
+    digest.update(repr(rows).encode())
+    version = digest.hexdigest()
+    if action == "map":
+        return {"stores": group_stores(rows), "version": version}
+    if payload.get("version") != version:
+        raise TerritoryConflict("Your active list or assignments changed. Reload the map and review again.")
+    ids = payload.get("ids")
+    if not isinstance(ids, list) or not ids or any(type(i) is not int for i in ids):
+        raise ValueError("Select stores to release.")
+    selected = set(ids)
+    affected = [s for s in stores if s.id in selected]
+    if len(affected) != len(ids):
+        raise ValueError("Select each active store once from this workspace.")
+    if action == "download":
+        frame = pd.DataFrame([r for r in rows if r["id"] in selected]).drop(columns="id")
+        for key in frame.select_dtypes(include=["object", "string"]):
+            frame[key] = frame[key].map(lambda v: "'" + v if isinstance(v, str) and v.lstrip().startswith(('=', '+', '-', '@')) else v)
+        return frame
+    impact = replacement_impact(schema, affected, full=True, session=session, lock=action == "apply")
+    if action == "review":
+        return impact
+    if payload.get("review") != impact["version"]:
+        raise TerritoryConflict("The selection changed. Review the release again.")
+    track_directory_changes(session, "Release stores from active area")
+    for store in affected:
+        retire_workspace_store(store)
+    session.add(AuditLog(action_type="stores released from active area", table_name="stores",
+                         description=f'{actor["email"] or actor["username"]} released store IDs: '
+                                     + ", ".join(str(s.id) for s in affected)))
+    return {"released": len(affected), "remaining": len(stores) - len(affected)}

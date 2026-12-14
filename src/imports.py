@@ -377,6 +377,17 @@ def chunks(values, size=800):
         yield values[start:start + size]
 
 
+def retire_workspace_store(store):
+    """Remove from the active list without deleting the store or scheduled work."""
+    store.active = False
+    store.assigned_pmt_team_id = None
+    store.assigned_brand_team_id = None
+    store.assigned_calibration_team_id = None
+    store.assigned_pmt_employee_id = None
+    store.assigned_brand_employee_id = None
+    store.assigned_calibration_employee_id = None
+
+
 def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_missing=False,
                   create_missing_assignment_employees=False, *, workspace_session=None, locate=None,
                   preserve_blank_assignments=False, review_unmatched_sample_names=False,
@@ -611,8 +622,15 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
                 assign_if_allowed(store, "notes", first_value(row, "notes"), update_mode)
                 store.service_type = normalize_service_type(store.service_type)
                 if store.service_type in NON_FIELD_SERVICE_TYPES:
-                    clear_field_service_assignments(session, store)
-                    summary["review"].append(f"Row {idx + 2}: store {number} marked {store.service_type}; cleared field-service assignments.")
+                    if workspace_session is None:
+                        clear_field_service_assignments(session, store)
+                    else:
+                        # Directory imports must not rewrite published schedules or silently
+                        # strip an existing field assignment for a new service classification.
+                        if any(getattr(store, f"assigned_{service}_{kind}_id") is not None
+                               for service in ("pmt", "brand", "calibration") for kind in ("team", "employee")):
+                            raise ValueError(f"Review store {number} before importing. Remove conflicting service assignments or correct its service type.")
+                    summary["review"].append(f"Row {idx + 2}: store {number} marked {store.service_type}; no field-service assignments.")
                 store.store_status = store.store_status or "Not Started"
                 store.priority = store.priority or "Medium"
                 store.notes = store.notes or ""
@@ -631,13 +649,7 @@ def import_stores(df, replace_active=False, update_mode="fill_missing", geocode_
             if validate_replacement:
                 validate_replacement(stores_to_deactivate)
             for store in stores_to_deactivate:
-                store.active = False
-                store.assigned_pmt_team_id = None
-                store.assigned_brand_team_id = None
-                store.assigned_calibration_team_id = None
-                store.assigned_pmt_employee_id = None
-                store.assigned_brand_employee_id = None
-                store.assigned_calibration_employee_id = None
+                retire_workspace_store(store)
             summary["deactivated"] = len(stores_to_deactivate)
     if workspace_session is None:
         log_action("store import completed", "stores", description=str(summary))
