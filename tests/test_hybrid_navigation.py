@@ -227,6 +227,10 @@ def test_module_registry_covers_operational_api_routes():
     tree = ast.parse((Path(__file__).parents[1] / "src/react_api.py").read_text())
     shared = {"/api/" + name for name in ("health", "login", "register", "recover", "logout", "session",
                                           "modules", "{path:path}", "workspaces/{workspace}/stores/coordinates")}
+    # Shared downloads depend on every requested section's origin, checked in section_exports.generate.
+    from src.section_exports import MODULES as export_modules
+    assert export_modules["gps"] == modules.GPS and set(export_modules.values()) <= modules.MODULES
+    shared.add("/api/workspaces/{workspace}/section-export")
     paths = {node.args[0].value for node in ast.walk(tree)
              if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Route"
              and isinstance(node.args[0], ast.Constant) and node.args[0].value.startswith("/api/")}

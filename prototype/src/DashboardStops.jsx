@@ -1,3 +1,4 @@
+import {ToolAction} from './ToolExports'
 import React, { useEffect, useState } from 'react'
 import { Button, SearchBox } from './ui'
 import { Grid, Pager } from './workflows'
@@ -16,6 +17,7 @@ export default function DashboardStops({ workspace, month, scope, employee, peop
   return <section aria-label="PMT stop detail">
     <div className="filterbar">
       <SearchBox value={query} onChange={setQuery} placeholder="Search PMT stops…" />
+      <ToolAction name="stop_detail" params={{month,scope,employee,stops,q:filter}} disabled={query.trim()!==filter}/>
       <Button onClick={close}>Close stop detail</Button>
     </div>
     {!data ? <Pending error={error} /> : <>

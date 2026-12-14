@@ -310,3 +310,16 @@ def test_calendar_drilldown_reconciliation():
             daily = [d for d in result["gps.daily_activity"] if row["start"] <= d["date"] <= row["end"]]
             assert sum(d["miles"] or 0 for d in daily) == (row["miles"] or 0)
             assert sum(d["visits"] for d in daily) == row["visits"]
+
+
+def test_combined_store_time_and_visit_evidence():
+    result = calc([
+        event(1, 0, 10, kind="travel", miles=6),
+        event(2, 10, 60),
+        event(3, 40, 60, employee_id=2, vehicle="Truck 2"),
+    ])
+    store = result["gps.store_summary"][0]
+    assert store["minutes"] == 120 and store["elapsed_presence_minutes"] == 90
+    trip, stop, other = result["timeline"]
+    assert trip["session_id"] == stop["session_id"] != other["session_id"]
+    assert stop["inbound_miles"] == 6 and stop["miles"] is None

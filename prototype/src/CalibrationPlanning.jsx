@@ -1,3 +1,4 @@
+import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import { useDraftGuard } from './draftGuard'
 import ScheduleSteps from './ScheduleSteps'
@@ -191,14 +192,14 @@ function CalibrationPushback({ path, rows, workdays, onSaved, onExpired }) {
   </details>
 }
 
-function RunHistory({ runs, select }) {
-  const [query, setQuery] = useState('')
+function RunHistory({ runs, select, query, setQuery, action }) {
   const [page, setPage] = useState(1)
   const matches = runs.filter(row => [row.id, row.schedule_name, row.technician, row.status, row.start_date, row.end_date]
     .join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const current = Math.min(page, Math.max(1, Math.ceil(matches.length / 25)))
   return <details>
     <summary>Calibration schedule history ({runs.length})</summary>
+    {action}
     <div className="filterbar">
       <Field label="Search Calibration history" type="search" value={query}
         onChange={event => { setQuery(event.target.value); setPage(1) }} />
@@ -231,6 +232,9 @@ function PublishedCalibration({ workspace, revision, initialRun, rememberRun, st
   const path = run ? basePath + '/' + run.id : null
   const stops = useResource(path ? path + '?revision=' + stopRevision : null, onExpired)
   const stop = stops.data?.find(row => String(row.id) === item)
+  const [query,setQuery] = useState('')
+  const reports = scheduleReports(workspace,'calsaved',{run:run?.id,search:query,revision:stopRevision},
+    ['history',stops.data && 'schedule'], !!runs.data)
   function selectRun(value) {
     setSelection(value); setItem(''); setSaved(false); setDeleted(''); setPushed('')
   }
@@ -240,7 +244,7 @@ function PublishedCalibration({ workspace, revision, initialRun, rememberRun, st
     {deleted && <p role="status">{deleted}</p>}
     {pushed && <p role="status">{pushed}</p>}
     {!runs.data ? <Pending error={runs.error} /> : missing && runs.data.length ? null : !run ? <p>No Calibration schedules have been published yet.</p> : <>
-      <RunHistory runs={runs.data} select={selectRun} />
+      <RunHistory runs={runs.data} select={selectRun} query={query} setQuery={setQuery} action={reports.action('history')} />
       <div className="filterbar">
         <Select label="Calibration schedule run" value={String(run.id)} onChange={selectRun}
           options={runs.data.map(row => ({ value: String(row.id), label: row.schedule_name + ' · #' + row.id }))} />
@@ -273,6 +277,7 @@ function PublishedCalibration({ workspace, revision, initialRun, rememberRun, st
         message={'Permanently remove ' + run.schedule_name + ' and all its stops.'} onExpired={onExpired}
         onDeleted={result => { setSelection(''); rememberRun(''); setItem(''); setSaved(false); setRunRevision(value => value + 1)
           setDeleted('Calibration schedule deleted with ' + result.items + ' stop(s).') }} />
+      {reports.center}
     </>}
   </Panel>
 }
@@ -334,15 +339,19 @@ function WorkspaceCalibration({ workspace, navigate, onExpired, initialRun, reme
     setSettings(previous => ({ ...previous, [key]: value }))
     reset()
   }
+  const recipeFor = changes => ({
+    ...settings, end, employee: selected?.id, capacity: Number(settings.capacity), edits: changes,
+    latitude: settings.latitude === '' ? null : Number(settings.latitude),
+    longitude: settings.longitude === '' ? null : Number(settings.longitude),
+  })
+  const reports = scheduleReports(workspace,'caldraft',{recipe:recipeFor(edits),version:draft?.signature,
+    employee:selected?.id,start:settings.start,end},['rows','capacity',draft?.conflicts.length && 'conflicts'],
+    !!draft && !busy && !pending)
   async function run(action, changes = edits) {
     if (busy || (action !== 'draft' && pending)) return
     if (action === 'draft' && !changes.length && !discardable()) return
     setBusy(true); setProblem(''); setNotice('')
-    const recipe = {
-      ...settings, end, employee: selected?.id, capacity: Number(settings.capacity), edits: changes,
-      latitude: settings.latitude === '' ? null : Number(settings.latitude),
-      longitude: settings.longitude === '' ? null : Number(settings.longitude),
-    }
+    const recipe = recipeFor(changes)
     try {
       if (action === 'draft') {
         setDraft(await post(path + '/draft', recipe))
@@ -428,7 +437,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired, initialRun, reme
     </Panel>
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
-    {draft && <Panel id="review" title="Review Calibration draft" subtitle={'Route start · ' + draft.start_label}>
+    {draft && <Panel id="review" title="Review Calibration draft" action={reports.action('capacity')} subtitle={'Route start · ' + draft.start_label}>
       {draft.warning && <p role="status">{draft.warning}</p>}
       <div className="stats-grid">
         <Stat label="Assigned stores with coordinates" value={draft.eligible} icon={CalendarDays} tone="blue" />
@@ -443,6 +452,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired, initialRun, reme
         <Stat label="Estimated finish" value={draft.capacity.estimated_finish || 'Unavailable'} icon={CalendarDays} tone="teal" />
       </div>
       {draft.capacity.exceeds_range && <p role="status">At the selected capacity, the estimated finish is after the schedule end date.</p>}
+      {reports.heading('conflicts')}
       {!!draft.conflicts.length && <Grid rows={draft.conflicts} columns={{ store_number: 'Conflicting store', schedule_name: 'Saved schedule',
         schedule_date: 'Date', status: 'Status' }} />}
       <Grid rows={draft.rows.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10) }))} columns={draftColumns} />
@@ -472,6 +482,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired, initialRun, reme
             onClick={() => run('publish')}>Publish Calibration schedule</Button>
         </div>
       </>}
+      {reports.center}
     </Panel>}
     <PublishedCalibration initialRun={initialRun} rememberRun={rememberRun} key={revision} workspace={workspace} revision={revision} statuses={options.data.statuses}
       workdays={options.data.days} onExpired={onExpired} />

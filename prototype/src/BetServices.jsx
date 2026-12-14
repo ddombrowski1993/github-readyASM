@@ -1,3 +1,4 @@
+import {SectionActions, SectionCenter, catalogSections, exportFilters} from './SectionExports'
 import { ServiceForm } from './ServiceDrafts'
 import React, { useEffect, useState } from 'react'
 import { ClipboardCheck, Download } from 'lucide-react'
@@ -44,7 +45,7 @@ export default function BetServices({ workspace, onExpired, navigate, initial, r
     </div>
     {!data || (year && String(data.year) !== year) ? <Pending error={error} /> : tab === 'Overview' ? <>
       <ProgressCards totals={data.totals} />
-      <Panel title="Current territory progress">
+      <Panel title="Current territory progress" action={<SectionActions workspace={workspace} title="Current territory progress" id={"bet."+group} filters={{year:data.year}}/>}>
         <Select label="Group progress by" value={group} options={[{ value: 'teams', label: 'BET team or area' },
           { value: 'technicians', label: 'BET technician' }]} onChange={value => { setGroup(value); setOwner('') }} />
         <Grid id="owner_key" rows={data[group]} columns={progressColumns}
@@ -52,9 +53,10 @@ export default function BetServices({ workspace, onExpired, navigate, initial, r
         {owner && <OwnerDetails key={[data.year, group, owner].join(':')} data={data} base={base} group={group} owner={owner}
           revision={revision} onExpired={onExpired} onSaved={() => setRevision(value => value + 1)} />}
       </Panel>
-      <CreditTable title="Completed today" rows={data.today_credit} />
-      <CreditTable title="Work credited this service year" rows={data.annual_credit} />
+      <CreditTable action={<SectionActions workspace={workspace} title="Completed today" id="bet.today_credit" filters={{year:data.year}}/>} title="Completed today" rows={data.today_credit} />
+      <CreditTable action={<SectionActions workspace={workspace} title="Annual credit" id="bet.annual_credit" filters={{year:data.year}}/>} title="Work credited this service year" rows={data.annual_credit} />
       <HistoricalCredit key={data.year} data={data} base={base} revision={revision} onExpired={onExpired} />
+      <SectionCenter workspace={workspace} context="bet-progress" filters={{year:data.year}} sections={catalogSections('bet',['teams','technicians','today_credit','annual_credit'])}/>
     </> : tab === 'Completion history' ? <History key={data.year} data={data} base={base} onExpired={onExpired} />
     : tab === 'Service map' ? <ServiceMap key={data.year} data={data} base={base} revision={revision} onExpired={onExpired}
       onSaved={() => setRevision(value => value + 1)} />
@@ -73,7 +75,8 @@ function OwnerDetails({ data, base, group, owner, revision, onExpired, onSaved }
   const stores = data.stores.filter(row => row.bet_assigned && row.field_service &&
     row[group === 'teams' ? 'owner_key' : 'technician_key'] === owner)
   if (!totals) return null
-  return <Panel title={totals.owner_label} subtitle={totals.assigned_stores + ' assigned stores'}>
+  return <Panel title={totals.owner_label} action={<SectionActions workspace={base.split('/')[1]} title="Territory details" id="bet.owner"
+    filters={{year:data.year,group,owner,status:filter}}/>} subtitle={totals.assigned_stores + ' assigned stores'}>
     <ProgressCards totals={totals} />
     <ul>{Object.entries(data.services).map(([key, label]) => {
       const expected = totals[key + '_expected']
@@ -97,6 +100,7 @@ function HistoricalCredit({ data, base, revision, onExpired }) {
   const { data: report, error } = useResource(opened ? path : null, onExpired, true)
   return <details className="panel" onToggle={event => setOpened(event.currentTarget.open)}>
     <summary>Stores behind historical credit totals</summary>
+    {opened && <SectionActions workspace={base.split('/')[1]} title="Credit details" id="bet.history" filters={{year:data.year,voided:'false',credit,historical_service:service}}/>}
     {opened && <>
       <div className="filterbar">
         <Select label="Credited BET technician or team" value={credit} onChange={setCredit}
@@ -120,9 +124,9 @@ function ProgressCards({ totals }) {
   ].map(([label, value, tone]) => <Stat key={label} icon={ClipboardCheck} label={label} value={value} tone={tone} />)}</div>
 }
 
-function CreditTable({ title, rows }) {
+function CreditTable({ title, rows, action }) {
   const columns = Object.fromEntries(Object.keys(rows[0] ?? {}).map(label => [label, label]))
-  return <Panel title={title} subtitle="Credit uses the technician or team recorded when the work was completed.">
+  return <Panel title={title} action={action} subtitle="Credit uses the technician or team recorded when the work was completed.">
     <Grid rows={rows} columns={columns} />
   </Panel>
 }
@@ -139,7 +143,7 @@ function History({ data, base, onExpired }) {
     .map(([value, label]) => ({ value, label }))]
   const services = choices(data.services)
   return <>
-    <Panel title="Current-cycle store status">
+    <Panel title="Current-cycle store status" action={<SectionActions workspace={base.split('/')[1]} title="Store status" id="bet.stores" filters={exportFilters(params)}/>}>
       <div className="filterbar">
         <Select label="Current BET owner" value={filters.owner ?? ''} options={choices(report?.owners)} onChange={value => change('owner', value)} />
         <Select label="Current BET technician" value={filters.technician ?? ''} options={choices(report?.technicians)}
@@ -159,7 +163,7 @@ function History({ data, base, onExpired }) {
         <Download size={16} />Export store service status</a>}
       {report ? <HistoryGrid key={path} rows={report.current} /> : <Pending error={error} />}
     </Panel>
-    <Panel title="Completion history and audit">
+    <Panel title="Completion history and audit" action={<SectionActions workspace={base.split('/')[1]} title="Completion history" id="bet.history" filters={exportFilters(params)}/>}>
       <div className="filterbar">
         <Select label="Completion date range" value={filters.period ?? 'Current BET Cycle'}
           options={report?.periods ?? ['Current BET Cycle']} onChange={value => {
@@ -184,10 +188,11 @@ function History({ data, base, onExpired }) {
       {!error && report && <a className="button secondary" href={'/api/' + path + '&format=history'}>
         <Download size={16} />Export completion history</a>}
       {report && <>
-        <CreditTable title="Historical work credited" rows={report.productivity} />
+        <CreditTable action={<SectionActions workspace={base.split('/')[1]} title="Historical work credited" id="bet.productivity" filters={exportFilters(params)}/>} title="Historical work credited" rows={report.productivity} />
         <HistoryGrid key={path} rows={report.audit} />
       </>}
     </Panel>
+    <SectionCenter workspace={base.split('/')[1]} context="bet-history" filters={exportFilters(params)} sections={catalogSections('bet',['stores','history','productivity'])}/>
   </>
 }
 
@@ -212,7 +217,7 @@ function ServiceMap({ data, base, revision, onExpired, onSaved }) {
   const row = map?.stores.find(store => String(store.id) === selected) ?? map?.stores[0]
   const mode = filters.mode ?? 'Overall Completion'
   const missing = map?.stores.filter(store => !located(store)).length ?? 0
-  return <Panel title="BET service map">
+  return <Panel title="BET service map" action={<SectionActions workspace={base.split('/')[1]} title="Service map stores" id="bet.map" filters={exportFilters(params)}/>}>
     <div className="filterbar">
       <Select label="Map BET owner" value={filters.owner ?? ''} options={options(map?.owners)} onChange={value => change('owner', value)} />
       <Select label="Map BET technician" value={filters.technician ?? ''} options={options(map?.technicians)}

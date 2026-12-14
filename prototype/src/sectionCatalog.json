@@ -1,0 +1,165 @@
+{
+  "equipment": {
+    "module": "equipment",
+    "views": {
+      "workload": "team", "scheduled": "team", "person": "team",
+      "vendors": "performance", "dispatch": "performance", "remaining": "incomplete",
+      "overall": "outstanding", "matrix": "outstanding", "breakdown": "outstanding", "open": "outstanding",
+      "peer": "history", "earlier": "planned", "priorities": "planned", "detail": "planned"
+    },
+    "titles": {
+      "release": "Work order completion by release month",
+      "coverage": "Reporting coverage",
+      "comparisons": "Workload and completion",
+      "hierarchy": "Management hierarchy",
+      "director": "Director performance",
+      "rsm": "RSM performance",
+      "asm": "ASM performance",
+      "equipment": "Equipment performance",
+      "technician": "Technician performance",
+      "orders": "Equipment work orders",
+      "team": "Team rankings",
+      "workload": "Work-order volume by technician",
+      "scheduled": "Scheduled-store progress by technician",
+      "performance": "Performance ranking",
+      "vendors": "Vendor analysis",
+      "dispatch": "Dispatch month trends",
+      "incomplete": "Incomplete stores and work orders",
+      "remaining": "Remaining work by technician",
+      "outstanding": "Outstanding work by equipment",
+      "overall": "Overall equipment",
+      "matrix": "Equipment performance matrix",
+      "breakdown": "Technician equipment comparison",
+      "open": "Outstanding equipment work orders",
+      "history": "Snapshot history",
+      "planned": "PMT monthly progress",
+      "earlier": "Earlier unfinished months",
+      "priorities": "Operational priorities",
+      "detail": "Schedule detail",
+      "references": "Organization reference discrepancies",
+      "store": "Store detail",
+      "person": "Technician drill-down",
+      "peer": "Snapshot comparison"
+    }
+  },
+  "orders": {
+    "module": "Work Order Analytics",
+    "views": {
+      "outcomes": "technician", "technician_detail": "technician", "repeats": "cancellations",
+      "summary": "category", "subcategories": "category", "services": "category", "category_detail": "category"
+    },
+    "titles": {
+      "overview": "Work order overview",
+      "detail": "Work Order Explorer",
+      "technician": "Work order technician performance",
+      "outcomes": "Work order outcomes by technician",
+      "category": "Category overview",
+      "summary": "Categories, subcategories and services",
+      "duration": "Duration status and exceptions",
+      "cancellations": "Cancellations by store",
+      "repeats": "Stores with repeat cancellations",
+      "changes": "Daily work-order changes",
+      "history": "Upload history",
+      "subcategories": "Subcategories",
+      "services": "Line of service",
+      "category_detail": "Category work orders",
+      "technician_detail": "Technician work orders"
+    }
+  },
+  "performance": {
+    "module": "equipment",
+    "titles": {
+      "completion": "Release-month completion by technician",
+      "equipment": "Equipment completion",
+      "stores": "Store completion",
+      "open": "Outstanding and earlier unfinished work",
+      "scheduled": "Scheduled-month PMT progress"
+    }
+  },
+  "attendance": {
+    "module": "Call-Off & PTO",
+    "titles": {
+      "events": "Employee availability",
+      "monthly": "Monthly attendance",
+      "summary": "Attendance summary"
+    }
+  },
+  "landscaping": {
+    "module": "Landscaping",
+    "titles": {
+      "assignments": "Landscaping assignments",
+      "vendors": "Vendor overview"
+    }
+  },
+  "visits": {
+    "module": "Site Visits",
+    "titles": {
+      "year": "Annual store visit coverage",
+      "list": "Visit history"
+    }
+  },
+  "followups": {
+    "module": "Follow-Ups",
+    "titles": {
+      "records": "Follow-up queue"
+    }
+  },
+  "deferred": {
+    "module": "Deferred Work Orders",
+    "views": {"by_team":"reports", "by_type":"reports", "completed_type":"completed"},
+    "titles": {
+      "records": "Deferred work orders",
+      "available": "Available deferred work",
+      "completed": "Completed deferred work",
+      "reports": "Deferred work order report",
+      "scheduled": "Scheduled deferred work",
+      "by_type": "Count by type",
+      "by_team": "Count by assigned and completed team",
+      "completed_type": "Completed by type"
+    }
+  },
+  "bet": {
+    "module": "Brand Enhancement",
+    "titles": {
+      "teams": "Team progress",
+      "technicians": "Technician progress",
+      "annual_credit": "Annual service credit",
+      "today_credit": "Daily service credit",
+      "stores": "Current-cycle store status",
+      "history": "Completion history",
+      "map": "Service map stores",
+      "owner": "Territory store details",
+      "productivity": "Historical work credited"
+    }
+  },
+  "builder": {
+    "module": "Report generation",
+    "titles": {
+      "summary": "Summary metrics",
+      "findings": "Key findings",
+      "actions": "Recommended actions"
+    }
+  },
+  "templates": {
+    "module": "equipment",
+    "titles": {}
+  },
+  "managed_followups": {
+    "module": "Follow-Ups",
+    "titles": {
+      "records": "Managed followups"
+    }
+  },
+  "managed_deferred": {
+    "module": "Deferred Work Orders",
+    "titles": {
+      "records": "Managed deferred"
+    }
+  },
+  "managed_attendance": {
+    "module": "Call-Off & PTO",
+    "titles": {
+      "records": "Managed attendance"
+    }
+  }
+}

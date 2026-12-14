@@ -2,6 +2,25 @@
   "notice": "Find a task by name or search for a problem. Open a workflow in the selected workspace. Use Help on a page to read instructions without leaving your work.",
   "sections": [
     {
+      "module": "GPS Activity & Store Visits",
+      "title": "Import and review GPS activity",
+      "items": [
+        {"text": "**Managers and administrators** can choose Upload GPS Report in the selected workspace. Preview the original Daily Report, verify miles, the time zone, the trip and destination columns and declared coverage. Leave unconfirmed options unknown. Confirm after reviewing duplicates, conflicts and unresolved matches."},
+        {"text": "**Imports & Settings** lets you identify drivers, vehicles and locations. Use effective dates for vehicle borrowing. Classify a residence as Technician home. A warehouse may be a work base. Shared vehicle activity does not establish who else was present."},
+        {"text": "**Change reporting period** to analyze any part of retained imports. Gray calendar days have no source coverage. An amber underline means coverage is uncertain. A circle indicates no activity recorded. Check Data Coverage for gaps. Use the month, week and day rows to open individual trips. Back restores the prior filters."},
+        {"text": "**Review Flags & Exceptions** shows items to check. Set personal or shared thresholds in Imports & Settings. Select a published schedule and enable a qualifying duration to compare visit evidence. GPS cannot establish pay, attendance or completed service. Changes in evidence may require renewed review."},
+        {"text": "**Reports & Exports** offers individual downloads or a custom package. Choose the intended subject, dates and audience. Employee distribution excludes private locations, confidential attendance and management notes. Store history and daily activity allow a single visit or event download."}
+      ]
+    },
+    {
+      "module": null,
+      "title": "Download a report or create a package",
+      "items": [
+        {"text": "Use PDF or Excel beside the report title to download its filtered results across pages. Download Full Report includes the available sections for that page. Customize Report lets you select fewer sections and remember the choice. Restore Default clears your saved selection."},
+        {"text": "Review the workspace, subject and date meaning before downloading. A release month, scheduled month and activity date may differ. Keep the original PMT scheduler downloads for column selection and reconciliation."}
+      ]
+    },
+    {
       "module": "Getting Started",
       "title": "Start Here",
       "items": [

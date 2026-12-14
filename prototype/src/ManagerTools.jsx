@@ -1,3 +1,4 @@
+import {ToolPage, ToolAction} from './ToolExports'
 import { useEnabled } from './availability'
 import EmployeeClaims from './EmployeeClaims'
 import React, { useState } from 'react'
@@ -52,7 +53,7 @@ function Comparison({ data, openArea }) {
     name => name.toLowerCase().includes(query.trim().toLowerCase()))).sort((a,b) => activeOrder ? rank(a,b,activeOrder) : 0)
   const rows = matches.slice((page - 1) * 25, page * 25)
   const columns = ['Managed Area', 'Roll-Up Manager', ...(sections[activeSection] || []).filter(key => key in data.rows[0])]
-  return <Panel title="Managed area comparison" subtitle={enabled('PMT Monthly Scheduler') ? "PMT completion uses recorded completed stops divided by monthly scheduled stops. Search filters the rankings and table." : "Search filters the area table."}>
+  return <Panel action={<ToolAction name="comparison" params={{q:query,order:activeOrder,columns}}/>} title="Managed area comparison" subtitle={enabled('PMT Monthly Scheduler') ? "PMT completion uses recorded completed stops divided by monthly scheduled stops. Search filters the rankings and table." : "Search filters the area table."}>
     <div className="filterbar">
       <SearchBox value={query} onChange={value => { setQuery(value); setPage(1) }} placeholder="Find area or manager…" />
       <Select label="Area ranking" value={order} options={sorts} onChange={value => { setOrder(value); setPage(1) }} />
@@ -88,6 +89,7 @@ function StoreTrend({ manager, onExpired }) {
   const selected = data?.trend.find(row => row.month === data.month)
   return <details className="panel" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Monthly PMT store coverage</summary>
+    <ToolAction name="trend" params={{month:month || data?.month}}/>
     <label className="select-control">Coverage through<input type="month" value={month || data?.month || ''}
       onChange={event => setMonth(event.target.value)} /></label>
     {!data ? <Pending error={error} /> : <>
@@ -141,7 +143,7 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
         {enabled('Follow-Ups') && <Stat label="Open follow-ups" icon={ClipboardList} tone="violet" value={t['Open Follow-Ups']}
           detail={t['Overdue Follow-Ups'] + ' overdue'} onClick={managed('Follow-Ups')} />}
       </div>
-      <Panel title="Field operations" subtitle={data.rows.length + ' available workspaces · Counts follow the original manager report. Overlapping store, employee and available work order numbers count once in the cards above.'}>
+      <Panel action={<ToolAction name="operations"/>} title="Field operations" subtitle={data.rows.length + ' available workspaces · Counts follow the original manager report. Overlapping store, employee and available work order numbers count once in the cards above.'}>
         <div className="filterbar">
           {manager && ['Manager roll-up report','Managed weather'].filter(name => enabled(name==='Managed weather'?'Weather':'Report generation')).map(name =>
             <Button key={name} onClick={managed(name)}>{name}</Button>)}
@@ -215,7 +217,7 @@ function ManagedEquipment({ manager, onExpired, openEquipment }) {
       if (a.completion == null || b.completion == null) return Number(a.completion == null) - Number(b.completion == null)
       return (order === 'Highest completion' ? -1 : 1) * (a.completion - b.completion)
     })
-  return <Panel className="managed-equipment" title="Managed equipment performance" subtitle="Compare the latest upload per reporting scope for one date and cycle. Work orders count once across workspaces.">
+  return <Panel action={totals && <ToolAction name="equipment" params={{...filters,period:data.period,level,order,q:query}}/>} className="managed-equipment" title="Managed equipment performance" subtitle="Compare the latest upload per reporting scope for one date and cycle. Work orders count once across workspaces.">
     {!loaded ? <Button onClick={() => setLoaded(true)}>Compare equipment snapshots</Button> : error ?
       <p role="alert">{error} <Button onClick={() => { setFilters({}); setPeriod(''); setLoaded(false) }}>Reset comparison</Button></p> :
       !data ? <Pending /> : !totals ? <p>No equipment snapshots are available in these areas.</p> : <>
@@ -286,7 +288,9 @@ export default function ManagerTools({ actor, initialClaims, onClaimsChanged, na
       {manager && <p>Records, forecasts and reports cover only the areas under this manager.</p>}
     </Panel>
     {accounts && !manager && <ManagedAccountSummary key={revision} onExpired={onExpired} openWorkspace={openArea} />}
+    <ToolPage group="manager" workspace={workspace} filters={{manager}}>
     {data ? <Overview key={manager + ':' + workspace} data={data} navigate={navigate} openArea={openArea} manager={manager} workspace={workspace} onExpired={onExpired} /> : <Pending error={error} />}
     {enabled('equipment') && data && <ManagedEquipment key={manager + ':' + revision} manager={manager} onExpired={onExpired} openEquipment={openEquipment} />}
+    </ToolPage>
   </>
 }

@@ -1,0 +1,153 @@
+{
+  "agenda": {
+    "module": "View Schedule",
+    "titles": {
+      "list": "Schedule agenda",
+      "owners": "Schedule progress by owner",
+      "dates": "Schedule progress by date",
+      "service": "Workspace service progress",
+      "projection": "Year-end projection",
+      "outlook": "BET status outlook",
+      "exceptions": "Schedule exception register",
+      "past": "Past stops"
+    }
+  },
+  "pmthistory": {
+    "module": "Published schedules",
+    "titles": {
+      "runs": "Schedule history and revisions",
+      "route": "Saved route",
+      "register": "Published PMT run register"
+    }
+  },
+  "published": {
+    "module": "Published schedules",
+    "titles": {
+      "stops": "Saved PMT stops"
+    }
+  },
+  "backlog": {
+    "module": "Carryover & Backlog",
+    "titles": {
+      "summary": "Current technician backlog",
+      "details": "Carryover store evidence",
+      "unresolved": "Unmatched or out-of-scope evidence"
+    }
+  },
+  "reconcile": {
+    "module": "Schedule reconciliation",
+    "titles": {
+      "conflicts": "Schedule conflicts",
+      "assigned_not_scheduled": "Assigned stores missing a schedule",
+      "affected": "Affected technicians",
+      "protected": "Protected technicians"
+    }
+  },
+  "betsaved": {
+    "module": "BET Scheduler",
+    "titles": {
+      "schedule": "Saved BET schedule",
+      "summary": "BET run summary",
+      "daily": "Daily BET schedule status",
+      "history": "Revision history",
+      "deferred": "Deferred work order swaps"
+    }
+  },
+  "calsaved": {
+    "module": "Calibration",
+    "titles": {
+      "schedule": "Published Calibration schedule",
+      "history": "Calibration schedule history"
+    }
+  },
+  "pmtdraft": {
+    "module": "PMT Monthly Scheduler",
+    "titles": {
+      "draft": "PMT draft stops",
+      "routes": "Technician routes",
+      "months": "Monthly routes",
+      "targets": "Monthly targets",
+      "unscheduled": "Unscheduled stores",
+      "owner_changes": "Proposed PMT assignment changes"
+    }
+  },
+  "betdraft": {
+    "module": "BET Scheduler",
+    "titles": {
+      "rows": "BET draft stops",
+      "conflicts": "BET draft conflicts",
+      "missing_coordinates": "Coordinates needed",
+      "stats": "BET draft coverage"
+    }
+  },
+  "caldraft": {
+    "module": "Calibration",
+    "titles": {
+      "rows": "Calibration draft stops",
+      "conflicts": "Calibration draft conflicts",
+      "capacity": "Capacity and estimated mileage"
+    }
+  },
+  "managedschedule": {
+    "module": "View Schedule",
+    "titles": {
+      "schedule": "Managed schedule",
+      "breakdown": "Managed area schedule breakdown",
+      "progress": "Managed service progress"
+    }
+  },
+  "managedruns": {
+    "module": "Published schedules",
+    "titles": {
+      "history": "PMT schedule history"
+    }
+  },
+  "managedpmt": {
+    "module": "PMT Monthly Scheduler",
+    "titles": {
+      "progress": "PMT progress by managed area"
+    }
+  },
+  "rotation": {
+    "module": "Carryover & Backlog",
+    "titles": {
+      "summary": "Rotation gap summary",
+      "gaps": "Assigned stores and gaps",
+      "backlog": "Open backlog and scheduled exceptions"
+    }
+  },
+  "pmtplan": {
+    "module": "PMT Monthly Scheduler",
+    "titles": {
+      "records": "Filtered PMT schedule records",
+      "manual": "Manual completions counted",
+      "other": "Other completed statuses excluded",
+      "health": "PMT schedule health"
+    }
+  },
+  "pmtoverview": {
+    "module": "PMT Monthly Scheduler",
+    "titles": {
+      "counts": "Technician schedule overview",
+      "alignment": "Export alignment",
+      "visible": "Visible schedule rows",
+      "assigned_not_scheduled": "Assigned without a schedule",
+      "scheduled_no_longer_assigned": "Scheduled but no longer assigned",
+      "assigned_scheduled_elsewhere": "Assigned here, scheduled under another PMT",
+      "tech_completed": "Completed rows",
+      "tech_canceled": "Canceled or skipped rows",
+      "assigned_missing_export": "Assigned stores missing from export",
+      "stale_scheduled": "Stale active rows excluded from export",
+      "export_extra": "Export stores outside assignment"
+    }
+  },
+  "pmtcheck": {
+    "module": "PMT Monthly Scheduler",
+    "titles": {
+      "summary": "Assignment and export comparison",
+      "assigned_missing_export": "Assigned stores absent from export",
+      "stale_scheduled": "Active stops with changed ownership",
+      "export_extra": "Exported stores outside this assignment"
+    }
+  }
+}

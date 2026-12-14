@@ -745,13 +745,13 @@ def map_audit(session, query, page):
             or (table_name = 'teams' and action_type = 'Team anchor updated')
         )
     """
-    params = {"offset": (page - 1) * 25}
+    params = {"offset": ((page or 1) - 1) * 25, "size":25 if page is not None else None}
     if query:
         scope += " and strpos(lower(concat_ws(' ', action_type, description)), lower(:query)) > 0"
         params["query"] = query
     rows = session.execute(text(f"""
         select action_type, description, created_at {scope}
-        order by created_at desc, id desc limit 25 offset :offset
+        order by created_at desc, id desc limit :size offset :offset
     """), params)
     return {"rows": [dict(row) for row in rows.mappings()],
             "total": session.scalar(text(f"select count(*) {scope}"), params)}
@@ -783,7 +783,7 @@ def history(session, *, options_only=False):
 
 
 
-def history_report(session, params):
+def history_report(session, params, *, full=False):
     """Keep a store's full history together when paging the consolidated report."""
     from datetime import date
     from src.react_workflows import date_range
@@ -806,7 +806,7 @@ def history_report(session, params):
     metadata = {}
 
     def fetch(sql, values, **kwargs):
-        if export:
+        if export or full:
             return read_query(sql, values, session=session)
         metadata.update(session.execute(text(f"""
             select count(*) as events, count(distinct store_id) as stores, min(changed_at) as earliest
@@ -826,6 +826,8 @@ def history_report(session, params):
     events = territory_reports.pmt_assignment_change_events(start, end, source or "All", tech or "All", store, query=fetch)
     frame = (territory_reports.detailed_pmt_assignment_changes(events) if details
              else territory_reports.consolidated_pmt_assignment_changes(events))
+    if full:
+        return json_records(frame)
     if export:
         return report_bytes(frame, "xlsx", "PMT assignment changes")
     return {**metadata, "total": metadata["events" if details else "stores"],

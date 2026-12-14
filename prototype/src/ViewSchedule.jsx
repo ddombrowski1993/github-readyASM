@@ -1,3 +1,4 @@
+import { scheduleReports } from './ScheduleExports'
 import {label, useEnabled} from './availability'
 import React, { lazy, Suspense, useState } from 'react'
 import { Activity, CalendarDays, Download } from 'lucide-react'
@@ -39,26 +40,12 @@ function dateText(date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
 }
 
-function summarizeStops(rows, key) {
-  const groups = new Map()
-  for (const row of rows) {
-    const label = key(row)
-    if (!groups.has(label)) groups.set(label, { label, stops: 0, completed: 0, issues: 0 })
-    const group = groups.get(label)
-    group.stops += 1
-    if (row.status === 'Completed') group.completed += 1
-    if (row.problem) group.issues += 1
-  }
-  return [...groups.values()]
-}
-
-function ScheduleProgress({ rows, service }) {
+function ScheduleProgress({ summary, service, reports }) {
   const [view, setView] = useState('owner')
-  const daily = summarizeStops(rows, row => row.schedule_date).sort((a, b) => a.label.localeCompare(b.label))
-  const owners = summarizeStops(rows, row => (service === 'bet' ? row.team_name : row.technician) || 'Unassigned')
-    .sort((a, b) => b.completed / b.stops - a.completed / a.stops || b.stops - a.stops || a.label.localeCompare(b.label))
-  const data = (view === 'day' ? daily : owners).map(row => ({ ...row, completion: (row.completed * 100 / row.stops).toFixed(1) + '%' }))
-  return <Panel title="Schedule progress" subtitle="Completion uses recorded Completed stops in the selected filters.">
+  const key = view === 'day' ? 'dates' : 'owners'
+  const data = summary[key].map(row => ({ ...row, label: row.schedule_date || row.technician || row.team_name,
+    completion: (row.completion_rate * 100).toFixed(1) + '%' }))
+  return <Panel title="Schedule progress" action={reports.action(key)} subtitle="Completion uses recorded Completed stops in the selected filters.">
     <div className="filterbar" role="group" aria-label="Progress view">
       <Button aria-pressed={view === 'owner'} variant={view === 'owner' ? 'primary' : 'secondary'}
         onClick={() => setView('owner')}>{service === 'bet' ? 'By team' : 'By technician'}</Button>
@@ -70,7 +57,7 @@ function ScheduleProgress({ rows, service }) {
   </Panel>
 }
 
-function ServiceProgress({ rows, service }) {
+function ServiceProgress({ rows, service, reports }) {
   const bet = service === 'bet'
   const columns = { owner: bet ? 'Team' : 'Technician', stops: 'Stops', completed: 'Completed',
     not_completed: 'Not completed', exceptions: 'Exceptions',
@@ -80,7 +67,7 @@ function ServiceProgress({ rows, service }) {
   const totals = rows.reduce((sum, row) => ({
     stops: sum.stops + row.stops, completed: sum.completed + row.completed, exceptions: sum.exceptions + row.exceptions,
   }), { stops: 0, completed: 0, exceptions: 0 })
-  return <Panel title="Workspace service progress" subtitle="Current schedules across all dates. Completion uses recorded results.">
+  return <Panel title="Workspace service progress" action={reports.action("service")} subtitle="Current schedules across all dates. Completion uses recorded results.">
     <div className="stats-grid">
       <Stat label="Scheduled stops" value={totals.stops} icon={CalendarDays} tone="blue" />
       <Stat label="Recorded completions" value={totals.completed} icon={Activity} tone="green" />
@@ -104,7 +91,8 @@ function PMTRunRegister({ workspace, onExpired }) {
   const preview = useResource(path && path + '&' + new URLSearchParams({ page, search }), onExpired)
   const columns = Object.fromEntries(['Service Month', 'Schedule Date', 'Day', 'Stop Number', 'Technician',
     'Store', 'Address', 'City', 'State', 'ZIP', 'Status', 'Cycle', 'Notes'].map(column => [column, column]))
-  return <Panel title="Published PMT runs" subtitle="Review and export a complete saved run, including historical runs.">
+  const reports = scheduleReports(workspace, 'pmthistory', {run:run?.id, search}, ['register'], !!preview.data)
+  return <Panel title="Published PMT runs" action={reports.action('register')} subtitle="Review and export a complete saved run, including historical runs.">
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No published runs are available.</p> : <>
       <div className="filterbar">
         <Select label="PMT run" value={String(run.id)}
@@ -158,7 +146,9 @@ export function ManagedSchedule({ onExpired, fixedGroup = '', scope = {}, preset
     team: 'Team', technician: 'Technician', store_number: 'Store', city: 'City', state: 'State',
     sequence_number: 'Stop', completion_notes: 'Notes' }
   const summary = data?.totals.brand || data?.totals.calibration
-  return <Panel title={fixedGroup ? 'Managed ' + fixedGroup + ' schedules' : 'Managed schedule'} subtitle="Review planned work across managed areas.">
+  const reports = scheduleReports(undefined,'managedschedule',{...scope,...filters},
+    ['schedule','breakdown',summary && 'progress'], !!data)
+  return <Panel action={reports.action('schedule')} title={fixedGroup ? 'Managed ' + fixedGroup + ' schedules' : 'Managed schedule'} subtitle="Review planned work across managed areas.">
     <div className="filterbar">
       <label className="select-control">Start date<input type="date" value={filters.start} onChange={e => change('start', e.target.value)} /></label>
       <label className="select-control">End date<input type="date" value={filters.end} onChange={e => change('end', e.target.value)} /></label>
@@ -171,6 +161,7 @@ export function ManagedSchedule({ onExpired, fixedGroup = '', scope = {}, preset
     </div>
     {!data ? <Pending error={error} /> : <>
       {!!data.totals.unavailable.length && <p role="status">Schedule unavailable for {data.totals.unavailable.join(', ')}.</p>}
+      {summary && reports.heading('progress')}
       {summary && <div className="stats-grid" aria-label={filters.work_type + ' progress across managed areas'}>
         {Object.entries({ today: 'Scheduled today', completed: 'Completed this week', remaining: 'Remaining this week', delayed: 'Delayed or needs rescheduling' })
           .map(([key, label]) => <Stat key={key} label={label} value={summary[key] ?? '—'} icon={Activity} tone={key === 'delayed' ? 'orange' : 'blue'} />)}
@@ -185,13 +176,14 @@ export function ManagedSchedule({ onExpired, fixedGroup = '', scope = {}, preset
         <Button disabled={page === 1} onClick={() => setPage(value => value - 1)}>Previous</Button>
         <Button disabled={page * 25 >= data.total} onClick={() => setPage(value => value + 1)}>Next</Button>
       </div></div>
-      <h3>Managed area schedule breakdown</h3>
+      {reports.heading('breakdown')}
       <Grid columns={{ 'Managed Area': 'Managed area', work_type: 'Work group', status: 'Status', Count: 'Stops' }} rows={data.totals.breakdown} />
+      {reports.center}
     </>}
   </Panel>
 }
 
-function PastStops({ base, group, refresh, onExpired }) {
+function PastStops({ base, group, refresh, onExpired, reports }) {
   const [review, setReview] = useState(null)
   const [selected, setSelected] = useState([])
   const [confirmed, setConfirmed] = useState(false)
@@ -218,6 +210,7 @@ function PastStops({ base, group, refresh, onExpired }) {
   }
   return <details className="panel">
     <summary>Review past {groups[group]} stops</summary>
+    {reports.action('past')}
     <p>Across all dates and teams in this workspace. Only published stops before today marked Scheduled or In Progress without rain delays appear. Review deferred orders separately.</p>
     <Button disabled={busy} onClick={() => load(1)}>Check past stops</Button>
     {busy && <p role="status">Checking stops…</p>}
@@ -288,6 +281,10 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
     setRange({ start: dateText(start), end: dateText(end) })
     setPage(1)
   }
+  const [exceptionReview, setExceptionReview] = useState({})
+  const reports = scheduleReports(workspace,'agenda',{...query, exceptions:exceptionReview[group] || {}},
+    groupIsAll ? ['list'] : ['list','owners','dates','service',data?.projection && 'projection',
+      data?.bet_status && 'outlook','exceptions', group !== 'pmt' && 'past'], !!data && !unapplied)
   const mapStores = rows.filter(row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude))
   return <>
     <h1>All Schedules</h1>
@@ -338,9 +335,9 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
           [['Completed stops', 'completed'], ['Schedule issues', 'problems']]).map(([label, key], index) =>
           <Stat key={key} label={label} value={data.totals[key]} icon={Activity} tone={['blue', 'orange', 'teal'][index]} />)}
       </div>
-      {!groupIsAll && <ScheduleProgress key={group} rows={rows} service={group} />}
-      {data.progress && <ServiceProgress rows={data.progress} service={group} />}
-      {data.bet_status && <Panel title="BET status outlook" subtitle={'Current stops from ' + data.bet_status.week_start + ' onward.'}>
+      {!groupIsAll && <ScheduleProgress key={group} summary={data.filtered_progress} reports={reports} service={group} />}
+      {data.progress && <ServiceProgress reports={reports} rows={data.progress} service={group} />}
+      {data.bet_status && <Panel title="BET status outlook" action={reports.action('outlook')} subtitle={'Current stops from ' + data.bet_status.week_start + ' onward.'}>
         <div className="stats-grid">
           {[['scheduled', 'Scheduled', 'blue'], ['completed', 'Completed', 'green'],
             ['not_completed', 'Not completed', 'orange'], ['rain_delays', 'Rain delays', 'teal'],
@@ -348,7 +345,7 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
             .map(([key, label, tone]) => <Stat key={key} label={label} value={data.bet_status[key]} icon={CalendarDays} tone={tone} />)}
         </div>
       </Panel>}
-      {data.projection && <Panel title="Year-end projection" subtitle="Workspace-wide for the selected service. Agenda filters do not change these figures.">
+      {data.projection && <Panel title="Year-end projection" action={reports.action('projection')} subtitle="Workspace-wide for the selected service. Agenda filters do not change these figures.">
         <div className="stats-grid">
           <Stat label="Active assigned stores" value={data.projection.active_stores} icon={Activity} tone="green" />
           <Stat label="Scheduled by year end" value={data.projection.scheduled_by_year_end} icon={CalendarDays} tone="blue" />
@@ -363,7 +360,7 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
             row.technician || row.team_name || row['PMT Technician'], row['Brand Enhancement Team'], row['Calibration Technician'],
             row.status || row['Same-Day Overlap']].filter(Boolean)} />
       </Suspense></Panel>}
-      <Panel title={groups[group] + ' schedule'}>
+      <Panel title={groups[group] + ' schedule'} action={groupIsAll ? reports.action('list','pdf') : null}>
         {!unapplied && <div className="download-row">{(groupIsAll ? ['csv', 'xlsx'] : ['csv', 'xlsx', 'pdf']).map(format =>
           <a key={format} className="button" href={'/api/' + base + '?' + new URLSearchParams({ ...query, format })}>
             <Download size={16} /> {({ csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' })[format]}
@@ -376,20 +373,21 @@ function WorkspaceSchedule({ workspace, navigate, onExpired, initial, rememberVi
         <Pager page={page} total={rows.length} setPage={setPage} allowJump />
       </Panel>
     </>}
-    {['bet','calibration'].includes(group) && <PastStops key={base+group} base={base} group={group} onExpired={onExpired}
+    {['bet','calibration'].includes(group) && <PastStops reports={reports} key={base+group} base={base} group={group} onExpired={onExpired}
       refresh={() => { setPage(1); setRevision(n => n + 1) }} />}
-    {!groupIsAll && <ScheduleExceptions key={group+revision} base={base} group={group} onExpired={onExpired} />}
-    {group === 'pmt' && <PMTRunRegister key={workspace} workspace={workspace} onExpired={onExpired} />}
+    {!groupIsAll && <ScheduleExceptions reports={reports} review={exceptionReview[group] || {}}
+      setReview={value=>setExceptionReview({...exceptionReview,[group]:value})} key={group+revision} base={base} group={group} onExpired={onExpired} />}
+    {group === 'pmt' && enabled('Published schedules') && <PMTRunRegister key={workspace} workspace={workspace} onExpired={onExpired} />}
+    {reports.center}
   </>
 }
 
-function ScheduleExceptions({ base, group, onExpired }) {
-  const [review, setReview] = useState({})
+function ScheduleExceptions({ base, group, onExpired, reports, review, setReview }) {
   const [open, setOpen] = useState(false)
   const [page, setPage] = useState(1)
   const { data, error } = useResource(open ? base + '?' + new URLSearchParams({ group, exceptions: 'true', ...review }) : null, onExpired)
   const rows = data?.rows ?? []
-  return <Panel title="Schedule exception register" subtitle="Review up to 1,000 recent issues for this service across all dates.">
+  return <Panel title="Schedule exception register" action={reports.action('exceptions')} subtitle="Review up to 1,000 recent issues for this service across all dates.">
     <Button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide exception register' : 'Show exception register'}</Button>
     <div hidden={!open}><AgendaControls title="exceptions" group={group} review={review}
       onChange={v => { setPage(1); setReview(v) }} /></div>

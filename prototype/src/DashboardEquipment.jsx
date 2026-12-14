@@ -1,3 +1,4 @@
+import {ToolAction} from './ToolExports'
 import React, { useState } from 'react'
 import { Button, Panel, Select } from './ui'
 import { Pending, useResource } from './live'
@@ -5,11 +6,11 @@ import { Pending, useResource } from './live'
 const fields = { director: 'Director', rsm: 'RSM', asm: 'ASM', equipment: 'Equipment' }
 const percent = value => value == null ? 'Unavailable' : Math.round(value * 1000) / 10 + '%'
 
-function Ranking({ rows, field, choose, title }) {
+function Ranking({ rows, field, choose, title, settings }) {
   const [expanded, setExpanded] = useState(false)
   const peak = Math.max(rows[0]?.open || 0, 1)
   return <section>
-    <h3>{title}</h3>
+    <h3>{title}</h3><ToolAction name={field==='equipment'?'categories':'workload'} params={settings}/>
     <div className="rankings">
       {rows.slice(0, expanded ? rows.length : 6).map(row =>
         <button key={row[field]} className="rank-row equipment-rank" disabled={!row[field]}
@@ -43,9 +44,10 @@ export default function DashboardEquipment({ workspace, navigate, onExpired }) {
   function report(technician = '', openOnly = false, dispatchMonth = '') {
     navigate('equipment', '', { snapshot: String(active.id), filters, technician, openOnly, dispatchMonth })
   }
+  const settings = {...filters, snapshot:active?.id, level}
   return <Panel title="Equipment work orders"
     subtitle={active ? active.scope + ' · ' + active.label + ' · ' + active.date : 'Uploaded reporting snapshots'}
-    action={<Button onClick={() => active ? report() : navigate('equipment')} disabled={!!pending}>Equipment Reporting</Button>}>
+    action={<><ToolAction name="equipment" params={settings} disabled={!active||pending}/><Button onClick={() => active ? report() : navigate('equipment')} disabled={!!pending}>Equipment Reporting</Button></>}>
     {error && <div role="alert">{error} <Button onClick={() => { setSnapshot(''); setFilters({}); setDetail(false) }}>Reset summary</Button></div>}
     {!data && !error && <Pending />}
     {data && !active && <p>No reporting snapshot is available in this workspace.</p>}
@@ -78,14 +80,14 @@ export default function DashboardEquipment({ workspace, navigate, onExpired }) {
             <Button onClick={() => report()}>Open filtered report</Button>
           </div>
           <div className="dashboard-grid">
-            <Ranking field="equipment" title="Outstanding by category" rows={data.rankings.equipment}
+            <Ranking settings={settings} field="equipment" title="Outstanding by category" rows={data.rankings.equipment}
               choose={row => select('equipment', filters.equipment === row.equipment ? '' : row.equipment)} />
-            <Ranking key={level} field={level} title={filters.equipment || 'All equipment'} rows={data.rankings[level]}
+            <Ranking settings={settings} key={level} field={level} title={filters.equipment || 'All equipment'} rows={data.rankings[level]}
               choose={row => level === 'technician' ? report(row.technician, row.open > 0) : select(level, row[level])} />
           </div>
           <p className="thresholds">Choose a category to see its contributors. Choose an assignee to open their work orders.</p>
           {data.released.length > 0 && <>
-            <h3>Completion by dispatch month</h3>
+            <h3>Completion by dispatch month</h3><ToolAction name="dispatch" params={settings}/>
             <p className="thresholds">Select a dispatch month to review its outstanding orders, or all orders if none remain open. Dispatch dates can differ from scheduled visits.</p>
             <div className="import-counts pmt-stop-counts">{data.released.map(row => <button key={row.month}
               aria-label={`Review ${row.open ? row.open + ' open' : 'all'} ${row.open === 1 ? 'order' : 'orders'} dispatched ${row.month}`}

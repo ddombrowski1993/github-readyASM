@@ -1,3 +1,4 @@
+import {ToolAction} from './ToolExports'
 import React, { useState } from 'react'
 import { CloudLightning, CloudRain, CloudSun } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -20,7 +21,7 @@ export default function DashboardWeather({ workspace, role, onExpired, navigate 
   })
   const incomplete = data && (data.failures || data.unavailable.length || data.covered < data.teams)
   return <Panel title="Brand Enhancement weather alerts" subtitle="Seven-day outlook for active Brand Enhancement and Other teams. Forecasts may be cached for up to an hour."
-    action={<Button onClick={() => open()}>Open Weather</Button>}>
+    action={<><ToolAction name="alerts" params={{scope}} disabled={!data}/><Button onClick={() => open()}>Open Weather</Button></>}>
     <div className="filterbar">
       {['Admin', 'Manager'].includes(role) && <Select label="Alert coverage" value={scope} onChange={setScope}
         options={[{ value: 'workspace', label: 'Current workspace' }, { value: 'managed', label: 'All managed areas' }]} />}

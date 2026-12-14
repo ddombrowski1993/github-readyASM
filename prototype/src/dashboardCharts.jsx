@@ -1,4 +1,5 @@
 import { useEnabled } from './availability'
+import {ToolAction} from './ToolExports'
 import React from 'react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { ArrowRight } from 'lucide-react'
@@ -33,7 +34,7 @@ export default function DashboardCharts({ data, navigate }) {
   const overdueRate = data.open_followups ? Math.round(100 * overdue / data.open_followups) : null
   return <div className="dashboard-grid">
     {enabled('Follow-Ups') && <Panel title="Follow-up status" subtitle="Open follow-ups in this workspace"
-      action={<Button icon={ArrowRight} onClick={() => navigate('Follow-Ups')}>Review</Button>}>
+      action={<><ToolAction name="followup_status"/><Button icon={ArrowRight} onClick={() => navigate('Follow-Ups')}>Review</Button></>}>
       {overdueRate === null ? <p className="empty">There are no open follow-ups.</p> : <>
         <div className="donut">
           <ResponsiveContainer width="100%" height={188}>
@@ -46,7 +47,7 @@ export default function DashboardCharts({ data, navigate }) {
         <Progress value={overdueRate} tone="orange" /><p className="thresholds">{overdue} overdue · {overdueRate}% of open follow-ups</p>
       </>}
     </Panel>}
-    {(enabled('Deferred Work Orders') || enabled('View Schedule')) && <Panel title="Operational priorities" subtitle="Work that needs a decision">
+    {(enabled('Deferred Work Orders') || enabled('View Schedule')) && <Panel action={<ToolAction name="priorities"/>} title="Operational priorities" subtitle="Work that needs a decision">
       {enabled('Deferred Work Orders') && <div className="priority"><div><b>{data.deferred_available} available deferred work orders</b><small>Review work available for assignment.</small></div><Button onClick={() => navigate('Deferred Work Orders')}>Review</Button></div>}
       {enabled('View Schedule') && <div className="priority"><div><b>{data.needs_rescheduled} schedule stops need rescheduling</b><small>Check the full schedule before updating dates.</small></div><Button onClick={() => navigate('View Schedule')}>Open schedules</Button></div>}
     </Panel>}

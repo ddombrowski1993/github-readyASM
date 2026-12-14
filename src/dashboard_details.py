@@ -42,13 +42,13 @@ def dashboard_card_rows(session, metric, today, search, page):
     }
     if metric not in statements:
         raise ValueError("Choose an available dashboard metric.")
-    offset = (page - 1) * 25
+    offset = ((page or 1) - 1) * 25
     order = {"active_off_today":"employee,id", "pmts_missing_home":"employee,id",
              "pmt_stores_missing_coordinates":"store,id", "unscheduled_pmt_stores":"store,id",
              "active_runs":"date desc,id desc"}.get(metric, "date,id")
     params = {"today": today, "start": start, "end": start + timedelta(days=7), "offset": offset}
     sql = f"select * from ({statements[metric]}) card"
-    if not search and metric != "completed_week":
+    if page is not None and not search and metric != "completed_week":
         total = session.scalar(text(f"select count(*) from ({statements[metric]}) card"), params)
         result = session.execute(text(sql + f" order by {order} limit 25 offset :offset"), params)
         return {"rows": [{key: value for key,value in row.items() if key not in {"id","workdays"}}
@@ -66,7 +66,7 @@ def dashboard_card_rows(session, metric, today, search, page):
             row.pop("id")
             if search and not any(search.casefold() in str(value).casefold() for value in row.values() if value is not None):
                 continue
-            if offset <= total < offset + 25:
+            if page is None or offset <= total < offset + 25:
                 rows.append(row)
             total += 1
     return {"rows": rows, "total": total}
@@ -271,7 +271,7 @@ def dashboard_today(query, today):
     return today_schedule, week_schedule, deferred_week_schedule, off_today
 
 
-def dashboard_followups(query, today):
+def dashboard_followups(query, today, *, limit=25):
     open_followups = query(
         """
         select f.priority, s.store_number, f.issue_title as issue, e.full_name as assigned_to,
@@ -281,8 +281,8 @@ def dashboard_followups(query, today):
         left join employees e on e.id = f.assigned_employee_id
         where f.status not in ('Completed','Cancelled')
         order by (f.due_date is null), f.due_date, (f.next_followup_date is null), f.next_followup_date
-        limit 25
-        """
+        limit :row_limit
+        """, {"row_limit": limit}
     )
 
     overdue = query(
@@ -314,7 +314,7 @@ def dashboard_followups(query, today):
     return open_followups, overdue, needs_rescheduled
 
 
-def dashboard_progress(query, today):
+def dashboard_progress(query, today, *, limit=25):
     deferred = query(
         """
         select d.work_order_number, s.store_number, d.title, d.priority, d.status, d.due_date
@@ -322,8 +322,8 @@ def dashboard_progress(query, today):
         left join stores s on s.id = d.store_id
         where d.status in ('Available','Assigned','In Progress')
         order by d.priority desc, (d.due_date is null), d.due_date
-        limit 25
-        """
+        limit :row_limit
+        """, {"row_limit": limit}
     )
     progress = query(
         """

@@ -21,6 +21,7 @@ const SiteVisits = lazy(() => import('./SiteVisits'))
 const Landscaping = lazy(() => import('./Landscaping'))
 const BetServices = lazy(() => import('./BetServices'))
 const PmtReconciliation = lazy(() => import('./PmtReconciliation'))
+const GpsActivity = lazy(() => import('./GpsActivity'))
 const Reports = lazy(() => import('./Reports'))
 const Weather = lazy(() => import('./Weather'))
 const CalibrationPlanning = lazy(() => import('./CalibrationPlanning'))
@@ -494,9 +495,12 @@ function App() {
             unavailable: 'Mapping storage needs review. Legacy import tools remain available.',
           })[currentDirectory?.storage] || 'Check mapping storage before relying on saved workbook formats. Legacy import tools remain available.'}</small>}
           {['import','add'].includes(view) && <small>Unsaved fields and files do not transfer.</small>}
-          {page!=='Getting Started' && <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>}
+          {!['Getting Started','GPS Activity & Store Visits'].includes(page) && <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>}
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
+        {page === 'GPS Activity & Store Visits' && <Suspense fallback={<p role="status">Loading GPS activity…</p>}>
+          <GpsActivity key={workspace} workspace={workspace} name={workspaceName} onExpired={expire} />
+        </Suspense>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
           <WorkspaceSettings key={workspace} workspace={workspace} onExpired={expire} navigate={navigate}
             openWorkspace={identifier => { if(navigate('dashboard')) setWorkspace(identifier) }} />

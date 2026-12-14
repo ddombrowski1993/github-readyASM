@@ -1,3 +1,4 @@
+import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import React, { lazy, Suspense, useRef, useState } from 'react'
 import { CalendarDays, CheckCircle, ClipboardList, MapPin, Store, Users } from 'lucide-react'
@@ -15,14 +16,17 @@ const key = row => String(row.schedule_item_id)
 const month = row => row.schedule_date.slice(0, 7)
 const choice = row => ({ value: key(row), label: '#' + row.sequence_number + ' · Store ' + row.store_number })
 
-function CompletionEvidence({ plan, manual }) {
+function CompletionEvidence({ workspace, plan, manual }) {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
+  const section = manual ? 'manual' : 'other'
+  const reports = scheduleReports(workspace, 'pmtplan', { run:plan.id, version:plan.version, search }, [section])
   const evidence = plan.rows.filter(row => row.manual === manual)
   const rows = evidence.filter(row =>
     [row.technician,row.store_number,row.schedule_date,row.notes].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   return <details>
     <summary>{manual ? 'Manual completions counted' : 'Other completed statuses excluded'} · {evidence.length}</summary>
+    {reports.action(section)}
     <SearchBox value={search} onChange={value => {setSearch(value); setPage(1)}} placeholder="Find completion evidence…" />
     <Grid rows={rows.slice((page-1)*25,page*25)} id="schedule_item_id" columns={{
       technician:'Technician', store_number:'Store', schedule_date:'Date', status:'Status', notes:'Completion notes',
@@ -99,7 +103,7 @@ export default function PmtManage({ onPlanChanged, workspace, navigate, initialR
       </div>
       {!available ? <p role="alert">This plan is no longer published in this workspace. Choose a plan to continue.</p> :
         !detail.data ? <Pending error={detail.error} /> :
-        <Plan key={selected + ':' + revision} plan={detail.data} layers={layers} receivers={receivers} path={path} routeGuard={routeGuard} editGuard={editGuard}
+        <Plan workspace={workspace} key={selected + ':' + revision} plan={detail.data} layers={layers} receivers={receivers} path={path} routeGuard={routeGuard} editGuard={editGuard}
           initialRoute={selected===initialRun?route:null} remember={(employee,month)=>rememberRun(selected,false,{employee,month})}
           navigate={navigate} onExpired={onExpired} onSaved={saved} />}
     </>}
@@ -110,7 +114,7 @@ const recordFields = { schedule_date: 'Date', sequence_number: 'Stop', technicia
   assigned_technician: 'Current owner', store_number: 'Store', address: 'Address', city: 'City', state: 'State',
   zip: 'ZIP', status: 'Status', cycle_label: 'Cycle', notes: 'Completion notes' }
 
-function PlanRecords({ plan, path, onExpired }) {
+function PlanRecords({ workspace, plan, path, onExpired }) {
   const [term, search] = useState('')
   const [status, setStatus] = useState('')
   const [period, setPeriod] = useState('')
@@ -136,8 +140,11 @@ function PlanRecords({ plan, path, onExpired }) {
       setTimeout(() => URL.revokeObjectURL(link.href), 1000)
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
+  const reports = scheduleReports(workspace, 'pmtplan',
+    { run:plan.id, version:plan.version, search:query, status, month:period }, ['records'])
   return <section aria-label="Full schedule records">
-    <p>The table shows active and completed stops in this cycle. Excel includes all eligible active stops across the plan, regardless of table filters.</p>
+    {reports.heading('records')}
+    <p>The table shows active and completed stops in this cycle. Export Full Schedule includes all eligible active stops across the plan, regardless of table filters.</p>
     <div className="filterbar">
       <SearchBox value={term} placeholder="Search schedule records…" onChange={v => { search(v); setPage(1) }} />
       <Select label="Record month" value={period} options={options('All months', plan.rows.map(month))}
@@ -247,7 +254,7 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, route
       <Grid columns={{status:'Status',current:'Current rows',raw:'All saved rows'}} id="status"
         rows={Object.entries(plan.cleanup.breakdown).sort((a,b) => b[1]-a[1]).map(([status,raw]) =>
           ({status,raw,current:counts.breakdown[status] ?? 0}))} />
-      {[true,false].map(manual => <CompletionEvidence key={plan.version + manual} plan={plan} manual={manual} />)}
+      {[true,false].map(manual => <CompletionEvidence workspace={actions.workspace} key={plan.version + manual} plan={plan} manual={manual} />)}
     </details>
     {!!plan.cleanup.outside.length && <Cleanup plan={plan} {...actions} />}
     {!!plan.cleanup.conflicts.length && <div ref={conflictPanel} tabIndex={-1} aria-label="Plan conflicts" role="region">
@@ -286,7 +293,7 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, route
     </div>
     {(additions || rebuild || moves) && <ChangePreviews additions={additions} rebuild={rebuild} moves={moves} open={setTool} />}
     {tool === 'records' && <PlanRecords plan={plan} {...actions} />}
-    {tool === 'overview' && <Suspense fallback={<Pending />}><PmtOverview initial={technician} initialMonth={months.includes(period) ? period : ''} {...actions}
+    {tool === 'overview' && <Suspense fallback={<Pending />}><PmtOverview run={plan.id} initial={technician} initialMonth={months.includes(period) ? period : ''} {...actions}
       rebuild={id => { setRebuildId(id); setTool('rebuild') }} /></Suspense>}
     {(tool === 'add' || additions) && <div hidden={tool !== 'add'}><Suspense fallback={<Pending />}>
       <PmtAddStops plan={plan} initialTechnician={technician} initialMonth={allMonths ? '' : date}

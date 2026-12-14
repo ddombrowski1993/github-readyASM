@@ -1,3 +1,4 @@
+import { scheduleReports } from './ScheduleExports'
 import React, { lazy, Suspense, useState } from 'react'
 import { CalendarDays, CheckCircle, Store, Users } from 'lucide-react'
 import { Button, Panel, SearchBox, Select, Stat } from './ui'
@@ -35,7 +36,7 @@ function ScheduleMap({ rows, monthly, future, scope }) {
   </Suspense>
 }
 
-export default function PmtOverview({ path, initial, initialMonth, onExpired, rebuild }) {
+export default function PmtOverview({ workspace, run, path, initial, initialMonth, onExpired, rebuild }) {
   const [employee, setEmployee] = useState(initial)
   const [month, setMonth] = useState(initialMonth)
   const [status, setStatus] = useState('Active')
@@ -59,7 +60,8 @@ export default function PmtOverview({ path, initial, initialMonth, onExpired, re
     String(row[key] ?? '').toLowerCase().includes(term.trim().toLowerCase())))
   const current = Math.min(page, Math.max(1, Math.ceil(rows.length / 25)))
   function change(set, value) { set(value); setPage(1); setTerm('') }
-  return <Panel title="Technician schedule overview" subtitle="Counts distinct stores in the selected schedule. Current ownership comes from Areas & Maps.">
+  const reports = scheduleReports(workspace, 'pmtoverview', { run, employee:data.employee, month, status, detail, search:term })
+  return <Panel title="Technician schedule overview" action={reports.action('counts')} subtitle="Counts distinct stores in the selected schedule. Current ownership comes from Areas & Maps.">
     <div className="filterbar">
       <Select label="Overview PMT" value={String(data.employee)} onChange={v => change(setEmployee,v)}
         options={data.people.map(row => ({ value: String(row.employee_id), label: row.technician }))} />
@@ -80,11 +82,13 @@ export default function PmtOverview({ path, initial, initialMonth, onExpired, re
       Review {counts.assigned_scheduled_elsewhere_count} stores scheduled under another PMT</Button>}
     {!!dates.length && <p>Completion history · {dates[0]} through {dates.at(-1)} · {sourceSummary}. These rows are excluded from active work.</p>}
     <details><summary>Check export alignment</summary>
+      {reports.action('alignment')}
       <Grid rows={data.alignment} columns={{ Metric: 'Scope', Count: 'Stores' }} />
     </details>
     <div className="filterbar">
       <Select label="Overview store details" value={detail} onChange={v => change(setDetail,v)}
         options={Object.entries(choices).map(([value,label]) => ({ value, label: label + ' · ' + data.details[value].length }))} />
+      {reports.action(detail)}
       <SearchBox placeholder="Find an overview stop…" value={term} onChange={v => { setTerm(v); setPage(1) }} />
     </div>
     {rows.length ? <Grid columns={Object.fromEntries(Object.entries(fields).filter(([key]) => key in rows[0]))}
@@ -98,5 +102,6 @@ export default function PmtOverview({ path, initial, initialMonth, onExpired, re
     </div>
     {map && <><p>Map scope · {data.future ? 'Active stops from ' + month + ' onward' : status + ' · ' + (month || 'All months')}</p>
       <ScheduleMap rows={data.future || data.details.visible} future={!!data.future} monthly={!!data.future || !month} scope={String(params)} /></>}
+    {reports.center}
   </Panel>
 }

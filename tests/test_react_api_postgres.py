@@ -4496,6 +4496,20 @@ def test_pmt_assignment_workbook(api_environment, monkeypatch):
         from openpyxl import load_workbook
         exported = list(load_workbook(BytesIO(report.content), read_only=True).active.values)
         assert len(exported) == 3 and {row[0] for row in exported[1:]} == {"Second PMT", "New Technician"}
+        def draft_package(fmt, source=save):
+            params = dict(source=source, sections=["pmtdraft.draft", "pmtdraft.targets"], format=fmt,
+                          filters={"recipe": proposal, "version": temporary.json()["draft_version"]})
+            return client.post("/api/workspaces/3/section-export", headers={"Origin": origin},
+                               data={"plan": json.dumps(params)}, files={"workbook": ("assignments.xlsx", buf.getvalue())})
+
+        selected = draft_package("xlsx")
+        assert selected.is_success, selected.text[:200]
+        package = load_workbook(BytesIO(selected.content), read_only=True)
+        assert package.sheetnames == ["Summary", "PMT draft stops", "Monthly targets"]
+        assert len(list(package.worksheets[1].values)) == 3
+        assert "Test Lane" not in str([list(sheet.values) for sheet in package])
+        assert draft_package("pdf").content.startswith(b"%PDF")
+        assert draft_package("xlsx", save | {"signature": "stale"}).status_code == 409
         assert upload(save, path.replace("/3/", "/4/")).status_code == 403
         for key in ["confirmEmployees", "confirmOwnership", "acceptWarnings"]:
             assert upload(save | {key: False}).status_code == 400
@@ -13385,6 +13399,7 @@ def test_module_route_inventory(api_environment):
 
     shared = {"/api/" + name for name in (
         "health", "login", "register", "recover", "logout", "session", "modules", "{path:path}",
+        "workspaces/{workspace}/section-export",  # Section IDs in the POST body determine all originating gates.
         "workspaces/{workspace}/stores/coordinates",  # Also used by employee home location.
     )}
     disabled = dict.fromkeys(modules.MODULES, False)
@@ -13504,6 +13519,7 @@ def test_disabled_module_http_routes(api_environment):
     app = create_app()
     shared = {"/api/" + name for name in (
         "health", "login", "register", "recover", "logout", "session", "modules", "{path:path}",
+        "workspaces/{workspace}/section-export",  # Section IDs in the POST body determine all originating gates.
         "workspaces/{workspace}/stores/coordinates",
     )}
     requests = set()

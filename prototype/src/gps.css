@@ -1,0 +1,71 @@
+.gps {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:100%;color:#163854}
+.gps .panel,.gps h1,.gps h3 {margin:0;min-width:0}
+.gps h3 {font-size:16px;padding:8px 0}
+.gps .panel-head,.gps-title,.gps-flex,.gps-download,.gps-nav,.gps-period {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.gps-title,.gps-download {justify-content:space-between}
+.gps-download {padding:12px 0;border-bottom:1px solid #dde7ef}
+.gps small {color:#49637a}
+.gps .button {white-space:normal;min-height:40px}
+.gps > .button {justify-self:start}
+.gps .panel {overflow-wrap:anywhere}
+.gps details {margin-block:12px}
+.gps summary {cursor:pointer;font-weight:650;color:#07634f;padding:10px 0}
+.gps label {display:grid;font-size:13px;font-weight:600;gap:5px;min-width:0}
+.gps label:has(input[type=checkbox]) {display:flex;align-items:center;gap:9px;min-height:40px}
+.gps input:not([type=checkbox]),.gps select,.gps textarea {width:100%;max-width:100%;min-width:0;min-height:42px;border:1px solid #bcceda;border-radius:8px;padding:8px;background:white;color:#14334d;font-size:14px}
+.gps input[type=checkbox] {accent-color:#087c62;width:18px;height:18px}
+.gps input:disabled {background:#eef3f7;color:#546178}
+.gps .select-control {max-width:100%;min-width:0}
+.gps .select-control select {max-width:100%;width:100%}
+.gps-form,.gps-facts,.gps-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px;margin-block:14px}
+.gps-facts {grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))}
+.gps-facts div,.gps-rule {background:#f4f8fa;padding:9px 12px;border-radius:10px}
+.gps-facts dt {font-size:12px;color:#536880}
+.gps-facts dd {margin:3px 0;font-size:14px;font-weight:650;overflow-wrap:anywhere}
+.gps-issue {padding:5px;border-bottom:1px solid #deebf1;font-size:13px}
+.gps-warning,.gps-message {border-radius:10px;background:#fff6dd;border-left:4px solid #c97a0a;padding:12px 15px;color:#63470d;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.gps-message {position:sticky;top:80px;z-index:1000}
+.gps-warning small {display:block}
+.gps-nav {gap:5px;padding:6px;background:#e5eef4;border-radius:14px}
+.gps-nav button,.gps-cards button,.gps-trend button,.gps-days button,.gps th button {font:inherit;border:none;background:none;color:inherit;text-align:left;cursor:pointer;min-height:40px;font-size:13px}
+.gps-nav button {font-weight:650;padding:8px 12px;border-radius:9px}
+.gps-nav button:hover,.gps-trend button:hover,.gps-cards button:hover {background:#f0faf6}
+.gps-nav [aria-pressed=true],.gps-nav [aria-pressed=true]:hover {color:white;background:#123650}
+.gps-calendar {display:grid;grid-template-columns:minmax(150px,1fr) minmax(300px,2fr);gap:22px;width:min(100%,740px);padding:15px 0}
+.gps-calendar label {margin-bottom:10px}
+.gps-calendar .gps-flex {justify-content:space-between}
+.gps-days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center;font-size:13px}
+.gps-days button {background:#f3f7fa;border-radius:6px;text-align:center;padding:0}
+.gps-days .partial {box-shadow:inset 0 -3px #d68813}
+.gps-days [aria-pressed=true] {background:#086750;color:#fff}
+.gps-days button:disabled {background:#eef0f1;color:#838d98;cursor:default}
+.gps-days button:enabled:hover {outline:2px solid #0b8b6f}
+.gps-cards {margin:0;align-items:start}
+.gps-cards section {background:white;border:1px solid #dae5ef;padding:10px;border-radius:14px}
+.gps-cards button {display:grid;align-items:center;grid-template-columns:1fr auto 14px;gap:6px;padding:6px;width:100%;border-top:1px solid #edf0f4}
+.gps-cards b {color:#00684f}
+.gps-scroll {max-width:100%;overflow:auto;max-height:560px}
+.gps-scroll table {width:100%;font-size:13px;border-collapse:separate;border-spacing:0}
+.gps-scroll td,.gps-scroll th {vertical-align:top;white-space:normal;padding:8px 10px;min-width:118px;max-width:260px;border-bottom:1px solid #dce6ef}
+.gps-scroll th {position:sticky;top:0;background:#edf3f7;z-index:2}
+.gps-scroll th button {font-weight:650;padding:0}
+.gps-scroll td:first-child {position:sticky;left:0;background:white;min-width:88px}
+.gps-scroll td.green {color:#02624c;background:#e2f7ed}
+.gps-scroll td.orange {color:#784500;background:#fff0d3}
+.gps-scroll td.red {color:#9b2517;background:#ffedeb}
+.gps-scroll td.gray {color:#4b5e73;background:#f1f5f8}
+.gps-trend {max-height:350px;overflow:auto;margin:10px 0}
+.gps-trend button {display:grid;grid-template-columns:minmax(0,30%) 1fr minmax(86px,15%);align-items:center;width:100%;gap:9px}
+.gps-trend button b {text-align:right}
+.gps-trend i {display:block;border-radius:3px;background:#048366;height:12px}
+.gps-editor {background:#f5f9fd;border-radius:10px;padding:14px;border:1px solid #cddeea;margin:12px 0}
+.gps-editor .button {margin:8px 6px 8px 0}
+.gps :is(button,input,select,summary):focus-visible {outline:3px solid #2776c5;outline-offset:2px}
+@media(max-width:700px){
+  .gps-calendar {grid-template-columns:minmax(0,1fr)}
+  .gps-nav {display:grid;grid-template-columns:1fr 1fr}
+  .gps-nav button {padding:6px}
+  .gps-trend button {font-size:12px}
+  .gps .panel {padding:12px}
+  .gps-days {gap:2px}
+}

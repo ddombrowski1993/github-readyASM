@@ -371,7 +371,7 @@ def service_progress(query, group, today):
     """, {"group": group, "today": today})
 
 
-def agenda(query, group, start=None, end=None, *, exception_register=False, editor=False):
+def agenda(query, group, start=None, end=None, *, exception_register=False, editor=False, complete=False):
     # Only link records present in that service's management catalog. The
     # legacy report and download projections never request this metadata.
     link = ""
@@ -399,7 +399,7 @@ def agenda(query, group, start=None, end=None, *, exception_register=False, edit
         if exception_register else "and si.schedule_date between :start and :end"
     )
     order = (
-        "si.schedule_date desc, si.id desc limit 1000" if exception_register
+        "si.schedule_date desc, si.id desc" + ("" if complete else " limit 1000") if exception_register
         else "si.schedule_date, t.team_name, e.full_name, si.sequence_number, si.id"
     )
     return add_schedule_day(query(f"""
@@ -447,10 +447,10 @@ def pmt_run_export(run_id, *, query, page=None, search=""):
     if page is not None:
         params["offset"] = (page - 1) * 25
         pagination = "limit 25 offset :offset"
-        if search:
-            condition = f"""and strpos(lower(concat_ws(' ', s.store_number, {technician}, s.address, s.city,
-                         s.state, s.zip, si.status, si.cycle_label, si.completion_notes)), lower(:search)) > 0"""
-            params["search"] = search
+    if search:
+        condition = f"""and strpos(lower(concat_ws(' ', s.store_number, {technician}, s.address, s.city,
+                     s.state, s.zip, si.status, si.cycle_label, si.completion_notes)), lower(:search)) > 0"""
+        params["search"] = search
     df = query(
         f"""
         select {"count(*) over() as match_count," if page is not None else ""}

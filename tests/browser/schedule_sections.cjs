@@ -1,0 +1,41 @@
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const port = Number(process.argv[2])
+assert.ok(Number.isInteger(port) && port > 0 && port <= 65535)
+;(async () => {
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    page.setDefaultTimeout(15000)
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    const click = name => page.getByRole('button', { name, exact: true }).click()
+    const field = name => page.getByLabel(name, { exact: true })
+    async function save(name, filename) {
+      const [download] = await Promise.all([page.waitForEvent('download'), click(name)])
+      await download.saveAs(path.join(process.env.FIELD_PLANNER_VIEW_FIXTURE, filename))
+    }
+    await page.goto('http://127.0.0.1:' + port + '/?page=View+Schedule&workspace=3')
+    await page.locator('[name=identifier]').fill('member')
+    await page.locator('[name=password]').fill('test-password')
+    await click('Sign in')
+    await field('End date').fill('2027-01-31')
+    await field('Start date').fill('2027-01-01')
+    await field('Keep dates across services').check()
+    await page.getByRole('cell', { name:'101', exact:true }).waitFor()
+    await save('Download Schedule agenda as PDF', 'all.pdf')
+    await field('Schedule group').selectOption('bet')
+    await field('Schedule problems only').check()
+    await save('Download Schedule progress by owner as Excel', 'owner.xlsx')
+    await save('Download Full Report PDF', 'bet.pdf')
+    await click('Customize Report')
+    await click('Clear All')
+    await field('Schedule progress by date').check()
+    await save('Download selected reports as Excel', 'selection.xlsx')
+    await click('Cancel')
+    assert.deepEqual(errors, [])
+  } finally {
+    await browser.close()
+  }
+})().catch(error => { console.error(error); process.exitCode = 1 })

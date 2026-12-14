@@ -1,3 +1,4 @@
+import { scheduleReports } from './ScheduleExports'
 import React, { useMemo, useState } from 'react'
 import { AlertTriangle, CalendarDays, ClipboardList, Download, Store } from 'lucide-react'
 import { Button, Panel, SearchBox, Select, Stat } from './ui'
@@ -33,10 +34,10 @@ function rotationPeople(review) {
 
 export default function PmtRotation({ workspace, endpoint, onExpired }) {
   const { data, error } = useResource('workspaces/' + workspace + '/pmt-manage', onExpired)
-  return data ? <Rotation runs={data} endpoint={endpoint} onExpired={onExpired} /> : <Pending error={error} />
+  return data ? <Rotation workspace={workspace} runs={data} endpoint={endpoint} onExpired={onExpired} /> : <Pending error={error} />
 }
 
-function Rotation({ runs, endpoint, onExpired }) {
+function Rotation({ workspace, runs, endpoint, onExpired }) {
   const [run, setRun] = useState(String(runs[0]?.id || ''))
   const [period, setPeriod] = useState(!runs.length)
   const [start, setStart] = useState(runs[0]?.cycle_start.slice(0, 7) || new Date().toISOString().slice(0, 7))
@@ -121,7 +122,9 @@ function Rotation({ runs, endpoint, onExpired }) {
   }, [backlog, search, status])
   const visible = matches.slice((backlogPage - 1) * 25, backlogPage * 25)
   const hiddenChanges = changes - visible.filter(row => edits[stopKey(row)]).length
-  return <Panel title="Rotation gaps and carryover" subtitle="Check assigned stores against the dates of a published plan or choose a period. Schedule exceptions appear separately in the custom period review.">
+  const reports = scheduleReports(workspace, 'rotation', { ...query, employee, search, status, version: review?.signature },
+    null, !!review && !busy && !changes)
+  return <Panel title="Rotation gaps and carryover" action={reports.action('summary')} subtitle="Check assigned stores against the dates of a published plan or choose a period. Schedule exceptions appear separately in the custom period review.">
     <div className="tabs">
       <Button disabled={busy || !runs.length || !!changes} className={!period ? 'selected' : ''} onClick={() => { clear(); setPeriod(false) }}>Published period</Button>
       <Button disabled={busy || !!changes} className={period ? 'selected' : ''} onClick={() => { clear(); setPeriod(true) }}>Custom period</Button>
@@ -149,6 +152,7 @@ function Rotation({ runs, endpoint, onExpired }) {
       {!!summary.length && <Grid rows={summary} columns={stats} id="employee_id" />}
       {!gaps.length ? <p>No missing stores{period ? ' or scheduled exceptions' : ''} in this period.</p> : <>
         <div className="filterbar">
+          {reports.action('gaps')}
           <Select label="Gap detail technician" options={[{ value: '', label: 'All PMTs' }, ...options]} value={employee}
             onChange={v => { setEmployee(v); setPage(1); setConfirm(false) }} />
           <Button icon={Download} disabled={busy} onClick={() => download('export')}>Export all gaps</Button>
@@ -156,13 +160,13 @@ function Rotation({ runs, endpoint, onExpired }) {
         <Grid rows={filtered.slice((page - 1) * 25, page * 25)} columns={{ technician: 'PMT', store_number: 'Store',
           city: 'City', state: 'State', ...(period ? { source: 'Gap type' } : {}), status: 'Status', reason: 'Reason' }} />
         {filtered.length > 25 && <Pager page={page} setPage={setPage} total={filtered.length} />}
-        <p>Showing {filtered.length} of {gaps.length} gaps. Saving and exporting include all technicians in this review.
+        <p>Showing {filtered.length} of {gaps.length} gaps. Save rotation gaps and Export all gaps include all technicians. Section downloads use your technician filter.
           Open records keep their status and notes. Cancelled stops enter carryover as Not Completed.</p>
         <label className="checkbox-row"><input type="checkbox" checked={confirm} disabled={busy || !!changes}
           onChange={e => setConfirm(e.target.checked)} /> Save all {gaps.length} gaps to carryover</label>
         <Button disabled={!confirm || busy || !!changes} onClick={() => send('save')}>Save rotation gaps</Button>
       </>}
-      <h3>Open backlog and scheduled exceptions</h3>
+      <div className="filterbar"><h3>Open backlog and scheduled exceptions</h3>{reports.action('backlog')}</div>
       <p>Includes workspace records{period ? ' and live gaps from this period' : ''}. Live missing stores need to be saved before editing.</p>
       <div className="stats-grid">
         <Stat label="Open records" value={backlog.length} icon={ClipboardList} tone="blue" />
@@ -176,7 +180,7 @@ function Rotation({ runs, endpoint, onExpired }) {
           options={[{ value: '', label: 'All statuses' }, ...[...new Set(backlog.map(row => row.status).filter(Boolean))].sort()]} />
         <Button disabled={!status && !search} onClick={() => filterBacklog('', '')}>Reset backlog filters</Button>
       </div>
-      {(status || search) && <p>{matches.length} of {backlog.length} saved and proposed rows match. Filters use saved values. Totals and export include all rows.</p>}
+      {(status || search) && <p>{matches.length} of {backlog.length} saved and proposed rows match. Filters use saved values. Totals and Export carryover include all rows. Section downloads use these filters.</p>}
       <Grid rows={visible.map(row => {
         const key = stopKey(row), value = edits[key] || row
         const suffix = ' for ' + row.store_number + ' · ' + row.source
@@ -202,5 +206,6 @@ function Rotation({ runs, endpoint, onExpired }) {
         </>}
       </div>
     </>}
+    {reports.center}
   </Panel>
 }

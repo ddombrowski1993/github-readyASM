@@ -1,3 +1,4 @@
+import { scheduleReports } from './ScheduleExports'
 import React, { lazy, Suspense, useState } from 'react'
 import { Button, Panel, SearchBox, Select } from './ui'
 import { Grid, Pager } from './workflows'
@@ -68,8 +69,11 @@ export default function PmtHistory({ workspace, initialRun, onExpired, rememberR
     if (run && (String(run.id) !== initialRun || !route)) rememberRun?.(String(run.id), true, {})
   }, [run, initialRun, rememberRun, route])
   if (!data) return <Pending error={error} />
+  const reports = scheduleReports(workspace, 'pmthistory', {
+    run:run?.id, search:query, type, employee:String(run?.id) === initialRun ? route?.employee : ''
+  }, ['runs', run && 'route'])
   return <>
-    <Panel title="Schedule history and revisions" subtitle="Read-only records include drafts, snapshots and inactive stops. These counts reflect the saved run.">
+    <Panel title="Schedule history and revisions" action={reports.action('runs')} subtitle="Read-only records include drafts, snapshots and inactive stops. These counts reflect the saved run.">
       <div className="filterbar">
         <SearchBox placeholder="Search PMT history…" value={query} onChange={value => { setQuery(value); setPage(1) }} />
         <Select label="Schedule type" options={[{value:'', label:'All schedule types'}, ...new Set(data.map(row => row['Schedule Type']))]}
@@ -91,5 +95,6 @@ export default function PmtHistory({ workspace, initialRun, onExpired, rememberR
           ? selection => openSavedRun(run.id, selection) : null}
         route={String(run.id) === initialRun ? route : null} change={value => rememberRun(String(run.id), true, value)} />
     </Panel>}
+    {reports.center}
   </>
 }

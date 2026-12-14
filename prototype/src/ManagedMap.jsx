@@ -1,3 +1,4 @@
+import {ToolPage, ToolAction} from './ToolExports'
 import React, { useEffect, useState } from 'react'
 import { MapPin, Store, Users, Wrench } from 'lucide-react'
 import { Pending, useResource } from './live'
@@ -15,7 +16,7 @@ const owner = row => row['Managed Area']
 const describe = row => [owner(row), row.address, [row.city, row.state].filter(Boolean).join(', '),
   ...Object.values(services).map(([name, key]) => name + ' · ' + (row[key] || 'Unassigned'))]
 
-export default function ManagedMap({ onExpired }) {
+export default function ManagedMap({ workspace, onExpired }) {
   const [filters, setFilters] = useState(initial)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
@@ -39,7 +40,8 @@ export default function ManagedMap({ onExpired }) {
   const counts = new Map()
   for (const row of mapped) counts.set(owner(row), (counts.get(owner(row)) || 0) + 1)
   const color = row => colors[owner(row)]
-  return <Panel title="Managed area assignments" subtitle="Read-only comparison. Return to the workspace map to edit assignments.">
+  return <ToolPage group="managed_map" workspace={workspace} filters={{...filters, q:query}}>
+  <Panel action={<ToolAction name="assignments" disabled={!data || search!==query}/>} title="Managed area assignments" subtitle="Read-only comparison. Return to the workspace map to edit assignments.">
     <div className="filterbar">
       <Select label="Work group" value={filters.service} onChange={change('service')}
         options={Object.entries(services).map(([value, [label]]) => ({ value, label }))} />
@@ -80,5 +82,5 @@ export default function ManagedMap({ onExpired }) {
       <Grid columns={columns} rows={data.rows.slice((page - 1) * 25, page * 25)} />
       <Pager page={page} total={data.total} setPage={setPage} allowJump />
     </>}
-  </Panel>
+  </Panel></ToolPage>
 }

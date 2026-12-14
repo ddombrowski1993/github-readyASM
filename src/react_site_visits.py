@@ -89,7 +89,7 @@ def read_report(session, today, coverage, query, page, kind, order=""):
     fields = (*columns.split(", "), *additional)
     ordering = report_order(order, fields, ordering)
     scope = f"from ({source}) report where strpos(lower(concat_ws(' ', {', '.join(fields)})), lower(:query)) > 0"
-    params = {"today": today, "query": query, "offset": (page - 1) * 25}
+    params = {"today": today, "query": query, "offset": ((page or 1) - 1) * 25, "size": 25 if page is not None else None}
     sql = f"select * {scope} order by {ordering}"
     if kind:
         result = session.execute(text(sql), params)
@@ -100,7 +100,7 @@ def read_report(session, today, coverage, query, page, kind, order=""):
             return destination.getvalue()
         safe = frame.map(lambda value: "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value)
         return excel_bytes(safe) if kind == "xlsx" else csv_bytes(safe)
-    result = session.execute(text(sql + " limit 25 offset :offset"), params)
+    result = session.execute(text(sql + " limit :size offset :offset"), params)
     data = {"rows": [dict(row) for row in result.mappings()],
             "total": session.scalar(text(f"select count(*) {scope}"), params)}
     if coverage:

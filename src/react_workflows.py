@@ -135,7 +135,8 @@ def schedule_download(frame, run, format_name):
 
 def map_overview(session, category, query, page):
     """Include active stores not plottable on Leaflet, without sending full profiles."""
-    params = {"category":category, "query":query.lower(), "offset":(page-1)*25}
+    params = {"category":category, "query":query.lower(), "offset":((page or 1)-1)*25,
+              "page_size":25 if page is not None else None}
     source = """
         with locations as (
             select id, store_number, address, city, state, zip,
@@ -161,7 +162,7 @@ def map_overview(session, category, query, page):
                coalesce(s.service_type,'Standard') as service_type,l.missing,
                p.full_name as pmt, b.full_name as bet, c.full_name as calibration,
                pt.team_name as pmt_team,bt.team_name as bet_team,ct.team_name as calibration_team
-        from (select * from selected order by store_number,id limit 25 offset :offset) l
+        from (select * from selected order by store_number,id limit :page_size offset :offset) l
         join stores s on s.id=l.id
         left join employees p on p.id=s.assigned_pmt_employee_id
         left join employees b on b.id=s.assigned_brand_employee_id
@@ -321,6 +322,11 @@ def dashboard_equipment(session, snapshot, filters, detailed):
     }
 
 
+def _report_slice(page):
+    """Page numbers originate in the API. Only internal report adapters pass None."""
+    return slice(None) if page is None else slice((page - 1) * 25, page * 25)
+
+
 def _equipment_orders(frame, cycle, release_months, release_month, technician, order_technician, open_only, query, page):
     if release_month in release_months:
         if technician is not None:
@@ -339,8 +345,7 @@ def _equipment_orders(frame, cycle, release_months, release_month, technician, o
         keys = ["wo", "store", "technician", "reported_technician", "equipment"]
         matches = frame[keys].fillna("").apply(lambda column: column.str.contains(query, case=False, regex=False))
         frame = frame[matches.any(axis=1)]
-    start = (page - 1) * 25
-    lookup = frame.sort_values(["store", "wo"]).iloc[start:start + 25]
+    lookup = frame.sort_values(["store", "wo"]).iloc[_report_slice(page)]
     return {"orders_total": len(frame), "orders": json_records(lookup[ORDER_FIELDS])}
 
 
@@ -583,10 +588,9 @@ EQUIPMENT_COMPARISON_SORTS = {
 
 
 def equipment_team(session, snapshot, filters, params, page):
-    ranking_page = int(params.get("ranking_page", 1 if params.get("technician") else page))
+    ranking_page = int(params.get("ranking_page", 1 if params.get("technician") else page or 1))
     if not 1 <= ranking_page <= 10000:
         raise ValueError("Choose a valid ranking page.")
-    ranking_start = (ranking_page - 1) * 25
     cycle = snapshot["cycle"].replace("-H", " H")
     regional, config = equipment_reporting_data(session, snapshot)
     sources, source, plan = equipment_schedule_source(session, cycle, params.get("source"))
@@ -642,7 +646,6 @@ def equipment_team(session, snapshot, filters, params, page):
     mode = params.get("mode", "All")
     if mode not in {"All", "Open only", metrics.CLOSED, metrics.WIP} or (selected and selected not in names):
         raise ValueError("Choose a supported technician or work-order status.")
-    start = (page - 1) * 25
     detail = None
     if selected:
         individual = team_population[team_population["technician"].eq(selected)]
@@ -658,13 +661,13 @@ def equipment_team(session, snapshot, filters, params, page):
             individual = individual[individual["store"].eq(number)]
         tech_monthly = monthly[monthly["scheduled_technician"].map(metrics.person_key).eq(metrics.person_key(selected))]
         detail = {"totals": totals, "monthly": json_records(tech_monthly), "total": len(individual),
-                  "rows": json_records(individual[ORDER_FIELDS].sort_values("wo").iloc[start:start + 25])}
+                  "rows": json_records(individual[ORDER_FIELDS].sort_values("wo").iloc[_report_slice(page)])}
     return {
         "sources": sources, "source": source, "populations": populations, "views": views, "ranks": list(ranks),
         "identity_review": json_records(review), "technicians": names, "classification": json_records(classified), "workload": json_records(workload),
         "scheduled": json_records(counts), "detail": detail, "total": len(table),
         "leaderboard": json_records(table.loc[table["completion"].notna(), ["technician_key", "technician", "completion", "open"]]),
-        "ranked": json_records(table.iloc[ranking_start:ranking_start + 25]),
+        "ranked": json_records(table.iloc[_report_slice(ranking_page if page is not None else None)]),
     }
 
 
@@ -738,12 +741,11 @@ def equipment_performance(session, snapshot, profile, filters, params, page):
     for key in ("vendor", "dispatched"):
         if params.get(key):
             scoped = scoped[scoped[key].eq(params[key])]
-    start = (page - 1) * 25
     return {
         "rosters": roster.POPULATIONS, "groups": list(EQUIPMENT_COMPARISON_GROUPS), "populations": populations, "cohort": cohort,
         "sorts": list(EQUIPMENT_COMPARISON_SORTS), "choices": choices, "total": len(table),
         "benchmarks": json_records(pd.DataFrame([metrics.benchmarks(benchmark_frame)]))[0],
-        "rows": json_records(table.iloc[start:start + 25]),
+        "rows": json_records(table.iloc[_report_slice(page)]),
         "vendors": json_records(vendor_analysis(scoped, config.get("vendors", DEFAULT_VENDORS))),
         "dispatch": json_records(dispatch_analysis(scoped, dimension)),
     }
@@ -823,14 +825,13 @@ def equipment_outstanding(session, snapshot, filters, params, page):
     matrix = equipment_heatmap(breakdown, summary, measure)
     field, ascending = EQUIPMENT_TECH_SORTS[sort]
     ranked = detail.sort_values(field, ascending=ascending, na_position="last", kind="stable")
-    start = (page - 1) * 25
     result = {
         "sources": sources, "source": source, "categories": available, "category": category,
         "populations": EQUIPMENT_POPULATIONS, "measures": EQUIPMENT_MATRIX_MEASURES, "sorts": list(EQUIPMENT_TECH_SORTS),
         "totals": json_records(pd.DataFrame([metrics.totals(population)]))[0], "equipment": json_records(summary), "overall_equipment": json_records(overall),
         "technicians": json_records(ranked),
         "matrix": {"columns": list(matrix.columns), "rows": json_records(matrix)},
-        "orders": json_records(order_table.iloc[start:start + 25]), "total": len(order_table), "category_open": open_count,
+        "orders": json_records(order_table.iloc[_report_slice(page)]), "total": len(order_table), "category_open": open_count,
         "stores": stores,
     }
     context = " · ".join((cycle, f"Data as of {snapshot['date']}", mode, category or "No category", *([technician] if technician else [])))
@@ -892,8 +893,7 @@ def equipment_reference_review(session, snapshot, filters, page):
     for key, value in filters.items():
         frame = frame[frame[key].eq(value)]
     result = equipment_schedule.reference_discrepancies(frame, refs).sort_values(["store", "reference_pmt", "technician"])
-    start = (page - 1) * 25
-    return {"has_reference": True, "total": len(result), "rows": json_records(result.iloc[start:start + 25])}
+    return {"has_reference": True, "total": len(result), "rows": json_records(result.iloc[_report_slice(page)])}
 
 
 def equipment_incomplete(session, snapshot, filters, params, page):
@@ -969,15 +969,14 @@ def equipment_incomplete(session, snapshot, filters, params, page):
     if params.get("overview_technician"):
         other_work = other_work[other_work["technician"].eq(params["overview_technician"])]
     unscheduled_stores = sorted(other_work["store"].unique().tolist())
-    start = (page - 1) * 25
     work_store = params.get("unscheduled_store")
     if work_store or params.get("all_unscheduled") == "1":
         work_rows = other_work[other_work["store"].eq(work_store)] if work_store else other_work
         work_rows = work_rows.sort_values(["store", "wo"])
-        rows = json_records(columns(work_rows, ORDER_FIELDS).iloc[start:start + 25])
+        rows = json_records(columns(work_rows, ORDER_FIELDS).iloc[_report_slice(page)])
         total = len(work_rows)
     else:
-        store_page = selected.iloc[start:start + 25]
+        store_page = selected.iloc[_report_slice(page)]
         open_at_stores = baseline[baseline["open"] & baseline["store"].isin(store_page["store"])]
         summaries = open_at_stores.groupby("store")["equipment"].agg(lambda values: ", ".join(values.value_counts().head(4).index))
         rows = json_records(columns(store_page.assign(outstanding_equipment=store_page["store"].map(summaries)),
@@ -1168,7 +1167,6 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     team, stores, plan = equipment_schedule_scope(session, cycle, frame, filters, plan, coverage=area_coverage)
     aliases = config.get("aliases") or {}
     plan = equipment_technician_plan(plan, aliases, overview_technician)
-    start = (page - 1) * 25
     if detail_kind in {"reported", "unscheduled"}:
         for key in ("status", "equipment"):
             if key in filters:
@@ -1178,11 +1176,11 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
                 team = team[team["technician"].eq(overview_technician)]
             rows = metrics.aggregate(team[~team["store"].isin(plan["store"])], ["technician", "store"])
             rows = rows.sort_values(["technician", "store"])
-            return {"rows": json_records(rows.iloc[start:start + 25]), "total": len(rows)}
+            return {"rows": json_records(rows.iloc[_report_slice(page)]), "total": len(rows)}
         rows = equipment_schedule.reported_store_progress(
             team, equipment_schedule.operational_stores(session, stores, labels=roster.directory(session)[1]), regional_plan, config.get("aliases"),
         ).sort_values("store")
-        return {"rows": json_records(rows.iloc[start:start + 25]), "total": len(rows),
+        return {"rows": json_records(rows.iloc[_report_slice(page)]), "total": len(rows),
                 "pairs": int(team[["technician", "store"]].drop_duplicates().shape[0]),
                 "matched": int(rows["scheduled_month"].notna().sum()),
                 "mismatches": int(rows["assignment_mismatch"].sum()),
@@ -1259,7 +1257,7 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
         "earlier": json_records(earlier), "states": states, "applicable_pmts": sorted(people, key=str.casefold),
         "priorities": {label: int(mask.sum()) for label, mask in priorities.items()},
         "frequently_unfinished": trends.groupby("equipment")["open"].sum().nlargest(3).index.tolist() if not trends.empty else [],
-        detail_kind: json_records(detail[fields].iloc[start:start + 25]), "total": len(detail),
+        detail_kind: json_records(detail[fields].iloc[_report_slice(page)]), "total": len(detail),
         "store_statuses": status_options,
         "coverage": {
             **area_coverage,
@@ -1430,7 +1428,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
     if size not in {25, 50, 100, 250}:
         raise ValueError("Invalid page size.")
     first, last = date_range(filters.get("created_start"), filters.get("created_end"))
-    params = {"key": workspace_slug, "query": query, "offset": (page - 1) * size, "size": size}
+    params = {"key": workspace_slug, "query": query, "offset": ((page or 1) - 1) * size, "size": size if page is not None else None}
     # Reclassify the source as the legacy page does, without rewriting historical rows.
     # Some older imports have only the normalized value.
     cases = []
@@ -1530,6 +1528,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
                 {base} group by 1, 2 order by 1, 2
             """), params)) if category else []
             params["summary_start"] = summary_start
+            params["summary_size"] = 100 if page is not None else None
             summary = records(session.execute(text(f"""
                 {scoped} select {category_key} as category, {subcategory_key} as subcategory, {service_key} as service,
                     work_type_group, count(*) over () as group_total, count(*) as total, count(distinct pm_technician) as technicians,
@@ -1537,7 +1536,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
                     count(*) filter (where normalized_status = 'Canceled') as canceled,
                     count(*) filter (where normalized_status = 'Open') as open,
                     count(*) filter (where normalized_status = 'In Progress') as in_progress
-                {category_base} group by 1, 2, 3, 4 order by total desc, 1, 2, 3, 4 limit 100 offset :summary_start
+                {category_base} group by 1, 2, 3, 4 order by total desc, 1, 2, 3, 4 limit :summary_size offset :summary_start
             """), params))
             breakdown["summary_total"] = summary[0]["group_total"] if summary else 0
             for row in summary:
@@ -1580,8 +1579,8 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
                                        ({"store_number": row["store_number"], "Canceled Count": row["canceled_count"]} for row in repeats))
         rows = work_order_page(session, ordered, params)
         repeat_start = (filters.get("repeat_page", 1) - 1) * 30
-        return {"summary": summary[summary_start:summary_start + 100], "summary_total": len(summary),
-                "repeats": repeats[repeat_start:repeat_start + 30], "repeat_total": len(repeats),
+        return {"summary": summary[summary_start:summary_start + 100] if page is not None else summary, "summary_total": len(summary),
+                "repeats": repeats[repeat_start:repeat_start + 30] if page is not None else repeats, "repeat_total": len(repeats),
                 "rows": rows, "total": sum(row["canceled_count"] for row in summary)}
     diagnostics_sql = scoped + """
         select original_status as status, normalized_status, count(*) as "Count"
@@ -1689,6 +1688,8 @@ def work_order_history(session, slug, page, export=False):
         result = session.execute(text(sql).execution_options(yield_per=1000), {"slug": slug})
         with result:
             return work_order_workbook(columns, result.mappings())
+    if page is None:
+        return records(session.execute(text(sql), {"slug": slug}))
     params = {"slug": slug, "offset": (page - 1) * 25}
     rows = records(session.execute(text(sql + " limit 25 offset :offset"), params))
     total = session.scalar(text(f"select count(*) {table}"), {"slug": slug})
@@ -1723,9 +1724,10 @@ def work_order_changes(session, slug, page, event_types, run_id, export=False, d
     """), params))
     technicians = records(session.execute(text(f"""
         select pm_technician, event_type, count(*) as total
-        {scoped} group by 1, 2 order by total desc, pm_technician, event_type limit 30
-    """), params))
-    rows = records(session.execute(text(ordered + " limit 25 offset :offset"), {**params, "offset": (page - 1) * 25}))
+        {scoped} group by 1, 2 order by total desc, pm_technician, event_type limit :technician_limit
+    """), {**params, "technician_limit": 30 if page is not None else None}))
+    rows = records(session.execute(text(ordered + " limit :size offset :offset"),
+                                   {**params, "size": 25 if page is not None else None, "offset": ((page or 1) - 1) * 25}))
     return {"rows": rows, "total": total, "types": types, "selected_types": event_types,
             "daily": daily, "technicians": technicians}
 
@@ -1820,11 +1822,11 @@ def operations_register(session, register, query, page, order=""):
     table, fields, searchable = OPERATION_REGISTERS[register]
     ordering = report_order(order, fields[1:], "id desc")
     condition = "where strpos(lower(concat_ws(' ', " + ", ".join(searchable) + ")), lower(:query)) > 0" if query else ""
-    args = {"query": query, "offset": (page - 1) * 25}
+    args = {"query": query, "offset": ((page or 1) - 1) * 25, "size": 25 if page is not None else None}
     available = session.scalar(text(f"select count(*) from {table} {condition}"), args)
     rows = records(session.execute(text(f"""
         select {", ".join(fields)} from {table} {condition}
-        order by {ordering} limit 25 offset :offset
+        order by {ordering} limit :size offset :offset
     """), args))
     return {"rows": rows, "total": available}
 
@@ -2070,14 +2072,14 @@ def pmt_dashboard_stops(session, month, scope, employee, status, search, page):
              e.full_name || ' · PMT #' || si.employee_id, r.run_name, si.status)), lower(:q)) > 0)
     """
     params = {"start": month, "end": date(month.year + (month.month == 12), month.month % 12 + 1, 1),
-              "today": date.today(), "q": search, "offset": (page - 1) * 25,
-              "employee": employee_id, "active_statuses": sorted(PMT_ACTIVE_STATUSES)}
+              "today": date.today(), "q": search, "offset": ((page or 1) - 1) * 25,
+              "page_size": 25 if page is not None else None, "employee": employee_id, "active_statuses": sorted(PMT_ACTIVE_STATUSES)}
     totals = session.execute(text("select count(*) as total, count(distinct si.store_id) as stores " + source), params).mappings().one()
     stops = records(session.execute(text("""
         select si.id, si.employee_id, si.schedule_date, si.sequence_number, si.status, si.completion_notes,
                coalesce(e.full_name,'Unassigned') as technician, s.store_number, s.store_name, s.city, s.state,
                r.id as run_id, r.run_name, r.status as run_status, r.default_monthly_target
-    """ + source + " order by si.schedule_date, technician, si.sequence_number, si.id limit 25 offset :offset"), params))
+    """ + source + " order by si.schedule_date, technician, si.sequence_number, si.id limit :page_size offset :offset"), params))
     _published_goals(session, stops)
     return {**totals, "rows": stops}
 

@@ -1,0 +1,170 @@
+"""Protected GPS endpoints. Operational models are read only throughout."""
+
+from datetime import date
+from urllib.parse import quote, unquote
+import json
+
+from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import Response
+
+from src import react_api as api, react_workflows
+from src import gps_metrics as metrics
+
+STATUSES = ("Open", "Reviewed", "Explained", "Data Correction Required", "Resolved")
+DUTIES = ("Training", "Non-driving duties", "Scheduled day off", "Clear")
+
+
+async def gps_request(request):
+    action = request.path_params["operation"]
+    context = await run_in_threadpool(api.workspace_context, request)
+    if action in ("options", "source", "unresolved"):
+        if request.method != "GET":
+            raise api.ApiError(405, "Use GET.")
+        body = dict(request.query_params)
+    else:
+        api.require_origin(request)
+        if action == "upload":
+            body = await api.read_file(request, 25 * 1024 * 1024)
+        else:
+            body = await api.json_payload(request, limit=65536)
+    return await run_in_threadpool(process, request, action, body, context)
+
+
+def process(request, action, body, context):
+    from src import gps_reports as reports, gps_storage as db
+
+    actor, slug, schema = context
+    manager = reports.management(actor)
+    if (
+        action
+        in (
+            "source",
+            "upload",
+            "mapping",
+            "unresolved",
+            "remove",
+            "retention",
+            "review",
+            "hours",
+            "duty",
+            "shared",
+        )
+        and not manager
+    ):
+        raise api.ApiError(403, "Management access is required for this action.")
+    with react_workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            if action in ("options", "report"):
+                session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+            else:
+                api.confirm_workspace_access(request, session, actor, slug)
+            if not db.ready(session):
+                if action == "options":
+                    return api.safe_json({"ready": False})
+                raise api.ApiError(409, "GPS setup required. Apply the GPS migration for this workspace.")
+            user = actor["id"]
+            if action == "options":
+                return api.safe_json(reports.options(session, actor, request.state.modules))
+            if action == "report":
+                return api.safe_json(reports.screen(session, actor, body, request.state.modules))
+            if action == "unresolved":
+                return api.safe_json(db.unresolved(session, int(body["id"])))
+            if action == "source":
+                batch = int(body["id"])
+                name, content = db.source(session, batch)
+                db.record(session, user, "source_download", {"batch": batch})
+                session.commit()
+                return Response(
+                    content,
+                    media_type="application/octet-stream",
+                    headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe="")},
+                )
+            if action == "upload":
+                options = json.loads(unquote(request.headers.get("x-gps-profile", "{}")))
+                if not isinstance(options, dict):
+                    raise ValueError("Check the report profile.")
+                result = db.upload(session, user, *body, options)
+            elif action == "remove":
+                result = db.remove(session, user, int(body["id"]), body.get("confirm"))
+            elif action == "mapping":
+                result = db.mapping(session, user, body)
+            elif action in ("personal", "shared", "retention", "duty", "review", "hours"):
+                data = validate_record(session, actor, action, body, request.state.modules)
+                result = db.record(session, user, action, data)
+            else:
+                raise api.ApiError(404, "Unknown GPS action.")
+            response = api.safe_json(result)
+            session.commit()
+            return response
+        except (KeyError, TypeError, OverflowError) as exc:
+            raise api.ApiError(400, "Check the required GPS fields and their formats.") from exc
+        except LookupError:
+            raise api.ApiError(404, "That GPS record is unavailable.") from None
+        except ValueError as exc:
+            raise api.ApiError(400, str(exc)) from None
+
+
+def validate_record(session, actor, kind, body, enabled):
+    from src import gps_reports
+    from src.models import Employee
+
+    def field(key, limit=2000):
+        value = body.get(key, "")
+        if not isinstance(value, str) or len(value) > limit:
+            raise ValueError(f"Check {key}.")
+        return value.strip()
+
+    if kind in ("personal", "shared"):
+        gap = body.get("gap", 5)
+        if type(gap) not in (int, float) or not 0 <= gap <= 1440:
+            raise ValueError("Use a session gap from 0 to 1,440 minutes.")
+        return dict(gap=gap, rules=metrics.validate_rules(body["rules"]))
+    if kind == "retention":
+        days = body["days"]
+        if days is not None and (type(days) is not int or days < 1 or days > 36500 or not field("policy")):
+            raise ValueError("Specify the approved policy and retention in whole days.")
+        return dict(days=days, policy=field("policy"))
+    if kind == "review":
+        if body["status"] not in STATUSES:
+            raise ValueError("Choose a review status.")
+        current = gps_reports.calculate(session, actor, body["filters"], enabled)
+        row = next(
+            (
+                r
+                for r in current["gps.review_flags"]
+                if r["finding_id"] == body["finding_id"] and r["evidence_id"] == body["evidence_id"]
+            ),
+            None,
+        )
+        if not row:
+            raise api.ApiError(409, "Evidence changed. Refresh the review queue.")
+        return dict(
+            {
+                key: row.get(key)
+                for key in ("finding_id", "evidence_id", "rule", "date", "employee_id", "vehicle", "finding")
+            },
+            profile=current["profile"],
+            service=body["filters"].get("service", "PMT"),
+            status=body["status"],
+            note=field("note"),
+        )
+    day = date.fromisoformat(body["date"]).isoformat()
+    member = int(body["employee_id"])
+    if not session.get(Employee, member):
+        raise ValueError("Choose a workspace employee.")
+    if kind == "duty":
+        if body["duty"] not in DUTIES:
+            raise ValueError("Choose the duty.")
+        return dict(employee_id=member, date=day, duty=body["duty"])
+    hours = body["hours"]
+    if type(hours) not in (float, int) or not 0 <= hours <= 25 or not field("source"):
+        raise ValueError("Enter reported hours from 0 to 25 and a source.")
+    return dict(
+        employee_id=member,
+        date=day,
+        hours=hours,
+        source=field("source"),
+        explanation=field("explanation"),
+        review=field("review"),
+    )

@@ -1,3 +1,4 @@
+import { scheduleReports } from './ScheduleExports'
 import { focusSection } from './ScheduleSteps'
 import { useDraftGuard } from './draftGuard'
 import { useEnabled } from './availability'
@@ -110,7 +111,7 @@ function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '',
         <p>Planning from {temporary.file.name} · {temporary.source.sheet}. Check the proposed owners before saving assignments.</p>
         <Button onClick={() => setTemporary(null)}>Discard temporary draft</Button>
       </Panel>
-      <DraftBuilder key={'temporary' + assignmentRevision} data={temporary.data} temporary={temporary}
+      <DraftBuilder workspace={workspace} area={area} key={'temporary' + assignmentRevision} data={temporary.data} temporary={temporary}
         endpoint={endpoint} onExpired={onExpired} onPublished={savedPlan} refresh={() => setRevision(value => value + 1)} />
     </> : !data ? <Pending error={error} /> : data.technicians.length ? <>
       <DraftBuilder workspace={workspace} area={area} resumeRequested={intent==='resume'} key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired}
@@ -478,6 +479,10 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
       else setProblem(error.message)
     } finally { setBusy(false) }
   }
+  const reports = scheduleReports(workspace,'pmtdraft',{
+    recipe:draft && {...draftParameters(),...ordering,edits}, version:draft?.draft_version,start,end
+  },['targets','draft','months','routes',draft?.unscheduled.length && 'unscheduled',draft?.owner_changes.length && 'owner_changes'],
+  !!draft && !busy && !pendingRoute && !editorOpen && !editorDirty && !changedStore, temporary ? request : null)
   return <Panel id="create" title="Build draft" action={draft && <Button variant="primary" onClick={() => {
     reviewAnchor.current?.focus()
     reviewAnchor.current?.scrollIntoView({block:'start'})
@@ -577,7 +582,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
     {notice && <p role="status">{notice}</p>}
     {draft && <>
       <div ref={reviewAnchor} tabIndex={-1} className="filterbar" aria-label="Generated draft summary">
-        <b>Draft · {start} – {end}</b>
+        <b>Draft · {start} – {end}</b>{reports.action('draft')}
         <span>{capacity.length} technicians</span>
         <span>{capacity.reduce((sum,row) => sum + row.assigned_stores,0)} released</span>
         <span>{draft.draft.length} scheduled</span><span>{draft.unscheduled.length} unscheduled</span>
@@ -588,9 +593,10 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
         {sequence && !resumed && !pendingRoute && <Button disabled={busy} onClick={()=>saveChoices(choices,[],draft.draft_version)}>Save Draft for Later</Button>}
       </div>
       <p className="thresholds">Draft preview · {draft.draft.length} stops proposed · {draft.unscheduled.length} unscheduled</p>
+      {reports.heading('targets')}
       {!pendingRoute && <CycleReview draft={draft} roster={data.technicians} start={start}/>}
       {!pendingRoute && !!draft.routes.length && <>
-        <h3>Route comparison</h3>
+        <div className="filterbar"><h3>Route comparison</h3>{reports.action('routes')}</div>
         <p className="thresholds">Estimated straight-line miles between stores, including links between months. Home travel is excluded. A single stop has no mileage to compare.</p>
         <Grid id="employee_id" rows={draft.routes} columns={{ technician: 'Technician', direction: 'Route choice',
           stops: 'Stops', within: 'Miles within months', miles: 'Full route miles', recommended: 'Recommended route miles' }} />
@@ -616,11 +622,13 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
           }
         }}/>}
       {changedStore && <p role="alert">{changedStore}. The preview still shows the previous store data. Generate a new draft to include the change. Review your route choices again before publishing.</p>}
+      {reports.heading('months')}
       {!!draft.draft.length && <SchedulePreview sequence={sequence}
         fixLocation={!temporary && enabled('Stores') && !pendingRoute && !editorOpen ? setCorrection : null} rows={draft.draft} overflow={draft.unscheduled} technicians={data.technicians} months={draft.months} dateField="schedule_date"
         orderField="sequence_number" technicianField="technician" download={downloadDraft} busy={busy || editorOpen || editorDirty}
         useRange={(first, last) => { setStart(first); setEnd(last); setRunName(''); invalidate() }} />}
       {!pendingRoute && <>
+      {reports.heading('unscheduled')}
       {!!draft.unscheduled.length && <Grid id="store_id" rows={draft.unscheduled.map(row => ({ ...row,
         'Last Scheduled Month': row['Last Scheduled Month']?.slice(0, 7),
         'Last Completed Date': row['Last Completed Date']?.slice(0, 10),
@@ -636,7 +644,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
       {!editorOpen && canTransfer && manualTargets.length > 1 && !!manualRows.length &&
         <Button disabled={busy} onClick={() => { setEditorOpen(true); setReview(null); setPublishConfirmed(false) }}>Reassign draft stops</Button>}
       {!!draft.owner_changes.length && !editorOpen && <>
-        <h3>Proposed PMT assignment changes</h3>
+        <div className="filterbar"><h3>Proposed PMT assignment changes</h3>{reports.action('owner_changes')}</div>
         <p>Only a new cycle can save these changes. Publishing changes current PMT ownership immediately, even for a future cycle. BET and Calibration stay unchanged.</p>
         <Grid id="id" rows={draft.owner_changes} columns={{ store: 'Store', from: 'Current technician', to: 'Proposed technician' }} />
       </>}
@@ -647,6 +655,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
         <Button disabled={busy} onClick={() => downloadDraft('full')}>Full draft Excel</Button>
       </div>}
       {!!draft.unscheduled.length && <Button disabled={busy || editorOpen || editorDirty} onClick={() => downloadDraft('unscheduled')}>Unscheduled stores Excel</Button>}
+      {reports.center}
       <Button disabled={busy} onClick={()=>{if (!editorDirty || window.confirm('Discard pending stop edits and clear this preview?')) invalidate()}}>Clear draft</Button>
       {(editorOpen || editorDirty) && <div hidden={!editorOpen}><DraftEditor rows={manualRows} busy={busy} apply={applyEdits} start={start} months={months} targets={manualTargets}
         allowTransfer={canTransfer && manualTargets.length > 1} prior={edits} setDirty={setEditorDirty}

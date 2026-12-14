@@ -1,3 +1,5 @@
+import {ToolPage, ToolAction} from './ToolExports'
+import {catalogSections, SectionActions, SectionCenter} from './SectionExports'
 import React, { useEffect, useState } from 'react'
 import { Download, MapPin } from 'lucide-react'
 import { Pending, post, useResource } from './live'
@@ -40,7 +42,7 @@ export default function SiteVisits({ workspace, role, onExpired, initial, rememb
       }
       return <div key={key} hidden={!active}>
         {['year', 'list', 'managed'].includes(key)
-          ? <VisitReport {...props} visitBase={root} view={key} />
+          ? <VisitReport workspace={workspace} {...props} visitBase={root} view={key} />
           : <VisitForm {...props} planning={key === 'plan'} collapse={() => setTab('year')} />}
       </div>
     })}
@@ -85,7 +87,7 @@ function ScheduleChange({ retain, base, visit, onExpired, onSaved, onClose }) {
   </Panel>
 }
 
-function VisitReport({ retain, base, visitBase, view, revision, onExpired, onSaved }) {
+function VisitReport({ workspace, retain, base, visitBase, view, revision, onExpired, onSaved }) {
   const [selected, setSelected] = useState(null)
   const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
@@ -112,7 +114,10 @@ function VisitReport({ retain, base, visitBase, view, revision, onExpired, onSav
       planned_future: 'Planned future', needed_per_week: 'Needed per week' }
   const totals = managed ? data?.totals : data?.metrics
   const titles = { year: 'Annual store visit coverage', list: 'Visit history', managed: 'Managed site visits' }
-  return <Panel title={titles[view]} subtitle={managed ? 'Select an individual workspace to plan or complete visits.' : undefined}>
+  const filters = {q:query,order:sorting.order,active:view}
+  const action = managed ? <ToolAction name="history" disabled={!data || unapplied}/> :
+    <SectionActions id={'visits.'+view} workspace={workspace} filters={filters} title={titles[view]} disabled={!data || unapplied}/>
+  const report = <Panel action={action} title={titles[view]} subtitle={managed ? 'Select an individual workspace to plan or complete visits.' : undefined}>
     {totals && <div className="stats">{Object.entries(metrics).map(([key, label], index) =>
       <Stat key={key} label={label} value={totals[key]} icon={MapPin} tone={['blue', 'teal', 'orange', 'green', 'violet'][index]} />)}
     </div>}
@@ -127,9 +132,13 @@ function VisitReport({ retain, base, visitBase, view, revision, onExpired, onSav
       <Button type="submit">Search</Button>
       <Button type="button" onClick={() => { setInput(''); setQuery(''); setPage(1) }}>Clear search</Button>
       {unapplied && <span role="status">Apply or clear your search before downloading.</span>}
-      {data && !unapplied && (view === 'list' ? ['csv', 'xlsx', 'pdf'] : ['csv', 'xlsx']).map(format =>
-        <a key={format} className="button secondary" href={'/api/' + path + '&format=' + format}>
-          <Download size={16} />{format === 'xlsx' ? 'Excel' : format.toUpperCase()}</a>)}
+      {data && !unapplied && <>
+        <a className="button secondary" href={'/api/' + path + '&format=csv'}><Download size={16} />CSV</a>
+        <details><summary>Original files</summary>
+          <a className="button secondary" href={'/api/' + path + '&format=xlsx'}>Excel</a>
+          {view==='list' && <a className="button secondary" href={'/api/' + path + '&format=pdf'}>PDF</a>}
+        </details>
+      </>}
     </form>
     {notice && <p role="status">{notice}</p>}
     {selected && <ScheduleChange retain={retain} base={visitBase} visit={selected} key={selected}
@@ -143,6 +152,8 @@ function VisitReport({ retain, base, visitBase, view, revision, onExpired, onSav
       <Pager page={page} total={data.total} setPage={setPage} allowJump />
     </> : <Pending error={error} />}
   </Panel>
+  return managed ? <ToolPage group="managed_visits" workspace={workspace} filters={filters}>{report}</ToolPage> :
+    <>{report}{data && !unapplied && <SectionCenter context="visits" workspace={workspace} filters={filters} sections={catalogSections('visits')}/>}</>
 }
 
 function VisitForm({ retain, dirty, collapse, base, planning, revision, onSaved, onExpired }) {

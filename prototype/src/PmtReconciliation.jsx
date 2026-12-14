@@ -1,3 +1,4 @@
+import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import React, { useState } from 'react'
 import { CalendarDays, ClipboardList, Download, Shield } from 'lucide-react'
@@ -11,9 +12,10 @@ const matches = (row, term, fields) => !term || Object.keys(fields).some(key =>
 const gapColumns = { store_number: 'Store', assigned_technician: 'Assigned technician', city: 'City',
   state: 'State', work_timing: 'Timing', conflict_type: 'Schedule gap', recommended_action: 'Recommended action' }
 
-function Gaps({ rows }) {
-  const [search, setSearch] = useState('')
-  const [technician, setTechnician] = useState('')
+function Gaps({ rows, gaps, change }) {
+  const {search, technician} = gaps
+  const setSearch = value => change({...gaps,search:value})
+  const setTechnician = value => change({...gaps,technician:value})
   const [page, setPage] = useState(1)
   const term = search.trim().toLowerCase()
   const filtered = rows.filter(row => (!technician || technician === row.assigned_technician) && matches(row, term, gapColumns))
@@ -199,6 +201,9 @@ export default function PmtReconciliation({ workspace, initialRun = '', remember
   const endpoint = 'workspaces/' + workspace + '/pmt-reconciliation?' + params
   const { data, error } = useResource(endpoint, onExpired)
 
+  const [gaps,setGaps] = useState({search:'',technician:''})
+  const reports = scheduleReports(workspace,'reconcile',{run,date:data?.diagnostics.effective_date,
+    all_dates:allDates,conflicts:filters,gaps,revision},null,!!data && !busy)
   function resetComparison() {
     setFilters(initialFilters)
     setSnapshot('')
@@ -318,7 +323,7 @@ export default function PmtReconciliation({ workspace, initialRun = '', remember
         </div>
         <LoadPackagePreview workspace={workspace} run={run} snapshot={snapshot} revision={revision} onExpired={onExpired} />
       </Panel>}
-      <Panel title="Schedule conflicts">
+      <Panel title="Schedule conflicts" action={reports.action('conflicts')}>
         <Conflicts data={data} selection={selection} choose={choose} filters={filters}
           filter={value => { setFilters(value); choose([]) }} busy={busy} />
         <div className="filterbar">
@@ -361,15 +366,16 @@ export default function PmtReconciliation({ workspace, initialRun = '', remember
           </>}
         </Panel>}
       </Panel>
-      <Panel title="Assigned stores missing a schedule" subtitle="Includes stores scheduled under another PMT and assignments to technicians without a schedule. Use Schedule health for the full list of missing stops.">
-        <Gaps rows={data.assigned_not_scheduled} />
+      <Panel title="Assigned stores missing a schedule" action={reports.action('assigned_not_scheduled')} subtitle="Includes stores scheduled under another PMT and assignments to technicians without a schedule. Use Schedule health for the full list of missing stops.">
+        <Gaps rows={data.assigned_not_scheduled} gaps={gaps} change={setGaps} />
       </Panel>
-      <Panel title="Affected technicians">
+      <Panel title="Affected technicians" action={reports.action('affected')}>
         <Grid rows={data.affected} id="employee_id" columns={techColumns} />
       </Panel>
-      <Panel title="Protected technicians">
+      <Panel title="Protected technicians" action={reports.action('protected')}>
         <Grid rows={data.protected} id="employee_id" columns={techColumns} />
       </Panel>
+      {reports.center}
     </>}
   </>
 }

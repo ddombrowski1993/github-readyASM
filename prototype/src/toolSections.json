@@ -1,0 +1,85 @@
+{
+  "maps": {
+    "module": "Areas & Maps",
+    "sections": {
+      "overview": ["All stores overview"],
+      "mapped": ["Workspace territory map"],
+      "layer": ["Service assignments"],
+      "unassigned": ["Unassigned stores"],
+      "summary": ["Assignment summary"],
+      "coverage": ["Geographic coverage ranking"],
+      "missing": ["Stores missing coordinates"],
+      "locations": ["Technician location review"],
+      "audit": ["Map audit history"],
+      "consolidated": ["PMT assignments by store"],
+      "detailed": ["PMT assignment changes"]
+    }
+  },
+  "managed_map": {"module": "Areas & Maps", "sections": {"assignments": ["Managed area assignments"]}},
+  "managed_visits": {"module": "Site Visits", "sections": {"history": ["Managed site visits"]}},
+  "manager": {
+    "module": "Manager tools",
+    "sections": {
+      "operations": ["Field operations"],
+      "comparison": ["Managed area comparison"],
+      "trend": ["Monthly PMT store coverage", "PMT Monthly Scheduler"],
+      "equipment": ["Managed equipment performance", "equipment"]
+    }
+  },
+  "weather": {
+    "module": "Weather",
+    "sections": {
+      "risk": ["Forecast risk summary"],
+      "daily": ["Highest risk by day"],
+      "details": ["Daily forecast details"],
+      "hourly": ["Hourly forecast"]
+    }
+  },
+  "dashboard": {
+    "module": "dashboard",
+    "sections": {
+      "coverage": ["Staffing and assignment coverage", "Areas & Maps"],
+      "field": ["This week in the field"],
+      "followup_status": ["Follow-up status", "Follow-Ups"],
+      "priorities": ["Operational priorities"],
+      "stop_detail": ["PMT stop detail", "PMT Monthly Scheduler"],
+      "alerts": ["Brand Enhancement weather alerts", "Weather"],
+      "pmt": ["PMT monthly progress", "PMT Monthly Scheduler"],
+      "trend": ["PMT monthly trend", "PMT Monthly Scheduler"],
+      "readiness": ["PMT readiness", "PMT Monthly Scheduler"],
+      "weekly": ["Weekly PM completion", "Report generation"],
+      "travel": ["Recorded travel by PM technician", "Work Order Analytics"],
+      "carryover": ["Prior-cycle carryover", "Carryover & Backlog"],
+      "equipment": ["Equipment work orders", "equipment"],
+      "categories": ["Outstanding by category", "equipment"],
+      "workload": ["Equipment workload", "equipment"],
+      "dispatch": ["Completion by dispatch month", "equipment"],
+      "weekend": ["Holiday or weekend work", "BET Scheduler"],
+      "duplicates": ["Duplicate open stops", "View Schedule"],
+      "inactive": ["Inactive stores scheduled", "View Schedule"],
+      "coordinates": ["Missing coordinates", "Stores"],
+      "unassigned": ["No assignment", "Areas & Maps"],
+      "balance": ["Brand team balance", "Areas & Maps"],
+      "stops": ["Today's schedule", "View Schedule"],
+      "week": ["This week's schedule", "View Schedule"],
+      "deferred_week": ["Deferred this week", "Deferred Work Orders"],
+      "off": ["Employees off", "Call-Off & PTO"],
+      "open": ["Open follow-ups", "Follow-Ups"],
+      "overdue": ["Overdue follow-ups", "Follow-Ups"],
+      "reschedule": ["Needs rescheduling", "View Schedule", "Follow-Ups"],
+      "deferred": ["Available deferred orders", "Deferred Work Orders"],
+      "progress": ["Team schedule progress", "Deferred Work Orders", "View Schedule"],
+      "bet": ["BET service progress", "Brand Enhancement"],
+      "scheduled_today": ["Scheduled today", "View Schedule"],
+      "completed_week": ["Completed this week", "View Schedule"],
+      "needs_rescheduled": ["Stops needing rescheduling", "View Schedule"],
+      "active_off_today": ["Employees off today", "Call-Off & PTO"],
+      "open_followups": ["All open follow-ups", "Follow-Ups"],
+      "deferred_available": ["Deferred orders available", "Deferred Work Orders"],
+      "active_runs": ["Active PMT runs", "PMT Monthly Scheduler"],
+      "pmts_missing_home": ["Missing home base", "PMT Monthly Scheduler"],
+      "pmt_stores_missing_coordinates": ["PMT stores missing coordinates", "PMT Monthly Scheduler"],
+      "unscheduled_pmt_stores": ["No qualifying PMT stop", "PMT Monthly Scheduler"]
+    }
+  }
+}

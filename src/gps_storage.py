@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, text
 
+from src.gps_metrics import file_sessions
 from src.gps_import import CATEGORIES, digest, norm, prepare
 from src.models import Employee, Store, Team
 from src.scheduler import haversine_miles
@@ -371,6 +372,7 @@ def _plan(session, rows, preview, replace):
     errors, outcomes = [], Counter()
     employees, locations, incomplete = set(), set(), set()
     vehicle_dates = defaultdict(set)
+    file_events = []
     profile = preview["profile"]
     zone = ZoneInfo(profile["timezone"] or "UTC")
     for row in rows:
@@ -400,6 +402,7 @@ def _plan(session, rows, preview, replace):
                     if event_id in seen:
                         continue
                     data = directory.event(event, event_id, "", preview["profile_id"], profile)
+                    file_events.append(data)
                     seen[event_id] = (data["employee_id"], data["store_id"], data["category"])
                     if data["employee_id"]:
                         employees.add(data["employee_id"])
@@ -417,7 +420,10 @@ def _plan(session, rows, preview, replace):
                         incomplete.add(event_id)
         outcomes[row["outcome"]] += 1
     issues = Counter(kind for kind, _ in directory.unresolved)
-    counts = dict(rows=len(rows), accepted=outcomes["accepted"], ignored=outcomes["ignored"],
+    gap = session.scalar(text("SELECT data->>'gap' FROM gps_analysis WHERE kind='shared' ORDER BY id DESC LIMIT 1"))
+    visits, store_visits = file_sessions(file_events, float(gap or 5))
+    counts = dict(ambiguous_matches=sum(r["reason"].startswith(("Multiple", "Ambiguous")) for r in directory.unresolved.values()),
+                  file_stop_sessions=visits, file_store_visits=store_visits, rows=len(rows), accepted=outcomes["accepted"], ignored=outcomes["ignored"],
                   invalid=outcomes["invalid"], duplicates=outcomes["duplicate"], conflicts=outcomes["conflict"],
                   events=len(seen), added=len(new), linked=len(seen)-len(new), vehicles=len(vehicles),
                   matched_employees=len(employees), unmatched_drivers=issues["driver"],
@@ -427,7 +433,7 @@ def _plan(session, rows, preview, replace):
                    vehicle_dates={k: sorted(v) for k, v in vehicle_dates.items()})
     preview.update(receipt, errors=errors, conflicts=conflicts, unresolved=list(directory.unresolved.values()),
                    impact=_impact(session, replace) if replace else {}, mapping_version=directory.revision)
-    return receipt, list(new.values()), digest(seen)
+    return receipt, list(new.values()), digest([seen,gap])
 
 
 def _store(session, actor, filename, payload, preview, rows, receipt, new):

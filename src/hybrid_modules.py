@@ -12,6 +12,7 @@ BET = "BET Scheduler"
 MAPS = "Areas & Maps"
 ATTENDANCE = "Call-Off & PTO"
 ORDERS = "Work Order Analytics"
+GPS = "GPS Activity & Store Visits"
 MANAGER = "Manager tools"
 REPORTS = "Report generation"
 PUBLISHED = "Published schedules"
@@ -54,6 +55,7 @@ CATALOG = {
     "Reports & Analytics": {
         "equipment": "Equipment snapshots, completion and reporting.",
         ORDERS: "Work-order imports, analysis and history.",
+        GPS: "Review imported vehicle activity, visits, coverage and schedule evidence.",
         REPORTS: "Report templates, weekly imports and downloads.",
     },
     "Additional Tools": {
@@ -87,7 +89,7 @@ PATHS = {
     "store-import": "Stores", "store-register": "Stores", "stores": "Stores", "map": MAPS,
     "followups": FOLLOW, "deferred": DEFERRED, "visits": "Site Visits", "site-visits": "Site Visits",
     "attendance": ATTENDANCE, "weather": "Weather", "equipment": "equipment", "work-orders": ORDERS,
-    "reports": REPORTS, "schedule-view": "View Schedule", "schedules": "View Schedule",
+    "gps": GPS, "reports": REPORTS, "schedule-view": "View Schedule", "schedules": "View Schedule",
     "published-schedules": PUBLISHED, "bet-services": "Brand Enhancement",
     "bet-planning": BET, "bet-published": BET, "calibration-planning": "Calibration",
     "calibration-published": "Calibration", "landscaping": "Landscaping", "admin": "Admin controls",

@@ -1,0 +1,12 @@
+.report-actions {display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; max-width:100%; overflow-wrap:anywhere}
+.report-actions .button {padding:.5rem .7rem; height:auto; min-height:40px; white-space:normal}
+.report-actions .export-pdf svg {color:#b83436}
+.report-actions .export-xlsx svg {color:#127353}
+.report-actions :is([role=alert],small) {flex-basis:100%}
+.panel-head:has(.report-actions) {flex-wrap:wrap}
+.section-composer {padding:1.25rem; border:1px solid #859baa; border-radius:14px; width:min(40rem,93vw); max-height:90dvh; overflow:auto; color:var(--ink); background:var(--surface); overflow-wrap:anywhere}
+.section-composer::backdrop {background:#0c253d80}
+.section-composer fieldset {border:1px solid #8496a5; border-radius:10px; margin:1rem 0; min-width:0}
+.section-composer label:not(.select-control) {display:flex; gap:.55rem; align-items:center; min-height:40px}
+.section-composer input[type=checkbox] {width:18px; height:18px; flex:none}
+.section-composer select {max-width:100%}

@@ -1,4 +1,7 @@
+import { scheduleReports } from './ScheduleExports'
+import {ToolPage, ToolAction} from './ToolExports'
 import { createPortal } from 'react-dom'
+import {SectionActions, SectionCenter, SectionPage, ViewActions, exportFilters} from './SectionExports'
 import { useDraftGuard } from './draftGuard'
 import { useEnabled } from './availability'
 import { assignmentLayer } from './assignmentLayer'
@@ -116,7 +119,7 @@ function AssignmentSummary({ path, service, onExpired }) {
   const team = service === 'bet'
   const coverage = data.coverage.filter(row => row['Assigned To'].toLowerCase().includes(query.trim().toLowerCase()))
   const columns = Object.fromEntries(Object.keys(coverage[0] || {}).map(name => [name, name]))
-  return <Panel title={serviceLabels[service] + ' assignment summary'}
+  return <Panel action={<ToolAction name="summary"/>} title={serviceLabels[service] + ' assignment summary'}
     subtitle={team ? 'Team counts cover field-service stores. ' + (data.active - data.standard) + ' stores outside field service.' :
       'Assignment counts include all active stores. Technician workloads cover field-service stores, including technicians retaining assignments.'}>
     <div className="stats">
@@ -132,17 +135,17 @@ function AssignmentSummary({ path, service, onExpired }) {
       <span><b>{data.missing}</b>Missing store coordinates</span>
     </div>
     {!!data.missing && <details onToggle={event => setMissing(event.currentTarget.open)}>
-      <summary>Stores missing coordinates</summary>
+      <summary>Stores missing coordinates</summary><ToolAction name="missing"/>
       {!gaps.data ? <Pending error={gaps.error} /> : <Grid rows={gaps.data} columns={{ store_number: 'Store', address: 'Address',
         city: 'City', state: 'State', zip: 'ZIP', owner: team ? 'Team' : 'Technician' }} />}
       <Pager page={page} setPage={setPage} total={data.missing} allowJump />
     </details>}
-    {data.locations && <details><summary>Technician location review</summary>
+    {data.locations && <details><summary>Technician location review</summary><ToolAction name="locations"/>
       <Grid rows={data.locations} columns={{ technician: 'Name', assigned_stores: 'Stores', home_address: 'Home address',
         home_city: 'Home city', home_state: 'Home state', base_city: 'Base city', base_state: 'Base state',
         home_latitude: 'Latitude', home_longitude: 'Longitude' }} />
     </details>}
-    <h3>Geographic coverage ranking</h3>
+    <h3>Geographic coverage ranking</h3><ToolAction name="coverage" params={{q:query}}/>
     <p>Estimated area uses the north–south and east–west spread of mapped stores. Drive time risk reflects territory size. Actual travel times vary.</p>
     <SearchBox placeholder="Find a coverage area…" value={query} onChange={value => { setQuery(value); setRank(1) }} />
     {coverage.length ? <Grid columns={columns} rows={coverage.slice((rank - 1) * 25, rank * 25).map(row => {
@@ -158,7 +161,7 @@ function UnassignedStores({ path, service, onExpired }) {
   const [page, setPage] = useState(1)
   const { data, error } = useResource(path + '&preview=' + page, onExpired)
   if (!data) return <Pending error={error} />
-  return <Panel title={data.total + ' unassigned ' + serviceLabels[service] + ' stores'}
+  return <Panel action={<ToolAction name="unassigned"/>} title={data.total + ' unassigned ' + serviceLabels[service] + ' stores'}
     subtitle={service === 'bet' ? 'No assigned Brand Enhancement team.' : 'No assigned technician. A store may still have a team.'}>
     <Grid columns={Object.fromEntries(data.columns.map(column => [column, column]))} rows={data.rows} />
     <Pager page={page} total={data.total} setPage={setPage} allowJump />
@@ -181,7 +184,7 @@ export function WorkspaceMap({ role, ...props }) {
       <Button aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace map</Button>
       <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
     </div>
-    {managed && <Suspense fallback={<Pending />}><ManagedMap onExpired={props.onExpired} /></Suspense>}
+    {managed && <Suspense fallback={<Pending />}><ManagedMap workspace={props.workspace} onExpired={props.onExpired} /></Suspense>}
     <div style={{ display: managed ? 'none' : 'contents' }}><AssignmentEditor {...props} managed={managed} /></div>
   </>
 }
@@ -189,7 +192,7 @@ export function WorkspaceMap({ role, ...props }) {
 const overviewTeam = row => row.pmt_team || row.bet_team || row.calibration_team
 const overviewColor = row => overviewTeam(row) ? '#2563eb' : '#f97316'
 
-function OverviewList({ path, stores, details, onExpired, revision, refresh, close }) {
+function OverviewList({ workspace, path, stores, details, onExpired, revision, refresh, close }) {
   const [input,setInput,query] = useSearch()
   const [category,setCategory] = useState('all')
   const [page,setPage] = useState(1)
@@ -210,8 +213,9 @@ function OverviewList({ path, stores, details, onExpired, revision, refresh, clo
   const changePage = value => { setPage(value); setSelected(null) }
   const table = {store_number:'Store',service_type:'Service type',address:'Address',city:'City',state:'State',zip:'ZIP',
     pmtOwner:'PMT',betOwner:'BET',calOwner:'Calibration',location:'Map status'}
-  return <Panel title="All stores overview" subtitle="Totals cover the entire active workspace. Search and list filters apply below."
-    action={<Button onClick={close}>Return to assignment layers</Button>}>
+  return <ToolPage group="maps" workspace={workspace} filters={{category,q:query}} names={['overview']}>
+  <Panel title="All stores overview" subtitle="Totals cover the entire active workspace. Search and list filters apply below."
+    action={<><ToolAction name="overview" disabled={input!==query}/><Button onClick={close}>Return to assignment layers</Button></>}>
     {data && <div className="import-counts">{[['Active stores',data.active],['Field service',data.serviced],
       ['Not serviced',data.active-data.serviced],['PMT technician assigned',data.pmt],['BET team assigned',data.bet],
       ['Calibration team assigned',data.calibration],['Missing coordinates',data.missing]].map(([label,n])=>
@@ -245,7 +249,7 @@ function OverviewList({ path, stores, details, onExpired, revision, refresh, clo
         action={row=><Button onClick={()=>edit(row)}>Review store {row.store_number}</Button>} />
       <Pager page={page} setPage={changePage} total={data.total} allowJump />
     </>}
-  </Panel>
+  </Panel></ToolPage>
 }
 
 function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCoverage, rememberView, managed }) {
@@ -358,16 +362,18 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
       </Suspense>
     </div>)}
   </div>, rosterHost)
-  if (overview) return <>{rosterPanels}<OverviewList path={path} stores={data.stores} revision={revision} refresh={refresh}
+  if (overview) return <>{rosterPanels}<OverviewList workspace={workspace} path={path} stores={data.stores} revision={revision} refresh={refresh}
     onExpired={onExpired} details={details} close={()=>setOverview(false)} /></>
   return <>{rosterPanels}<h1 ref={mapStart}>Areas &amp; Assignments</h1>
     <p>Select stores, choose a technician or team, then review and confirm the service assignment. Store ownership stays with the workspace.</p>
     <Button destination="Stores" onClick={()=>navigate('Stores','',{view:'ownership'})}>ASM Ownership</Button>
   <Suspense fallback={<Pending/>}><TerritoryScenarios key={path} path={path} live={data} onExpired={onExpired} refresh={refresh}
     initialLayer={service} locked={Boolean(editor)||teamDrawing}>
+  <ToolPage group="maps" workspace={workspace} filters={{service,q:query,employee,hideUnassigned,includeUnassigned}}
+    names={['mapped','layer','unassigned','summary','coverage','missing','audit','consolidated','detailed',...(service==='bet'?[]:['locations'])]}>
   <Panel title="Workspace territory map"
     subtitle={visible.length.toLocaleString() + (visible.length===1 ? ' store' : ' stores') + ' with coordinates'}
-    action={<SearchBox value={query} onChange={setQuery} placeholder="Search store or address…" />}>
+    action={<><ToolAction name="mapped"/><SearchBox value={query} onChange={setQuery} placeholder="Search store or address…" /></>}>
     <div className="filterbar">
       <Button disabled={Boolean(editor)} onClick={()=>setOverview(true)}>All stores overview</Button>
       <Select label="Assignment layer" value={service} disabled={Boolean(editor)} onChange={value => {
@@ -498,7 +504,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
     onSaved={() => { setEditor(null); setEmployee(''); refresh() }} onExpired={onExpired} />}
   {showSummary && <AssignmentSummary key={service + ':' + revision} service={service}
     path={path + '?summary=' + service + '&rev=' + revision} onExpired={onExpired} />}
-  <Panel title="Assignment workbooks" subtitle="Assignment lists include active stores without coordinates. Geographic coverage uses mapped stores.">
+  <Panel action={<ToolAction name="layer"/>} title="Assignment workbooks" subtitle="Assignment lists include active stores without coordinates. Geographic coverage uses mapped stores.">
     <div className="download-row">
       <a className="button" href={assignmentExport('all', 'all')}><Download size={16} /> All assignment layers</a>
       <a className="button" href={assignmentExport(service, 'all')}><Download size={16} /> {serviceLabels[service]} assignments</a>
@@ -522,6 +528,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
   {editor && <TerritoryEditor key={editor.id ?? 'new'} area={editor} path={path} stores={visible}
     onExpired={onExpired} onClose={() => setEditor(null)} onSave={() => { setEditor(null); refresh() }} />}
   {showHistory && <TerritoryHistory path={path + '/history?rev=' + revision} onExpired={onExpired} />}
+  </ToolPage>
   </TerritoryScenarios></Suspense></>
 }
 
@@ -712,7 +719,7 @@ function TerritoryHistory({ path, onExpired }) {
   return <Panel title="Territory and assignment history">{data ? <>
     <AssignmentHistory path={path} options={data} onExpired={onExpired} />
     <section aria-label="Map audit history">
-      <h3>Map audit history</h3>
+      <h3>Map audit history</h3><ToolAction name="audit" params={{q:query}} disabled={text!==query}/>
       <SearchBox placeholder="Search map actions and details…" value={text} onChange={value => { setText(value); setPage(1) }} />
       {audit.data ? <>
         <Grid rows={audit.data.rows.map(row => ({ ...row, created_at: row.created_at?.slice(0, 19).replace('T', ' ') }))}
@@ -743,7 +750,7 @@ function AssignmentHistory({ path, options, onExpired }) {
   const { data, error } = useResource(invalid ? null : url(report), onExpired)
   const timestamp = value => value?.slice(0, 19).replace('T', ' ') || '—'
   return <>
-    <h3>PMT assignment changes</h3>
+    <h3>PMT assignment changes</h3><ToolAction name={report} params={filters} disabled={invalid || filters.store!==number}/>
     <div className="filterbar">
       <label className="select-control">Changes from<input type="date" value={filters.start} onChange={e => update('start', e.target.value)} /></label>
       <label className="select-control">Changes through<input type="date" value={filters.end} onChange={e => update('end', e.target.value)} /></label>
@@ -819,12 +826,12 @@ function PublishedRoutes({ workspace, initialRun, selected, setSelected, route, 
       <Panel title="PMT schedule runs"><Select label="Schedule run" value={String(run.id)} options={data.map(row => ({ value: String(row.id),
         label: '#' + row.id + ' · ' + row.run_name + ' · ' + row.cycle_start + ' to ' + row.cycle_end + ' · ' + row.status +
           (row.active_people != null ? ' · ' + row.active_people + ' PMTs · ' + row.active_stores + ' active stores' : '') }))}
-        onChange={setSelected} /></Panel><ScheduleRun key={run.id} run={run} base={base} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={onExpired} />
+        onChange={setSelected} /></Panel><ScheduleRun workspace={workspace} key={run.id} run={run} base={base} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={onExpired} />
     </> : <Panel title="PMT schedule runs"><p className="empty">No published or historical PMT schedules are available.</p></Panel>}
   </>
 }
 
-function ScheduleRun({ run, base, route, rememberRun, navigate, onExpired }) {
+function ScheduleRun({ workspace, run, base, route, rememberRun, navigate, onExpired }) {
   const enabled=useEnabled()
   const [range, setRange] = useState({ start: route?.start || run.cycle_start, end: route?.end || run.cycle_end })
   const [technician, setTechnician] = useState(route?.employee || '')
@@ -859,7 +866,9 @@ function ScheduleRun({ run, base, route, rememberRun, navigate, onExpired }) {
   function changeRange(change) {
     setRange({ ...range, ...change }); setPage(1)
   }
-  return <Panel title={run.run_name} subtitle={'Run #' + run.id + ' · ' + run.status + ' · ' + run.cycle_start + ' to ' + run.cycle_end}>
+  const reports = scheduleReports(workspace,'published',{run:run.id,...range,employee:technician,search:query,sort},
+    null, !!data && valid && canExport)
+  return <Panel title={run.run_name} action={reports.action('stops')} subtitle={'Run #' + run.id + ' · ' + run.status + ' · ' + run.cycle_start + ' to ' + run.cycle_end}>
     {published && <div className="help-actions">
       {enabled('PMT Monthly Scheduler') && <>
         <Button onClick={()=>navigate('PMT Monthly Scheduler',run.id,{route:{employee:technician,month:range.start?.slice(0,7)}})}>Edit scheduled dates and stop order</Button>
@@ -897,7 +906,7 @@ function ScheduleRun({ run, base, route, rememberRun, navigate, onExpired }) {
         <Select label="Sort saved stops" value={sort} options={['Route order','Technician','Store','City','Status']}
           onChange={v => { setSort(v); setPage(1) }} />
       </div>
-      <p>{matches.length} of {visible.length} stops · Table search and sort apply only to this list. Maps and downloads include all matching dates for the selected technician or team.</p>
+      <p>{matches.length} of {visible.length} stops · Table search and sort apply to this list and its heading downloads. Maps and route files cover the selected dates and technician or team.</p>
       <Grid rows={matches.slice(start, start + 25)} id="schedule_item_id" columns={{ schedule_date: 'Date', sequence_number: 'Stop', technician: 'Technician', store_number: 'Store', city: 'City', status: 'Status' }} />
       {matches.length > 25 && <Pager page={page} setPage={setPage} total={matches.length} allowJump />}
     </>}
@@ -1007,7 +1016,8 @@ export function WorkOrderRegister({ workspace, onExpired, initial, rememberView 
     duration_status: 'Duration status', closed_by: 'Closed by',
     present_in_latest_upload: 'Present in latest upload', first_seen_at: 'First seen in an upload', last_seen_at: 'Last seen in an upload',
     additional_comments: 'Additional comments', close_notes: 'Close notes', work_notes: 'Work notes' }
-  return <><h1>Work Order Analytics</h1>
+  return <SectionPage group="orders" workspace={workspace} filters={{...filters,q:query}} ready={exportReady && !!data}>
+    <h1>Work Order Analytics</h1>
     <p>Compare uploaded snapshots, investigate changes and explore the full filtered order list. The first import establishes the baseline.</p>
     <AnalysisMenu title="Work order sections" sections={orderSections} busy={!data||pending} active={jump?.section} visit={visit}
       groups={{'Current work':['overview','daily','explorer'], 'People & services':['technicians','categories'],
@@ -1052,7 +1062,7 @@ export function WorkOrderRegister({ workspace, onExpired, initial, rememberView 
           {exportReady && <OrderDownload data={data} path={path + '&format=active'}>Download matching work orders</OrderDownload>}
         </>}
       </Panel>}
-      <Panel title="Work order overview" id="order-overview">
+      <Panel title="Work order overview" action={<ViewActions name="overview"/>} id="order-overview">
         {!data.overview.total && <p role="status">No work orders are available. Upload a baseline workbook to start tracking changes.</p>}
         {counted !== data.overview.total && <p role="alert">Snapshot status groups account for {counted} of {data.overview.total} orders. Review status diagnostics below.</p>}
         <div className="stats">
@@ -1082,7 +1092,7 @@ export function WorkOrderRegister({ workspace, onExpired, initial, rememberView 
             <Download size={16} />Export status diagnostics</a>}
         </details>
       </Panel>
-      <Panel title="Work Order Explorer" id="order-explorer" action={<SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" />}>
+      <Panel title="Work Order Explorer" id="order-explorer" action={<><ViewActions name="detail"/><SearchBox value={text} onChange={value => { setText(value); resetPage(1) }} placeholder="Find work orders…" /></>}>
         {Object.entries(filters).some(([, value]) => value.length > 0) && <p>
           Active filters · {Object.entries(filters).filter(([, value]) => value.length > 0)
             .map(([key, value]) => (fields[key] ?? searches[key]) + ': ' + (Array.isArray(value) ? value.join(', ') : value)).join(' · ')}
@@ -1117,7 +1127,7 @@ export function WorkOrderRegister({ workspace, onExpired, initial, rememberView 
         })}
           id="field" columns={{ field: 'Field', value: 'Value' }} />
       </Panel>}</> : <Pending error={error} />}
-  </>
+  </SectionPage>
 }
 
 function WorkOrderSchema({ path, onExpired }) {
@@ -1169,7 +1179,7 @@ function WorkOrderReview({ path, filters, review, onExpired, activation }) {
       <p>Duration flags identify records for review. Compare each exception with the work performed before assessing performance.</p>
       <div className="stats">{durationRows.map(row => <Stat key={row.status} label={row.status} value={row.total} icon={ClipboardList}
         tone={['Below Expected Range', 'Above Expected Range', 'Invalid Duration', 'Missing Duration'].includes(row.status) ? 'orange' : 'blue'} />)}</div>
-      <Panel title="Duration status"><EquipmentStack rows={durationRows} name="status" fields={{ total: ['Work orders', '#ff7a00'] }} /></Panel>
+      <Panel title="Duration status" action={<ViewActions name="duration" view="duration" params={params}/>}><EquipmentStack rows={durationRows} name="status" fields={{ total: ['Work orders', '#ff7a00'] }} /></Panel>
     </> : <>
       <form className="filterbar" onReset={() => applyFilters({})} onSubmit={event => {
         event.preventDefault(); applyFilters(Object.fromEntries(new FormData(event.currentTarget)))
@@ -1186,12 +1196,12 @@ function WorkOrderReview({ path, filters, review, onExpired, activation }) {
         <Stat label="Canceled work orders" value={data.total} tone="orange" icon={ClipboardList} />
         <Stat label="Repeat cancellation stores" value={data.repeat_total} tone="blue" icon={ClipboardList} />
       </div>
-      <Panel title="Stores with repeat cancellations"><EquipmentStack rows={data.repeats.map(row => ({ ...row, store_number: row.store_number ?? 'Blank' }))}
+      <Panel title="Stores with repeat cancellations" action={<ViewActions name="repeats" view="cancellations" params={params}/>}><EquipmentStack rows={data.repeats.map(row => ({ ...row, store_number: row.store_number ?? 'Blank' }))}
         name="store_number" fields={{ canceled_count: ['Canceled', '#ef4444'] }} />
         {data.repeat_total > 30 && <nav aria-label="Repeat cancellation stores"><Pager page={repeatPage} total={data.repeat_total}
           setPage={setRepeatPage} size={30} allowJump /></nav>}
       </Panel>
-      <h3>Cancellations by store</h3>
+      <h3>Cancellations by store</h3><ViewActions name="cancellations" view="cancellations" params={params}/>
       <Grid id="store_number" rows={data.summary} columns={{ store_number: 'Store', canceled_count: 'Canceled',
         technicians_involved: 'Technicians', oldest_created: 'Oldest created', newest_created: 'Newest created', work_orders: 'Work orders' }} />
       {data.summary_total > 100 && <nav aria-label="Cancellation summaries"><Pager page={summaryPage}
@@ -1259,12 +1269,12 @@ function WorkOrderTechnicians({ path, filters, onExpired, activation }) {
       planned: 'Planned', completion_rate: 'Completion rate', cancellation_rate: 'Cancellation rate',
       average_duration: 'Average duration', median_duration_display: 'Median duration', duration_flags: 'Out-of-range flags' }} />
     <div className="dashboard-grid">
-      <Panel title="Corrective vs. planned by technician"><EquipmentStack rows={data.summary} name="pm_technician" renderName={drill}
+      <Panel title="Corrective vs. planned by technician" action={<ViewActions name="technician" view="technician" params={params}/>}><EquipmentStack rows={data.summary} name="pm_technician" renderName={drill}
         fields={{ corrective: ['Corrective', '#ff7a00'], planned: ['Planned', '#2563eb'] }} /></Panel>
-      <Panel title="Work order outcomes by technician"><EquipmentStack rows={outcomes} name="name"
+      <Panel title="Work order outcomes by technician" action={<ViewActions name="outcomes" view="technician" params={params}/>}><EquipmentStack rows={outcomes} name="name"
         renderName={drill} fields={fields} /></Panel>
     </div>
-    <Panel title="Technician work orders">
+    <Panel title="Technician work orders" action={<ViewActions name="technician_detail" view="technician" params={params}/>}>
       <Grid id="work_order_id" rows={data.rows} columns={workOrderDetailColumns} />
       <Pager page={page} total={data.total} setPage={setPage} />
     </Panel>
@@ -1306,21 +1316,21 @@ function WorkOrderCategories({ path, filters, onExpired, activation }) {
         options={[{ value: '', label: 'All subcategories' }, ...subcategories.map(row => row.name)]}
         onChange={chooseSubcategory} />}
     </div>
-    <Panel title="Category overview"><EquipmentStack rows={limit === 'All' ? categories : categories.slice(0, Number(limit))}
+    <Panel title="Category overview" action={<ViewActions name="category" view="category" params={params}/>}><EquipmentStack rows={limit === 'All' ? categories : categories.slice(0, Number(limit))}
       name="name" fields={fields} renderName={name => <Button onClick={() => chooseCategory(name)}>{name}</Button>} /></Panel>
     {category && <>
       <div className="dashboard-grid">
-        <Panel title="Subcategories"><EquipmentStack rows={subcategories} name="name" fields={fields}
+        <Panel title="Subcategories" action={<ViewActions name="subcategories" view="category" params={params}/>}><EquipmentStack rows={subcategories} name="name" fields={fields}
           renderName={name => <Button onClick={() => chooseSubcategory(name)}>{name}</Button>} /></Panel>
-        <Panel title="Line of service"><EquipmentStack rows={workOrderStacks(data.services).rows} name="name" fields={fields} /></Panel>
+        <Panel title="Line of service" action={<ViewActions name="services" view="category" params={params}/>}><EquipmentStack rows={workOrderStacks(data.services).rows} name="name" fields={fields} /></Panel>
       </div>
-      <h3>All categories in the selected work type</h3>
+      <h3>All categories in the selected work type</h3><ViewActions name="summary" view="category" params={params}/>
       <Grid rows={data.summary} columns={{ category: 'Category', subcategory: 'Subcategory', service: 'Line of service',
         work_type_group: 'Work type', total: 'Work orders', completed: 'Completed', canceled: 'Canceled', open: 'Open',
         in_progress: 'In progress', technicians: 'Technicians' }} />
       {data.summary_total > 100 && <nav aria-label="Category summaries"><Pager page={summaryPage}
         total={data.summary_total} setPage={setSummaryPage} size={100} allowJump /></nav>}
-      <h3>{subcategory || category} work orders</h3>
+      <h3>{subcategory || category} work orders</h3><ViewActions name="category_detail" view="category" params={params}/>
       {subcategory && <p>The workbook includes all subcategories in {category}.</p>}
       <Grid id="work_order_id" rows={data.rows} columns={workOrderDetailColumns} />
       <Pager page={page} total={data.total} setPage={setPage} />
@@ -1501,6 +1511,7 @@ function WorkOrderChanges({ path, run, loaded, onLoad, onClearRun, onExpired }) 
   if (!data) return <Pending error={error} />
   const selectedTypes = data.selected_types
   return <>
+    <ViewActions name="changes" view="changes" params={params}/>
     <p>When the workbook has no closing timestamp, the date shows when the completed or canceled status was first observed.</p>
     <div className="filterbar">
       {run && <><span>Upload #{run.id} · {run.original_filename}</span><Button onClick={onClearRun}>Show all uploads</Button></>}
@@ -1551,6 +1562,7 @@ function WorkOrderHistory({ path, onExpired, onReview, activation }) {
   if (!loaded) return <Button onClick={() => setLoaded(true)}>Load upload history</Button>
   if (!data) return <Pending error={error} />
   return <>
+    <ViewActions name="history"/>
     <p>Upload history shows run summaries. Original workbooks are discarded after processing.</p>
     <Button aria-expanded={archives} onClick={() => setArchives(!archives)}>{archives ? 'Hide reversed uploads' : 'Review reversed uploads'}</Button>
     {archives && <ReversedUploads path={path} onExpired={onExpired} />}
@@ -1736,7 +1748,7 @@ const EquipmentStatusChart = lazy(() => import('./dashboardCharts').then(module 
 function EquipmentComparisonSummary({ data }) {
   const number = value => value == null ? '—' : value.toLocaleString(undefined, { maximumFractionDigits: 2 })
   const { asm_rank: rank, insight } = data
-  return <Panel title="Workload and completion">
+  return <Panel title="Workload and completion" action={<ViewActions name="comparisons"/>}>
     <Grid id="scope" rows={data.comparisons.map(row => ({ ...row,
       completion: row.completion == null ? '—' : number(row.completion * 100) + '%',
       workload: number(row.workload), open_per_tech: number(row.open_per_tech),
@@ -1917,6 +1929,8 @@ function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExp
     </details>
     {overviewTech && <p>Technician selection narrows overview metrics, release months, the PMT schedule and work orders. Team comparisons retain the full team.</p>}
     {pending && <Pending />}
+    <SectionPage group="equipment" workspace={base.split('/')[1]} ready={!pending}
+      filters={{...scope,rank,snapshot:snapshot.id,source:selectedRun?.value || 'none'}}>
     <div style={{display: pending ? 'none' : 'contents'}}>
     <div className="stats">
       <Stat icon={ClipboardList} tone="blue" label="Total work orders" value={data.totals.total} />
@@ -1930,7 +1944,7 @@ function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExp
         select={status => selectScope({ ...filters, status: status === filters.status ? '' : status }, overviewTech)} /></Suspense>
       <EquipmentComparisonSummary data={data} />
     </div>
-    <Panel title="Reporting coverage">
+    <Panel title="Reporting coverage" action={<ViewActions name="coverage"/>}>
       <Grid rows={[{ ...data.population, ...data.totals }]} columns={{ accepted: 'Accepted', wip: 'In progress', stores: 'Unique stores',
         technician_key: 'Reporting assignees', director: 'Directors', rsm: 'RSMs', named_asms: 'ASMs', technicians: 'Technicians with eligible orders' }} />
     </Panel>
@@ -1948,7 +1962,7 @@ function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExp
     </details>
     <div className="filterbar"><Select label="Rank by" value={rank} options={Object.keys(ranks)} onChange={setRank} />
       <p>Completion uses eligible work orders. Choose a name to narrow the view or an open count to see outstanding orders.</p></div>
-    <div className="dashboard-grid" aria-busy={pending}>{Object.entries({ ...fields, technician: 'Technician' }).map(([key, label]) => <Panel key={key} title={label + ' performance'}>
+    <div className="dashboard-grid" aria-busy={pending}>{Object.entries({ ...fields, technician: 'Technician' }).map(([key, label]) => <Panel key={key} title={label + ' performance'} action={<ViewActions name={key}/>}>
       <div className="rankings">{rankEquipment(data.summary[key], key, rank).map(row => <div key={row[key]} className="rank-row">
         {row[key] ? <button className="scope-link" disabled={pending} onClick={() => drill(key, row[key], false)}>{row[key]}</button> : <b>Unspecified</b>}
         <Progress value={row.completion == null ? null : Math.round(row.completion * 100)} tone={completionTone(row.completion, data.thresholds)} />
@@ -1961,7 +1975,8 @@ function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExp
       <EquipmentPerformance activation={jump?.section === 'performance' ? jump : null} key={JSON.stringify(filters)} path={base + '/' + snapshot.id + '/performance'}
         filters={filters} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
-    <EquipmentReleaseHeatmap data={data} release={release} onSelect={selection => { setRelease(selection); resetOrders(); setText('') }} />
+    <EquipmentReleaseHeatmap data={data} release={release} exportsFor={{workspace:base.split('/')[1], filters:{...scope, snapshot:snapshot.id, source:selectedRun?.value || 'none'}}}
+      onSelect={selection => { setRelease(selection); resetOrders(); setText('') }} />
     <EquipmentStoreLookup key={JSON.stringify(scope)} path={base + '/' + snapshot.id + '/store'} selectedStore={storeLookup}
       onExpired={onExpired} referenceRevision={referenceRevision} />
     <details id="equipment-incomplete" className="panel"><summary>Incomplete stores and work orders</summary>
@@ -1991,7 +2006,7 @@ function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExp
       <EquipmentPlannedProgress activation={jump?.section === 'planned' ? jump : null} key={JSON.stringify([filters, overviewTech])} path={base + '/' + snapshot.id + '/planned'} onStore={lookup} overviewTech={overviewTech}
         filters={filters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired} />
     </details>
-    <Panel title="Equipment work orders" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" />}>
+    <Panel title="Equipment work orders" action={<><ViewActions name="orders" view="orders" disabled={!orders} params={{...releaseFilters,...orderFilters,q:query}}/><SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Find work orders or stores…" /></>}>
       <div id="equipment-orders" className="filterbar" tabIndex={-1} ref={ordersPanel} role="group" aria-label="Filter equipment work orders">
         <Select label="Work order assignee" value={assignee} options={[{ value: '', label: 'All assignees' },
           ...data.summary.technician.map(row => row.technician).filter(Boolean).sort()]}
@@ -2009,7 +2024,7 @@ function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExp
           action={row => <Button onClick={() => setStoreLookup({ number: row.store })}>View store {row.store}</Button>} />
         <Pager page={page} total={orders.orders_total} setPage={setPage} />
       </>}
-    </Panel></div></>}
+    </Panel></div></SectionPage></>}
   </>
 }
 
@@ -2017,7 +2032,7 @@ function formatReleaseMonth(month) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(month))
 }
 
-function TechnicianChart({ title, height, children }) {
+function TechnicianChart({ title, height, children, action }) {
   const frame = useRef(null)
   const drag = useRef(null)
   const moved = useRef(false)
@@ -2050,7 +2065,7 @@ function TechnicianChart({ title, height, children }) {
     }
     event.currentTarget.scrollTo(drag.current.left - event.clientX, drag.current.top - event.clientY)
   }
-  return <Panel title={title}>
+  return <Panel title={title} action={action}>
     <div className="filterbar" role="group" aria-label={title + ' controls'}>
       <Button aria-label={'Zoom out ' + title} disabled={zoom <= 100} onClick={() => setZoom(zoom - 25)}>−</Button>
       <output>{zoom}%</output>
@@ -2175,16 +2190,16 @@ function EquipmentTeam({ activation, path, filters, thresholds, onExpired, onSto
       <span>Chart rows {chartStart + 1}–{Math.min(chartStart + visible, chartCount)} of {chartCount}</span>
     </div>}
     <p>Zoom with the controls or enable wheel zoom. Drag or swipe to pan. Completion is Closed Complete divided by eligible work orders.</p>
-    <TechnicianChart title="Completion leaderboard" height={height}>
+    <TechnicianChart action={<ViewActions name="team" view="team" params={query}/>} title="Completion leaderboard" height={height}>
       <div className="rankings">{chartWindow(data.leaderboard).map(row => <div className="rank-row" key={row.technician_key}>
         {person(row.technician)}<Progress value={Math.round(row.completion * 1000) / 10} tone={completionTone(row.completion, thresholds)} />
         <span>{percent(row.completion)}</span><small>{row.open} open</small>
       </div>)}</div>
     </TechnicianChart>
     <div className="dashboard-grid">
-      <TechnicianChart title="Work-order volume by technician" height={height}><EquipmentStack renderName={person} rows={chartWindow(data.workload)} name="technician"
+      <TechnicianChart action={<ViewActions name="workload" view="team" params={query}/>} title="Work-order volume by technician" height={height}><EquipmentStack renderName={person} rows={chartWindow(data.workload)} name="technician"
         fields={{ closed: ['Closed', '#00b86b'], accepted: ['Accepted', '#ff7a00'], wip: ['In progress', '#2563eb'] }} /></TechnicianChart>
-      <TechnicianChart title="Scheduled-store progress by technician" height={height}><EquipmentStack renderName={person} rows={chartWindow(data.scheduled)} name="scheduled_technician"
+      <TechnicianChart action={<ViewActions name="scheduled" view="team" params={query}/>} title="Scheduled-store progress by technician" height={height}><EquipmentStack renderName={person} rows={chartWindow(data.scheduled)} name="scheduled_technician"
         fields={{ fully_complete: ['Complete', '#00b86b'], partial: ['Partial', '#06b6d4'], not_started: ['Not started', '#ef4444'],
           in_progress: ['In progress', '#ff7a00'], no_data: ['Missing reporting', '#8893a3'] }} /></TechnicianChart>
     </div>
@@ -2197,7 +2212,7 @@ function EquipmentTeam({ activation, path, filters, thresholds, onExpired, onSto
       <Grid id="technician_key" rows={ranked} columns={comparisonFields} />
     </details>
     <Pager page={rankingPage} total={data.total} setPage={setRankingPage} allowJump />
-    <Panel title="Technician drill-down">
+    <Panel title="Technician drill-down" action={data.detail && <ViewActions name="person" view="team" params={query}/>}>
       <div ref={detailPanel} tabIndex={-1} role="group" aria-label="Selected technician details">
       <div className="filterbar">
         <Select label="Drill-down technician" value={settings.technician} options={[{ value: '', label: 'Choose technician' }, ...data.technicians]}
@@ -2258,6 +2273,7 @@ function EquipmentReferenceReview({ path, filters, referenceRevision, onExpired 
   if (!data) return <Pending error={error} />
   if (!data.has_reference) return <p>No organizational reference has been saved for this reporting cycle.</p>
   return <>
+    <ViewActions name="references"/>
     <Grid rows={data.rows} columns={{ store: 'Store', area: 'Reference area', reference_pmt: 'Reference PMT', technician: 'Reported technician',
       reference_asm: 'Reference ASM', asm: 'Reported ASM', reference_rsm: 'Reference RSM', rsm: 'Reported RSM' }} />
     <Pager page={page} total={data.total} setPage={setPage} />
@@ -2292,6 +2308,7 @@ function EquipmentIncomplete({ activation, path, filters, referenceRevision, onE
   const selectedStore = data.store_choices.includes(jump) ? jump : data.store_choices[0]
   const action = row => <Button onClick={() => onStore(row.store, data.source)}>View incomplete store {row.store}</Button>
   return <>
+    <ViewActions name="incomplete" view="incomplete" params={params}/>
     <p>{totals.eligible} eligible work orders across this team · {totals.closed} closed complete · {totals.open} remaining
       ({totals.accepted} accepted and {totals.wip} in progress). Completion excludes {totals.cancelled} cancelled and {totals.unknown} unmapped orders.</p>
     <div className="filterbar">
@@ -2309,7 +2326,7 @@ function EquipmentIncomplete({ activation, path, filters, referenceRevision, onE
     </div>
     <div className="stats">{Object.entries(data.counts).map(([label, value]) =>
       <Stat key={label} label={label} value={value} icon={ClipboardList} tone={value ? 'orange' : 'blue'} />)}</div>
-    {!!data.by_technician.length && <Panel title="Remaining work by technician">
+    {!!data.by_technician.length && <Panel title="Remaining work by technician" action={<ViewActions name="remaining" view="incomplete" params={params}/>}>
       <div className="rankings">{data.by_technician.map(row => <div className="rank-row" key={row.scheduled_technician}>
         <b>{row.scheduled_technician || 'Unassigned'}</b><Progress value={Math.round(row.open_wos * 100 / maxOpen)} tone="orange" />
         <span>{row.open_wos} open</span><small>{row.incomplete_stores} stores</small>
@@ -2347,7 +2364,7 @@ function EquipmentHierarchy({ hierarchy, thresholds, selectedAsm, onScope }) {
   const percent = value => value == null ? '—' : Math.round(value * 1000) / 10 + '%'
   const summary = row => `${row.total.toLocaleString()} work orders · ${row.open.toLocaleString()} open · ${percent(row.completion)} complete`
   return <Panel title="Director, RSM, and ASM performance" subtitle="Completion is weighted by eligible work orders."
-    action={<Select label="Organizational summary order" value={sort} onChange={setSort} options={Object.keys(sortFields)} />}>
+    action={<><ViewActions name="hierarchy" view="hierarchy" params={{sort}}/><Select label="Organizational summary order" value={sort} onChange={setSort} options={Object.keys(sortFields)} /></>}>
     {hierarchy.grand.map(row => <p key="grand"><strong>Grand total · {summary(row)}</strong>
       {' · '}{row.accepted} accepted · {row.wip} in progress · {row.closed} closed complete</p>)}
     <Grid id="director" rows={ranked(hierarchy.directors).map(row => ({
@@ -2424,8 +2441,8 @@ function EquipmentPerformance({ activation, path, filters, thresholds, onExpired
       <Stat icon={ClipboardList} tone="orange" label="Median technician workload" value={decimal(data.benchmarks.median_workload)} />
     </div>
     <Panel title="Performance ranking" subtitle="Charts show the current results page."
-      action={<Select label="Comparison chart" value={chart} options={['Completion ranking', 'Workload ranking',
-        'Open workload ranking', 'Workload vs. completion']} onChange={setChart} />}>
+      action={<><ViewActions name="performance" view="performance" params={params}/><Select label="Comparison chart" value={chart} options={['Completion ranking', 'Workload ranking',
+        'Open workload ranking', 'Workload vs. completion']} onChange={setChart} /></>}>
       <div className="rankings">{chartRows.map((row, index) => <div className="rank-row" key={row.name + index}>
         <b>{row.name || 'Unspecified'}</b>
         <Progress value={Math.round(row[chartField] * 100 / ceiling)} tone={chartField === 'completion'
@@ -2451,6 +2468,7 @@ function EquipmentPerformance({ activation, path, filters, thresholds, onExpired
     </details>
     <details open={showVendors} onToggle={event => setShowVendors(event.currentTarget.open)}>
       <summary>Vendor analysis and open work by dispatch month</summary>
+      <ViewActions name="vendors" view="performance" params={params}/><ViewActions name="dispatch" view="performance" params={params}/>
       <div className="filterbar">
         <Select label="Comparison vendor" value={settings.vendor} options={[{ value: '', label: 'All vendors' },
           ...data.choices.vendor.filter(Boolean)]} onChange={value => update('vendor', value)} />
@@ -2537,7 +2555,7 @@ function EquipmentOutstanding({ activation, path, filters, referenceRevision, th
       <Select label="Analysis population" value={population} options={data.populations} onChange={setPopulation} />
       <small>Also used in generated equipment reports.</small>
     </div>
-    <details open><summary>All reported equipment in the filtered scope</summary>
+    <details open><summary>All reported equipment in the filtered scope</summary><ViewActions name="overall" view="outstanding" params={params}/>
       <p>Counts are work orders, not assets. Scheduled stores are distinct reported stores in the selected schedule. The workbook does not identify individual assets.</p>
       <Grid id="equipment" rows={data.overall_equipment.map(row => ({...row, completion: percent(row.completion),
         scheduled_stores: data.source === 'none' ? 'No schedule' : row.scheduled_stores}))}
@@ -2553,7 +2571,7 @@ function EquipmentOutstanding({ activation, path, filters, referenceRevision, th
         <Stat icon={ClipboardList} tone="mint" label="Closed complete" value={data.totals.closed} />
         <Stat icon={ClipboardList} tone="blue" label="Eligible work-order completion" value={percent(data.totals.completion)} />
       </div>
-      <Panel title="Outstanding work by equipment">
+      <Panel title="Outstanding work by equipment" action={<ViewActions name="outstanding" view="outstanding" params={params}/>}>
         {highest.open / data.totals.open >= .2 && <p><strong>{highest.equipment}</strong> accounts for {percent(highest.open / data.totals.open)}
           {' '}of open equipment orders · {highest.open} orders across {highest.stores} stores and {highest.technicians} technicians.</p>}
         <div className="rankings">{data.equipment.filter(row => row.open > 0).slice(0, 20).map(row =>
@@ -2565,7 +2583,7 @@ function EquipmentOutstanding({ activation, path, filters, referenceRevision, th
         <Grid id="equipment" rows={teamRows} columns={{ equipment: 'Equipment', assigned: 'Assigned', eligible: 'Eligible', completed: 'Completed',
           open: 'Open', completion: 'Completion', open_pct: 'Outstanding', stores: 'Stores', technicians: 'Technicians' }} />
       </Panel>
-      <Panel title="Technician equipment comparison">
+      <Panel title="Technician equipment comparison" action={<ViewActions name="breakdown" view="outstanding" params={params}/>}>
         <div className="filterbar">
           <Select label="Equipment breakdown" value={data.category} options={data.categories} onChange={value => update('category', value, false, true)} />
           <Select label="Technician equipment sort" value={settings.sort} options={data.sorts} onChange={value => update('sort', value)} />
@@ -2578,8 +2596,8 @@ function EquipmentOutstanding({ activation, path, filters, referenceRevision, th
           completed: 'Completed', open: 'Open', completion: 'Completion', open_pct: 'Outstanding',
           team_backlog_share: 'Share of category backlog', stores: 'Stores' }} />
       </Panel>
-      <Panel title="Equipment performance matrix" action={<Select label="Equipment matrix measure" value={settings.measure}
-        options={data.measures} onChange={value => update('measure', value)} />}>
+      <Panel title="Equipment performance matrix" action={<><ViewActions name="matrix" view="outstanding" params={params}/><Select label="Equipment matrix measure" value={settings.measure}
+        options={data.measures} onChange={value => update('measure', value)} /></>}>
         <div className="table-wrap"><table><thead><tr>{data.matrix.columns.map(column => <th scope="col" key={column}>{column}</th>)}</tr></thead>
           <tbody>{data.matrix.rows.map(row => <tr key={row.Technician}><th scope="row">{row.Technician}</th>
             {matrixColumns.map(column => {
@@ -2589,7 +2607,7 @@ function EquipmentOutstanding({ activation, path, filters, referenceRevision, th
                   tone={completionTone(settings.measure === 'Percentage remaining' ? 1 - value : value, thresholds)} />}</td>
             })}</tr>)}</tbody></table></div>
       </Panel>
-      <Panel title="Outstanding equipment work orders">
+      <Panel title="Outstanding equipment work orders" action={<ViewActions name="open" view="outstanding" params={params}/>}>
         <Select label="Equipment technician drill-down" value={settings.technician} options={[{ value: '', label: 'All technicians' },
           ...data.technicians.map(row => row.technician).filter(Boolean)]} onChange={value => update('technician', value)} />
         <form className="filterbar" onSubmit={event => { event.preventDefault(); setStore(''); update('q', search.trim()) }}>
@@ -2669,7 +2687,7 @@ function EquipmentStoreLookup({ path, selectedStore, onExpired, referenceRevisio
     {(scope.equipment || scope.status) && <p>Store scope · {[scope.equipment, scope.status].filter(Boolean).join(' · ')}
       <Button onClick={() => { setScope({}); setMode('all'); setPage(1) }}>Show all store orders</Button></p>}
     {store && input.trim() !== store ? <p role="status">Search for the new store number before viewing or exporting orders.</p> : store && (data ? <>
-      <h3>Store {data.number}</h3>
+      <h3>Store {data.number}</h3><ViewActions name="store" view="store" params={params}/>
       {data.location && <p>{data.location.address} · Current PMT: {data.location.current_pmt || 'Unassigned'}</p>}
       <div className="filterbar">
         <Select label="Store detail schedule" value={data.source} options={data.sources} onChange={value => { setSource(value); setPage(1) }} />
@@ -2702,6 +2720,8 @@ function EquipmentReportSection({ section, path, onExpired }) {
   const view = page === 1 ? section : data
   return <details>
     <summary>{section.title} · {section.total.toLocaleString()} rows</summary>
+    <SectionActions title={section.title} workspace={path.split('/')[1]} id={'templates.'+section.title}
+      filters={{...exportFilters(new URLSearchParams(path.split('?')[1])), snapshot:path.split('/')[3]}}/>
     {view ? <Grid rows={view.display} columns={view.labels} /> : <Pending error={error} />}
     {section.total > 20 && <Pager page={page} total={section.total} size={20} setPage={setPage} allowJump />}
   </details>
@@ -2777,6 +2797,9 @@ function EquipmentReports({ activation, path, filters, referenceRevision, onExpi
         : <p>No report data matches the selected options.</p>}
       {report.data.sections.map(section => <EquipmentReportSection key={section.title + report.data.review}
         section={section} path={reviewedPath} onExpired={onExpired} />)}
+      <SectionCenter context={'equipment-'+report.data.title} workspace={path.split('/')[1]}
+        filters={{...exportFilters(params), snapshot:path.split('/')[3], review:report.data.review}}
+        sections={Object.fromEntries(report.data.sections.map(section=>['templates.'+section.title, section.title]))}/>
     </> : <Pending error={report.error} />)}
   </>
 }
@@ -2794,6 +2817,8 @@ function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpire
   const { data, error } = useResource(peer ? path + '/compare/' + peer + '?' + params : null, onExpired)
   const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%'
   return <details id="equipment-history" className="panel" onToggle={event => setExpanded(event.currentTarget.open)}><summary>Snapshot history and comparison</summary>
+    <ViewActions name="history" view="history" params={{...exportFilters(params),peer}}/>
+    {peer && <ViewActions name="peer" view="history" params={{...exportFilters(params),peer}}/>}
     {expanded && peers.length > 0 && <>
       <h3>Completion through {snapshot.date}</h3>
       <p className="thresholds">Each snapshot shows closed orders out of eligible orders in the selected scope. Choose a previous snapshot to compare it with #{snapshot.id}.</p>
@@ -2931,8 +2956,9 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
       {' · '}{data.coverage.unmatched_scheduled_stores} stores without matching reporting records. Not Assigned applies only to this schedule.</p>}
     {data.coverage.inferred_area_stores > 0 && <p role="status">Area inferred from technician for {data.coverage.inferred_area_stores} scheduled stores without a store-level area match.</p>}
     {data.coverage.uncertain_area_stores > 0 && <p role="status">Area unclear for {data.coverage.uncertain_area_stores} scheduled stores assigned to technicians working across areas. Clear organization filters to review them.</p>}
+    <ViewActions name="planned" view="planned" params={params}/>
     <p>Uses months from the PMT schedule. Stores without eligible reporting work orders are excluded from the store completion percentage.</p>
-    {data.source !== 'none' && <Panel title="Operational priorities">
+    {data.source !== 'none' && <Panel title="Operational priorities" action={<ViewActions name="priorities" view="planned" params={params}/>}>
       <div className="stats">{Object.entries(data.priorities).map(([label, value]) =>
         <Stat key={label} label={label} value={value} detail={priority === label ? 'Filter applied' : 'View scheduled stores'}
           icon={ClipboardList} tone={value ? 'orange' : 'blue'} onClick={() => { reset(); setPriority(priority === label ? '' : label) }} />)}</div>
@@ -2956,7 +2982,7 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
       })}</tr>)}</tbody>
     </table></div>
     {!!data.monthly.length && <EquipmentMonthlyStores key={data.source} monthly={data.monthly} />}
-    <h3>Earlier unfinished months</h3>
+    <h3>Earlier unfinished months</h3><ViewActions name="earlier" view="planned" params={params}/>
     <Grid id="technician" rows={data.earlier.map(row => ({ ...row, earliest_month: formatReleaseMonth(row.earliest_month) }))}
       columns={{ technician: 'Technician', earliest_month: 'Earliest month', remaining_stores: 'Remaining stores',
         open: 'Open work orders', later_completed_wos: 'Work orders completed in later months' }}
@@ -2966,7 +2992,7 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
       }}>Review earliest for {row.technician}</Button>} />
     {!!data.earlier.length && <label className="checkbox-row"><input type="checkbox" checked={earliest}
       onChange={event => { setEarliest(event.target.checked); setPage(1) }} />Show earliest unfinished months only</label>}
-    <h3>{detailKind === 'stores' ? 'Scheduled store details' : 'Outstanding work at scheduled stores'}</h3>
+    <h3>{detailKind === 'stores' ? 'Scheduled store details' : 'Outstanding work at scheduled stores'}</h3><ViewActions name="detail" view="planned" params={params}/>
     {priority && <p>{priority} <Button onClick={reset}>Clear operational priority</Button></p>}
     <div className="filterbar">
       <Select label="Scheduled month filter" value={selection?.month || ''} options={[{ value: '', label: 'All months' },
@@ -3085,7 +3111,7 @@ function EquipmentReferenceImport({ busy, setBusy, setPending, importing, path, 
   </details>
 }
 
-function EquipmentReleaseHeatmap({ data, release, onSelect }) {
+function EquipmentReleaseHeatmap({ data, release, onSelect, exportsFor }) {
   const technicians = new Map(data.reported_people.map(name => [name, new Map()]))
   for (const row of data.released_progress) {
     if (!technicians.has(row.technician)) technicians.set(row.technician, new Map())
@@ -3096,7 +3122,8 @@ function EquipmentReleaseHeatmap({ data, release, onSelect }) {
   }
   const missing = (name, month) => data.release_matrix[name]?.[month] ?? 'No Reporting Data'
   const selectedRow = release && technicians.get(release.technician)?.get(release.month)
-  return <Panel title="Work order completion by release month">
+  return <Panel title="Work order completion by release month" action={<SectionActions {...exportsFor}
+    id="equipment.release" title="Work order completion by release month"/>}>
     <p>Uses the workbook’s Month Dispatched field, independent of schedule month. Not Assigned means no assignment in this filtered snapshot for a reported month. Scheduled work without a matching release, missing months and unclear dispatch dates show No Reporting Data. Schedule dates never supply a release date. Select a cell to inspect its work orders.</p>
     {!!technicians.size && <div className="filterbar">
       <Select label="Reported technician for release" value={release?.technician ?? ''}
@@ -3203,6 +3230,8 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
     {register === 'followups' ? <ManagedFollowups onExpired={onExpired} /> : <ManagedDeferred onExpired={onExpired} />}
     </>}
     <div hidden={managed}>
+    <SectionPage group={register} workspace={workspace} ready={!!config.attachment && !managed && !!data && !changing && !error}
+      filters={register==='followups' ? exportFilters(params) : {}}>
     {register === 'followups' && <div className="filterbar">
       <Button variant="primary" disabled={saving} aria-expanded={editing === 'new' && !collapsed} onClick={() => edit('new')}>Add follow-up</Button>
       <Button disabled={editing !== null} aria-expanded={manageLookups} onClick={() => setManageLookups(open => !open)}>
@@ -3248,7 +3277,10 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
         setPage(1); setRevision(value => value + 1)
       }} />
     </div>}
-    <Panel title="Workspace records" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Search records…" />}>
+    <Panel title="Workspace records" action={<>
+      {register==='deferred' && <ViewActions name="records" view="records" params={params}/>}
+      {register==='followups' && queue!=='all' && <ViewActions name="records" only="pdf"/>}
+      <SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Search records…" /></>}>
       {register === 'followups' && <div className="filterbar">
         <Select label="Follow-up queue" value={queue} options={[
           { value: 'all', label: 'All follow-ups' }, { value: 'open', label: 'Open' },
@@ -3266,6 +3298,7 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
       </> : null} />
         <Pager page={page} total={data.total} setPage={setPage} /></> : <Pending error={error} />}
     </Panel>
+    </SectionPage>
     {/* Keep the original record mounted through an upload even if a search is
         still resolving when it finishes. Filter changes close idle panels above. */}
     {selected &&
@@ -3390,17 +3423,20 @@ function DeferredWorkView({ base, view, revision, onExpired }) {
     reports: { ...shared, city: 'City', priority: 'Priority', assigned_to: 'Technician', assigned_team: 'Assigned team',
       completed_team: 'Completed team', status: 'Status', due_date: 'Due date', completed_date: 'Completed on' },
   }
-  return <Panel title={titles[view]} action={<SearchBox value={text} placeholder="Search deferred work…"
-    onChange={value => { setText(value); setPage(1) }} />}>
+  const sectionProps = {view,params:{q:query,order:sorting.order},disabled:!data || text!==query}
+  return <Panel title={titles[view]} action={<>{view!=='reports' && <ViewActions {...sectionProps} name={view}/>}
+    <SearchBox value={text} placeholder="Search deferred work…"
+    onChange={value => { setText(value); setPage(1) }} /></>}>
     {data && text === query ? <>
       {data.metrics && <DeferredMetrics metrics={data.metrics} labels={{ total: 'Total work orders', completed: 'Completed',
         active: 'Open or active', types: 'Work order types' }} />}
       {view === 'reports' && <DeferredExports path={path} formats={['csv', 'xlsx', 'pdf']} />}
-      {data.by_type && <Panel title={view === 'completed' ? 'Completed by work order type' : 'Count by work order type'}>
+      {data.by_type && <Panel title={view === 'completed' ? 'Completed by work order type' : 'Count by work order type'}
+        action={<ViewActions {...sectionProps} name={view==='completed'?'completed_type':'by_type'}/>}>
         <Grid rows={data.by_type} columns={{ work_order_type: 'Work order type',
           ...(view === 'reports' ? { status: 'Status' } : {}), count: 'Count' }} />
       </Panel>}
-      {data.by_team && <Panel title="Count by assigned and completed team">
+      {data.by_team && <Panel title="Count by assigned and completed team" action={<ViewActions {...sectionProps} name="by_team"/>}>
         <Grid rows={data.by_team} columns={{ assigned_team: 'Assigned team', completed_team: 'Completed team',
           work_order_type: 'Work order type', status: 'Status', count: 'Count' }} />
       </Panel>}
@@ -3454,7 +3490,9 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved, dirty, ret
       setBusy(false)
     }
   }
-  return <Panel title={assigning ? 'Assign deferred work' : 'Scheduled deferred work'}>
+  return <Panel title={assigning ? 'Assign deferred work' : 'Scheduled deferred work'}
+    action={!assigning && <ViewActions name="scheduled" view="scheduled" only="pdf" disabled={pending || !data || !!error}
+      params={range || (data && {start:data.start,end:data.end})}/>}>
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     {data ? <>
       {!assigning && <div className="filterbar">
@@ -3538,7 +3576,8 @@ export function ManagedFollowups({ onExpired, scope = {} }) {
   const { data, error, pending } = useResource(path, onExpired, true)
   const changing = pending || input !== query
   return <Panel title="Managed follow-ups" subtitle="Select an individual workspace to make changes."
-    action={<SearchBox value={input} placeholder="Search managed follow-ups…" onChange={value => { setInput(value); setPage(1) }} />}>
+    action={<><SectionActions id="managed_followups.records" title="Managed follow-ups" filters={exportFilters(params)}/>
+      <SearchBox value={input} placeholder="Search managed follow-ups…" onChange={value => { setInput(value); setPage(1) }} /></>}>
     <div className="filterbar">
       <FollowupFilters managed choices={data?.choices} filters={filters} onChange={(key, value) => {
         setFilters(previous => ({ ...previous, [key]: value })); setPage(1)
@@ -3573,7 +3612,9 @@ export function ManagedDeferred({ onExpired, scope = {} }) {
     priority: 'Priority', status: 'Status', date_created: 'Created', due_date: 'Due date',
     completed_date: 'Completed on', notes: 'Notes' }
   return <Panel title="Managed deferred work" subtitle="Select an individual workspace to make changes."
-    action={<SearchBox value={text} placeholder="Search managed work orders…" onChange={value => { setText(value); setPage(1) }} />}>
+    action={<><SectionActions id="managed_deferred.records" title="Managed deferred work"
+      filters={{...scope,q:query,status,order:sorting.order}}/>
+      <SearchBox value={text} placeholder="Search managed work orders…" onChange={value => { setText(value); setPage(1) }} /></>}>
     {data ? <>
       <div className="filterbar">
         <Select label="Managed work status" value={status} options={[{ value: '', label: 'All' }, ...data.choices.status]}
@@ -3949,6 +3990,8 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
     if (data && !pending && !error) rememberTechnician(missing ? '' : technician, scope)
   }, [rememberTechnician, data, pending, error, missing, technician, scope])
   const rows = data?.details ?? []
+  const reports = scheduleReports(workspace,'backlog',params,
+    ['summary','details',!!data?.unresolved.length && 'unresolved'], !!data && !changing && !missing && !error)
   return <>
     <h1>Carryover &amp; Backlog</h1>
     {enabled('PMT Monthly Scheduler') && <details className="help-section" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
@@ -3961,7 +4004,7 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
       {error && <p role="alert">{error}</p>}
       <div className="stats">{Object.entries(data.totals).map(([label, value], i) =>
         <Stat key={label} icon={ClipboardList} tone={['blue','violet','orange','mint'][i % 4]} label={label} value={value} />)}</div>
-      <Panel title="Current technician backlog" subtitle="Prior-cycle cancelled work orders matched to current stores and assignments">
+      <Panel title="Current technician backlog" action={reports.action('summary')} subtitle="Prior-cycle cancelled work orders matched to current stores and assignments">
         <Grid rows={data.summary} id="employee_id" columns={{
           'Current PMT': 'Technician', 'Assigned Stores': 'Assigned', 'Carryover Stores': 'Carryover',
           'Cancelled WOs': 'Cancelled WOs', 'Normal Stores': 'Normal stores', 'Carryover Scheduled': 'Scheduled', '% Carryover': 'Carryover %',
@@ -3969,7 +4012,8 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
           setScope('assigned'); setTechnician(String(row.employee_id)); setPlanning(false); setInput('')
         }}>Review {row['Current PMT']}</Button>} />
       </Panel>
-      <Panel title="Carryover store evidence" action={<SearchBox value={input} onChange={setInput} placeholder="Find store or technician…" />}>
+      <Panel title="Carryover store evidence" action={<div className="filterbar">
+        <SearchBox value={input} onChange={setInput} placeholder="Find store or technician…" />{reports.action('details')}</div>}>
         {missing && <p role="alert">The selected technician has no current assignments here. Choose another technician.</p>}
         <div className="filterbar">
           <Select label="Technician" value={technician} onChange={value => { setTechnician(value); setPlanning(false) }} options={[
@@ -4002,10 +4046,11 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
         <CarryoverPlanner key={technician} workspace={workspace} technician={technician} onExpired={onExpired}
           refresh={() => setRevision(value => value + 1)} />
       </Suspense>}
-      {!!data.unresolved.length && <Panel title="Unmatched or out-of-scope evidence">
+      {!!data.unresolved.length && <Panel title="Unmatched or out-of-scope evidence" action={reports.action('unresolved')}>
         <Grid rows={data.unresolved} columns={{ Store: 'Store', 'Source Cycle': 'Source cycle', 'Raw Store Value': 'Original value',
           Location: 'Location', 'Previous PM Tech': 'Previous PMT', 'Cancelled WOs': 'Cancelled WOs', Reason: 'Reason' }} />
       </Panel>}
+      {reports.center}
       <Panel title="Prior-cycle workbook uploads">
         <Button onClick={() => setImports(value => !value)}>{imports ? 'Close workbook import' : 'Import cancelled PM work orders'}</Button>
       </Panel>

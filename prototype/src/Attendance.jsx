@@ -1,3 +1,4 @@
+import {SectionActions, SectionCenter, catalogSections} from './SectionExports'
 import React, { useEffect, useState } from 'react'
 import { CalendarDays, Download, Plus } from 'lucide-react'
 import { Button, Panel, Stat } from './ui'
@@ -146,7 +147,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
     {tab === tabs[0] && <>
       {!pending && !error && <div className="stats-grid compact-summary">{['Call Off', 'PTO', 'Left Early', 'No Call No Show'].map((kind, index) =>
         <Stat key={kind} label={kind === 'Call Off' ? 'Call-Off' : kind} value={data.totals[kind]} detail="Days in the selected range" icon={CalendarDays} tone={['red', 'blue', 'orange', 'purple'][index]} />)}</div>}
-      <Panel title="Employee availability" action={<Button icon={Plus} variant="primary" onClick={() => openForm()}>Add event</Button>}>
+      <Panel title="Employee availability" action={<><SectionActions workspace={workspace} filters={filters} id="attendance.events" title="Employee availability" disabled={pending || !!error}/><Button icon={Plus} variant="primary" onClick={() => openForm()}>Add event</Button></>}>
         <div className="attendance-fields">
           <Field label="From"><input type="date" value={filters.start} onChange={e => e.target.value && filter('start')(e.target.value)} /></Field>
           <Field label="Through"><input type="date" value={filters.end} onChange={e => e.target.value && filter('end')(e.target.value)} /></Field>
@@ -193,7 +194,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
         </div>
       </form>
     </Panel>}
-    {([tabs[2], tabs[3]].includes(tab)) && <Panel title={tab}>
+    {([tabs[2], tabs[3]].includes(tab)) && <Panel title={tab} action={<SectionActions workspace={workspace} filters={{month}} id={tab === tabs[2] ? "attendance.summary" : "attendance.monthly"} title={tab}/>}>
       <div className="attendance-fields"><Field label="Report month"><input type="month" value={month} onChange={e => e.target.value && setMonth(e.target.value)} /></Field></div>
       {!report.data ? <Pending error={report.error} /> : tab === tabs[2]
         ? <Grid id="id" rows={report.data.summary} columns={{ employee: 'Employee', call_off_month: 'Call off (month)', call_off_year: 'Call off (year)',
@@ -205,6 +206,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
       <div className="attendance-tabs">{[['csv', 'CSV'], ['xlsx', 'Excel'], ['pdf', 'PDF']].map(([format, label]) =>
         <a className="button secondary" key={format} href={'/api/' + base + '/' + format} download><Download size={16} /> {label}</a>)}</div>
     </Panel>}
+    {tab !== tabs[1] && <SectionCenter workspace={workspace} context="attendance" filters={{...filters,month}} sections={catalogSections('attendance')}/>}
     </>}
   </>
 }
@@ -222,7 +224,7 @@ export function ManagedAttendance({ onExpired, scope = {}, initialRange, remembe
     if (!invalid) rememberRange?.({start,end})
   }, [start, end, invalid, rememberRange])
   const totals = data?.totals
-  return <Panel title="Managed attendance" subtitle="Review attendance across managed workspaces. Choose an individual workspace to make changes.">
+  return <Panel title="Managed attendance" action={<SectionActions filters={params} title="Managed attendance" id="managed_attendance.records"/>} subtitle="Review attendance across managed workspaces. Choose an individual workspace to make changes.">
     <div className="attendance-fields">
       <Field label="Managed attendance start"><input type="date" value={start} onChange={e => e.target.value && setStart(e.target.value)} /></Field>
       <Field label="Managed attendance through"><input type="date" value={end} onChange={e => e.target.value && setEnd(e.target.value)} /></Field>

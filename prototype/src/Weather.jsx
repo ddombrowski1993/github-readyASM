@@ -1,3 +1,4 @@
+import {ToolPage, ToolAction} from './ToolExports'
 import React, { useState } from 'react'
 import { Cloud, CloudLightning, CloudRain, CloudSnow, Download, Sun, Wind } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -80,7 +81,8 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
     setFilters({ ...empty, scope: nextScope }); setPage(1); setSeverity(Object.keys(bands)); setHourly(false)
   }
 
-  return <>
+  return <ToolPage group="weather" workspace={workspace} filters={{...base,hourly}}
+      names={['risk','daily','details',...(hourly && data?.hourly?.length ? ['hourly'] : [])]}>
     <Panel title="Weather outlook" subtitle="Check forecast dates and affected areas. Review changes to planned work in the scheduler."
       action={scope!=='managed' && !manager && <Button destination="BET Scheduler" navigate={navigate}>Open BET Scheduler</Button>}>
       {(scope==='managed' || manager) && <p>Select an individual workspace to open its BET Scheduler.</p>}
@@ -122,7 +124,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
         {Object.entries(bands).map(([value, [tone, label]]) => <Stat key={value} label={label}
           value={data.rows.length ? data.totals[value] ?? 0 : '—'} icon={tone === 'red' ? CloudLightning : Wind} tone={tone} />)}
       </div>
-      {data.risk.worst && <Panel className="weather-risk" title={'Areas checked · ' + data.risk.areas} subtitle="Distinct area owners and cities in the filtered forecast">
+      {data.risk.worst && <Panel action={<ToolAction name="risk"/>} className="weather-risk" title={'Areas checked · ' + data.risk.areas} subtitle="Distinct area owners and cities in the filtered forecast">
         {!!data.risk.expired && <p role="status">{data.risk.expired} forecast records are past their date or undated.
           <Button onClick={() => { setFilters(v => nextFilters({ ...v, end: '' }, 'start', data.risk.today)); setPage(1) }}>Show current and upcoming dates</Button>
         </p>}
@@ -133,7 +135,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
             <Button onClick={() => focus(row)}>{row.Date} · {row.City} · {row['Area / Team']} · {row['Owner / Managed User']}</Button>
           </div>)}
       </Panel>}
-      {data.rows.length ? <Panel title="Highest risk by day" subtitle="Open-Meteo daily forecast · Temperatures in °F">
+      {data.rows.length ? <Panel action={<ToolAction name="daily"/>} title="Highest risk by day" subtitle="Open-Meteo daily forecast · Temperatures in °F">
         {!data.risk.daily?.length && <p role="status">No dated forecast is available for the calendar. See the detailed results below.</p>}
         <div className="weather-cards">{[...(data.risk.daily||[])]
           .sort((a,b) => dateLabel(data.rows[a].Date).localeCompare(dateLabel(data.rows[b].Date))).map(index => {
@@ -151,7 +153,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
           </button>
         })}</div>
       </Panel> : <NoForecast data={data} severity={severity}/> }
-      {!!data.rows.length && <Panel title={hourly ? 'Hourly forecast' : 'Forecast details'}>
+      {!!data.rows.length && <Panel title={hourly ? 'Hourly forecast' : 'Forecast details'} action={<ToolAction name={hourly ? 'hourly' : 'details'}/>}>
         <div className="download-row">
           {['xlsx', 'csv'].map(format => <a key={format} className="button"
             href={'/api/' + path + '?' + new URLSearchParams({ ...base, format })}>
@@ -170,5 +172,5 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
         </div></div>
       </Panel>}
     </>}
-  </>
+  </ToolPage>
 }

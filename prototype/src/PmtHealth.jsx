@@ -1,3 +1,4 @@
+import { scheduleReports } from './ScheduleExports'
 import React, { useState } from 'react'
 import { AlertTriangle, ArrowRight, CheckCircle, Wrench } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -67,9 +68,10 @@ function ExportTrace({ path, employee, onExpired }) {
 }
 
 
-function ExportCheck({ path, plan, employee, onExpired }) {
+function ExportCheck({ workspace, path, plan, employee, onExpired }) {
   const [month, setMonth] = useState('')
   const { data, error } = useResource(path + '?health=1&employee=' + employee + '&month=' + month, onExpired)
+  const reports = scheduleReports(workspace, 'pmtcheck', {run:plan.id, employee, month}, null, !!data)
   return <>
     <div className="filterbar">
       <label className="select-control">Export check month
@@ -80,6 +82,7 @@ function ExportCheck({ path, plan, employee, onExpired }) {
     </div>
     <p>Compares every current assignment with the active route export for {month || 'this cycle'}. Completed work and stores in other months can be absent from this export.</p>
     {!data ? <Pending error={error} /> : <>
+      {reports.action('summary')}
       <Grid id="Metric" rows={data.summary} columns={{ Metric: 'Assignment and export comparison', Count: 'Stores' }} />
       {Object.entries({
         assigned_missing_export: 'Assigned stores absent from export',
@@ -87,11 +90,13 @@ function ExportCheck({ path, plan, employee, onExpired }) {
         export_extra: 'Exported stores outside this assignment',
       }).map(([key, label]) => data[key].length > 0 && <details key={key}>
         <summary>{label} · {data[key].length}</summary>
+        {reports.action(key)}
         <Grid rows={data[key]} id="store_number" columns={key === 'assigned_missing_export'
           ? { store_number: 'Store', city: 'City', state: 'State', scheduled_technician: 'Scheduled PMT', scheduled_date: 'Date' }
           : scheduledColumns} />
       </details>)}
     </>}
+    {reports.center}
     <ExportTrace path={path} employee={employee} onExpired={onExpired} />
   </>
 }
@@ -103,7 +108,7 @@ const problems = [
   { value: 'export', label: 'Corrected Excel or PDF' },
 ]
 
-export default function PmtHealth({ plan, path, onExpired, navigate, onRebuild, reviewConflicts }) {
+export default function PmtHealth({ workspace, plan, path, onExpired, navigate, onRebuild, reviewConflicts }) {
   const [problem, setProblem] = useState('')
   const { data, error } = useResource(path + '?health=1', onExpired)
   const [employee, select] = useState('')
@@ -119,7 +124,8 @@ export default function PmtHealth({ plan, path, onExpired, navigate, onRebuild, 
   const months = Object.entries(current.months)
   const diagnosis = problem || (plan.cleanup.conflicts.length ? 'duplicate' : ['territory','balance','export'][rank(current)])
   const conflicts = plan.cleanup.conflicts
-  return <Panel title="PMT schedule health" subtitle={plan.name + ' · Counts distinct stores in this cycle. Completed assignments count toward coverage.'}>
+  const reports = scheduleReports(workspace, 'pmtplan', {run:plan.id, version:plan.version}, ['health'])
+  return <Panel title="PMT schedule health" action={reports.action('health')} subtitle={plan.name + ' · Counts distinct stores in this cycle. Completed assignments count toward coverage.'}>
     <div className="stats-grid">
       <Stat label="Reconcile territory" value={count(0)} icon={AlertTriangle} tone="red" detail="Technicians with ownership changes" />
       <Stat label="Review balance" value={count(1)} icon={Wrench} tone="yellow" detail="Missing stores or months over target" />
@@ -171,6 +177,6 @@ export default function PmtHealth({ plan, path, onExpired, navigate, onRebuild, 
       <Button onClick={() => setCheck(!check)}>{check ? 'Close export check' : 'Compare export counts'}</Button>
       <Button icon={ArrowRight} destination="Published schedules" onClick={() => navigate('Published schedules', plan.id)}>Published exports</Button>
     </div>
-    {check && <ExportCheck key={id} path={path} plan={plan} employee={id} onExpired={onExpired} />}
+    {check && <ExportCheck workspace={workspace} key={id} path={path} plan={plan} employee={id} onExpired={onExpired} />}
   </Panel>
 }

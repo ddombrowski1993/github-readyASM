@@ -39,7 +39,8 @@ DEFINITIONS = {
     "exclusive denominator. Periods use summed valid numerators and denominators. "
     "Idle may overlap and is never added to measured totals.",
     "gps.store_summary": "Visit counts use arrivals. Duration statistics use measured sessions clipped to the period, "
-    "including carried-in presence. Missing durations do not contribute zeros.",
+    "including carried-in presence. Minutes sum measured vehicle dwell. Elapsed presence merges overlapping "
+    "recorded clock intervals, omits gaps and uses source clock precision. Missing durations remain unavailable.",
     "gps.visit_details": "Continuous presence may include same-property restarts within the configured gap. "
     "Measured time excludes gaps. A recorded departure and return creates another visit.",
     "gps.repeat_visits": "Return visits are arrivals after the first per store in this period and selected population.",
@@ -255,6 +256,12 @@ def _sessions(events, gap_minutes):
         current[vehicle] = visit
         visits.append(visit)
     return visits
+
+
+def file_sessions(events, gap_minutes):
+    """Count sessions supported by this file alone, before merging across imports."""
+    visits = _sessions(_normalize(events),gap_minutes)
+    return len(visits), sum(v["events"][0].get("store_id") is not None for v in visits)
 
 
 def _measure(events, left, right):
@@ -855,6 +862,13 @@ def _findings(day, events, rows, rules, service, notes, version):
 
 def _timeline(events, visits, zone, first, last, assignments, schedules):
     links = {e["id"]: v["session_id"] for v in visits for e in v["events"]}
+    inbound = {}
+    for visit in visits:
+        segment = visit["segment"]
+        if segment:
+            links[segment["id"]] = visit["session_id"]
+            if not segment.get("excluded"):
+                inbound[visit["events"][0]["id"]] = segment
     for day, active in sorted(_by_day(events, first, last, zone).items()):
         left, right = _window(day, day, zone)
         number = 0
@@ -879,6 +893,7 @@ def _timeline(events, visits, zone, first, last, assignments, schedules):
                 continues=bool(event["end"] and event["end"] > right),
                 miles=event.get("miles") if trip and event["start"] >= left else None,
                 segment=_segment(event) if trip else None,
+                inbound_miles=inbound.get(event["id"], {}).get("miles"),
                 excluded=bool(event.get("excluded")),
                 idle_minutes=(
                     minutes
@@ -1013,7 +1028,16 @@ def analyze(
     overview, evidence = _summary(
         first, last, zone, events, visits, daily, assignments, schedules, rules, today, version
     )
+    presence = defaultdict(list)
+    for event in events:
+        if event["kind"] == "stop" and event.get("store_id") is not None:
+            a, b, measurement = _clip(event, left, right)
+            if measurement is not None and b is not None:
+                presence[event["store_id"]].append((a, b))
     summary = list(_location_summary(stores, rules))
+    for row in summary:
+        intervals = presence[row["store_id"]]
+        row["elapsed_presence_minutes"] = _union(intervals) if intervals else None
     other_summary = list(_location_summary(others, rules))
     periods = {}
     for name in ("weekly", "monthly"):

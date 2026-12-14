@@ -1,3 +1,4 @@
+import {catalogSections, SectionActions, SectionCenter} from './SectionExports'
 import { useDraftGuard } from './draftGuard'
 import React, { useState } from 'react'
 import { Download, MapPin } from 'lucide-react'
@@ -51,6 +52,9 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
   const change = (key, value) => { setFilters(current => ({ ...current, [key]: value })); setPage(1) }
   const columns = { 'Landscaping Vendor': 'Vendor', Stores: 'Stores', '% of Landscaping Stores': 'Share of stores' }
   const largest = data?.summary.find(row => row['Landscaping Vendor'] !== 'Unassigned')
+  const scoped = Object.fromEntries(new URLSearchParams({...filters, q:query}))
+  const action = id => <SectionActions id={id} workspace={workspace} filters={scoped}
+    title={catalogSections('landscaping')[id]} disabled={!data || unapplied}/>
   return <><h1>Landscaping</h1><p>Find a store or vendor and check coverage before importing or correcting vendor assignments.</p>
     <details className="panel"><summary>Import landscaping assignments</summary>
       <LandscapingImport path={base + '/import'} onExpired={onExpired} onSaved={() => {
@@ -61,7 +65,7 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
       ['Total stores', data.total, 'blue'], ['Vendors', data.vendors, 'teal'], ['Assigned', data.assigned, 'green'],
       ['Unassigned', data.total - data.assigned, 'orange'], ['Largest vendor', largest?.Stores ?? 'None', 'violet', largest?.['Landscaping Vendor'] ?? (data.total ? 'No assigned vendor' : 'No matching stores')],
     ].map(([label, value, tone, detail]) => <Stat key={label} label={label} value={value} icon={MapPin} tone={tone} detail={detail} />)}</div>}
-    <Panel title="Landscaping assignments">
+    <Panel title="Landscaping assignments" action={action('landscaping.assignments')}>
       {data && filters.state && !data.choices.state.includes(filters.state) &&
         <p role="alert">State {filters.state} is unavailable. <Button onClick={() => change('state', '')}>Show all states</Button></p>}
       <div className="filterbar form-fields">
@@ -112,7 +116,8 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
         <Pager page={page} total={data.stores.length} setPage={setPage} />
       </> : <Pending error={error} />}
     </Panel>
-    {data && <Panel title="Vendor overview"><Grid rows={data.summary} columns={columns} id="Landscaping Vendor" /></Panel>}
+    {data && <Panel title="Vendor overview" action={action('landscaping.vendors')}><Grid rows={data.summary} columns={columns} id="Landscaping Vendor" /></Panel>}
+    {data && !unapplied && <SectionCenter context="landscaping" workspace={workspace} filters={scoped} sections={catalogSections('landscaping')}/>}
   </>
 }
 

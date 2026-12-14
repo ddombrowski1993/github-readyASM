@@ -1,3 +1,4 @@
+import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import { useDraftGuard } from './draftGuard'
 import ScheduleSteps from './ScheduleSteps'
@@ -241,7 +242,10 @@ function PublishedBet({ workspace, revision, initialRun, rememberRun, onExpired 
   const path = run ? base + '/' + run.id : null
   const scope = area ? '&team=' + area : ''
   const details = useResource(path ? path + '?revision=' + updates + scope + '&deferred=' + Number(deferredEnabled) : null, onExpired)
-  return <Panel id="published" title="Saved BET schedules">
+  const reports = scheduleReports(workspace, 'betsaved', {run:run?.id, team:area, revision:updates},
+    ['schedule','summary','daily',details.data?.history.length && 'history',
+      deferredEnabled && details.data?.stops.some(row => row.work_type === 'Deferred Work Order') && 'deferred'], !!details.data)
+  return <Panel id="published" title="Saved BET schedules" action={reports.action('summary')}>
     {missing && <p role="alert">The requested schedule is unavailable in this workspace.
       <Button onClick={()=>setSelected('')}>Browse available runs</Button></p>}
     {runs.data && <Select label="Revision team or area" value={area} onChange={value => { setArea(value); setSelected(''); setNotice('') }}
@@ -287,8 +291,10 @@ function PublishedBet({ workspace, revision, initialRun, rememberRun, onExpired 
           {[['schedule', 'Schedule Excel', details.data.stops.length], ['history', 'Change Log Excel', details.data.history.length],
             ['daily', 'Daily Summary Excel', details.data.stops.length],
             ['deferred', 'Deferred WO Swaps Excel', deferredEnabled && details.data.stops.some(row => row.work_type === 'Deferred Work Order')]]
-            .filter(([, , available]) => available).map(([key, label]) => <a key={key} className="button"
-              href={'/api/' + path + '?export=' + key + scope}><Download size={16} /> {label}</a>)}
+            .filter(([, , available]) => available).map(([key, label]) => <div key={key} className="filterbar">
+              <a className="button" href={'/api/' + path + '?export=' + key + scope}><Download size={16} /> {label}</a>
+              {reports.action(key,'pdf')}
+            </div>)}
         </div>
         <Grid id="id" columns={{ schedule_date: 'Date', stop: 'Stop', store_number: 'Store', address: 'Address',
           city: 'City', team_name: 'Team', work_type: 'Work type', status: 'Status', notes: 'Notes' }}
@@ -302,6 +308,7 @@ function PublishedBet({ workspace, revision, initialRun, rememberRun, onExpired 
           <Grid id="revision" columns={{ revision: 'Revision', change_date: 'Date', adjustment_type: 'Adjustment', notes: 'Notes' }}
             rows={details.data.history.map(row => ({ ...row, change_date: row.change_date?.slice(0, 10) }))} />
         </>}
+        {reports.center}
       </>}
     </>}
   </Panel>
@@ -361,6 +368,9 @@ function WorkspacePlanning({ workspace, navigate, onExpired, initialRun, remembe
     invalidate()
   }
 
+  const reports = scheduleReports(workspace,'betdraft',{recipe:params,version:draft?.signature,
+    team:selectedTeam,start:settings.start,end:settings.end}, ['rows','stats',draft?.conflicts.length && 'conflicts',
+    draft?.missing_coordinates.length && 'missing_coordinates'], !!draft && !busy && !editing)
   function changeOrder(ids) {
     setOrders(previous => ({ ...previous, [selectedTeam]: ids }))
     invalidate()
@@ -467,7 +477,7 @@ function WorkspacePlanning({ workspace, navigate, onExpired, initialRun, remembe
       settings={settings} download={() => run('manual-csv')} busy={busy} onExpired={onExpired} onEditing={setEditing} />}
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
-    {draft && <Panel id="review" title="Review BET draft">
+    {draft && <Panel id="review" title="Review BET draft" action={reports.action('stats')}>
       <div className="stats-grid"><Stat label="Eligible stores" value={draft.stats.eligible} icon={CalendarDays} tone="blue" />
         <Stat label="Draft stops" value={draft.rows.length} icon={CalendarDays} tone="green" detail={settings.capacity + ' per day'} />
         <Stat label="Schedule days" value={new Set(draft.rows.map(row => row.schedule_date)).size} icon={CalendarDays} tone="teal" />
@@ -477,7 +487,9 @@ function WorkspacePlanning({ workspace, navigate, onExpired, initialRun, remembe
         <Stat label="Draft finish" value={draft.rows.at(-1)?.schedule_date.slice(0, 10) || '—'} icon={CalendarDays} tone="green" />
       </div>
       {draft.stats.eligible > draft.rows.length && <p role="alert">The date range is too short for all selected stores. Only the listed stops will be published.</p>}
+      {reports.heading('missing_coordinates')}
       {!!draft.missing_coordinates.length && <Grid rows={draft.missing_coordinates} columns={{ store_number: 'Store without coordinates', city: 'City', address: 'Address' }} />}
+      {reports.heading('conflicts')}
       {!!draft.conflicts.length && <Grid rows={draft.conflicts} columns={{ store_number: 'Conflicting store', schedule_name: 'Saved schedule', schedule_date: 'Date', status: 'Status' }} />}
       <Grid rows={draft.rows.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10),
         day: new Date(row.schedule_date.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' }) }))}
@@ -504,6 +516,7 @@ function WorkspacePlanning({ workspace, navigate, onExpired, initialRun, remembe
           <Button variant="primary" disabled={editing || busy || !confirmed || !!draft.conflicts.length} onClick={() => run('publish')}>Publish BET schedule</Button>
         </div>
       </>}
+      {reports.center}
     </Panel>}
     <PublishedBet initialRun={initialRun} rememberRun={rememberRun} key={revision} workspace={workspace} revision={revision} onExpired={onExpired} />
   </>

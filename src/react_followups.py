@@ -72,7 +72,7 @@ def queue(session, query, page, params):
     source = f"from ({followup_base_query()}) as followup_queue"
     base = f"{source} where {QUEUE_CONDITIONS[name]}"
     conditions = []
-    args = {"today": date.today(), "offset": (page - 1) * 25}
+    args = {"today": date.today(), "offset": ((page or 1) - 1) * 25, "size": 25 if page is not None else None}
     if query:
         conditions.append("strpos(lower(concat_ws(' ', issue_title, category, status, store_number, owner, vendor)), lower(:q)) > 0")
         args["q"] = query
@@ -108,7 +108,7 @@ def queue(session, query, page, params):
     )
     choices = {key: values or [] for key, values in
                session.execute(text(f"select {projection} {base}"), args).mappings().one().items()}
-    result = session.execute(text(ordered + " limit 25 offset :offset"), args)
+    result = session.execute(text(ordered + " limit :size offset :offset"), args)
     rows = [dict(row) for row in result.mappings()]
     total = session.scalar(text(f"select count(*) {scoped}"), args)
     return {"rows": rows, "total": total, "choices": choices}

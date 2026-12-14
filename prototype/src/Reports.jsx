@@ -1,3 +1,4 @@
+import {SectionActions, SectionCenter, catalogSections} from './SectionExports'
 import React, { lazy, Suspense, useState } from 'react'
 import { ClipboardList, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -34,7 +35,7 @@ export default function Reports(props) {
   </>
 }
 
-function ReportBuilder({ path, role, navigate, onExpired, manager, template, setTemplate, form, setForm }) {
+function ReportBuilder({ workspace, path, role, navigate, onExpired, manager, template, setTemplate, form, setForm }) {
   const scope = manager ? { reporting_manager: manager } : {}
   const action = operation => path + '/' + operation + (manager ? '?' + new URLSearchParams(scope) : '')
   const [removed, setRemoved] = useState(false)
@@ -140,6 +141,7 @@ function ReportBuilder({ path, role, navigate, onExpired, manager, template, set
     setProblem('')
   }
   const guide = data.guides[form.type]
+  const sectionProps = {workspace, filters:{...recipe,...scope}}
   const table = detail?.name === selectedTable ? detail : report?.tables.find(item => item.name === selectedTable)
   const chartTables = report?.tables.filter(item => item.total && item.columns.includes('Count'))
   return <>
@@ -213,18 +215,18 @@ function ReportBuilder({ path, role, navigate, onExpired, manager, template, set
         <div className="stats-grid">{Object.entries(report.summary).slice(0, 4).map(([label, value], index) => (
           <Stat key={label} label={label} value={value} icon={ClipboardList} tone={['green', 'blue', 'orange', 'teal'][index]} />
         ))}</div>
-        <details><summary>All summary metrics</summary><Grid columns={{ item: 'Metric', value: 'Value' }}
+        <details><summary>All summary metrics</summary><SectionActions {...sectionProps} title="Summary metrics" id="builder.summary"/><Grid columns={{ item: 'Metric', value: 'Value' }}
           rows={Object.entries(report.summary).map(([item, value]) => ({ item, value }))} /></details>
       </Panel>
       <div className="report-findings">
-        <Panel title="Key findings"><ul>{report.insights.map(item => <li key={item}>{item}</li>)}</ul></Panel>
-        <Panel title="Recommended actions"><ul>{report.actions.map(item => <li key={item}>{item}</li>)}</ul></Panel>
+        <Panel title="Key findings" action={<SectionActions {...sectionProps} title="Key findings" id="builder.findings"/>}><ul>{report.insights.map(item => <li key={item}>{item}</li>)}</ul></Panel>
+        <Panel title="Recommended actions" action={<SectionActions {...sectionProps} title="Recommended actions" id="builder.actions"/>}><ul>{report.actions.map(item => <li key={item}>{item}</li>)}</ul></Panel>
       </div>
       {!!chartTables.length && <Suspense fallback={<Pending />}>
         <ReportChart tables={chartTables} load={(table, page) => post(action('detail'), { ...recipe, table, page })}
           onExpired={onExpired} />
       </Suspense>}
-      {table && <Panel title="Report details">
+      {table && <Panel title="Report details" action={<SectionActions {...sectionProps} id={"builder.table."+table.name} title={table.name}/>}>
         <div className="filterbar">
           <Select label="Detail table" disabled={busy} value={selectedTable} options={report.tables.map(item => ({
             value: item.name, label: item.name + ' · ' + item.total,
@@ -237,6 +239,8 @@ function ReportBuilder({ path, role, navigate, onExpired, manager, template, set
           <Button disabled={busy || table.page * 25 >= table.total} onClick={() => detailPage(table.page + 1)}>More details</Button>
         </div></div>}
       </Panel>}
+      <SectionCenter {...sectionProps} context={'builder-'+recipe.type}
+        sections={{...catalogSections('builder'),...Object.fromEntries(report.tables.map(t=>['builder.table.'+t.name,t.name]))}}/>
     </>}
   </>
 }

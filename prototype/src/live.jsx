@@ -1,3 +1,4 @@
+import {ToolPage, ToolAction} from './ToolExports'
 import {useDraftGuard} from './draftGuard'
 import { useEnabled } from './availability'
 import React, { lazy, Suspense, useEffect, useState } from 'react'
@@ -62,7 +63,7 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
   const [revision, setRevision] = useState(0)
   const [card, setCard] = useState('')
   const { data, error } = useResource('workspaces/' + workspace + '/dashboard?rev=' + revision, onExpired, true)
-  return <>
+  return <ToolPage group="dashboard" workspace={workspace}>
     <div className="hero"><div><p className="hero-label"><CalendarDays size={15} /> FIELD OPERATIONS</p><h1>Operations overview</h1><p>Review current activity in this workspace.</p>{enabled('Stores') && <Button variant="hero-button" icon={Store} onClick={() => navigate('Stores')}>Browse stores</Button>}</div></div>
     {enabled('Manager tools') && ['Manager', 'Admin'].includes(role) && <div className="filterbar"><Button destination="Manager tools" navigate={navigate}>Compare managed areas</Button></div>}
     {error && data && <p role="alert">{error} Dashboard totals could be out of date.</p>}
@@ -84,7 +85,7 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
       </div>
       {card && <Suspense fallback={<Pending />}><CardRecords key={workspace + ':' + card + ':' + revision}
         metric={card} workspace={workspace} navigate={navigate} onExpired={onExpired} close={() => setCard('')} /></Suspense>}
-      {enabled('Areas & Maps') && <Panel title="Staffing and assignment coverage" subtitle="Each service opens its own summary in Areas & Assignments.">
+      {enabled('Areas & Maps') && <Panel action={<ToolAction name="coverage"/>} title="Staffing and assignment coverage" subtitle="Each service opens its own summary in Areas & Assignments.">
         <div className="rankings">{data.coverage?.map(row => <button className="rank-row service-coverage" key={row.layer}
           onClick={() => navigate('Areas & Maps', '', { layer: row.layer })}>
           <b>{row.service}</b>
@@ -106,13 +107,13 @@ export function LiveDashboard({ workspace, role, navigate, onExpired }) {
       {enabled('equipment') && <Suspense fallback={<Pending />}><DashboardEquipment workspace={workspace} onExpired={onExpired} navigate={navigate} /></Suspense>}
       <Suspense fallback={<Pending />}><DashboardCharts data={data} navigate={navigate} /></Suspense>
     </> : <Pending error={error} />}
-  </>
+  </ToolPage>
 }
 
 function WeeklyWork({ activity, navigate }) {
   const enabled = useEnabled()
   const { today, start, end, counts, services } = activity
-  return <div id="weekly-work"><Panel title="This week in the field" subtitle={start + ' through ' + end + ' · Weekly counts use each schedule’s saved workdays, defaulting to Monday through Friday.'}>
+  return <div id="weekly-work"><Panel action={<ToolAction name="field"/>} title="This week in the field" subtitle={start + ' through ' + end + ' · Weekly counts use each schedule’s saved workdays, defaulting to Monday through Friday.'}>
     <div className="weekly-services">
       {[['bet', 'brand', 'Brand Enhancement'], ['calibration', 'calibration', 'Calibration'], ['deferred', 'deferred', 'Deferred work orders']].filter(([group]) =>
         services[group] && enabled({deferred:'Deferred Work Orders',bet:'BET Scheduler',calibration:'Calibration'}[group])).map(([group, prefix, title]) => {
@@ -213,7 +214,7 @@ function PmtReadiness({ workspace, onExpired, navigate }) {
   })
   return <>
     {enabled('PMT Monthly Scheduler') && readiness && <Panel title="PMT readiness" subtitle="Workspace-wide assignment and routing checks across all months."
-      action={<Button destination="PMT Monthly Scheduler" navigate={navigate}>Plan routes</Button>}>
+      action={<><ToolAction name="readiness"/><Button destination="PMT Monthly Scheduler" navigate={navigate}>Plan routes</Button></>}>
       <div className="stats">
         <Stat icon={CalendarDays} tone="blue" label="Active PMT runs" value={readiness.active_runs}
           detail="Published schedules" onClick={() => setMetric('active_runs')} />
@@ -232,7 +233,7 @@ function PmtReadiness({ workspace, onExpired, navigate }) {
       </details>}
     </Panel>}
     {enabled('Report generation') && <Panel title="Weekly PM completion" subtitle={weekly ? 'Work orders from the report dated ' + weekly.week : 'No weekly PM upload available.'}
-      action={<Button onClick={report}>{weekly ? 'Open weekly PM report' : 'Upload weekly PM data'}</Button>}>
+      action={<><ToolAction name="weekly"/><Button onClick={report}>{weekly ? 'Open weekly PM report' : 'Upload weekly PM data'}</Button></>}>
       {weekly && <>
         <div className="import-counts equipment-counts">
           <span><b>{weekly.assigned}</b>Assigned work orders</span>
@@ -260,7 +261,7 @@ function PriorCycle({ workspace, onExpired, navigate }) {
   if (!data?.totals['Carryover Stores']) return null
   const show = (scope = 'all', technician = '') => navigate('Carryover & Backlog', '', { scope, technician })
   return <Panel title="Prior-cycle carryover" subtitle="Cancelled PM work orders grouped by the store’s current assignment."
-    action={<Button onClick={() => show()}>Review all carryover</Button>}>
+    action={<><ToolAction name="carryover"/><Button onClick={() => show()}>Review all carryover</Button></>}>
     <div className="stats">
       {Object.entries(data.totals).map(([label, value], i) =>
         <Stat key={label} label={label} value={value} icon={i === 1 ? Users : Store}
@@ -287,6 +288,7 @@ function RecordedTravel({ workspace, onExpired }) {
   const share = value => value == null ? 'Unavailable' : value + '%'
   return <details className="panel" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>Recorded travel by PM technician</summary>
+    <ToolAction name="travel" params={{month:month || data?.month,q:name}}/>
     <div className="filterbar">
       <label className="select-control">Work start month<input type="month" value={month || data?.month || ''}
         onChange={e => setMonth(e.target.value)} /></label>
@@ -333,7 +335,8 @@ function PmtProgress({ workspace, onExpired, navigate }) {
   const completed = visible.reduce((total, row) => total + row.completed, 0)
   const percent = scheduled ? Math.round(completed * 100 / scheduled) : null
   return <Panel title="PMT monthly progress" subtitle="Completion counts stops marked Completed. Backlog totals cover the workspace."
-    action={<Button destination="Published schedules" navigate={navigate}>Published schedules</Button>}>
+    action={<><ToolAction name="pmt" params={{month:month || data?.month,employee,order,scope}}/>
+      <Button destination="Published schedules" navigate={navigate}>Published schedules</Button></>}>
     <div className="filterbar">
       <label className="select-control">Month <input type="month" aria-label="Month" value={month || data?.month || ''}
         onChange={event => { setMonth(event.target.value); setEmployee('') }} /></label>
@@ -394,7 +397,8 @@ function PmtProgress({ workspace, onExpired, navigate }) {
         Months with multiple plans or no saved target have no single published goal.
         Stops without completion include skipped and cancelled visits. Active stops follow the scheduler and exclude both.
         Carryover statuses include not completed, needs rescheduling, rescheduled, rain delay and skipped. Exceptions also include cancellations.</p>
-      {trend.length > 0 && <PmtTrend month={data.month} trend={trend} onMonth={setMonth} />}
+      {trend.length > 0 && <><ToolAction name="trend" params={{month:data.month,employee,order,scope}}/>
+        <PmtTrend month={data.month} trend={trend} onMonth={setMonth} /></>}
       <div className="filterbar"><Button destination="PMT Monthly Scheduler" navigate={navigate}>Monthly scheduler</Button>
         <Button destination="Carryover & Backlog" navigate={navigate}>Workspace backlog</Button>
         {enabled('Carryover & Backlog') && data.backlog && <span>{data.backlog.carryover} carryover · {data.backlog.not_scheduled} marked not scheduled in backlog · {data.backlog.overdue} overdue</span>}

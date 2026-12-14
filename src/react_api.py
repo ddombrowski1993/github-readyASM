@@ -2090,8 +2090,11 @@ def combined_schedule(request):
         return Response(content, media_type=mime, headers={
             "Content-Disposition": f'attachment; filename="schedule-{view}.{format_name}"',
         })
-    return JSONResponse({"rows": workflows.json_records(frame), "totals": totals, "filters": filters,
-                         "projection": projection, "progress": progress, "bet_status": bet_status})
+    from src.section_schedules import agenda_progress
+    rows = workflows.json_records(frame)
+    return JSONResponse({"rows": rows, "totals": totals, "filters": filters,
+                         "projection": projection, "progress": progress, "bet_status": bet_status,
+                         "filtered_progress": agenda_progress(rows, view) if view != "all" else None})
 
 
 def pmt_history(request):
@@ -4978,7 +4981,11 @@ def health(request):
 
 
 def create_app(frontend=None):
+    from src.section_exports import section_export
+    from src.gps_api import gps_request
     routes = [
+        Route("/api/workspaces/{workspace}/section-export", section_export, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/gps/{operation}", gps_request, methods=["GET", "POST"]),
         Route("/api/health", health),
         Route("/api/login", login, methods=["POST"]),
         Route("/api/register", registration_questions),

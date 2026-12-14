@@ -1,3 +1,4 @@
+import {ToolAction} from './ToolExports'
 import { useEnabled } from './availability'
 import React, { useState } from 'react'
 import { Button, Panel, SearchBox, Select } from './ui'
@@ -21,7 +22,7 @@ const sections = {
     open: ['Next 25 open items', 'Follow-Ups'], overdue: ['Overdue items', 'Follow-Ups'],
     reschedule: ['Needs rescheduling', 'View Schedule'],
   }],
-  progress: ['Progress', { deferred: ['Available deferred orders', 'Deferred Work Orders', 'First 25 available, assigned and in-progress orders by priority and due date. Exports include this entire list.'] }],
+  progress: ['Progress', { deferred: ['Available deferred orders', 'Deferred Work Orders', 'First 25 available, assigned and in-progress orders by priority and due date. Section exports include all matching orders.'] }],
   bet: ['BET service progress', {}],
 }
 const labels = { store_number: 'Store', full_name: 'Technician', day_of_week: 'Day', work_order_number: 'Work order', open_schedule_count: 'Open stops' }
@@ -43,7 +44,7 @@ function TeamProgress({ rows }) {
     [...counts.values()].reduce((sum, n) => sum + n, 0) })).sort((a,b) => b.total - a.total)
   const max = bars[0]?.total || 1
   return <section className="dashboard-bars">
-    <h3>Schedule items across all dates and statuses</h3>
+    <h3>Schedule items across all dates and statuses</h3><ToolAction name="progress" params={{status:selected}}/>
     <div className="filterbar">{names.map((name, i) =>
       <Button key={name} aria-pressed={name === selected} onClick={() => setSelected(selected === name ? '' : name)}>
         <i style={{background: colors[i % colors.length]}} />{name}</Button>)}</div>
@@ -74,7 +75,7 @@ function BetSummary({ workspace, navigate, onExpired }) {
         {key === 'start' ? 'BET from' : 'BET through'}
         <input type="date" value={dates[key] || ''} onChange={e => setDates({ ...dates, [key]: e.target.value })} />
       </label>)}
-      <Button onClick={() => navigate('Brand Enhancement')}>Open BET Service Tracker</Button>
+      <ToolAction name="bet" params={{period,...dates}}/><Button onClick={() => navigate('Brand Enhancement')}>Open BET Service Tracker</Button>
     </div>
     {!data ? <Pending error={error} /> : <>
       <h3>{data.year} service cycle · Recorded completions only</h3>
@@ -143,6 +144,7 @@ function DashboardTable({ section, workspace, navigate, onExpired, onSaved }) {
         ({ value: key, label: label + (data ? ' · ' + data.counts[key] : '') }))} onChange={key => {
           setTable(key); setInput(''); setParams({page: 1}); setReview(null); setNotice(null)
         }} />
+      <ToolAction name={table} params={{q:params.q,sort:params.sort,direction:params.direction}} disabled={!data||pending}/>
       <Button onClick={() => navigate(target)}>Open {target}</Button>
     </div>
     {subtitle && <p>{subtitle}</p>}
@@ -189,7 +191,7 @@ export function CardRecords({ metric, workspace, navigate, onExpired, close }) {
     pmt_stores_missing_coordinates: ['Missing coordinates','Stores'], unscheduled_pmt_stores: ['No qualifying PMT stop','Areas & Maps'],
   }[metric]
   return <section aria-label="Dashboard records" ref={React.useCallback(node => node?.scrollIntoView({block:'nearest'}),[])}>
-    <Panel title={name} action={<Button onClick={close}>Close records</Button>}>
+    <Panel title={name} action={<><ToolAction name={metric} params={{q:params.q}}/><Button onClick={close}>Close records</Button></>}>
       <form className="filterbar" onSubmit={e => {e.preventDefault();setParams({q:input.trim(),page:1})}}>
         <SearchBox placeholder="Find dashboard records…" value={input} onChange={value => {
           setInput(value); if (!value) setParams({page:1})

@@ -92,7 +92,7 @@ def read_schedule(session, run, cycle, store_ids=None):
     return read_schedules(session, [run] if run is not None else [], cycle, store_ids)
 
 
-def read_schedules(session, runs, cycle, store_ids=None, *, labels=None):
+def read_schedules(session, runs, cycle, store_ids=None, *, labels=None, employee_ids=None):
     """Filter each run to the reporting cycle before breaking ties across stores."""
     if not runs:
         return pd.DataFrame(columns=SCHEDULE_COLUMNS)
@@ -128,6 +128,9 @@ def read_schedules(session, runs, cycle, store_ids=None, *, labels=None):
     output["store"] = output["store_number"].map(store_number)
     output["ambiguous_schedule"] = output["store"].map(duplicate_numbers).gt(1)
     output = output[output["store"].ne("")].drop_duplicates("store")
+    # Keep the canonical stop, then apply the package's authorized subjects by ID.
+    if employee_ids is not None:
+        output = output[output.employee_id.isin(employee_ids)]
     return output[SCHEDULE_COLUMNS]
 
 

@@ -156,7 +156,8 @@ def work_view(session, view, page, kind, query="", order=""):
         result = session.execute(text(ordered), params)
         frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
         return report_file(frame, kind), "deferred_work_orders"
-    result = session.execute(text(ordered + " limit 25 offset :offset"), {**params, "offset": (page - 1) * 25})
+    result = session.execute(text(ordered + " limit :size offset :offset"),
+                             {**params, "offset": ((page or 1) - 1) * 25, "size": 25 if page is not None else None})
     output = {"rows": json_records(pd.DataFrame(result.fetchall(), columns=list(result.keys())))}
     if view == "available":
         output["total"] = session.scalar(text(f"select count(*) from ({source}) available"), params)

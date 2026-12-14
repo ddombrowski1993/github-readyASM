@@ -1,0 +1,750 @@
+"""One authorized GPS dataset for screen pages, drill-downs and downloads."""
+
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from src.auth import accessible_accounts, _safe_identifier
+
+from src import gps_context as context, gps_metrics as metrics, gps_storage as db, hybrid_modules
+from src.gps_api import STATUSES, DUTIES
+from src.gps_import import CATEGORIES, digest
+from src.react_attendance import date_input
+from src.react_api import ApiError
+
+TITLES = {
+    "gps.overview": "GPS Overview Summary",
+    "gps.daily_activity": "Daily Activity",
+    "gps.start_finish": "Daily Start and Finish Times",
+    "gps.travel_store_time": "Travel, Store Time and Idle Analysis",
+    "gps.store_summary": "Store Visit Summary",
+    "gps.visit_details": "Individual Store Visits",
+    "gps.repeat_visits": "Repeat Store Visits",
+    "gps.concentration": "Main-Store Concentration and Store Changes",
+    "gps.short_visits": "Short Store Visits",
+    "gps.other_assignments": "Store Assignment Relationships",
+    "gps.other_stops": "Other Stops",
+    "gps.supply_stops": "Warehouse and Parts Supplier Activity",
+    "gps.mileage": "Mileage and Route Analysis",
+    "gps.schedule_comparison": "Published Schedule Comparison",
+    "gps.missing_dates": "Missing GPS Dates",
+    "gps.review_flags": "Review Flags and Exceptions",
+    "gps.management_notes": "Management Notes",
+    "gps.history": "Historical Trends and Period Comparison",
+    "gps.coverage": "Data Coverage and Measurement Limitations",
+}
+EXTRAS = {
+    "timeline": "Activity timeline",
+    "by_subject": "Daily activity by subject",
+    "weekly": "Weekly comparison",
+    "comparison": "Technician and vehicle comparison",
+    "periods": "Selected periods",
+    "calendar": "Calendar coverage",
+}
+SUPPORT = {
+    "gps.daily_activity": ["timeline", "by_subject"],
+    "gps.history": ["weekly", "periods"],
+    "gps.overview": ["comparison"],
+    "gps.coverage": ["calendar"],
+}
+PRIVATE = {
+    "note",
+    "reviewer",
+    "updated_at",
+    "review",
+    "explanation",
+    "reported_hours",
+    "difference_hours",
+    "hours_source",
+}
+DAY = timedelta(days=1)
+
+
+def management(actor):
+    return actor["account_role"] in ("Admin", "Manager")
+
+
+def latest(session, kind, actor=None):
+    return next((r for r in reversed(db.records(session, kind)) if actor is None or r["actor"] == actor), {})
+
+
+def availability(batches):
+    profiles = {}
+    for batch in batches:
+        if batch["removed"]:
+            continue
+        profile = batch["profile"]
+        group = profiles.setdefault(
+            batch["profile_id"],
+            dict(
+                timezone=profile.get("timezone") or "UTC",
+                distance=profile["distance"],
+                dates=set(),
+                vehicles=set(),
+                windows=[],
+                imports=[],
+                vehicle_dates={},
+            ),
+        )
+        group["imports"].append(batch["id"])
+        group["vehicles"].update(batch["vehicles"])
+        group["vehicles"].update(v.strip() for v in profile["vehicles"].split(",") if v.strip())
+        for vehicle, dates in batch.get("vehicle_dates", {}).items():
+            group["vehicle_dates"].setdefault(vehicle, set()).update(dates)
+        group["dates"].update(batch["dates"])
+        if profile["from"] and profile["to"]:
+            group["windows"].append(
+                {k: profile[k] for k in ("from", "to", "weekdays", "hours", "coverage", "vehicles")}
+            )
+    for group in profiles.values():
+        group["vehicle_dates"] = {k: sorted(v) for k, v in group["vehicle_dates"].items()}
+        group["dates"] = sorted(group["dates"])
+        group["vehicles"] = sorted(group["vehicles"])
+    return profiles
+
+
+def options(session, actor, enabled):
+    people, teams, stores = context.directory(session)
+    imports = db.imports(session)
+    manager = management(actor)
+    return dict(
+        ready=True,
+        management=manager,
+        profiles=availability(imports),
+        employees=[{k: v for k, v in row.items() if k != "hire"} for row in people.values()],
+        teams=teams,
+        stores={k: r.store_number for k, r in stores.items()},
+        schedules=context.schedules(session, enabled),
+        categories=CATEGORIES,
+        rules=metrics.RULES,
+        personal=latest(session, "personal", actor["id"]).get("data"),
+        shared=latest(session, "shared").get("data"),
+        statuses=STATUSES,
+        duties=DUTIES,
+        titles={k: v for k, v in TITLES.items() if manager or k != "gps.management_notes"},
+        definitions=metrics.DEFINITIONS,
+        extras=EXTRAS,
+        support=SUPPORT,
+        imports=imports if manager else [],
+        retention=latest(session, "retention").get("data") if manager else None,
+        mappings=db.records(session, "mapping") if manager else [],
+    )
+
+
+def calendar(profile, start, end, vehicle):
+    observed = set(profile["vehicle_dates"].get(vehicle, []) if vehicle else profile["dates"])
+    for offset in range((end - start).days + 1):
+        day = start + offset * DAY
+        key = str(day)
+        windows = [
+            w
+            for w in profile["windows"]
+            if w["from"] <= key <= w["to"]
+            and (not vehicle or not w["vehicles"] or vehicle in [v.strip() for v in w["vehicles"].split(",")])
+        ]
+        complete = any(
+            w["coverage"] == "complete"
+            and (not w["weekdays"] or day.strftime("%A") in w["weekdays"])
+            and w["hours"] in ("", "00:00-24:00")
+            for w in windows
+        )
+        state = (
+            "Declared coverage"
+            if complete
+            else "Partial or uncertain" if windows or key in observed else "Outside coverage"
+        )
+        yield dict(date=key, coverage=state, activity=key in observed)
+
+
+def _select(filters, name, choices):
+    key = filters.get(name)
+    if not key:
+        return None
+    if not str(key).isdigit() or int(key) not in choices:
+        raise ValueError("Choose an available " + name.replace("_id", "") + ".")
+    return int(key)
+
+
+def _validate(filters):
+    allowed = {
+        "start",
+        "end",
+        "employee_id",
+        "team_id",
+        "service",
+        "vehicle",
+        "profile",
+        "schedule",
+        "store",
+        "rule",
+        "severity",
+        "status",
+        "exclude_commute",
+        "preference",
+        "compare_start",
+        "compare_end",
+        "revision",
+        "variant",
+        "compare_areas",
+        "session_id",
+        "event_id",
+        "sort",
+        "descending",
+        "snapshot",
+        "focus",
+        "assignment",
+    }
+    if (
+        not isinstance(filters, dict)
+        or set(filters) - allowed
+        or any(type(v) not in (str, int, bool) or len(str(v)) > 256 for v in filters.values())
+    ):
+        raise ValueError("Check the GPS filters.")
+    if filters.get("service", "PMT") not in context.SERVICES:
+        raise ValueError("Choose a service comparison.")
+    if filters.get("preference", "shared") not in ("personal", "shared"):
+        raise ValueError("Choose a rule set.")
+    start, end = date_input(filters.get("start")), date_input(filters.get("end"))
+    if start > end or start.year < 2 or end.year >= 9999:
+        raise ValueError("Choose an ordered date range.")
+    return start, end
+
+
+def area_comparison(session, actor, filters, enabled, profile_key):
+    if not management(actor) or not enabled.get(hybrid_modules.MANAGER):
+        raise ApiError(403, "Manager Tools access is required for comparisons across workspaces.")
+    if any(filters.get(k) for k in ("employee_id", "team_id", "vehicle", "schedule", "store")):
+        raise ValueError("Clear workspace-specific filters to compare managed areas.")
+    users = session.execute(text("""
+        select id, username, first_name, last_name, account_slug, manager_user_id, active
+        from public.app_users order by id
+    """)).mappings().all()
+    rows = []
+    for account in accessible_accounts(users, actor["id"], actor["account_role"]):
+        if not account["active"] or not account["account_slug"]:
+            continue
+        schema = _safe_identifier("fp_" + account["account_slug"])
+        # Each workspace has its own ORM identity map. A savepoint also restores
+        # search_path on exit, preserving the request's repeatable-read snapshot.
+        with Session(bind=session.connection(), join_transaction_mode="create_savepoint") as area:
+            area.execute(text("select set_config('search_path',quote_ident(:schema),true)"), {"schema": schema})
+            label = " ".join(filter(None, (account["first_name"], account["last_name"]))) or account["username"]
+            record = dict(area=label, workspace=account["id"])
+            if not db.ready(area):
+                record["coverage"] = "Setup required"
+            else:
+                profiles = availability(db.imports(area))
+                if profile_key not in profiles:
+                    record["coverage"] = "No comparable source profile"
+                elif not any(
+                    r["coverage"] != "Outside coverage"
+                    for r in calendar(
+                        profiles[profile_key], date_input(filters["start"]), date_input(filters["end"]), None
+                    )
+                ):
+                    record["coverage"] = "No coverage for selected dates"
+                else:
+                    report = calculate(
+                        area,
+                        actor,
+                        dict(filters, compare_areas=False, profile=profile_key, compare_start="", compare_end=""),
+                        enabled,
+                    )
+                    record.update(report["gps.overview"][0], limitations=report["metadata"]["warning"])
+            rows.append(record)
+    return rows
+
+
+def unavailable_activity(row):
+    """No event and no confirmed observation window cannot establish a count of zero."""
+    for key in (
+        "visits", "repeat_visits", "short_visits", "unique_stores", "assigned_visits",
+        "other_technician_visits", "scheduled_visits", "outside_schedule", "other_stops",
+        "qualifying_visits", "store_changes", "stores_revisited", "assigned_stores",
+        "other_technician_stores", "mixed_stores", "supply_stops", "schedule_percent",
+        "scheduled_with_evidence", "scheduled_without_evidence",
+    ):
+        if key in row:
+            row[key] = None
+
+
+def period_coverage(summary, calendar_rows, start):
+    left = (date.fromisoformat(summary["start"]) - start).days
+    right = (date.fromisoformat(summary["end"]) - start).days + 1
+    window = calendar_rows[left:right]
+    outside = sum(d["coverage"] == "Outside coverage" for d in window)
+    uncertain = sum(d["coverage"] == "Partial or uncertain" for d in window)
+    summary.update(outside_days=outside, uncertain_days=uncertain)
+    if outside == len(window):
+        summary["coverage"] = "Outside coverage"
+    elif outside or uncertain or summary["covered_days"] < len(window):
+        summary["coverage"] = "Partial or uncertain"
+    else:
+        summary["coverage"] = "Declared coverage"
+    if not summary["observed_days"] and not summary["covered_days"]:
+        unavailable_activity(summary)
+
+
+def calculate(session, actor, filters, enabled):
+    if not enabled.get(hybrid_modules.GPS):
+        raise ApiError(403, "GPS is currently disabled.")
+    if not db.ready(session):
+        raise ValueError("GPS setup required.")
+    start, end = _validate(filters)
+    retained = [r for r in db.imports(session) if not r["removed"]]
+    profiles = availability(retained)
+    key = filters.get("profile") or (next(iter(profiles)) if len(profiles) == 1 else None)
+    if key not in profiles:
+        raise ValueError("Select one available GPS source profile.")
+    profile = profiles[key]
+    vehicle = filters.get("vehicle")
+    if vehicle and vehicle not in profile["vehicles"]:
+        raise ValueError("Choose a vehicle in this source profile.")
+    boundaries = profile["dates"] + [d for w in profile["windows"] for d in (w["from"], w["to"])]
+    if not boundaries or (start.year < int(min(boundaries)[:4]) - 1 or end.year > int(max(boundaries)[:4]) + 1):
+        raise ValueError("Select a period around the available report dates.")
+    calendar_rows = list(calendar(profile, start, end, vehicle))
+    if all(r["coverage"] == "Outside coverage" for r in calendar_rows):
+        raise ValueError("No imported activity or declared coverage in this range.")
+    batches = [
+        r
+        for r in retained
+        if r["profile_id"] == key
+        and (
+            any(str(start) <= d <= str(end) for d in r["dates"])
+            or (r["profile"]["from"] and r["profile"]["from"] <= str(end) and r["profile"]["to"] >= str(start))
+        )
+    ]
+    settings = (
+        latest(session, "personal", actor["id"])
+        if filters.get("preference") == "personal"
+        else latest(session, "shared")
+    )
+    rules = settings.get("data", {})
+    gap = rules.get("gap", 5)
+    people, teams, stores = context.directory(session)
+    employee = _select(filters, "employee_id", people)
+    team = _select(filters, "team_id", teams)
+    service = filters.get("service", "PMT")
+    if employee and team and people[employee]["team_id"] != team:
+        raise ValueError("Choose an employee on this team or clear the team filter.")
+    population = {
+        k: r for k, r in people.items() if (not employee or k == employee) and (not team or r["team_id"] == team)
+    }
+    schedule = next(
+        (
+            s
+            for s in context.schedules(session, enabled)
+            if s["service"] == service and s["id"] == str(filters.get("schedule"))
+        ),
+        None,
+    )
+    if filters.get("schedule") and not schedule:
+        raise ValueError("This published schedule is unavailable for the selected service.")
+    selected = context.schedule_items(session, schedule, people, teams, stores)
+    selected = [
+        s
+        for s in selected
+        if (
+            not employee
+            or s["employee_id"] == employee
+            or (s.get("team_id") and s["team_id"] == people[employee]["team_id"])
+        )
+        and (not team or s.get("team_id") == team or s["employee_id"] in population)
+    ]
+    zone = ZoneInfo(profile["timezone"])
+    left, right = datetime.combine(start, time.min, zone), datetime.combine(end + DAY, time.min, zone)
+    padding = timedelta(minutes=gap + 1)
+    events = [
+        e
+        for e in db.events(session, left - padding, right + padding, key)
+        if (not vehicle or vehicle == e["vehicle"])
+        and (not employee or employee == e["employee_id"])
+        and (not team or team == e["team_id"])
+    ]
+    for event in events:
+        store = stores.get(event.get("store_id"))
+        if store and event.get("lat") is None and store.latitude is not None and store.longitude is not None:
+            event.update(lat=store.latitude, lon=store.longitude)
+            event["warnings"].append("Map uses inventory coordinates")
+    mappings = db.records(session, "mapping")
+    duties = {(d["employee_id"], d["date"]): d["duty"] for r in db.records(session, "duty") for d in [r["data"]]}
+    days = context.work_calendar(
+        session,
+        enabled,
+        start,
+        end,
+        population,
+        [m["data"] for m in mappings],
+        batches,
+        {k: v for k, v in duties.items() if v != "Clear"},
+        vehicle,
+    )
+    status = management(actor)
+    notes, hours = [], []
+    if status:
+        for r in db.records(session, "review"):
+            n = r["data"]
+            if (
+                n["service"] == service
+                and str(start) <= n["date"] <= str(end)
+                and n.get("profile", key) == key
+                and (not employee or n["employee_id"] == employee)
+                and (not team or n["employee_id"] in population)
+                and (not vehicle or n.get("vehicle") == vehicle)
+            ):
+                notes.append(dict(n, reviewer=r["actor"], updated_at=r["at"]))
+        hours = [r["data"] for r in db.records(session, "hours") if r["data"]["employee_id"] in population]
+    coverage = [
+        dict(
+            scope=f'Import #{b["id"]}',
+            parser=b["parser"],
+            declared_from=b["profile"]["from"] or "Unknown",
+            declared_to=b["profile"]["to"] or "Unknown",
+            coverage=b["profile"]["coverage"],
+            duplicate_rows=b["counts"]["duplicates"],
+            linked_events=b["counts"]["linked"],
+            source_profile=key,
+            unresolved_vehicles=b["counts"]["unresolved_vehicles"],
+            timezone=profile["timezone"],
+            units=profile["distance"],
+            ambiguous_matches=b["counts"].get("ambiguous_matches"),
+            mapping_version=mappings[-1]["id"] if mappings else 0,
+        )
+        for b in batches
+    ]
+    results = metrics.analyze(
+        events,
+        str(start),
+        str(end),
+        profile["timezone"],
+        rules=rules.get("rules", {}),
+        gap_minutes=gap,
+        days=days,
+        schedules=selected,
+        assignments=context.assignments(session, service, people, teams, stores, profile["timezone"]),
+        notes=notes,
+        reported_hours=hours,
+        coverage=coverage,
+        exclude_commute=filters.get("exclude_commute") is True,
+        service=service,
+    )
+    results["calendar"] = calendar_rows
+    daily = {r["date"]: r for r in results["gps.daily_activity"]}
+    for row in calendar_rows:
+        d = daily[row["date"]]
+        row["activity"] = d["observed"]
+        if d["observed"] and row["coverage"] == "Outside coverage":
+            row["coverage"] = "Partial or uncertain"
+        d["coverage"] = row["coverage"]
+        if not d["observed"] and not d["covered"]:
+            unavailable_activity(d)
+        if row["coverage"] == "Outside coverage":
+            d["state"] = "Outside coverage"
+    for name in (
+        "gps.missing_dates",
+        "by_subject",
+        "gps.start_finish",
+        "gps.travel_store_time",
+        "gps.mileage",
+        "gps.concentration",
+    ):
+        for row in results[name]:
+            row["coverage"] = daily[row["date"]]["coverage"]
+            if row["coverage"] == "Outside coverage":
+                row["state"] = "Outside coverage"
+                unavailable_activity(row)
+            elif name == "by_subject" and not row["observed"] and not row["covered"]:
+                unavailable_activity(row)
+    results["gps.review_flags"] = [
+        r
+        for r in results["gps.review_flags"]
+        if daily[r["date"]]["coverage"] != "Outside coverage"
+        and all(not filters.get(k) or r[k] == filters[k] for k in ("rule", "status", "severity"))
+    ]
+    for name in ("gps.history", "gps.overview", "weekly", "comparison"):
+        for summary in results[name]:
+            period_coverage(summary, calendar_rows, start)
+            date_flags = {
+                r["date"]
+                for r in results["gps.review_flags"]
+                if summary["start"] <= r["date"] <= summary["end"]
+                and (
+                    name != "comparison"
+                    or (
+                        r["employee_id"] == summary["employee_id"]
+                        and (summary["employee_id"] or r.get("vehicle") == summary["vehicle"])
+                    )
+                )
+            }
+            summary["review_days"] = len(date_flags)
+    results["areas"] = (
+        area_comparison(session, actor, filters, enabled, key) if filters.get("compare_areas") is True else []
+    )
+    results["periods"] = []
+    if filters.get("compare_start") or filters.get("compare_end"):
+        previous = calculate(
+            session,
+            actor,
+            dict(
+                filters,
+                start=filters["compare_start"],
+                end=filters["compare_end"],
+                compare_start="",
+                compare_end="",
+            ),
+            enabled,
+        )
+        results["periods"] = [*results["gps.overview"], *previous["gps.overview"]]
+    missing = sum(r["coverage"] == "Outside coverage" for r in calendar_rows)
+    uncertain = sum(r["coverage"] == "Partial or uncertain" for r in calendar_rows)
+    warning = (
+        f"{missing} dates outside coverage · {uncertain} partial or uncertain. "
+        f'Short-stop suppression {batches[0]["profile"].get("suppression") or "unknown"}. '
+        "Idle may overlap travel or stops. Vehicle evidence cannot establish work hours or service completion. "
+        "Expected days use saved workdays or the dashboard weekday default. Team membership uses current records unless mapped."
+    )
+    if profile["distance"] == "unknown":
+        warning += " Distance units unknown. Mileage unavailable."
+    if not all(b["profile"]["from"] and b["profile"]["to"] for b in batches):
+        warning += " Some report windows are unknown. Only recorded dates establish activity."
+    if filters.get("compare_areas"):
+        warning += " Each workspace uses its own rules. Check the rule versions before comparing."
+    if not schedule:
+        warning += " Select a published schedule for comparison."
+    if not any(r["observed"] for r in daily.values()):
+        warning += " No recorded activity for the selected filters."
+    if "qualifying" not in rules.get("rules", {}):
+        warning += " Visit qualification is disabled."
+    version = (
+        f'{metrics.VERSION} · {profile["timezone"]} · profile {key[:12]} · imports {", ".join(str(b["id"]) for b in batches)}'
+        f' · mapping {mappings[-1]["id"] if mappings else 0} · rules {settings.get("id",0)} · gap {gap} min'
+        f' · {service} · {schedule["name"] if schedule else "No schedule selected"}'
+    )
+    results["profile"] = key
+    results["metadata"] = dict(warning=warning, version=version)
+    results["revision"] = digest(
+        [
+            version,
+            results["gps.overview"],
+            results["gps.history"],
+            results["gps.schedule_comparison"],
+            results["gps.review_flags"],
+            results["gps.management_notes"],
+            results["periods"],
+            results["areas"],
+            results["gps.daily_activity"],
+            results["calendar"],
+            results["timeline"],
+        ]
+    )
+    return results
+
+
+EXTRAS["areas"] = "Managed area comparison"
+SUPPORT["gps.overview"].append("areas")
+EXTRAS["store_subjects"] = "Store totals by visitor and vehicle"
+SUPPORT["gps.store_summary"] = ["store_subjects"]
+EXTRAS["other_summary"] = "Non-store location summary"
+SUPPORT["gps.other_stops"] = ["other_summary"]
+
+
+def visible_rows(results, key, filters, manager, employee=False):
+    if key == "gps.management_notes" and not manager:
+        raise ApiError(403, "Management notes require management access.")
+    if key == "gps.management_notes" and employee:
+        raise ValueError("Remove management notes from the employee package.")
+    rows = results[key]
+    if key in (
+        "store_subjects",
+        "gps.visit_details",
+        "gps.repeat_visits",
+        "gps.store_summary",
+        "gps.other_assignments",
+        "gps.short_visits",
+    ):
+        rows = [
+            r
+            for r in rows
+            if (not filters.get("store") or r.get("store_number") == filters["store"])
+            and (not filters.get("assignment") or filters["assignment"] in (r.get("assignment") or ""))
+        ]
+    if key in ("gps.visit_details", "gps.other_stops", "timeline") and filters.get("session_id"):
+        rows = [r for r in rows if r.get("session_id") == filters["session_id"]]
+    if key == "timeline" and filters.get("event_id"):
+        rows = [r for r in rows if r["event_id"] == filters["event_id"]]
+    if filters.get("sort") and filters.get("focus") == key:
+        field = filters["sort"]
+
+        def sort_value(r):
+            v = r.get(field)
+            return (0, v) if isinstance(v, (int, float)) else (1, str(v or "").casefold())
+
+        rows = sorted(rows, key=sort_value, reverse=filters.get("descending") is True)
+    if manager and not employee:
+        return rows
+    hidden = set(PRIVATE)
+    if employee:
+        hidden.update(
+            {
+                "lat",
+                "lon",
+                "address",
+                "location",
+                "assignee",
+                "current_assignee",
+                "employees",
+                "attendance",
+                "state",
+                "findings",
+                "expected",
+                "expected_days",
+                "driving",
+                "source",
+                "original_date",
+                "version",
+                "schedule_version",
+            }
+        )
+    safe = []
+    for row in rows:
+        item = {k: v for k, v in row.items() if k not in hidden}
+        if not manager and row.get("category") in {"unresolved", "unclassified"}:
+            item.pop("lat", None)
+            item.pop("lon", None)
+            item.pop("location", None)
+        safe.append(item)
+    return safe
+
+
+def screen(session, actor, body, enabled):
+    filters = body["filters"]
+    results = calculate(session, actor, filters, enabled)
+    if filters.get("revision") and filters["revision"] != results["revision"]:
+        raise ApiError(409, "GPS evidence changed. Refresh the report before opening this detail.")
+    tables = {}
+    if not isinstance(body["tables"], dict):
+        raise ValueError("Choose a report.")
+    for key, page in body["tables"].items():
+        if key not in TITLES and key not in EXTRAS or type(page) is not int or page < 1:
+            raise ValueError("Choose a valid report and page.")
+        rows = visible_rows(results, key, filters, management(actor))
+        limit = 40
+        tables[key] = {
+            "total": len(rows),
+            "page": page,
+            "rows": rows[(page - 1) * limit : page * limit],
+            "limit": limit,
+        }
+        if key in ("timeline", "gps.schedule_comparison"):
+            tables[key]["points"] = [
+                {
+                    k: r.get(k)
+                    for k in (
+                        "number",
+                        "lat",
+                        "lon",
+                        "vehicle",
+                        "store_number",
+                        "location",
+                        "start",
+                        "end",
+                        "minutes",
+                        "miles",
+                        "inbound_miles",
+                        "schedule",
+                        "date",
+                        "status",
+                        "event_id",
+                    )
+                }
+                for r in rows
+                if r.get("kind", "stop") == "stop"
+            ]
+            if key == "timeline":
+                tables[key]["points"].sort(key=lambda point: (point["date"], point["number"]))
+    return dict(
+        tables=tables,
+        revision=results["revision"],
+        **results["metadata"],
+        rules=sorted({r["rule"] for r in results["gps.review_flags"]}),
+    )
+
+
+def export_table(title, rows, metadata, definition):
+    formats = {}
+    output = []
+    for row in rows:
+        item = {}
+        for k, v in row.items():
+            label = k.replace("_", " ").capitalize()
+            kind = None
+            if k.endswith("_percent"):
+                kind = "percent"
+                if isinstance(v, (int, float)):
+                    v /= 100
+            elif k == "minutes" or k.endswith("_minutes"):
+                kind = "minutes"
+            elif k.endswith("_id") or k in {"store_number", "vehicle", "main_store"}:
+                kind = "id"
+            elif k.endswith("date") or k in ("start", "end", "declared_from", "declared_to"):
+                kind = "date" if len(str(v)) == 10 else None
+            if kind != "id" and isinstance(v, str) and len(v) > 15 and v[4:5] == "-" and v[10:11] == "T":
+                try:
+                    v = datetime.fromisoformat(v).replace(tzinfo=None)
+                    kind = "datetime"
+                except ValueError:
+                    pass
+            if kind:
+                formats[label] = kind
+            item[label] = v
+        output.append(item)
+    return dict(title=title, rows=output, definition=definition, formats=formats, **metadata)
+
+
+def export_sections(session, actor, filters, ids, audience, modules):
+    manager = management(actor)
+    employee = audience == "employee"
+    if employee and filters.get("compare_areas"):
+        raise ValueError("Turn off area comparison for employee distribution.")
+    if employee and not filters.get("employee_id") and not filters.get("team_id"):
+        raise ValueError("Select the intended employee or team for employee distribution.")
+    results = calculate(session, actor, filters, modules)
+    if filters.get("revision") and filters["revision"] != results["revision"]:
+        raise ApiError(409, "GPS evidence changed. Refresh the report before downloading.")
+    metadata = results["metadata"]
+    if employee:
+        metadata["version"] = metadata["version"].rsplit(" · ", 1)[0]
+        metadata["warning"] = metadata["warning"].split("Short-stop suppression")[0] + (
+            "Idle can overlap stops and travel. Hidden stops cannot be reconstructed. "
+            "Excludes private locations, attendance and management notes."
+        )
+
+    def table(key, title, definition):
+        rows = visible_rows(results, key, filters, manager, employee)
+        table = export_table(title, rows, metadata, definition)
+        if key == "timeline" and not employee:
+            table["visual"] = "stops"
+        if key in ("gps.history", "weekly", "gps.daily_activity", "gps.mileage") and not filters.get("sort"):
+            table["visual"] = "miles"
+        return table
+
+    output = {}
+    for key in ids:
+        definition = metrics.DEFINITIONS[key]
+        related = [k for k in SUPPORT.get(key, []) if results.get(k)]
+        if filters.get("variant"):
+            variant = filters["variant"]
+            if len(ids) != 1 or variant not in SUPPORT.get(key, []):
+                raise ValueError("Choose a supported report detail.")
+            output[key] = table(variant, EXTRAS[variant], definition)
+        elif filters.get("event_id") and key == "gps.daily_activity":
+            output[key] = table("timeline", "Individual activity record", definition)
+        else:
+            data = table(key, TITLES[key], definition)
+            if filters.get("session_id") and key in ("gps.visit_details", "gps.other_stops"):
+                related = ["timeline"] if data["rows"] else []
+            data["detail"] = [table(k, EXTRAS[k], definition) for k in related]
+            output[key] = data
+    return output

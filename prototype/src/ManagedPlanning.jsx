@@ -1,3 +1,4 @@
+import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import React, { useState } from 'react'
 import { Activity, CalendarDays } from 'lucide-react'
@@ -29,7 +30,8 @@ function MonthlyProgress({ onExpired }) {
   const { data, error } = useResource('managed-dashboard', onExpired)
   if (!data) return <Pending error={error} />
   const t = data.totals
-  return <Panel title="PMT progress by managed area" subtitle="Current month across authorized areas. Remaining work excludes recorded exceptions.">
+  const reports = scheduleReports(undefined,'managedpmt',{})
+  return <Panel action={reports.action('progress')} title="PMT progress by managed area" subtitle="Current month across authorized areas. Remaining work excludes recorded exceptions.">
     {!!data.unavailable.length && <p role="status">Progress unavailable for {data.unavailable.join(', ')}</p>}
     {!t ? <p>No area totals available.</p> : <>
       <div className="stats-grid">
@@ -50,7 +52,8 @@ function RunHistory({ onExpired }) {
   const change = updates => setFilters(current => ({ ...current, page: 1, ...updates }))
   const params = new URLSearchParams(filters)
   const { data, error, pending } = useResource('managed-pmt-runs?' + params, onExpired, true)
-  return <Panel title="PMT schedule history" subtitle="All saved runs, including drafts and previous cycles. Filters apply to the list and exports.">
+  const reports = scheduleReports(undefined,'managedruns',{...filters,page:undefined},null,!!data && !pending && !error)
+  return <Panel action={reports.action('history','pdf')} title="PMT schedule history" subtitle="All saved runs, including drafts and previous cycles. Filters apply to the list and exports.">
     <form className="filterbar" onSubmit={event => { event.preventDefault(); change({ q: input }) }}>
       <SearchBox placeholder="Find a run or area…" value={input} onChange={value => { setInput(value); if (!value) change({q: ''}) }} />
       <Button type="submit">Find schedules</Button>
