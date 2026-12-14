@@ -1,3 +1,4 @@
+import { useDraftGuard } from './draftGuard'
 import React, { lazy, Suspense, useState } from 'react'
 import PlanningScope from './PlanningScope'
 import { CalendarDays, Download } from 'lucide-react'
@@ -335,6 +336,11 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
   const order = orders[selectedTeam] || []
   const params = { ...settings, team: Number(selectedTeam), capacity: Number(settings.capacity), ...(manual ? { manual: order } : {}) }
 
+  const hasOrders = Object.values(orders).some(ids => ids.length)
+  useDraftGuard(() => !!(name || notes || draft || editing || hasOrders))
+  function discardable(dirty) {
+    return !dirty || window.confirm('Discard affected BET route edits or schedule details?')
+  }
   function invalidate() {
     setDraft(null); setConfirmed(false); setProblem(''); setNotice('')
   }
@@ -361,7 +367,12 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
           ...params, confirm: confirmed, signature: draft.signature, name: name || teamName + ' · ' + settings.start, notes,
         })
         invalidate()
-        setOrders({})
+        setOrders(previous => {
+          const remaining = { ...previous }
+          if (manual) delete remaining[selectedTeam]
+          return remaining
+        })
+        setName(''); setNotes('')
         setRevision(result.id)
         setNotice('Published ' + result.created + ' Brand Enhancement stops in schedule #' + result.id + '.')
       } else {
@@ -393,11 +404,15 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
   return <>
     <Panel title="Build Brand Enhancement schedule" action={<Button destination="View Schedule" navigate={navigate}>View schedules</Button>}>
       {options.error && <Pending error={options.error} />}
+      <details open><summary>BET settings</summary>
       <form onSubmit={event => { event.preventDefault(); run('draft') }}>
+        <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <div className="filterbar">
           <Select label="Brand Enhancement team" value={selectedTeam}
             options={options.data.teams.map(row => ({ value: String(row.id), label: row.team_name }))}
-            onChange={value => { setTeam(value); setName(''); setNotes(''); invalidate() }} />
+            onChange={value => { if (discardable(editing || name || notes)) {
+              setTeam(value); setName(''); setNotes(''); invalidate()
+            } }} />
           <Select label="Schedule period" value={period} options={['Custom date range', 'Through end of year']}
             onChange={value => {
               setPeriod(value)
@@ -420,19 +435,23 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
         </label>)}</div></fieldset>
         <div className="filterbar">
           <label className="checkbox-row"><input type="checkbox" checked={manual}
-            onChange={e => { setManual(e.target.checked); invalidate() }} /> Build a manual map route</label>
+            onChange={e => { if (discardable(editing)) { setManual(e.target.checked); invalidate() } }} /> Build a manual map route</label>
           {!manual && <label className="checkbox-row"><input type="checkbox" checked={settings.include_unassigned}
             onChange={e => setting('include_unassigned', e.target.checked)} /> Include unassigned stores</label>}
           <label className="checkbox-row"><input type="checkbox" checked={settings.exclude_completed}
-            onChange={e => { setOrders({}); setting('exclude_completed', e.target.checked) }} /> Exclude stores marked completed</label>
+            onChange={e => { if (discardable(editing || hasOrders)) {
+              setOrders({}); setting('exclude_completed', e.target.checked)
+            } }} /> Exclude stores marked completed</label>
         </div>
         <p>{area?.city || teamName} · Crew of {crew}. Stores per day sets the capacity for the entire crew.</p>
         <BetCapacity path={path} settings={settings} team={selectedTeam} revision={revision} onExpired={onExpired} />
         {editing && <p role="status">Apply or discard the pending stop edits before generating your draft.</p>}
         <Button type="submit" variant="primary" disabled={!selectedTeam || !settings.weekdays.length || (manual && !order.length) || editing || busy}>Generate BET draft</Button>
+        </fieldset>
       </form>
+      </details>
     </Panel>
-    {manual && <BetRoute key={selectedTeam} stores={manualStores} order={order} changeOrder={changeOrder} path={path}
+    {manual && <BetRoute key={selectedTeam + ':' + settings.exclude_completed} stores={manualStores} order={order} changeOrder={changeOrder} path={path}
       team={Number(selectedTeam)} excluded={options.data.excluded}
       settings={settings} download={() => run('manual-csv')} busy={busy} onExpired={onExpired} onEditing={setEditing} />}
     {problem && <p role="alert">{problem}</p>}

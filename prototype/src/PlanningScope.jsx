@@ -1,3 +1,4 @@
+import { useEnabled } from './availability'
 import React, { lazy, Suspense, useState } from 'react'
 import { Button } from './ui'
 import { Pending } from './live'
@@ -5,13 +6,16 @@ import { Pending } from './live'
 const ManagedPlanning = lazy(() => import('./ManagedPlanning'))
 
 export default function PlanningScope({ role, service, onExpired, children }) {
-  const [managed, setManaged] = useState(false)
+  const enabled = useEnabled()
+  const available = service === 'PMT' ? enabled('Manager tools') || enabled('Published schedules') : enabled('View Schedule')
+  const [requested, setManaged] = useState(false)
+  const managed = requested && available
   if (!['Manager', 'Admin'].includes(role)) return children
   return <>
-    <div className="filterbar" role="group" aria-label="Planning scope">
+    {available && <div className="filterbar" role="group" aria-label="Planning scope">
       <Button aria-pressed={!managed} onClick={() => setManaged(false)}>Planning workspace</Button>
       <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
-    </div>
+    </div>}
     {managed && <Suspense fallback={<Pending />}>
       <ManagedPlanning service={service} onExpired={onExpired} />
     </Suspense>}

@@ -1,3 +1,5 @@
+import { useEnabled } from './availability'
+import { useDraftGuard } from './draftGuard'
 import React, { lazy, Suspense, useState } from 'react'
 import { CalendarDays, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -33,13 +35,14 @@ function Field({ label, ...props }) {
   return <label className="select-control">{label}<input aria-label={label} {...props} /></label>
 }
 
-function DraftEditor({ draft, statuses, busy, save }) {
-  const [rows, setRows] = useState(() => draft.rows.map(row => ({
+function DraftEditor({ draft, statuses, busy, save, pending, setPending }) {
+  const rows = pending ?? draft.rows.map(row => ({
     store_id: row.store_id, store_number: row.store_number, schedule_date: row.schedule_date.slice(0, 10),
     sequence_number: row.sequence_number, status: row.status,
-  })))
-  const change = (id, field, value) => setRows(previous => previous.map(row => row.store_id === id ? { ...row, [field]: value } : row))
+  }))
+  const change = (id, field, value) => setPending(rows.map(row => row.store_id === id ? { ...row, [field]: value } : row))
   return <form onSubmit={event => { event.preventDefault(); save(rows) }}>
+    <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
     <Grid id="store_id" columns={{ store_number: 'Store', date: 'Date', order: 'Stop order', statusEditor: 'Status' }}
       rows={rows.map(row => ({
         ...row,
@@ -51,6 +54,10 @@ function DraftEditor({ draft, statuses, busy, save }) {
           onChange={value => change(row.store_id, 'status', value)} />,
       }))} />
     <Button variant="primary" type="submit" disabled={busy}>Apply Calibration draft edits</Button>
+    <Button type="button" disabled={!pending || busy} onClick={() => {
+      if (window.confirm('Discard unapplied Calibration stop changes?')) setPending(null)
+    }}>Discard stop changes</Button>
+    </fieldset>
   </form>
 }
 
@@ -264,19 +271,25 @@ function PublishedCalibration({ workspace, revision, statuses, workdays, onExpir
 }
 
 export default function CalibrationPlanning({ workspace, role, navigate, onExpired }) {
-  const [managed, setManaged] = useState(false)
+  const enabled = useEnabled()
+  const [requested, setManaged] = useState(false)
+  const managed = requested && enabled('View Schedule')
   return <>
-    {['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Calibration scope">
+    {enabled('View Schedule') && ['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Calibration scope">
       <Button aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace Calibration</Button>
       <Button aria-pressed={managed} onClick={() => setManaged(true)}>Managed Calibration</Button>
     </div>}
-    {managed ? <ManagedSchedule fixedGroup="Calibration" onExpired={onExpired} /> :
-      <WorkspaceCalibration workspace={workspace} navigate={navigate} onExpired={onExpired} />}
+    {managed && <ManagedSchedule fixedGroup="Calibration" onExpired={onExpired} />}
+    <div hidden={managed} style={managed ? undefined : { display: 'contents' }}>
+      <WorkspaceCalibration workspace={workspace} navigate={navigate} onExpired={onExpired} />
+    </div>
   </>
 }
 
 function WorkspaceCalibration({ workspace, navigate, onExpired }) {
   const [teams, setTeams] = useState(false)
+  const [openedTeams, setOpenedTeams] = useState(false)
+  const [pending, setPending] = useState(null)
   const now = new Date()
   const [period, setPeriod] = useState('months')
   const [months, setMonths] = useState(1)
@@ -301,14 +314,22 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
   const selected = options.data?.technicians.find(row => String(row.id) === technician) ?? options.data?.technicians[0]
   const end = periodEnd(settings.start, period, months, settings.end)
 
+  useDraftGuard(() => !!(draft || pending || name))
+  function discardable() {
+    return !(pending || edits.length) || window.confirm('Discard Calibration stop edits and reset the draft?')
+  }
   function reset() {
+    setPending(null)
     setDraft(null); setEdits([]); setEditing(false); setConfirmed(false); setProblem(''); setNotice('')
   }
   function set(key, value) {
+    if (!discardable()) return
     setSettings(previous => ({ ...previous, [key]: value }))
     reset()
   }
   async function run(action, changes = edits) {
+    if (busy || (action !== 'draft' && pending)) return
+    if (action === 'draft' && !changes.length && !discardable()) return
     setBusy(true); setProblem(''); setNotice('')
     const recipe = {
       ...settings, end, employee: selected?.id, capacity: Number(settings.capacity), edits: changes,
@@ -318,11 +339,11 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
     try {
       if (action === 'draft') {
         setDraft(await post(path + '/draft', recipe))
-        setEdits(changes); setEditing(false); setConfirmed(false)
+        setPending(null); setEdits(changes); setEditing(false); setConfirmed(false)
       } else if (action === 'publish') {
         const result = await post(path + '/publish', { ...recipe, confirm: confirmed, signature: draft.signature,
           name: name || 'Calibration · ' + selected.full_name + ' · ' + settings.start })
-        reset()
+        reset(); setName('')
         setRevision(result.id)
         setNotice('Published Calibration schedule #' + result.id + ' with ' + result.created + ' stops.')
       } else {
@@ -351,17 +372,23 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
 
   if (!options.data) return <Pending error={options.error} />
   return <>
-    <Button aria-expanded={teams} onClick={() => setTeams(!teams)}>{teams ? 'Close Calibration teams' : 'Manage Calibration teams'}</Button>
-    {teams && <Suspense fallback={<Pending />}><EmployeeTeams calibration workspace={workspace} onExpired={onExpired} /></Suspense>}
+    <Button aria-expanded={teams} onClick={() => { setOpenedTeams(true); setTeams(!teams) }}>{teams ? 'Close Calibration teams' : 'Manage Calibration teams'}</Button>
+    {openedTeams && <div hidden={!teams}><Suspense fallback={<Pending />}>
+      <EmployeeTeams calibration workspace={workspace} onExpired={onExpired} />
+    </Suspense></div>}
     <Panel title="Build Calibration schedule" action={<Button destination="View Schedule" navigate={navigate}>View schedules</Button>}>
+      <details open><summary>Calibration settings</summary>
       {!selected ? <p>No active Calibration technicians are available.</p> : <form onSubmit={e => { e.preventDefault(); run('draft', []) }}>
+        <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
         <div className="filterbar">
-          <Select label="Calibration technician" value={String(selected.id)} onChange={value => { setTechnician(value); reset() }}
+          <Select label="Calibration technician" value={String(selected.id)} onChange={value => { if ((!name || window.confirm('Discard the schedule name before switching technician?')) && discardable()) {
+              setName(''); setTechnician(value); reset()
+            } }}
             options={options.data.technicians.map(row => ({ value: String(row.id), label: row.full_name }))} />
           <Field label="Start date" type="date" required value={settings.start} onChange={e => set('start', e.target.value)} />
-          <Select label="Schedule period" value={period} options={periods} onChange={value => { setPeriod(value); reset() }} />
+          <Select label="Schedule period" value={period} options={periods} onChange={value => { if (discardable()) { setPeriod(value); reset() } }} />
           {period === 'months' && <Field label="Months to schedule" type="number" min={1} max={12} required
-            value={months} onChange={e => { setMonths(Number(e.target.value)); reset() }} />}
+            value={months} onChange={e => { if (discardable()) { setMonths(Number(e.target.value)); reset() } }} />}
           {period === 'custom' ? <Field label="End date" type="date" required value={settings.end} onChange={e => set('end', e.target.value)} />
             : <p>End date <strong>{end || '—'}</strong></p>}
           <Field label="Stores per day" type="number" required min={1} max={10} value={settings.capacity} onChange={e => set('capacity', e.target.value)} />
@@ -387,7 +414,9 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
               ? [...settings.weekdays, day] : settings.weekdays.filter(value => value !== day))} /> {day}</label>)}
         </div></fieldset>
         <Button type="submit" variant="primary" disabled={busy || !settings.weekdays.length || !end}>Generate Calibration draft</Button>
+        </fieldset>
       </form>}
+      </details>
     </Panel>
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
@@ -411,14 +440,15 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
       <Grid rows={draft.rows.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10) }))} columns={draftColumns} />
       {!!draft.rows.length && <>
         <div className="download-row">
-          <Button onClick={() => setEditing(!editing)}>{editing ? 'Close editor' : 'Edit Calibration draft'}</Button>
+          <Button aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? 'Close editor' : 'Edit Calibration draft'}</Button>
           <Button onClick={() => setMap(!map)}>{map ? 'Hide Calibration map' : 'Show Calibration map'}</Button>
-          {['xlsx', 'pdf', 'csv'].map(format => <Button key={format} icon={Download} disabled={busy} onClick={() => run(format)}>
+          {['xlsx', 'pdf', 'csv'].map(format => <Button key={format} icon={Download} disabled={busy || !!pending} onClick={() => run(format)}>
             {({ xlsx: 'Draft Excel', pdf: 'Draft PDF', csv: 'Draft CSV' })[format]}</Button>)}
-          <Button icon={Download} disabled={busy} onClick={() => run('html')}>Export Calibration route map</Button>
-          <Button icon={Download} disabled={busy} onClick={() => run('route-csv')}>Export Calibration route CSV</Button>
+          <Button icon={Download} disabled={busy || !!pending} onClick={() => run('html')}>Export Calibration route map</Button>
+          <Button icon={Download} disabled={busy || !!pending} onClick={() => run('route-csv')}>Export Calibration route CSV</Button>
         </div>
-        {editing && <DraftEditor draft={draft} statuses={options.data.statuses} busy={busy} save={changes => run('draft', changes)} />}
+        {pending && <p role="status">Apply or discard the pending stop changes before exporting or publishing.</p>}
+        {editing && <DraftEditor pending={pending} setPending={setPending} draft={draft} statuses={options.data.statuses} busy={busy} save={changes => run('draft', changes)} />}
         {map && <Suspense fallback={<Pending />}>
           <p>Dashed lines show stop order. Mileage is estimated from straight-line distances.</p>
           <GeographicMap title="Calibration draft map"
@@ -430,7 +460,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
           <Field label="Calibration schedule name" maxLength={200} value={name} onChange={e => setName(e.target.value)} />
           <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
             Confirm publishing the reviewed Calibration draft</label>
-          <Button variant="primary" disabled={busy || !confirmed || !!draft.conflicts.length}
+          <Button variant="primary" disabled={busy || !!pending || !confirmed || !!draft.conflicts.length}
             onClick={() => run('publish')}>Publish Calibration schedule</Button>
         </div>
       </>}

@@ -13193,3 +13193,48 @@ def test_shared_technician_does_not_expand_asm_schedule(api_environment):
             if selection:
                 assert result["coverage"]["uncertain_area_stores"] == 1
                 assert result["coverage"]["inferred_area_stores"] == 0
+
+
+def test_module_route_inventory(api_environment):
+    """New routes must declare a gate or explain the shared access explicitly."""
+    from types import SimpleNamespace
+    from src import hybrid_modules as modules
+    from src.react_api import ApiError, check_modules, create_app
+    from src.react_workflows import OPERATION_REGISTERS
+
+    shared = {"/api/" + name for name in (
+        "health", "login", "register", "recover", "logout", "session", "modules", "{path:path}",
+        "workspaces/{workspace}/stores/coordinates",  # Also used by employee home location.
+    )}
+    disabled = dict.fromkeys(modules.MODULES, False)
+    enabled = dict.fromkeys(modules.MODULES, True)
+    covered = set()
+    for route in create_app().routes:
+        path = route.path
+        variants = [path]
+        if "{directory}" in path:
+            variants = [path.replace("{directory}", key) for key in ("employees", "stores")]
+        if "{register}" in path:
+            variants = [path.replace("{register}", key) for key in OPERATION_REGISTERS]
+        for variant in variants:
+            request = SimpleNamespace(scope={"path": variant}, query_params={})
+            check_modules(request, enabled)
+            if variant in shared:
+                check_modules(request, disabled)
+                continue
+            with pytest.raises(ApiError) as exc:
+                check_modules(request, disabled)
+            assert exc.value.status == 403 and "disabled" in exc.value.message, variant
+            covered.update(modules.required(variant, {}))
+    # These tools share another route and have additional operation-specific checks.
+    assert modules.MODULES - covered <= {"Help", modules.ROUTES, modules.SCENARIOS}
+    for path, module in [
+        ("managed-pmt-runs", modules.PUBLISHED), ("managed-pmt-runs", modules.PMT),
+        ("workspaces/3/pmt-planning/save-route", modules.ROUTES),
+        ("workspaces/3/map/scenarios", modules.SCENARIOS),
+        ("workspaces/3/operations/deferred/1/attachments", modules.DEFERRED),
+        ("workspaces/3/operations/followups/1/attachments/1", modules.FOLLOW),
+    ]:
+        with pytest.raises(ApiError) as exc:
+            check_modules(SimpleNamespace(scope={"path": "/api/" + path}, query_params={}), {**enabled, module:False})
+        assert exc.value.status == 403 and module in exc.value.message

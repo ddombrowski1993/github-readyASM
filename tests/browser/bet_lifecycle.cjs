@@ -23,8 +23,23 @@ const origin = 'http://127.0.0.1:' + port
    await result.saveAs(require('node:path').join(process.env.FIELD_PLANNER_BET_FIXTURE,user+'-'+file))
  }
  if(user!=='member') await label('Brand Enhancement team').selectOption({label:user})
+ if(user==='member'){
+   await label('Brand Enhancement team').selectOption({label:'manager'})
+   await label('Build a manual map route').check()
+   await button('Load eligible stores').click()
+   await button('Clear manual route').waitFor()
+   p.once('dialog',d=>d.dismiss())
+   await button('Clear manual route').click()
+   assert.ok(await button('Clear manual route').isEnabled())
+   await label('Build a manual map route').uncheck()
+   await label('Brand Enhancement team').selectOption({index:0})
+ }
  await label('First work day').fill(day)
  await label('Last work day').fill(day)
+ await p.getByText('BET settings',{exact:true}).click()
+ assert.ok(await label('First work day').isHidden())
+ await p.getByText('BET settings',{exact:true}).click()
+ assert.equal(await label('First work day').inputValue(),day)
  await button('Generate BET draft').click()
  await button('Show BET draft map').click()
  await p.locator('.leaflet-marker-pane').getByText('2',{exact:true}).waitFor()
@@ -36,6 +51,16 @@ const origin = 'http://127.0.0.1:' + port
  await label('Confirm publishing the reviewed BET draft').check()
  await button('Publish BET schedule').click()
  await p.getByText(/Published 2 Brand Enhancement/).waitFor()
+ if(user==='member'){
+   await label('Brand Enhancement team').selectOption({label:'manager'})
+   await label('Build a manual map route').check()
+   await button('Clear manual route').waitFor()
+   assert.ok(await button('Clear manual route').isEnabled())
+   p.once('dialog',d=>d.accept())
+   await button('Clear manual route').click()
+   await label('Build a manual map route').uncheck()
+   await label('Brand Enhancement team').selectOption({index:0})
+ }
  await p.getByText('Weather, call-off or manual adjustment').click()
  await label('Affected BET date').fill(day)
  const mark='Mark selected stops Not Completed'

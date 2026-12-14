@@ -32,8 +32,8 @@ CATALOG = {
         ROUTES: "Reverse or customize a generated draft. Automatic planning remains available.",
         "PMT assignment import": "Load a PMT assignment workbook in planning.",
         "PMT schedule import": "Import an existing monthly plan.",
-        "View Schedule": "Combined agendas and operational status.",
-        PUBLISHED: "Saved schedules, history and downloads.",
+        "View Schedule": "Combined agendas and operational status, including managed BET and Calibration schedule views.",
+        PUBLISHED: "Saved schedules, history and downloads, including managed PMT run history.",
         RECONCILE: "Review and repair affected PMT stops.",
         CARRYOVER: "Prior PMT work and backlog review.",
         "Brand Enhancement": "Service completion records and annual progress.",
@@ -59,7 +59,7 @@ CATALOG = {
     },
     "Administration": {
         "Admin controls": "Account administration. Module management stays accessible.",
-        MANAGER: "Management rollups and account claims.",
+        MANAGER: "Management rollups, managed PMT progress and account claims.",
         "My profile": "Profile editing. Account security remains available.",
         "Settings": "Workspace settings, diagnostics and recovery.",
         "Help": "Field Planner instructions, including manager guidance.",
@@ -103,6 +103,8 @@ def required(path, params):
     if root == "stores" and parts[1:] == ["coordinates"]:
         return set()  # Shared with employee home lookup.
     modules = {service, PARENTS.get(service)}
+    if root == "managed-pmt-runs":
+        modules.add(PUBLISHED)
     if root == "map" and parts[1:2] == ["scenarios"]:
         modules.add(SCENARIOS)
     if root == "pmt-planning" and parts[1:2] in (["save-route"], ["discard-route"]):

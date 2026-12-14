@@ -1,3 +1,4 @@
+import { useDraftGuard } from './draftGuard'
 import React, { useState } from 'react'
 import { Button, Select } from './ui'
 import { api } from './live'
@@ -15,7 +16,9 @@ export default function WeeklyPmUpload({ path, onExpired }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  useDraftGuard(() => !!file && !result)
   async function upload(save) {
+    if (busy) return
     setBusy(true)
     setError('')
     try {
@@ -47,14 +50,24 @@ export default function WeeklyPmUpload({ path, onExpired }) {
 
   return <div>
     <div className="filterbar">
-      <label className="select-control">Week ending <input aria-label="Week ending" type="date" value={week}
+      <label className="select-control">Week ending <input aria-label="Week ending" disabled={busy} type="date" value={week}
         onChange={event => { setWeek(event.target.value); reset() }} /></label>
-      <label className="select-control">Weekly PM workbook <input aria-label="Weekly PM workbook" type="file" accept=".xlsx,.csv"
-        onChange={event => { setFile(event.target.files[0] ?? null); setMapping({}); reset() }} /></label>
+      <label className="select-control">Weekly PM workbook <input aria-label="Weekly PM workbook" disabled={busy} type="file" accept=".xlsx,.csv"
+        onChange={event => { const next = event.target.files[0]
+          if (!next) return
+          event.target.value = ''
+          if (file && !result && !window.confirm('Discard the previous weekly PM workbook and its mappings?')) return
+          setFile(next); setMapping({}); reset() }} /></label>
+      {file && <span>Selected workbook · {file.name}</span>}
+      {file && !result && <Button disabled={busy} onClick={() => {
+        if (window.confirm('Discard the weekly PM workbook and its mappings?')) {
+          setFile(null); setMapping({}); reset()
+        }
+      }}>Cancel PM import</Button>}
       <Button variant="primary" disabled={busy || !file || !week} onClick={() => upload(false)}>Preview PM import</Button>
     </div>
     {review && <>
-      <div className="filterbar">{Object.entries(review.fields).map(([key, label]) => <Select key={key} label={'Workbook ' + label}
+      <div className="filterbar">{Object.entries(review.fields).map(([key, label]) => <Select key={key} disabled={busy} label={'Workbook ' + label}
         value={mapping[key] == null ? '' : String(mapping[key])}
         options={[{ value: '', label: 'Detect automatically' }, ...review.columns.map((column, index) => ({ value: String(index), label: column }))]}
         onChange={value => {

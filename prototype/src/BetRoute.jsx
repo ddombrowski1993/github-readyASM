@@ -87,7 +87,9 @@ export function BetRoute({ stores, excluded = [], team, order, changeOrder, path
   const rows = selected.map((row, index) => ({ ...row, position: index + 1 }))
   const proposed = data ? [...new Set([...(replace ? [] : order), ...data.ids])] : []
   const overLimit = proposed.length > 1000 || proposed.some(id => !indexed.has(id))
-  function update(ids) {
+  function update(ids, applying = false, replacing = false) {
+    if (busy || (!applying && (editing || (replacing && order.length)) &&
+      !window.confirm('Discard the affected manual route or pending stop changes?'))) return
     setNotice('')
     setPositions({})
     changeOrder(ids)
@@ -106,7 +108,7 @@ export function BetRoute({ stores, excluded = [], team, order, changeOrder, path
   function applyPositions() {
     update(rows.filter(row => !positions[row.id]?.remove)
       .sort((a, b) => (positions[a.id]?.value ?? a.position) - (positions[b.id]?.value ?? b.position)
-        || String(a.store_number).localeCompare(String(b.store_number))).map(row => row.id))
+        || String(a.store_number).localeCompare(String(b.store_number))).map(row => row.id), true)
   }
   function edit(id, patch) {
     setPositions(prev => ({ ...prev, [id]: { ...prev[id], ...patch } }))
@@ -119,8 +121,8 @@ export function BetRoute({ stores, excluded = [], team, order, changeOrder, path
   return <Panel title="Manual stop order" subtitle="Click markers to add or remove stores. Draw an area to build a route using the selected direction.">
     <p>{stores.length} eligible · {order.length} stops selected. Dashed lines show stop order only. Manual routing can include other teams’ Standard stores.</p>
     <div className="filterbar">
-      <Button disabled={!stores.length || stores.length > 1000} onClick={() => update(stores.map(row => row.id))}>Load eligible stores</Button>
-      <Button disabled={!order.length} onClick={() => update([])}>Clear manual route</Button>
+      <Button disabled={!stores.length || stores.length > 1000} onClick={() => update(stores.map(row => row.id), false, true)}>Load eligible stores</Button>
+      <Button disabled={!order.length} onClick={() => update([], false, true)}>Clear manual route</Button>
       <Button disabled={!order.length || busy || editing} icon={Download} onClick={download}>Export manual route CSV</Button>
     </div>
     {stores.length > 1000 && <p>Choose up to 1,000 stores per route.</p>}
@@ -156,7 +158,7 @@ export function BetRoute({ stores, excluded = [], team, order, changeOrder, path
         <p>{data.eligible} eligible in area · {data.added} added by stretch · {data.eligible - data.ids.length} left out by target</p>
         {overLimit && <p role="alert">Review store availability and the 1,000 stop limit.</p>}
         <Button variant="primary" icon={MapPin} disabled={overLimit || !data.ids.length}
-          onClick={() => update(proposed)}>Build route from drawn area ({proposed.length} stops)</Button>
+          onClick={() => update(proposed, false, replace)}>Build route from drawn area ({proposed.length} stops)</Button>
       </>}
     </section>}
     {!!rows.length && <form onSubmit={event => { event.preventDefault(); applyPositions() }}>
@@ -175,7 +177,9 @@ export function BetRoute({ stores, excluded = [], team, order, changeOrder, path
         </div>} />
       <Button type="submit" variant="primary" disabled={!editing || Object.values(positions).some(row => row.value !== undefined
         && (!Number.isInteger(+row.value) || +row.value < 1 || +row.value > 9999))}>Update route order</Button>
-      {editing && <Button type="button" icon={X} onClick={() => setPositions({})}>Discard edits</Button>}
+      {editing && <Button type="button" icon={X} onClick={() => {
+        if (window.confirm('Discard pending BET stop changes?')) setPositions({})
+      }}>Discard edits</Button>}
     </form>}
     {rows.length > size && <Pager page={current} setPage={setPage} total={rows.length} size={size} />}
   </Panel>

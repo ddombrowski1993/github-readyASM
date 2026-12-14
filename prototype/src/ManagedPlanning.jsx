@@ -1,3 +1,4 @@
+import { useEnabled } from './availability'
 import React, { useState } from 'react'
 import { Activity, CalendarDays } from 'lucide-react'
 import { Button, Panel, SearchBox, Select, Stat } from './ui'
@@ -19,6 +20,12 @@ const runColumns = {
 const percentage = row => row['PMT Scheduled This Month'] ? row['PMT Month Progress'] + '%' : '—'
 
 function MonthlyProgress({ onExpired }) {
+  const enabled = useEnabled()
+  const columns = { ...progressColumns }
+  if (!enabled('Carryover & Backlog')) {
+    delete columns['PMT Carryover Stores']
+    delete columns['PMT Stores Not Scheduled']
+  }
   const { data, error } = useResource('managed-dashboard', onExpired)
   if (!data) return <Pending error={error} />
   const t = data.totals
@@ -32,7 +39,7 @@ function MonthlyProgress({ onExpired }) {
         <Stat label="Remaining" value={t['PMT Remaining This Month']} icon={Activity} tone="blue" />
         <Stat label="Technicians behind pace" value={t['PMT Technicians Behind Pace']} icon={Activity} tone="orange" />
       </div>
-      <Grid columns={progressColumns} id="id" rows={data.rows.map(row => ({ ...row, 'PMT Month Progress': percentage(row) }))} />
+      <Grid columns={columns} id="id" rows={data.rows.map(row => ({ ...row, 'PMT Month Progress': percentage(row) }))} />
     </>}
   </Panel>
 }
@@ -68,6 +75,10 @@ function RunHistory({ onExpired }) {
 }
 
 export default function ManagedPlanning({ service, onExpired }) {
-  return service === 'PMT' ? <><MonthlyProgress onExpired={onExpired} /><RunHistory onExpired={onExpired} /></> :
+  const enabled = useEnabled()
+  return service === 'PMT' ? <>
+    {enabled('Manager tools') && <MonthlyProgress onExpired={onExpired} />}
+    {enabled('Published schedules') && <RunHistory onExpired={onExpired} />}
+  </> :
     <ManagedSchedule fixedGroup="Brand Enhancement" onExpired={onExpired} />
 }

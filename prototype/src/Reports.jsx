@@ -121,6 +121,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
       action={<Button destination="Work Order Analytics" navigate={navigate}>Open Work Order Analytics</Button>}>
       {error && <Pending error={error} />}
       {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
+      <details open><summary>Report configuration</summary>
       <form onSubmit={generate} aria-busy={busy || pending}>
         <div className="filterbar">
           {['Manager', 'Admin'].includes(role) && <Select label="Report scope" value={form.scope} disabled={busy}
@@ -162,6 +163,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
         <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Working…' : 'Generate report'}</Button>
         </fieldset>
       </form>
+      </details>
     </Panel>
     {problem && <p role="alert">{problem}</p>}
     {report && <>
