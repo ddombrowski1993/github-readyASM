@@ -59,7 +59,7 @@ function validColor(value) {
 
 export default function GeographicMap({
   stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, title,
-  onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, showMarkers = true,
+  onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
   onLine, numberFor, bases = [], clusterStores = false, focusStores = false, clickTolerance,
 }) {
   const validBases = bases.filter(located)
@@ -76,6 +76,32 @@ export default function GeographicMap({
   }
   const container = useRef(null)
   const mapRef = useRef(null)
+  // Selection redraws the markers, so keep a tapped stop's details on the map itself.
+  const detail = useRef(null)
+  function chooseMarker(row) {
+    onStore(row.id)
+    if (!stopPopup) return
+    const popup = L.popup({offset:[0,-10], maxWidth:230})
+      .setLatLng([row.latitude,row.longitude])
+      .setContent(markerPopup(row,describe,null,true))
+      .openOn(mapRef.current)
+    detail.current = {popup, id:row.id}
+    popup.once('remove', () => {
+      if (detail.current?.popup === popup) detail.current = null
+    })
+  }
+  useEffect(() => {
+    if (!detail.current) return
+    const {popup,id} = detail.current
+    const row = stores.find(item => item.id === id)
+    if (!stopPopup || !showMarkers || !row || !located(row) || !selected.includes(id)) {
+      popup.remove()
+      return
+    }
+    // Refresh the proposed position after a pick or reorder without moving the view.
+    popup.options.autoPan = false
+    popup.setContent(markerPopup(row,describe,null,true))
+  }, [stores, selected, describe, stopPopup, showMarkers])
   const tiles = useRef(null)
   const groups = useRef(null)
   const wrapper = useRef(null)
@@ -272,7 +298,7 @@ export default function GeographicMap({
         marker.on('click', () => setVertices(points => points && points.length < (lineActive ? 500 : pair ? 2 : 100) ?
           [...points, [row.longitude, row.latitude]] : points))
       } else if (selectOnMarker && onStore) {
-        marker.on('click', () => onStore(row.id))
+        marker.on('click', () => chooseMarker(row))
           .bindTooltip(markerPopup(row, describe, null, highlighted), { direction: 'top' })
       } else {
         marker.bindPopup(markerPopup(row, describe, onStore, highlighted))
@@ -288,7 +314,7 @@ export default function GeographicMap({
       }
       activeFit.current = fitKey
     }
-  }, [routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
+  }, [routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
 
   useEffect(() => {
     const map = mapRef.current
@@ -401,7 +427,7 @@ export default function GeographicMap({
         {rows.map(row => <Button key={row.id} type="button" aria-pressed={selected.includes(row.id)}
           onClick={() => {
             mapRef.current?.panTo([row.latitude,row.longitude])
-            if (!drawing && selectOnMarker && onStore) onStore(row.id)
+            if (!drawing && selectOnMarker && onStore) chooseMarker(row)
             else L.popup().setLatLng([row.latitude,row.longitude]).setContent(markerPopup(row,describe,drawing ? null : onStore,selected.includes(row.id))).openOn(mapRef.current)
           }}>Store {row.store_number}{numberFor?.(row) ? ' · Stop ' + numberFor(row) : ''}</Button>)}
       </div>)}

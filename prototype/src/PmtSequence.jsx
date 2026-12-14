@@ -66,6 +66,7 @@ export default function PmtSequence({rows, owner, choice, target, pending, persi
   const [failure, fail] = useState('')
   const [completing, setCompleting] = useState(false)
   const [showBase, setShowBase] = useState(false)
+  const frozen = busy || completing
   const custom = pending?.mode === 'custom'
   const active = choice?.mode || 'recommended'
   const current = rows.map(row=>row.store_id)
@@ -93,12 +94,13 @@ export default function PmtSequence({rows, owner, choice, target, pending, persi
   }
   function edit(stores) { update({...pending,stores}) }
   function move(from,to) {
-    if (from<0 || from>=ids.length || to<0 || to>=ids.length || from===to) return
+    if (frozen || !Number.isInteger(from) || from<0 || from>=ids.length || to<0 || to>=ids.length || from===to) return
     const copy=[...ids]
     copy.splice(to,0,...copy.splice(from,1))
     edit(copy)
   }
   function pick(key) {
+    if (frozen) return
     select(key)
     if (custom && !order.has(key)) edit([...ids,key])
     else document.getElementById('draft-stop-'+key)?.scrollIntoView({block:'nearest'})
@@ -130,7 +132,9 @@ export default function PmtSequence({rows, owner, choice, target, pending, persi
       <Button disabled={busy || active==='recommended'} onClick={()=>open('recommended')}>Restore Original Route</Button>
     </div> : <>
       <h4>{names[pending.mode]} preview · {ids.length} sequenced · {remaining.length} remaining</h4>
-      <fieldset disabled={busy || completing} className="route-tools">
+      {!!ids.length && <p>Preview starts at store {byId.get(ids[0]).store_number} · {remaining.length ? 'Last chosen' : 'Final stop'} at store {byId.get(ids.at(-1)).store_number}</p>}
+      {completing && <p role="status">Completing the route from your chosen stops…</p>}
+      <fieldset disabled={frozen} inert={frozen ? '' : undefined} className="route-tools">
         {custom && <div className="filterbar">
           <Button onClick={()=>{if (!ids.length || window.confirm('Clear the proposed sequence and return all stops to remaining work?')) edit([])}}>
             {previous.length ? 'Clear sequence' : 'Start From Scratch'}</Button>
@@ -146,12 +150,12 @@ export default function PmtSequence({rows, owner, choice, target, pending, persi
         <Suspense fallback={<Pending/>}><GeographicMap title="Proposed PMT route" stores={points} fitKey={'route-'+id}
           routes={lines} routeColors={lines.map((_,i)=>color({id:ids[i+1]}))}
           bases={showBase && hasHome ? [base] : []} colorFor={color} selected={highlight==null?[]:[highlight]}
-          numberFor={row=>order.has(row.id)?order.get(row.id)+1:null} selectOnMarker onStore={pick}
+          numberFor={row=>order.has(row.id)?order.get(row.id)+1:null} selectOnMarker stopPopup onStore={pick}
           describe={row=>{
             const i=order.get(row.id), slot=rows[i]
             return [base.name,slot ? 'Stop '+(i+1)+' · '+slot.month+' · '+slot.schedule_date.slice(0,10) : 'Remaining',
               i===0 && 'First stop', i===ids.length-1 && !remaining.length && 'Final stop',
-              row.address,row.city,row.state,row.status,(row.imported_carryover || row.front_of_line_carryover) && 'Carryover'].filter(Boolean)
+              row.address || row.store_address,row.city || row.store_city,row.state || row.store_state,row.status,(row.imported_carryover || row.front_of_line_carryover) && 'Carryover'].filter(Boolean)
           }}/>
         </Suspense>
         {failure ? <p role="alert">{failure}</p> : result ? <Comparison result={result}/> : <p role="status">Checking the sequence and travel…</p>}
@@ -160,9 +164,9 @@ export default function PmtSequence({rows, owner, choice, target, pending, persi
         </div>}
         <ol className="priority-stops route-order">{ids.map((key,i)=>{
           const row=byId.get(key), slot=rows[i]
-          return <li key={key} id={'draft-stop-'+key} draggable={custom}
+          return <li key={key} id={'draft-stop-'+key} draggable={custom && !frozen}
             onDragStart={e=>e.dataTransfer.setData('application/x-pmt-sequence',String(i))}
-            onDragOver={e=>{if(custom)e.preventDefault()}} onDrop={e=>{
+            onDragOver={e=>{if(custom && !frozen)e.preventDefault()}} onDrop={e=>{
               e.preventDefault()
               const from=e.dataTransfer.getData('application/x-pmt-sequence')
               if(custom && from!=='')move(Number(from),i)

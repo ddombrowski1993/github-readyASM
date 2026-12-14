@@ -1015,11 +1015,11 @@ function SchedulePreview({ sequence, rows, overflow = [], technicians = [], date
       <GeographicMap title="PMT draft route map" stores={points}
         fitKey={[selectedOwner, start, end, showRemaining].join(':')} routes={routes} routeColors={routeColors}
         colorFor={paint} numberFor={row => row.routeOrder} bases={[...bases.values()]} selected={highlight == null ? [] : [highlight]}
-        onStore={months ? id => {if (shown.some(row=>row.store_id===id)) setHighlight(id)} : undefined}
-        selectOnMarker={!!months}
+        onStore={months ? setHighlight : undefined}
+        selectOnMarker={!!months} stopPopup={!!months}
         haloFor={row => !months && row.Priority && '#c2410c'}
         describe={row => [row[technicianField], row.overflow ? 'Released · Unscheduled' : 'Route stop ' + row.routeOrder,
-          row.routeOrder===1 && 'First stop', row.routeOrder===positions.get(owner(row)) && 'Final stop',
+          row.routeOrder===1 && 'First stop', !row.overflow && row.routeOrder===positions.get(owner(row)) && 'Final stop',
           months && !row.overflow && row.month + ' · Monthly stop ' + row[orderField], row[dateField]?.slice(0, 10),
           row.address || row.store_address, row.city || row.store_city, row.state || row.store_state, row.status,
           (row.imported_carryover || row.front_of_line_carryover) && 'Carryover', !months && row.Reason].filter(Boolean)} />
