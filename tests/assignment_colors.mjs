@@ -31,3 +31,20 @@ test('A large territory layer never reuses a rounded color or an existing outlin
   assert.deepEqual(assignmentLayer({stores:stores.slice(0,45),areas:areas.slice(0,45)},'calibration','Calibration').areas,
     layer.areas.slice(0,45))
 })
+
+test('Scenario stores keep live owner colors and team-only boundaries when reassigned',()=>{
+  const stores=[{id:1,pmt_id:1,pmt:'One',pmt_team_id:4,eligible:true},
+    {id:2,pmt_id:2,pmt:'Two',eligible:true}]
+  const areas=[{id:10,area_type:'PMT',team_id:4},{id:20,area_type:'PMT',color:'#9b46d5'}]
+  const live={stores,areas}
+  const layer=assignmentLayer(live,'pmt','PMT')
+  const proposed=[{id:1,pmt_id:2,pmt:'Two',eligible:true},
+    {id:2,pmt_id:'future',pmt:'Next',eligible:true}]
+  const plan=assignmentLayer({stores:proposed,areas:[]},'pmt','PMT',live)
+  assert.equal(plan.color(proposed[0]),layer.color(stores[1]))
+  assert.deepEqual(plan.areas,layer.areas)
+  assert.equal(plan.areas[0].owner,'1')
+  assert.equal(new Set([...plan.areas.map(a=>a.color),...proposed.map(plan.color)]).size,4)
+  assert.equal(plan.technicians.find(t=>t.value==='1').color,layer.color(stores[0]))
+  assert.equal(plan.technicians.find(t=>t.value==='2').color,plan.color(proposed[0]))
+})

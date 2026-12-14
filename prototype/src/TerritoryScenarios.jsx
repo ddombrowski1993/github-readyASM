@@ -13,7 +13,7 @@ const recipient = key=>!key ? null : /^\d+$/.test(key) ? Number(key) : key
 const located = item=>Number.isFinite(item.latitude) && Number.isFinite(item.longitude) &&
   Math.abs(item.latitude)<=90 && Math.abs(item.longitude)<=180
 const changeColumns = {store:'Store', before:'Previous assignment', after:'Proposed assignment'}
-const name = row=>row.name+(typeof row.id==='string'?' (planning)':' · #'+row.id)
+const name = row=>row.display_name || row.name+(typeof row.id==='string'?' (planning)':' · #'+row.id)
 const input = event=>Object.fromEntries(new FormData(event.currentTarget))
 
 function Metadata({data, create, busy, submit, cancel}) {
@@ -83,11 +83,12 @@ function PlanningMap({data, live, layer, run, comparing}) {
   const bet=layer==='bet'
   const key=bet?'bet_team':layer
   const stores=data.stores.map(row=>({...row,store_number:row.store,eligible:true,[key]:row.after,[key+'_id']:row.target}))
-  const {technicians,areas,owner,color}=assignmentLayer({stores,areas:live.areas},layer,layers[layer])
+  const {technicians,areas,owner,color}=assignmentLayer({stores,areas:[]},layer,layers[layer],live)
   const visible=stores.filter(row=>(filter==='*'||(filter==='changed'?row.target!==row.source:String(row.target??'')===filter)) &&
     [row.store,row.city,row.address,row.state].some(value=>String(value??'').toLowerCase().includes(query.trim().toLowerCase())))
   const mapped=visible.filter(located)
   const visibleIds=new Set(visible.map(row=>row.id))
+  const owners=new Set([...visible.map(owner), ...areas.map(area=>area.owner)])
   const chosen=selected.filter(id=>visibleIds.has(id))
   const toggle=id=>choose(chosen.includes(id)?chosen.filter(key=>key!==id):[...chosen,id])
   const choices=data.recipients.map(row=>({value:String(row.id),label:name(row)}))
@@ -108,7 +109,11 @@ function PlanningMap({data, live, layer, run, comparing}) {
     <Suspense fallback={<Pending/>}><GeographicMap title="Scenario assignment map" areas={areas} stores={mapped} bases={bases}
       selected={chosen} onSelection={choose} onStore={toggle} colorFor={color} targetFor={row=>!owner(row)} describe={details}
       fitKey={JSON.stringify([layer,query,filter])} focusStores={!!query}/></Suspense>
-    <div className="map-legend">{technicians.map(t=><span key={t.value}><i style={{background:t.color}}/>{t.label}</span>)}</div>
+    <div className="map-legend" aria-label="Planning map legend">
+      {technicians.filter(t=>owners.has(t.value)).map(t=><span key={t.value}><i style={{background:t.color}}/>{t.label}</span>)}
+      {areas.filter(area=>!area.owner).map(area=><span key={'area-'+area.id}>
+        <i style={{background:area.color}}/>{area.area_name} · Boundary only</span>)}
+    </div>
     {!data.archived && !comparing && <div className="filterbar">
       <Button onClick={()=>choose([...visibleIds])}>Select visible stores</Button>
       <Button onClick={()=>choose([])}>Clear selection</Button>

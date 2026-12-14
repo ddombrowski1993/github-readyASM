@@ -1,5 +1,5 @@
 """Workspace territory proposals. Only reviewed publication and rollback edit live stores."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from hashlib import sha256
 import json
@@ -102,7 +102,14 @@ def people(session, layer, plan):
             if employee.id in roster:
                 roster[employee.id].update(latitude=employee.home_latitude, longitude=employee.home_longitude,
                                            target=employee.monthly_pmt_store_target if layer == "pmt" else None)
-    return {**roster, **plan["people"]}
+    recipients = {**roster, **plan["people"]}
+    counts = Counter(row["name"].strip().casefold() for row in recipients.values())
+    for key, row in recipients.items():
+        name = row["name"]
+        if counts[name.strip().casefold()] > 1:
+            identity = f"planning {key[:8]}" if isinstance(key, str) else f"#{key}"
+            recipients[key] = {**row, "display_name":f"{name} ({identity})"}
+    return recipients
 
 
 def amend(plan, data, stores, roster, layer):
@@ -155,7 +162,8 @@ def amend(plan, data, stores, roster, layer):
 def label(roster, key):
     if key is None:
         return "Unassigned"
-    return roster.get(key, {}).get("name") or f"Unavailable #{key}"
+    row = roster.get(key, {})
+    return row.get("display_name") or row.get("name") or f"Unavailable #{key}"
 
 
 def base_distance(recipient, store):

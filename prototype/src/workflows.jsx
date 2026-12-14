@@ -327,7 +327,14 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
     serviceLabels[service] + (row.eligible ? ' · Eligible' : ' · Excluded from field service'),
     'Assigned territory · ' + (areas.filter(area => area.owner && area.owner === owner(row)).map(a => a.area_name).join(', ') || 'No linked boundary'),
     ...completionDetails(row),
-    ...Object.entries(serviceLabels).map(([key, name]) => name + ': ' + ([row[key], row[key + '_team']].filter(Boolean).join(' · ') || 'Unassigned'))]
+    ...Object.entries(serviceLabels).map(([key, name]) => {
+      const person = row[key]
+      const team = row[key + '_team']
+      const same = key !== 'bet' && row[key + '_id'] && row[key + '_team_id'] && person && team &&
+        person.trim().toLowerCase() === team.trim().toLowerCase()
+      const names = same ? [person + ' (technician and team)'] : [person, team].filter(Boolean)
+      return name + ' · ' + (names.join(' · ') || 'Unassigned')
+    })]
   if (overview) return <OverviewList path={path} stores={data.stores} revision={revision} refresh={refresh}
     onExpired={onExpired} details={details} close={()=>setOverview(false)} />
   return <><h1 ref={mapStart}>Areas & Maps</h1>

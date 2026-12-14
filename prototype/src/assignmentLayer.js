@@ -34,7 +34,7 @@ export function shade(index) {
   return colors[index]
 }
 
-export function assignmentLayer(data, service, type) {
+export function assignmentLayer(data, service, type, live) {
   const bet = service === 'bet'
   const field = bet ? 'bet_team_id' : service + '_id'
   const key = id => id == null ? '' : (bet ? 'team:' : '') + id
@@ -57,15 +57,28 @@ export function assignmentLayer(data, service, type) {
     if (!value && paired?.size === 1) value = [...paired][0]
     return {...area, owner: value}
   })
-  const palette = new Map([...labels.keys()].sort((a,b) => a.localeCompare(b,'en',{numeric:true}))
-    .map((id,index) => [id,shade(index)]))
+  // Scenario boundaries represent live assignments. Retain their real team
+  // links and swatches even after all of a technician's stores move elsewhere.
+  const reference = live && assignmentLayer(live,service,type)
+  const palette = new Map(reference?.technicians.map(t=>[t.value,t.color]))
+  const reserved = new Set([...palette.values(),...(reference?.areas.map(area=>area.color) || [])])
+  let candidate = palette.size
+  for (const id of [...labels.keys()].sort((a,b) => a.localeCompare(b,'en',{numeric:true}))) {
+    if (palette.has(id)) continue
+    while (reserved.has(shade(candidate))) candidate++
+    palette.set(id,shade(candidate++))
+  }
   const technicianColor = id => palette.get(String(id)) || '#000000'
   const frequencies = new Map()
   for (const name of labels.values()) frequencies.set(name,(frequencies.get(name)||0)+1)
-  const technicians = [...labels].map(([value,name]) => ({
-    value, label: (name || 'Unknown') + (bet ? ' (team)' : '') +
-      (!name || frequencies.get(name)>1 ? ' #'+value.replace('team:','') : ''), color: technicianColor(value)
-  })).sort((a,b) => a.label.localeCompare(b.label))
+  const existing = new Map(reference?.technicians.map(t=>[t.value,t]))
+  const technicians = [...palette.keys()].map(value => {
+    const name = labels.get(value)
+    return existing.get(value) || {
+      value, label: (name || 'Unknown') + (bet ? ' (team)' : '') +
+        (!name || frequencies.get(name)>1 ? ' #'+value.replace('team:','') : ''), color: technicianColor(value)
+    }
+  }).sort((a,b) => a.label.localeCompare(b.label))
   // An outline may outlive its owner, or have a team with no mapped stores.
   // Give these boundaries distinct colors without inventing personnel.
   const used = new Set([...palette.values(),'#ffffff','#000000','#717780'])
@@ -79,7 +92,7 @@ export function assignmentLayer(data, service, type) {
     used.add(color)
     outlines.set(area.id,color)
   }
-  const areas = layer.map(area => ({...area,color:area.owner ? technicianColor(area.owner) : outlines.get(area.id)}))
+  const areas = reference?.areas || layer.map(area => ({...area,color:area.owner ? technicianColor(area.owner) : outlines.get(area.id)}))
   const color = row => row.eligible ? technicianColor(owner(row)) : '#717780'
   return {technicians, areas, owner, color, technicianColor}
 }

@@ -278,3 +278,4 @@ test_disabled_module_http_routes,PASSED,FAILED
 test_pmt_legacy_draft_publication,PASSED,FAILED
 test_equipment_verified_operational_roles,PASSED,FAILED
 test_scenario_rollback_original_team_links,PASSED,FAILED
+test_scenario_duplicate_recipient_labels,PASSED,

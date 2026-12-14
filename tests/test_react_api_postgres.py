@@ -13576,3 +13576,35 @@ def test_scenario_rollback_original_team_links(api_environment):
         with api_environment.connect() as conn:
             assert conn.scalar(text("select count(*) from fp_member.teams where team_name='Field Technician'")) == 0
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where store_id=1 and employee_id=1")) == 1
+
+
+def test_scenario_duplicate_recipient_labels(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("update fp_member.employees set full_name='Same Name' where id in (1,2)")
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+
+        def call(action, **params):
+            result = client.post("/api/workspaces/3/map/scenarios",json={"action":action,**params})
+            assert result.is_success, result.text[:240]
+            return result.json()
+
+        plan = call("create",name="Same names",initial="live")
+        plan = call("assign",**plan,target=2,stores=[1])
+        for action in ("view","review","export"):
+            change, = call(action,**plan)["changes"]
+            assert (change["before"], change["after"]) == ("Same Name (#1)","Same Name (#2)")
+        plan = call("placeholder",**plan,name="Same Name")
+        report = call("view",**plan)
+        choices = report["recipients"]
+        assert len({item["display_name"] for item in choices}) == 3
+        profile = next(item for item in choices if isinstance(item["id"],str))
+        assert "planning" in profile["display_name"]
+        plan = call("assign",**plan,target=profile["id"],stores=[1])
+        assert call("review",**plan)["changes"][0]["after"] == profile["display_name"]
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
