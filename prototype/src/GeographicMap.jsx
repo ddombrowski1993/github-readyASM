@@ -277,7 +277,10 @@ export default function GeographicMap({
       if (stop) {
         button.classList.add('route-number')
         button.textContent = String(stop)
-        if (routeColors) button.style.backgroundColor = validColor(colorFor(row))
+        if (routeColors) {
+          button.style.backgroundColor = validColor(colorFor(row))
+          if (!highlighted) button.style.outlineColor = button.style.backgroundColor
+        }
       }
       if (!stop && targetFor?.(row)) button.classList.add('target')
       if (!stop && row.service_type === 'CODO') button.classList.add('diamond')

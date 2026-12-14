@@ -46,7 +46,7 @@ function SavedRoute({ path, onExpired, route, change, openExports }) {
       {' '}Use the selected technician and {month ? selected : 'full cycle'} in Published routes. Inactive stops may be excluded there.</p>}
     {map && <Suspense fallback={<Pending />}>
       <p>Map · {selected} · The list and downloads cover all months and include inactive stops.</p>
-      <PmtSavedMap title="Saved PMT route" rows={selected === 'All months' ? rows : rows.filter(row => row.month === selected)} fitKey={employee + ':' + selected} />
+      <PmtSavedMap title="Saved PMT route" scope={data.rows} rows={selected === 'All months' ? rows : rows.filter(row => row.month === selected)} fitKey={employee + ':' + selected} />
     </Suspense>}
     <Grid columns={routeColumns} id="schedule_item_id" rows={rows.slice((page - 1) * 25, page * 25)
       .map(row => ({ ...row, schedule_date: date(row.schedule_date) }))} />

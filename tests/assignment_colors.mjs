@@ -48,3 +48,36 @@ test('Scenario stores keep live owner colors and team-only boundaries when reass
   assert.equal(plan.technicians.find(t=>t.value==='1').color,layer.color(stores[0]))
   assert.equal(plan.technicians.find(t=>t.value==='2').color,plan.color(proposed[0]))
 })
+
+import { savedRouteLayer } from '../prototype/src/savedRouteLayer.js'
+
+test('Saved PMT routes use identity colors across missing locations, months and reordered data',()=>{
+  const rows = Array.from({length:18},(_,index)=>({
+    employee_id:index+1, technician:index<2?'Same name':'Employee '+index, schedule_date:'2030-01-01',
+    schedule_item_id:index+1, sequence_number:1, longitude:-82, latitude:40+index/100,
+  }))
+  const extra = [
+    {...rows[0],schedule_item_id:20,sequence_number:2,latitude:null},
+    {...rows[0],schedule_item_id:21,sequence_number:3,latitude:41},
+    {...rows[0],schedule_item_id:22,sequence_number:1,latitude:42,schedule_date:'2030-02-01'},
+  ]
+  const scope = [...rows,...extra]
+  const located = row => Number.isFinite(row.latitude)
+  const all = savedRouteLayer(scope,scope,true,located)
+  assert.equal(new Set(all.legend.map(item=>item.color)).size,18)
+  assert.equal(new Set(all.legend.map(item=>item.label)).size,18)
+  assert.equal(all.stores.length,20)
+  assert.equal(all.missing.length,1)
+  assert.deepEqual(all.routes,[[[-82,41],[-82,42]]])
+  assert.deepEqual(all.routeColors,[all.legend[0].color])
+  for (const row of all.stores) assert.equal(row.color,all.legend[row.employee_id-1].color)
+  const reverse = [...scope].reverse()
+  assert.deepEqual(savedRouteLayer(reverse,reverse,false,located).legend,all.legend)
+  const single = [rows[0],...extra]
+  const split = savedRouteLayer(single,scope,false,located)
+  assert.deepEqual(split.routes,[])
+  const connected = savedRouteLayer(single,scope,true,located)
+  assert.deepEqual(connected.stores,split.stores)
+  assert.deepEqual(connected.routeColors,[split.legend[1].color])
+  assert.deepEqual(savedRouteLayer([extra[2]],scope,false,located).legend,[split.legend[1]])
+})

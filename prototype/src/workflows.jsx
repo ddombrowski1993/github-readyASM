@@ -879,7 +879,7 @@ function ScheduleRun({ run, base, route, rememberRun, navigate, onExpired }) {
         href={'/api/' + path + '?' + new URLSearchParams({ ...range, format, variant: 'route-report', employee: technician })}>
         <Download size={16} />{format === 'xlsx' ? 'Route workbook' : 'Route report PDF'}</a>)}</div>}
       {showMap && <Suspense fallback={<Pending />}>
-        <PmtSavedMap title="PMT schedule route map" rows={visible} fitKey={technician + ":" + range.start + ":" + range.end} />
+        <PmtSavedMap title="PMT schedule route map" scope={data} rows={visible} fitKey={technician + ":" + range.start + ":" + range.end} />
       </Suspense>}
       <div className="filterbar">
         <SearchBox placeholder="Search saved stops…" value={query} onChange={v => { setQuery(v); setPage(1) }} />
