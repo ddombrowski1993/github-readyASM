@@ -23,7 +23,27 @@ Set `FIELD_PLANNER_API_DATABASE_URL` securely to the isolated PostgreSQL connect
 python -m uvicorn src.react_api:production_app --factory --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000` and sign in with an account in the isolated database. The local PostgreSQL integration test uses generated fixture accounts and is enabled by setting `FIELD_PLANNER_REACT_TEST_URL` to a fresh database on a test Unix socket. Install `httpx2` in the test environment to run that check.
+Open `http://127.0.0.1:8000` and sign in with an account in the isolated database.
+
+## Reproducing the PostgreSQL and browser checks
+
+Run from a clean checkout as a non-root user on a Unix host with PostgreSQL 16 server and client binaries on PATH. The application server need not be running. Use the production build from the steps above. The tests generate fixture accounts and use local test servers. Install the test dependencies in an isolated environment.
+
+```sh
+python -m pip install -r requirements.txt -r requirements-api.txt pytest httpx2 pypdf xlwt
+fp_browser="$(mktemp -d)"
+npm --prefix "$fp_browser" install playwright@1.51.1
+"$fp_browser/node_modules/.bin/playwright" install chromium --only-shell
+export NODE_PATH="$fp_browser/node_modules"
+unset FIELD_PLANNER_REACT_TEST_URL
+FIELD_PLANNER_DISPOSABLE_POSTGRES=1 FIELD_PLANNER_BROWSER_DIST="$PWD/prototype/dist" \
+  python -m pytest -q tests/test_react_api_postgres.py
+node tests/assignment_colors.mjs
+```
+
+The opt-in fixture starts a PostgreSQL cluster inside a private temporary directory under /tmp with TCP disabled. It creates a separate database per case, drops that database during teardown and stops the cluster at session end. No existing database or connection string is needed. To run just one test against a manually prepared fresh database, omit the disposable flag and set FIELD_PLANNER_REACT_TEST_URL to that database on a local field-planner-react-test.* Unix socket. The two modes are mutually exclusive.
+
+Chromium needs its system libraries and local loopback access. Omit FIELD_PLANNER_BROWSER_DIST for backend-only testing. The public-city weather and Census check is skipped unless FIELD_PLANNER_PUBLIC_CITY_CHECK=1 is explicitly set. The separate source XLSM reconciliation checks in tests/test_equipment_reporting.py require the original workbook and its matching ASM.
 
 ## Release architecture
 

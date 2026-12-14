@@ -13,9 +13,61 @@ from src.models import Base
 from src.equipment_reporting_models import EquipmentReportingBase
 
 
+@pytest.fixture(scope="session")
+def private_postgres():
+    """Opt in to a temporary socket-only cluster owned by this pytest session."""
+    if os.getenv("FIELD_PLANNER_DISPOSABLE_POSTGRES") != "1":
+        yield None
+        return
+
+    import subprocess
+    import tempfile
+
+    if os.getenv("FIELD_PLANNER_REACT_TEST_URL"):
+        pytest.fail("Choose either disposable PostgreSQL or a fresh test URL, never both.")
+    # A short, private socket path keeps Unix socket names below the OS limit.
+    with tempfile.TemporaryDirectory(prefix="field-planner-react-test.", dir="/tmp") as root:
+        data = Path(root) / "data"
+        env = {key: value for key, value in os.environ.items() if not key.startswith("PG")}
+        subprocess.run(["initdb", "-D", data, "--auth-local=trust", "--auth-host=reject",
+                        "--no-locale", "--encoding=UTF8"], check=True, env=env)
+        with (data / "postgresql.conf").open("a") as config:
+            config.write(f"\nlisten_addresses = ''\nunix_socket_directories = '{root}'\njit = off\n")
+        ctl = ["pg_ctl", "-D", data, "-w"]
+        subprocess.run([*ctl, "-l", Path(root) / "postgres.log", "start"], check=True, env=env)
+        try:
+            yield root
+        finally:
+            subprocess.run([*ctl, "-m", "fast", "stop"], check=True, env=env)
+
+
 @pytest.fixture
-def api_environment(monkeypatch):
-    raw_url = os.environ.get("FIELD_PLANNER_REACT_TEST_URL")
+def react_test_url(private_postgres, monkeypatch):
+    if private_postgres is None:
+        yield os.getenv("FIELD_PLANNER_REACT_TEST_URL")
+        return
+
+    import subprocess
+    from uuid import uuid4
+
+    # libpq can use a host address or service even with a socket host supplied.
+    for key in list(os.environ):
+        if key.startswith("PG"):
+            monkeypatch.delenv(key)
+    name = "fixture_" + uuid4().hex
+    socket = ["-h", private_postgres, "-p", "5432"]
+    subprocess.run(["createdb", *socket, name], check=True)
+    try:
+        url = f"postgresql+psycopg2:///{name}?host={private_postgres}&port=5432"
+        monkeypatch.setenv("FIELD_PLANNER_REACT_TEST_URL", url)
+        yield url
+    finally:
+        subprocess.run(["dropdb", *socket, name], check=True)
+
+
+@pytest.fixture
+def api_environment(monkeypatch, react_test_url):
+    raw_url = react_test_url
     if not raw_url:
         pytest.skip("Configure the isolated PostgreSQL API test database.")
     pytest.importorskip("httpx2")
