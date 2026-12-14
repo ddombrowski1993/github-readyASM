@@ -62,6 +62,22 @@ const origin = 'http://127.0.0.1:' + port
    await label('Brand Enhancement team').selectOption({index:0})
  }
  await p.getByText('Weather, call-off or manual adjustment').click()
+ const deferredReason = label('BET adjustment reason').locator('option',{hasText:'Deferred Work Orders Completed Instead'})
+ await label('BET adjustment reason').waitFor()
+ assert.equal(await deferredReason.count(),1)
+ if(user==='admin'){
+   const endpoint=origin+'/api/modules'
+   let previous=(await (await p.request.get(endpoint)).json()).choices
+   for(const enabled of [false,true]){
+     const changed=await p.request.post(endpoint,{headers:{Origin:origin},data:{module:'Deferred Work Orders',enabled,previous}})
+     assert.equal(changed.status(),200)
+     previous=(await changed.json()).choices
+     await p.reload()
+     await p.getByText('Weather, call-off or manual adjustment').click()
+     await label('BET adjustment reason').waitFor()
+     assert.equal(await deferredReason.count(),Number(enabled))
+   }
+ }
  await label('Affected BET date').fill(day)
  const mark='Mark selected stops Not Completed'
  await label('BET adjustment reason').selectOption(mark)
