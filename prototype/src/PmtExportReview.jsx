@@ -14,7 +14,7 @@ export default function PmtExportReview({ review, path, busy, download, manage }
   }
   return <section className="weekly-service pmt-export">
     <h3>Cycle export check</h3>
-    <p>{review.saved} saved or proposed stops · {review.export_rows} active rows · {people.size} technicians with active work</p>
+    <p>{review.saved} saved or proposed {review.saved === 1 ? 'stop' : 'stops'} · {review.export_rows} active {review.export_rows === 1 ? 'row' : 'rows'} · {people.size} {people.size === 1 ? 'technician' : 'technicians'} with active work</p>
     {!review.valid && <>
       <p role="alert">Export blocked. Check duplicate stops, missing stores and technician assignments before exporting.</p>
       {!!review.conflicts.length && <Grid id="schedule_item_id" columns={{ store_number: 'Store', assigned_technician: 'Assigned technician',

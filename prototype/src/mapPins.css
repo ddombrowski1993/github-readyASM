@@ -7,3 +7,4 @@
 .field-map-dot.has-completion-halo{box-shadow:0 0 0 3px var(--map-halo),0 1px 4px #10182880}
 .field-map-dot.target{background:radial-gradient(circle,var(--map-marker) 0 35%,white 39%);border-color:var(--map-marker)}
 .field-map-dot.diamond{border-radius:2px;transform:rotate(45deg)}
+.map-controls .map-stepper{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}

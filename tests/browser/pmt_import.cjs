@@ -58,6 +58,24 @@ const assert=require('node:assert/strict')
    await p.screenshot({path:process.env.FIELD_PLANNER_SCREENSHOTS+'/saved-'+width+'-'+stage+'.png'})
  }
  await capture('split')
+ await p.getByText(/1 technician with active work/).waitFor()
+ const checkPairs=async()=>{
+   for(const name of ['Map zoom','Marker size']){
+     const pair=p.getByRole('group',{name,exact:true})
+     const boxes=await pair.locator('button').evaluateAll(buttons=>buttons.map(el=>el.getBoundingClientRect().toJSON()))
+     assert.equal(boxes.length,2)
+     assert.equal(boxes[0].top,boxes[1].top)
+     assert(boxes[0].right<=boxes[1].left)
+     assert(boxes[1].right<=p.viewportSize().width)
+   }
+ }
+ await checkPairs()
+ if(width===390){
+   await p.setViewportSize({width:820,height:850})
+   await checkPairs()
+   await capture('tablet')
+   await p.setViewportSize({width,height:850})
+ }
  const initial=await colors()
  assert.equal(initial.length,3)
  assert.equal(initial[0],initial[1], 'January keeps one color across a missing stop')

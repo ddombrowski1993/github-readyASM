@@ -374,12 +374,16 @@ export default function GeographicMap({
 
   return <div className={'geographic-map' + (full ? ' geographic-map-expanded' : '')} ref={wrapper}>
     <div className="map-controls">
-      <span>Map zoom</span>
-      <Button type="button" icon={Minus} aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()} />
-      <Button type="button" icon={Plus} aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()} />
-      <span>Marker size</span>
-      <Button type="button" icon={Minus} aria-label="Decrease marker size" disabled={offset <= -6 || (drawing && precision)} onClick={() => resize(offset - 2)} />
-      <Button type="button" icon={Plus} aria-label="Increase marker size" disabled={offset >= 6 || (drawing && precision)} onClick={() => resize(offset + 2)} />
+      <span className="map-stepper" role="group" aria-label="Map zoom">
+        <span>Map zoom</span>
+        <Button type="button" icon={Minus} aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()} />
+        <Button type="button" icon={Plus} aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()} />
+      </span>
+      <span className="map-stepper" role="group" aria-label="Marker size">
+        <span>Marker size</span>
+        <Button type="button" icon={Minus} aria-label="Decrease marker size" disabled={offset <= -6 || (drawing && precision)} onClick={() => resize(offset - 2)} />
+        <Button type="button" icon={Plus} aria-label="Increase marker size" disabled={offset >= 6 || (drawing && precision)} onClick={() => resize(offset + 2)} />
+      </span>
       <Button type="button" disabled={!offset || (drawing && precision)} onClick={() => resize(0)}>Reset marker size</Button>
       {drawing && <label className="checkbox-row"><input type="checkbox" checked={precision} onChange={e => setPrecision(e.target.checked)} />Precision mode</label>}
       <Button type="button" aria-pressed={light} onClick={() => setLight(!light)}>{light ? 'Standard streets' : 'Light streets'}</Button>
