@@ -2,6 +2,7 @@ import React from 'react'
 
 // Use the same browser storage as the theme, scoped to the signed-in account,
 // independent of the workspace the account is currently viewing.
+export const MapWorkspace = React.createContext(null)
 export const PreferenceOwner = React.createContext(null)
 const key = (owner, name) => 'field-planner:' + owner + ':' + name
 

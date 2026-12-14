@@ -18,7 +18,7 @@ export default function PmtSavedMap({ title, rows, scope = rows, fitKey, badges,
       <strong>{byMonth ? 'Month' : 'Technician'}</strong>
       {legend.map(item => <span className="checkbox-row" key={item.key}><i style={{background:item.color}} />{item.label}</span>)}
     </div>}
-    {!!stores.length && <GeographicMap title={title} stores={stores} routes={routes} fitKey={fitKey}
+    {!!stores.length && <GeographicMap warehouses title={title} stores={stores} routes={routes} fitKey={fitKey}
       selected={selected} onStore={onStore} selectOnMarker={!!onStore} stopPopup={!!onStore}
       numberFor={row => badges ? badges[row.progress] + (row.stop ?? '') : row.stop} routeColors={routeColors} colorFor={row => row.color}
       describe={row => [row.technician, row.schedule_date.slice(0, 10), 'Stop ' + row.stop, row.status,

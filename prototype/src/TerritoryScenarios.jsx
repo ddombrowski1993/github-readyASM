@@ -107,7 +107,7 @@ function PlanningMap({data, live, layer, run, comparing}) {
         color={color} selected={chosen} details={details} targetFor={row=>!owner(row)} label={row=>row.after}>Download planning map</MapDownload>
       <Button onClick={async()=>{const fresh=await run({action:'export',compare:comparing,compare_version:data.compare_version});if(fresh)download(fresh,layer)}}>Download all proposed assignments</Button>
     </div>
-    <Suspense fallback={<Pending/>}><GeographicMap title="Scenario assignment map" areas={areas} stores={mapped} bases={bases}
+    <Suspense fallback={<Pending/>}><GeographicMap warehouses title="Scenario assignment map" areas={areas} stores={mapped} bases={bases}
       selected={chosen} onSelection={choose} onStore={toggle} colorFor={color} targetFor={row=>!owner(row)} describe={details}
       fitKey={JSON.stringify([layer,query,filter])} focusStores={!!query}/></Suspense>
     <div className="map-legend" aria-label="Planning map legend">

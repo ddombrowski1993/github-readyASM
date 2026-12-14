@@ -9,7 +9,7 @@ import Setup from './Setup'
 import { Brand, Button, IconButton, Select } from './ui'
 import { api, LiveDashboard, LiveDirectory, post } from './live'
 import { EquipmentReporting, OperationsRegister, PmtCarryover, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
-import { PreferenceOwner, remember } from './preferences'
+import { MapWorkspace, PreferenceOwner, remember } from './preferences'
 import './styles.css'
 
 const ModuleControls = lazy(() => import('./ModuleControls'))
@@ -442,7 +442,7 @@ function App() {
   const initials = session.user.name.split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase()
 
   const title = moduleLabel(page)
-  return <Availability.Provider value={session.modules}><PreferenceOwner.Provider value={session.user.id}><div className={'app' + (collapsed && !mobile ? ' compact' : '') + (mobile ? ' menu-open' : '')}>
+  return <Availability.Provider value={session.modules}><PreferenceOwner.Provider value={session.user.id}><MapWorkspace.Provider value={{workspace,onExpired:expire}}><div className={'app' + (collapsed && !mobile ? ' compact' : '') + (mobile ? ' menu-open' : '')}>
     {mobile && <div className="mobile-overlay" aria-hidden="true" onClick={() => setMobile(false)} />}
     <aside className="sidebar" ref={sidebar} id="main-sidebar" role={mobile ? 'dialog' : undefined}
       aria-modal={mobile || undefined} aria-label="Workspace navigation" onKeyDown={mobile ? drawerKey : undefined}>
@@ -592,7 +592,7 @@ function App() {
         </>}
       </>}</main>
     </div>
-  </div></PreferenceOwner.Provider></Availability.Provider>
+  </div></MapWorkspace.Provider></PreferenceOwner.Provider></Availability.Provider>
 }
 
 createRoot(document.getElementById('root')).render(<App />)

@@ -15,6 +15,7 @@ const DashboardWeather = lazy(() => import('./DashboardWeather'))
 const DashboardStops = lazy(() => import('./DashboardStops'))
 const StoreAddresses = lazy(() => import('./StoreAddresses'))
 const StoreImport = lazy(() => import('./StoreImport'))
+const SupportContacts = lazy(() => import('./SupportContacts'))
 const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
 const EmployeeHomes = lazy(() => import('./EmployeeHomes'))
 const EmployeeTeams = lazy(() => import('./EmployeeTeams'))
@@ -559,6 +560,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
   }
   return <><div className="page-title"><h1>{title}</h1></div>
     {employees ? <div>
+      <Suspense fallback={<Pending/>}><SupportContacts workspace={workspace} onExpired={onExpired} initial={initial?.support}/></Suspense>
       <p>Employees are the people who perform the work. Website accounts control who can sign in.</p>
       <Button destination="PMT Monthly Scheduler" navigate={navigate}>Review PMT monthly targets</Button>
     </div> : <>

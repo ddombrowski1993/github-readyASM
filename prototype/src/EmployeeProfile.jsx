@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import SupportContacts from './SupportContacts'
 import { api, Pending, post, useResource } from './live'
 import { Button, Panel, Select } from './ui'
 
@@ -18,6 +19,7 @@ export default function EmployeeProfile({ workspace, navigate, identifier, onExp
   const { data, error } = useResource(path, onExpired)
   return <Panel title={identifier ? 'Edit employee profile' : 'New employee'} action={<Button onClick={onClose}>Close employee form</Button>}>
     {data ? <><ProfileFields onClose={onClose} data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} mapRole={mapRole} />
+      {identifier && <SupportContacts workspace={workspace} onExpired={onExpired} employee={identifier}/>}
       {data.employee && <EmployeeStatus row={data.employee} path={path} onExpired={onExpired} onSaved={onSaved} />}
       {data.employee?.role === 'PMT' && data.employee.assignment_count > 0 &&
         <PmtTransfer navigate={navigate} departing={String(identifier)} path={path + '/pmt-transfer'} onExpired={onExpired} onSaved={onSaved} />}</>

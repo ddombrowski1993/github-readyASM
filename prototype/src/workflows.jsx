@@ -240,7 +240,7 @@ function OverviewList({ workspace, path, stores, details, onExpired, revision, r
           onSave={()=>{setNotice('Saved assignments for store '+selected.store_number+'.');setSelected(null);refresh()}} />
         : <p>Store {selected.store_number} is outside field service. Its assignments are read-only.</p>}</>}
     {category!=='missing' && shown.length>0 && input===query && <Suspense fallback={<Pending />}>
-      <GeographicMap title="All stores overview map" stores={shown} clusterStores={shown.length>=500}
+      <GeographicMap warehouses title="All stores overview map" stores={shown} clusterStores={shown.length>=500}
         describe={details} colorFor={overviewColor} fitKey={JSON.stringify([category,query])}
         selected={selection} onStore={selectMarker} />
       <p>Blue · Team assigned in at least one service. Orange · No team assignment. Stores without coordinates appear only in the list.</p>
@@ -434,7 +434,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
       path={path} layer={service} stores={visible} areas={areas.filter(a=>a.area_type===serviceLabels[service])}
       colorFor={color} describe={details} onExpired={onExpired}
       onSaved={message=>{setDrawingNotice(message);setTeamDrawing(false);setEmployee('');refresh()}}/>
-    :<GeographicMap title="Workspace store and territory map"
+    :<GeographicMap warehouses title="Workspace store and territory map"
       clusterStores={visible.length >= 500 && groupMarkers}
       areas={areas} stores={visible} focusStores={Boolean(search)}
       fitKey={JSON.stringify([service, employee,  search, hideUnassigned,includeUnassigned])} selected={selected} onSelection={setSelected} onStore={toggleStore}
@@ -699,7 +699,7 @@ function TerritoryEditor({ area, path, stores, onExpired, onClose, onSave }) {
   const shown = vertices ? [{ id: 'draft', area_name: name, color,
     geometry: { type: 'Polygon', coordinates: [[...vertices, vertices[0]]] } }] : area.id ? [area] : []
   return <Panel title={area.id ? 'Edit saved territory' : 'Create territory'} action={<Button onClick={onClose}>Close</Button>}>
-    <Suspense fallback={<Pending />}><GeographicMap title="Territory boundary editor" stores={stores} areas={shown}
+    <Suspense fallback={<Pending />}><GeographicMap warehouses title="Territory boundary editor" stores={stores} areas={shown}
       onGeometry={setVertices} geometrySeed={vertices ?? seed} describe={() => []} /></Suspense>
     <form className="inline-edit" onSubmit={save}>
       <label>Territory name<input value={name} maxLength={180} required onChange={event => setName(event.target.value)} /></label>
@@ -4014,7 +4014,7 @@ function CarryoverMap({ data, fitKey }) {
       {Array.from(new Set(stores.map(row => row['Current PMT']))).sort().map(name =>
         <span className="legend" key={name}><i style={{background:color(name)}} />{name}</span>)}
     </div>
-    {stores.length ? <Suspense fallback={<Pending />}><GeographicMap title="PMT carryover map" stores={stores}
+    {stores.length ? <Suspense fallback={<Pending />}><GeographicMap warehouses title="PMT carryover map" stores={stores}
       fitKey={fitKey + only} colorFor={row => color(row['Current PMT'])} haloFor={row => row.evidence && '#c2410c'}
       describe={row => [row.Address, row.City, row['Current PMT'], ...(row.evidence ? [
         'Source cycle · ' + row['Source Cycle'], 'Cancelled WOs · ' + row['Cancelled WOs'],

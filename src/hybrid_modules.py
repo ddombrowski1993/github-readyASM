@@ -84,6 +84,7 @@ REPORT_MODULES = {"Geographic Coverage Report": MAPS, "Workload / Store Assignme
 PATHS = {
     "setup": "Getting Started", "profile": "My profile", "dashboard": "dashboard", "undo": "Undo last change",
     "employee-claims": MANAGER, "managed-dashboard": MANAGER,
+    "support": "Employees",
     "employee-homes": "Employees", "employee-import": "Employees", "employee-profile": "Employees",
     "employee-register": "Employees", "employee-teams": "Employees", "employees": "Employees",
     "store-import": "Stores", "store-register": "Stores", "stores": "Stores", "map": MAPS,

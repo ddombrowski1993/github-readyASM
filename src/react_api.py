@@ -2858,6 +2858,32 @@ def map_edit_transaction(request, data):
         return JSONResponse(result)
 
 
+async def support_directory(request):
+    data = None
+    if request.method == "POST":
+        require_origin(request)
+        data = await json_payload(request, limit=131072)
+    return await run_in_threadpool(support_response, request, data)
+
+
+def support_response(request, data):
+    from src import react_support
+    actor, slug, schema = workspace_context(request)
+    workspace = request.path_params["workspace"]
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        try:
+            if data is None:
+                return safe_json(react_support.read(session, workspace, request.query_params))
+            actor = confirm_workspace_access(request, session, actor, slug)
+            response = react_support.save(session, workspace, data, actor["username"])
+            session.commit()
+            return safe_json(response)
+        except territories.TerritoryConflict as exc:
+            raise ApiError(409, str(exc)) from None
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from None
+
+
 async def final_equipment(request):
     data = None
     if request.method == "POST":
@@ -5340,6 +5366,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/undo", undo_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-homes", missing_employee_homes),
         Route("/api/workspaces/{workspace}/employee-homes/{record:int}", employee_home_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/support", support_directory, methods=["GET","POST"]),
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile),
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-profile/{record:int}", employee_profile),

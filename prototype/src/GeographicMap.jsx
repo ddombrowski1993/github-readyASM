@@ -1,6 +1,7 @@
 import { PreferenceOwner, preference, remember } from './preferences'
 import React, { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
+import WarehouseLayer from './WarehouseLayer'
 import { LocateFixed, Maximize2, Minus, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { Button } from './ui'
 import 'leaflet/dist/leaflet.css'
@@ -58,7 +59,7 @@ function validColor(value) {
 }
 
 export default function GeographicMap({
-  stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, title,
+  warehouses = false, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, title,
   onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
   onLine, numberFor, bubbles, onBubble, bases = [], clusterStores = false, focusStores = false, clickTolerance,
 }) {
@@ -387,6 +388,7 @@ export default function GeographicMap({
   }
 
   return <div className={'geographic-map' + (full ? ' geographic-map-expanded' : '')} ref={wrapper}>
+    {warehouses && <WarehouseLayer mapRef={mapRef}/>}
     <div className="map-controls">
       <span className="map-stepper" role="group" aria-label="Map zoom">
         <span>Map zoom</span>

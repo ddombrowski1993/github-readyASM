@@ -15142,3 +15142,50 @@ def test_equipment_monthly_trend(api_environment):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
 def test_equipment_trend_browser(api_environment,monkeypatch):
     run_browser_workflow(monkeypatch, "equipment_trend.cjs")
+
+
+def test_support_directory(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/support"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        assert client.get(path.replace("/3/","/4/")).status_code == 403
+        def save(status=200,**payload):
+            response = client.post(path,json=payload)
+            assert response.status_code == status,response.text[:300]
+            return response.json()
+        person = save(kind="Contact",name="Desk",phone="555-0101")
+        depot = dict(kind="Warehouse",name="Parts",number="101",latitude=40.1,longitude=-82.4,
+                     manager=person["id"],assignments=["e1"],associates=["e2"])
+        facility = save(**depot)
+        save(409,**depot)
+        save(400,**dict(depot,assignments=["e1","e1"]))
+        save(400,**dict(depot,associates=["e99"]))
+        primary = dict(kind="RMT",identity="e2",assignments=["e1"],coverage="Primary",services=["PMT"])
+        record = save(**primary)
+        save(409,**primary)
+        save(**dict(primary,coverage="Backup",name="Backup",identity=""))
+        assigned = client.get(path+"?employee=1").json()["rows"]
+        assert {r["name"] for r in assigned} == {"Parts","Second PMT","Backup"}
+        warehouse, = client.get(path+"?map=1").json()["rows"]
+        assert warehouse["number"] == "101" and any(r["name"]=="Desk" for r in warehouse["links"])
+        save(**record,**primary,active=False)
+        save(409,**record,**primary)
+        rows = client.get(path).json()["rows"]
+        assert len(next(r for r in rows if r["id"]==record["id"])["history"]) == 2
+        assert next(r for r in rows if r["name"]=="Desk")["facilities"] == ["Parts"]
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.stores")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.employees")) == 2
+            conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
+                         {"v":'{"Employees":false}'})
+        assert client.get(path+"?map=1").status_code == 403
+        save(403,**depot,**facility)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_support_browser(api_environment,monkeypatch):
+    run_browser_workflow(monkeypatch,"support.cjs")

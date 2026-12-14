@@ -1,0 +1,132 @@
+import React,{useState} from 'react'
+import {Button,Select} from './ui'
+import {Pending,post,useResource} from './live'
+import {useDraftGuard} from './draftGuard'
+import SectionActions from './SectionActions'
+
+const kinds = {RMT:'RMT',Warehouse:'warehouse',Contact:'contact'}
+const address = r => [r.address,r.city,r.state,r.zip].filter(Boolean).join(', ')
+
+function Contact({row}) {
+  return <>{row.name}{!row.active && ' · Archived'} {row.phone && <a href={'tel:'+row.phone}>{row.phone}</a>} {row.email && <a href={'mailto:'+row.email}>{row.email}</a>}</>
+}
+
+function Card({row,edit}) {
+  const [copied,notify] = useState('')
+  return <details className="panel">
+    <summary>{row.kind} {row.number} · {row.name} · {row.role || row.coverage || row.area}{!row.active && ' · Archived'}</summary>
+    <p><Contact row={row}/></p>
+    {address(row) && <p>{address(row)} <Button onClick={async()=>{
+      try {await navigator.clipboard.writeText(address(row));notify('Address copied')}
+      catch {notify('Select the address to copy it manually.')}
+    }}>Copy address</Button> {copied}</p>}
+    <p>{[row.reference && 'Company reference '+row.reference,row.area,row.services.join(', '),row.hours,row.start && 'From '+row.start,row.end && 'Through '+row.end].filter(Boolean).join(' · ')}</p>
+    {row.links.map(link=><p key={link.id}>{link.id===row.manager?'Manager':row.associates.includes(link.id)?'Associate':'Assigned'} · <Contact row={link}/></p>)}
+    {row.facilities.length>0 && <p>Facilities · {row.facilities.join(', ')}</p>}
+    <p>{row.notes}</p>
+    {edit && <>
+      <Button onClick={()=>edit(row)}>Edit {kinds[row.kind]}</Button>
+      <details><summary>Change history</summary>{row.history.map(r=><p key={r.at}>{r.at} · {r.actor} · {r.action} {r.fields.join(', ')}</p>)}</details>
+    </>}
+  </details>
+}
+
+function Links({title,choices,value,change}) {
+  const [q,search]=useState('')
+  return <details><summary>{title} · {value.length}</summary>
+    <label>Find {title.toLowerCase()} <input type="search" value={q} onChange={e=>search(e.target.value)}/></label>
+    <div style={{maxHeight:200,overflow:'auto'}}>{choices.filter(r=>r.name.toLowerCase().includes(q.toLowerCase())).map(r=>
+      <label key={r.id} className="checkbox-row"><input type="checkbox" checked={value.includes(r.id)}
+        onChange={e=>change(e.target.checked?[...value,r.id]:value.filter(k=>k!==r.id))}/>{r.name}</label>)}</div>
+  </details>
+}
+
+function Editor({initial,data,save,busy,cancel}) {
+  const [r,set]=useState({assignments:[],associates:[],services:[],coverage:'Primary',active:true,...initial})
+  const [find,search]=useState('')
+  const update=(key,value)=>set({...r,[key]:value})
+  const warehouse=r.kind==='Warehouse'
+  const input=(key,label,type='text')=><label className="select-control">{label}<input type={type} value={r[key]??''}
+    step={type==='number'?'any':undefined} onChange={e=>update(key,e.target.value)}/></label>
+  const staff=data.employees.map(p=>({...p,name:p.name+' · Employee #'+p.id.slice(1)}))
+  const people=[...staff,...data.rows.filter(p=>p.kind==='Contact' && p.id!==r.id)]
+  return <form onSubmit={e=>{
+    e.preventDefault()
+    save({...r,...Object.fromEntries(['latitude','longitude'].map(k=>[k,r[k]===''||r[k]==null?null:Number(r[k])]))})
+  }}>
+    <fieldset disabled={busy}>
+      <legend>{r.id?'Edit':'Add'} {kinds[r.kind]}</legend>
+      <div className="filterbar">
+        {!warehouse && <>
+          <label>Find existing employee <input type="search" value={find} onChange={e=>search(e.target.value)}/></label>
+          <Select label="Employee identity" value={r.identity||''} options={[{value:'',label:'Independent business contact'},
+            ...staff.filter(x=>x.id===r.identity || x.name.toLowerCase().includes(find.toLowerCase())).map(x=>({label:x.name,value:x.id}))]}
+            onChange={value=>set({...r,identity:value,name:'',email:'',phone:''})}/>
+        </>}
+        {!r.identity && <>{input('name',warehouse?'Facility name':'Business name')}{input('phone','Business phone','tel')}{input('email','Business email','email')}</>}
+        {r.kind==='Contact' && input('role','Contact role')}
+        {r.kind==='RMT' && <Select label="Coverage priority" options={['Primary','Backup']} value={r.coverage} onChange={v=>update('coverage',v)}/>}
+        {warehouse && <>
+          {input('number','Warehouse number')}{input('reference','Company location reference')}
+          {input('address','Facility address')}{input('city','Facility city')}{input('state','Facility state')}{input('zip','Facility ZIP')}
+          {input('latitude','Facility latitude','number')}{input('longitude','Facility longitude','number')}{input('hours','Business hours')}
+          <Select label="Warehouse manager" value={r.manager||''} options={[{value:'',label:'Unassigned'},...people.map(p=>({value:p.id,label:p.name}))]} onChange={v=>update('manager',v)}/>
+        </>}
+        {input('area','Coverage areas')}{input('start','Coverage starts','date')}{input('end','Coverage ends','date')}
+        {input('notes','Operational notes')}
+      </div>
+      <div className="filterbar">{['PMT','BET','Calibration'].map(s=><label key={s} className="checkbox-row">
+        <input type="checkbox" checked={r.services.includes(s)} onChange={e=>update('services',e.target.checked?[...r.services,s]:r.services.filter(v=>v!==s))}/>{s}</label>)}</div>
+      {warehouse && <Links title="Associates" choices={people} value={r.associates} change={v=>update('associates',v)}/>}
+      <Links title="Assigned technicians and teams" choices={[...staff,...data.teams.map(t=>({...t,name:'Team · '+t.name}))]}
+        value={r.assignments} change={v=>update('assignments',v)}/>
+      <div className="filterbar">
+        <Button type="button" onClick={cancel}>Cancel contact edit</Button>
+        <Button variant="primary" type="submit">Save {kinds[r.kind]}</Button>
+        {r.id && <Button type="button" onClick={()=>{if(window.confirm((r.active?'Archive ':'Restore ')+r.name+'?')) save({...initial,active:!initial.active})}}>
+          {r.active?'Archive':'Restore'} {kinds[r.kind]}</Button>}
+      </div>
+    </fieldset>
+  </form>
+}
+
+export default function SupportContacts({workspace,onExpired,employee,initial}) {
+  const [open,toggle]=useState(!!initial)
+  const [rev,refresh]=useState(0)
+  const [kind,filter]=useState('')
+  const [q,search]=useState('')
+  const [busy,wait]=useState(false)
+  const [message,notify]=useState('')
+  const [form,edit]=useState(null)
+  const [archived,archive]=useState(false)
+  const path='workspaces/'+workspace+'/support'
+  const {data,error}=useResource(open?path+'?rev='+rev+(employee?'&employee='+employee:''):null,onExpired)
+  useDraftGuard(()=>!!form)
+  const rows=data?.rows.filter(r=>(archived||r.active)&&(!kind||r.kind===kind)&&
+    [r.name,r.role,r.number,r.email,r.phone,r.area,address(r),...r.links.map(p=>p.name)].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
+  async function save(row) {
+    wait(true)
+    try {
+      await post(path,row)
+      refresh(v=>v+1);edit(null);search('');filter('');notify('Support directory saved.')
+    } catch(e) {notify(e.message)}
+    finally {wait(false)}
+  }
+  return <>
+    <Button type="button" disabled={!!form} aria-expanded={open} onClick={()=>toggle(!open)}>Support Contacts</Button>
+    {open && <SectionActions title="Support Contacts" help="Use business contacts for support and warehouse coverage. Link employees or teams and enter effective dates. For example, select Backup for a second RMT. Saving leaves login roles, assignments and schedules unchanged.">
+      {!data?<Pending error={error}/>:form?<Editor initial={form} data={data} save={save} busy={busy} cancel={()=>{edit(null);notify('')}}/>:<>
+        {!employee && <div className="filterbar">
+          <label>Search support contacts <input type="search" value={q} onChange={e=>search(e.target.value)}/></label>
+          <Select label="Support type" value={kind} onChange={filter} options={[{value:'',label:'All contacts'},{value:'RMT',label:'RMTs'},{value:'Warehouse',label:'Warehouses'},{value:'Contact',label:'People'}]}/>
+          <label><input type="checkbox" checked={archived} onChange={e=>archive(e.target.checked)}/> Include archived</label>
+          {Object.keys(kinds).map(key=><Button key={key} onClick={()=>{notify('');edit({kind:key})}}>Add {kinds[key]}</Button>)}
+        </div>}
+        {employee && !rows.some(r=>r.kind==='RMT'&&r.coverage==='Primary') && <p>No current primary RMT is linked to this employee or team.</p>}
+        {rows.map(r=><Card row={r} key={r.id} edit={!employee && edit}/>)}
+        {!rows.length && <p>No matching support contacts.</p>}
+      </>}
+      {message && <p role="status">{message}</p>}
+    </SectionActions>}
+  </>
+}
