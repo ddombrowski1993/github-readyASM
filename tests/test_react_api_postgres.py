@@ -3204,6 +3204,84 @@ def test_management_current_pmt_coverage(api_environment):
             assert client.get("/api/managed-dashboard/pmt?month=2031-13").status_code == 400
 
 
+def test_managed_current_schedules_agree_across_dashboard_register_and_reports(api_environment):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    today = date.today().isoformat()
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.stores set assigned_pmt_employee_id=null, assigned_brand_team_id=null,
+                assigned_brand_employee_id=2;
+            update fp_member.schedule_items set schedule_date=current_date;
+            insert into fp_member.schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,employee_id,pmt_schedule_run_id,
+                 work_type,status,rain_delay,created_at,updated_at)
+            select 1,current_date,n,1,1,1,'PMT','Scheduled',false,now(),now() from generate_series(2,40) n;
+            insert into fp_member.schedule_items
+                (schedule_id,schedule_date,sequence_number,store_id,employee_id,pmt_schedule_run_id,
+                 work_type,status,rain_delay,created_at,updated_at)
+            values (1,current_date,41,1,1,2,'PMT','Completed',false,now(),now()),
+                   (1,current_date,42,1,1,1,'PMT','Archived',false,now(),now()),
+                   (1,current_date,43,1,1,1,'PMT','Transferred',false,now(),now()),
+                   (1,current_date,44,1,1,2,'Calibration','Completed',false,now(),now()),
+                   (1,date_trunc('week',current_date)::date+7,45,1,1,null,'Calibration','Scheduled',false,now(),now());
+            insert into fp_member.pmt_schedule_backlog
+                (pmt_schedule_run_id,employee_id,store_id,cycle_start,status,created_at,updated_at)
+            values (2,1,1,current_date,'Overdue',now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"admin","password":"test-password"}).is_success
+        dashboard = client.get("/api/managed-dashboard?manager=2").json()
+        assert dashboard["distinct"]["unassigned"] == 0
+        metrics = {"Unassigned Stores":0, "PMT Scheduled This Month":40, "PMT Completed This Month":0,
+                   "PMT Overdue Stores":0, "PMT Technicians Behind Pace":1, "Calibration Completed This Week":0}
+        for key, count in metrics.items():
+            assert dashboard["totals"][key] == count, key
+        queue = "/api/managed-schedules?reporting_manager=2"
+        assert client.get(queue).json()["total"] == 40
+        assert client.get(queue + "&work_type=Calibration").json()["totals"]["calibration"]["completed"] == 0
+        payload = {"scope":"managed", "type":"Manager Roll-Up", "range":"Custom Date Range",
+                   "start":today, "end":today}
+        path = "/api/workspaces/3/reports/"
+        params = {"reporting_manager":"2"}
+        response = client.post(path + "preview", params=params, json=payload)
+        assert response.is_success, response.text
+        report = response.json()
+        assert report["scope"] == "Managed workspaces · Manager #2"
+        for key, count in metrics.items():
+            assert report["summary"][key] == count, key
+        schedule = next(t for t in report["tables"] if t["name"] == "Schedules By Manager")
+        assert [r["Count"] for r in schedule["rows"]] == [40]
+        workbook = load_workbook(BytesIO(client.post(path+"xlsx", params=params, json=payload).content), read_only=True)
+        assert list(workbook["Schedules By Manager"].values)[-1][-1] == 40
+        assert client.post(path+"pdf", params=params, json=payload).content.startswith(b"%PDF")
+
+        # Cross-area completion must be weighted by stops. Names can repeat.
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_outside.employees(full_name,role,active,created_at,updated_at)
+                values ('Field Technician','PMT',true,now(),now());
+                insert into fp_outside.schedules(schedule_name,start_date,end_date,status,created_at,updated_at)
+                values ('Regional',current_date,current_date,'Published',now(),now());
+                insert into fp_outside.schedule_items
+                    (schedule_id,schedule_date,store_id,employee_id,work_type,status,rain_delay,created_at,updated_at)
+                select s.id,current_date,1,e.id,'PMT',v.status,false,now(),now()
+                from fp_outside.schedules s cross join fp_outside.employees e
+                cross join (values ('Completed'),('Scheduled')) v(status);
+            """)
+        all_areas = client.get("/api/managed-dashboard").json()
+        assert all_areas["totals"]["PMT Month Progress"] == 2.4
+        team = client.post(path+"preview", json=payload | {"type":"Team Performance"}).json()
+        owners = next(t for t in team["tables"] if t["name"] == "Schedule By Owner")
+        assert {r["Managed Area"]:r["Count"] for r in owners["rows"] if r["status"] == "Scheduled"} == {
+            "member Sample":40, "outside Sample":1,
+        }
+
+
 def test_managed_dashboard_subtrees_and_deduplicated_numbers(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -6117,7 +6195,9 @@ def run_hybrid_browser(tmp_path, script, *, timeout=180, startup_timeout=40):
             if source.suffix in (".py", ".mjs"):
                 shutil.copy(source, tmp_path / source)
     shutil.copy("app.py", tmp_path)
-    (tmp_path / "prototype").mkdir()
+    (tmp_path / "prototype/src").mkdir(parents=True)
+    for catalog in Path("prototype/src").glob("*.json"):
+        shutil.copy(catalog, tmp_path / "prototype/src")
     (tmp_path / "prototype/dist").symlink_to(Path(os.environ["FIELD_PLANNER_BROWSER_DIST"]).resolve())
     with ExitStack() as scope:
         ports = []

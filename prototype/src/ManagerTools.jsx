@@ -165,7 +165,7 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
         {enabled('Follow-Ups') && <Stat label="Open follow-ups" icon={ClipboardList} tone="violet" value={t['Open Follow-Ups']}
           detail={t['Overdue Follow-Ups'] + ' overdue'} onClick={managed('Follow-Ups')} />}
       </div>
-      <Panel action={<ToolAction name="operations"/>} title="Field operations" subtitle={data.rows.length + ' available workspaces · Counts follow the original manager report. Overlapping store, employee and available work order numbers count once in the cards above.'}>
+      <Panel action={<ToolAction name="operations"/>} title="Field operations" subtitle={data.rows.length + ' available workspaces · Each area counts its own records. The cards above count shared store, employee and work order numbers once. Draft and archived schedules are excluded.'}>
         <div className="filterbar">
           {manager && ['Manager roll-up report','Managed weather'].filter(name => enabled(name==='Managed weather'?'Weather':'Report generation')).map(name =>
             <Button key={name} onClick={managed(name)}>{name}</Button>)}

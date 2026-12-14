@@ -47,7 +47,7 @@ def managed_dashboard(engine, accounts, actor_id, selected):
                 if not REQUIRED.issubset(tables):
                     unavailable.append(label)
                     continue
-                counts = workspace_operational_counts(account, session, schema, tables=tables)
+                counts = workspace_operational_counts(account, session, schema, tables=tables, current_only=True)
                 # IDs are local to each schema. Compare business numbers only, never names or local IDs.
                 numbers = session.execute(text("""
                     select 'stores', store_number from stores where active is true
@@ -62,7 +62,7 @@ def managed_dashboard(engine, accounts, actor_id, selected):
                     union all select 'missing', store_number from stores where active is true
                         and (latitude is null or longitude is null)
                     union all select 'unassigned', store_number from stores where active is true
-                        and assigned_brand_team_id is null and assigned_pmt_team_id is null
+                        and assigned_brand_team_id is null and assigned_brand_employee_id is null and assigned_pmt_team_id is null
                         and assigned_calibration_team_id is null and assigned_pmt_employee_id is null
                         and assigned_calibration_employee_id is null
                 """), {"today": date.today()}, execution_options={"yield_per": 500})

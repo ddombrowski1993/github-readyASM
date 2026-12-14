@@ -78,7 +78,7 @@ def generate(query, body, *, actor, label, rollup=False, manager_data=None, avai
             raise ValueError("Choose a valid PM upload week.") from None
     return report_builder.build_report(
         kind, start, end, filters=filters, query=query, rollup=rollup, generated_by=actor, scope=label, manager_data=manager_data,
-        availability=availability,
+        availability=availability, current_only=rollup,
     )
 
 
@@ -129,7 +129,7 @@ def managed_query(engine, accounts, user_id):
         counts = []
         for schema, account in workspaces:
             with workspace_session(engine, schema) as session:
-                counts.append(workspace_operational_counts(account, session, schema))
+                counts.append(workspace_operational_counts(account, session, schema, current_only=True))
         return pd.DataFrame(counts)
 
     return query, unavailable, manager_data

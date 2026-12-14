@@ -321,13 +321,39 @@ def year_end_projection(query, work_type, today, *, current_only=False):
     )
 
 
-CURRENT_SCHEDULE = """
-    and lower(trim(coalesce(si.status, ''))) not in ('archived','superseded','transferred','deleted')
+INACTIVE_RUN_STATUSES = "('snapshot','archived','historical','deleted','draft')"
+
+
+def current_schedule_condition(alias="si", runs="pmt_schedule_runs"):
+    """SQL identifiers here are internal table references, never request parameters."""
+    return f"""
+    and lower(trim(coalesce({alias}.status, ''))) not in ('archived','superseded','transferred','deleted')
     and not exists (
-        select 1 from pmt_schedule_runs r where r.id = si.pmt_schedule_run_id
-        and lower(trim(coalesce(r.status, ''))) in ('snapshot','archived','historical','deleted','draft')
+        select 1 from {runs} r where r.id = {alias}.pmt_schedule_run_id
+        and lower(trim(coalesce(r.status, ''))) in {INACTIVE_RUN_STATUSES}
     )
 """
+
+
+CURRENT_SCHEDULE = current_schedule_condition()
+
+
+def current_rollup_tables(schema):
+    """Scope the batched operational counts and latest-cycle lookup to current work."""
+    from src.database import _quote_identifier
+
+    area = _quote_identifier(schema)
+    current = current_schedule_condition(runs=f"{area}.pmt_schedule_runs")
+    return f"""
+        with schedule_items as (
+            select si.* from {area}.schedule_items si where true {current}
+        ), pmt_schedule_backlog as (
+            select si.* from {area}.pmt_schedule_backlog si where true {current}
+        ), pmt_schedule_runs as (
+            select * from {area}.pmt_schedule_runs
+            where lower(trim(coalesce(status,''))) not in {INACTIVE_RUN_STATUSES}
+        )
+    """
 
 
 def bet_week_status(query, week_start):
@@ -553,10 +579,10 @@ def managed_schedule_queue(engine, accounts, user_id, query, params):
     start, end = date_range(params.get("start"), params.get("end"))
     today = date.today()
     start = start or today - timedelta(days=today.weekday())
-    end = end or start + timedelta(days=7)
+    end = end or start + timedelta(days=6)
     if not 0 <= (end - start).days <= 370:
         raise ValueError("Choose an ordered date range up to one year.")
-    frame, unavailable = managed_workspace_frame(engine, accounts, user_id, """
+    frame, unavailable = managed_workspace_frame(engine, accounts, user_id, f"""
         select si.schedule_date, si.work_type, si.status, coalesce(t.team_name, '') as team,
                coalesce(e.full_name, '') as technician, s.store_number, s.city, s.state,
                si.sequence_number, si.completion_notes
@@ -564,21 +590,21 @@ def managed_schedule_queue(engine, accounts, user_id, query, params):
         left join stores s on s.id = si.store_id
         left join employees e on e.id = si.employee_id
         left join teams t on t.id = si.team_id
-        where si.schedule_date between :start and :end
+        where si.schedule_date between :start and :end {CURRENT_SCHEDULE}
         order by si.schedule_date, si.work_type, si.sequence_number, si.id
-    """, {"schedule_items", "stores", "employees", "teams"}, {"start": start, "end": end})
+    """, {"schedule_items", "pmt_schedule_runs", "stores", "employees", "teams"}, {"start": start, "end": end})
     totals = {"completed": 0, "reschedule": 0, "areas": 0, "breakdown": [], "unavailable": unavailable}
     service = params.get("work_type")
     if service in {"Calibration", "Brand Enhancement"} and not params.get("format"):
         monday = today - timedelta(days=today.weekday())
-        summary, missing = managed_workspace_frame(engine, accounts, user_id, """
+        summary, missing = managed_workspace_frame(engine, accounts, user_id, f"""
             select count(*) filter (where schedule_date = :today and status in ('Scheduled','In Progress')) as today,
                    count(*) filter (where schedule_date between :monday and :sunday and status = 'Completed') as completed,
                    count(*) filter (where schedule_date between :monday and :sunday and status in ('Scheduled','In Progress')) as remaining,
                    count(*) filter (where status in ('Needs Rescheduled','Rescheduled','Rain Delay','Not Completed','Skipped','Cancelled')
                        or rain_delay or (original_schedule_date <> schedule_date and status <> 'Completed')) as delayed
-            from schedule_items where work_type = :service
-        """, {"schedule_items"}, {"today": today, "monday": monday, "sunday": monday + timedelta(days=6), "service": service})
+            from schedule_items si where work_type = :service {CURRENT_SCHEDULE}
+        """, {"schedule_items", "pmt_schedule_runs"}, {"today": today, "monday": monday, "sunday": monday + timedelta(days=6), "service": service})
         totals["calibration" if service == "Calibration" else "brand"] = {
             key: int(summary[key].sum()) if not summary.empty else None
             for key in ("today", "completed", "remaining", "delayed")

@@ -48,7 +48,7 @@ def _scalar(conn, table_name, sql, params=None):
         return 0
 
 
-def _operational_counts(account, scalar, rows, table_exists, *, today=None):
+def _operational_counts(account, scalar, rows, table_exists, *, today=None, current_only=False):
     today = today or date.today()
     week_start = today - timedelta(days=today.weekday())
     week_end = week_start + timedelta(days=7)
@@ -169,7 +169,7 @@ def _operational_counts(account, scalar, rows, table_exists, *, today=None):
     counts["PMT Expected By Today"] = min(counts["PMT Scheduled This Month"], round(counts["PMT Scheduled This Month"] * days_elapsed / days_in_month)) if counts["PMT Scheduled This Month"] else 0
     counts["PMT Month Progress"] = round((counts["PMT Completed This Month"] / counts["PMT Scheduled This Month"]) * 100, 1) if counts["PMT Scheduled This Month"] else 0
     pmt_behind = 0
-    if table_exists("schedule_items") and counts["PMT Completed This Month"] > 0:
+    if table_exists("schedule_items") and counts["PMT Scheduled This Month" if current_only else "PMT Completed This Month"] > 0:
         try:
             result = rows(
                 """
@@ -183,11 +183,15 @@ def _operational_counts(account, scalar, rows, table_exists, *, today=None):
                 """,
                 (current_month_start.isoformat(), next_month_start.isoformat()),
             )
-            for _, scheduled, completed in result:
+            for employee, scheduled, completed in result:
+                if current_only and employee is None:
+                    continue
                 expected = min(int(scheduled or 0), round(int(scheduled or 0) * days_elapsed / days_in_month))
                 if int(completed or 0) < expected:
                     pmt_behind += 1
         except Exception:
+            if current_only:
+                raise
             pmt_behind = 0
     counts["PMT Technicians Behind Pace"] = pmt_behind
     counts["Needs Rescheduled"] = scalar("schedule_items", "select count(*) from schedule_items where status = 'Needs Rescheduled'")
@@ -246,7 +250,7 @@ def _operational_counts(account, scalar, rows, table_exists, *, today=None):
           and assigned_calibration_team_id is null
           and assigned_pmt_employee_id is null
           and assigned_calibration_employee_id is null
-        """,
+        """ + (" and assigned_brand_employee_id is null" if current_only else ""),
     )
     counts["Deferred WOs Completed"] = scalar("deferred_work_orders", "select count(*) from deferred_work_orders where status = 'Completed'")
     counts["PMTs Missing Home"] = scalar(
@@ -328,7 +332,11 @@ def _workspace_counts(account):
         conn.close()
 
 
-def workspace_operational_counts(account, session, schema, *, tables=None):
+def workspace_operational_counts(account, session, schema, *, tables=None, current_only=False):
+    prefix = ""
+    if current_only:
+        from src.schedule_views import current_rollup_tables
+        prefix = current_rollup_tables(schema)
     if tables is None:
         tables = set(inspect(session.connection()).get_table_names(schema=schema))
     today = date.today()
@@ -337,7 +345,7 @@ def workspace_operational_counts(account, session, schema, *, tables=None):
         segments = sql.split("?")
         bindings = {f"value_{index}": date.fromisoformat(value) for index, value in enumerate(parameters)}
         statement = segments[0] + "".join(f":value_{index}" + suffix for index, suffix in enumerate(segments[1:]))
-        return session.execute(text(statement), bindings).all()
+        return session.execute(text(prefix + statement), bindings).all()
 
     # Collect the original count statements without running them. One
     # PostgreSQL statement then provides a consistent snapshot of all counts.
@@ -347,7 +355,7 @@ def workspace_operational_counts(account, session, schema, *, tables=None):
             queries[sql, params] = None
         return 0
 
-    _operational_counts(account, collect, lambda *_: [], tables.__contains__, today=today)
+    _operational_counts(account, collect, lambda *_: [], tables.__contains__, today=today, current_only=current_only)
     if queries:
         statement = "select " + ", ".join(f"({sql}) as count_{index}"
                                          for index, (sql, _) in enumerate(queries))
@@ -362,7 +370,7 @@ def workspace_operational_counts(account, session, schema, *, tables=None):
             return rows(sql, params)[0][0] or 0
         return queries[sql, params] or 0
 
-    return _operational_counts(account, scalar, rows, tables.__contains__, today=today)
+    return _operational_counts(account, scalar, rows, tables.__contains__, today=today, current_only=current_only)
 
 
 def manager_rollup_accounts(current_user_id, include_self=False):

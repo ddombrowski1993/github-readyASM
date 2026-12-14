@@ -136,7 +136,7 @@ export function ManagedSchedule({ onExpired, fixedGroup = '', scope = {}, preset
   const start = new Date()
   start.setDate(start.getDate() - (start.getDay() + 6) % 7)
   const end = new Date(start)
-  end.setDate(end.getDate() + (fixedGroup ? 6 : 7))
+  end.setDate(end.getDate() + 6)
   const [filters, setFilters] = useState({ start: dateText(start), end: dateText(end), work_type: fixedGroup, status: '', ...preset })
   const [page, setPage] = useState(1)
   const change = (field, value) => { setFilters(current => ({ ...current, [field]: value })); setPage(1) }

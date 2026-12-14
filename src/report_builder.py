@@ -262,9 +262,11 @@ def pm_rows(rollup=False, *, query, report_week=None):
     )
 
 
-def pmt_backlog_df(rollup=False, *, query):
+def pmt_backlog_df(rollup=False, *, query, current_only=False):
+    from src.schedule_views import current_schedule_condition
+
     return query(
-        """
+        f"""
         select e.full_name as technician, s.store_number, s.city, b.status, b.reason,
                b.cycles_missed, b.priority_score, b.last_scheduled_month, b.last_completed_date,
                b.cycle_start, b.cycle_end, b.notes
@@ -272,15 +274,18 @@ def pmt_backlog_df(rollup=False, *, query):
         left join employees e on e.id = b.employee_id
         left join stores s on s.id = b.store_id
         where b.status in ('Not Scheduled','Not Completed','Carryover','Overdue','Skipped')
+        {current_schedule_condition("b") if current_only else ""}
         order by e.full_name, b.priority_score desc, b.cycles_missed desc, s.store_number
         """,
         rollup=rollup,
     )
 
 
-def schedule_df(start, end, rollup=False, *, query):
+def schedule_df(start, end, rollup=False, *, query, current_only=False):
+    from src.schedule_views import current_schedule_condition
+
     return query(
-        """
+        f"""
         select si.schedule_date, si.sequence_number, coalesce(t.team_name,'') as team_name,
                coalesce(e.full_name,'') as employee, s.store_number, s.city, s.address,
                si.work_type, si.status, si.weather_notes, si.completion_notes
@@ -289,6 +294,7 @@ def schedule_df(start, end, rollup=False, *, query):
         left join employees e on e.id = si.employee_id
         left join teams t on t.id = si.team_id
         where si.schedule_date between :start and :end
+        {current_schedule_condition("si") if current_only else ""}
         order by si.schedule_date, si.work_type, t.team_name, e.full_name, si.sequence_number
         """,
         {"start": start, "end": end},
@@ -408,7 +414,7 @@ def metric_value(df, condition=None):
 
 
 def build_report(report_type, start, end, rollup=False, filters=None, *, query, generated_by="", scope="My Workspace", manager_data=None,
-                 availability=None):
+                 availability=None, current_only=False):
     from src import hybrid_modules as modules
 
     def enabled(key):
@@ -418,8 +424,8 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
         return {name:value for name,value in values.items() if enabled(modules.metric_module(name))}
 
     filters = filters or {}
-    scope = "All Managed Users" if rollup else scope
-    sched = schedule_df(start, end, rollup=rollup, query=query)
+    scope = "All Managed Users" if rollup and scope in ("My Workspace", "Managed workspaces") else scope
+    sched = schedule_df(start, end, rollup=rollup, query=query, current_only=current_only)
     if availability and not sched.empty:
         hidden = {key for key, module in modules.WORK_MODULES.items() if not enabled(module)}
         sched = sched[~sched.work_type.isin(hidden)].copy()
@@ -432,7 +438,7 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
     dwos = deferred_df(start, end, rollup=rollup, query=query, individual_id=individual_id) if enabled(modules.DEFERRED) else pd.DataFrame()
     pto = pto_df(start, end, rollup=rollup, query=query) if enabled(modules.ATTENDANCE) else pd.DataFrame()
     pm = pm_rows(rollup=rollup, query=query, report_week=filters.get("report_week"))
-    pmt_backlog = pmt_backlog_df(rollup=rollup, query=query) if enabled(modules.CARRYOVER) else pd.DataFrame()
+    pmt_backlog = pmt_backlog_df(rollup=rollup, query=query, current_only=current_only) if enabled(modules.CARRYOVER) else pd.DataFrame()
     today = date.today()
 
     work_group = filters.get("work_group", "All Work Groups")
@@ -484,8 +490,11 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
     missing_coords = metric_value(stores, lambda df: df["latitude"].isna() | df["longitude"].isna())
     unassigned = metric_value(stores, lambda df: df[["brand_team", "pmt_team", "calibration_team", "pmt_technician", "brand_technician", "calibration_technician"]].fillna("").astype(str).apply(lambda row: not any(v.strip() for v in row), axis=1))
 
+    # Names are local to a workspace. A matching team or technician name
+    # elsewhere is not proof that the records belong to the same owner.
+    owner_scope = ["Roll-Up Manager", "Managed Area"] if current_only and rollup else []
     schedule_by_work_group = sched.groupby(["work_type", "status"], dropna=False).size().reset_index(name="Count") if not sched.empty else pd.DataFrame()
-    schedule_by_owner = sched.groupby(["team_name", "employee", "status"], dropna=False).size().reset_index(name="Count") if not sched.empty else pd.DataFrame()
+    schedule_by_owner = sched.groupby(owner_scope + ["team_name", "employee", "status"], dropna=False).size().reset_index(name="Count") if not sched.empty else pd.DataFrame()
     followup_priority = fups.groupby(["priority", "status"], dropna=False).size().reset_index(name="Count") if not fups.empty else pd.DataFrame()
     dwo_priority = dwos.groupby(["priority", "status"], dropna=False).size().reset_index(name="Count") if not dwos.empty else pd.DataFrame()
     dwo_type = dwos.groupby(["work_order_type", "status"], dropna=False).size().reset_index(name="Count") if not dwos.empty and "work_order_type" in dwos.columns else pd.DataFrame()
@@ -494,23 +503,23 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
             assigned_team=dwos["assigned_team"].fillna("Unassigned"),
             completed_team=dwos["completed_team"].fillna("Not completed"),
         )
-        .groupby(["assigned_team", "completed_team", "work_order_type", "status"], dropna=False)
+        .groupby(owner_scope + ["assigned_team", "completed_team", "work_order_type", "status"], dropna=False)
         .size()
         .reset_index(name="Count")
         if not dwos.empty and {"assigned_team", "completed_team", "work_order_type"}.issubset(dwos.columns)
         else pd.DataFrame()
     )
-    workload_team = stores.groupby(["brand_team", "pmt_team", "calibration_team"], dropna=False).size().reset_index(name="Store Count") if not stores.empty else pd.DataFrame()
+    workload_team = stores.groupby(owner_scope + ["brand_team", "pmt_team", "calibration_team"], dropna=False).size().reset_index(name="Store Count") if not stores.empty else pd.DataFrame()
     coverage_group = work_group if work_group in ("Brand Enhancement", "PMT", "Calibration") else "All Work Groups"
     geographic_coverage = geographic_coverage_summary(stores, coverage_group)
     pm_summary = pd.DataFrame()
     if not pm.empty:
         pm["days_open"] = pd.to_numeric(pm["days_open"], errors="coerce")
-        pm_summary = pm.groupby(["technician_name", "status"], dropna=False).agg(WOs=("work_order_number", "count"), Avg_Days_Open=("days_open", "mean")).reset_index()
+        pm_summary = pm.groupby(owner_scope + ["technician_name", "status"], dropna=False).agg(WOs=("work_order_number", "count"), Avg_Days_Open=("days_open", "mean")).reset_index()
         pm_summary["Avg Days Open"] = pm_summary["Avg_Days_Open"].fillna(0).round(1)
         pm_summary = pm_summary.drop(columns=["Avg_Days_Open"])
     pmt_backlog_summary = (
-        pmt_backlog.groupby(["technician", "status"], dropna=False)
+        pmt_backlog.groupby(owner_scope + ["technician", "status"], dropna=False)
         .agg(Stores=("store_number", "count"), Max_Cycles_Missed=("cycles_missed", "max"), Avg_Priority=("priority_score", "mean"))
         .reset_index()
         if not pmt_backlog.empty
@@ -643,6 +652,8 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
     elif report_type == "Manager Roll-Up":
         rollup_df = manager_data() if manager_data is not None else pd.DataFrame()
         totals = manager_rollup_totals(rollup_df) if not rollup_df.empty else {}
+        if current_only:
+            insights.insert(0, "Manager Summary shows current counts for each workspace. Shared records count once per area. Schedules By Manager uses the selected dates and excludes draft and archived runs.")
         summary.update(totals)
         deferred_by_manager = (
             dwos.groupby(["Roll-Up Manager", "Managed Area", "status"], dropna=False)
