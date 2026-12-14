@@ -15,11 +15,13 @@ from src.react_undo import track_schedule_changes
 from src.territory_assignments import employee_role_matches
 
 
-def departure_review(session, run, departing, effective, selected, withdraw=()):
+def departure_review(session, run, departing, effective, selected, withdraw=(), earlier=False):
     year = run.cycle_start.year
     start, end = date(year, 1, 1), date(run.cycle_end.year, 12, 31)
+    if earlier and run.cycle_start.month <= 6:
+        start = date(year-1, 7, 1)
     stops = session.execute(text("""
-        select i.id, i.employee_id, i.store_id, i.schedule_date, i.sequence_number, i.status,
+        select i.id, i.employee_id, i.store_id, i.schedule_date, i.original_schedule_date, i.sequence_number, i.status,
                i.pmt_schedule_run_id as run, r.status as run_status, r.run_name, r.schedule_mode,
                s.store_number, s.active as store_active, s.service_type, s.assigned_pmt_employee_id as owner,
                s.assigned_pmt_team_id as team_id, e.full_name as technician, e.active, a.full_name as replacement,
@@ -53,7 +55,9 @@ def departure_review(session, run, departing, effective, selected, withdraw=()):
     if departing not in staff:
         raise ValueError("Choose a technician with visits in this run.")
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
-    options = sources(session, {"cycle_start":start, "cycle_end":end})
+    options = sources(session, {"cycle_start":date(year,1,1), "cycle_end":end})
+    if start.year < year:
+        options.extend(sources(session, {"cycle_start":start, "cycle_end":start}))
     from src.pmt_equipment_review import action_labels
     holds = {}
     evidence = defaultdict(list)
@@ -88,6 +92,10 @@ def departure_review(session, run, departing, effective, selected, withdraw=()):
     reviewed, changes = [], []
     for (store, cycle), visits in by_store.items():
         own = [v for v in visits if v.employee_id == departing and v.run == run.id]
+        earlier_only = not own
+        if earlier_only and earlier:
+            own = [v for v in visits if v.employee_id == departing and v.schedule_date < run.cycle_start
+                   and (v.run_status or "").lower() in ("published","active","current","imported")]
         if not own:
             continue
         old = own[0]
@@ -103,7 +111,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=()):
         past = not future(old)
         survivor = None
         reason = ""
-        if not number or directory[number] != 1 or not run.cycle_start <= old.schedule_date <= run.cycle_end:
+        if not number or directory[number] != 1 or not old.cycle_start <= old.schedule_date <= old.cycle_end:
             state = "Missing evidence"
             reason = "Unreliable store identity"
         elif info["progress"] == "Complete" or normalize_schedule_status(old.status) in PMT_COMPLETED_STATUSES:
@@ -112,6 +120,13 @@ def departure_review(session, run, departing, effective, selected, withdraw=()):
                  for o in items.values() if o["status"] in OPEN):
             state = "Missing evidence"
             reason = "Resolve outstanding order review before moving this visit"
+        elif earlier_only:
+            if other:
+                state, reason = "Possible duplicate", "Review earlier visits in their original run"
+            elif info["open"] and not info["reason"]:
+                state, reason = "Earlier unfinished", "Check the original release and later coverage before a return"
+            else:
+                state, reason = "Missing evidence", info["reason"] or "Check the original run"
         elif other:
             valid = [v for v in other if v.active and v.employee_id != departing and v.employee_id == old.owner
                      and (v.run_status or "").strip().lower() in ("published","active","current","imported")
@@ -151,7 +166,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=()):
         else:
             state = "Ready to schedule"
             reason = "Move existing stop" if items else "Future planning · no released orders"
-        record = dict(id=old.id, store=old.store_number, technician=old.technician, replacement=old.replacement,
+        record = dict(id=old.id, run=old.run, cycle=cycle, original=(old.original_schedule_date or old.schedule_date).isoformat(),
+                      earlier=earlier_only, store=old.store_number, technician=old.technician, replacement=old.replacement,
                       owner=old.owner, team=old.team_id, date=old.schedule_date.isoformat(), stop=old.sequence_number,
                       month=month, state=state, reason=reason, source=source, open=info["open"] if items else None,
                       orders=sorted(o["wo"] for o in items.values() if o["status"] in OPEN),
@@ -171,7 +187,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=()):
     if len(changes) != len(selected) + len(withdraw):
         raise ValueError("The selected visits no longer fit or need review. Scan again.")
     survivors = {c["survivor"] for c in changes}
-    signature = sha256(json.dumps([session.scalar(text("select current_schema()")), run.id, departing, effective, reviewed, [s["id"] for s in options],
+    signature = sha256(json.dumps([session.scalar(text("select current_schema()")), run.id, departing, effective, earlier, reviewed, [s["id"] for s in options],
                                    [(r.id, r.updated_at, r.run_version) for r in stops if r.run == run.id or r.id in survivors]],
                                   default=str,sort_keys=True).encode()).hexdigest()
     return dict(rows=reviewed, changes=changes, signature=signature)

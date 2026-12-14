@@ -2543,7 +2543,7 @@ def departure_response(request, payload):
         if not run or run.status.strip().lower() != "published":
             raise ApiError(404, "Choose a published schedule.")
         try:
-            review = departure_review(session, run, employee, effective, selected, withdraw)
+            review = departure_review(session, run, employee, effective, selected, withdraw, payload.get("earlier") is True)
         except ValueError as exc:
             raise ApiError(409, str(exc)) from None
         if not apply:

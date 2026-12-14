@@ -4,7 +4,7 @@ import { post, useResource, Pending } from './live'
 import { Grid, Pager } from './workflows'
 import SectionActions from './SectionActions'
 
-const columns = {id:'Visit',store:'Store',technician:'Scheduled PMT',date:'Original date',replacement:'Current owner',
+const columns = {id:'Visit',run:'Run',cycle:'Cycle',store:'Store',technician:'Scheduled PMT',original:'Original date',date:'Scheduled date',replacement:'Current owner',
   state:'Decision',open:'Open orders',releases:'Release',orders:'Order numbers',reason:'Reason',other:'Other visits'}
 const states = ['Completed','Already scheduled','Needs reassignment','Possible duplicate','Missing evidence',
   'Conflicting dates','Capacity exceeded','Earlier unfinished','Ready to schedule']
@@ -12,6 +12,7 @@ const states = ['Completed','Already scheduled','Needs reassignment','Possible d
 export default function DepartureReview({ workspace, run, effective, initial, navigate, onExpired, refreshed }) {
   const [expanded,setExpanded] = useState(!!initial)
   const [employee,setEmployee] = useState(initial || '')
+  const [earlier,setEarlier] = useState(false)
   const [selected,setSelected] = useState([])
   const [result,setResult] = useState(null)
   const [busy,setBusy] = useState(false)
@@ -33,7 +34,7 @@ export default function DepartureReview({ workspace, run, effective, initial, na
     try {
       const withdraw = ids.filter(id => result?.rows.find(row => row.id === id)?.survivor)
       const data = await post(root + '/pmt-reconciliation/' + run + '/departure',{
-        employee:Number(employee), effective, selected:ids.filter(id => !withdraw.includes(id)), withdraw,
+        employee:Number(employee), effective, earlier, selected:ids.filter(id => !withdraw.includes(id)), withdraw,
         ...(apply && {confirm:true,signature:result.signature}),
       })
       if (apply) {
@@ -59,8 +60,11 @@ export default function DepartureReview({ workspace, run, effective, initial, na
         <Select label="Departing technician" value={employee} disabled={busy}
           options={[{value:'',label:'Choose a technician'},...staff.data.technicians.map(t => ({value:String(t.employee_id),label:t.technician}))]}
           onChange={id => {reset();setEmployee(id)}}/>
+        <label className="checkbox-row"><input type="checkbox" disabled={busy} checked={earlier}
+          onChange={e => {reset();setEarlier(e.target.checked)}}/>Check earlier months</label>
         <Button variant={selected.length ? 'secondary':'primary'} disabled={busy || !employee} onClick={() => review([])}>Scan remaining work</Button>
       </div> : <Pending error={staff.error}/>}
+      {earlier && <p>Includes earlier published and imported PMT visits this year and the previous half-year cycle. Earlier runs are read-only here. Archived revisions and backlog are outside this scan.</p>}
       {error && <p role="alert">{error}</p>}
       {result && <>
         <div className="filterbar">
@@ -75,7 +79,7 @@ export default function DepartureReview({ workspace, run, effective, initial, na
           ...row,releases:row.releases.join(', '),orders:row.orders.join(', '), other:row.other.join(' · '),
         }))} action={row => row.state === 'Ready to schedule' || row.survivor ? <label className="checkbox-row"> <input type="checkbox" disabled={busy || preview}
           aria-label={(row.survivor ? 'Withdraw duplicate for store ' : 'Move visit for store ') + row.store} checked={selected.includes(row.id)}
-          onChange={event => setSelected(event.target.checked ? [...selected,row.id] : selected.filter(id => id!==row.id))}/>{row.survivor ? 'Withdraw duplicate' : 'Move visit'}</label> : 'Protected'}/>
+          onChange={event => setSelected(event.target.checked ? [...selected,row.id] : selected.filter(id => id!==row.id))}/>{row.survivor ? 'Withdraw duplicate' : 'Move visit'}</label> : row.earlier ? 'Earlier run · review only' : 'Protected'}/>
         {shown.length > 25 && <Pager total={shown.length} page={page} setPage={setPage} allowJump/>}
         {!preview ? <Button variant="primary" disabled={busy || !selected.length} onClick={() => review(selected)}>Preview {selected.length} selected visits</Button> : <>
           <h4>Proposed changes · {result.changes.length}</h4>

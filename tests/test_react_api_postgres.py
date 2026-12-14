@@ -14920,3 +14920,41 @@ def test_rebuild_evidence_guards(api_environment):
         assert client.post(compare,json={**payload,"apply":True}).status_code == 409
         with api_environment.connect() as conn:
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 5
+
+
+def test_departure_previous_cycle(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_departure(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('Previous','2034-07-01','2034-12-31',6,8,'Published',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2034-12-11',1,8,1,3,'PMT','Scheduled',false,now(),now());
+            insert into equipment_reporting_snapshots
+                (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+            values ('2034 H2','Full regional snapshot','Ohio','2034-12-31','Fixture','earlier.xlsx','Data','earlier',1,'{}','Validated');
+            insert into equipment_reporting_work_orders
+            select 3,'old-8',store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                raw_status,status,equipment,priority,vendor,'December',al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders where snapshot_id=2 and wo='fixture-8'
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        scope = dict(employee=1, effective="2035-02-03", earlier=True)
+        scan = client.post(path,json=scope).json()
+        assert len(scan["rows"]) == 11
+        old,new = [r for r in scan["rows"] if r["store"] == "108"]
+        assert old["state"] == "Earlier unfinished" and old["orders"] == ["old-8"]
+        assert new["state"] == "Ready to schedule" and new["orders"] == ["fixture-8"]
+        assert client.post(path,json=dict(scope,selected=[old["id"]])).status_code == 409
+        preview = client.post(path,json=dict(scope,selected=[new["id"]])).json()
+        assert client.post(path,json=dict(scope,selected=[new["id"]],confirm=True,signature=preview["signature"])).is_success
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select employee_id from fp_member.schedule_items where pmt_schedule_run_id=3")) == 1
