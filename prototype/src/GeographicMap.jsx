@@ -62,6 +62,7 @@ export default function GeographicMap({
   onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, showMarkers = true,
   onLine, numberFor, bases = [], clusterStores = false, focusStores = false, clickTolerance,
 }) {
+  const validBases = bases.filter(located)
   const account = React.useContext(PreferenceOwner)
   const [offset, setOffset] = useState(() => {
     const value = preference(account, 'markerOffset')
@@ -354,7 +355,7 @@ export default function GeographicMap({
       {drawing && <label className="checkbox-row"><input type="checkbox" checked={precision} onChange={e => setPrecision(e.target.checked)} />Precision mode</label>}
       <Button type="button" aria-pressed={light} onClick={() => setLight(!light)}>{light ? 'Standard streets' : 'Light streets'}</Button>
       <Button icon={LocateFixed} onClick={() => fit(storeBounds())}>Fit stores</Button>
-      {!!bases.length && <Button onClick={() => fit(storeBounds().extend(L.latLngBounds(bases.map(row => [row.latitude, row.longitude]))))}>Fit stores and bases</Button>}
+      {!!validBases.length && <Button onClick={() => fit(storeBounds().extend(L.latLngBounds(validBases.map(row => [row.latitude, row.longitude]))))}>Fit stores and bases</Button>}
       {!!areas.length && <Button onClick={() => fit(groups.current?.areas.getBounds())}>Fit territories</Button>}
       <Button icon={RotateCcw} onClick={() => home.current ? fit(home.current) : mapRef.current?.setView(FALLBACK_VIEW, 5)}>Reset view</Button>
       <Button icon={Maximize2} onClick={toggleFullscreen}>{full ? 'Exit full screen' : 'Full screen'}</Button>
