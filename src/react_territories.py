@@ -47,6 +47,13 @@ def track_map_changes(session, label):
     track_schedule_changes(session, label, territory=True)
 
 
+def check_technician_team(team, group):
+    # Other is an eligible BET team type. A name match alone must never
+    # convert it into a technician team or reactivate an inactive record.
+    if team and (team.team_type != group or not team.active):
+        raise ValueError(f"Review the inactive or different service team named {team.team_name} before assigning {group} stores.")
+
+
 def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None, change_source=None):
     layer, target, stores = data.get("layer"), data.get("target"), data.get("stores")
     if not isinstance(layer, str) or layer not in LAYERS or (target is not None and (type(target) is not int or target <= 0)):
@@ -107,6 +114,9 @@ def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None,
         current = (source.team_name if layer == "bet" and source else source.full_name if source
                    else previous_team.team_name if previous_team else "Unassigned")
         changes.append((store, current))
+    if changes and recipient and layer != "bet":
+        matching = select(Team).where(Team.team_name == recipient.full_name)
+        check_technician_team(session.scalar(matching.with_for_update() if save else matching), group)
     if save and changes:
         assignee_field = team_field if layer == "bet" else employee_field
         affected = {getattr(store, assignee_field) for store, _ in changes} | {target}
@@ -460,7 +470,8 @@ def calibration_split(session, data, actor):
             continue
         team = teams.get(name)
         area = areas.get(team.id) if team else None
-        if (not name or len(name) > 120 or name in recipients or (team and team.team_type != "Calibration")
+        check_technician_team(team, "Calibration")
+        if (not name or len(name) > 120 or name in recipients
                 or (area and area.employee_id not in (None, person.id))):
             raise ValueError("Resolve duplicate technician names or conflicting team ownership for " + str(name))
         color = (area.color if area else None) or person.color or stable_color(name)
@@ -606,8 +617,7 @@ def refresh_areas(session, data, actor, *, reviewed_rebalance=False, pending=Non
     for employee in employees:
         assigned = by_owner[employee.id]
         team = teams.get(employee.full_name)
-        if team and team.team_type not in (None, "", "Other", group):
-            raise ValueError(f"{employee.full_name} matches a team in another service. Resolve the name before refreshing.")
+        check_technician_team(team, group)
         area = areas.get(team.id) if team else None
         if area and area.employee_id not in (None, employee.id):
             raise ValueError("A matching team area belongs to a different technician. Review the saved areas.")
@@ -672,8 +682,7 @@ def technician_replacement(session, data, actor):
     replacement = by_id.get(target)
     if replacement:
         team = session.scalar(select(Team).where(Team.team_name == replacement.full_name))
-        if team and team.team_type != group:
-            raise ValueError("The replacement name matches another service team. Review team names first.")
+        check_technician_team(team, group)
     query = select(Store).where(getattr(Store, owner) == source).order_by(Store.id)
     stores = session.scalars(query.with_for_update() if save else query).all()
     if not stores:

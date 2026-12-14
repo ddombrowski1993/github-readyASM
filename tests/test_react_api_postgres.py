@@ -13282,3 +13282,23 @@ def test_deferred_availability_in_bet_scheduler(api_environment):
                     response = client.post(path+"/state",json={"action":"adjust", "preview":review,
                         "confirm":True, "reason":"Rain Delay", "deferred_ids":[before["deferred_choices"][0]["id"]]})
                     assert response.status_code == 403
+
+
+@pytest.mark.parametrize("team_type, active", [("Brand Enhancement", True), ("Other", True), ("PMT", False)])
+def test_map_technician_team_collision(api_environment, team_type, active):
+    from src.react_workflows import workspace_session
+    from src.react_territories import assignment_changes
+
+    with api_environment.begin() as conn:
+        conn.execute(text("""insert into fp_member.teams(team_name,team_type,active,created_at,updated_at)
+            values ('Second PMT', :role, :active, now(), now())"""), {"role":team_type,"active":active})
+    with workspace_session(api_environment, "fp_member") as session:
+        row = session.execute(text("select id, updated_at from stores")).one()
+        payload = {"layer":"pmt", "target":2, "confirm":True,
+                   "stores":[{"id":row.id, "version":row.updated_at.isoformat()}]}
+        for save in (False, True):
+            with pytest.raises(ValueError, match="team"):
+                assignment_changes(session, payload, "member", save=save)
+        session.flush()
+        assert session.execute(text("""select team_type,active from teams where team_name='Second PMT'""")).one() == (team_type, active)
+        assert session.execute(text("select assigned_pmt_employee_id,assigned_brand_team_id from stores")).one() == (1,1)
