@@ -3575,10 +3575,54 @@ def equipment_compare_snapshots(request):
         previous = snapshots.get(request.path_params["previous"])
         if previous is None:
             raise ApiError(404, "Reporting snapshot not found.")
-        if (current["id"] == previous["id"] or previous["date"] > current["date"]
+        if ((previous["date"], previous["id"]) >= (current["date"], current["id"])
                 or any(current[key] != previous[key] for key in ("cycle", "scope", "label"))):
             raise ApiError(400, "Choose an earlier or same-date snapshot from the same reporting cycle and scope.")
-        return JSONResponse(workflows.equipment_snapshot_comparison(session, previous, current, filters))
+        detail = None
+        if "assignment" in params:
+            detail = dict(key=params["assignment"], stores=params.get("measure") == "stores",
+                          newly=params.get("change") == "new")
+        result = workflows.equipment_snapshot_comparison(session, previous, current, filters, detail=detail)
+    import pandas as pd
+    title = "Since last report"
+    search = params.get("name", "").strip().casefold()
+    if len(search) > 250:
+        raise ApiError(400, "Use a shorter name.")
+    context = (f"{current['label']} · PMT {current['cycle']} · "
+               + " to ".join(f"{s['file']} #{s['id']} as of {s['date']} uploaded {s['imported_at']}"
+                             for s in (previous, current))
+               + " · " + (", ".join(f"{key}={value}" for key, value in sorted(filters.items())) or "All records")
+               + (f" · Name contains {search}" if search else "")
+               + " · Gain in percentage points = current minus previous completion for matched eligible work. "
+                 "Newly complete reflects status changes between reports. Assignee is not completion credit.")
+    if detail is not None:
+        context += " · " + ("New completions" if detail["newly"] else "Matched") + (" · Stores" if detail["stores"] else " · Orders")
+        tables = {"Comparable orders": pd.DataFrame(result)}
+        page = params.get("page", "1")
+        if not re.fullmatch("[1-9][0-9]{0,6}", page):
+            raise ApiError(400, "Choose a valid detail page.")
+        start = (int(page)-1)*25
+        result = dict(rows=result[start:start+25], total=len(result))
+    else:
+        rows = [row for row in result["changes"] if search in row["technician"].casefold()]
+        result["changes"] = rows
+        columns = {"technician":"Reported assignment", "eligible0":"Previous eligible", "closed0":"Previous done",
+                   "eligible1":"Current eligible", "closed1":"Current done", "matched":"Matched orders",
+                   "before":"Matched previous done", "after":"Matched current done", "gain":"Gain pp", "newly":"Newly complete"}
+        stores = {"technician":"Reported assignment", "stores0":"Previous stores", "done0":"Previous done",
+                  "stores1":"Current stores", "done1":"Current done", "comparable_stores":"Matched stores",
+                  "stores_before":"Matched previous done", "stores_after":"Matched current done",
+                  "stores_gain":"Gain pp", "new_stores":"Newly complete"}
+        frame = pd.DataFrame(rows)
+        tables = {"Work orders": frame.reindex(columns=list(columns)).rename(columns=columns),
+                  "Stores": frame.reindex(columns=list(stores)).rename(columns=stores),
+                  "Scope changes": frame.reindex(columns="technician open orders_per_store added missing uncertain incoming outgoing reopened cancelled unknown".split())}
+    parts = equipment_parts(title, context, tables)
+    if "format" in params:
+        if params["format"] not in EQUIPMENT_EXPORT_LIMITS:
+            raise ApiError(400, "Choose Excel or PDF.")
+        return equipment_document(title, context, tables, params["format"], "snapshot-changes", params, parts)
+    return JSONResponse({**result, "parts": parts})
 
 
 EQUIPMENT_EXPORT_LIMITS = {"pdf": 5000, "xlsx": 125000}

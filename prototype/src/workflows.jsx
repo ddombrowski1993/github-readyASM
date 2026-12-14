@@ -1,3 +1,4 @@
+import EquipmentChanges from './EquipmentChanges'
 import { scheduleReports } from './ScheduleExports'
 import {ToolPage, ToolAction} from './ToolExports'
 import { createPortal } from 'react-dom'
@@ -2889,6 +2890,8 @@ function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpire
         <Select label="Comparison status" value={status} onChange={setStatus}
           options={[{ value: '', label: 'All statuses' }, ...data.filters.status.filter(Boolean)]} />
       </div>
+      <EquipmentChanges key={peer + '?' + params} onExpired={onExpired} data={data}
+        path={path + '/compare/' + peer + '?' + params} previous={peers.find(row => String(row.id) === peer)} current={snapshot} />
       <Grid id="version" rows={data.totals.map(row => ({ ...row, date: row.date.slice(0, 10), completion: percent(row.completion) }))}
         columns={{ version: 'Snapshot', date: 'Data as of', total: 'Work orders', eligible: 'Eligible', closed: 'Completed', open: 'Open',
           accepted: 'Accepted', wip: 'In progress', cancelled: 'Cancelled', unknown: 'Unknown', completion: 'Completion',

@@ -14470,3 +14470,98 @@ def test_remaining_map_browser(api_environment, monkeypatch):
             update equipment_reporting_snapshots set row_count=12;
         """)
     run_browser_workflow(monkeypatch, "remaining_map.cjs")
+
+
+def test_equipment_change_records(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path = fp_member;
+            update equipment_reporting_work_orders set dispatched='January';
+            insert into equipment_reporting_snapshots
+                (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+            values ('2027-H1','Full regional snapshot','Ohio','2027-01-31','Fixture','new.xlsx','Data','new',2,'{}','Validated');
+            insert into equipment_reporting_work_orders
+            select 2,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                   'Closed Complete','Closed Complete',equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders where snapshot_id=1;
+        """)
+    base = "/api/workspaces/3/equipment"
+    path = base + "/2/compare/1"
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        assert client.get(base + "/1/compare/2").status_code == 400
+        report = client.get(path).json()
+        row, = report["changes"]
+        assert row["matched"] == 2 and row["gain"] == 50 and row["stores_gain"] == 100
+        assert row["newly"] == 1 and row["new_stores"] == 1
+        params = {"assignment": row["key"], "change": "new"}
+        item, = client.get(path, params=params).json()["rows"]
+        assert item["wo"] == "WO-open" and item["prior"] == "Accepted" and item["completed_by"] == "Unknown"
+        assert client.get(path, params={**params,"measure":"stores"}).json()["total"] == 2
+        export = {"review":report["parts"]["review"],"format":"xlsx"}
+        workbook = load_workbook(BytesIO(client.get(path,params=export).content))
+        assert workbook["Work orders"].cell(6,9).value == 50
+        assert workbook["Stores"].cell(6,9).value == 100
+        assert client.get(path, params={**export,"name":"Other"}).status_code == 409
+        pdf = client.get(path,params={**params,"format":"pdf"})
+        content = " ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+        assert "WO-open" in content and "WO-complete" not in content
+
+
+@pytest.mark.skipif(os.getenv("FIELD_PLANNER_OPERATIONS_SCALE") != "1", reason="Opt-in 200,402-row scale test")
+def test_operations_scale(api_environment):
+    from time import perf_counter
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path = fp_member;
+            insert into stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+            select (100+i)::text,40+i*.0001,-82.9,1,true,now(),now() from generate_series(2,501) i;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            select 1,date '2027-01-10',i,i,1,1,'PMT','Scheduled',false,now(),now()
+            from generate_series(2,501) i;
+            update equipment_reporting_snapshots set row_count=100202;
+            update equipment_reporting_work_orders set dispatched='January';
+            insert into equipment_reporting_snapshots
+                (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+            values ('2027-H1','Full regional snapshot','Ohio','2027-02-02','Fixture','new.xlsx','Data','scale',100200,'{}','Validated');
+            insert into equipment_reporting_work_orders
+            select v,'fixture-'||i||'-'||num,(100+i)::text,(100+i)::text,'PM','Field Technician','field technician',
+                true,'Ohio','ohio','Region','Director',outcome,outcome,'Ice Maker','','','January','','','',''
+            from generate_series(1,501) i cross join generate_series(1,200) num cross join generate_series(1,2) v
+            cross join lateral (select case when num<=3-v then 'Accepted' else 'Closed Complete' end as outcome) s;
+        """)
+    base = "/api/workspaces/3/"
+    path = base + "published-schedules/1/progress"
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+
+        def timed(label, endpoint, **params):
+            start = perf_counter()
+            response = client.get(endpoint, params=params)
+            print(label, round(perf_counter()-start, 3), "s", len(response.content), "bytes")
+            assert response.is_success
+            return response
+
+        rows = timed("Map", path).json()["rows"]
+        assert len(rows) == 501 and sum(row["open"] for row in rows) == 501
+        assert sum(row["unknown"] for row in rows) == 2
+        report = timed("Checklist filter", path, employee=1, checklist=1).json()
+        assert report["groups"] == {"Review exceptions":3, "Confirmed open work":500}
+        download = timed("Excel", path, employee=1, format="xlsx", review=report["parts"]["review"])
+        sheet = load_workbook(BytesIO(download.content),read_only=True)["Confirmed open work"]
+        assert sheet.max_row == 505
+        assert len({row[7] for row in sheet.iter_rows(min_row=6,values_only=True)}) == 500
+        result = timed("Comparison", base+"equipment/2/compare/1").json()
+        assert result["changes"][0]["newly"] == 501 and result["changes"][0]["matched"] == 100200

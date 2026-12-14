@@ -243,9 +243,10 @@ def equipment_reporting_data(session, snapshot):
     return roster.reconcile(session, prepared, config, index=index)
 
 
-def equipment_snapshot_comparison(session, previous, current, filters):
+def equipment_snapshot_comparison(session, previous, current, filters, *, detail=None):
     before, _ = equipment_reporting_data(session, previous)
     after, config = equipment_reporting_data(session, current)
+    original = (before, after)
     for key in ORG_FILTERS:
         if key in filters:
             before = before[before[key].eq(filters[key])]
@@ -255,8 +256,14 @@ def equipment_snapshot_comparison(session, previous, current, filters):
         if key not in ORG_FILTERS:
             before = before[before[key].eq(value)]
             after = after[after[key].eq(value)]
+    from src.equipment_changes import compare_work
+    selected = (set(before.wo), set(after.wo)) if filters else None
+    changes = compare_work(*original, current["cycle"], detail=detail, selected=selected)
+    if detail is not None:
+        return changes
     thresholds = metrics.Thresholds(**{key: config[key] for key in ("heavy", "low", "gap") if key in config})
     result = metrics.snapshot_comparison(before, after, thresholds)
+    result["changes"] = changes
     result["ranks"] = json_records(result["ranks"])
     result["filters"] = choices
     result["totals"] = json_records(pd.DataFrame([
@@ -275,7 +282,7 @@ def equipment_status_totals(counts):
 
 
 def equipment_history(session, snapshots, current, filters):
-    rows = [row for row in snapshots if row["date"] <= current["date"]
+    rows = [row for row in snapshots if (row["date"], row["id"]) <= (current["date"], current["id"])
             and all(current[key] == row[key] for key in ("cycle", "scope", "label"))]
     resolve = roster.resolver(session, equipment_storage.configuration(session)) if "technician" in filters else None
     counts = equipment_storage.snapshot_history_counts(session, [row["id"] for row in rows], filters, resolve=resolve)
