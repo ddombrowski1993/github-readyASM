@@ -222,6 +222,9 @@ def test_selected_schedule_and_audience(api_environment):
             "gps.other_stops",
         )
         assert rows["gps.overview"][0]["schedule_percent"] == 100
+        for mode, count in (("matched",1),("missing",0),("unmatched",0)):
+            matches = report(client,dict(filters,evidence_filter=mode),"gps.schedule_comparison")
+            assert len(matches["gps.schedule_comparison"]) == count
         assert rows["gps.schedule_comparison"][0]["completion"] == "Scheduled"
         assert rows["gps.visit_details"][0]["assignment"] == "Own"
         assert rows["gps.other_stops"] == []
@@ -644,3 +647,29 @@ def test_chain_legacy_numbers_and_competition():
     assert classify([dict(listing[0],meters=115,retailer_meters=115)])[1]=="Review"
     assert addresses.chain_name("Speedway Lanes") is None
     assert addresses.chain_name("7 Eleven Store")=="7-Eleven"
+
+
+def test_pmt_driving_target(api_environment):
+    migrate(api_environment)
+    with TestClient(create_app(),base_url=ORIGIN,headers={"Origin":ORIGIN}) as client:
+        login(client)
+        seed(client)
+        ok(client.post(GPS+"personal",json={"rules":{"pmt_travel_low":20,"pmt_travel_high":25}}))
+        filters = dict(start="2026-11-20",end="2026-11-20",employee_id="1",preference="personal")
+        def overview(**scope):
+            return report(client,{**filters,**scope},"gps.overview")["gps.overview"][0]
+        row = overview()
+        assert row["driving_target"] == "Above"
+        assert row["travel_ratio_minutes"] == 60 and row["denominator_minutes"] == 120
+        assert overview(service="BET")["driving_target"] == "No target"
+        assert overview(employee_id="")["driving_target"] == "No target"
+        assert overview(end="2026-12-18")["driving_target"] == "Insufficient coverage"
+        for fmt in ("xlsx","pdf"):
+            response = client.post(BASE+"section-export",json=dict(sections=["gps.overview"],filters=filters,format=fmt))
+            assert response.is_success
+            if fmt == "xlsx":
+                book = load_workbook(BytesIO(response.content))
+                assert any("Above" in row for sheet in book for row in sheet.values)
+            else:
+                from pypdf import PdfReader
+                assert "Above" in " ".join(p.extract_text() for p in PdfReader(BytesIO(response.content)).pages)

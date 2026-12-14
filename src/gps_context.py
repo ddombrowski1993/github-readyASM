@@ -22,8 +22,8 @@ SERVICES = {"PMT": "pmt", "Calibration": "calibration", "BET": "brand"}
 def directory(session):
     names = {row["id"]: row["full_name"] for row in react_attendance.employees(session)}
     employees = {
-        row.id: dict(id=row.id, name=names[row.id], active=row.active, team_id=row.team_id, hire=row.hire_date)
-        for row in session.execute(select(Employee.id, Employee.active, Employee.team_id, Employee.hire_date))
+        row.id: dict(id=row.id, name=names[row.id], active=row.active, team_id=row.team_id, hire=row.hire_date, role=row.role)
+        for row in session.execute(select(Employee.id, Employee.active, Employee.team_id, Employee.hire_date, Employee.role))
     }
     teams = dict(session.execute(select(Team.id, Team.team_name).order_by(Team.team_name)).all())
     stores = {row.id: row for row in session.scalars(select(Store).order_by(Store.store_number))}

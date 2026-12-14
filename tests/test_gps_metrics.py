@@ -332,3 +332,26 @@ def test_unlinked_home_is_private_without_establishing_commuting():
     assert report["gps.overview"][0]["miles"] == 9
     assert report["gps.start_finish"][0]["home_base_departure"] is None
     assert report["timeline"][0]["segment"] == "Unclassified"
+
+
+def test_period_driving_share_and_optional_pmt_target():
+    from src.gps_metrics import driving_share
+    report = calc([event(1,0,60,kind="travel"),event(2,60,180),
+                   event(3,1440,30,kind="travel"),event(4,1470,30)],end="2026-11-03")
+    row = report["gps.overview"][0]
+    assert (row["travel_ratio_minutes"],row["denominator_minutes"],row["travel_percent"]) == (90,300,30)
+    rules = validate_rules(dict(pmt_travel_low=20,pmt_travel_high=25))
+    row["coverage"] = "Declared coverage"
+    driving_share(row,rules,True)
+    assert row["driving_target"] == "Above"
+    driving_share(row,rules,False)
+    assert row["driving_target"] == "No target"
+    for value, expected in [(10,"Below"),(20,"Within"),(25,"Within"),(None,"Insufficient coverage")]:
+        row["travel_percent"] = value
+        driving_share(row,rules,True)
+        assert row["driving_target"] == expected
+    with pytest.raises(ValueError):
+        validate_rules({"pmt_travel_low":30,"pmt_travel_high":25})
+    row["travel_percent"] = 10
+    driving_share(row,validate_rules({"pmt_travel_high":25}),True)
+    assert row["driving_target"] == "Within"

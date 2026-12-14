@@ -192,6 +192,7 @@ def _validate(filters):
         "snapshot",
         "focus",
         "assignment",
+        "evidence_filter",
     }
     if (
         not isinstance(filters, dict)
@@ -199,6 +200,8 @@ def _validate(filters):
         or any(type(v) not in (str, int, bool) or len(str(v)) > 256 for v in filters.values())
     ):
         raise ValueError("Check the GPS filters.")
+    if filters.get("evidence_filter") not in (None, "", "unmatched", "missing", "matched", "pending"):
+        raise ValueError("Choose a GPS evidence filter.")
     if filters.get("service", "PMT") not in context.SERVICES:
         raise ValueError("Choose a service comparison.")
     if filters.get("preference", "shared") not in ("personal", "shared"):
@@ -502,9 +505,14 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
         if daily[r["date"]]["coverage"] != "Outside coverage"
         and all(not filters.get(k) or r[k] == filters[k] for k in ("rule", "status", "severity"))
     ]
+    from src.territory_assignments import employee_role_matches
     for name in ("gps.history", "gps.overview", "weekly", "comparison"):
         for summary in results[name]:
             period_coverage(summary, calendar_rows, start, individual=name == "comparison")
+            subject = summary.get("employee_id") if name == "comparison" else employee
+            role = people.get(subject, {}).get("role")
+            metrics.driving_share(summary, rules.get("rules", {}),
+                                  service == "PMT" and bool(role) and employee_role_matches(role, "PMT"))
             date_flags = {
                 r["date"]
                 for r in results["gps.review_flags"]
@@ -604,6 +612,10 @@ def visible_rows(results, key, filters, manager, employee=False):
     if key == "gps.management_notes" and employee:
         raise ValueError("Remove management notes from the employee package.")
     rows = results[key]
+    if key == "gps.schedule_comparison" and filters.get("evidence_filter"):
+        status = {"unmatched":"No qualifying evidence", "missing":"Evidence coverage insufficient",
+                  "matched":"Qualifying evidence", "pending":"Pending scheduled work"}[filters["evidence_filter"]]
+        rows = [r for r in rows if r["evidence"] == status]
     if key in (
         "store_subjects",
         "gps.visit_details",

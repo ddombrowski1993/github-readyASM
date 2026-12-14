@@ -20,6 +20,8 @@ RULES = {
         ("short", "Short visit below", "minutes", 10080, 30),
         ("max_stores", "Maximum stores", "stores", 10000, 4),
         ("max_travel", "Maximum travel", "%", 100, 50),
+        ("pmt_travel_low", "PMT driving share lower bound", "%", 100, 20),
+        ("pmt_travel_high", "PMT driving share upper bound", "%", 100, 25),
         ("max_miles", "Maximum distance", "miles", 10000, 200),
         ("max_idle", "Maximum idle", "minutes", 1500, 60),
         ("max_other", "Maximum other stops", "minutes", 1500, 60),
@@ -84,7 +86,29 @@ def validate_rules(rules):
     if rules.get("min_span") is not None and rules.get("max_span") is not None:
         if rules["min_span"] > rules["max_span"]:
             raise ValueError("Minimum span cannot exceed maximum span.")
+    if rules.get("pmt_travel_low") is not None:
+        if rules.get("pmt_travel_high") is None or rules["pmt_travel_low"] > rules["pmt_travel_high"]:
+            raise ValueError("Enter a PMT upper bound at or above the lower bound.")
     return {key: value for key, value in rules.items() if value is not None}
+
+
+def driving_share(summary, rules, pmt):
+    """Use valid measured minutes already computed for the scoped population."""
+    low = rules.get("pmt_travel_low") if pmt else None
+    high = rules.get("pmt_travel_high") if pmt else None
+    omitted = max(0, (summary.get("observed_days") or 0) - (summary.get("travel_percent_days") or 0))
+    share = summary.get("travel_percent")
+    if high is None:
+        result = "No target"
+    elif share is None or omitted or summary.get("coverage") != "Declared coverage" or summary.get("incomplete_travel"):
+        result = "Insufficient coverage"
+    elif share > high:
+        result = "Above"
+    elif low is not None and share < low:
+        result = "Below"
+    else:
+        result = "Within"
+    summary.update(omitted_travel_days=omitted, driving_target=result, lower_percent=low, upper_percent=high)
 
 
 def _digest(*items):

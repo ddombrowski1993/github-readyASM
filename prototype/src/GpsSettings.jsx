@@ -118,13 +118,14 @@ function Rules({config,save,busy}){
       onChange={v=>{setScope(v);set(config[v]||defaults)}}/>}
     <form onSubmit={e=>{e.preventDefault();save(scope,data)}}>
       <label>Maximum same-place gap in minutes<input type="number" min="0" max="1440" required value={data.gap} onChange={e=>set({...data,gap:Number(e.target.value)})}/></label>
+      <p>PMT driving share uses valid measured travel and stops. The editable 20–25% example is off by default. Enable just the upper bound for a ceiling. Low driving alone does not indicate a performance issue.</p>
       <div className="gps-form">{Object.entries(config.rules).map(([k,r])=>{
         const current=data.rules[k]
         return <div className="gps-rule" key={k}>
           <label><input type="checkbox" checked={current!=null} onChange={e=>value(k,e.target.checked?r.default:null)}/> {r.label} ({r.unit})</label>
           <input type="number" step={['stores','visits'].includes(r.unit)?1:'any'} aria-label={r.label} min={r.min} max={r.max}
             disabled={current==null} value={current??r.default} required onChange={e=>value(k,e.target.value===''?'':Number(e.target.value))}/>
-          {r.unit==='%' && <input aria-label="Travel percentage slider" type="range" disabled={current==null} value={current??r.default}
+          {r.unit==='%' && <input aria-label={k==='max_travel'?'Travel percentage slider':r.label+' slider'} type="range" disabled={current==null} value={current??r.default}
             onChange={e=>value(k,Number(e.target.value))}/>}
         </div>
       })}</div>
