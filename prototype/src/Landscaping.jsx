@@ -1,3 +1,4 @@
+import { useDraftGuard } from './draftGuard'
 import React, { useState } from 'react'
 import { Download, MapPin } from 'lucide-react'
 import GeographicMap, { located } from './GeographicMap'
@@ -32,6 +33,17 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
   React.useEffect(() => rememberView?.(view), [view, rememberView])
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState(null)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  useDraftGuard(() => dirty || saving)
+  function discardEdit() {
+    return !dirty || window.confirm('Discard unsaved landscaping changes for store ' + editing.store_number + '?')
+  }
+  function finishEdit(refresh = false) {
+    setEditing(null)
+    setDirty(false)
+    if (refresh) setRevision(value => value + 1)
+  }
   const [revision, setRevision] = useState(0)
   const base = 'workspaces/' + workspace + '/landscaping'
   const path = base + '?' + new URLSearchParams({ ...filters, q: query, revision })
@@ -42,7 +54,7 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
   return <><h1>Landscaping</h1>
     <details className="panel"><summary>Import landscaping assignments</summary>
       <LandscapingImport path={base + '/import'} onExpired={onExpired} onSaved={() => {
-        setEditing(null); setPage(1); setRevision(value => value + 1)
+        setPage(1); setRevision(value => value + 1)
       }} />
     </details>
     {data && <div className="stats">{[
@@ -60,12 +72,12 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
           options={[{ value: '', label: 'All' }, { value: 'assigned', label: 'Assigned' }, { value: 'unassigned', label: 'Unassigned' }]} />
       </div>
       <form className="filterbar" onSubmit={event => {
-        event.preventDefault(); setQuery(input.trim()); setPage(1); setEditing(null)
+        event.preventDefault(); setQuery(input.trim()); setPage(1)
       }}>
         <label className="select-control">Find store on map<input name="store" maxLength={120}
           value={input} onChange={event => setInput(event.target.value)} /></label>
         <Button type="submit">Find store</Button>
-        <Button type="button" onClick={() => { setInput(''); setQuery(''); setPage(1); setEditing(null) }}>Clear search</Button>
+        <Button type="button" onClick={() => { setInput(''); setQuery(''); setPage(1) }}>Clear search</Button>
       </form>
       <div className="filterbar">
         <label><input type="checkbox" checked={dots || !!query} disabled={!!query} onChange={event => setDots(event.target.checked)} /> Store dots</label>
@@ -79,10 +91,11 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
       {query && <p>Store search includes all active stores in this workspace. Comparison opens the full map.</p>}
       {!query && (filters.vendor || filters.market || (filters.state && state === 'all')) &&
         <p>Vendor, market and custom state names stay private to this view.</p>}
+      {editing && <AssignmentForm key={editing.id} row={editing} vendors={editing.vendors}
+        path={base + '/' + editing.id} onExpired={onExpired} busy={saving} setBusy={setSaving}
+        onChange={setDirty} onClose={reload => { if (discardEdit()) finishEdit(reload) }}
+        onSaved={() => finishEdit(true)} />}
       {data ? <>
-        {editing && <AssignmentForm key={editing.id} row={editing} vendors={data.choices.vendor}
-          path={base + '/' + editing.id} onExpired={onExpired} onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); setRevision(value => value + 1) }} />}
         {data.stores.some(located) ? <GeographicMap title="Landscaping territory map" stores={data.stores} areas={data.areas}
           describe={describe} colorFor={vendorColor} showMarkers={dots || !!query} fitKey={path} />
           : <p>No stores with coordinates match this view.</p>}
@@ -91,7 +104,11 @@ export default function Landscaping({ workspace, onExpired, initialView, remembe
         </li>)}</ul>
         <Grid id="id" rows={data.stores.slice((page - 1) * 25, page * 25)} columns={{ store_number: 'Store', address: 'Address',
           city: 'City', state: 'State', market: 'Market', vendor_label: 'Vendor', landscaping_schedule: 'Landscaping schedule' }}
-          action={row => <Button disabled={unapplied} onClick={() => setEditing(row)}>Edit store {row.store_number}</Button>} />
+          action={row => <Button disabled={unapplied || saving} onClick={() => {
+            if (editing?.id === row.id || !discardEdit()) return
+            setDirty(false)
+            setEditing({...row, vendors:data.choices.vendor})
+          }}>Edit store {row.store_number}</Button>} />
         <Pager page={page} total={data.stores.length} setPage={setPage} />
       </> : <Pending error={error} />}
     </Panel>
@@ -109,6 +126,7 @@ const diagnosticColumns = {
 
 function LandscapingImport({ path, onExpired, onSaved }) {
   const [file, setFile] = useState(null)
+  const [mappings, setMappings] = useState({})
   const [sheets, setSheets] = useState(null)
   const [sheet, setSheet] = useState('')
   const [mapping, setMapping] = useState({})
@@ -116,7 +134,16 @@ function LandscapingImport({ path, onExpired, onSaved }) {
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  useDraftGuard(() => busy || (!!file && !result))
+  function discardUpload() {
+    return !file || !!result || window.confirm('Discard the landscaping workbook and its mappings?')
+  }
+  function replaceFile(next) {
+    if (!discardUpload()) return
+    setFile(next); setMappings({}); setSheets(null); setSheet(''); setMapping({}); setPreview(null); setResult(null); setError('')
+  }
   async function send(stage) {
+    if (busy) return
     setBusy(true)
     setError('')
     const params = new URLSearchParams({ stage, name: file.name, sheet, mapping: JSON.stringify(mapping) })
@@ -144,13 +171,18 @@ function LandscapingImport({ path, onExpired, onSaved }) {
     <div className="filterbar">
       <label className="select-control">Landscaping workbook<input type="file" accept=".xlsx,.xls,.xlsm,.csv" disabled={busy}
         onChange={event => {
-          setFile(event.target.files[0] ?? null); setSheets(null); setPreview(null); setResult(null); setError('')
+          const next = event.target.files[0]
+          event.target.value = ''
+          if (next) replaceFile(next)
         }} /></label>
-      <Button disabled={!file?.size || busy} onClick={() => send('scan')}>Detect worksheets</Button>
+      {file && <span>Selected workbook · {file.name}</span>}
+      {file && !result && <Button disabled={busy} onClick={() => replaceFile(null)}>Cancel landscaping import</Button>}
+      <Button disabled={!file?.size || busy || !!sheets} onClick={() => send('scan')}>Detect worksheets</Button>
     </div>
     {sheets && <div className="filterbar">
       <Select label="Workbook sheet" value={sheet} options={Object.keys(sheets)} disabled={busy}
-        onChange={value => { setSheet(value); setMapping(sheets[value].mapping); setPreview(null) }} />
+        onChange={value => { setMappings(previous => ({ ...previous, [sheet]:mapping }))
+          setSheet(value); setMapping(Object.hasOwn(mappings,value) ? mappings[value] : sheets[value].mapping); setPreview(null) }} />
       <p>Header row {sheets[sheet].header} · {sheets[sheet].rows} rows</p>
       {Object.entries(mappingLabels).map(([key, label]) =>
         <Select key={key} label={'Column for ' + label} value={mapping[key] ?? ''} disabled={busy}
@@ -202,12 +234,12 @@ function ImportIssues({ rows, columns }) {
   </>
 }
 
-function AssignmentForm({ row, vendors, path, onExpired, onClose, onSaved }) {
-  const [busy, setBusy] = useState(false)
+function AssignmentForm({ row, vendors, path, onExpired, onClose, onSaved, onChange, busy, setBusy }) {
   const [stale, setStale] = useState(false)
   const [error, setError] = useState('')
   async function save(event) {
     event.preventDefault()
+    if (busy || stale) return
     const fields = new FormData(event.currentTarget)
     setBusy(true)
     setError('')
@@ -224,8 +256,14 @@ function AssignmentForm({ row, vendors, path, onExpired, onClose, onSaved }) {
       setBusy(false)
     }
   }
-  return <Panel title={'Landscaping assignment for store ' + row.store_number} action={<Button onClick={onClose}>Close</Button>}>
-    <form className="filterbar" onSubmit={save}>
+  return <Panel title={'Landscaping assignment for store ' + row.store_number} action={<Button disabled={busy} onClick={() => onClose(false)}>Close</Button>}>
+    <details open><summary>Edit landscaping assignment</summary>
+    <form onChange={event => {
+      const fields = new FormData(event.currentTarget)
+      onChange(!!fields.get('new_vendor') || fields.get('vendor') !== (row.landscaping_vendor ?? '') ||
+        fields.get('schedule') !== (row.landscaping_schedule ?? ''))
+    }} onSubmit={save}>
+      <fieldset className="filterbar" disabled={busy}>
       <label className="select-control">Assigned vendor<select aria-label="Assigned vendor" name="vendor" defaultValue={row.landscaping_vendor}>
         <option value="">Unassigned</option>
         {vendors.filter(vendor => vendor !== 'Unassigned').map(vendor => <option key={vendor}>{vendor}</option>)}
@@ -234,8 +272,10 @@ function AssignmentForm({ row, vendors, path, onExpired, onClose, onSaved }) {
       <label className="select-control">Landscaping schedule<input name="schedule" maxLength={180}
         defaultValue={row.landscaping_schedule ?? ''} /></label>
       <Button type="submit" disabled={busy || stale} variant="primary">Save landscaping assignment</Button>
+      </fieldset>
     </form>
+    </details>
     {error && <p role="alert">{error}</p>}
-    {stale && <Button onClick={onSaved}>Reload assignment</Button>}
+    {stale && <Button onClick={() => onClose(true)}>Reload assignment</Button>}
   </Panel>
 }
