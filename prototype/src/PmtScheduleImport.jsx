@@ -1,3 +1,4 @@
+import {useDraftGuard} from './draftGuard'
 import React, { useRef, useState } from 'react'
 import { AlertTriangle, CalendarDays, Store, Users } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -9,7 +10,7 @@ const fields = {
   schedule_month: 'Month if no date', sequence_number: 'Stop or sequence', status: 'Status', notes: 'Notes',
 }
 
-export default function PmtScheduleImport({ workspace, onExpired, onSaved, handoff }) {
+export default function PmtScheduleImport({ workspace, onExpired, onSaved, handoff, onPending }) {
   const initialFile = handoff?.file
   const fileInput = useRef(null)
   const [file, setFile] = useState(initialFile || null)
@@ -22,8 +23,15 @@ export default function PmtScheduleImport({ workspace, onExpired, onSaved, hando
   const [error, setError] = useState('')
   const [dirty, setDirty] = useState(false)
   const [page, setPage] = useState(1)
+  React.useEffect(()=>{onPending(!!file); return ()=>onPending(false)}, [file,onPending])
   function change(next) {
     setOptions(next); setConfirmed(false); setAccept(false); setDirty(true); setError(''); setPage(1)
+  }
+  useDraftGuard(()=>!!file)
+  function discard() {
+    if (!window.confirm('Discard this schedule workbook, mappings and preview?')) return
+    change({}); setFile(null); setReview(null); setSaved(null)
+    fileInput.current.value = ''
   }
   async function send(save, params = options) {
     setBusy(true); setError(''); setConfirmed(false)
@@ -54,13 +62,16 @@ export default function PmtScheduleImport({ workspace, onExpired, onSaved, hando
   return <Panel title="Import an existing PMT schedule" subtitle="Create a separate published run from Excel or CSV. Store ownership stays unchanged.">
     {file && file === initialFile && <p>Using the assignment workbook · {file.name} · {options.sheet}</p>}
     <div className="filterbar">
-      <label className="select-control">Schedule workbook<input ref={fileInput} type="file" accept=".xlsx,.xlsm,.xls,.csv"
+      <label className="select-control">Schedule workbook<input ref={fileInput} type="file"
+        onClick={event=>{if(file && !window.confirm('Replace the current workbook and its mappings?')) event.preventDefault()}}
+        accept=".xlsx,.xlsm,.xls,.csv"
         disabled={busy} onChange={e => {
           setFile(e.target.files[0] || null); change({}); setReview(null); setSaved(null)
         }} /></label>
       {file && file !== initialFile && <label className="select-control">Schedule header row<input type="number" min="1" max="30"
         value={options.header_row ?? 1} disabled={busy} onChange={e => change({ sheet: options.sheet,
           header_row: e.target.value === '' ? '' : Number(e.target.value), title: options.title })} /></label>}
+      {file && <Button disabled={busy} onClick={discard}>Discard schedule workbook</Button>}
       <Button variant="primary" disabled={busy || !file} onClick={() => send(false)}>{busy ? 'Processing…' : 'Preview schedule file'}</Button>
     </div>
     {error && <p role="alert">{error}</p>}

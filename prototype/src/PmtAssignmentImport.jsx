@@ -1,3 +1,4 @@
+import {useDraftGuard} from './draftGuard'
 import { useEnabled } from './availability'
 import React, { useRef, useState } from 'react'
 import { MapPin, Store, Users, UserCheck } from 'lucide-react'
@@ -49,6 +50,12 @@ export default function PmtAssignmentImport({ workspace, onExpired, openSchedule
   function change(values) {
     setOptions(values); setChecks({}); setDirty(true); setError('')
   }
+  useDraftGuard(()=>!!file)
+  function discard() {
+    if (!window.confirm('Discard this assignment workbook, mappings and preview?')) return
+    change({}); setFile(null); setReview(null); setSaved(null); setSchedule(null)
+    input.current.value = ''
+  }
   async function send(save, params = options) {
     setBusy(true); setError('')
     try {
@@ -82,8 +89,11 @@ export default function PmtAssignmentImport({ workspace, onExpired, openSchedule
   }
   return <Panel title="Import PMT assignments" subtitle="Review ownership and optional employee updates before saving. Published stops and other service assignments are preserved.">
     <div className="filterbar">
-      <label className="select-control">Assignment workbook<input ref={input} type="file" accept=".xlsx,.xlsm,.xls,.csv" disabled={busy}
+      <label className="select-control">Assignment workbook<input ref={input} type="file"
+        onClick={event=>{if(file && !window.confirm('Replace the current workbook and its mappings?')) event.preventDefault()}}
+        accept=".xlsx,.xlsm,.xls,.csv" disabled={busy}
         onChange={e => { change({}); setFile(e.target.files[0] || null); setReview(null); setSaved(null); setSchedule(null) }} /></label>
+      {file && <Button disabled={busy} onClick={discard}>Discard assignment workbook</Button>}
       <Button variant="primary" disabled={busy || !file} onClick={() => send(false)}>{busy ? 'Processing…' : 'Preview assignments'}</Button>
     </div>
     {error && <p role="alert">{error}</p>}

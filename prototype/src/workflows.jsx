@@ -275,7 +275,8 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   const [serviceYear,setServiceYear] = useState('')
   const [display,setDisplay] = useState('Overall Completion')
   const betBase = 'workspaces/' + workspace + '/bet-services'
-  const enabled = !managed && !overview && service === 'bet' && showCompletion
+  const allowCompletion = useEnabled()('Brand Enhancement')
+  const enabled = allowCompletion && !managed && !overview && service === 'bet' && showCompletion
   const completion = useResource(enabled ? betBase+'?'+new URLSearchParams({
     view:'territories',revision,...(serviceYear && {year:serviceYear})
   }) : null,onExpired)
@@ -350,7 +351,7 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
         onChange={event => setHideUnassigned(!event.target.checked)} /> Show unassigned stores</label>}
       {service !== 'bet' && <label className="checkbox-row"><input type="checkbox" checked={showBases}
         onChange={event => setShowBases(event.target.checked)} /> Show technician home bases and include in map downloads</label>}
-      {service==='bet' && <label className="checkbox-row"><input type="checkbox" checked={showCompletion}
+      {allowCompletion && service==='bet' && <label className="checkbox-row"><input type="checkbox" checked={showCompletion}
         onChange={event=>{setShowCompletion(event.target.checked);setCompletionNotice('')}} /> Show BET service completion halos</label>}
       <MapDownload title={serviceLabels[service] + ' assignments' + (completion.data ? ' · '+completion.data.year+' · '+display : '')}
         filename={service + '_assignment_map.html'} haloFor={haloFor}
