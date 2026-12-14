@@ -486,8 +486,17 @@ def priority_route_context(session, employee_id, start, today):
     return run, territory, priority, handled, target, effective, signature
 
 
-def first_workday(value, avoid_weekends=True, avoid_holidays=True, employee_id=None, avoid_pto=True, *, query):
-    return next(workdays(value, avoid_weekends, avoid_holidays, employee_id, avoid_pto, query=query), value)
+def first_workday(value, avoid_weekends=True, avoid_holidays=True, employee_id=None, avoid_pto=True, *,
+                  query, require_in_month=False):
+    day = next(workdays(value, avoid_weekends, avoid_holidays, employee_id, avoid_pto, query=query), None)
+    # Preserve the legacy caller's fallback. React-generated dates must actually
+    # be available in the proposed month, including on a resumed draft.
+    if require_in_month and (day is None or month_start(day) != month_start(value)):
+        raise RouteConfigurationError(
+            f"No available workday on or after {value:%Y-%m-%d} in {month_label(value)} for technician #{employee_id}. "
+            "Review time off, the monthly target and the selected dates."
+        )
+    return day if day is not None else value
 
 
 def workdays(value, avoid_weekends, avoid_holidays, employee_id, avoid_pto, *, query):

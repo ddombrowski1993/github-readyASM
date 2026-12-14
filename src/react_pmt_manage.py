@@ -389,7 +389,7 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
     if not order:
         raise ValueError("Select stores or enable automatic fill.")
     source = pool[pool["store_id"].isin(order)]
-    day = lru_cache(maxsize=None)(partial(planning.first_workday, query=partial(reader.read_query, session=session)))
+    day = lru_cache(maxsize=None)(partial(planning.first_workday, require_in_month=True, query=partial(reader.read_query, session=session)))
     proposal = planning.manual_add_preview(
         source, order, set(manual), employee, frame.iloc[0]["technician"], start,
         "Manual First + Auto-Fill Remaining" if auto else "Manual Only", capacity, end, first_workday=day,
@@ -560,7 +560,7 @@ def rebuild(session, run_id, data, actor, *, save):
 
     result = rebuild_pmt_employee_from_current_assignments(
         session, run_id, employee, start, capacity, reason, query=query,
-        workday=lru_cache(maxsize=None)(partial(planning.first_workday, query=query)), review=review,
+        workday=lru_cache(maxsize=None)(partial(planning.first_workday, require_in_month=True, query=query)), review=review,
     )
     if "signature" not in preview:
         raise TerritoryConflict("No schedule is available to rebuild.")

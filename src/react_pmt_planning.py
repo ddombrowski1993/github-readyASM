@@ -260,11 +260,18 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     territories = planning.prioritize_territories(assignments, start, history, backlog, priority_owners)
     if receivers or any("direction" in release for release in releases):
         direction = directions
-    workday = lru_cache(maxsize=None)(partial(planning.first_workday, query=query))
+    workday = lru_cache(maxsize=None)(partial(planning.first_workday, require_in_month=True, query=query))
     draft, overflow = planning.build_pmt_draft(
         assignments, start, months, target_values, direction, data.get("avoid_weekends", True) is True,
         data.get("avoid_holidays", True) is True, data.get("avoid_pto", True) is True, mode, territories, workday=workday, query=query,
     )
+    if not draft.empty:
+        outside = draft[draft.schedule_date.map(planning.month_start).ne(draft.month_start)]
+        if not outside.empty:
+            stop = outside.iloc[0]
+            raise planning.RouteConfigurationError(
+                f"{stop.technician} has stops outside {stop.month}. Reduce the monthly target or use a daily stop limit."
+            )
     owner_changes = []
     # Hash the same disambiguated labels as the initial browser response.
     roster = distinguish_technicians(summary.rename(columns={"technician_name": "technician"}))
@@ -660,7 +667,7 @@ def priority_preview(session, data, actor=None):
     run, territory, priority, handled, target, current, signature = planning.priority_route_context(session, employee, start, today)
     query = partial(read_query, session=session)
     history, backlog = planning.pmt_store_history(query)
-    workday = lru_cache(maxsize=None)(partial(planning.first_workday, query=query))
+    workday = lru_cache(maxsize=None)(partial(planning.first_workday, require_in_month=True, query=query))
     distribute = partial(planning.distribute_route_across_months, workday=workday)
     route, overflow = planning.build_priority_route(
         territory, priority, handled, start, target, employee, direction,

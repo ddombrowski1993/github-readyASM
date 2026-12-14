@@ -23,6 +23,40 @@ function Comparison({result}) {
   </>
 }
 
+export function TeamRouteReview({preview, busy, problem, save, close}) {
+  const dialog = React.useRef(null)
+  const [confirmed, confirm] = useState(false)
+  useEffect(()=>{
+    const element=dialog.current
+    element.showModal()
+    return ()=>element.close()
+  },[])
+  const rows=new Map(preview.draft.map(row=>[row.store_id,row]))
+  return <dialog className="excel-options" aria-labelledby="team-order-title" ref={dialog}
+    onCancel={event=>{event.preventDefault();if(!busy) close()}}>
+    <h2 id="team-order-title">Review all routes</h2>
+    <p>{preview.restore?'Restore the original recommendations':'Reverse each original recommendation'} for {preview.route_comparisons.length} technicians.
+      This replaces saved custom orders in the draft. Published schedules and live assignments stay unchanged.</p>
+    {preview.route_comparisons.map(result=><section key={result.employee_id}>
+      <h3>{rows.get(result.stores[0]).technician}</h3>
+      <Comparison result={result}/>
+      <details><summary>Proposed monthly order · {result.stores.length} stores</summary>
+        <ol>{result.stores.map(id=>{
+          const row=rows.get(id)
+          return <li key={id}>{row.schedule_date.slice(0,10)} · Store {row.store_number}</li>
+        })}</ol>
+      </details>
+    </section>)}
+    <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={event=>confirm(event.target.checked)}/>
+      Replace all route choices in this draft</label>
+    {problem && <p role="alert">{problem}</p>}
+    <div className="filterbar">
+      <Button disabled={busy || !confirmed} variant="primary" onClick={save}>Confirm and save all routes</Button>
+      <Button disabled={busy} onClick={close}>Cancel team preview</Button>
+    </div>
+  </dialog>
+}
+
 export default function PmtSequence({rows, owner, choice, target, pending, persisted, begin, preview, save, cancel, busy}) {
   const id = Number(owner)
   const [previous, undo] = useState([])

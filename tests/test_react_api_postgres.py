@@ -13036,3 +13036,43 @@ def test_independent_dashboard_sources(api_environment):
         assert client.get(path+"pmt?travel=1").status_code == 403
         disable(modules.REPORTS)
         assert client.get(path+"readiness").status_code == 403
+
+
+def test_pmt_no_available_workdays(api_environment):
+    from functools import partial
+    from starlette.testclient import TestClient
+    from src import pmt_planning
+    from src.react_api import create_app
+    from src.react_pmt_planning import read_query
+    from src.react_workflows import workspace_session
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.calloff_pto(employee_id,event_date,end_date,event_type,status,created_at,updated_at)
+            values(1,'2030-03-01','2030-03-31','PTO','Approved',now(),now())
+        """)
+    with workspace_session(api_environment, "fp_member") as session:
+        query = partial(read_query, session=session)
+        start = date(2030, 3, 1)
+        assert not list(pmt_planning.workdays(start, True, True, 1, True, query=query))
+        assert pmt_planning.first_workday(start, employee_id=1, query=query) == start
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-planning/"
+    params = {"start":"2030-03","end":"2030-03","default_target":10,
+              "direction":"North to South","technicians":[{"id":1}],"mode":"Monthly schedule with dates"}
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        for action in ("draft", "publish-review", "draft-xlsx"):
+            rejected = client.post(path+action, json=params)
+            assert rejected.status_code == 400 and "No available workday" in rejected.text
+        allowed = client.post(path+"draft", json={**params,"avoid_pto":False})
+        assert allowed.is_success and allowed.json()["draft"][0]["schedule_date"].startswith("2030-03-01")
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+                select (2000+i)::text,40.0+i*0.01,-82,1,true,now(),now() from generate_series(1,30) i
+            """)
+        overflow = client.post(path+"draft", json={**params,"mode":"Monthly schedule with daily stops",
+                                                   "default_target":31,"avoid_pto":False,"avoid_weekends":False,
+                                                   "start":"2030-04","end":"2030-04"})
+        assert overflow.status_code == 400 and "stops outside" in overflow.text

@@ -4,7 +4,7 @@ import { shade } from './assignmentLayer'
 import React, { lazy, Suspense, useState } from 'react'
 import PlanningScope from './PlanningScope'
 import PmtExportReview from './PmtExportReview'
-import PmtSequence from './PmtSequence'
+import PmtSequence, {TeamRouteReview} from './PmtSequence'
 import { ArrowDown, ArrowUp, CalendarDays, GripVertical, MapPin } from 'lucide-react'
 import { Grid, Pager } from './workflows'
 import { api, Pending, post, useResource } from './live'
@@ -188,6 +188,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
   const [review, setReview] = useState(null)
   const [edits, setEdits] = useState([])
   const [choices, setChoices] = useState([])
+  const [teamPreview, setTeamPreview] = useState(null)
   const [pendingRoute, setPendingRoute] = useState(null)
   const [savedRoute, setSavedRoute] = useState(temporary ? null : data.saved_route)
   const [resumed, setResumed] = useState(false)
@@ -234,7 +235,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
   const missingHome = homeBased.filter(row => !row.has_home)
   const missingRelease = selected.some(row => !(stores[row.id] ?? row.stores).length)
   const ready = !missingHome.length && targetsValid && validTarget(Number(target)) && months >= 1 && months <= 12 && !missingRelease
-  function invalidate() { setEditorDirty(false); setChoices([]); setPendingRoute(null); setResumed(false); setDraft(null); setEdits([]); setEditorOpen(false); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
+  function invalidate() { setTeamPreview(null); setEditorDirty(false); setChoices([]); setPendingRoute(null); setResumed(false); setDraft(null); setEdits([]); setEditorOpen(false); setReview(null); setPublishConfirmed(false); setConfirm(false); setNotice(''); setProblem('') }
   function draftParameters() {
     return {
       start, end, mode, direction, default_target: Number(target), use_saved: useSaved, ...options,
@@ -294,16 +295,34 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
       throw error
     }
   }
-  async function saveOrder(item, unfinished=false) {
-    if (savedRoute && !resumed && !window.confirm('Replace your earlier saved route draft for this workspace?')) return
+  const scheduledIds = [...new Set(draft?.draft.map(row=>row.employee_id))]
+  const reversed = scheduledIds.every(id=>choices.some(item=>item.employee_id===id && item.mode==='reverse'))
+  async function previewTeam() {
+    setProblem(''); setBusy(true); setReview(null); setPublishConfirmed(false); setNotice('')
+    const next = scheduledIds.map(employee_id=>({employee_id, mode:reversed?'recommended':'reverse',
+      locked:choices.find(item=>item.employee_id===employee_id)?.locked || []}))
+    try {
+      const result = await post(endpoint+'/draft',{...draftParameters(),edits,route_choices:next,source_version:source})
+      setTeamPreview({...result,restore:reversed,next})
+    } catch(error) {
+      if(error.status===401) onExpired()
+      else setProblem(error.message)
+    } finally {setBusy(false)}
+  }
+  function saveOrder(item, unfinished=false) {
     const next = unfinished ? choices : [...choices.filter(choice=>choice.employee_id!==item.employee_id),item]
+    return saveChoices(next, unfinished ? item : null)
+  }
+  async function saveChoices(next, pending, version) {
+    if (savedRoute && !resumed && !window.confirm('Replace your earlier saved route draft for this workspace?')) return
     setBusy(true); setProblem('')
     try {
       const updated = await post(endpoint+'/save-route',{...draftParameters(),name:effectiveName,edits,
-        ...(unfinished && {pending:item}),route_choices:next,source_version:source,saved_version:savedRoute?.version})
+        ...(pending && {pending}),...(version && {draft_version:version}),route_choices:next,source_version:source,saved_version:savedRoute?.version})
       setSavedRoute(updated.saved_route); setResumed(true); setChoices(next)
       setDraft({...updated,source_version:source})
-      if (unfinished) {
+      setTeamPreview(null)
+      if (pending) {
         setNotice('Custom order saved in progress. Finish and apply the sequence before publishing.')
         return
       }
@@ -526,6 +545,12 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
         <p className="thresholds">Estimated straight-line miles between stores, including links between months. Home travel is excluded. A single stop has no mileage to compare.</p>
         <Grid id="employee_id" rows={draft.routes} columns={{ technician: 'Technician', direction: 'Route choice',
           stops: 'Stops', within: 'Miles within months', miles: 'Full route miles', recommended: 'Recommended route miles' }} />
+      </>}
+      {sequence && !pendingRoute && scheduledIds.length>1 && <>
+        <Button disabled={busy} onClick={previewTeam}>{reversed?'Restore All Original Routes':'Reverse All Routes'}</Button>
+        {teamPreview && <TeamRouteReview preview={teamPreview} problem={problem} busy={busy}
+          close={()=>{setTeamPreview(null);setProblem('')}}
+          save={()=>saveChoices(teamPreview.next,null,teamPreview.draft_version)}/>}
       </>}
       {!!draft.draft.length && <SchedulePreview sequence={sequence} rows={draft.draft} overflow={draft.unscheduled} technicians={data.technicians} months={draft.months} dateField="schedule_date"
         orderField="sequence_number" technicianField="technician" download={downloadDraft} busy={busy || editorOpen || editorDirty}
