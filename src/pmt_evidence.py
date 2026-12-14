@@ -93,20 +93,44 @@ def summarize(orders, reason=None):
 
 
 def schedule_evidence(session, run, history, show_review=True):
-    from src.pmt_equipment_review import action_labels
+    from src.pmt_equipment_review import action_labels, events, latest_decisions
     from src.react_workflows import json_records
 
     frame = get_current_active_pmt_schedule_rows(run["id"], include_completed=True,
                                                 deduplicate=False, session=session)
-    columns = "schedule_item_id schedule_date sequence_number store_id store_number address city state status employee_id technician assigned_technician latitude longitude original_schedule_date".split()
+    columns = "schedule_source schedule_item_id schedule_date sequence_number store_id store_number address city state status employee_id technician assigned_technician latitude longitude original_schedule_date".split()
     rows = json_records(distinguish_technicians(frame).reindex(columns=columns))
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
     visits = Counter(row["store_id"] for row in rows)
     evidence, incomplete = release_evidence(session, history)
-    finals, labels = action_labels(session, history[0])
+    records = events(session, history[0])
+    finals, labels = action_labels(session, history[0], records)
+    confirmed, decisions = latest_decisions(records)
+    links = {}
+    by_id = {r["schedule_item_id"]:r for r in rows}
+    for (period,store), event in decisions.items():
+        details = event.details
+        proposal = details.get("applied")
+        target = by_id.get(details.get("target"))
+        original = by_id.get(details["visit"])
+        if (not proposal or not target or not original or visits[store] != 2
+                or event.snapshot_id != history[0]["id"] or event.run_id != run["id"]
+                or period not in finals or details["final"] != confirmed[period].id
+                or target["schedule_source"] != details["marker"] or target["store_id"] != store
+                or original["store_id"] != store or target["employee_id"] != proposal["employee"]
+                or target["schedule_date"][:10] != proposal["date"]
+                or original["schedule_date"][:10] != details["scheduled"]):
+            continue
+        links[details["target"]] = details
+        links[details["visit"]] = details
     for row in rows:
         number = store_number(row["store_number"])
         orders = sorted(evidence.get(number, {}).values(), key=lambda o: o["wo"]) if number else []
+        link = links.get(row["schedule_item_id"])
+        targeted = link and row["schedule_item_id"] == link["target"]
+        if targeted:
+            orders = [o for o in orders if o["wo"] in link["orders"]]
+            row["covered_visit"] = link["visit"]
         day = (row["original_schedule_date"] or row["schedule_date"])[:10]
         reason = None
         if not number or directory[number] != 1:
@@ -117,8 +141,11 @@ def schedule_evidence(session, run, history, show_review=True):
         elif cycle_for(date.fromisoformat(day)) != history[0]["cycle"]:
             reason = "Outside selected release cycle"
             orders = []
-        elif visits[row["store_id"]] > 1:
+        elif not link and (row["schedule_source"] or "").startswith(("PMT targeted return #","PMT combined #")):
+            reason = "Check linked orders against current evidence"
+        elif visits[row["store_id"]] > 1 and not link:
             reason = "Multiple visits need an explicit order link"
+        row.pop("schedule_source", None)
         row.update(summarize(orders, reason))
         row["outstanding"] = []
         row["final_periods"] = sorted(finals.intersection(row["releases"])) if show_review else []
@@ -126,7 +153,9 @@ def schedule_evidence(session, run, history, show_review=True):
             if order["status"] in (CANCELLED, CLOSED):
                 continue
             action = labels.get((row["store_id"], order["release"], order["wo"]))
-            if order.get("reopened") and not action:
+            if targeted and action == "Already planned":
+                action = None
+            if order.get("reopened") and not action and not targeted:
                 action = "Review correction"
             if action and not show_review:
                 action = "Held for review"
@@ -230,7 +259,7 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
         if (start and day < start) or (end and day > end) or (employee and str(row["employee_id"]) != employee):
             continue
         visit = row["schedule_item_id"]
-        others = [item for item in competing[row["store_id"]] if item.id != visit]
+        others = [item for item in competing[row["store_id"]] if item.id != visit and item.id != row.get("covered_visit")]
         reason = row["reason"]
         held = [o for o in row["outstanding"] if o.get("action")]
         actionable = [o for o in row["outstanding"] if o["status"] in OPEN and not o.get("action")]

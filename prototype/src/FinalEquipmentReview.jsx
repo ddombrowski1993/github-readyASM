@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { useEnabled } from './availability'
 import { Button, Select } from './ui'
 import { Pending, post, useResource } from './live'
 import { EquipmentDownloads, Grid, Pager } from './workflows'
@@ -55,6 +56,7 @@ function ReviewTable({ rows, columns }) {
 }
 
 function Review({ path, onExpired }) {
+  const enabled = useEnabled()
   const [rev,refresh] = useState(0)
   const {data,error} = useResource(path + '&rev=' + rev,onExpired)
   const [busy,setBusy] = useState(false)
@@ -101,7 +103,14 @@ function Review({ path, onExpired }) {
       {r.outstanding.map(o => <p key={o.wo}>{o.wo} · {o.equipment} · {o.status} · Report #{o.source} as of {source.date}</p>)}
       {!!r.unknown_orders.length && <p>Check evidence for {r.unknown_orders.join(', ')}</p>}
       {r.previous && <p>Last review by {r.actor} · {r.previous.reason} {r.previous.responsible} {r.previous.review_date}</p>}
-      {data.final && !warnings.length && r.category !== 'Complete' && <Decision row={r} busy={busy} save={save} />}
+      {r.previous?.applied && <p>Linked visit #{r.previous.target} · {r.previous.applied.technician} · {r.previous.applied.date} · {r.previous.applied.orders.join(', ')}</p>}
+      {data.final && !warnings.length && enabled('Schedule reconciliation') && enabled('PMT Monthly Scheduler') &&
+        ['Approved carryover','Add to existing visit'].includes(r.decision) &&
+        <Revision row={r} path={path} data={data} busy={busy} setBusy={setBusy} onSaved={id => {
+          setMessage('Published schedule revised · Visit #' + id)
+          refresh(n => n+1)
+        }} />}
+      {data.final && !warnings.length && r.category !== 'Complete' && !(r.previous?.applied && r.visits.length) && <Decision row={r} busy={busy} save={save} />}
     </details>)}
   </>
 }
@@ -129,4 +138,43 @@ function Decision({ row, busy, save }) {
     <p>Saving records the decision only. Changes to visits require a separate schedule revision.</p>
     <Button type="submit" disabled={busy}>Save review decision</Button>
   </form>
+}
+
+function Revision({ row, path, data, busy, setBusy, onSaved }) {
+  const [month,setMonth] = useState('')
+  const [preview,setPreview] = useState(null)
+  const [confirmed,setConfirmed] = useState(false)
+  const [error,setError] = useState('')
+  const combine = row.decision === 'Add to existing visit'
+  async function revise(confirm) {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await post(path.replace('?', '/revision?'), {
+        store:row.store_id, month, revision:data.revision, confirm, signature:preview?.signature,
+      })
+      if (result.saved) onSaved(result.target)
+      else setPreview(result)
+    } catch (problem) {
+      setError(problem.message)
+      setPreview(null)
+    } finally { setBusy(false); setConfirmed(false) }
+  }
+  const plan = preview?.proposal
+  return <SectionActions title="Revise monthly schedule"
+    help="Preview the approved orders against current ownership, capacity and other visits. For example, one open order can join an existing stop. Applying creates a recovery snapshot and updates the published route. Earlier visits and territory assignments stay unchanged.">
+    {!combine && <label>Return month <input type="month" max={data.cycle_end.slice(0,7)}
+      value={month} disabled={busy || !!plan} onChange={e => setMonth(e.target.value)} /></label>}
+    {error && <p role="alert">{error}</p>}
+    {!plan ? <Button disabled={busy || (!combine && !month)} onClick={() => revise(false)}>Preview schedule revision</Button> : <>
+      <p>{plan.existing ? 'Add to visit #' + plan.existing : 'Add one return'} · {plan.technician} · {plan.date.slice(0,7)} · Stop {plan.stop}</p>
+      <p>Outstanding orders only · {plan.orders.join(', ')}</p>
+      <p>Monthly stops {plan.before} → {plan.after} · Target {plan.limit} · Travel estimate unavailable</p>
+      <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />Confirm this published schedule revision</label>
+      <div className="filterbar">
+        <Button disabled={busy} onClick={() => {setPreview(null);setConfirmed(false)}}>Cancel revision</Button>
+        <Button variant="primary" disabled={!confirmed || busy} onClick={() => revise(true)}>Apply schedule revision</Button>
+      </div>
+    </>}
+  </SectionActions>
 }

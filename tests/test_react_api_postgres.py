@@ -14886,6 +14886,8 @@ def test_final_review(api_environment):
 def test_final_review_browser(api_environment, monkeypatch):
     seed_review(api_environment)
     install_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update fp_member.pmt_schedule_runs set schedule_mode='Monthly store list only' where id=1")
     run_browser_workflow(monkeypatch, "final_review.cjs")
 
 
@@ -14958,3 +14960,89 @@ def test_departure_previous_cycle(api_environment):
         assert client.post(path,json=dict(scope,selected=[new["id"]],confirm=True,signature=preview["signature"])).is_success
         with api_environment.connect() as conn:
             assert conn.scalar(text("select employee_id from fp_member.schedule_items where pmt_schedule_run_id=3")) == 1
+
+
+def test_targeted_revision(api_environment):
+    check_targeted_revision(api_environment, False)
+
+
+def test_combined_revision(api_environment):
+    check_targeted_revision(api_environment, True)
+
+
+def check_targeted_revision(api_environment, combine):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+
+    seed_review(api_environment)
+    install_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update fp_member.pmt_schedule_runs set schedule_mode='Monthly store list only' where id=1")
+    if combine:
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-04-01',1,2,2,1,'PMT','Scheduled',false,now(),now())
+            """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-carryover/1/equipment/3"
+    path = base+"?month=2027-01"
+    revision = base+"/revision?month=2027-01"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        for action in ("Final","Combine" if combine else "Return"):
+            payload = dict(action=action,confirm=True,revision=client.get(path).json()["revision"],
+                           reason="Cappuccino repair",store=2)
+            if combine and action == "Combine":
+                assert client.post(path,json=dict(payload,action="Return")).status_code == 409
+            assert client.post(path,json=payload).is_success
+        scope = dict(revision=client.get(path).json()["revision"],month="2027-04",store=2)
+        preview = client.post(revision,json=scope).json()
+        assert preview.get("proposal",{}).get("orders") == ["PM-2-12"], preview
+        approval = dict(scope,confirm=True,signature=preview["signature"])
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 5+int(combine)
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=1 where id=2")
+        assert client.post(revision,json=approval).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=2 where id=2")
+            conn.exec_driver_sql("""
+                insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-05-01',1,2,2,2,'PMT','Scheduled',false,now(),now())
+            """)
+        assert client.post(revision,json=approval).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set status='Canceled' where pmt_schedule_run_id=2")
+        saved = client.post(revision,json=approval)
+        assert saved.is_success, saved.text
+        assert client.post(revision,json=approval).status_code == 409
+        assert next(row for row in client.get(path).json()["rows"] if row["store_id"]==2)["decision"] == "Scheduled orders"
+        progress = "/api/workspaces/3/published-schedules/1/progress?snapshot=3&dispatch=1"
+        result = client.get(progress).json()
+        assert [(r["store"],r["orders"]) for r in result["visits"]] == [("102",1)]
+        book = load_workbook(BytesIO(client.get(progress+"&format=xlsx&review="+result["parts"]["review"]).content))
+        values = list(book["Remaining route"].values)
+        assert len(values) >= 6 and "PM-2-12" in values[5]
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=1")) == 6
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                set local search_path=fp_member;
+                insert into equipment_reporting_snapshots
+                    (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+                select cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,'corrected',row_count,validation,status
+                from equipment_reporting_snapshots where id=3;
+                insert into equipment_reporting_work_orders
+                select 4,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                    raw_status,case when wo='PM-2-12' then 'Closed Complete' else status end,equipment,priority,vendor,
+                    dispatched,al,ml,regional_director,zone_vp
+                from equipment_reporting_work_orders where snapshot_id=3;
+            """)
+        corrected = client.get(path.replace("equipment/3","equipment/4")).json()
+        assert next(r for r in corrected["rows"] if r["store_id"] == 2)["decision"] == "Review correction"
+        assert not client.get(progress.replace("snapshot=3","snapshot=4")).json()["visits"]
+        assert client.get(progress+"&format=xlsx&review="+result["parts"]["review"]).status_code == 409

@@ -119,6 +119,8 @@ def required(path, params):
         modules.add(DEFERRED)
     if root == "pmt-carryover" and "equipment" in parts:
         modules.update({"equipment", PUBLISHED})
+        if parts[-1] == "revision":
+            modules.update({RECONCILE, PMT})
     if root == "pmt-reconciliation" and parts[-1] == "departure":
         modules.update({"equipment", PUBLISHED})
     if root == "published-schedules" and parts[-1] == "progress":

@@ -2880,7 +2880,7 @@ def final_equipment_response(request, data):
             actor = confirm_workspace_access(request, session, actor, slug)
             lock_import_writes(session)
             session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_import'))"))
-            session.execute(text("lock table schedule_items, pmt_schedule_runs, employees, stores in share mode"))
+            session.execute(text("lock table schedule_items, pmt_schedule_runs, employees, stores, schedules in share row exclusive mode"))
         run = next((r for r in workflows.published_runs(session) if r["id"] == request.path_params["run"]
                     and r["status"].strip().lower() == "published"), None)
         if not run:
@@ -2888,6 +2888,12 @@ def final_equipment_response(request, data):
         try:
             result = review.review_data(session, run, request.path_params["snapshot"], month)
             if data is not None:
+                if request.url.path.endswith("/revision"):
+                    from src.react_pmt_returns import revision
+                    output = revision(session, result, data, actor["username"])
+                    if output.get("saved"):
+                        session.commit()
+                    return safe_json(output)
                 review.save(session, result, data, actor["username"])
                 session.commit()
                 return safe_json({"saved": True})
@@ -5395,6 +5401,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/pmt-manage/{run:int}/{action}", pmt_manage_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-planning", pmt_planning_properties),
         Route("/api/workspaces/{workspace}/pmt-planning/{operation}", pmt_planning_action, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-carryover/{run:int}/equipment/{snapshot:int}/revision", final_equipment, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover/{run:int}/equipment/{snapshot:int}", final_equipment, methods=["GET", "POST"]),
         Route("/api/workspaces/{workspace}/pmt-carryover", pmt_carryover_view),
         Route("/api/workspaces/{workspace}/pmt-carryover/records", pmt_carryover_records),
