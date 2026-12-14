@@ -2515,9 +2515,12 @@ def departure_response(request, payload):
         raise ApiError(400, "Choose an effective date.") from None
     employee = payload.get("employee")
     selected = payload.get("selected", [])
-    if (type(employee) is not int or not 0 < employee <= 2147483647 or not isinstance(selected, list)
-            or len(selected) > 500 or any(type(i) is not int or i <= 0 for i in selected)
-            or len(set(selected)) != len(selected)):
+    withdraw = payload.get("withdraw", [])
+    if not isinstance(selected, list) or not isinstance(withdraw, list):
+        raise ApiError(400, "Choose the stops to move or withdraw.")
+    ids = selected + withdraw
+    if (type(employee) is not int or not 0 < employee <= 2147483647 or len(ids) > 500
+            or any(type(i) is not int or i <= 0 for i in ids) or len(set(ids)) != len(ids)):
         raise ApiError(400, "Choose the departing employee and up to 500 distinct stops.")
     apply = payload.get("confirm") is True
     with workflows.workspace_session(request.app.state.engine, schema) as session:
@@ -2530,12 +2533,12 @@ def departure_response(request, payload):
         if not run or run.status.strip().lower() != "published":
             raise ApiError(404, "Choose a published schedule.")
         try:
-            review = departure_review(session, run, employee, effective, selected)
+            review = departure_review(session, run, employee, effective, selected, withdraw)
         except ValueError as exc:
             raise ApiError(409, str(exc)) from None
         if not apply:
             return safe_json(review)
-        if not selected or payload.get("signature") != review["signature"]:
+        if not ids or payload.get("signature") != review["signature"]:
             raise ApiError(409, "A current preview is required. Scan again.")
         result = apply_departure(session, run, review, actor["username"], effective)
         session.commit()

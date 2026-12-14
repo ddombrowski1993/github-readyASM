@@ -15,7 +15,7 @@ from src.react_undo import track_schedule_changes
 from src.territory_assignments import employee_role_matches
 
 
-def departure_review(session, run, departing, effective, selected):
+def departure_review(session, run, departing, effective, selected, withdraw=()):
     year = run.cycle_start.year
     start, end = date(year, 1, 1), date(run.cycle_end.year, 12, 31)
     stops = session.execute(text("""
@@ -24,8 +24,10 @@ def departure_review(session, run, departing, effective, selected):
                s.store_number, s.active as store_active, s.service_type, s.assigned_pmt_employee_id as owner,
                s.assigned_pmt_team_id as team_id, e.full_name as technician, e.active, a.full_name as replacement,
                a.active as receiver_active, a.role, a.monthly_pmt_store_target as target,
-               i.updated_at, i.planned_start_time, i.planned_end_time
-        from schedule_items i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+               i.updated_at, i.planned_start_time, i.planned_end_time, i.deferred_work_order_id,
+               i.schedule_source, i.rescheduled_from_item_id, r.cycle_start, r.cycle_end, r.updated_at as run_version,
+               i.completion_notes, sch.status as schedule_status
+        from schedule_items i join schedules sch on sch.id=i.schedule_id left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
         left join stores s on s.id=i.store_id left join employees e on e.id=i.employee_id
         left join employees a on a.id=s.assigned_pmt_employee_id
         where i.work_type='PMT' and i.schedule_date between :start and :end
@@ -37,7 +39,8 @@ def departure_review(session, run, departing, effective, selected):
     capacity, last = Counter(), Counter()
     staff = {}
     for row in stops:
-        if normalize_schedule_status(row.status) in PMT_CANCELED_STATUSES:
+        if (normalize_schedule_status(row.status) in PMT_CANCELED_STATUSES | {"void","voided"}
+                or normalize_schedule_status(row.schedule_status) in PMT_CANCELED_STATUSES | {"snapshot","historical","voided"}):
             continue
         if row.run == run.id and row.employee_id:
             staff[row.employee_id] = row.technician
@@ -64,7 +67,21 @@ def departure_review(session, run, departing, effective, selected):
           and event_date <= :end and coalesce(end_date,event_date) >= :start
     """), {"start":start,"end":end}):
         unavailable[employee].append((first,final))
+    cutoff = max(date.today(), effective)
+
+    def future(visit):
+        if visit.schedule_mode == "Monthly store list only":
+            return visit.schedule_date.replace(day=1) >= cutoff.replace(day=1)
+        return visit.schedule_date >= cutoff
+
+    def ordinary(visit):
+        source = (visit.schedule_source or "").lower()
+        return (normalize_schedule_status(visit.status) in ("scheduled", "rescheduled")
+                and not visit.deferred_work_order_id and not visit.completion_notes
+                and not any(word in source for word in ("return", "split", "locked", "carryover")))
+
     selected = set(selected)
+    withdraw = set(withdraw)
     reviewed, changes = [], []
     for (store, cycle), visits in by_store.items():
         own = [v for v in visits if v.employee_id == departing and v.run == run.id]
@@ -80,7 +97,8 @@ def departure_review(session, run, departing, effective, selected):
         key = old.owner, month
         limit = targets.get(str(old.owner), run.default_monthly_target or old.target or 10)
         monthly = old.schedule_mode == "Monthly store list only"
-        past = month < effective.strftime("%Y-%m") if monthly else old.schedule_date < effective
+        past = not future(old)
+        survivor = None
         reason = ""
         if not number or directory[number] != 1 or not run.cycle_start <= old.schedule_date <= run.cycle_end:
             state = "Missing evidence"
@@ -89,11 +107,20 @@ def departure_review(session, run, departing, effective, selected):
             state = "Completed"
         elif other:
             valid = [v for v in other if v.active and v.employee_id != departing and v.employee_id == old.owner
-                     and (v.run_status or "").lower() in ("published","active","current","imported")
-                     and v.schedule_date >= effective and normalize_schedule_status(v.status) in ("scheduled","rescheduled")]
-            state = "Already scheduled" if len(valid)==len(other)==1 and info["open"] and not info["reason"] else "Possible duplicate"
-            reason = "Keep existing stop" if state == "Already scheduled" else "Check competing visits before moving work"
-        elif past or old.schedule_date < date.today() and not monthly:
+                     and (v.run_status or "").strip().lower() in ("published","active","current","imported")
+                     and v.cycle_start <= v.schedule_date <= v.cycle_end and future(v) and ordinary(v)
+                     and old.store_active and (old.service_type or "Standard") == "Standard"
+                     and employee_role_matches(old.role, "PMT")
+                     and all(period <= v.schedule_date.strftime("%Y-%m") for period in info["releases"])
+                     and (v.schedule_mode == "Monthly store list only" or not any(
+                         first <= v.schedule_date <= final for first, final in unavailable[v.employee_id]))]
+            covered = (len(valid) == len(other) == 1 and info["open"] and not info["reason"]
+                       and len(info["releases"]) == 1 and ordinary(old))
+            state = "Already scheduled" if covered else "Possible duplicate"
+            reason = "Keep existing stop" if covered else "Check competing visits before moving work"
+            if covered and not past:
+                survivor = valid[0]
+        elif past:
             state = "Earlier unfinished" if info["open"] and not info["reason"] else "Missing evidence"
             reason = "Review return decision" if state == "Earlier unfinished" else "Past visit without reliable outcome"
         elif not sources_here and old.schedule_date <= max(effective, date.today()):
@@ -106,7 +133,7 @@ def departure_review(session, run, departing, effective, selected):
               or old.owner == departing or not employee_role_matches(old.role,"PMT")):
             state = "Needs reassignment"
             reason = "Choose an active PMT owner in Areas & Assignments"
-        elif (normalize_schedule_status(old.status) not in ("scheduled","rescheduled") or
+        elif (not ordinary(old) or
               any(period > month for period in info["releases"]) or
               (not monthly and any(first <= old.schedule_date <= final for first,final in unavailable[old.owner]))):
             state = "Conflicting dates"
@@ -121,18 +148,24 @@ def departure_review(session, run, departing, effective, selected):
                       owner=old.owner, team=old.team_id, date=old.schedule_date.isoformat(), stop=old.sequence_number,
                       month=month, state=state, reason=reason, source=source, open=info["open"] if items else None,
                       orders=sorted(o["wo"] for o in items.values() if o["status"] in OPEN),
-                      other=[f"Run #{v.run} · {v.technician} · {v.schedule_date} · {v.status}" for v in other],
+                      other=[f"Run #{v.run} · Visit #{v.id} · {v.technician} · {v.schedule_date} · {v.status}" for v in other],
+                      survivor=survivor.id if survivor else None, releases=info["releases"],
                       before=capacity[key], target=limit)
+        if old.id in withdraw and survivor:
+            record.update(action="Withdraw duplicate", retained_date=survivor.schedule_date.isoformat(),
+                          proposed_stop=survivor.sequence_number, after=capacity[key])
+            changes.append(record)
         if old.id in selected and state == "Ready to schedule":
             capacity[key] += 1
             last[key] += 1
-            record.update(proposed_stop=last[key], after=capacity[key])
+            record.update(action="Move visit", proposed_stop=last[key], after=capacity[key])
             changes.append(record)
         reviewed.append(record)
-    if len(changes) != len(selected):
+    if len(changes) != len(selected) + len(withdraw):
         raise ValueError("The selected visits no longer fit or need review. Scan again.")
-    signature = sha256(json.dumps([run.id, departing, effective, reviewed, [s["id"] for s in options],
-                                   [r.updated_at for r in stops if r.run == run.id]],
+    survivors = {c["survivor"] for c in changes}
+    signature = sha256(json.dumps([session.scalar(text("select current_schema()")), run.id, departing, effective, reviewed, [s["id"] for s in options],
+                                   [(r.id, r.updated_at, r.run_version) for r in stops if r.run == run.id or r.id in survivors]],
                                   default=str,sort_keys=True).encode()).hexdigest()
     return dict(rows=reviewed, changes=changes, signature=signature)
 
@@ -143,13 +176,20 @@ def apply_departure(session, run, review, actor, effective):
     track_schedule_changes(session, "Reassign remaining PMT work", pmt_run=[run.id])
     create_pmt_reconciliation_snapshots(session, ids, f"Effective {effective}", actor=actor)
     items = {item.id:item for item in session.scalars(select(ScheduleItem).where(ScheduleItem.id.in_(ids)))}
+    withdrawn = 0
     for row in changes:
         item = items[row["id"]]
-        item.employee_id = row["owner"]
-        item.team_id = row["team"]
-        item.sequence_number = row["proposed_stop"]
-        session.add(AuditLog(action_type="PMT remaining work reassigned",table_name="schedule_items",record_id=item.id,
+        if row["action"] == "Withdraw duplicate":
+            item.status = "Superseded"
+            withdrawn += 1
+            action = "PMT duplicate withdrawn"
+        else:
+            item.employee_id = row["owner"]
+            item.team_id = row["team"]
+            item.sequence_number = row["proposed_stop"]
+            action = "PMT remaining work reassigned"
+        session.add(AuditLog(action_type=action, table_name="schedule_items", record_id=item.id,
             description=json.dumps(dict(actor=actor, effective=str(effective), run=run.id, decision=row))))
     session.flush()
-    return {"moved":len(ids), "run":run.id}
+    return {"moved": len(ids) - withdrawn, "withdrawn": withdrawn, "run": run.id}
 

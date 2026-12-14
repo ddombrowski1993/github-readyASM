@@ -299,10 +299,10 @@ export default function PmtReconciliation({ workspace, departing, initialRun = '
       {run && data && enabled('equipment') && enabled('Published schedules') && <DepartureReview
         key={run + ':' + data.diagnostics.effective_date} workspace={workspace} run={run} initial={departing}
         effective={data.diagnostics.effective_date} navigate={navigate} onExpired={onExpired}
-        refreshed={(count,owner) => {
+        refreshed={(count,owners,withdrawn) => {
           resetComparison()
-          setResult(<>{count} visits moved. <Button onClick={() => navigate('Published schedules',run,
-            {route:{progress:true,employee:String(owner)}})}>Review updated route</Button></>)
+          setResult(<>{count} visits moved · {withdrawn} duplicates withdrawn. <Button onClick={() => navigate('Published schedules',run,
+            {route:{progress:true,employee:owners.size === 1 ? String([...owners][0]) : ''}})}>Review updated route</Button></>)
           setRevision(value => value+1)
         }}/>}
       {data && <ScanSummary data={data} />}

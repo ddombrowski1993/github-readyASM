@@ -14703,3 +14703,40 @@ def test_departure_ten_obligations(api_environment):
 def test_departure_browser(api_environment, monkeypatch):
     seed_departure(api_environment)
     run_browser_workflow(monkeypatch, "departure.cjs")
+
+
+def test_departure_duplicate_withdrawal(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_departure(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        scope = dict(employee=1, effective="2035-02-03")
+        for ids in ([1], [8], [10], [11]):
+            assert client.post(path,json=dict(scope,withdraw=ids)).status_code == 409
+        request = dict(scope, withdraw=[5])
+        preview = client.post(path,json=request).json()
+        change, = preview["changes"]
+        assert change["action"] == "Withdraw duplicate" and change["survivor"] == 11
+        assert change["orders"] == ["fixture-5"]
+        apply = dict(request, confirm=True, signature=preview["signature"])
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set status='Completed' where id=11")
+        assert client.post(path,json=apply).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set status='Scheduled' where id=11")
+            conn.exec_driver_sql("update fp_member.schedule_items set schedule_source='Targeted return' where id=12")
+        assert client.post(path,json=dict(scope,withdraw=[6])).status_code == 409
+        preview = client.post(path,json=request).json()
+        result = client.post(path,json=dict(apply,signature=preview["signature"]))
+        assert result.json() == {"moved":0,"withdrawn":1,"run":1}
+        assert client.post(path,json=apply).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""select id,status from fp_member.schedule_items where store_id=5
+                and pmt_schedule_run_id=1 order by id""")).all() == [(5,"Superseded"),(11,"Scheduled")]
+            assert conn.scalar(text("""select count(*) from fp_member.schedule_items i join fp_member.pmt_schedule_runs r
+                on r.id=i.pmt_schedule_run_id where i.store_id=5 and r.status='Snapshot' and i.status='Scheduled'""")) == 2
+            assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='PMT duplicate withdrawn'")) == 1

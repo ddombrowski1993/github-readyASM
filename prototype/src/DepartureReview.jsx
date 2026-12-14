@@ -4,8 +4,8 @@ import { post, useResource, Pending } from './live'
 import { Grid, Pager } from './workflows'
 import SectionActions from './SectionActions'
 
-const columns = {store:'Store',technician:'Scheduled PMT',date:'Original date',replacement:'Current owner',
-  state:'Decision',open:'Open orders',orders:'Order numbers',reason:'Reason',other:'Other visits'}
+const columns = {id:'Visit',store:'Store',technician:'Scheduled PMT',date:'Original date',replacement:'Current owner',
+  state:'Decision',open:'Open orders',releases:'Release',orders:'Order numbers',reason:'Reason',other:'Other visits'}
 const states = ['Completed','Already scheduled','Needs reassignment','Possible duplicate','Missing evidence',
   'Conflicting dates','Capacity exceeded','Earlier unfinished','Ready to schedule']
 
@@ -31,12 +31,13 @@ export default function DepartureReview({ workspace, run, effective, initial, na
     if (busy) return
     setBusy(true); setError('')
     try {
+      const withdraw = ids.filter(id => result?.rows.find(row => row.id === id)?.survivor)
       const data = await post(root + '/pmt-reconciliation/' + run + '/departure',{
-        employee:Number(employee), effective, selected:ids,
+        employee:Number(employee), effective, selected:ids.filter(id => !withdraw.includes(id)), withdraw,
         ...(apply && {confirm:true,signature:result.signature}),
       })
       if (apply) {
-        refreshed(data.moved,result.changes[0].owner)
+        refreshed(data.moved,new Set(result.changes.map(row => row.owner)),data.withdrawn)
         setResult(null); setSelected([])
       } else {
         setResult(data); setSelected(ids); setPage(1)
@@ -53,7 +54,7 @@ export default function DepartureReview({ workspace, run, effective, initial, na
   return <>
     <Button aria-expanded={expanded} disabled={busy} onClick={() => setExpanded(!expanded)}>Reassign remaining work</Button>
     {expanded && <SectionActions title="Reassign remaining work" status={'Run #' + run + ' · Effective ' + effective}
-      help="Use this after updating store ownership. Scan the departing technician’s full run. Select only ready visits. For example, a partly completed store keeps its date and only open orders appear on its updated route. The revision leaves assignments and other stops unchanged.">
+      help="Use this after updating store ownership. Scan the departing technician’s full run. Select ready visits to move. For confirmed duplicate work, check both visits and their orders before selecting Withdraw duplicate. For example, a partly completed store keeps its date and only open orders appear on its updated route. The revision leaves assignments and other stops unchanged.">
       {staff.data ? <div className="filterbar">
         <Select label="Departing technician" value={employee} disabled={busy}
           options={[{value:'',label:'Choose a technician'},...staff.data.technicians.map(t => ({value:String(t.employee_id),label:t.technician}))]}
@@ -71,15 +72,16 @@ export default function DepartureReview({ workspace, run, effective, initial, na
           <Button onClick={() => {setHide(!hide);setPage(1)}}>{hide ? 'Show excluded' : 'Hide work already covered'} · {covered.length}</Button>
         </div>
         <Grid columns={columns} id="id" rows={shown.slice((page-1)*25,page*25).map(row => ({
-          ...row,orders:row.orders.join(', '), other:row.other.join(' · '),
-        }))} action={row => row.state === 'Ready to schedule' ? <input type="checkbox" disabled={busy || preview}
-          aria-label={'Move visit for store ' + row.store} checked={selected.includes(row.id)}
-          onChange={event => setSelected(event.target.checked ? [...selected,row.id] : selected.filter(id => id!==row.id))}/> : 'Protected'}/>
+          ...row,releases:row.releases.join(', '),orders:row.orders.join(', '), other:row.other.join(' · '),
+        }))} action={row => row.state === 'Ready to schedule' || row.survivor ? <label className="checkbox-row"> <input type="checkbox" disabled={busy || preview}
+          aria-label={(row.survivor ? 'Withdraw duplicate for store ' : 'Move visit for store ') + row.store} checked={selected.includes(row.id)}
+          onChange={event => setSelected(event.target.checked ? [...selected,row.id] : selected.filter(id => id!==row.id))}/>{row.survivor ? 'Withdraw duplicate' : 'Move visit'}</label> : 'Protected'}/>
         {shown.length > 25 && <Pager total={shown.length} page={page} setPage={setPage} allowJump/>}
         {!preview ? <Button variant="primary" disabled={busy || !selected.length} onClick={() => review(selected)}>Preview {selected.length} selected visits</Button> : <>
-          <h4>Proposed moves · {result.changes.length}</h4>
-          <Grid id="id" rows={result.changes} columns={{store:'Store',technician:'From',replacement:'To',date:'Date retained',
+          <h4>Proposed changes · {result.changes.length}</h4>
+          <Grid id="id" rows={result.changes.map(row => ({...row,orders:row.orders.join(', '), other:row.other.join(' · ')}))} columns={{action:'Action',id:'Visit',store:'Store',technician:'From',replacement:'To',date:'Original date',orders:'Outstanding orders',other:'Keep existing stop',
             stop:'Original stop',proposed_stop:'New stop',before:'Receiver before',after:'Receiver after',target:'Monthly target'}}/>
+          {result.changes.some(row => row.survivor) && <p role="alert">Confirm that the retained visits cover every listed order. Withdrawal marks the original visit superseded. Leave split visits and separate returns out of this selection.</p>}
           <p>Applying saves a snapshot and revises this published schedule. Ownership and other visits remain unchanged. Travel estimate unavailable.</p>
           <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)}/>Confirm these remaining visits</label>
           <div className="filterbar">
