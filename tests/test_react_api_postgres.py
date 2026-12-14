@@ -12564,8 +12564,17 @@ def test_draft_route_sequences(api_environment, monkeypatch):
         assert post("save-route",pending=custom).status_code == 409
         params["saved_version"] = both["version"]
         assert post("publish-new-cycle",confirm=True,signature=unedited["signature"]).status_code == 409
+        assert post("publish-review").status_code == 409
+        assert post("save-route",pending=custom).status_code == 409
         params["route_choices"] = [{**custom,"stores":filled["stores"]}]
-        updated = post("save-route").json()
+        assert post("save-route",applied_employee=1).status_code == 409
+        assert client.get(base[:-1]).json()["saved_route"] == both
+        one = post("save-route",pending=another,applied_employee=1).json()["saved_route"]
+        assert one["pending"] == another and "other_pending" not in one
+        params["saved_version"] = one["version"]
+        assert post("publish-review").status_code == 409
+        params["route_choices"].append({**another,"stores":[row["store_id"] for row in route(generated,2)]})
+        updated = post("save-route",applied_employee=2).json()
         saved_route = updated["saved_route"]
         assert client.get(base[:-1]).json()["saved_route"] == saved_route
         assert post("save-route").status_code == 409
@@ -12576,7 +12585,13 @@ def test_draft_route_sequences(api_environment, monkeypatch):
         assert client.post(base+"draft",json=saved_route["inputs"]).json()["draft"] == updated["draft"]
         assert [row["store_id"] for row in route(updated)] == filled["stores"]
         params["saved_version"] = saved_route["version"]
+        assert post("publish-review",route_choices=[]).status_code == 409
+        assert post("publish-new-cycle",route_choices=[],draft_version=generated["draft_version"],
+                    confirm=True,signature=unedited["signature"]).status_code == 409
+        assert client.get(base[:-1]).json()["saved_route"] == saved_route
         params["draft_version"] = updated["draft_version"]
+        assert post("publish-review",saved_version=pending["version"]).status_code == 409
+        assert post("publish-review",pending=custom).status_code == 400
         assert post(source_version="stale").status_code == 409
         expected = [row["store_number"] for row in route(updated)]
         filters = {"map_employee":1,"map_start":"2030-03","map_end":"2030-04"}

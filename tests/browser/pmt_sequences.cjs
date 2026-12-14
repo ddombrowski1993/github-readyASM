@@ -182,6 +182,12 @@ const assert=require('node:assert/strict')
    await p.getByText(/2 mapped · 0 without usable coordinates · 2 hidden/).waitFor()
    await button('Highlight store '+order(changed)[0]).click()
    await p.getByText(/4 mapped · 0 without usable coordinates · 0 hidden/).waitFor()
+   const reviewed=await operation('publish-review','Review new cycle')
+   assert.deepEqual(order(reviewed),order(changed))
+   await label('Confirm publishing this cycle and archiving reviewed unfinished overlaps').check()
+   await operation('publish-new-cycle','Publish new cycle')
+   await p.getByText(/Published PMT run #/).waitFor()
+   assert.equal(await button('Resume saved draft').count(),0)
    assert.deepEqual(errors,[])
  } catch(e) { console.error(await p.locator('[role=alert]').allTextContents()); throw e }
  finally { await browser.close() }

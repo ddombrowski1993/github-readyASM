@@ -3260,7 +3260,8 @@ def process_pmt_planning(request, data, upload=None, context=None):
                 if not discard:
                     react_pmt_routes.validate_pending(data, result["draft"])
                 key = react_pmt_routes.draft_key(actor, request.path_params["workspace"])
-                result["saved_route"] = react_pmt_routes.store(session, key, data, discard)
+                result["saved_route"] = react_pmt_routes.store(
+                    session, key, data, discard, draft_version=result.get('draft_version'))
                 session.commit()
                 return JSONResponse(result)
             variant = operation.removeprefix("draft-")
@@ -3273,16 +3274,19 @@ def process_pmt_planning(request, data, upload=None, context=None):
                 return Response(content, media_type=mime, headers={
                     "Content-Disposition": f"attachment; filename={name}.{extension}",
                 })
-            if operation == "publish-review":
-                return JSONResponse(preview(review=True))
-            if operation in {"publish-" + action for action in react_pmt_planning.PUBLISH_ACTIONS}:
-                if operation != "publish-" + str(data.get("publication", "new-cycle")):
+            if operation == "publish-review" or operation in {"publish-" + action for action in react_pmt_planning.PUBLISH_ACTIONS}:
+                review_only = operation == "publish-review"
+                if not review_only and operation != "publish-" + str(data.get("publication", "new-cycle")):
                     raise ApiError(400, "Review the chosen publication option before saving.")
-                if data.get("saved_version"):
+                if "pending" in data or "other_pending" in data:
+                    raise ApiError(400, "Finish the custom sequences before reviewing publication.")
+                if "saved_version" in data:
                     from src import react_pmt_routes
 
                     key = react_pmt_routes.draft_key(actor, request.path_params["workspace"])
-                    react_pmt_routes.store(session, key, data, discard=True, publishing=True)
+                    react_pmt_routes.check_publication(session, key, data, consume=not review_only)
+                if review_only:
+                    return JSONResponse(preview(review=True))
                 return JSONResponse(preview(actor=actor["email"] or actor["username"]))
             if operation == "locate":
                 return JSONResponse(react_pmt_planning.locate(session, data))

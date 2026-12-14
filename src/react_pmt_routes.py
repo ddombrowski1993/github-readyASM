@@ -167,17 +167,60 @@ def validate_pending(data, rows):
         require_subset(item.get("locked", []), pool)
 
 
-def store(session, key, data, discard=False, publishing=False):
-    import json
+def unfinished(record):
+    if not record or not record.get("pending"):
+        return set()
+    return {item["employee_id"] for item in [record["pending"], *record.get("other_pending", [])]}
+
+
+def check_transition(prior, data):
+    # Older clients can send just the active order. Never infer that the
+    # omitted technicians were finished from their last applied choices.
+    if not unfinished(prior) or data.get("replace_saved") is True:
+        return
+    missing = unfinished(prior) - unfinished(data)
+    if not missing:
+        return
+    applied = data.get("applied_employee")
+    if (type(applied) is not int or missing != {applied} or not any(
+            item["employee_id"] == applied and item["mode"] == "custom"
+            for item in data.get("route_choices", []))):
+        raise TerritoryConflict("Keep all unfinished technician orders, or apply the completed sequence first.")
+
+
+def locked_draft(session, key, data):
     from sqlalchemy import text
-    from uuid import uuid4
 
     session.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
     prior = stored(session, key)
     if data.get("saved_version") != (prior or {}).get("version"):
         raise TerritoryConflict("Another session changed this route draft. Reload and review the saved version.")
-    if publishing and prior and prior.get("pending"):
-        raise TerritoryConflict("Finish the saved custom sequence before publishing this draft.")
+    return prior
+
+
+def check_publication(session, key, data, *, consume=False):
+    from sqlalchemy import text
+
+    prior = locked_draft(session, key, data)
+    if not prior or unfinished(prior):
+        raise TerritoryConflict("Finish every saved custom sequence before publishing this draft.")
+    # Old records predate the output digest. Their saved inputs remain authoritative.
+    matches = (data.get("draft_version") == prior["draft_version"] if prior.get("draft_version") else
+               all(data.get(field, []) == prior["inputs"].get(field, []) for field in
+                   ("route_choices", "edits", "source_version")))
+    if not matches:
+        raise TerritoryConflict("Resume the saved route draft and review its exact stop order before publishing.")
+    if consume:
+        # Runs inside the publication transaction. A rejected publish rolls back this deletion.
+        session.execute(text("delete from public.app_metadata where metadata_key=:key"), {"key": key})
+
+
+def store(session, key, data, discard=False, *, draft_version=None):
+    import json
+    from sqlalchemy import text
+    from uuid import uuid4
+
+    prior = locked_draft(session, key, data)
     if discard:
         if not prior:
             raise TerritoryConflict("This route draft is no longer available.")
@@ -185,10 +228,11 @@ def store(session, key, data, discard=False, publishing=False):
         return None
     if not data.get("source_version"):
         raise ValueError("Generate a draft before saving route choices.")
+    check_transition(prior, data)
     inputs = {field: data[field] for field in DRAFT_KEYS if field in data}
     for field in ("receivers", "edits", "route_choices"):
         inputs.setdefault(field, [])
-    result = {"version": uuid4().hex, "inputs": inputs}
+    result = {"version": uuid4().hex, "inputs": inputs, "draft_version": draft_version}
     if data.get("pending") is not None:
         result["pending"] = data["pending"]
         if data.get("other_pending"):

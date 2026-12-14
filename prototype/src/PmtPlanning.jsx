@@ -315,14 +315,15 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
     const next = unfinished ? choices : [...choices.filter(choice=>choice.employee_id!==item.employee_id),item]
     const outstanding = unfinishedRoutes.filter(route=>route.employee_id!==item.employee_id)
     if (unfinished) outstanding.unshift(item)
-    return saveChoices(next, outstanding)
+    return saveChoices(next, outstanding, undefined, unfinished ? undefined : item.employee_id)
   }
-  async function saveChoices(next, [pending, ...other_pending], version) {
-    if (savedRoute && !resumed && !window.confirm('Replace your earlier saved route draft for this workspace?')) return
+  async function saveChoices(next, [pending, ...other_pending], version, applied_employee) {
+    const replace = !!savedRoute && !resumed
+    if (replace && !window.confirm('Replace your earlier saved route draft for this workspace, including any unfinished technician orders?')) return
     setBusy(true); setProblem('')
     try {
       const updated = await post(endpoint+'/save-route',{...draftParameters(),name:effectiveName,edits,
-        ...(pending && {pending,other_pending}),...(version && {draft_version:version}),route_choices:next,source_version:source,saved_version:savedRoute?.version})
+        applied_employee, replace_saved:replace, ...(pending && {pending,other_pending}),...(version && {draft_version:version}),route_choices:next,source_version:source,saved_version:savedRoute?.version})
       setSavedRoute(updated.saved_route); setResumed(true); setChoices(next)
       setDraft({...updated,source_version:source})
       setTeamPreview(null)
@@ -977,7 +978,7 @@ function SchedulePreview({ sequence, rows, overflow = [], technicians = [], date
   const filters = { map_employee: Number(selectedOwner), map_start: start, map_end: end }
   return <>
     <div className="map-selection">
-      <Select label="Preview technician" disabled={busy || (!!sequence?.pending && !sequence.persisted)}
+      <Select label="Preview technician" disabled={!!sequence?.pending && (busy || !sequence.persisted)}
         value={selectedOwner} options={[
           ...(!sequence?.pending ? [{ label: 'All technicians', value: '' }] : []),
           ...Array.from(names, ([value, name]) => ({ value, label:name +
