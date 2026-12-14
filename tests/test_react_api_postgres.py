@@ -15046,3 +15046,58 @@ def check_targeted_revision(api_environment, combine):
         assert next(r for r in corrected["rows"] if r["store_id"] == 2)["decision"] == "Review correction"
         assert not client.get(progress.replace("snapshot=3","snapshot=4")).json()["visits"]
         assert client.get(progress+"&format=xlsx&review="+result["parts"]["review"]).status_code == 409
+
+
+def test_staffing_balance(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_review(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/map/scenarios"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update employees set monthly_pmt_store_target=1;
+            update stores set assigned_pmt_employee_id=1;
+        """)
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        def call(action, plan=None, status=200, **fields):
+            response = client.post(path,json={**(plan or {}),**fields,"action":action})
+            assert response.status_code == status,response.text[:300]
+            return response.json()
+        current = call("create",initial="live",name="Staffing")
+        current = call("staffing",current,date="2027-03-01",person=1,limit=0)
+        assert len(call("view",current)["changes"]) == 5
+        assert call("review",current)["blocked"]
+        assert not call("balance",current,objective="coverage",people=[2])["moves"]
+        assert len(call("balance",current,objective="coverage",stores=[1,2])["moves"]) == 3
+        preview = call("balance",current,objective="coverage")
+        assert len(preview["moves"]) == 4 and len(preview["unresolved"]) == 1
+        choice = dict(objective="coverage",signature=preview["signature"],selected=[r["id"] for r in preview["moves"][:2]])
+        call("accept-balance",current,status=400,**{**choice,"selected":[99]})
+        partial = call("accept-balance",current,**choice)
+        assert sum(r["target"] == 2 for r in call("view",partial)["stores"]) == 2
+        call("accept-balance",current,status=409,**choice)
+        undo = call("undo-planning",partial)
+        assert all(r["target"] is None for r in call("view",undo)["stores"])
+        current = call("staffing",undo,date="2027-03-01",person=2,limit=5)
+        preview = call("balance",current,objective="coverage")
+        saved = call("accept-balance",current,objective="coverage",signature=preview["signature"],selected=[1,2,3,4,5])
+        assert not call("review",saved)["blocked"]
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.stores where assigned_pmt_employee_id=1")) == 5
+            assert conn.scalar(text("select count(*) from fp_member.employees where active")) == 2
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 5
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_staffing_browser(api_environment, monkeypatch):
+    seed_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.employees set monthly_pmt_store_target=1;
+            update fp_member.stores set assigned_pmt_employee_id=1;
+        """)
+    run_browser_workflow(monkeypatch, "scenario_staffing.cjs")

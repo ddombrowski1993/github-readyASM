@@ -370,7 +370,7 @@ function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCo
   return <>{rosterPanels}<h1 ref={mapStart}>Areas &amp; Assignments</h1>
     <p>Select stores, choose a technician or team, then review and confirm the service assignment. Store ownership stays with the workspace.</p>
     <Button destination="Stores" onClick={()=>navigate('Stores','',{view:'ownership'})}>ASM Ownership</Button>
-  <Suspense fallback={<Pending/>}><TerritoryScenarios key={path} path={path} live={data} onExpired={onExpired} refresh={refresh}
+  <Suspense fallback={<Pending/>}><TerritoryScenarios key={path} openPage={navigate} path={path} live={data} onExpired={onExpired} refresh={refresh}
     initialLayer={service} locked={Boolean(editor)||teamDrawing}>
   <ToolPage group="maps" workspace={workspace} filters={{service,q:query,employee,hideUnassigned,includeUnassigned}}
     names={['mapped','layer','unassigned','summary','coverage','missing','audit','consolidated','detailed',...(service==='bet'?[]:['locations'])]}>

@@ -180,13 +180,13 @@ export function PackagePreview({data}) {
   </>
 }
 
-export default function PmtReconciliation({ workspace, departing, initialRun = '', rememberRun, navigate, onExpired }) {
+export default function PmtReconciliation({ workspace, effective, departing, initialRun = '', rememberRun, navigate, onExpired }) {
   const enabled = useEnabled()
   const local = new Date()
   const today = new Date(local.getTime() - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
-  const [date, setDate] = useState(today)
+  const [date, setDate] = useState(effective || today)
   const [run, setRun] = useState(initialRun)
-  const [preset, setPreset] = useState('today')
+  const [preset, setPreset] = useState(effective ? '' : 'today')
   const [filters, setFilters] = useState(initialFilters)
   const [snapshot, setSnapshot] = useState('')
   const [reason, setReason] = useState('Territory realignment after PMT assignment changes')

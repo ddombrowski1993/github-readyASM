@@ -1,0 +1,188 @@
+"""Scenario-only staffing assumptions and deterministic, selectable assignment proposals."""
+from collections import Counter
+from datetime import date
+
+from sqlalchemy import text
+
+from src.react_scenarios import Conflict, base_distance, digest, label, optional_date, state
+
+
+def settings(plan):
+    return plan.get("staffing", {"limits":{}, "removed":[], "date":""})
+
+
+def remember(plan):
+    plan["undo"] = dict(owners=plan["owners"].copy(), base=plan["base"].copy(), staffing=settings(plan))
+
+
+def simulate(plan, roster, data):
+    person = data.get("person")
+    if type(person) not in (str,int) or person not in roster:
+        raise ValueError("Choose an eligible scenario recipient.")
+    start = optional_date(data)
+    if not start:
+        raise ValueError("Enter a planning date.")
+    limit = data.get("limit")
+    if type(limit) is not int or not 0 <= limit <= 10000:
+        raise ValueError("Enter available capacity from 0 to 10,000 stores.")
+    remember(plan)
+    prior = settings(plan)
+    removed = [p for p in prior["removed"] if p != person]
+    if not limit:
+        removed.append(person)
+        for key, owner in plan["owners"].items():
+            if owner == person:
+                plan["owners"][key] = None
+    plan["staffing"] = dict(date=start, limits={**prior["limits"],str(person):limit}, removed=removed)
+
+
+def workload(session, day):
+    from src.pmt_evidence import sources, group_sources, release_evidence, summarize
+    groups = group_sources(sources(session,dict(cycle_start=day,cycle_end=day)))
+    if len(groups) != 1:
+        return {}, None
+    history, = groups
+    rows, incomplete = release_evidence(session, history)
+    if incomplete:
+        return {}, None
+    counts = {}
+    for number, items in rows.items():
+        result = summarize(list(items.values()))
+        if not result["reason"]:
+            counts[number] = result["open"]
+    return counts, history[0]
+
+
+def balance(session, stores, layer, plan, roster, data, equipment, published):
+    from src.equipment_reporting import store_number
+
+    objective = data.get("objective")
+    if objective not in ("coverage","capacity","distance","orders"):
+        raise ValueError("Choose a balancing objective.")
+    config = settings(plan)
+    start = date.fromisoformat(optional_date(data) or config["date"] or date.today().isoformat())
+    end = date(start.year,6,30) if start.month <= 6 else date(start.year,12,31)
+    months = end.month - start.month + 1
+    orders, source = workload(session, start) if layer == "pmt" and equipment else ({},None)
+    if objective == "orders" and not orders:
+        raise ValueError("Balancing by orders requires one reliable equipment series for the planning cycle.")
+    locked = data.get("people",[])
+    fixed = data.get("stores",[])
+    regions = data.get("regions",[])
+    if (not isinstance(locked,list) or any(type(p) not in (int,str) or p not in roster for p in locked)
+            or not isinstance(fixed,list) or any(type(i) is not int or str(i) not in stores for i in fixed)
+            or not isinstance(regions,list) or any(not isinstance(s,str) for s in regions)):
+        raise ValueError("Review locked recipients, stores and states.")
+    blocked = set(locked) | set(config["removed"])
+    limits = {}
+    for person, info in roster.items():
+        target = info.get("target")
+        limit = config["limits"].get(str(person))
+        if limit is None and layer == "pmt" and target:
+            limit = target * months
+        if info.get("date") and info["date"] > start.isoformat():
+            limit = 0
+        limits[person] = limit
+    if layer != "bet":
+        absent = session.scalars(text("""
+            select employee_id from calloff_pto where event_date <= :first and coalesce(end_date,event_date) >= :last
+              and lower(trim(status))='approved'
+        """),dict(first=start,last=end))
+        for identifier in absent:
+            if identifier in limits:
+                limits[identifier] = 0
+    owners = {k:plan["owners"].get(k,state(s,layer)[0]) for k,s in stores.items()}
+    numbers = Counter(store_number(s.store_number) for s in stores.values())
+    weights = {k:orders.get(store_number(s.store_number)) if numbers[store_number(s.store_number)] == 1 else None
+               for k,s in stores.items()}
+    loads = Counter(owners.values())
+    initial = loads.copy()
+    totals = Counter()
+    for key, person in owners.items():
+        totals[person] += weights[key] or 0
+    prior_totals = totals.copy()
+    scheduled = None
+    if layer == "pmt" and published:
+        scheduled = Counter(session.scalars(text("""
+            select i.store_id from schedule_items i join pmt_schedule_runs r on i.pmt_schedule_run_id=r.id
+            where i.work_type='PMT' and lower(trim(r.status))='published'
+              and lower(trim(i.status)) in ('scheduled','rescheduled') and i.schedule_date between :start and :end
+        """), dict(start=start,end=end)))
+    remaining = {p:(limit or 0)-loads[p] for p,limit in limits.items() if p not in blocked}
+    suggestions, exceptions = [], []
+    for key in sorted(stores,key=lambda k:(owners[k] is not None,-(weights[k] or 0),int(k))):
+        store = stores[key]
+        old = owners[key]
+        excess = old not in roster or (limits.get(old) is not None and loads[old] > limits[old])
+        reason = None
+        if old in blocked or store.id in fixed or store.state in regions:
+            reason = "Locked assignment"
+        elif objective == "orders" and weights[key] is None:
+            reason = "Missing order coverage"
+        elif not excess and objective == "coverage":
+            continue
+        elif old is not None and old in roster and limits.get(old) is None:
+            reason = "Capacity unavailable"
+        if reason:
+            if excess or reason != "Locked assignment":
+                exceptions.append(dict(store=store.store_number,reason=reason))
+            continue
+        prior = base_distance(roster.get(old,{}),store)
+        candidates = []
+        for person, room in remaining.items():
+            if room <= 0 or person == old:
+                continue
+            miles = base_distance(roster[person],store)
+            ratio = (loads[person]+1)/limits[person]
+            if objective == "distance":
+                if miles is None or (not excess and (prior is None or miles >= prior)):
+                    continue
+                score = miles
+            elif objective == "orders":
+                score = totals[person] + weights[key]
+                if not excess and score >= totals[old]:
+                    continue
+            else:
+                score = ratio
+                if not excess and ratio >= loads[old]/limits[old]:
+                    continue
+            candidates.append((score,miles if miles is not None else float("inf"),str(person),person))
+        if not candidates:
+            if excess:
+                exceptions.append(dict(store=store.store_number,reason="No eligible capacity or location"))
+            continue
+        target = min(candidates)[-1]
+        miles = base_distance(roster[target],store)
+        suggestions.append(dict(id=store.id,store=store.store_number,source=old,target=target,
+            before=label(roster,old),after=label(roster,target),orders=weights[key],
+            visits=scheduled[store.id] if scheduled is not None else None,
+            prior=round(prior,1) if prior is not None else None, miles=round(miles,1) if miles is not None else None,
+            reason="Uncovered store" if old is None else "Capacity shortfall" if excess else
+                {"distance":"Closer base","orders":"Spread open orders","capacity":"Balance available capacity"}[objective]))
+        remaining[target] -= 1
+        loads[old] -= 1
+        loads[target] += 1
+        totals[old] -= weights[key] or 0
+        totals[target] += weights[key] or 0
+    distribution = [dict(name=label(roster,p),before=initial[p],after=loads[p],capacity=limit,
+                         prior_orders=prior_totals[p] if source else None, orders=totals[p] if source else None,
+                         shortfall=max(0,loads[p]-limit) if limit is not None else None)
+                    for p,limit in limits.items()]
+    preview = dict(start=start.isoformat(),end=end.isoformat(),moves=suggestions,unresolved=exceptions,
+                   distribution=distribution,source=source,missing=sum(w is None for w in weights.values()))
+    preview["signature"] = digest([preview,owners,{k:state(s,layer) for k,s in stores.items()},data["version"]])
+    if data["action"] == "balance":
+        return preview
+    selected = data.get("selected")
+    if preview["signature"] != data.get("signature"):
+        raise Conflict("Assignments or inputs changed. Recalculate suggestions.")
+    eligible = {r["id"]:r for r in suggestions}
+    if (not isinstance(selected,list) or not selected or any(type(i) is not int or i not in eligible for i in selected)
+            or len(selected) != len(set(selected))):
+        raise ValueError("Select only reviewed suggestions.")
+    remember(plan)
+    plan["staffing"] = {**config, "date":start.isoformat()}
+    for identifier in selected:
+        key = str(identifier)
+        plan["base"].setdefault(key,state(stores[key],layer))
+        plan["owners"][key] = eligible[identifier]["target"]

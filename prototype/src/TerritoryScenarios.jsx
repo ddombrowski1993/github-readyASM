@@ -1,4 +1,5 @@
 import React, {lazy, Suspense, useEffect, useState} from 'react'
+import ScenarioStaffing from './ScenarioStaffing'
 import {useDraftGuard} from './draftGuard'
 import {useEnabled} from './availability'
 import {Pending, post} from './live'
@@ -182,13 +183,14 @@ function Review({review, submit, close}) {
   </section>
 }
 
-export default function TerritoryScenarios({path, live, onExpired, refresh, initialLayer, locked, children}) {
+export default function TerritoryScenarios({path, live, onExpired, refresh, initialLayer, locked, openPage, children}) {
   const enabled = useEnabled()
   if (!enabled('Territory scenarios')) return children
-  return <ScenarioWorkspace {...{path, live, onExpired, refresh, initialLayer, locked}}>{children}</ScenarioWorkspace>
+  return <ScenarioWorkspace {...{path, live, onExpired, refresh, initialLayer, locked, openPage}}>{children}</ScenarioWorkspace>
 }
 
-function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked, children}) {
+function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked, openPage, children}) {
+  const enabled = useEnabled()
   const [catalog, list]=useState({scenarios:[],history:[]})
   const [id, select]=useState('')
   const [layer, change]=useState(initialLayer)
@@ -242,13 +244,18 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
         inspect({...result,event:values.event})
         return
       }
-      if(values.action==='export') return result
+      if(['export','balance'].includes(values.action)) return result
       if(result.event) refresh()
       const next=result.deleted?'':result.id||id
       const items=await call({action:'list'})
       list(items)
       await load(next)
-      notify(result.event?'Live assignments updated. Existing schedules were preserved.':
+      const removed = data?.staffing.removed || []
+      const departing = removed.length===1 && typeof removed[0]==='number' ? String(removed[0]) : ''
+      notify(result.event?<>Live assignments updated. Existing schedules were preserved.
+        {result.event.layer==='pmt' && enabled('Schedule reconciliation') && <Button onClick={() =>
+          openPage('Schedule reconciliation','',{departing,effective:data?.staffing.date || data?.date})}>Review Schedule Changes</Button>}
+      </>:
         result.deleted?'Archived scenario deleted. Publication records retained.':'Scenario saved. Live assignments are unchanged.')
       return result
     })
@@ -296,6 +303,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
             {compare && <p>Comparing saved proposals. Select Live assignments to edit or publish.</p>}
             <Comparison data={data}/>
             {!compare && !data.archived && <>
+              <ScenarioStaffing key={layer+data.version} data={data} layer={layer} run={run}/>
               <h3>Planning profiles · {unresolved.length} unresolved</h3>
               <p>These people and teams exist only here. Resolve each to an active recipient before publication.</p>
               {[...unresolved,null].map(row=><Profile key={(row?.id||'new')+layer+data.version} person={row} layer={layer}

@@ -269,6 +269,12 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
         blocked.append("Resolve changed live assignments before applying this review.")
     if plan["people"]:
         blocked.append("Resolve all planning profiles for this layer.")
+    if "staffing" in plan:
+        limits = plan["staffing"]["limits"]
+        if any(row["target"] is None for row in report["stores"]):
+            blocked.append("Resolve uncovered stores before publishing simulated staffing.")
+        if any(row["after"] > limits.get(str(row["id"]), row["after"]) for row in report["distribution"]):
+            blocked.append("Resolve staffing shortfalls before publication.")
     if not changes:
         blocked.append("There are no assignment changes to apply.")
     if rollback and any(key not in stores or state(stores[key],layer) != pair for key,pair in rollback["after"].items()):
@@ -323,7 +329,8 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
     return {"event":event}
 
 
-def run(session, workspace, actor, data):
+def run(session, workspace, actor, data, *, equipment=False, published=False):
+    from src.react_scenario_balance import balance, settings, simulate
     action = field(data, "action", 28, required=True)
     prefix = f"hybrid.territory.{int(workspace)}."
     events = f"hybrid.publication.{int(workspace)}."
@@ -368,8 +375,21 @@ def run(session, workspace, actor, data):
         if action == "export" and version != data.get("compare_version"):
             raise Conflict("The comparison changed. Review both scenarios again before exporting.")
         return {**{k:v for k,v in record.items() if k != "layers"}, "compare_version": version,
+                "staffing":settings(plan), "can_undo":bool(plan.get("undo")),
                 **compare(session,stores,layer,plan,other)}
-    if action in ("create","duplicate","rename"):
+    if action == "balance":
+        return balance(session, stores, layer, plan, people(session,layer,plan), data, equipment, published)
+    if action == "staffing":
+        simulate(plan, people(session,layer,plan), data)
+    elif action == "accept-balance":
+        balance(session, stores, layer, plan, people(session,layer,plan), data, equipment, published)
+    elif action == "undo-planning":
+        if not plan.get("undo"):
+            raise ValueError("There is no previous planning change to undo.")
+        plan.update(plan.pop("undo"))
+        if not plan["staffing"]["date"]:
+            del plan["staffing"]
+    elif action in ("create","duplicate","rename"):
         if action == "duplicate":
             record.update(id=uuid4().hex, archived=False)
         record.update(name=field(data,"name",120,True), description=field(data,"description",1200), date=optional_date(data))
@@ -384,9 +404,14 @@ def run(session, workspace, actor, data):
         return {"deleted":record["id"]}
     elif action in ("review","publish"):
         result = publication(session, stores, record, layer, data, actor, events)
+        if action == "publish":
+            plan.pop("undo",None)
         if action == "review":
             return result
     else:
+        if data.get("target") in settings(plan)["removed"] and action in ("assign","resolve"):
+            raise ValueError("This recipient is unavailable in the staffing simulation.")
+        plan.pop("undo",None)
         amend(plan, data, stores, people(session,layer,plan), layer)
     record.update(version=uuid4().hex, actor=actor, time=now())
     write(session,prefix,record)

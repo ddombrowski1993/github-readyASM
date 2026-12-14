@@ -2823,7 +2823,8 @@ def map_edit_transaction(request, data):
         try:
             if operation == "scenarios" and not request.path_params.get("territory"):
                 from src.react_scenarios import run
-                result = run(session, request.path_params["workspace"], actor_label, data)
+                result = run(session, request.path_params["workspace"], actor_label, data,
+                             equipment=request.state.modules["equipment"], published=request.state.modules[modules.PUBLISHED])
                 response = safe_json(result)
                 session.commit()
                 return response
