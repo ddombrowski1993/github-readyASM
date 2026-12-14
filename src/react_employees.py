@@ -353,7 +353,7 @@ def pmt_transfer(session, identifier, payload, actor=None):
     if not isinstance(reason, str) or len(reason) > 8000:
         raise ValueError("Enter a reason of up to 8,000 characters.")
     track_directory_changes(session, "PMT territory redistributed")
-    result = apply_pmt_removal_plan(session, identifier, preview, reason.strip())
+    result = apply_pmt_removal_plan(session, identifier, preview, reason.strip(), transfer_schedule=False)
     session.add(AuditLog(action_type="pmt technician removed and territory redistributed",
                          table_name="employees", record_id=identifier,
                          description=f"{employee.full_name}; {mode}; {result}; changed by {actor}."))

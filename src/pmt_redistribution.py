@@ -245,7 +245,7 @@ def _deactivate_pmt_area_for_employee(session, employee):
         area.active = False
 
 
-def apply_pmt_removal_plan(session, employee_id, preview, reason=""):
+def apply_pmt_removal_plan(session, employee_id, preview, reason="", *, transfer_schedule=True):
     removed = session.get(Employee, int(employee_id))
     if not removed:
         return {"stores_reassigned": 0, "stores_unassigned": 0, "future_items_transferred": 0, "backlog_transferred": 0}
@@ -268,21 +268,22 @@ def apply_pmt_removal_plan(session, employee_id, preview, reason=""):
             store.assigned_pmt_employee_id = None
             store.assigned_pmt_team_id = None
             stores_unassigned += 1
-            items = (
-                session.query(ScheduleItem)
-                .filter(
-                    ScheduleItem.work_type == "PMT",
-                    ScheduleItem.store_id == int(store.id),
-                    ScheduleItem.employee_id == int(employee_id),
-                    ScheduleItem.schedule_date >= today,
-                    ScheduleItem.status.in_(ACTIVE_PMT_STATUSES_TO_TRANSFER),
+            if transfer_schedule:
+                items = (
+                    session.query(ScheduleItem)
+                    .filter(
+                        ScheduleItem.work_type == "PMT",
+                        ScheduleItem.store_id == int(store.id),
+                        ScheduleItem.employee_id == int(employee_id),
+                        ScheduleItem.schedule_date >= today,
+                        ScheduleItem.status.in_(ACTIVE_PMT_STATUSES_TO_TRANSFER),
+                    )
+                    .all()
                 )
-                .all()
-            )
-            for item in items:
-                item.employee_id = None
-                item.team_id = None
-                future_items_transferred += 1
+                for item in items:
+                    item.employee_id = None
+                    item.team_id = None
+                    future_items_transferred += 1
             continue
 
         new_employee_id = int(new_employee_id)
@@ -296,21 +297,22 @@ def apply_pmt_removal_plan(session, employee_id, preview, reason=""):
         store.assigned_pmt_team_id = int(team.id)
         stores_reassigned += 1
 
-        items = (
-            session.query(ScheduleItem)
-            .filter(
-                ScheduleItem.work_type == "PMT",
-                ScheduleItem.store_id == int(store.id),
-                ScheduleItem.employee_id == int(employee_id),
-                ScheduleItem.schedule_date >= today,
-                ScheduleItem.status.in_(ACTIVE_PMT_STATUSES_TO_TRANSFER),
+        if transfer_schedule:
+            items = (
+                session.query(ScheduleItem)
+                .filter(
+                    ScheduleItem.work_type == "PMT",
+                    ScheduleItem.store_id == int(store.id),
+                    ScheduleItem.employee_id == int(employee_id),
+                    ScheduleItem.schedule_date >= today,
+                    ScheduleItem.status.in_(ACTIVE_PMT_STATUSES_TO_TRANSFER),
+                )
+                .all()
             )
-            .all()
-        )
-        for item in items:
-            item.employee_id = new_employee_id
-            item.team_id = int(team.id)
-            future_items_transferred += 1
+            for item in items:
+                item.employee_id = new_employee_id
+                item.team_id = int(team.id)
+                future_items_transferred += 1
 
         backlogs = (
             session.query(PMTScheduleBacklog)

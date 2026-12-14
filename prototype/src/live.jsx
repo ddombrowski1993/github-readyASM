@@ -619,7 +619,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
         onSaved={() => setRevision(value => value + 1)} />
       </Suspense></div>}
     <div hidden={!formVisible} ref={panel} onChangeCapture={() => { dirty.current = true }}>
-      {edit && (employees ? <Suspense fallback={<Pending />}><EmployeeProfile key={edit.id ?? 'new'} workspace={workspace}
+      {edit && (employees ? <Suspense fallback={<Pending />}><EmployeeProfile navigate={navigate} key={edit.id ?? 'new'} workspace={workspace}
         identifier={edit.id} onExpired={onExpired} onClose={() => changeEdit(null)} onSaved={saved} /></Suspense>
         : <StoreForm area={name} key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
           onExpired={onExpired} onClose={() => changeEdit(null)} onSaved={saved} />)}

@@ -1394,6 +1394,16 @@ def employee_pmt_preview(request):
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
             preview, summary, key = pmt_transfer(session, identifier, request.query_params)
+            runs = []
+            if all(request.state.modules[name] for name in (modules.RECONCILE, modules.PUBLISHED, modules.PMT)):
+                runs = workflows.records(session.execute(text("""
+                    select distinct r.id, r.run_name, r.cycle_start from pmt_schedule_runs r
+                    join schedule_items i on i.pmt_schedule_run_id=r.id
+                    where i.work_type='PMT' and i.employee_id=:employee and lower(trim(r.status))='published'
+                      and lower(trim(coalesce(i.status,''))) not in
+                      ('completed','complete','superseded','skipped','archived','voided','cancelled','canceled','transferred','deleted')
+                    order by r.cycle_start desc, r.id desc
+                """), {"employee": identifier}))
         except LookupError as error:
             raise ApiError(404, str(error)) from None
         except ValueError as error:
@@ -1402,7 +1412,7 @@ def employee_pmt_preview(request):
         return Response(pmt_removal_workbook(preview, summary),
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="pmt_reassignment_{identifier}.xlsx"'})
-    return JSONResponse({"rows": workflows.json_records(preview), "summary": workflows.json_records(summary), "preview": key})
+    return safe_json({"rows": workflows.json_records(preview), "summary": workflows.json_records(summary), "preview": key, "runs": runs})
 
 
 async def employee_pmt_apply(request):

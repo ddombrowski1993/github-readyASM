@@ -1,0 +1,27 @@
+const {chromium} = require('playwright')
+const assert = require('node:assert/strict')
+
+;(async () => {
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({viewport:{width:390,height:850},hasTouch:true,isMobile:true})
+    page.setDefaultTimeout(12000)
+    await page.route('https://tile.openstreetmap.org/**', route => route.abort())
+    const button = name => page.getByRole('button',{name,exact:true})
+    await page.goto('http://127.0.0.1:' + process.argv[2] + '/?page=Employees&workspace=3')
+    await page.locator('[name=identifier]').fill('member')
+    await page.locator('[name=password]').fill('test-password')
+    await button('Sign in').click()
+    await page.getByRole('row').filter({hasText:'Field Technician'}).getByRole('button',{name:'Edit'}).tap()
+    await page.getByText('PMT territory redistribution',{exact:true}).tap()
+    await page.getByLabel('Reassignment option').selectOption('single')
+    await page.getByText(/Confirm these store changes/).click()
+    await button('Apply PMT reassignment').tap()
+    await page.getByText(/Published schedules are unchanged/).waitFor()
+    await button('Review Schedule Changes').tap()
+    assert.equal(await page.getByLabel('Departing technician').inputValue(),'1')
+    assert.equal(await page.getByLabel('Published schedule',{exact:true}).inputValue(),'1')
+    await button('Scan remaining work').tap()
+    await button('All visits · 1').waitFor()
+  } finally {await browser.close()}
+})().catch(error => {console.error(error); process.exitCode=1})

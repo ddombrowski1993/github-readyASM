@@ -1481,6 +1481,7 @@ def test_employee_pmt_transfer_preview_export_and_apply(api_environment):
         params = {"mode": "single", "split": "3"}
         preview = client.get(path, params=params).json()
         assert preview["rows"][0]["New Technician"] == "Second PMT"
+        assert [run["id"] for run in preview["runs"]] == [1]
         assert client.get(path, params={**params, "mode": "split"}).json()["rows"][0]["New Technician"] == "Second PMT"
         exported = client.get(path, params={**params, "format": "xlsx"})
         workbook = load_workbook(BytesIO(exported.content))
@@ -1492,10 +1493,10 @@ def test_employee_pmt_transfer_preview_export_and_apply(api_environment):
         applied = client.post(path, headers=headers, json={**payload, "confirm": True})
         assert applied.is_success, applied.text
         assert applied.json() == {"stores_reassigned": 1, "stores_unassigned": 0,
-                                  "future_items_transferred": 1, "backlog_transferred": 1}
+                                  "future_items_transferred": 0, "backlog_transferred": 1}
     with api_environment.connect() as connection:
         assert tuple(connection.execute(text("select assigned_pmt_employee_id, assigned_brand_team_id from fp_member.stores where id=1")).one()) == (2, 1)
-        assert connection.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 2
+        assert connection.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 1
         assert connection.scalar(text("select employee_id from fp_member.pmt_schedule_backlog where store_id=1")) == 2
         assert connection.scalar(text("select active from fp_member.employees where id=1")) is False
     with TestClient(create_app(), base_url=origin, headers=headers) as client:
@@ -14740,3 +14741,13 @@ def test_departure_duplicate_withdrawal(api_environment):
             assert conn.scalar(text("""select count(*) from fp_member.schedule_items i join fp_member.pmt_schedule_runs r
                 on r.id=i.pmt_schedule_run_id where i.store_id=5 and r.status='Snapshot' and i.status='Scheduled'""")) == 2
             assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='PMT duplicate withdrawn'")) == 1
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_employee_departure_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update fp_member.employees set home_latitude=40.1,home_longitude=-82.4 where id=2")
+    run_browser_workflow(monkeypatch, "employee_departure.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 2
+        assert conn.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 1

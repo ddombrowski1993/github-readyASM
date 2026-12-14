@@ -12,7 +12,7 @@ function Inputs({ fields, row }) {
   </label>)
 }
 
-export default function EmployeeProfile({ workspace, identifier, onExpired, onClose, onSaved, mapRole }) {
+export default function EmployeeProfile({ workspace, navigate, identifier, onExpired, onClose, onSaved, mapRole }) {
   const base = 'workspaces/' + workspace
   const path = base + '/employee-profile' + (identifier ? '/' + identifier : '')
   const { data, error } = useResource(path, onExpired)
@@ -20,12 +20,13 @@ export default function EmployeeProfile({ workspace, identifier, onExpired, onCl
     {data ? <><ProfileFields onClose={onClose} data={data} path={path} lookupPath={base + '/stores/coordinates'} onExpired={onExpired} onSaved={onSaved} mapRole={mapRole} />
       {data.employee && <EmployeeStatus row={data.employee} path={path} onExpired={onExpired} onSaved={onSaved} />}
       {data.employee?.role === 'PMT' && data.employee.assignment_count > 0 &&
-        <PmtTransfer path={path + '/pmt-transfer'} onExpired={onExpired} onSaved={onSaved} />}</>
+        <PmtTransfer navigate={navigate} departing={String(identifier)} path={path + '/pmt-transfer'} onExpired={onExpired} onSaved={onSaved} />}</>
       : <Pending error={error} />}
   </Panel>
 }
 
-function PmtTransfer({ path, onExpired, onSaved }) {
+function PmtTransfer({ path, onExpired, onSaved, navigate, departing }) {
+  const [run, setRun] = useState('')
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState('unassigned')
   const [split, setSplit] = useState('3')
@@ -36,14 +37,19 @@ function PmtTransfer({ path, onExpired, onSaved }) {
   const [revision, setRevision] = useState(0)
   const params = new URLSearchParams({ mode, split, revision })
   const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
+  const reviewRun = data?.runs.find(row => String(row.id) === run) || data?.runs[0]
+  const review = navigate && reviewRun && <Button type="button" disabled={busy} onClick={() =>
+    navigate('Schedule reconciliation', String(reviewRun.id), {departing})}>Review Schedule Changes</Button>
   async function apply(event) {
     event.preventDefault()
     setBusy(true)
     setFailure('')
     try {
       const result = await post(path, { mode, split, reason, preview: data.preview, confirm: confirmed })
-      onSaved('PMT transfer saved. ' + result.stores_reassigned + ' reassigned, ' + result.stores_unassigned +
-        ' unassigned, ' + result.future_items_transferred + ' future stops updated, and ' + result.backlog_transferred + ' backlog records transferred.')
+      onSaved(<>PMT transfer saved. {result.stores_reassigned} reassigned, {result.stores_unassigned} unassigned
+        and {result.backlog_transferred} backlog records transferred. Published schedules are unchanged.
+        Review any remaining visits separately. {navigate && reviewRun && <Button type="button" onClick={() =>
+          navigate('Schedule reconciliation', String(reviewRun.id), {departing})}>Review Schedule Changes</Button>}</>)
     } catch (error) {
       if (error.status === 401) onExpired()
       else setFailure(error.message)
@@ -66,6 +72,12 @@ function PmtTransfer({ path, onExpired, onSaved }) {
       {data && <a className="button secondary" href={'/api/' + path + '?' + new URLSearchParams({ mode, split, format: 'xlsx' })}>Download reassignment Excel</a>}
     </div>
     {open && (!data ? <Pending error={error} /> : <>
+      <p>Applying changes store ownership and marks the technician inactive. Published stops keep their current technician until a separate schedule repair is confirmed.</p>
+      {review && <div className="filterbar">
+        <Select label="Schedule to review" options={data.runs.map(row => ({value:String(row.id),label:'#' + row.id + ' · ' + row.run_name}))}
+          value={String(reviewRun.id)} disabled={busy} onChange={setRun} />
+        {review}
+      </div>}
       <TransferTable title="Transfer summary" rows={data.summary}
         fields={['Receiving Technician', 'Current Stores', 'Stores Added', 'After Stores', 'Average Miles']} />
       <TransferTable title="Store changes" rows={data.rows}
