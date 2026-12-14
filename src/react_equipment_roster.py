@@ -32,7 +32,7 @@ def directory(session):
     return records, labels
 
 
-def resolver(session, config):
+def directory_index(session, config):
     # Configured aliases point from scheduled names to reported names.
     aliases = {name_key(key): name_key(value) for key, value in (config.get("aliases") or {}).items()}
     matches = defaultdict(dict)
@@ -41,6 +41,32 @@ def resolver(session, config):
         name = name_key(row.full_name)
         for key in {name, aliases.get(name), name_key(row.employee_number)} - {"", None}:
             matches[key][row.id] = row
+    return matches, labels
+
+
+def service_role(role):
+    return any(employee_role_matches(role, service) for service in ROLE_MATCHES)
+
+
+def reporting_roles(index, keys):
+    """Use the same unique identity for role classification and completion credit."""
+    matches, _ = index
+    roles = {}
+    for key in keys:
+        candidates = matches.get(name_key(key), {})
+        if len(candidates) != 1:
+            continue
+        role = next(iter(candidates.values())).role or ""
+        if service_role(role):
+            role = "Field Technician"
+        elif role.strip().casefold() in {"asm", "rsm"}:
+            role = "Manager"
+        roles[key] = role
+    return roles
+
+
+def resolver(session, config, *, index=None):
+    matches, labels = index or directory_index(session, config)
     overrides = {metrics.person_key(key):value for key,value in (config.get("assignee_classifications") or {}).items()}
 
     def resolve(key):
@@ -48,7 +74,7 @@ def resolver(session, config):
         if len(candidates) != 1:
             return ("Ambiguous" if candidates else "Unmatched"), None, None
         employee = next(iter(candidates.values()))
-        if (not any(employee_role_matches(employee.role, service) for service in ROLE_MATCHES)
+        if (not service_role(employee.role)
                 or overrides.get(key) not in (None, "Field Technician", "Unverified Assignee")):
             return "Other role", None, None
         return ("Active" if employee.active else "Inactive"), employee.id, labels.get(employee.id, employee.full_name)
@@ -56,8 +82,8 @@ def resolver(session, config):
     return resolve
 
 
-def identify(session, frame, config):
-    resolve = resolver(session, config)
+def identify(session, frame, config, index=None):
+    resolve = resolver(session, config, index=index)
     states, identities, names = {}, {}, {}
     for key in frame["technician_key"].unique():
         states[key], identities[key], names[key] = resolve(key)
@@ -66,13 +92,13 @@ def identify(session, frame, config):
                         directory_name=frame.technician_key.map(names))
 
 
-def reconcile(session, frame, config):
+def reconcile(session, frame, config, *, index=None):
     """One reporting identity for summaries, release cells, schedules and downloads.
 
     Preserve the reported spelling and never write the resolved name to the snapshot.
     Resolve only person rows, after any administrator classifications have been applied.
     """
-    rows = identify(session, frame, config)
+    rows = identify(session, frame, config, index)
     rows["reported_technician"] = rows.get("reported_technician", rows.technician)
     resolved = rows.directory_id.notna() & rows.is_person
     if "assignee_class" in rows:

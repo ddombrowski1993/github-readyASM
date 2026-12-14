@@ -232,10 +232,11 @@ def _options(frame, column):
 def equipment_reporting_data(session, snapshot):
     raw = equipment_storage.work_orders(session, snapshot["id"])
     config = equipment_storage.configuration(session)
-    roles = equipment_schedule.employee_roles(session)
+    index = roster.directory_index(session, config)
+    roles = roster.reporting_roles(index, raw["technician_key"].unique())
     prepared = metrics.prepared(raw, roles, config.get("assignee_classifications", {}))
     prepared["reported_technician"] = raw["technician"]
-    return roster.reconcile(session, prepared, config)
+    return roster.reconcile(session, prepared, config, index=index)
 
 
 def equipment_snapshot_comparison(session, previous, current, filters):

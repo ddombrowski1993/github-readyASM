@@ -13452,3 +13452,44 @@ def test_pmt_legacy_draft_publication(api_environment):
         assert client.get(base[:-1]).json()["saved_route"] == record
         assert post("publish-new-cycle",confirm=True,signature=review.json()["signature"]).is_success
         assert client.get(base[:-1]).json()["saved_route"] is None
+
+
+def test_equipment_verified_operational_roles(api_environment):
+    from src import react_workflows as reports
+    from src.equipment_reporting_store import save_configuration
+
+    with reports.workspace_session(api_environment, "fp_member") as session:
+        session.connection().exec_driver_sql("""
+            update employees set role='PMT', employee_number='EMP-1' where id=1;
+            insert into employees (full_name,role,active,created_at,updated_at) values
+                ('Brand Employee','Brand Enhancement',true,now(),now()),
+                ('Calibration Employee','Calibration',true,now(),now()),
+                ('Area Owner','ASM',true,now(),now()), ('Regional Owner','RSM',true,now(),now());
+            insert into equipment_reporting_work_orders
+            (snapshot_id,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+             raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp)
+            select 1, name,'101','101','PM',name,lower(name),true,'Area','area','Regional',
+                   'Director','Closed Complete','Closed Complete','Ice Maker','','','January','','','',''
+            from unnest(array['EMP-1','Brand Alias','Employee, Calibration','Area Owner','Regional Owner','Outside']) name
+        """)
+        save_configuration(session, {"aliases":{"brand employee":"brand alias"},
+                                     "assignee_classifications":{"outside":"Vendor"}})
+        session.flush()
+        snapshot = reports.reporting_snapshots(session)[0]
+        verified = "Verified field technicians only"
+        team = reports.equipment_team(session,snapshot,{},{"population":verified},1)
+        assert {row["assignee_class"]:row["total_wos"] for row in team["classification"]} == {
+            "Field Technician":5,"Management-held":2,"Vendor":1}
+        assert {row["technician"]:row["total"] for row in team["ranked"]} == {
+            "Field Technician":3,"Brand Employee":1,"Calibration Employee":1}
+        comparison = reports.equipment_performance(session,snapshot,"",{},{"group":"Technician","roster":verified},1)
+        benchmark = comparison["benchmarks"]
+        assert benchmark["eligible"] == 5 and benchmark["closed"] == 4 and benchmark["completion"] == .8
+        overview = reports.equipment_overview(session,snapshot,{},"",1)
+        assert overview["totals"]["total"] == 8 and overview["totals"]["closed"] == 7
+        assert overview["totals"]["technicians"] == 3
+        save_configuration(session, {"aliases":{"brand employee":"brand alias"},
+                                     "assignee_classifications":{"brand alias":"Vendor","outside":"Vendor"}})
+        session.flush()
+        team = reports.equipment_team(session,snapshot,{},{"population":verified},1)
+        assert {row["technician"] for row in team["ranked"]} == {"Field Technician","Calibration Employee"}
