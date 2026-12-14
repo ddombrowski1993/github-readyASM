@@ -1,0 +1,312 @@
+"""Deterministic GPS analysis checks independent of source parsing."""
+
+from datetime import datetime, timedelta, timezone
+import json
+
+import pytest
+
+from src.gps_metrics import analyze, DEFINITIONS, validate_rules
+
+BASE = datetime(2026, 11, 2, 0, 0, tzinfo=timezone.utc)
+DATE = BASE.date().isoformat()
+
+
+def event(n, minute, duration, store=1, kind="stop", **kwargs):
+    start = BASE + timedelta(minutes=minute)
+    end = start + timedelta(minutes=duration) if duration is not None else None
+    row = dict(
+        id=n,
+        start=start,
+        end=end,
+        category="store",
+        store_id=store,
+        store_number=f"{store:03}",
+        kind=kind,
+        vehicle="Truck",
+        employee_id=1,
+        employee="Taylor",
+        source=f"batch 1 row {n}",
+    )
+    row.update(kwargs)
+    if row["category"] != "store":
+        row.update(store_id=None, store_number=None)
+    return row
+
+
+def calc(events, start=DATE, end=DATE, zone="UTC", **kwargs):
+    output = analyze(events, start, end, zone, **kwargs)
+    assert set(k for k in output if k.startswith("gps.")) == set(DEFINITIONS)
+    json.dumps(output, allow_nan=False)
+    return output
+
+
+def test_repeat_and_overlap():
+    events = [event(n, 90 * n, 60) for n in range(8)]
+    result = calc(events + events)
+    report = result["gps.overview"][0]
+    assert (report["visits"], report["repeat_visits"], report["unique_stores"]) == (8, 7, 1)
+    assert result["gps.repeat_visits"][0]["minutes"] == 480
+    # Overlap is unioned, a small same-property gap is not measured.
+    result = calc([event(1, 0, 30), event(2, 20, 20), event(3, 43, 17)])
+    assert result["gps.visit_details"][0]["minutes"] == 57
+    assert result["gps.daily_activity"][0]["store_minutes"] == 57
+    # Documented departure breaks the session.
+    events = [event(1, 0, 10), event(2, 10, 2, 2, "travel", origin_store_id=1), event(3, 12, 10)]
+    assert calc(events)["gps.overview"][0]["visits"] == 2
+
+
+def test_unknown_overlapping_thresholds():
+    result = calc([event(1, 0, 30), event(2, 60, 60), event(3, 140, None)], rules={"qualifying": 10, "short": 40})
+    row = result["gps.store_summary"][0]
+    assert row["minutes"] == 90
+    assert row["median_minutes"] == row["average_minutes"] == 45
+    assert row["qualifying_visits"] == 2
+    assert row["short_visits"] == 1
+    assert row["measured_visits"] == 2
+    assert row["unknown_duration"] == 1
+    assert calc([event(1, 0, None)])["gps.overview"][0]["concentration_percent"] is None
+
+
+def test_concentration():
+    assert calc([event(1, 0, 420)])["gps.daily_activity"][0]["concentration_percent"] == 100
+    result = calc([event(n, 120 * n, 120, n + 1) for n in range(3)])
+    row = result["gps.concentration"][0]
+    assert row["main_store_tie"]
+    assert row["main_store"] == "001 · 002 · 003"
+    assert row["concentration_percent"] == pytest.approx(100 / 3)
+    assert row["store_changes"] == 2
+
+
+def test_weighted_travel_and_idle():
+    events = [
+        event(1, 0, 60, kind="travel", miles=60),
+        event(2, 60, 60),
+        event(3, 75, 15, kind="idle"),
+        event(4, 1440, 30, kind="travel", miles=25),
+        event(5, 1470, 450),
+    ]
+    report = calc(events, end="2026-11-03")
+    assert report["gps.overview"][0]["travel_percent"] == 15
+    assert report["gps.overview"][0]["miles"] == 85
+    day = report["gps.daily_activity"][0]
+    assert day["idle_minutes"] == 15
+    assert day["store_minutes"] == 60
+    assert day["measured_minutes"] == 120
+    assert day["travel_percent"] == 50
+    assert calc([event(1, 10, 60), event(2, 15, 10, kind="travel")])["gps.overview"][0]["travel_percent"] is None
+
+
+def test_overnight_schedule():
+    events = [event(1, 1410, 60)]
+    tomorrow = "2026-11-03"
+    schedules = [dict(store_id=1, start=tomorrow, end=tomorrow, employee_id=1, service="BET")]
+    report = calc(events, end=tomorrow, schedules=schedules, service="BET", rules={"qualifying": 30})
+    first, second = report["gps.daily_activity"]
+    assert first["store_minutes"] == second["store_minutes"] == 30
+    assert (first["visits"], second["visits"], second["carried_in"]) == (1, 0, 1)
+    assert report["gps.schedule_comparison"][0]["qualifying_sessions"] == 1
+    after = calc(events, start=tomorrow, end=tomorrow)
+    assert after["gps.visit_details"][0]["session_id"] == report["gps.visit_details"][0]["session_id"]
+    assert after["gps.store_summary"][0]["visits"] == 0
+    assert after["gps.store_summary"][0]["minutes"] == 30
+
+
+def test_schedule_projections():
+    schedules = [
+        dict(
+            store_id=i,
+            employee_id=1,
+            start="2026-11-01",
+            end="2026-11-30",
+            completion="Open",
+            version="PMT #1",
+            lat=39,
+            lon=-78,
+            order=i,
+        )
+        for i in range(10)
+    ]
+    report = calc(
+        [event(n, n * 30, 20, n) for n in range(8)], schedules=schedules, rules={"qualifying": 10}, today=DATE
+    )
+    assert report["gps.overview"][0]["schedule_percent"] == 80
+    assert [r["evidence"] for r in report["gps.schedule_comparison"]].count("Pending scheduled work") == 2
+    assert all(r["completion"] == "Open" for r in report["gps.schedule_comparison"])
+    assert calc([], schedules=schedules)["gps.overview"][0]["schedule_percent"] is None
+
+
+def test_shared_vehicle_and_coverage():
+    event1 = event(1, 10, 50, kind="travel", miles=100, employee_id=None, employee=None, team_id=2)
+    event2 = event(2, 30 * 1440, 45)
+    days = [
+        dict(date="2026-11-08", employee_id=1, expected=True, driving=True, vehicle="Truck", covered=None),
+        dict(date=DATE, employee_id=1, expected=False, driving=False, vehicle="Truck", attendance="PTO"),
+    ]
+    report = calc([event1, event1, event2], end="2026-12-02", days=days)
+    assert report["gps.overview"][0]["miles"] == 100
+    assert report["gps.overview"][0]["observed_days"] == 2
+    assert report["gps.overview"][0]["covered_days"] == 0
+    assert not any(r["rule"] == "no_activity" for r in report["gps.review_flags"])
+    assert report["gps.daily_activity"][0]["attendance"] == "PTO"
+
+
+def test_review_history_and_hours():
+    days = [dict(date=DATE, employee_id=1, expected=True, driving=True, vehicle="Truck", covered=True)]
+    report = calc([], days=days)
+    assert report["gps.review_flags"][0]["rule"] == "no_activity"
+    args = dict(
+        days=days,
+        reported_hours=[dict(date=DATE, employee_id=1, hours=3, source="Manual")],
+        rules={"max_span": 30},
+    )
+    report = calc([event(1, 5, 60)], **args)
+    assert report["by_subject"][0]["difference_hours"] == -2
+    current = report["gps.review_flags"][0]
+    notes = [
+        dict(
+            finding_id=current["finding_id"],
+            evidence_id=current["evidence_id"],
+            status="Resolved",
+            note="Emergency",
+        )
+    ]
+    assert calc([event(1, 5, 60)], notes=notes, **args)["gps.review_flags"][0]["status"] == "Resolved"
+    renewed = calc([event(1, 5, 61)], notes=notes, **args)["gps.review_flags"][0]
+    assert renewed["status"] == "Open" and renewed["renewed_review"]
+    assert renewed["note"] == "Emergency"
+
+
+def test_midday_change_and_commute():
+    assignments = [
+        dict(store_id=1, employee_id=1, end_at=BASE + timedelta(hours=12)),
+        dict(store_id=1, employee_id=2, start_at=BASE + timedelta(hours=12)),
+    ]
+    events = [
+        event(1, 0, 10, kind="travel", origin_category="home", miles=13),
+        event(2, 10, 50),
+        event(3, 720, 5, kind="travel", origin_category="store", miles=4),
+        event(4, 725, 60),
+        event(5, 800, 20, category="home"),
+        event(6, 830, 5, category="warehouse", base=True),
+    ]
+    report = calc(events, assignments=assignments, exclude_commute=True)
+    assert [r["assignment"] for r in report["gps.visit_details"]] == ["Own", "Other technician"]
+    assert report["gps.overview"][0]["miles"] == 4
+    assert report["gps.overview"][0]["travel_minutes"] == 5
+    assert report["gps.overview"][0]["other_minutes"] == 5
+    assert report["gps.overview"][0]["mixed_stores"] == 1
+    assert len(report["gps.other_stops"]) == 1
+    assert len(report["gps.supply_stops"]) == 1
+
+
+def test_dst_rounded_and_validation():
+    report = calc([event(1, -1170, 120)], start="2026-11-01", end="2026-11-01", zone="America/New_York")
+    assert report["gps.daily_activity"][0]["span_minutes"] == 120
+    assert report["gps.daily_activity"][0]["store_minutes"] == 120
+    report = calc([event(1, 0, 0, kind="travel", duration_minutes=0.45), event(2, 1, 30, duration_minutes=29.55)])
+    assert report["gps.daily_activity"][0]["measured_minutes"] == 30
+    with pytest.raises(ValueError):
+        calc([event(1, 0, 60, start=BASE.replace(tzinfo=None))])
+    with pytest.raises(ValueError):
+        calc([event(1, 0, 60, profile_id="a"), event(2, 60, 30, profile_id="b")])
+    for rule in ({"max_travel": 101}, {"max_stores": 1.5}, {"max_idle": -1}, {"min_span": 100, "max_span": 50}):
+        with pytest.raises(ValueError):
+            validate_rules(rule)
+
+
+def test_measured_denominator_and_partial_data():
+    events = [
+        event(1, 0, 30, kind="travel", idle_minutes=5, warnings=["Idle overlap unknown"]),
+        event(2, 30, 60),
+        event(3, 90, 30, kind="travel", store=2),
+        event(4, 120, None, store=2),
+    ]
+    report = calc(events)
+    row = report["gps.overview"][0]
+    assert row["travel_percent"] == 50
+    assert row["denominator_minutes"] == 120
+    assert "incomplete" in row["denominator_basis"]
+    assert row["unknown_duration"] == 1
+    assert report["timeline"][0]["idle_minutes"] == 5
+    assert report["timeline"][0]["source_quality"] == "Idle overlap unknown"
+    # A final unknown stop cannot generate 100% travel with no measured stop evidence.
+    assert calc(events[2:])["gps.overview"][0]["travel_percent"] is None
+
+
+def test_attribution_overlap_and_segment_basis():
+    overlapping = [event(1, 0, 60), event(2, 30, 60, vehicle="Another truck")]
+    overall = calc(overlapping)["gps.overview"][0]
+    assert overall["store_minutes"] == 90
+    assert overall["overlap_conflict"]
+    events = [
+        event(1, 0, 30, kind="travel", miles=12, origin_category="home"),
+        event(2, 100, 10, kind="travel", miles=3, origin_category="home"),
+        event(3, 120, 5, kind="travel", miles=2, origin_category="store", category="warehouse"),
+        event(4, 180, 60, kind="travel", miles=15, origin_category="warehouse", category="home"),
+    ]
+    result = calc(events, exclude_commute=True)
+    overall = result["gps.overview"][0]
+    assert overall["miles"] == 5 and overall["supply_miles"] == 2
+    assert [r["excluded"] for r in result["timeline"]] == [True, False, False, True]
+
+
+def test_coverage_states_and_no_false_review():
+    calendar = [
+        dict(date=DATE, employee_id=1, expected=True, driving=True, vehicle="V1", covered=None),
+        dict(date="2026-11-03", employee_id=1, expected=True, driving=True, vehicle=None, covered=None),
+        dict(
+            date="2026-11-04",
+            employee_id=1,
+            expected=False,
+            driving=False,
+            vehicle="V1",
+            covered=True,
+            attendance="PTO",
+        ),
+        dict(
+            date="2026-11-05",
+            employee_id=1,
+            expected=True,
+            driving=False,
+            vehicle="V1",
+            covered=True,
+            attendance="Training",
+        ),
+        dict(date="2026-11-06", employee_id=1, expected=True, driving=True, vehicle="V1", covered=True),
+    ]
+    result = calc([], end="2026-11-06", days=calendar)
+    assert [f["date"] for f in result["gps.review_flags"]] == ["2026-11-06"]
+    assert [d["state"] for d in result["by_subject"]] == [
+        "Report coverage unavailable",
+        "Vehicle assignment unresolved",
+        "PTO",
+        "Training",
+        "No GPS activity — review",
+    ]
+    assert result["gps.overview"][0]["review_days"] == 1
+
+
+def test_provenance_only_does_not_reopen_notes():
+    rules = {"max_miles": 1}
+    events = [event(1, 0, 30, kind="travel", miles=10)]
+    current = calc(events, rules=rules)["gps.review_flags"][0]
+    notes = [dict(finding_id=current["finding_id"], evidence_id=current["evidence_id"], status="Resolved")]
+    revised = calc([dict(events[0], source="another upload")], rules=rules, notes=notes)
+    assert revised["gps.review_flags"][0]["status"] == "Resolved"
+
+
+def test_calendar_drilldown_reconciliation():
+    events = [
+        event(1, 0, 20, kind="travel", miles=7),
+        event(2, 20, 30),
+        event(3, 29 * 1440, 10, kind="travel", miles=9),
+        event(4, 29 * 1440 + 10, 50),
+    ]
+    result = calc(events, start="2026-11-01", end="2026-12-31")
+    assert len(result["weekly"]) == 10
+    assert [r["miles"] for r in result["gps.history"]] == [7, 9]
+    for table in ("weekly", "gps.history"):
+        for row in result[table]:
+            daily = [d for d in result["gps.daily_activity"] if row["start"] <= d["date"] <= row["end"]]
+            assert sum(d["miles"] or 0 for d in daily) == (row["miles"] or 0)
+            assert sum(d["visits"] for d in daily) == row["visits"]
