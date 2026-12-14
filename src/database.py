@@ -455,6 +455,14 @@ def ensure_react_workspace_tables(connection):
     engine = connection.engine
     Base.metadata.create_all(connection)
     EquipmentReportingBase.metadata.create_all(connection)
+    # Use the release migration inside this workspace's provisioning transaction.
+    target = connection.scalar(text("select current_schema()"))
+    if not target or not re.fullmatch(r"fp_[a-z0-9_]+", target):
+        raise ValueError("GPS provisioning requires an active workspace schema.")
+    migration = Path(__file__).resolve().parents[1] / "database_migrations" / "gps.sql"
+    connection.execute(text("select set_config('field_planner.gps_target', :schema, true)"), {"schema": target})
+    connection.execute(text(migration.read_text(encoding="utf8")))
+    connection.execute(text("reset field_planner.gps_target"))
     ensure_undo_table(connection=connection)
     ensure_schema_updates(engine, connection=connection)
     _ensure_pmt_assignment_changes_table_for_engine(engine, connection=connection)

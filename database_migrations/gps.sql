@@ -1,5 +1,5 @@
 -- Run in a transaction on the authorized Field Planner PostgreSQL database.
--- Apply again after provisioning new workspaces. No changes to operational tables.
+-- Provisioning sets a transaction-local target. Standalone application covers all store schemas.
 DO $migration$
 DECLARE workspace_schema text;
 BEGIN
@@ -7,6 +7,8 @@ BEGIN
         SELECT n.nspname FROM pg_namespace n
         JOIN pg_class c ON c.relnamespace = n.oid
         WHERE n.nspname ~ '^fp_[a-z0-9_]+$'
+          AND (nullif(current_setting('field_planner.gps_target', true), '') IS NULL
+               OR n.nspname = current_setting('field_planner.gps_target', true))
           AND c.relname = 'stores' AND c.relkind = 'r'
     LOOP
         EXECUTE format($ddl$

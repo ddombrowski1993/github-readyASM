@@ -618,6 +618,9 @@ def test_settings_maintenance_is_additive_idempotent_and_scoped(api_environment)
         assert client.post(path, json={"confirmed": True}).status_code == 403
         first = client.post(path, headers=headers, json={"confirmed": True})
         assert first.is_success, first.text
+        assert {"gps_batches","gps_rows","gps_events","gps_support","gps_analysis"} <= set(first.json()["created"])
+        assert client.get("/api/workspaces/3/gps/options").json()["ready"]
+        assert not client.get("/api/workspaces/4/gps/options").json()["ready"]
         assert client.post(path, headers=headers, json={"confirmed": True}).json()["created"] == []
         assert client.get("/api/workspaces/3/employee-profile/1").json()["employee"]["first_name"] == "Field"
     with api_environment.connect() as connection:
@@ -1339,6 +1342,7 @@ def test_registration_provisions_isolated_workspace_and_regular_role(api_environ
         assert not session["modules"]["Weather"] and not session["modules"]["Follow-Ups"]
         assert client.get("/api/workspaces/6/weather").status_code == 403
         assert client.get("/api/workspaces/6/dashboard").json()["active_stores"] == 0
+        assert client.get("/api/workspaces/6/gps/options").json()["ready"]
         assert client.get("/api/workspaces/3/dashboard").status_code == 403
     with api_environment.connect() as connection:
         stored = connection.execute(text("""
