@@ -10,6 +10,15 @@ async function checkLayout(page, name) {
     const problems = await page.evaluate(()=>{
       const errors=[]
       const root=document.documentElement
+      for (const summary of document.querySelectorAll('main .compact-summary')) {
+        if (!summary.checkVisibility()) continue
+        const cards = [...summary.querySelectorAll('.stat')]
+        const rows = new Set(cards.map(card=>card.getBoundingClientRect().top))
+        if (cards.length!==4 || rows.size!==(innerWidth<=960 ? 2 : 1)) errors.push('summary card rows')
+        for (const label of summary.querySelectorAll('.stat-label')) {
+          if (label.scrollWidth>label.clientWidth+1) errors.push('summary label clipped '+label.textContent)
+        }
+      }
       if (root.scrollWidth>innerWidth+1) errors.push('document width '+root.scrollWidth)
       for (const item of document.querySelectorAll('main button, main select, main input, main summary, main h1, main h2')) {
         const rect=item.getBoundingClientRect()
