@@ -13307,3 +13307,8 @@ def test_map_technician_team_collision(api_environment, team_type, active):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_navigation_keyboard_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "navigation_keyboard.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_reporting_drafts_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "reporting_drafts.cjs")

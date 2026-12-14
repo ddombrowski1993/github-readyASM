@@ -1297,11 +1297,14 @@ function WorkOrderImport({ path, onExpired, onImported }) {
   const [digest, setDigest] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
+  const [dirty, setDirty] = useState(false)
+  useDraftGuard(() => dirty)
   async function upload(action) {
     if (!file || busy) return
     setBusy(true)
     setNotice(null)
     const params = new URLSearchParams({ name: file.name, sheet })
+    if (action === 'preview') { setDigest(''); setDirty(true) }
     if (mapping) params.set('mapping', JSON.stringify(mapping))
     if (action !== 'preview') params.set('digest', digest)
     if (action === 'import') params.set('confirm', 'true')
@@ -1325,6 +1328,7 @@ function WorkOrderImport({ path, onExpired, onImported }) {
       const result = await api(path + '?' + params, options)
       if (action === 'import') {
         setDigest('')
+        setDirty(false)
         const outcome = result.baseline ? 'Baseline created. The next upload will show changes.'
           : `${result.changed_count} changes recorded. ${result.newly_closed_count} newly completed · ${result.newly_canceled_count} newly canceled.`
         setNotice({ text: `Imported ${result.work_order_count} work orders. ${outcome}` +
@@ -1351,15 +1355,15 @@ function WorkOrderImport({ path, onExpired, onImported }) {
   return <details className="panel"><summary>Upload work-order workbook</summary>
     <div className="filterbar">
       <label className="select-control">Work-order Excel file<input type="file" accept=".xlsx" disabled={busy}
-        onChange={event => { setFile(event.target.files[0] ?? null); setSheet(''); setMapping(null); setPreview(null); setDigest(''); setNotice(null) }} /></label>
-      {preview && <Select label="Work-order worksheet" value={sheet} options={preview.sheets}
-        onChange={value => { if (!busy) { setSheet(value); setMapping(null); setDigest('') } }} />}
+        onChange={event => { setDirty(!!event.target.files.length); setFile(event.target.files[0] ?? null); setSheet(''); setMapping(null); setPreview(null); setDigest(''); setNotice(null) }} /></label>
+      {preview && <Select label="Work-order worksheet" disabled={busy} value={sheet} options={preview.sheets}
+        onChange={value => { if (!busy) { setDirty(true); setNotice(null); setSheet(value); setMapping(null); setDigest('') } }} />}
       <Button disabled={!file || busy} onClick={() => upload('preview')}>{busy ? 'Processing…' : 'Validate work-order workbook'}</Button>
     </div>
     {preview && sheet === preview.sheet && <details><summary>Column mapping</summary>
-      <div className="filterbar">{preview.fields.map(({ key, label }) => <Select key={key} label={label} value={mapping?.[key] ?? ''}
+      <div className="filterbar">{preview.fields.map(({ key, label }) => <Select key={key} label={label} disabled={busy} value={mapping?.[key] ?? ''}
         options={[{ value: '', label: 'No column' }, ...preview.columns]}
-        onChange={value => { if (!busy) { setMapping(previous => ({ ...previous, [key]: value })); setDigest('') } }} />)}</div>
+        onChange={value => { if (!busy) { setDirty(true); setNotice(null); setMapping(previous => ({ ...previous, [key]: value })); setDigest('') } }} />)}</div>
       {!!Object.keys(validation.ambiguous).length && <details><summary>Column mapping recommendations</summary>
         <Grid id="field" rows={Object.entries(validation.ambiguous).map(([key, recommendation]) => ({
           field: fieldLabel(key), recommended: recommendation.recommended,
@@ -1397,6 +1401,8 @@ function WorkOrderDurationRules({ path, onExpired, activation }) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
   const { data, error } = useResource(loaded ? path + '?rev=' + revision : null, onExpired, true)
+  const [dirty, setDirty] = useState(false)
+  useDraftGuard(() => dirty)
   const fields = { rule_name: 'Rule name', category: 'Category', subcategory: 'Subcategory',
     line_of_service: 'Line of service', work_type: 'Work type', short_description_pattern: 'Short-description contains',
     min_minutes: 'Minimum minutes', max_minutes: 'Maximum minutes' }
@@ -1412,6 +1418,7 @@ function WorkOrderDurationRules({ path, onExpired, activation }) {
     try {
       await post(path, values)
       form.reset()
+      setDirty(false)
       setRevision(previous => previous + 1)
       setNotice({ text: 'Duration rule saved. Re-import the current report to apply it to existing work orders.' })
     } catch (error) {
@@ -1422,13 +1429,17 @@ function WorkOrderDurationRules({ path, onExpired, activation }) {
   return <>
     {error && <p role="alert">{error}</p>}
     <Panel title="Active duration rules"><Grid id="id" rows={data} columns={{ id: 'Rule ID', ...fields }} /></Panel>
-    <form onSubmit={save}>
+    <form onChange={() => { setDirty(true); setNotice(null) }} onSubmit={save}
+      onReset={() => { setDirty(false); setNotice(null) }}>
       <h3>Add a duration rule</h3>
       <div className="filterbar">{Object.entries(fields).map(([key, label]) => <label className="select-control" key={key}>{label}
         <input name={key} type={key.endsWith('_minutes') ? 'number' : 'text'} required={key === 'rule_name'}
           min={key.endsWith('_minutes') ? 0 : undefined} step="any" disabled={busy} /></label>)}</div>
       <label className="select-control">Rule notes<textarea name="notes" maxLength={4000} disabled={busy} /></label>
       <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Save duration rule'}</Button>
+      {dirty && <Button type="button" disabled={busy} onClick={event => {
+        if (window.confirm('Discard unsaved duration rule?')) event.currentTarget.form.reset()
+      }}>Clear duration rule</Button>}
     </form>
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
   </>
@@ -1559,11 +1570,22 @@ export function EquipmentReporting({ workspace, onExpired, initial, rememberView
   const [byCycle, setByCycle] = useState({})
   const base = 'workspaces/' + workspace + '/equipment'
   const [revision, setRevision] = useState(0)
+  const [referenceRevision, setReferenceRevision] = useState(0)
+  const [referencePending, setReferencePending] = useState(false)
+  const [referenceBusy, setReferenceBusy] = useState(false)
+  const [importing, setImporting] = useState(false)
+  useDraftGuard(() => referencePending)
   const [settingsRevision, setSettingsRevision] = useState(0)
   const { data, error } = useResource(base + "?rev=" + revision, onExpired)
   const [preset, setPreset] = useState(initial)
   const [selected, setSelected] = useState(initial?.snapshot || '')
   function selectSnapshot(id) {
+    if (referenceBusy || importing) return
+    if (referencePending && !window.confirm('Discard unsaved reporting reference and switch snapshots?')) return
+    setReferencePending(false)
+    activateSnapshot(id)
+  }
+  function activateSnapshot(id) {
     setPreset(null)
     setSelected(id)
   }
@@ -1574,15 +1596,18 @@ export function EquipmentReporting({ workspace, onExpired, initial, rememberView
     if(data && !snapshot) rememberView?.('')
   },[data,snapshot,rememberView])
   return <><div className="page-title"><div><p className="eyebrow">REPORTING & ANALYTICS</p><h1>Equipment Reporting</h1></div></div>
-    <EquipmentImport path={base + "/import"} onExpired={onExpired} onImported={id => { selectSnapshot(String(id)); setRevision(value => value + 1) }} />
+    <EquipmentImport canImport={!referenceBusy && !referencePending} setImporting={setImporting} path={base + "/import"} onExpired={onExpired} onImported={id => { activateSnapshot(String(id)); setRevision(value => value + 1) }} />
     <details className="panel"><summary>Equipment reporting settings</summary>
       <EquipmentSettings path={base + '/settings'} onExpired={onExpired} onSaved={() => setSettingsRevision(value => value + 1)} />
     </details>
     {!data ? <Pending error={error} /> : snapshot ? <>
       <EquipmentDataset snapshots={data} selected={snapshot} onSelect={selectSnapshot} />
+      <EquipmentReferenceImport key={snapshot.id} path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
+        importing={importing} setPending={setReferencePending} setBusy={setReferenceBusy} busy={referenceBusy}
+        onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
       <ReportingSchedule.Provider value={[byCycle[snapshot.cycle] || '', value =>
         setByCycle(previous => ({ ...previous, [snapshot.cycle]: value }))]}>
-        <EquipmentSnapshot key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data}
+        <EquipmentSnapshot referenceRevision={referenceRevision} key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data}
           onExpired={onExpired} initial={preset} rememberView={rememberView} />
       </ReportingSchedule.Provider>
     </> : selected && data.length ? <>
@@ -1598,15 +1623,30 @@ function EquipmentSettings({ path, onExpired, onSaved }) {
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
   const { data, error } = useResource(load ? path + '?load=' + load : null, onExpired)
-  const form = draft ?? data
-  const update = (key, value) => setDraft({ ...form, values: { ...form.values, [key]: value } })
+  const [saved, setSaved] = useState(null)
+  const baseline = saved ?? data
+  const form = draft ?? baseline
+  const dirty = draft && Object.keys(draft.values).some(key => draft.values[key] !== baseline.values[key])
+  useDraftGuard(() => dirty)
+  function update(key, value) {
+    setMessage(null)
+    setDraft({ ...form, values: { ...form.values, [key]: value } })
+  }
+  function reload() {
+    if (dirty && !window.confirm('Discard unsaved reporting settings and reload saved values?')) return
+    setDraft(null)
+    setSaved(null)
+    setMessage(null)
+    setLoad(value => value + 1)
+  }
   async function save(event) {
     event.preventDefault()
     setBusy(true)
     setMessage(null)
     try {
       const result = await post(path, { revision: form.revision, values: form.values })
-      setDraft(result)
+      setSaved(result)
+      setDraft(null)
       setMessage({ text: 'Reporting settings saved.' })
       onSaved()
     } catch (error) {
@@ -1633,7 +1673,7 @@ function EquipmentSettings({ path, onExpired, onSaved }) {
     <p>Assignee classifications: {form.classifications.join(', ')}.</p>
     <div className="filterbar">
       <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Save reporting settings'}</Button>
-      <Button type="button" disabled={busy} onClick={() => { setDraft(null); setMessage(null); setLoad(value => value + 1) }}>Reload reporting settings</Button>
+      <Button type="button" disabled={busy} onClick={reload}>Reload reporting settings</Button>
     </div>
     {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
   </form>
@@ -1703,7 +1743,7 @@ function useSectionLoad(activation, loaded = false) {
   return state
 }
 
-function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial, rememberView }) {
+function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExpired, initial, rememberView }) {
   const [jump, setJump] = useState(null)
   const landing = useRef(Object.hasOwn(equipmentSections,initial?.view) ? initial.view : '')
   useEffect(()=>{
@@ -1731,7 +1771,6 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial, reme
     setOpenOnly(false)
     setPage(1)
   }
-  const [referenceRevision, setReferenceRevision] = useState(0)
   const [schedule, chooseSchedule] = React.useContext(ReportingSchedule)
   const [population, setPopulation] = useState('Partially completed stores only')
   const choices = useResource(base + '/' + snapshot.id + '/sources?rev=' + referenceRevision, onExpired)
@@ -1898,8 +1937,6 @@ function EquipmentSnapshot({ base, snapshot, snapshots, onExpired, initial, reme
         filters={reportPreset ? filters : scheduleFilters}
         referenceRevision={referenceRevision} onExpired={onExpired} preset={reportPreset} />
     </details>
-    <EquipmentReferenceImport path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
-      onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
     <details className="panel"><summary>Organization reference discrepancies</summary>
       <EquipmentReferenceReview path={base + '/' + snapshot.id + '/reference-review'} filters={filters}
         referenceRevision={referenceRevision} onExpired={onExpired} />
@@ -2928,20 +2965,31 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
   </>
 }
 
-function EquipmentReferenceImport({ path, cycle, onExpired, onSaved }) {
+function EquipmentReferenceImport({ busy, setBusy, setPending, importing, path, cycle, onExpired, onSaved }) {
   const [kind, setKind] = useState('organization')
   const [file, setFile] = useState(null)
   const [sheet, setSheet] = useState('')
   const [preview, setPreview] = useState(null)
-  const [busy, setBusy] = useState(false)
+  const input = useRef(null)
   const [notice, setNotice] = useState(null)
-  const clear = () => { setPreview(null); setSheet(''); setNotice(null) }
+  function clear() {
+    input.current.value = ''
+    setFile(null)
+    setPreview(null)
+    setSheet('')
+    setNotice(null)
+    setPending(false)
+  }
 
   async function upload(confirm) {
-    if (!file || busy) return
+    if (!file || busy || importing) return
     setBusy(true)
     setNotice(null)
     const params = new URLSearchParams({ name: file.name, sheet, kind })
+    if (!confirm) {
+      setPending(true)
+      setPreview(previous => previous && { sheets: previous.sheets })
+    }
     if (confirm) {
       params.set('confirm', 'true')
       params.set('digest', preview.digest)
@@ -2951,7 +2999,7 @@ function EquipmentReferenceImport({ path, cycle, onExpired, onSaved }) {
         method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
       })
       if (confirm) {
-        setPreview(null)
+        clear()
         setNotice({ text: `Saved ${result.count} reference rows.` })
         onSaved()
       } else {
@@ -2967,14 +3015,20 @@ function EquipmentReferenceImport({ path, cycle, onExpired, onSaved }) {
   return <details id="equipment-references" className="panel"><summary>Organization and schedule references</summary>
     <p>Save supplemental reporting or read-only schedule references for {cycle}.</p>
     <div className="filterbar">
-      <Select label="Reference type" value={kind} options={[{ value: 'organization', label: 'Organization' },
-        { value: 'schedule', label: 'Schedule' }]} onChange={value => { if (!busy) { setKind(value); clear() } }} />
-      <label>Reference workbook or CSV<input type="file" accept=".xlsx,.xlsm,.csv" disabled={busy}
-        onChange={event => { setFile(event.target.files[0] ?? null); clear() }} /></label>
-      {preview?.sheets.length > 1 && <Select label="Reference worksheet" value={sheet}
+      <Select label="Reference type" disabled={busy || importing} value={kind} options={[{ value: 'organization', label: 'Organization' },
+        { value: 'schedule', label: 'Schedule' }]} onChange={value => { if (!file || window.confirm('Discard unsaved reference and change its type?')) { setKind(value); clear() } }} />
+      <label>Reference workbook or CSV<input ref={input} type="file" accept=".xlsx,.xlsm,.csv" disabled={busy || importing}
+        onChange={event => {
+          const next = event.target.files[0] ?? null
+          setFile(next); setPending(Boolean(next)); setPreview(null); setSheet(''); setNotice(null)
+        }} /></label>
+      {preview?.sheets.length > 1 && <Select label="Reference worksheet" disabled={busy || importing} value={sheet}
         options={[{ value: '', label: 'Choose a worksheet' }, ...preview.sheets]}
         onChange={value => { if (!busy) { setSheet(value); setPreview({ sheets: preview.sheets }) } }} />}
-      <Button disabled={!file || busy} onClick={() => upload(false)}>Validate reference</Button>
+      <Button disabled={!file || busy || importing} onClick={() => upload(false)}>Validate reference</Button>
+      {file && <Button disabled={busy} onClick={() => {
+        if (window.confirm('Discard unsaved reference file and validation preview?')) clear()
+      }}>Clear reference file</Button>}
     </div>
     {preview?.digest && <>
       <p>{preview.count.toLocaleString()} valid rows in {preview.sheet}. Saving makes this the selected reference type’s latest file for the cycle.</p>
@@ -3706,7 +3760,7 @@ function Attachments({ retain, setUploading, path, title, spreadsheets, onUpload
   </Panel>
 }
 
-function EquipmentImport({ path, onImported, onExpired }) {
+function EquipmentImport({ canImport, setImporting, path, onImported, onExpired }) {
   const [file, setFile] = useState(null)
   const [sheet, setSheet] = useState('')
   const [preview, setPreview] = useState(null)
@@ -3717,7 +3771,10 @@ function EquipmentImport({ path, onImported, onExpired }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(null)
 
+  const [dirty, setDirty] = useState(false)
+  useDraftGuard(() => dirty)
   async function run(confirm = false) {
+    if (confirm && !canImport) return
     if (!file || busy) return
     if (file.size > 32 * 1024 * 1024) {
       setMessage({ error: true, text: 'The workbook must be 32 MB or smaller.' })
@@ -3725,6 +3782,8 @@ function EquipmentImport({ path, onImported, onExpired }) {
     }
     setBusy(true)
     setMessage(null)
+    if (confirm) setImporting(true)
+    else { setPreview(previous => previous && { sheets: previous.sheets }); setDirty(true) }
     const params = new URLSearchParams({ name: file.name, sheet })
     if (confirm) {
       for (const [key, value] of Object.entries({
@@ -3737,6 +3796,7 @@ function EquipmentImport({ path, onImported, onExpired }) {
       })
       if (confirm) {
         setMessage({ error: false, text: (result.created ? 'Reporting snapshot saved.' : 'This snapshot was already imported.') + ' Snapshot #' + result.id })
+        setDirty(false)
         onImported(result.id)
       } else {
         setPreview(result)
@@ -3749,16 +3809,19 @@ function EquipmentImport({ path, onImported, onExpired }) {
     } catch (error) {
       if (error.status === 401) onExpired()
       else setMessage({ error: true, text: error.message })
-    } finally { setBusy(false) }
+    } finally {
+      setBusy(false)
+      if (confirm) setImporting(false)
+    }
   }
 
   return <Panel title="Import equipment workbook">
     <details id="equipment-import" className="import-controls"><summary>Upload and validate a reporting workbook</summary>
       <div className="inline-edit"><label>Workbook<input type="file" accept=".xlsx,.xlsm,.csv" disabled={busy} onChange={event => {
-        setFile(event.target.files[0] ?? null); setSheet(''); setPreview(null); setMessage(null); setFullRegion(false); setRegion('')
+        setDirty(!!event.target.files.length); setFile(event.target.files[0] ?? null); setSheet(''); setPreview(null); setMessage(null); setFullRegion(false); setRegion('')
       }} /></label>
-      {preview?.sheets?.length > 1 && <Select label="Worksheet" value={sheet} onChange={value => {
-        setSheet(value); setFullRegion(false); setRegion(''); setMessage(null); setPreview({ sheets: preview.sheets })
+      {preview?.sheets?.length > 1 && <Select label="Worksheet" disabled={busy} value={sheet} onChange={value => {
+        setDirty(true); setSheet(value); setFullRegion(false); setRegion(''); setMessage(null); setPreview({ sheets: preview.sheets })
       }} options={[{ label: 'Choose worksheet', value: '' }, ...preview.sheets]} />}
       <Button variant="primary" disabled={!file || busy} onClick={() => run()}>{busy ? 'Processing…' : 'Validate workbook'}</Button></div>
       {preview && !preview.digest && <p>Choose the worksheet and validate it.</p>}
@@ -3774,12 +3837,13 @@ function EquipmentImport({ path, onImported, onExpired }) {
           <p>Up to 100 source rows shown. Identical duplicates count once. Correct invalid or conflicting rows before importing.</p>
           <Grid rows={preview.issues.map(([row, wo, issue]) => ({ row, wo, issue }))} columns={{ row: 'Source row', wo: 'Work order', issue: 'Issue' }} />
         </details>}
-        {preview.valid ? <form className="inline-edit" onSubmit={event => { event.preventDefault(); run(true) }}>
-          <label>Workbook reporting cycle<input value={cycle} readOnly={Boolean(preview.cycle)} onChange={event => setCycle(event.target.value)} pattern="20[0-9]{2} H[12]" placeholder="2027 H1" required /></label>
-          <label>As-of date<input type="date" value={date} onChange={event => setDate(event.target.value)} required /></label>
-          {preview.scope !== 'ASM-only report' && <label className="checkbox-row"><input type="checkbox" checked={fullRegion} onChange={event => setFullRegion(event.target.checked)} /> Covers the full named region</label>}
-          {fullRegion && <label>Regional series<input value={region} onChange={event => setRegion(event.target.value)} required maxLength={120} /></label>}
-          <Button type="submit" variant="primary" disabled={busy}>Import snapshot</Button>
+        {preview.valid ? <form className="inline-edit" onChange={() => { setDirty(true); setMessage(null) }} onSubmit={event => { event.preventDefault(); run(true) }}>
+          <label>Workbook reporting cycle<input disabled={busy} value={cycle} readOnly={Boolean(preview.cycle)} onChange={event => setCycle(event.target.value)} pattern="20[0-9]{2} H[12]" placeholder="2027 H1" required /></label>
+          <label>As-of date<input disabled={busy} type="date" value={date} onChange={event => setDate(event.target.value)} required /></label>
+          {preview.scope !== 'ASM-only report' && <label className="checkbox-row"><input disabled={busy} type="checkbox" checked={fullRegion} onChange={event => setFullRegion(event.target.checked)} /> Covers the full named region</label>}
+          {fullRegion && <label>Regional series<input disabled={busy} value={region} onChange={event => setRegion(event.target.value)} required maxLength={120} /></label>}
+          <Button type="submit" variant="primary" disabled={busy || !canImport}>Import snapshot</Button>
+          {!canImport && <span role="status">Save or clear the pending organization or schedule reference before importing another snapshot.</span>}
         </form> : <p role="alert">Correct invalid or conflicting work orders before importing.</p>}
       </>}
       {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
