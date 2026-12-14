@@ -1,0 +1,49 @@
+import React, {useState} from 'react'
+import {Button, Select} from './ui'
+import {Pending, useResource} from './live'
+import {Grid, Pager, EquipmentDownloads} from './workflows'
+import SectionActions from './SectionActions'
+
+function Orders({path,query,onExpired}) {
+  const [page,setPage] = useState(1)
+  const {data,error} = useResource(path+'?'+query+'&page='+page,onExpired)
+  if(!data) return <Pending error={error}/>
+  return <>
+    <Grid rows={data.detail.rows} columns={{wo:'Work order',store:'Store',equipment:'Equipment',status:'Status',reported_technician:'Reported technician'}} />
+    <Pager page={page} setPage={setPage} total={data.detail.total} />
+  </>
+}
+
+export default function EquipmentTrend({path,filters,name,population,onExpired,cutoff}) {
+  const [months,setMonths] = useState('6')
+  const [from,start] = useState(cutoff.slice(0,4)+'-01')
+  const [to,end] = useState(cutoff.slice(0,7))
+  const [detail,open] = useState(null)
+  const params = new URLSearchParams({...filters,population,technician:name})
+  params.delete('overview_technician')
+  if(!population)params.delete('population')
+  const query = path+'/trend?'+params+'&'+new URLSearchParams({months,from,to})
+  const {data,error} = useResource(query,onExpired)
+  const selected = data?.rows.find(r=>r.snapshot===detail && r.orders)
+  return <SectionActions title="Technician trend" help="Review the latest report in each month through this snapshot. Select a month to inspect the underlying orders. For example, 81% to 87% on identical eligible orders is a gain of 6 percentage points. Workload changes and open counts provide context.">
+    <div className="filterbar">
+      <Select label="Trend period" value={months} onChange={v=>{setMonths(v);open(null)}} options={[
+        ...['3','6','12'].map(value=>({value,label:value+' months'})),{value:'custom',label:'Custom range'}]}/>
+      {months==='custom' && <>
+        <label>First month <input type="month" value={from} max={to} onChange={e=>start(e.target.value)}/></label>
+        <label>Last month <input type="month" value={to} min={from} max={cutoff.slice(0,7)} onChange={e=>end(e.target.value)}/></label>
+      </>}
+    </div>
+    {!data?<Pending error={error}/>:<>
+      <p>{data.context}</p>
+      <p>Snapshot totals use the selected reporting filters and technician population. Store and status drill-downs stay separate. Higher completion means more eligible work closed. Changes exclude partial months, gaps and changed order populations.</p>
+      <Grid rows={data.rows} columns={{month:'Month',coverage:'Coverage',closed:'Done',eligible:'Eligible',open:'Open',unknown:'Unknown',
+        completion:'Complete %',change_pp:'Change (pp)',complete_stores:'Stores complete',stores:'Reported stores',
+        added:'Added',removed:'Removed',note:'Comparison',file:'File',as_of:'Through'}}
+        action={r=>r.orders?<Button onClick={()=>open(detail===r.snapshot?null:r.snapshot)}>{detail===r.snapshot?'Close month':'Orders · '+r.month}</Button>:'—'} />
+      <EquipmentDownloads query={query} parts={data.parts} label="technician trend"/>
+      {selected && <><h4>{selected.month} · {selected.file}</h4>
+        <Orders key={selected.snapshot} path={path.replace(/\/\d+\/team$/, '/'+selected.snapshot+'/team')} query={params} onExpired={onExpired}/></>}
+    </>}
+  </SectionActions>
+}

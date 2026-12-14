@@ -3822,6 +3822,30 @@ def equipment_document(title, context, tables, output, filename, params, parts):
     return Response(body, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{filename}.{output}"'})
 
 
+def equipment_trend(request):
+    from src.equipment_trend import history
+    schema = workspace_schema(request)
+    params = request.query_params
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        snapshots = workflows.reporting_snapshots(session)
+        selected = next((s for s in snapshots if s["id"] == request.path_params["snapshot"]), None)
+        if not selected:
+            raise ApiError(404, "Reporting snapshot not found.")
+        try:
+            context, rows, tables = history(session, snapshots, selected, params)
+        except ValueError as error:
+            raise ApiError(400, str(error)) from None
+    title = "PMT technician trend"
+    parts = equipment_parts(title, context, tables)
+    if "format" in params:
+        if params["format"] not in EQUIPMENT_EXPORT_LIMITS:
+            raise ApiError(400, "Choose Excel or PDF.")
+        if params.get("review") != parts["review"]:
+            raise ApiError(409, "Refresh technician history before downloading.")
+        return equipment_document(title,context,tables,params["format"],"technician-trend",params,parts)
+    return safe_json(dict(context=context,rows=rows,parts=parts))
+
+
 def equipment_team(request):
     schema = workspace_schema(request)
     _, page = search_params(request)
@@ -5423,6 +5447,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/incomplete", equipment_incomplete),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/reference-review", equipment_reference_review),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/performance", equipment_performance),
+        Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/team/trend", equipment_trend),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/team", equipment_team),
         Route("/api/workspaces/{workspace}/equipment/{snapshot:int}/reference", equipment_reference_import, methods=["POST"]),
         Route("/api/workspaces/{workspace}/equipment/import", equipment_import, methods=["POST"]),

@@ -15101,3 +15101,44 @@ def test_staffing_browser(api_environment, monkeypatch):
             update fp_member.stores set assigned_pmt_employee_id=1;
         """)
     run_browser_workflow(monkeypatch, "scenario_staffing.cjs")
+
+
+def test_equipment_monthly_trend(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into equipment_reporting_snapshots
+                (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+            select cycle,scope_kind,scope_label,d,imported_by,filename,worksheet,d::text,row_count,validation,status
+            from equipment_reporting_snapshots cross join (values(date '2027-02-28'),(date '2027-04-09')) dates(d)
+            order by dates.d;
+            insert into equipment_reporting_work_orders
+            select v,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                'Closed Complete','Closed Complete',equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders cross join generate_series(2,3) v
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/3/team/trend"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        scope = {"technician":"Field Technician","months":"custom","from":"2027-01","to":"2027-04"}
+        assert client.get(path.replace("/3/equipment","/4/equipment"),params=scope).status_code == 403
+        data = client.get(path,params=scope).json()
+        a,b,c,d = data["rows"]
+        assert a["completion"] == 50 and b["change_pp"] == 50 and b["complete_stores"] == 1
+        assert c["coverage"] == "Gap" and d["coverage"] == "Partial month" and d["change_pp"] is None
+        for months in (3,6,12):
+            assert len(client.get(path,params=dict(scope,months=months)).json()["rows"]) == months
+        export = dict(scope,format="xlsx",review=data["parts"]["review"])
+        book = load_workbook(BytesIO(client.get(path,params=export).content))
+        assert "2027-02" in list(book["Monthly observations"].values)[6]
+        assert client.get(path,params=dict(export,technician="Unknown")).status_code == 409
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_equipment_trend_browser(api_environment,monkeypatch):
+    run_browser_workflow(monkeypatch, "equipment_trend.cjs")

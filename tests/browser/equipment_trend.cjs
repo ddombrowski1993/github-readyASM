@@ -1,0 +1,26 @@
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+
+;(async () => {
+  const browser = await chromium.launch()
+  try {
+    const p = await browser.newPage({viewport:{width:390,height:850},isMobile:true,hasTouch:true})
+    p.setDefaultTimeout(12000)
+    p.on('pageerror', error => console.error(error))
+    await p.route('https://tile.openstreetmap.org/**',route => route.abort())
+    const button = name => p.getByRole('button',{name,exact:true})
+    const field = name => p.getByLabel(name,{exact:true}).filter({visible:true})
+    await p.goto('http://127.0.0.1:'+process.argv[2]+'/?page=equipment&workspace=3')
+    await p.locator('[name=identifier]').fill('member')
+    await p.locator('[name=password]').fill('test-password')
+    await button('Sign in').click()
+    await p.locator('#equipment-team summary').first().tap()
+    await button('Load technician analysis').tap()
+    await field('Drill-down technician').selectOption('Field Technician')
+    await button('Trend').tap()
+    await field('Trend period').selectOption('3')
+    await button('Orders · 2027-01').tap()
+    await p.locator('.section-actions').filter({hasText:'Technician trend'}).getByText('WO-open',{exact:true}).first().waitFor()
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  } finally { await browser.close() }
+})().catch(error=>{console.error(error);process.exitCode=1})

@@ -69,6 +69,7 @@ function useSearch() {
 
 const GeographicMap = lazy(() => import('./GeographicMap'))
 const BetMapCompletion = lazy(() => import('./BetServices').then(module => ({default:module.Completion})))
+const EquipmentTrend = lazy(() => import('./EquipmentTrend'))
 const FinalEquipmentReview = lazy(() => import('./FinalEquipmentReview'))
 const RemainingWork = lazy(() => import('./RemainingWork'))
 const PmtSavedMap = lazy(() => import('./PmtSavedMap'))
@@ -2001,7 +2002,7 @@ function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExp
     <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm}
       onScope={scope => selectScope({ ...scope, equipment: filters.equipment, status: filters.status })} />
     <details id="equipment-team" className="panel"><summary>Equipment team and technician analysis</summary>
-      <EquipmentTeam activation={jump?.section === 'team' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/team'} filters={scheduleFilters}
+      <EquipmentTeam cutoff={snapshot.date} activation={jump?.section === 'team' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/team'} filters={scheduleFilters}
         thresholds={data.thresholds} onExpired={onExpired} onStore={lookup}
         onReport={(technician, source) => {
           setReportPreset(previous => ({ technician, source, revision: (previous?.revision ?? 0) + 1 }))
@@ -2155,12 +2156,13 @@ const monthlyFields = {
   completion: 'Work-order completion', store_completion: 'Store completion',
 }
 
-function EquipmentTeam({ activation, path, filters, thresholds, onExpired, onStore, onReport }) {
+function EquipmentTeam({ cutoff, activation, path, filters, thresholds, onExpired, onStore, onReport }) {
   const [opened, setOpened] = useSectionLoad(activation)
   const [settings, setSettings] = useState({ population: '', view: 'All', rank: 'Highest completion',
     technician: '', mode: 'All', store: '' })
   const [store, setStore] = useState('')
   const [page, setPage] = useState(1)
+  const [trend,showTrend] = useState(false)
   const [chartRows, setChartRows] = useState('10')
   const [height, setHeight] = useState(850)
   const [chartStart, setChartStart] = useState(0)
@@ -2274,6 +2276,9 @@ function EquipmentTeam({ activation, path, filters, thresholds, onExpired, onSto
         </form>}
       </div>
       {data.detail && <>
+        <Button aria-expanded={trend} onClick={()=>showTrend(!trend)}>Trend</Button>
+        {trend && <Suspense fallback={<Pending/>}><EquipmentTrend key={settings.technician+settings.population}
+          path={path} name={settings.technician} population={settings.population} filters={filters} cutoff={cutoff} onExpired={onExpired}/></Suspense>}
         <p>{data.detail.totals.total} work orders · {data.detail.totals.open} open · {percent(data.detail.totals.completion)} complete</p>
         <div className="stats-grid">
           <Stat label="Closed complete" value={data.detail.totals.closed} detail={data.detail.totals.eligible + ' eligible orders'} icon={ClipboardList} tone="mint" />
