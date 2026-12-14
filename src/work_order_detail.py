@@ -46,8 +46,12 @@ def inferred_duration_minutes(row):
 
 
 def format_duration(value):
-    minutes = display_minutes(value)
-    if minutes is None:
+    return format_minutes(display_minutes(value))
+
+
+def format_minutes(minutes):
+    """Format an already inferred number of minutes without reinterpreting units."""
+    if minutes is None or pd.isna(minutes):
         return ""
     total = int(round(minutes))
     hours, mins = divmod(total, 60)
@@ -80,7 +84,7 @@ def prepare_snapshot(df):
     return prepared
 
 
-def technician_summary(tech):
+def technician_summary(tech, *, formatter=format_duration):
     tech_summary = tech.groupby("pm_technician").agg(
         total=("work_order_id", "count"),
         open=("normalized_status", lambda s: int((s == "Open").sum())),
@@ -96,6 +100,6 @@ def technician_summary(tech):
     if not tech_summary.empty:
         tech_summary["completion_rate"] = (tech_summary["completed"] / tech_summary["total"]).fillna(0).map(lambda v: f"{v:.1%}")
         tech_summary["cancellation_rate"] = (tech_summary["canceled"] / tech_summary["total"]).fillna(0).map(lambda v: f"{v:.1%}")
-        tech_summary["average_duration"] = tech_summary["avg_duration"].map(format_duration)
-        tech_summary["median_duration_display"] = tech_summary["median_duration"].map(format_duration)
+        tech_summary["average_duration"] = tech_summary["avg_duration"].map(formatter)
+        tech_summary["median_duration_display"] = tech_summary["median_duration"].map(formatter)
     return tech_summary

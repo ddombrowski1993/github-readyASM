@@ -1312,12 +1312,12 @@ def work_order_import(session, slug, actor, filename, payload, params):
 
 
 def work_order_page(session, ordered, params):
-    from src.work_order_detail import format_duration, inferred_duration_minutes
+    from src.work_order_detail import format_minutes, inferred_duration_minutes
 
     rows = records(session.execute(text(ordered + " limit :size offset :offset"), params))
     for row in rows:
         row["duration_minutes_display"] = inferred_duration_minutes(row)
-        row["duration_display"] = format_duration(row["duration_minutes_display"])
+        row["duration_display"] = format_minutes(row["duration_minutes_display"])
     return rows
 
 
@@ -1537,7 +1537,7 @@ def work_order_register(session, workspace_slug, query, page, filters=None, expo
 
 
 def work_order_technician_analysis(session, scoped, base, ordered, params, filters, export):
-    from src.work_order_detail import inferred_duration_minutes, technician_summary
+    from src.work_order_detail import format_minutes, inferred_duration_minutes, technician_summary
 
     choices = list(session.scalars(text(f"{scoped} select distinct pm_technician from scoped order by 1"), params))
     technician = filters.get("analysis_technician")
@@ -1552,7 +1552,7 @@ def work_order_technician_analysis(session, scoped, base, ordered, params, filte
     frame["duration_minutes_display"] = (
         frame.apply(inferred_duration_minutes, axis=1) if not frame.empty else pd.Series(dtype=float)
     )
-    summary = technician_summary(frame).sort_values(["total", "pm_technician"], ascending=[False, True])
+    summary = technician_summary(frame, formatter=format_minutes).sort_values(["total", "pm_technician"], ascending=[False, True])
     if export:
         # Convert NaN to empty Excel cells while preserving numeric durations.
         rows = summary.astype(object).where(summary.notna(), None).to_dict("records")
@@ -1568,12 +1568,12 @@ def category_labels(row):
 
 
 def work_order_detail_workbook(rows, *, category=False):
-    from src.work_order_detail import DETAIL_COLUMNS, format_duration, inferred_duration_minutes
+    from src.work_order_detail import DETAIL_COLUMNS, format_minutes, inferred_duration_minutes
 
     def format_row(row):
         return dict(row, **(category_labels(row) if category else {}),
                     status=row["original_status"], created_at=row["created_at_source"],
-                    duration_display=format_duration(inferred_duration_minutes(row)))
+                    duration_display=format_minutes(inferred_duration_minutes(row)))
 
     return work_order_workbook(DETAIL_COLUMNS, (format_row(row) for row in rows))
 
@@ -1659,6 +1659,11 @@ def work_order_workbook(columns, rows):
         cells = []
         for column in columns:
             value = row[column]
+            # Preserve the column index without allocating an empty cell for
+            # each absent field in a large, sparse detail workbook.
+            if value is None:
+                cells.append(None)
+                continue
             cell = WriteOnlyCell(sheet, value=value)
             if isinstance(value, str):
                 cell.data_type = "s"

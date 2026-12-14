@@ -13130,3 +13130,31 @@ def test_imported_schedule_identity_and_release_coverage(api_environment):
         assert alex["release_month"].startswith("2026-09") and alex["completion"] == pytest.approx(2/3)
         assert info["totals"]["completion"] == pytest.approx(3/5)
         assert len(reference(session,"2026 H2","schedule")) == 6
+
+
+def test_work_order_long_timestamp_duration(api_environment):
+    from openpyxl import load_workbook
+    from src.react_workflows import work_order_register, workspace_session
+    from src.work_order_detail import format_duration, inferred_duration_minutes
+
+    with workspace_session(api_environment, "fp_member") as session:
+        session.connection().exec_driver_sql("""
+            update pm_work_order_snapshots set pm_technician='Field Technician',
+              actual_work_start='2027-01-12 06:00', actual_work_end='2027-01-12 19:00',
+              actual_work_duration_minutes=null where work_order_id='WO-member'
+        """)
+        args = session, "member", "", 1
+        row = work_order_register(*args)["rows"][0]
+        assert row["duration_minutes_display"] == 780
+        assert format_duration(inferred_duration_minutes(row)) == "13 min"  # legacy conversion applied twice
+        assert row["duration_display"] == "13 hr 0 min"
+        filters = {"analysis": "technician", "analysis_technician": "Field Technician"}
+        tech = work_order_register(*args, filters)["summary"][0]
+        assert tech["avg_duration"] == tech["median_duration"] == 780
+        assert tech["average_duration"] == tech["median_duration_display"] == "13 hr 0 min"
+        for params, column in (({}, "duration_display"), (filters, "average_duration")):
+            content = work_order_register(*args, params, export="xlsx")
+            book = load_workbook(BytesIO(content), read_only=True)
+            header, values = list(book["Report"].values)
+            assert values[header.index(column)] == "13 hr 0 min"
+            book.close()
