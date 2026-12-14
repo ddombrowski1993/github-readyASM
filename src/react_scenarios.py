@@ -158,12 +158,24 @@ def label(roster, key):
     return roster.get(key, {}).get("name") or f"Unavailable #{key}"
 
 
+def base_distance(recipient, store):
+    lat, lon = recipient.get("latitude"), recipient.get("longitude")
+    if lat is None or lon is None or store.latitude is None or store.longitude is None:
+        return None
+    if (lat, lon) == (0, 0) or (store.latitude, store.longitude) == (0, 0):
+        return None
+    if abs(lat) <= 90 and abs(lon) <= 180 and abs(store.latitude) <= 90 and abs(store.longitude) <= 180:
+        return haversine_miles(lat, lon, store.latitude, store.longitude)
+    return None
+
+
 def compare(session, stores, layer, plan, other=None):
     roster = people(session, layer, plan)
     previous = people(session, layer, other) if other else roster
     live = baseline(stores, layer)
     changes, conflicts = [], []
-    loads = defaultdict(lambda: dict(before=0, after=0, gained=0, lost=0, miles=0, located=0))
+    loads = defaultdict(lambda: dict(before=0, after=0, gained=0, lost=0, miles=0, located=0,
+                                     prior_miles=0, prior_located=0))
     rows = []
     for key, store in stores.items():
         owner = live[key][0]
@@ -171,11 +183,12 @@ def compare(session, stores, layer, plan, other=None):
         target = plan["owners"].get(key, owner)
         loads[source]["before"] += 1
         loads[target]["after"] += 1
-        recipient = roster.get(target, {})
-        coords = [recipient.get("latitude"),recipient.get("longitude"),store.latitude,store.longitude]
-        if all(v is not None and abs(v) <= bound for v,bound in zip(coords,(90,180,90,180))):
-            loads[target]["miles"] += haversine_miles(*coords)
-            loads[target]["located"] += 1
+        # Duplicated scenarios can have the same placeholder ID but a different base.
+        for person, directory, prefix in ((source, previous, "prior_"), (target, roster, "")):
+            distance = base_distance(directory.get(person, {}), store)
+            if distance is not None:
+                loads[person][prefix + "miles"] += distance
+                loads[person][prefix + "located"] += 1
         item = dict(id=store.id, store=store.store_number, city=store.city, address=store.address, state=store.state,
                     latitude=store.latitude, longitude=store.longitude, source=source, target=target,
                     before=label(previous, source), after=label(roster, target))
@@ -192,8 +205,11 @@ def compare(session, stores, layer, plan, other=None):
                               original=label(roster,plan["base"][key][0]),proposed=label(roster,plan["owners"][key])))
     distribution = []
     for key, values in loads.items():
-        values["miles"] = round(values["miles"],1) if values["located"] else None
-        distribution.append(dict(id=key, name=label({**previous, **roster},key), target=roster.get(key,{}).get("target"),
+        for prefix in ("prior_", ""):
+            field = prefix + "miles"
+            values[field] = round(values[field], 1) if values[prefix + "located"] else None
+        distribution.append(dict(id=key, name=label(roster if key in roster else previous, key),
+                                 prior_target=previous.get(key, {}).get("target"), target=roster.get(key, {}).get("target"),
                                  **values))
     return dict(stores=rows, changes=changes, conflicts=conflicts, distribution=distribution,
                 recipients=[dict(info,id=key) for key,info in roster.items()])

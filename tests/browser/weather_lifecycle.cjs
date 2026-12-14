@@ -55,6 +55,31 @@ const origin = 'http://127.0.0.1:' + port
  await p.getByText('No hourly forecast is available for the selected dates.').waitFor()
  await button('Reset weather filters').click()
  await p.getByRole('heading',{name:'Forecast details'}).waitFor()
+ const calendar=p.locator('.weather-cards')
+ await calendar.locator('button').nth(6).waitFor()
+ const layout=await calendar.evaluate(el=>({
+   rows:new Set([...el.children].map(card=>card.getBoundingClientRect().top)).size,
+   scrolling:el.scrollWidth>el.clientWidth,
+   dates:[...el.querySelectorAll('.stat-label')].map(card=>card.innerText.slice(0,10))
+ }))
+ assert.deepEqual(layout.dates,Array.from({length:7},(_,i)=>'2026-12-'+String(i+4).padStart(2,'0')))
+ assert.equal(layout.scrolling,width<500)
+ if(width===1440 || width===390) assert.equal(layout.rows,1)
+ if (user==='member') {
+   await label('Sort direction').selectOption('Lowest Risk First')
+   await p.locator('tbody tr').first().getByText('Good / Low Concern',{exact:true}).waitFor()
+   const days=p.locator('.weather-cards button')
+   assert.match(await days.first().innerText(),/2026-12-04/)
+   assert.match(await days.last().innerText(),/2026-12-10/)
+   const boxes=await p.locator('.compact-summary .stat').evaluateAll(cards=>cards.map(card=>card.getBoundingClientRect().top))
+   assert.equal(boxes.length,4)
+   assert.equal(new Set(boxes).size,2)
+   await label('Weather from date').fill('2037-02-01')
+   await p.getByRole('heading',{name:'No matching forecast'}).waitFor()
+   assert.equal(await p.locator('.compact-summary .stat strong').first().innerText(),'—')
+   await button('Reset weather filters').click()
+   await p.getByRole('heading',{name:'Forecast details'}).waitFor()
+ }
  await button('Open BET Scheduler').click()
  await button('Generate BET draft').waitFor()
  assert.ok((await legacy.getAttribute('href')).startsWith('/legacy/Scheduler?'))

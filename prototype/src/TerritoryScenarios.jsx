@@ -127,6 +127,11 @@ function PlanningMap({data, live, layer, run, comparing}) {
   </>
 }
 
+function formatDistance(miles,measured,total) {
+  if (!total) return 'No assignments'
+  return (miles==null ? 'Unavailable' : miles.toFixed(1))+' · '+measured+' of '+total+' stores'
+}
+
 function Comparison({data}) {
   const count=data.stores.length
   const empty=data.distribution.find(row=>row.id==null)
@@ -135,9 +140,14 @@ function Comparison({data}) {
   return <>
     <h3>{data.changes.length} proposed assignment changes</h3>
     <p>Before · {count-previous} assigned · {previous} unassigned. Proposed · {count-unassigned} assigned · {unassigned} unassigned.</p>
-    <Grid rows={data.distribution} columns={{name:'Recipient',before:'Before',after:'Proposed',gained:'Gained',lost:'Lost',target:'Monthly target',
-      located:'Measured stores',miles:'Miles from base'}}/>
-    <p>Distance sums straight-line trips from each available base to each assigned store. It excludes returns, routes and stores missing coordinates.</p>
+    <Grid rows={data.distribution.map(row=>({...row,
+      prior_miles:formatDistance(row.prior_miles,row.prior_located,row.before),
+      miles:formatDistance(row.miles,row.located,row.after),
+      targets:row.prior_target || row.target ? (row.prior_target ?? '—')+' → '+(row.target ?? '—') : 'Unavailable'
+    }))} columns={{name:'Recipient',before:'Before',after:'Proposed',gained:'Gained',lost:'Lost',
+      ...(data.distribution.some(row=>row.target || row.prior_target) && {targets:'Monthly target · before → proposed'}),
+      prior_miles:'Before · miles',miles:'Proposed · miles'}}/>
+    <p>Distance sums straight-line trips from each available base to assigned stores with coordinates. The count shows coverage. Returns and road routes are excluded.</p>
     <details><summary>Changed stores and recipients</summary>
       <Grid rows={data.changes} columns={changeColumns} id="id"/>
     </details>

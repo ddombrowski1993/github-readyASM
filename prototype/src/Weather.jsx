@@ -42,6 +42,19 @@ function dateLabel(value) {
   return value?.slice(0, 10) ?? '—'
 }
 
+function NoForecast({data, severity}) {
+  if (data.options.severity) return <Panel title="No matching forecast">
+    <p>{severity.length ? 'No forecast matches the selected scope and filters. Reset weather filters to see all available days.' :
+      'Select a severity level to include forecast results.'}</p>
+  </Panel>
+  if (data.errors.length || data.unavailable.length) return <Panel title="Forecast unavailable">
+    <p>Weather risk is unknown for this scope. Review the warnings above and try again.</p>
+  </Panel>
+  return <Panel title="No weather territories">
+    <p>No active weather areas were found in this scope. Check Brand Enhancement teams and their locations.</p>
+  </Panel>
+}
+
 export default function Weather({ workspace, role, navigate, onExpired, initial, manager, rememberView }) {
   const [filters, setFilters] = useState({ ...empty, ...initial })
   const [severity, setSeverity] = useState(Object.keys(bands))
@@ -118,7 +131,8 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
             <Button onClick={() => focus(row)}>{row.Date} · {row.City} · {row['Area / Team']} · {row['Owner / Managed User']}</Button>
           </div>)}
       </Panel>}
-      {data.rows.length ? <Panel title="Highest risk by day">
+      {data.rows.length ? <Panel title="Highest risk by day" subtitle="Open-Meteo daily forecast · Temperatures in °F">
+        {!data.risk.daily?.length && <p role="status">No dated forecast is available for the calendar. See the detailed results below.</p>}
         <div className="weather-cards">{[...(data.risk.daily||[])]
           .sort((a,b) => dateLabel(data.rows[a].Date).localeCompare(dateLabel(data.rows[b].Date))).map(index => {
           const row = data.rows[index]
@@ -134,7 +148,7 @@ export default function Weather({ workspace, role, navigate, onExpired, initial,
             <small>{row.Forecast} · Gusts {row['Max Wind Gust'] ?? '—'} mph</small>
           </button>
         })}</div>
-      </Panel> : <Panel title="Forecast unavailable"><p>No forecast matches the selected scope and filters.</p></Panel>}
+      </Panel> : <NoForecast data={data} severity={severity}/> }
       {!!data.rows.length && <Panel title={hourly ? 'Hourly forecast' : 'Forecast details'}>
         <div className="download-row">
           {['xlsx', 'csv'].map(format => <a key={format} className="button"

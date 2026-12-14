@@ -8959,7 +8959,7 @@ def test_public_city_providers(api_environment):
         assert len(hourly["rows"]) == 7 and len(hourly["hourly"]) >= 167
 
 
-def seed_weather_provider(api_environment, monkeypatch):
+def seed_weather_provider(api_environment, monkeypatch, *, full_week=False):
     import json
     from urllib.parse import parse_qs, urlsplit
     from src import weather
@@ -8976,6 +8976,9 @@ def seed_weather_provider(api_environment, monkeypatch):
                                  "temperature_2m_max": [55, 48], "temperature_2m_min": [37, 31],
                                  "precipitation_probability_max": [73, 0], "precipitation_sum": [0.51, 0],
                                  "wind_gusts_10m_max": [42, 12]}}
+            if full_week:
+                for name, values in payload["daily"].items():
+                    values.extend([f"2026-12-{day:02}" for day in range(6, 11)] if name == "time" else [values[-1]] * 5)
         else:
             payload = {"hourly": {"time": ["2026-12-04T10:00", "2026-12-04T11:00"],
                                   "weather_code": [95, 61], "precipitation": [0.2, 0.1],
@@ -8995,7 +8998,7 @@ def seed_weather_provider(api_environment, monkeypatch):
 def test_weather_browser_lifecycle(api_environment, monkeypatch, tmp_path):
     import csv
     from openpyxl import load_workbook
-    seed_weather_provider(api_environment, monkeypatch)
+    seed_weather_provider(api_environment, monkeypatch, full_week=True)
     monkeypatch.setenv("FIELD_PLANNER_WEATHER_FIXTURE", str(tmp_path))
     run_browser_workflow(monkeypatch, "weather_lifecycle.cjs")
     for user in ("member", "manager", "admin"):
@@ -12700,6 +12703,16 @@ def test_scenario_publication_and_rollback(api_environment, monkeypatch):
         call("assign",current,stores=[3],target=key,status=400)
         call("assign",current,stores=[1],layer="bet",target=key,status=400)
         current = call("assign",current,stores=[1],target=key)
+        alternate = call("duplicate", current, name="Different base")
+        alternate = call("placeholder", alternate, person=key, name="Future technician",
+                         target=8, latitude=40.1, longitude=-82.4)
+        distance = next(row for row in call("view", current, compare=alternate["id"])["distribution"]
+                        if row["id"] == key)
+        from src.scheduler import haversine_miles
+        assert distance["prior_located"] == distance["located"] == 1
+        assert distance["prior_miles"] == 0
+        assert distance["miles"] == round(haversine_miles(40, -82, 40.1, -82.4), 1)
+        assert (distance["prior_target"], distance["target"]) == (8, 12)
         blocked = call("review",current)
         assert blocked["blocked"] and len(blocked["schedules"]) == 1
         call("publish",current,signature=blocked["signature"],confirm=True,status=409)
@@ -12754,7 +12767,7 @@ def test_scenario_publication_and_rollback(api_environment, monkeypatch):
         call("assign",archived,stores=[1],target=2,status=400)
         call("delete",archived,confirm=True,name="Wrong",status=400)
         call("delete",archived,confirm=True,name="West")
-        assert len(call("list")["scenarios"]) == 2 and call("history",event=event["id"]) == event
+        assert len(call("list")["scenarios"]) == 3 and call("history",event=event["id"]) == event
         with api_environment.connect() as c:
             assert c.scalar(text("select employee_id from fp_member.schedule_items where store_id=1")) == 1
             assert c.scalar(text("select count(*) from fp_member.employees")) == 3
