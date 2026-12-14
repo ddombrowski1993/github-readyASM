@@ -3057,6 +3057,7 @@ def test_large_manager_counts_match_unbatched_report(api_environment):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+@pytest.mark.usefixtures("isolated_weather_cache")
 def test_managed_dashboard_browser(api_environment, monkeypatch):
     seed_weather_provider(api_environment, monkeypatch)
     with api_environment.begin() as conn:
@@ -7140,6 +7141,7 @@ def seed_map_audit(engine):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+@pytest.mark.usefixtures("isolated_weather_cache")
 def test_react_navigation_browser(api_environment, monkeypatch):
     seed_weather_provider(api_environment, monkeypatch)
     run_browser_workflow(monkeypatch, "react_navigation.cjs", timeout=480)
@@ -8777,6 +8779,22 @@ def test_calibration_route_edit_export_and_publication_are_workspace_scoped(api_
             assert conn.scalar(text("select completion_notes from fp_member.schedule_items where work_type='PMT'")) == "Keep this"
 
 
+@pytest.fixture
+def isolated_weather_cache():
+    """Independent provider fixtures reuse cities with different forecast dates and lengths."""
+    from src import weather
+
+    providers = (weather.geocode_weather_city, weather.fetch_weekly_weather, weather.fetch_hourly_weather)
+    for provider in providers:
+        provider.clear()
+    try:
+        yield
+    finally:
+        for provider in providers:
+            provider.clear()
+
+
+@pytest.mark.usefixtures("isolated_weather_cache")
 def test_dashboard_alerts_and_weather_drilldown(api_environment, monkeypatch):
     import pandas as pd
     from starlette.testclient import TestClient
@@ -8995,6 +9013,7 @@ def seed_weather_provider(api_environment, monkeypatch, *, full_week=False):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+@pytest.mark.usefixtures("isolated_weather_cache")
 def test_weather_browser_lifecycle(api_environment, monkeypatch, tmp_path):
     import csv
     from openpyxl import load_workbook
@@ -9013,6 +9032,7 @@ def test_weather_browser_lifecycle(api_environment, monkeypatch, tmp_path):
             book.close()
 
 
+@pytest.mark.usefixtures("isolated_weather_cache")
 def test_weather_uses_original_risk_rules_and_workspace_scope(api_environment, monkeypatch):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
@@ -13017,6 +13037,7 @@ def test_equipment_distinct_employee_numbers_and_aliases(api_environment):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+@pytest.mark.usefixtures("isolated_weather_cache")
 def test_responsive_workspace_pages(api_environment, monkeypatch):
     seed_weather_provider(api_environment, monkeypatch)
     monkeypatch.setenv("FIELD_PLANNER_LAYOUT_CHECK", "1")
