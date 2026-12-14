@@ -2743,6 +2743,13 @@ def test_managed_store_rollup_filters_exports_and_scope(api_environment):
             combined = client.get(assignment_map + "?include_own=1").json()
             assert combined["total"] == (3 if user == "manager" else 4)
             assert "OWN" in {r["store_number"] for r in combined["rows"]}
+            totals = combined["totals"]
+            assert totals["own_stores"] == (1 if user == "manager" else None)
+            assert totals["managed_stores"] == data["totals"]["stores"]
+            assert totals["managed_areas"] == data["totals"]["areas"]
+            assert totals["areas"] == (2 if user == "manager" else 3)
+            filtered_map = client.get(assignment_map + "?include_own=1&city=Dayton").json()
+            assert filtered_map["total"] == 1 and filtered_map["totals"] == totals
             assert next(row for row in data["rows"] if row["city"] == "Dayton")["service_type"] == "Standard"
             assert points.json()["total"] == data["totals"]["stores"]
             assert points.json()["totals"]["pmt"] == 1

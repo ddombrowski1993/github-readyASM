@@ -16,6 +16,19 @@ const owner = row => row['Managed Area']
 const describe = row => [owner(row), row.address, [row.city, row.state].filter(Boolean).join(', '),
   ...Object.values(services).map(([name, key]) => name + ' · ' + (row[key] || 'Unassigned'))]
 
+function StoreBreakdown({ totals }) {
+  const areas = n => n + (n === 1 ? ' area' : ' areas')
+  return <div role="group" aria-label="Active store records before filters">
+    <strong>Active store records · before filters</strong>
+    <div className="import-counts">
+      <span>My stores<b>{totals.own_stores?.toLocaleString() ?? 'Unavailable'}</b></span>
+      <span>Other managed stores · {areas(totals.managed_areas)}<b>{totals.managed_stores.toLocaleString()}</b></span>
+      <span>Total · {areas(totals.areas)}<b>{totals.stores.toLocaleString()}</b></span>
+    </div>
+    {totals.unavailable.length > 0 && <p role="status">Totals exclude unavailable areas · {totals.unavailable.join(', ')}</p>}
+  </div>
+}
+
 export default function ManagedMap({ workspace, onExpired, scope = {}, fromManager = false, includeOwn = false }) {
   const [filters, setFilters] = useState(initial)
   const [page, setPage] = useState(1)
@@ -51,9 +64,11 @@ export default function ManagedMap({ workspace, onExpired, scope = {}, fromManag
   const color = row => colors[owner(row)]
   return <ToolPage group="managed_map" workspace={workspace} filters={request}>
   <Panel action={<ToolAction name="assignments" disabled={!data || search!==query}/>} title={includeOwn ? 'All active stores' : fromManager ? 'Stores across managed areas' : 'Managed area assignments'}
-    subtitle={includeOwn ? 'Your workspace and all authorized areas. Select a marker for store details or zoom in to separate nearby stores.' : fromManager ? 'Each active store record is included, even when areas share a store number. Select a marker to see assignments.' :
-      'Read-only comparison. Return to the workspace map to edit assignments.'}>
+    subtitle={includeOwn ? 'Includes your own workspace. A store listed in two areas counts once in each.' :
+      scope.reporting_manager ? 'Only areas reporting to this manager. The manager’s own workspace is excluded.' :
+      'Managed areas only. Your own workspace is excluded. Each area counts its own store records.'}>
     <div ref={mapStart} style={{ scrollMarginTop: '90px' }}>
+      {data && includeOwn && <StoreBreakdown totals={data.totals} />}
       {data && <p role="status">{mapped.length} of {data.total} matching stores mapped · {data.total - mapped.length} without usable coordinates</p>}
     </div>
     {data && !mapped.length && <p>{data.total ? 'These stores need valid coordinates before they can appear on the map.' : 'No active stores match this selection.'}</p>}
@@ -80,10 +95,10 @@ export default function ManagedMap({ workspace, onExpired, scope = {}, fromManag
       <Button onClick={() => { setFilters(initial); setSearch(''); setPage(1) }}>Reset filters</Button>
     </div>
     {error || !data ? <Pending error={error} /> : <>
-      {data.totals.unavailable.length > 0 && <p role="status">Unavailable areas · {data.totals.unavailable.join(', ')}</p>}
+      {!includeOwn && data.totals.unavailable.length > 0 && <p role="status">Unavailable areas · {data.totals.unavailable.join(', ')}</p>}
       <div className="stats">
-        <Stat icon={Users} tone="violet" label="Managed areas" value={data.totals.areas} />
-        <Stat icon={Store} tone="mint" label="Active stores" value={data.totals.stores} />
+        {!includeOwn && <Stat icon={Users} tone="violet" label="Managed areas with stores" value={data.totals.areas} />}
+        {!includeOwn && <Stat icon={Store} tone="mint" label="Managed store records" value={data.totals.stores.toLocaleString()} />}
         <Stat icon={Wrench} tone="orange" label="PMT assigned" value={data.totals.pmt} />
         <Stat icon={MapPin} tone="mint" label="Calibration assigned" value={data.totals.calibration} />
       </div>

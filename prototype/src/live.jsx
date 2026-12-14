@@ -531,7 +531,7 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
   const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
   const switcher = !employees && ['Manager', 'Admin'].includes(role) && <div className="store-scope" role="group" aria-label="Store directory scope">
     <Select label="Store scope" value={managed ? area ? 'area:'+area : 'all' : 'local'}
-      options={[{value:'local',label:'My Stores · '+name},{value:'all',label:'All authorized ASM stores (read-only)'},
+      options={[{value:'local',label:'My Stores · '+name},{value:'all',label:'Managed areas only · excludes my stores'},
         ...owners.map(owner=>({value:'area:'+owner,label:owner+' (read-only)'}))]}
       onChange={value=>{setArea(value.startsWith('area:')?value.slice(5):'');setManaged(value!=='local')}}/>
   </div>
@@ -573,7 +573,7 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
       {ownership && <section className="panel">
         <h2>ASM Ownership</h2>
         <p>Current inventory · {name}. Store records belong to the selected workspace. Changing service assignments does not transfer records between areas.</p>
-        {['Manager','Admin'].includes(role) && <p>Choose All authorized ASM stores to see each source area and filter by individual area. Use Workspace above to edit a permitted inventory.</p>}
+        {['Manager','Admin'].includes(role) && <p>Choose Managed areas only to see the areas you oversee. Map all stores also includes your own workspace. Use Workspace above to edit a permitted inventory.</p>}
         <p>Store transfers are unavailable here. Deactivating a store or releasing a managed account does not transfer ownership.</p>
       </section>}
     </>}
@@ -724,10 +724,12 @@ export function ManagedStores({ onExpired, scope = {}, owner='', onOwners }) {
   const { data, error, pending } = useResource('managed-stores?' + params, onExpired, true)
   useEffect(()=>{ if(data && onOwners) onOwners(data.choices.owner) },[data,onOwners])
   const setFilter = key => value => setFilters(current => ({ ...current, [key]: value }))
-  return <Panel title="Stores across managed areas" subtitle="Read-only inventory. Choose an authorized workspace to edit its stores.">
+  return <Panel title="Stores across managed areas" subtitle={scope.reporting_manager
+    ? 'Only areas reporting to this manager. The manager’s own workspace is excluded.'
+    : 'This directory excludes your own workspace. Each area counts its own active store records.'}>
     {data && <div className="stats">
       <Stat icon={Users} tone="violet" label="Managed areas with stores" value={data.totals.areas} />
-      <Stat icon={Store} tone="mint" label="Active store records" value={data.totals.stores} />
+      <Stat icon={Store} tone="mint" label="Managed store records" value={data.totals.stores.toLocaleString()} />
       <Stat icon={Store} tone="orange" label="Missing coordinates" value={data.totals.missing_coordinates} />
     </div>}
     {data?.totals.unavailable.length > 0 && <p role="status">Store data unavailable for {data.totals.unavailable.join(', ')}.</p>}

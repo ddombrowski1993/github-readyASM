@@ -49,6 +49,8 @@ def managed_assignment_map(engine, accounts, user_id, query, params):
     from src.maps import stable_color
     from src.react_workflows import managed_workspace_frame
 
+    include_own = params.get("include_own") == "1" and "reporting_manager" not in params
+    counts = {}
     assignment = MAP_GROUPS[params.get("service", "bet")]
     columns = ["Roll-Up Manager", "Managed Area", "store_number", "city", "state", assignment,
                "latitude", "longitude"]
@@ -61,11 +63,16 @@ def managed_assignment_map(engine, accounts, user_id, query, params):
         left join employees c on c.id=s.assigned_calibration_employee_id
         where s.active order by s.store_number
     """, {"stores", "employees", "teams"},
-        include_own=params.get("include_own") == "1" and "reporting_manager" not in params)
+        include_own=include_own, record_counts=counts)
     frame = frame.reindex(columns=list(dict.fromkeys(columns + ["address", *MAP_GROUPS.values()])))
     assigned = frame[list(MAP_GROUPS.values())].fillna("").apply(lambda col: col.astype(str).str.strip().ne(""))
     totals = {"areas": frame["Managed Area"].nunique(), "stores": len(frame), "unavailable": unavailable,
               "pmt": int(assigned.pmt_technician.sum()), "calibration": int(assigned.calibration_technician.sum())}
+    if include_own:
+        own = counts.get(user_id)
+        totals.update(own_stores=own, managed_stores=len(frame) - (own or 0),
+                      managed_areas=sum(n > 0 for key, n in counts.items() if key != user_id),
+                      areas=sum(n > 0 for n in counts.values()))
     choices = {}
     matches = pd.Series(True, index=frame.index)
     for key, column in (("owner", "Managed Area"), ("city", "city")):

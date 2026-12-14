@@ -34,7 +34,7 @@ def workspace_session(engine, schema):
         yield session
 
 
-def managed_workspace_frame(engine, accounts, user_id, sql, required_tables, params=None, *, include_own=False):
+def managed_workspace_frame(engine, accounts, user_id, sql, required_tables, params=None, *, include_own=False, record_counts=None):
     areas = {int(account["id"]): account for account in accounts}
     frames, unavailable = [], []
     metadata = (
@@ -53,6 +53,9 @@ def managed_workspace_frame(engine, accounts, user_id, sql, required_tables, par
                 continue
             result = session.execute(text(sql), params or {})
             frame = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
+        if record_counts is not None:
+            # A successful empty query is different from an unavailable workspace.
+            record_counts[identifier] = len(frame)
         if frame.empty:
             continue
         frame.insert(0, "Roll-Up Manager", _rollup_manager_label(account, user_id, areas))

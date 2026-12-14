@@ -138,7 +138,7 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
     <div className="filterbar"><Button onClick={() => setDetail('')}>Back to comparison</Button>
       <strong>{manager ? data.managers[manager] : allStores && showMap ? 'All authorized workspaces' : 'All managed areas'} · {registerName}</strong>
       {storeViews && !manager && !(allStores && showMap) && <Button variant="primary" icon={MapPin} onClick={mapAll}>Map all stores</Button>}
-      {storeViews && <Button onClick={() => { setAllStores(false); setShowMap(!showMap) }}>{showMap ? allStores ? 'Managed area directory' : 'View store directory' : 'View store map'}</Button>}</div>
+      {storeViews && <Button onClick={() => { setAllStores(false); setShowMap(!showMap) }}>{showMap ? allStores ? 'Directory excluding my stores' : 'View store directory' : 'View store map'}</Button>}</div>
     <React.Suspense fallback={<p role="status">Loading managed records…</p>}>
       {storeViews && showMap
         ? <ManagedMap key={String(allStores)} workspace={workspace} onExpired={onExpired} scope={scope} fromManager includeOwn={allStores && !manager} />
@@ -157,7 +157,7 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
     {data.unavailable.length > 0 && <p className="panel" role="alert">Excluded unavailable workspaces · {data.unavailable.join(', ')}</p>}
     {!t ? <Panel title="No managed data available"><p>Review the account assignments and workspace availability.</p></Panel> : <>
       <div className="stats">
-        {enabled('Stores') && <Stat label="Active stores" icon={Store} tone="blue" value={total('stores')} detail={detail('stores')} onClick={managed('Stores')} />}
+        {enabled('Stores') && <Stat label="Active stores · managed areas only" icon={Store} tone="blue" value={total('stores')} detail={detail('stores') + ' across areas'} onClick={managed('Stores')} />}
         {enabled('Employees') && <Stat label="Active employee records" icon={Users} tone="mint" value={distinct.employees + (unnumbered.employees || 0)}
           detail={distinct.employees + ' distinct numbers · ' + (unnumbered.employees || 0) + ' unnumbered'} onClick={managed('Employees')} />}
         {enabled('Deferred Work Orders') && <Stat label="Deferred WOs available" icon={ClipboardList} tone="orange" value={distinct.deferred + (unnumbered.deferred || 0)}
@@ -296,7 +296,7 @@ export default function ManagerTools({ actor, initialClaims, onClaimsChanged, na
     </div></div>
     {claims && <EmployeeClaims actor={actor.id} admin={actor.role === 'Admin'} onExpired={onExpired}
       onChanged={async () => { await onClaimsChanged(); setRevision(value => value + 1) }} />}
-    <Panel title="Management scope" subtitle="Combined figures exclude the selected manager’s own workspace.">
+    <Panel title="Management scope" subtitle={manager ? 'The comparison excludes the selected manager’s own workspace.' : 'The comparison excludes your own workspace. Map all stores includes it.'}>
       <div className="filterbar">
         {data && <Select label="Reporting manager" value={manager} onChange={value => { setManager(value); setAccounts(false) }}
           options={[{ value: '', label: 'All managed areas' }, ...Object.entries(data.managers).map(([value,label]) => ({value,label}))]} />}
