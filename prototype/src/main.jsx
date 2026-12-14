@@ -260,6 +260,10 @@ function App() {
     if (!session || !workspace) return
     const parameters = new URLSearchParams({ page, workspace })
     if ((planPages.has(page) || servicePages.has(page)) && initialRun) parameters.set('run', initialRun)
+    if (page === 'Published schedules' && route?.progress) {
+      parameters.set('view','remaining')
+      if (route.snapshot) parameters.set('snapshot',route.snapshot)
+    }
     if (savedHistory) parameters.set('history', '1')
     if (page==='View Schedule' && route?.team) parameters.set('team',route.team)
     if (route?.employee) parameters.set('technician', route.employee)
@@ -364,7 +368,8 @@ function App() {
           } : requested.page === 'Published schedules' ? {
           employee: /^[1-9]\d{0,8}$/.test(requested.technician) ? requested.technician : '',
           ...(requested.history ? {month: /^\d{4}-(0[1-9]|1[0-2])$/.test(requested.month) ? requested.month : ''}
-            : {start: scheduleDate(requested.start), end: scheduleDate(requested.end)}),
+            : {start: scheduleDate(requested.start), end: scheduleDate(requested.end),
+               progress: requested.view === 'remaining', snapshot: /^[1-9][0-9]{0,9}$/.test(requested.snapshot) ? requested.snapshot : ''}),
         } : undefined})
     }
     setSession(current)
@@ -562,7 +567,7 @@ function App() {
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
         {page === 'Areas & Maps' && <ServiceDrafts key={workspace}><WorkspaceMap navigate={navigate} workspace={workspace} role={session.user.role}
           initialLayer={context?.layer || context?.view} showCoverage={Boolean(context?.layer)} rememberView={rememberView} onExpired={expire} /></ServiceDrafts>}
-        {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire}
+        {page === 'equipment' && <EquipmentReporting navigate={navigate} key={workspace} workspace={workspace} onExpired={expire}
           initial={context} rememberView={rememberView} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace}
           initial={context?.view} rememberView={rememberView} onExpired={expire} />}

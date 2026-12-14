@@ -14432,3 +14432,27 @@ def test_pmt_release_evidence(api_environment):
         assert row["progress"] == "Check evidence" and row["completion"] is None
         assert row["outstanding"][0]["status"] == "Missing"
         assert client.get(path + "?snapshot=1").json()["rows"][0] == first
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_remaining_map_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path = fp_member;
+            update stores set latitude=40.1, longitude=-82.9;
+            insert into stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+            select (100+i)::text,case when i=10 then null else 40.1 end,-82.9,1,true,now(),now()
+            from generate_series(2,10) i;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            select 1,date '2027-01-09'+i,i,i,1,1,'PMT','Scheduled',false,now(),now()
+            from generate_series(2,10) i;
+            update equipment_reporting_work_orders set dispatched='January';
+            insert into equipment_reporting_work_orders
+            select 1,wo||i,(100+i)::text,(100+i)::text,description,technician,technician_key,is_person,asm,asm_key,rsm,
+                director,raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders cross join generate_series(2,9) i
+            where i<=3 or (i<=7 and wo='WO-complete') or (i>7 and wo='WO-open');
+            update equipment_reporting_snapshots set row_count=12;
+        """)
+    run_browser_workflow(monkeypatch, "remaining_map.cjs")

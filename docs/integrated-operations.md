@@ -10,3 +10,7 @@ Starting point and recovery branch `checkpoint/operations-76e5ddf` on field-plan
 - [ ] §8 shared controls and help throughout, §9 acceptance fixtures, scale, exports, responsive browsers, regression, build and handoff. Record human testing separately.
 
 Baseline in /tmp/fp-ops on disposable PostgreSQL 16. Vite built in 12.05 s with a chunk size warning. Saved history and workbook plus PMT import browser passed. Screens in before/.
+
+**Progress** · `92a486d` added shared read-only PMT evidence. PostgreSQL verified scope, missing outcomes, late reports, pinned cutoffs and rejected drafts. Current map and import changes use the existing saved route, module controls and snapshots. Chromium at 390/820/1440 px verified ten visits → four complete, six remaining, five open orders, one evidence gap and one unmapped. Tested overlapping selections, keyboard help, pinned reload and original list. Synthetic screenshots in /tmp/fp-ops/after with street tiles deliberately blocked. Vite 6.99 s with the prior chunk warning. Multiple visits without order links stay in review. Human testing pending.
+
+**Next** · Manager checklist, dispatch preview, comparison and scale. Continue the remaining sections above. Rebuild from prototype/src into /tmp/fp-ops/ui and use /tmp/fp-ops/test with isolated databases.

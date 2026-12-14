@@ -88,6 +88,8 @@ function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '',
     {published && <div className="filterbar">
       <strong>Saved plan #{published}</strong>
       {enabled('Published schedules') && <Button variant="primary" onClick={() => navigate('Published schedules', published)}>Review and export saved plan</Button>}
+      {enabled('Published schedules') && enabled('equipment') &&
+        <Button onClick={() => navigate('Published schedules', published, {route:{progress:true}})}>Remaining work</Button>}
       {enabled('Schedule reconciliation') && <Button onClick={() => navigate('Schedule reconciliation', published)}>Reconcile saved plan</Button>}
       <Button onClick={() => setPublished('')}>Dismiss saved plan</Button>
     </div>}

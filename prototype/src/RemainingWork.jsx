@@ -1,0 +1,77 @@
+import React, { useState } from 'react'
+import { Button, Select } from './ui'
+import { Pending, useResource } from './live'
+import { Pager } from './workflows'
+import PmtSavedMap from './PmtSavedMap'
+import SectionActions from './SectionActions'
+
+const badges = { Complete:'✓', 'Partly complete':'◐', 'No completions':'○', 'Check evidence':'?', 'No applicable work':'–' }
+const help = <>Use this view before a field visit. Choose a report and select a stop to inspect its orders.
+  For example, a store with 11 of 12 orders complete stays visible with the open order.
+  Filters leave the published schedule, credit and original downloads unchanged. Check uncertain evidence before dispatch.</>
+
+function Visits({ rows, scope, fitKey, mode, source }) {
+  const [page, setPage] = useState(1)
+  const [id, setId] = useState(null)
+  const visible = rows.filter(row => mode === 'Full schedule' || (mode === 'Completed') === (row.progress === 'Complete'))
+  const selected = visible.find(row => row.schedule_item_id === id)
+  function select(value) {
+    setId(value)
+    setPage(1 + Math.floor(visible.findIndex(row => row.schedule_item_id === value) / 25))
+  }
+  const current = Math.min(page, Math.ceil(visible.length / 25) || 1)
+  const open = new Set(visible.flatMap(row => row.outstanding.filter(order => ['Accepted','Work In Progress'].includes(order.status)).map(order => order.wo)))
+  const count = visible.filter(row => row.progress === 'Check evidence').length
+  if (!rows.length) return <p>No visits match these dates and technician.</p>
+  if (!visible.length) return <p>{mode === 'Completed' ? 'No confirmed complete visits.' : 'All selected visits are confirmed complete.'}</p>
+  return <>
+    <p role="status">{new Set(visible.map(row => row.store_id)).size} stores · {visible.length} visits · {count} to check</p>
+    <p>{open.size} distinct open work orders</p>
+    <p>{Object.entries(badges).map(([key, badge]) => badge + ' ' + key).join('   ·   ')}</p>
+    <PmtSavedMap title="PMT equipment progress" rows={visible} scope={scope} fitKey={fitKey}
+      badges={badges} selected={selected ? [id] : []} onStore={select} />
+    {selected && <div className="task-help" aria-live="polite">
+      <strong>Store {selected.store_number} · {selected.progress}</strong>
+      <p>{[selected.address, selected.city, selected.state].filter(Boolean).join(', ')} · Scheduled for {selected.technician} · Current owner {selected.assigned_technician || 'unknown'}</p>
+      <p>Original month {(selected.original_schedule_date || selected.schedule_date).slice(0,7)} · Released {selected.releases.join(', ') || 'unknown'} · {source.file} · As of {source.date}</p>
+      <p>{selected.closed} confirmed complete · {selected.open} open · {selected.unknown} unknown · {selected.cancelled} cancelled</p>
+      {selected.reason && <p>{selected.reason}</p>}
+      {selected.outstanding.map(order => <p key={order.wo}>{order.wo} · {order.equipment} · {order.status} · {order.technician} · {order.release || 'Unknown release'}</p>)}
+    </div>}
+    {visible.slice(25*(current-1),25*current).map(row =>
+      <div className={'progress-visit' + (selected === row ? ' chosen' : '')} key={row.schedule_item_id}>
+        <Button aria-pressed={selected === row} onClick={() => select(row.schedule_item_id)}>Store {row.store_number} · Stop {row.sequence_number}</Button>
+        <strong>{badges[row.progress]} {row.progress}</strong>
+        <span>{row.technician} · {row.schedule_date.slice(0,10)}</span>
+        <span>{row.completion == null ? row.reason || 'No eligible orders' : row.closed + '/' + row.eligible + ' orders complete'}</span>
+      </div>)}
+    {visible.length > 25 && <Pager page={current} setPage={setPage} total={visible.length} allowJump />}
+  </>
+}
+
+export default function RemainingWork({ run, path, range, employee, onExpired, navigate, snapshot, setSnapshot }) {
+  const [mode, setMode] = useState('Remaining work')
+  const [refresh, setRefresh] = useState(0)
+  const { data, error } = useResource(path + '/progress?' + new URLSearchParams({snapshot,refresh}), onExpired)
+  const source = data?.source
+  const rows = data?.rows.filter(row => (!employee || String(row.employee_id) === employee) &&
+    (!range.start || row.schedule_date.slice(0,10) >= range.start) && (!range.end || row.schedule_date.slice(0,10) <= range.end))
+  return <SectionActions title="Equipment progress" status={'PMT · Run #' + run.id} help={help}>
+    {!data ? <><Pending error={error} />{error && <Button onClick={() => {setSnapshot('');setRefresh(refresh+1)}}>Reload current evidence</Button>}</> :
+      !data.sources.length ? <><p>No compatible equipment report. Use the original schedule or import a report to check progress.</p>
+        <Button onClick={() => navigate('equipment')}>Open Equipment Reporting</Button></> : <>
+        <div className="filterbar">
+          <Select label="Equipment evidence" value={snapshot} onChange={setSnapshot} options={[
+            {value:'',label:'Current evidence'},...data.sources.map(s => ({value:String(s.id),label:s.label+' · '+s.date+' · '+s.file+' #'+s.id}))]} />
+          <Select label="Visits to show" value={mode} onChange={setMode} options={['Remaining work','Full schedule','Completed']} />
+          <Button onClick={() => setRefresh(refresh+1)}>Refresh evidence</Button>
+        </div>
+        {!source ? <p>Choose a report to keep separate cycles and reporting areas distinct.</p> : <>
+          <p>{source.label} · {source.cycle} · As of {source.date} · Uploaded {new Date(source.uploaded).toLocaleString()} · {snapshot ? 'Pinned' : 'Current'} · {source.file} #{source.id}</p>
+          {mode === 'Remaining work' && rows.length > 0 && rows.every(row => row.progress === 'Complete') &&
+            <Button onClick={() => setMode('Completed')}>View completed</Button>}
+          <Visits key={source.id} rows={rows} source={source} scope={data.rows} mode={mode} fitKey={run.id} />
+        </>}
+      </>}
+  </SectionActions>
+}

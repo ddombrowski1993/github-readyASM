@@ -1994,7 +1994,11 @@ def save_equipment_import(session, actor, filename, prepared, params):
     snapshot_id, created = equipment_storage.save_snapshot(
         session, uploader[:120], prepared.preview, filename, prepared.details["sheet"], cycle, as_of, scope, label,
     )
-    return {"id": snapshot_id, "created": created}
+    result = {"id": snapshot_id, "created": created}
+    if created:
+        from src.pmt_evidence import import_progress
+        result.update(import_progress(session, snapshot_id))
+    return result
 
 
 def dashboard_readiness(session, *, pmt=True, carryover=True, reports=True):

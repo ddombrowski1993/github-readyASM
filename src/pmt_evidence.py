@@ -1,5 +1,6 @@
 """Read-only PMT evidence. Resolve the full population before applying display filters."""
 from collections import Counter, defaultdict
+from datetime import date
 from functools import lru_cache
 
 from sqlalchemy import inspect, select, text
@@ -36,6 +37,8 @@ def group_sources(options):
 def release_evidence(session, history):
     """Keep disappeared orders visible and never backfill a missing outcome from an older report."""
     current = history[0]
+    # A late backfill cannot revise what was known when this version was accepted.
+    history = [s for s in history if s["id"] <= current["id"]]
     ids = [s["id"] for s in history]
     order = EquipmentWorkOrder
     query = select(order.snapshot_id, order.store, order.wo, order.dispatched, order.status,
@@ -104,7 +107,7 @@ def schedule_evidence(session, run, history):
             orders = []
         elif incomplete:
             reason = "Report row count differs from validation"
-        elif cycle_for_date(day) != history[0]["cycle"]:
+        elif cycle_for(date.fromisoformat(day)) != history[0]["cycle"]:
             reason = "Outside selected release cycle"
             orders = []
         elif visits[row["store_id"]] > 1:
@@ -114,6 +117,15 @@ def schedule_evidence(session, run, history):
     return rows
 
 
-def cycle_for_date(value):
-    from datetime import date
-    return cycle_for(date.fromisoformat(value))
+def import_progress(session, snapshot_id):
+    snapshot = session.get(EquipmentSnapshot, snapshot_id)
+    cycle = snapshot.cycle.replace("-H", " H")
+    first = date(int(cycle[:4]), 1 if cycle.endswith("1") else 7, 1)
+    options = sources(session, {"cycle_start": first, "cycle_end": first})
+    group = next(group for group in group_sources(options) if any(s["id"] == snapshot_id for s in group))
+    if group[0]["id"] != snapshot_id:
+        return {"active": group[0]["id"], "historical": True}
+    stores, incomplete = release_evidence(session, group)
+    counts = Counter(summarize(list(orders.values()), "Incomplete" if incomplete else None)["progress"]
+                     for orders in stores.values())
+    return {"active": snapshot_id, "stores": dict(counts), "previous": group[1]["id"] if len(group) > 1 else None}

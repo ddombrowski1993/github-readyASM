@@ -1,0 +1,52 @@
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+
+;(async () => {
+  const browser = await chromium.launch()
+  try {
+    for (const width of [390, 820, 1440]) {
+      const page = await browser.newPage({viewport:{width, height:900}, hasTouch:width < 1000})
+      page.setDefaultTimeout(12000)
+      const errors = []
+      page.on('pageerror', e => { errors.push(e.message); console.error(e.message) })
+      await page.route('https://tile.openstreetmap.org/**', route => route.abort())
+      const button = name => page.getByRole('button',{name, exact:true})
+      await page.goto('http://127.0.0.1:' + process.argv[2] + '/?page=equipment&workspace=3')
+      await page.locator('[name=identifier]').fill('member')
+      await page.locator('[name=password]').fill('test-password')
+      await button('Sign in').click()
+      await button('Show on schedule map').click()
+      const panel = page.locator('.section-actions')
+      await panel.getByText('6 stores · 6 visits · 1 to check').waitFor()
+      await panel.getByText('5 distinct open work orders').waitFor()
+      await panel.getByText(/5 of 6 stops located/).waitFor()
+      assert.equal(await panel.getByLabel('Equipment evidence').inputValue(),'1')
+      await button('About Equipment progress').press('Enter')
+      await panel.getByText(/11 of 12 orders/).waitFor()
+      await button('About Equipment progress').press('Escape')
+      await panel.locator('.map-overlaps summary').click()
+      await panel.locator('.map-overlaps button').first().click()
+      await panel.locator('.progress-visit.chosen').waitFor()
+      await panel.locator('.map-overlaps summary').click()
+      await button('Store 101 · Stop 1').first().click()
+      await panel.getByText(/WO-open · Bean-to-Cup/).first().waitFor()
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true)
+      if (process.env.FIELD_PLANNER_SCREENSHOTS) {
+        await panel.evaluate(el => el.scrollIntoView())
+        await page.screenshot({path:process.env.FIELD_PLANNER_SCREENSHOTS+'/progress-'+width+'.png'})
+      }
+      const mode = panel.getByLabel('Visits to show')
+      await mode.selectOption('Completed')
+      await panel.getByText('4 stores · 4 visits · 0 to check').waitFor()
+      await mode.selectOption('Full schedule')
+      await panel.getByText('10 stores · 10 visits · 1 to check').waitFor()
+      await page.reload()
+      await panel.getByText('6 stores · 6 visits · 1 to check').waitFor()
+      assert.equal(await panel.getByLabel('Equipment evidence').inputValue(),'1')
+      await button('Back to saved stops').click()
+      await page.getByText(/10 of 10 stops · Table/).waitFor()
+      assert.deepEqual(errors,[])
+      await page.close()
+    }
+  } finally { await browser.close() }
+})().catch(error => {console.error(error);process.exitCode=1})
