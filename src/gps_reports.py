@@ -9,7 +9,7 @@ from src.auth import accessible_accounts, _safe_identifier
 
 from src import gps_context as context, gps_metrics as metrics, gps_storage as db, hybrid_modules
 from src.gps_api import STATUSES, DUTIES
-from src.gps_import import CATEGORIES, digest
+from src.gps_import import CATEGORIES, digest, norm
 from src.react_attendance import date_input
 from src.react_api import ApiError
 
@@ -134,21 +134,14 @@ def options(session, actor, enabled):
 
 def calendar(profile, start, end, vehicle):
     observed = set(profile["vehicle_dates"].get(vehicle, []) if vehicle else profile["dates"])
+    fleet = {norm(vehicle)} if vehicle else {norm(v) for v in profile["vehicles"]}
+    relevant = [w for w in profile["windows"] if not vehicle or not w["vehicles"]
+                or norm(vehicle) in {norm(v) for v in w["vehicles"].split(",")}]
     for offset in range((end - start).days + 1):
         day = start + offset * DAY
         key = str(day)
-        windows = [
-            w
-            for w in profile["windows"]
-            if w["from"] <= key <= w["to"]
-            and (not vehicle or not w["vehicles"] or vehicle in [v.strip() for v in w["vehicles"].split(",")])
-        ]
-        complete = any(
-            w["coverage"] == "complete"
-            and (not w["weekdays"] or day.strftime("%A") in w["weekdays"])
-            and w["hours"] in ("", "00:00-24:00")
-            for w in windows
-        )
+        windows = [w for w in relevant if w["from"] <= key <= w["to"]]
+        complete = bool(fleet) and fleet <= context.covered_vehicles(windows, day)
         state = (
             "Declared coverage"
             if complete
@@ -269,12 +262,16 @@ def unavailable_activity(row):
             row[key] = None
 
 
-def period_coverage(summary, calendar_rows, start):
+def period_coverage(summary, calendar_rows, start, *, individual=False):
     left = (date.fromisoformat(summary["start"]) - start).days
     right = (date.fromisoformat(summary["end"]) - start).days + 1
     window = calendar_rows[left:right]
     outside = sum(d["coverage"] == "Outside coverage" for d in window)
-    uncertain = sum(d["coverage"] == "Partial or uncertain" for d in window)
+    # A declared vehicle window establishes source coverage. Only an effective
+    # assignment establishes coverage for an individual employee.
+    if not individual:
+        summary["covered_days"] = sum(d["coverage"] == "Declared coverage" for d in window)
+    uncertain = max(0, len(window) - outside - summary["covered_days"])
     summary.update(outside_days=outside, uncertain_days=uncertain)
     if outside == len(window):
         summary["coverage"] = "Outside coverage"
@@ -286,12 +283,39 @@ def period_coverage(summary, calendar_rows, start):
         unavailable_activity(summary)
 
 
-def calculate(session, actor, filters, enabled):
+def scope_calendar(rows, days, zone, start, end, all_events, events, subject):
+    """Use the same filtered observations and dated ownership in every calendar view."""
+    drivers = {}
+    for day, active in metrics.events_by_day(all_events, start, end, zone).items():
+        for e in active:
+            drivers.setdefault((str(day), norm(e["vehicle"])), set()).add(e.get("employee_id"))
+    people = {}
+    for person in days:
+        key = person["date"]
+        truck = norm(person["vehicle"])
+        if truck and drivers.get((key, truck), set()) - {person["employee_id"]}:
+            # A different or unidentified driver used the assigned truck. That
+            # evidence cannot establish that the assigned driver was inactive.
+            person.update(covered=None, other_driver=True)
+        people.setdefault(key, []).append(person)
+    observed = {str(d) for d in metrics.events_by_day(events, start, end, zone)}
+    for row in rows:
+        key = row["date"]
+        row["activity"] = key in observed
+        if subject and row["coverage"] != "Outside coverage":
+            roster = people.get(key)
+            complete = roster and all(person["covered"] for person in roster)
+            row["coverage"] = "Declared coverage" if complete else "Partial or uncertain"
+
+
+def calculate(session, actor, filters, enabled, *, calendar_only=False):
     if not enabled.get(hybrid_modules.GPS):
         raise ApiError(403, "GPS is currently disabled.")
     if not db.ready(session):
         raise ValueError("GPS setup required.")
     start, end = _validate(filters)
+    if calendar_only and (end - start).days >= 31:
+        raise ValueError("Choose one calendar month to preview.")
     retained = [r for r in db.imports(session) if not r["removed"]]
     profiles = availability(retained)
     key = filters.get("profile") or (next(iter(profiles)) if len(profiles) == 1 else None)
@@ -305,7 +329,7 @@ def calculate(session, actor, filters, enabled):
     if not boundaries or (start.year < int(min(boundaries)[:4]) - 1 or end.year > int(max(boundaries)[:4]) + 1):
         raise ValueError("Select a period around the available report dates.")
     calendar_rows = list(calendar(profile, start, end, vehicle))
-    if all(r["coverage"] == "Outside coverage" for r in calendar_rows):
+    if not calendar_only and all(r["coverage"] == "Outside coverage" for r in calendar_rows):
         raise ValueError("No imported activity or declared coverage in this range.")
     batches = [
         r
@@ -332,33 +356,13 @@ def calculate(session, actor, filters, enabled):
     population = {
         k: r for k, r in people.items() if (not employee or k == employee) and (not team or r["team_id"] == team)
     }
-    schedule = next(
-        (
-            s
-            for s in context.schedules(session, enabled)
-            if s["service"] == service and s["id"] == str(filters.get("schedule"))
-        ),
-        None,
-    )
-    if filters.get("schedule") and not schedule:
-        raise ValueError("This published schedule is unavailable for the selected service.")
-    selected = context.schedule_items(session, schedule, people, teams, stores)
-    selected = [
-        s
-        for s in selected
-        if (
-            not employee
-            or s["employee_id"] == employee
-            or (s.get("team_id") and s["team_id"] == people[employee]["team_id"])
-        )
-        and (not team or s.get("team_id") == team or s["employee_id"] in population)
-    ]
     zone = ZoneInfo(profile["timezone"])
     left, right = datetime.combine(start, time.min, zone), datetime.combine(end + DAY, time.min, zone)
     padding = timedelta(minutes=gap + 1)
+    all_events = db.events(session, left - padding, right + padding, key)
     events = [
         e
-        for e in db.events(session, left - padding, right + padding, key)
+        for e in all_events
         if (not vehicle or vehicle == e["vehicle"])
         and (not employee or employee == e["employee_id"])
         and (not team or team == e["team_id"])
@@ -381,6 +385,30 @@ def calculate(session, actor, filters, enabled):
         {k: v for k, v in duties.items() if v != "Clear"},
         vehicle,
     )
+    scope_calendar(calendar_rows, days, zone, start, end, all_events, events, employee or team)
+    if calendar_only:
+        return calendar_rows
+    schedule = next(
+        (
+            s
+            for s in context.schedules(session, enabled)
+            if s["service"] == service and s["id"] == str(filters.get("schedule"))
+        ),
+        None,
+    )
+    if filters.get("schedule") and not schedule:
+        raise ValueError("This published schedule is unavailable for the selected service.")
+    selected = context.schedule_items(session, schedule, people, teams, stores)
+    selected = [
+        s
+        for s in selected
+        if (
+            not employee
+            or s["employee_id"] == employee
+            or (s.get("team_id") and s["team_id"] == people[employee]["team_id"])
+        )
+        and (not team or s.get("team_id") == team or s["employee_id"] in population)
+    ]
     status = management(actor)
     notes, hours = [], []
     if status:
@@ -438,6 +466,7 @@ def calculate(session, actor, filters, enabled):
         if d["observed"] and row["coverage"] == "Outside coverage":
             row["coverage"] = "Partial or uncertain"
         d["coverage"] = row["coverage"]
+        d["covered"] = row["coverage"] == "Declared coverage"
         if not d["observed"] and not d["covered"]:
             unavailable_activity(d)
         if row["coverage"] == "Outside coverage":
@@ -451,11 +480,16 @@ def calculate(session, actor, filters, enabled):
         "gps.concentration",
     ):
         for row in results[name]:
-            row["coverage"] = daily[row["date"]]["coverage"]
+            day = daily[row["date"]]
+            row["coverage"] = day["coverage"]
             if row["coverage"] == "Outside coverage":
                 row["state"] = "Outside coverage"
                 unavailable_activity(row)
-            elif name == "by_subject" and not row["observed"] and not row["covered"]:
+            elif name in {"by_subject", "gps.missing_dates"}:
+                row["coverage"] = "Declared coverage" if row["covered"] else "Partial or uncertain"
+                if not row["observed"] and not row["covered"]:
+                    unavailable_activity(row)
+            elif not day["observed"] and not day["covered"]:
                 unavailable_activity(row)
     results["gps.review_flags"] = [
         r
@@ -465,7 +499,7 @@ def calculate(session, actor, filters, enabled):
     ]
     for name in ("gps.history", "gps.overview", "weekly", "comparison"):
         for summary in results[name]:
-            period_coverage(summary, calendar_rows, start)
+            period_coverage(summary, calendar_rows, start, individual=name == "comparison")
             date_flags = {
                 r["date"]
                 for r in results["gps.review_flags"]
@@ -479,6 +513,10 @@ def calculate(session, actor, filters, enabled):
                 )
             }
             summary["review_days"] = len(date_flags)
+    overall = results["gps.overview"][0]
+    results["gps.coverage"][0].update(
+        {k: overall[k] for k in ("covered_days", "uncertain_days", "outside_days", "coverage")}
+    )
     results["areas"] = (
         area_comparison(session, actor, filters, enabled, key) if filters.get("compare_areas") is True else []
     )

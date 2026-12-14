@@ -182,7 +182,7 @@ def test_midday_change_and_commute():
         dict(store_id=1, employee_id=2, start_at=BASE + timedelta(hours=12)),
     ]
     events = [
-        event(1, 0, 10, kind="travel", origin_category="home", miles=13),
+        event(1, 0, 10, kind="travel", origin_category="home", origin_own_home=True, miles=13),
         event(2, 10, 50),
         event(3, 720, 5, kind="travel", origin_category="store", miles=4),
         event(4, 725, 60),
@@ -239,10 +239,10 @@ def test_attribution_overlap_and_segment_basis():
     assert overall["store_minutes"] == 90
     assert overall["overlap_conflict"]
     events = [
-        event(1, 0, 30, kind="travel", miles=12, origin_category="home"),
-        event(2, 100, 10, kind="travel", miles=3, origin_category="home"),
+        event(1, 0, 30, kind="travel", miles=12, origin_category="home", origin_own_home=True),
+        event(2, 100, 10, kind="travel", miles=3, origin_category="home", origin_own_home=True),
         event(3, 120, 5, kind="travel", miles=2, origin_category="store", category="warehouse"),
-        event(4, 180, 60, kind="travel", miles=15, origin_category="warehouse", category="home"),
+        event(4, 180, 60, kind="travel", miles=15, origin_category="warehouse", category="home", own_home=True),
     ]
     result = calc(events, exclude_commute=True)
     overall = result["gps.overview"][0]
@@ -323,3 +323,12 @@ def test_combined_store_time_and_visit_evidence():
     trip, stop, other = result["timeline"]
     assert trip["session_id"] == stop["session_id"] != other["session_id"]
     assert stop["inbound_miles"] == 6 and stop["miles"] is None
+
+
+
+def test_unlinked_home_is_private_without_establishing_commuting():
+    trip = event(1, 0, 15, kind="travel", origin_category="home", miles=9)
+    report = calc([trip], exclude_commute=True)
+    assert report["gps.overview"][0]["miles"] == 9
+    assert report["gps.start_finish"][0]["home_base_departure"] is None
+    assert report["timeline"][0]["segment"] == "Unclassified"

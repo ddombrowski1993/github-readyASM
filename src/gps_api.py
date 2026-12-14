@@ -55,7 +55,7 @@ def process(request, action, body, context):
         raise api.ApiError(403, "Management access is required for this action.")
     with react_workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
-            if action in ("options", "report"):
+            if action in ("options", "report", "calendar"):
                 session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
             else:
                 api.confirm_workspace_access(request, session, actor, slug)
@@ -66,6 +66,10 @@ def process(request, action, body, context):
             user = actor["id"]
             if action == "options":
                 return api.safe_json(reports.options(session, actor, request.state.modules))
+            if action == "calendar":
+                return api.safe_json(reports.calculate(
+                    session, actor, body["filters"], request.state.modules, calendar_only=True
+                ))
             if action == "report":
                 return api.safe_json(reports.screen(session, actor, body, request.state.modules))
             if action == "unresolved":

@@ -10,6 +10,7 @@ from sqlalchemy import select, text
 from src import hybrid_modules as modules, react_attendance, react_workflows
 from src.attendance import countable_attendance_events
 from src.dashboard_schedule import DEFAULT_DASHBOARD_WORKDAYS, schedule_workdays_from_notes
+from src.gps_import import norm
 from src.models import Employee, Store, StoreAssignment, Team, PMTAssignmentChange
 from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows
 from src.scheduler import is_company_holiday
@@ -170,6 +171,20 @@ def assignments(session, service, people, teams, stores, zone):
     return result
 
 
+def covered_vehicles(windows, day):
+    """Only explicit, all-day coverage establishes vehicle inactivity."""
+    key = day.isoformat()
+    return {
+        norm(truck)
+        for w in windows
+        if w.get("coverage") == "complete" and w.get("from") and w.get("to")
+        and w["from"] <= key <= w["to"]
+        and (not w.get("weekdays") or day.strftime("%A") in w["weekdays"])
+        and w.get("hours", "") in ("", "00:00-24:00")
+        for truck in w["vehicles"].split(",") if truck.strip()
+    }
+
+
 def work_calendar(session, enabled, start, end, people, mappings, imports, duties, vehicle):
     attendance = defaultdict(list)
     if enabled[modules.ATTENDANCE]:
@@ -194,11 +209,22 @@ def work_calendar(session, enabled, start, end, people, mappings, imports, dutie
                     calendars[person["id"]].append(
                         (row.start_date, row.end_date, schedule_workdays_from_notes(row.notes))
                     )
-    eligible = []
-    for batch in imports:
-        profile = batch["profile"]
-        if profile.get("coverage") == "complete" and profile.get("from") and profile.get("to"):
-            eligible.append((profile, {v.strip() for v in profile.get("vehicles", "").split(",") if v.strip()}))
+    windows = [b["profile"] for b in imports]
+    # Resolve dated ownership once per day, including overrides for a loaned truck.
+    ownership, coverage = {}, {}
+    for offset in range((end - start).days + 1):
+        day = start + offset * DAY
+        key = day.isoformat()
+        latest = {
+            norm(m["value"]): m for m in mappings
+            if m["kind"] == "vehicle" and m.get("from", "") <= key <= m.get("to", "9999-12-31")
+        }
+        assignments = defaultdict(list)
+        for truck, mapping in latest.items():
+            if mapping.get("employee_id") and (not vehicle or truck == norm(vehicle)):
+                assignments[mapping["employee_id"]].append(mapping["value"])
+        ownership[key] = assignments
+        coverage[key] = covered_vehicles(windows, day)
     days = []
     for person in people.values():
         identifier = person["id"]
@@ -225,22 +251,11 @@ def work_calendar(session, enabled, start, end, people, mappings, imports, dutie
             duty = duties.get((identifier, key))
             if duty:
                 notes.append(duty)
-            vehicles = {
-                m["value"]: m.get("employee_id")
-                for m in mappings
-                if m.get("kind") == "vehicle" and (m.get("from") or "") <= key <= (m.get("to") or "9999-12-31")
-            }
-            assigned = {v for v, owner in vehicles.items() if owner == identifier}
-            if vehicle and vehicle not in assigned:
+            assigned = ownership[key][identifier]
+            if vehicle and not assigned:
                 continue
-            truck = next(iter(assigned)) if len(assigned) == 1 else None
-            covered = any(
-                p["from"] <= key <= p["to"]
-                and truck in vehicles
-                and (not p.get("weekdays") or weekday in p["weekdays"])
-                and p.get("hours", "") in ("", "00:00-24:00")
-                for p, vehicles in eligible
-            )
+            truck = assigned[0] if len(assigned) == 1 else None
+            covered = bool(truck and norm(truck) in coverage[key])
             days.append(
                 dict(
                     date=key,

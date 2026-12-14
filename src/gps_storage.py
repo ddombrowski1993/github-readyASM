@@ -89,7 +89,7 @@ def mapping(session, actor, data):
 
 def imports(session):
     _require(session)
-    return [dict(id=r.id, actor=r.actor, at=r.at.isoformat(), filename=r.filename, fingerprint=r.fingerprint,
+    return [dict(id=r.id, actor=r.actor, at=r.at.isoformat(), filename=r.filename, fingerprint=r.receipt.get("source_sha256", r.fingerprint),
                  parser=r.parser, profile_id=r.profile_id, profile=r.profile, removed=r.removed, **r.receipt)
             for r in session.execute(text("""
                 SELECT id,actor,at,filename,fingerprint,parser,profile_id,profile,receipt,removed_at IS NOT NULL removed
@@ -183,9 +183,10 @@ class Directory:
         value = p.get("location") or p.get("labels") or p.get("store") or (f"{lat},{lon}" if lat is not None else "")
         alias = self.lookup("location", value, day)
         applies = all(not alias.get(k) or alias[k] == subject[k] for k in ("employee_id", "team_id"))
-        if alias.get("category") == "home" and not applies:
-            # A confirmed residence stays private even for a different visiting driver.
-            alias = dict(alias, base=False)
+        # Redact a residence for everyone, but only infer commuting for the
+        # specifically linked employee or team. Category alone is insufficient.
+        own_home = bool(alias.get("category") == "home" and applies and
+                        (alias.get("employee_id") or alias.get("team_id")))
         places = {norm(v) for v in p.get("places", "").split(",") if norm(v)}
         suggestions = set().union(*(self.index["store", place] for place in places))
         ids = self.index["store", norm(p.get("store"))]
@@ -226,7 +227,8 @@ class Directory:
             label = store.store_name or store.store_number
         if category == "home":
             label, lat, lon = "Home", None, None
-        return dict(location=label, category=category, base=bool(alias.get("base") and applies),
+        return dict(location=label, category=category, own_home=own_home,
+                    base=bool(category != "home" and alias.get("base") and applies),
                     store_id=store.id if store else None, store_number=store.store_number if store else None,
                     lat=lat, lon=lon, address=store.address if store else None,
                     location_id=("store:" + str(store.id) if store else digest(norm(value))[:18] if value else None),
@@ -247,7 +249,8 @@ class Directory:
         origin = self.resolve(event.pop("origin"), day, subject, radius)
         event.update(dest, **subject, id=event_id, source=source, profile_id=profile_id, mapping_version=self.revision,
                      origin=origin["location"], origin_category=origin["category"], origin_store_id=origin["store_id"],
-                     origin_base=origin["base"], origin_location_id=origin["location_id"])
+                     origin_base=origin["base"], origin_own_home=origin["own_home"],
+                     origin_location_id=origin["location_id"])
         event.setdefault("miles", None)
         return event
 
@@ -300,11 +303,22 @@ def _impact(session, batch_id):
         if subject["employee_id"]:
             employees.add(subject["employee_id"])
     shared.discard(batch_id)
-    dates, vehicles = batch.receipt["dates"], batch.receipt["vehicles"]
+    dates = batch.receipt["dates"]
+    first, last = batch.profile.get("from"), batch.profile.get("to")
+    declared = {v.strip() for v in batch.profile.get("vehicles", "").split(",") if v.strip()}
+    vehicles = sorted(set(batch.receipt["vehicles"]) | declared)
+    if first and last:
+        for truck in declared:
+            for mapping in directory.aliases["vehicle", norm(truck)]:
+                if (mapping.get("employee_id") and mapping.get("from", "") <= last and
+                        mapping.get("to", "9999-12-31") >= first):
+                    employees.add(mapping["employee_id"])
     review_ids = [r["id"] for r in records(session, "review")
-                  if r["data"].get("date") in dates and
+                  if (r["data"].get("date") in dates or
+                      (first and last and first <= r["data"].get("date", "") <= last)) and
                   (not r["data"].get("vehicle") or r["data"].get("vehicle") in vehicles)]
-    return dict(batch=batch_id, dates=dates, vehicles=vehicles, employees=sorted(employees), reviews=review_ids,
+    return dict(batch=batch_id, dates=dates, declared_start=first or None, declared_end=last or None,
+                vehicles=vehicles, employees=sorted(employees), reviews=review_ids,
                 retained_imports=sorted(shared), unsupported_events=len(changes),
                 retained_events=batch.receipt["counts"]["events"] - len(changes),
                 reports="Recompute overlapping GPS reports and adjacent sessions. Prior downloads and reviews remain.",
@@ -442,7 +456,7 @@ def _store(session, actor, filename, payload, preview, rows, receipt, new):
         INSERT INTO gps_batches(actor,filename,fingerprint,parser,profile_id,profile,layout,receipt,content)
         VALUES (:actor,:filename,:fingerprint,:parser,:profile_id,cast(:profile as jsonb),
                 cast(:layout as jsonb),cast(:receipt as jsonb),:payload) RETURNING id
-    """), dict(actor=actor, filename=filename, fingerprint=preview["fingerprint"], parser=preview["parser"],
+    """), dict(actor=actor, filename=filename, fingerprint=preview["batch_key"], parser=preview["parser"],
                profile_id=preview["profile_id"], profile=_json(preview["profile"]), layout=_json(layout),
                receipt=_json(receipt), payload=payload))
     for pos in range(0, len(new), 1000):
@@ -487,18 +501,36 @@ def upload(session, actor, filename, payload, options):
         """), {"headers": _json(headers)}) or {}
 
     fingerprint = hashlib.sha256(payload).hexdigest()
+    preview, rows = prepare(filename, payload, options, saved)
+    receipt, new, revision = _plan(session, rows, preview, replace)
+    profile = preview["profile"]
+    vehicles = sorted({norm(v) for v in profile["vehicles"].split(",") if norm(v)})
+    # Header-only files can be byte-identical for different reporting windows.
+    # Keep the source SHA-256 and distinguish explicitly confirmed windows.
+    columns = {k for k, v in preview["mapping"].items() if v}
+    empty = ({"vehicle", "date", "start", "end", "location", "duration"} <= columns
+             and not preview["sample"] and not preview["errors"] and not preview["counts"]["events"]
+             and not preview["conflicts"]
+             and all(not any(cell.strip() for cell in row["raw"]) for row in rows))
+    confirmed = bool(empty and options.get("confirm_empty") is True and
+                     profile["coverage"] == "complete" and vehicles)
+    batch_key = (digest([fingerprint, profile["from"], profile["to"], vehicles])
+                 if confirmed else fingerprint)
     identical = session.scalar(text("""
         SELECT id FROM gps_batches WHERE fingerprint=:hash AND removed_at IS NULL AND id<>:replace
-    """), {"hash": fingerprint, "replace": replace})
-    preview, rows = prepare(filename, payload, options, saved)
-    preview.update(fingerprint=fingerprint, id=None, duplicate_of=identical)
-    receipt, new, revision = _plan(session, rows, preview, replace)
+    """), {"hash": batch_key, "replace": replace})
+    if confirmed:
+        receipt.update(source_sha256=fingerprint, confirmed_empty=True)
+    preview.update(fingerprint=fingerprint, batch_key=batch_key, empty_report=empty,
+                   id=None, duplicate_of=identical, **receipt)
     problems = []
     if identical:
         problems.append(f"File already retained as import #{identical}. Use replacement to correct its settings.")
     if preview["conflicts"]:
         problems.append("Conflicting events require a corrected source or explicit replacement.")
-    if not preview["counts"]["events"]:
+    if empty and not confirmed:
+        problems.append("No activity rows. Confirm complete coverage, dates, vehicles and timezone only if verified.")
+    elif not preview["counts"]["events"] and not confirmed:
         problems.append("No valid detail rows. Check the headings, mappings and report settings.")
     if replace and preview["errors"]:
         problems.append("Fix invalid rows before replacing retained evidence.")

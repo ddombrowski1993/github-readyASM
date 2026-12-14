@@ -35,7 +35,7 @@ def workspace(api_environment):
 
 
 def ingest(session, payload, **params):
-    opts = dict(profile={"distance": "mi"}, **params)
+    opts = {"profile": {"distance": "mi"}, **params}
     receipt = db.upload(session, 3, "Daily.csv", payload, opts)
     assert receipt["token"], receipt["problems"]
     return db.upload(session, 3, "Daily.csv", payload, dict(opts, confirm=receipt["token"]))
@@ -292,3 +292,52 @@ def test_multimonth(workspace):
     print("GPS scale phase, seconds, DB statements, process high-water KiB (initial",peak,")")
     for prev, current in zip(points,points[1:]):
         print(current[0], round(current[1]-prev[1],3), current[2]-prev[2], current[3])
+
+
+def test_confirmed_empty_windows_and_removal(workspace):
+    from hashlib import sha256
+
+    payload = HEAD.encode()
+    window = {"from": "2026-11-19", "to": "2026-11-19", "vehicles": "004", "distance": "mi",
+              "coverage": "complete", "timezone": "America/New_York", "dates": "MDY"}
+    alias = dict(kind="vehicle", value="004", employee_id=1)
+    db.mapping(workspace, 3, {**alias, "from": "2026-11-01"})
+    def preview(data, **options):
+        return db.upload(workspace, 3, "empty.csv", data, {"profile": window, **options})
+
+    assert not preview(payload)["token"]
+    assert not preview(payload, confirm_empty=True, profile={**window, "coverage": "unknown"})["token"]
+    assert not preview(payload + b"Grand Total,30\n", confirm_empty=True)["token"]
+    assert not preview(payload + b"broken,row\n", confirm_empty=True)["token"]
+    assert not preview(b"Arbitrary,Heading\n", confirm_empty=True)["token"]
+    first = ingest(workspace, payload, profile=window, confirm_empty=True)
+    assert first["confirmed_empty"] and not first["dates"] and first["counts"]["events"] == 0
+    assert not preview(payload, confirm_empty=True)["token"]
+    next_window = {**window, "from": "2026-11-20", "to": "2026-11-20"}
+    second = ingest(workspace, payload, profile=next_window, confirm_empty=True)
+    assert first["batch_key"] != second["batch_key"]
+    assert {b["fingerprint"] for b in db.imports(workspace)} == {sha256(payload).hexdigest()}
+    assert db.source(workspace, first["id"])[1] == payload
+    review = db.record(workspace, 3, "review", {"date":"2026-11-19", "vehicle":"004"})
+    removal = db.remove(workspace, 3, first["id"])
+    impact = removal["impact"]
+    assert impact["declared_start"] == "2026-11-19"
+    assert impact["employees"] == [1] and impact["reviews"] == [review["id"]]
+    db.remove(workspace, 3, first["id"], removal["token"])
+    assert db.source(workspace, second["id"])[1] == payload
+
+
+def test_home_redaction_is_independent_of_commuting(workspace):
+    ingest(workspace, (HEAD + TRIP).encode())
+    home = dict(kind="location", value="Base", category="home")
+    for owner, expected in (({}, False), ({"employee_id": 2}, False), ({"employee_id": 1}, True)):
+        db.mapping(workspace, 3, {**home, **owner})
+        events = db.events(workspace, START, END)
+        assert events[0]["origin"] == "Home"
+        result = analyze(events, "2026-11-20", "2026-11-20", "America/New_York", exclude_commute=True)
+        day = result["gps.daily_activity"][0]
+        assert bool(day["home_base_departure"]) is expected
+        assert result["timeline"][0]["excluded"] is expected
+        if not expected:
+            assert day["miles"] == 10
+            assert day["unknown_segment_miles"] == 10

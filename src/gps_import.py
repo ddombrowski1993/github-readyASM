@@ -145,7 +145,9 @@ def profile_for(settings, mapping, rows):
             profile[k] = date.fromisoformat(profile[k]).isoformat()
     if profile["from"] and profile["to"] and profile["from"] > profile["to"]:
         raise ValueError("Report start must precede its end.")
-    if profile["coverage"] == "complete" and not all(profile[k] for k in ("from", "to", "vehicles", "timezone")):
+    if profile["coverage"] == "complete" and (
+            not all(profile[k] for k in ("from", "to", "timezone")) or
+            not any(v.strip() for v in profile["vehicles"].split(","))):
         raise ValueError("Complete coverage requires declared dates, vehicles and timezone.")
     profile["proximity_meters"] = float(profile["proximity_meters"] or 0)
     if not 0 <= profile["proximity_meters"] <= 200:

@@ -35,7 +35,7 @@ function Intake({base,config,run,busy,onSaved,open,resolve}){
       const result=await api(base+'upload?name='+encodeURIComponent(file.name),{method:'POST',headers:{
         'Content-Type':'application/octet-stream','X-GPS-Profile':encodeURIComponent(JSON.stringify(options))},body:file})
       setPreview(result)
-      setSettings({mapping:result.mapping,header:result.header,profile:result.profile,replace:options.replace})
+      setSettings({mapping:result.mapping,header:result.header,profile:result.profile,replace:options.replace,confirm_empty:options.confirm_empty})
       setValid(!!result.token)
       if(result.id) onSaved()
     })
@@ -58,6 +58,10 @@ function Intake({base,config,run,busy,onSaved,open,resolve}){
             <label key={key}>{names[key]||label(key)}<input placeholder="Unknown" type={['from','to'].includes(key)?'date':'text'} value={value} onChange={e=>update(e.target.value)}/></label>
         })}</div>
       </details>
+      {preview.empty_report && <label>
+        <input type="checkbox" checked={!!settings.confirm_empty} onChange={e=>change({confirm_empty:e.target.checked})}/>
+        I verified this report contains no trips for the declared vehicles and dates. Record coverage only.
+      </label>}
       <details><summary>Correct column mapping and inspect source rows</summary>
         <div className="gps-form">
           <label>Header row<input type="number" min="1" value={settings.header} onChange={e=>change({header:Number(e.target.value),mapping:{}})}/></label>
@@ -146,7 +150,7 @@ export default function GpsSettings({base,config,onSaved,open,onExpired,revision
     {config.management?<><Intake {...{base,config,onSaved,open,busy,run,resolve}}/>
       <Panel title="Import history" subtitle="Removing a file retires its evidence. Reports use any remaining support.">
         {config.imports.map(r=><details key={r.id}>
-          <summary>#{r.id} · {r.filename} · {r.removed?'Removed':r.dates[0]+' – '+r.dates.at(-1)}</summary>
+          <summary>#{r.id} · {r.filename} · {r.removed?'Removed':(r.profile.from||r.dates[0])+' – '+(r.profile.to||r.dates.at(-1))}</summary>
           <Facts values={r.counts}/><Facts values={r.profile}/>
           {!r.removed && <div className="gps-flex">
             <Button onClick={()=>open(r)}>Open period</Button><Button onClick={()=>setBatch(r.id)}>Review matches</Button>
@@ -173,8 +177,9 @@ export default function GpsSettings({base,config,onSaved,open,onExpired,revision
             <Select label="Location category" options={choices(Object.fromEntries(config.categories.map((k,i)=>[k,categories[i]])),'Choose category')} value={mapping.category||''}
               onChange={category=>patch({category,store_id:''})}/>
             {mapping.category==='store' && <Select label="Store" options={choices(config.stores,'Choose store')} value={mapping.store_id||''} onChange={store_id=>patch({store_id})}/>}
+            {mapping.category==='home' && <small>Link the employee or team to identify their commute. Without a link, the residence stays private and the trip remains unclassified.</small>}
             <label>Business name<input value={mapping.label||''} onChange={e=>patch({label:e.target.value})}/></label>
-            <label><input type="checkbox" checked={!!mapping.base} onChange={e=>patch({base:e.target.checked})}/> Work base</label>
+            {mapping.category!=='home' && <label><input type="checkbox" checked={!!mapping.base} onChange={e=>patch({base:e.target.checked})}/> Work base</label>}
           </>}
           {['from','to'].map(k=><label key={k}>Effective {k}<input type="date" value={mapping[k]||''} onChange={e=>patch({[k]:e.target.value})}/></label>)}
         </div>

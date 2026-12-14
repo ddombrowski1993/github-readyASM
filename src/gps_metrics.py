@@ -8,7 +8,7 @@ from statistics import mean, median
 from zoneinfo import ZoneInfo
 import json
 
-VERSION = "gps-1"
+VERSION = "gps-2"
 DAY = timedelta(days=1)
 RULES = {
     key: dict(label=label, unit=unit, min=0, max=high, default=preset)
@@ -403,6 +403,10 @@ def _segment(event):
         return event["segment"]
     origin, destination = event.get("origin_category"), event.get("category")
     work = {"store", "supplier", "warehouse", "facility"}
+    if (origin == "home" and not event.get("origin_own_home")) or (
+        destination == "home" and not event.get("own_home")
+    ):
+        return "Unclassified"
     if (origin == "home" and destination in work) or (destination == "home" and origin in work):
         return "Home to work" if origin == "home" else "Work to home"
     if origin == destination == "store":
@@ -658,13 +662,15 @@ def _boundaries(events, left, right, zone):
         ),
         home_base_departure=_local(
             min(
-                (e["start"] for e in departures if e.get("origin_category") == "home" or e.get("origin_base")),
+                (e["start"] for e in departures if e.get("origin_base") or
+                 (e.get("origin_category") == "home" and e.get("origin_own_home"))),
                 default=None,
             ),
             zone,
         ),
         home_base_return=_local(
-            max((e["end"] for e in arrivals if e.get("category") == "home" or e.get("base")), default=None), zone
+            max((e["end"] for e in arrivals if e.get("base") or
+                 (e.get("category") == "home" and e.get("own_home"))), default=None), zone
         ),
     )
 
@@ -680,7 +686,7 @@ def _subject(row):
     return ("employee", row["employee_id"]) if row.get("employee_id") is not None else ("vehicle", _stream(row))
 
 
-def _by_day(events, first, last, zone):
+def events_by_day(events, first, last, zone):
     grouped = defaultdict(list)
     for e in events:
         start = e["start"].astimezone(zone).date()
@@ -699,6 +705,8 @@ def _status(day, observed):
         return "GPS recorded"
     if day.get("driving") is False or day.get("expected") is False:
         return day.get("attendance") or "No driving expected"
+    if day.get("other_driver"):
+        return "Vehicle activity recorded without confirmed attribution to this technician"
     if not day.get("vehicle"):
         return "Vehicle assignment unresolved"
     if day.get("covered") is not True:
@@ -709,8 +717,8 @@ def _status(day, observed):
 
 
 def _day_rows(first, last, events, visits, zone, rules, assignments, schedules, calendar, hours):
-    by_day = _by_day(events, first, last, zone)
-    by_visit = _by_day(visits, first, last, zone)
+    by_day = events_by_day(events, first, last, zone)
+    by_visit = events_by_day(visits, first, last, zone)
     by_calendar = _index(calendar, lambda x: _date(x["date"]))
     by_hours = {_date(x["date"]): x for x in hours}
     for day in _dates(first, last):
@@ -869,7 +877,7 @@ def _timeline(events, visits, zone, first, last, assignments, schedules):
             links[segment["id"]] = visit["session_id"]
             if not segment.get("excluded"):
                 inbound[visit["events"][0]["id"]] = segment
-    for day, active in sorted(_by_day(events, first, last, zone).items()):
+    for day, active in sorted(events_by_day(events, first, last, zone).items()):
         left, right = _window(day, day, zone)
         number = 0
         for event in active:

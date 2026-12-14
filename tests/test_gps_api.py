@@ -363,3 +363,102 @@ def test_annual_source_and_three_month_overlap(api_environment):
         book = load_workbook(BytesIO(response.content))
         month = list(book.worksheets[1].values)
         assert [r[month[0].index("Miles")] for r in month[1:]] == [10, 10, 10]
+
+
+def test_scoped_calendar_and_vehicle_attribution(api_environment):
+    migrate(api_environment)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        seed(client)
+        day = dict(start="2026-11-20", end="2026-11-20")
+
+        def preview(**filters):
+            return ok(client.post(GPS + "calendar", json={"filters": {**day, **filters}}))
+
+        assert preview(employee_id=1)[0]["activity"] is True
+        assert preview(employee_id=2)[0] == dict(
+            date=day["start"], activity=False, coverage="Partial or uncertain"
+        )
+        assert preview(start="2026-11-01", end="2026-11-02")[0]["coverage"] == "Outside coverage"
+        assert client.post(GPS + "calendar", json={"filters": FILTERS}).status_code == 400
+        assert client.post(GPS.replace("/3/", "/4/") + "calendar", json={"filters": day}).status_code == 403
+        # A confirmed driver overrides the scheduled truck owner. Do not accuse
+        # the assigned person of missing GPS when their vehicle was in use.
+        ok(client.post(GPS + "mapping", json=dict(kind="driver", value="Field Technician", employee_id=2)))
+        selection = dict(day, employee_id=1)
+        data = report(client, selection, "calendar", "gps.daily_activity", "gps.review_flags")
+        assert preview(employee_id=1) == data["calendar"]
+        assert preview(employee_id=2)[0]["activity"] is True
+        assert "without confirmed attribution" in data["gps.daily_activity"][0]["state"]
+        assert data["gps.daily_activity"][0]["visits"] is None
+        assert not any(r["rule"] == "no_activity" for r in data["gps.review_flags"])
+        assert preview(employee_id=1, start="2026-11-19")[0]["coverage"] == "Declared coverage"
+
+
+def test_empty_daily_report_requires_explicit_confirmation(api_environment):
+    migrate(api_environment)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        day = "2026-11-19"
+        ok(client.post(GPS + "mapping", json={"kind": "vehicle", "value": "004", "employee_id": 1, "from": day}))
+        profile = {"distance": "mi", "coverage": "complete", "vehicles": "004", "timezone": "America/New_York",
+                   "from": day, "to": day, "dates": "MDY"}
+
+        def submit(**options):
+            return ok(client.post(GPS + "upload?name=NoTrips.csv", content=HEAD.encode(), headers={
+                "Content-Type": "application/octet-stream", "X-GPS-Profile": json.dumps(dict(profile=profile, **options))
+            }))
+
+        assert not submit()["token"]
+        preview = submit(confirm_empty=True)
+        assert submit(confirm_empty=True, confirm=preview["token"])["id"]
+        filters = dict(employee_id=1, start=day, end=day)
+        rows = report(client, filters, "calendar", "gps.daily_activity", "gps.review_flags")
+        assert rows["calendar"] == [dict(date=day, coverage="Declared coverage", activity=False)]
+        assert rows["gps.daily_activity"][0]["visits"] == 0
+        assert rows["gps.daily_activity"][0]["miles"] is None
+        assert [r["rule"] for r in rows["gps.review_flags"]] == ["no_activity"]
+        fleet = report(client, dict(start=day, end=day), "gps.overview", "comparison", "gps.coverage",
+                       "gps.missing_dates", "gps.review_flags")
+        assert fleet["gps.coverage"][0]["covered_days"] == fleet["gps.overview"][0]["covered_days"] == 1
+        assert fleet["gps.overview"][0]["visits"] == 0
+        for table in ("comparison", "gps.missing_dates"):
+            by_person = {r["employee_id"]: r for r in fleet[table]}
+            assert by_person[1]["visits"] == 0 and by_person[1]["coverage"] == "Declared coverage"
+            assert by_person[2]["visits"] is None and by_person[2]["coverage"] == "Partial or uncertain"
+        assert [r["employee_id"] for r in fleet["gps.review_flags"]] == [1]
+        assert client.post(BASE + "section-export", json=dict(
+            filters=filters, sections=["gps.daily_activity", "gps.coverage"], format="pdf"
+        )).content.startswith(b"%PDF")
+
+
+def test_gps_map_and_timeline_pagination(api_environment, monkeypatch):
+    from datetime import datetime, timedelta
+
+    migrate(api_environment)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        header = "Vehicle,Driver Name,Kind,Date,Start,End,Location,Latitude,Longitude\n"
+        rows = []
+        start = datetime(2026, 11, 20, 6)
+        for index in range(60):
+            at = start + timedelta(minutes=index * 10)
+            end = at + timedelta(minutes=5)
+            rows.append(f"004,Field Technician,stop,2026-11-20,{at:%H:%M},{end:%H:%M},Site {index+1},"
+                        f"{40 + (index % 6) / 100},{-82 - index / 100}\n")
+        upload(client, "route.csv", (header + "".join(rows)).encode(), timezone="America/New_York")
+        filters = dict(start="2026-11-20", end="2026-11-20", sort="number", focus="timeline", descending=True)
+        screen = ok(client.post(GPS + "report", json={"filters": filters, "tables": {"timeline": 1}}))
+        view = screen["tables"]["timeline"]
+        assert len(view["rows"]) == 40 and view["rows"][0]["number"] == 60
+        assert [p["number"] for p in view["points"]] == list(range(1, 61))
+        response = client.post(BASE + "section-export", json=dict(
+            format="xlsx", sections=["gps.daily_activity"],
+            filters=dict(filters, variant="timeline", revision=screen["revision"])
+        ))
+        assert response.is_success
+        book = load_workbook(BytesIO(response.content))
+        sheet = list(book["Activity timeline"].values)
+        assert [r[sheet[0].index("Number")] for r in sheet[1:]] == list(range(60, 0, -1))
+    monkeypatch.setenv("FIELD_PLANNER_GPS_ROUTE_FIXTURE", "1")
+    run_browser_workflow(monkeypatch, "gps.cjs")

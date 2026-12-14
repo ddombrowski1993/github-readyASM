@@ -26,7 +26,8 @@ def read_render_url():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--apply", action="store_true", help="Apply the two migrations after a verified Render backup.")
+    parser.add_argument("--gps", action="store_true", help="Select only GPS storage. Default scope is sessions and attachments.")
+    parser.add_argument("--apply", action="store_true", help="Apply the selected migrations after a verified Render backup.")
     args = parser.parse_args()
     try:
         url = read_render_url()
@@ -42,6 +43,8 @@ def main():
         environment = {**os.environ, "DATABASE_URL": parsed.render_as_string(hide_password=False),
                        "FIELD_PLANNER_DATABASE_INSTANCE_ID": "field-planner-production"}
         command = [sys.executable, str(Path(__file__).with_name("database.py"))]
+        if args.gps:
+            command.append("--gps")
         if args.apply:
             command.append("--apply")
         return subprocess.run(command, env=environment, check=False).returncode

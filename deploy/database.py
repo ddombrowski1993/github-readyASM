@@ -87,9 +87,53 @@ def readiness(connection):
     return session_ready and legacy > 0 and unavailable == 0
 
 
+def gps_readiness(connection):
+    """Inspect the same workspace set as gps.sql without reading private GPS records."""
+    expected = {
+        "gps_batches": "id actor at filename fingerprint parser profile_id profile layout receipt content removed_at removed_by",
+        "gps_rows": "batch_id row_num raw outcome reason",
+        "gps_events": "id identity_key start_at end_at evidence",
+        "gps_support": "batch_id row_num event_id",
+        "gps_analysis": "id actor at kind data",
+    }
+    indexes = {
+        "gps_current_fingerprint": ("gps_batches", True),
+        "gps_events_period": ("gps_events", False),
+        "gps_event_lineage": ("gps_support", False),
+        "gps_history": ("gps_analysis", False),
+    }
+    workspaces = {}
+    for row in connection.execute(text("""
+        select n.nspname, c.relname, a.attname
+        from pg_namespace n
+        join pg_class s on s.relnamespace = n.oid and s.relname = 'stores' and s.relkind = 'r'
+        left join pg_class c on c.relnamespace = n.oid and c.relkind = 'r' and c.relname like 'gps_%'
+        left join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+        where n.nspname ~ '^fp_[a-z0-9_]+$'
+    """)):
+        columns, _ = workspaces.setdefault(row.nspname, ({}, {}))
+        columns.setdefault(row.relname, set()).add(row.attname)
+    for schema, index, table, unique in connection.execute(text("""
+        select n.nspname, i.relname, t.relname, x.indisunique
+        from pg_index x join pg_class i on i.oid=x.indexrelid
+        join pg_class t on t.oid=x.indrelid join pg_namespace n on n.oid=t.relnamespace
+        where x.indisvalid and x.indisready and i.relname like 'gps_%'
+    """)):
+        if schema in workspaces:
+            workspaces[schema][1][index] = (table, unique)
+    ready = sum(
+        all(set(names.split()) <= columns.get(table, set()) for table, names in expected.items())
+        and all(actual.get(name) == spec for name, spec in indexes.items())
+        for columns, actual in workspaces.values()
+    )
+    print(f"GPS tables and indexes ready in {ready}/{len(workspaces)} workspaces.")
+    return bool(workspaces) and ready == len(workspaces)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--apply", action="store_true", help="Apply only the two additive migrations to the verified database.")
+    parser.add_argument("--gps", action="store_true", help="Select only GPS storage. Default scope is sessions and attachments.")
+    parser.add_argument("--apply", action="store_true", help="Apply the selected additive migration scope to the verified database.")
     args = parser.parse_args()
     expected = os.environ.get("FIELD_PLANNER_DATABASE_INSTANCE_ID", "")
     url = os.environ.get("DATABASE_URL", "")
@@ -115,13 +159,14 @@ def main():
             if args.apply:
                 connection.execute(text("set local lock_timeout = '5s'"))
                 connection.execute(text("set local statement_timeout = '45s'"))
-                for filename in MIGRATIONS:
+                for filename in (("gps.sql",) if args.gps else MIGRATIONS):
                     connection.execute(text((ROOT / "database_migrations" / filename).read_text()))
-            ready = readiness(connection)
+            ready = gps_readiness(connection) if args.gps else readiness(connection)
             if args.apply and not ready:
-                raise ValueError("Schema verification failed. Both migrations were rolled back.")
+                raise ValueError("Schema verification failed. The transaction was rolled back.")
         if args.apply:
-            print("Both migrations committed. Repeat without --apply to confirm readiness.")
+            scope = "GPS migration" if args.gps else "Both migrations"
+            print(f"{scope} committed. Repeat without --apply to confirm readiness.")
         elif not ready:
             print("The additive migrations are pending. No data was modified.")
             return 2

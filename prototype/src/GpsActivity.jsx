@@ -246,7 +246,7 @@ export default function GpsActivity({workspace,name,onExpired}){
       {config.management && tab!==8 && <Button icon={Upload} variant="primary" onClick={()=>go(8)}>Upload GPS Report</Button>}
     </div>
     {periods && <div className="panel gps-filters">
-      <GpsPeriod key={[filters.start,filters.end,profile,filters.vehicle].join('/')} profile={source} filters={filters}
+      <GpsPeriod {...{base,onExpired,revision}} key={[filters.start,filters.end,profile,filters.vehicle].join('/')} profile={source} filters={filters}
         apply={range=>change({...range,...clean,compare_start:'',compare_end:''})}/>
       <div className="gps-form">
         {Object.keys(profiles).length>1 && <Select label="Comparable source profile" value={profile}
