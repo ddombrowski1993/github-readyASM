@@ -511,20 +511,35 @@ def equipment_technician_plan(plan, aliases, name):
     return plan[keys.map(lambda key: aliases.get(key, key)).eq(metrics.person_key(name))]
 
 
-def equipment_schedule_scope(session, cycle, frame, filters, plan):
+def equipment_schedule_scope(session, cycle, frame, filters, plan, *, coverage=None):
     team = frame
     org_filters = {key: filters[key] for key in ("director", "rsm", "asm") if key in filters}
     for key, value in org_filters.items():
         team = team[team[key].eq(value)]
     stores = set(team["store"])
     if org_filters:
+        # A shared technician is evidence only for otherwise unlocated stores.
+        # A known store in another area must not appear as missing here solely
+        # because the same person works across multiple ASMs.
+        known = set(frame["store"])
         if "director" not in org_filters:
+            # The reference workbook has no Director field.
+            references = equipment_storage.reference(session, cycle, "organization")
+            known.update(ref["store"] for ref in references)
             stores.update(
-                ref["store"] for ref in equipment_storage.reference(session, cycle, "organization")
+                ref["store"] for ref in references
                 if all(metrics.person_key(ref.get(key)) == metrics.person_key(value) for key, value in org_filters.items())
             )
         people = set(team.loc[team["is_person"], "technician_key"])
-        plan = plan[plan["store"].isin(stores) | plan["scheduled_technician"].map(metrics.person_key).isin(people)]
+        others = frame.loc[~frame.index.isin(team.index)]
+        shared = people.intersection(others.loc[others["is_person"], "technician_key"])
+        assigned = plan["scheduled_technician"].map(metrics.person_key)
+        unlocated = ~plan["store"].isin(known) & assigned.isin(people)
+        inferred = unlocated & ~assigned.isin(shared)
+        if coverage is not None:
+            coverage["inferred_area_stores"] = int(inferred.sum())
+            coverage["uncertain_area_stores"] = int((unlocated & ~inferred).sum())
+        plan = plan[plan["store"].isin(stores) | inferred]
     return team, stores, plan
 
 
@@ -1065,7 +1080,8 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
     sources, source, plan = equipment_schedule_source(session, cycle, source)
     regional_plan = plan
     frame, config = equipment_reporting_data(session, snapshot)
-    team, stores, plan = equipment_schedule_scope(session, cycle, frame, filters, plan)
+    area_coverage = {}
+    team, stores, plan = equipment_schedule_scope(session, cycle, frame, filters, plan, coverage=area_coverage)
     aliases = config.get("aliases") or {}
     plan = equipment_technician_plan(plan, aliases, overview_technician)
     start = (page - 1) * 25
@@ -1162,6 +1178,7 @@ def equipment_planned_progress(session, snapshot, filters, source, month, techni
         detail_kind: json_records(detail[fields].iloc[start:start + 25]), "total": len(detail),
         "store_statuses": status_options,
         "coverage": {
+            **area_coverage,
             "scheduled_technicians": len(scheduled_people), "reporting_technicians": len(reporting_people),
             "matched_technicians": len(scheduled_people & reporting_people),
             "scheduled_stores": len(scheduled_stores), "matched_stores": len(scheduled_stores & reporting_stores),

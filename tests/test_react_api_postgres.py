@@ -13158,3 +13158,38 @@ def test_work_order_long_timestamp_duration(api_environment):
             header, values = list(book["Report"].values)
             assert values[header.index(column)] == "13 hr 0 min"
             book.close()
+
+
+def test_shared_technician_does_not_expand_asm_schedule(api_environment):
+    from src import react_workflows as reports
+    from src.equipment_reporting_store import save_reference
+
+    with reports.workspace_session(api_environment, "fp_member") as session:
+        session.connection().exec_driver_sql("""
+            update equipment_reporting_snapshots set cycle='2026-H2', as_of='2026-10-31' where id=1;
+            update equipment_reporting_work_orders set technician='Field Technician', technician_key='field technician',
+              dispatched='September';
+            update equipment_reporting_work_orders set asm='Second Area',asm_key='second area',
+              store='202', store_raw='202' where wo='WO-open'
+        """)
+        save_reference(session, 'Fixture', 'schedule', '2026 H2', 'plan.csv', [
+            dict(store=store, technician='Field Technician', month='2026-09-01')
+            for store in ('101','202','303','404')
+        ])
+        save_reference(session, 'Fixture', 'organization', '2026 H2', 'areas.csv', [
+            dict(store='303', technician='Field Technician', asm='Second Area', rsm='Regional Manager')
+        ])
+        session.flush()
+        snapshot = reports.reporting_snapshots(session)[0]
+        for selection, expected, missing in [
+            ({}, {'101','202','303','404'}, 2),
+            ({"asm":"Area Manager"}, {'101'}, 0),
+            ({"asm":"Second Area"}, {'202','303'}, 1),
+        ]:
+            result = reports.equipment_planned_progress(session,snapshot,selection,'reference',None,None,1)
+            assert {row['store'] for row in result['stores']} == expected
+            assert result['coverage']['scheduled_stores'] == len(expected)
+            assert result['coverage']['unmatched_scheduled_stores'] == missing
+            if selection:
+                assert result["coverage"]["uncertain_area_stores"] == 1
+                assert result["coverage"]["inferred_area_stores"] == 0

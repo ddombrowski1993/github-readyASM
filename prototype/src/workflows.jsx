@@ -2846,6 +2846,8 @@ function EquipmentPlannedProgress({ activation, path, filters, referenceRevision
       Historical versions and reference uploads are separate.</p>}
     {data.source !== 'none' && <p><strong>{data.coverage.scheduled_technicians} scheduled technicians · {data.coverage.scheduled_stores} stores</strong>
       {' · '}{data.coverage.unmatched_scheduled_stores} stores without matching reporting records. Not Assigned applies only to this schedule.</p>}
+    {data.coverage.inferred_area_stores > 0 && <p role="status">Area inferred from technician for {data.coverage.inferred_area_stores} scheduled stores without a store-level area match.</p>}
+    {data.coverage.uncertain_area_stores > 0 && <p role="status">Area unclear for {data.coverage.uncertain_area_stores} scheduled stores assigned to technicians working across areas. Clear organization filters to review them.</p>}
     <p>Uses months from the PMT schedule. Stores without eligible reporting work orders are excluded from the store completion percentage.</p>
     {data.source !== 'none' && <Panel title="Operational priorities">
       <div className="stats">{Object.entries(data.priorities).map(([label, value]) =>
