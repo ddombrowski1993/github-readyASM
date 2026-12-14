@@ -14388,3 +14388,47 @@ def test_asm_transfers(api_environment):
 def test_asm_transfer_browser(api_environment, monkeypatch):
     seed_sharing(api_environment)
     run_browser_workflow(monkeypatch, 'asm_transfers.cjs')
+
+
+def test_pmt_release_evidence(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.hybrid_modules import required, PUBLISHED
+
+    path = "/api/workspaces/3/published-schedules/1/progress"
+    assert {"equipment", PUBLISHED} <= required(path, {})
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(path).status_code == 401
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403
+        assert client.get(path.replace("/1/", "/2/")).status_code == 404
+        assert client.get(path + "?snapshot=999").status_code == 404
+        assert client.get(path).json()["rows"][0]["progress"] == "Check evidence"
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.equipment_reporting_work_orders set dispatched='January';
+                update fp_member.equipment_reporting_work_orders set technician='Helper' where wo='WO-open';
+            """)
+        first = client.get(path).json()["rows"][0]
+        assert first["completion"] == .5 and first["progress"] == "Partly complete"
+        assert [o["wo"] for o in first["outstanding"]] == ["WO-open"]
+        assert "home_latitude" not in first and "notes" not in first
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                set local search_path = fp_member;
+                insert into equipment_reporting_snapshots
+                    (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+                values ('2027 H1','Full regional snapshot','Ohio','2027-02-01','Fixture','new.xlsx','Data','new',1,'{}','Validated'),
+                       ('2027 H1','Full regional snapshot','Ohio','2027-01-01','Fixture','old.xlsx','Data','old',0,'{}','Validated');
+                insert into equipment_reporting_work_orders
+                select 2,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                       raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+                from equipment_reporting_work_orders where snapshot_id=1 and wo='WO-complete';
+            """)
+        latest = client.get(path).json()
+        assert latest["source"]["id"] == 2
+        row = latest["rows"][0]
+        assert row["progress"] == "Check evidence" and row["completion"] is None
+        assert row["outstanding"][0]["status"] == "Missing"
+        assert client.get(path + "?snapshot=1").json()["rows"][0] == first

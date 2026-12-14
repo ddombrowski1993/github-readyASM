@@ -117,6 +117,8 @@ def required(path, params):
     if ((root == "bet-published" and params.get("export") == "deferred")
             or (root == "bet-planning" and parts[1:2] == ["area"] and params.get("nearby") == "1")):
         modules.add(DEFERRED)
+    if root == "published-schedules" and parts[-1] == "progress":
+        modules.add("equipment")
     if root == "managed-pmt-runs":
         modules.add(PUBLISHED)
     if root == "map" and parts[1:2] == ["scenarios"]:

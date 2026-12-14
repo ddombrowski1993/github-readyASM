@@ -2202,6 +2202,29 @@ def schedule_runs(request):
         return safe_json(runs)
 
 
+def schedule_progress(request):
+    from src.pmt_evidence import group_sources, schedule_evidence, sources
+
+    schema = workspace_schema(request)
+    params = request.query_params
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        run = next((r for r in workflows.published_runs(session)
+                    if r["id"] == request.path_params["run"] and r["status"].strip().lower() == "published"), None)
+        if not run:
+            raise ApiError(404, "Published schedule not found.")
+        options = sources(session, run)
+        groups = group_sources(options)
+        selected = params.get("snapshot")
+        history = groups[0] if len(groups) == 1 else []
+        if selected:
+            history = next((group[i:] for group in groups for i, source in enumerate(group)
+                            if str(source["id"]) == selected), None)
+            if not history:
+                raise ApiError(404, "Choose a validated report from this cycle.")
+        return safe_json(dict(sources=options, source=history[0] if history else None,
+                              rows=schedule_evidence(session, run, history) if history else []))
+
+
 def schedule_stops(request):
     schema = workspace_schema(request)
     params = request.query_params
@@ -5120,6 +5143,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/pmt-history", pmt_history),
         Route("/api/workspaces/{workspace}/pmt-history/{run:int}", pmt_history),
         Route("/api/workspaces/{workspace}/published-schedules/{run:int}", schedule_stops),
+        Route("/api/workspaces/{workspace}/published-schedules/{run:int}/progress", schedule_progress),
         Route("/api/workspaces/{workspace}/map", workspace_map),
         Route("/api/workspaces/{workspace}/landscaping", landscaping_map),
         Route("/api/workspaces/{workspace}/bet-services", bet_service_tracker),
