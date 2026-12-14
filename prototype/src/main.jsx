@@ -105,7 +105,10 @@ function Login({ enter, startupError }) {
     }
   }
   return <main className="login">
-    <section className="login-intro"><Brand /><div><p className="hero-label">FIELD OPERATIONS</p><h1>Plan the work.<br />See the progress.</h1><p>Scheduling, field operations, and equipment performance in one workspace.</p></div></section>
+    <section className="login-intro">
+      <Brand />
+      <h1>Plan the work.<br />See the progress.</h1>
+    </section>
     <section className="login-body">{mode !== 'sign-in' ? <Suspense fallback={<p role="status">Loading account form…</p>}>
       {mode === 'register' ? <RegisterAccount enter={enter} onBack={backToSignIn} /> : <RecoverAccount onBack={backToSignIn} />}
     </Suspense> : <form onSubmit={submit}>
