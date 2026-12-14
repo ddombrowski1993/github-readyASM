@@ -1,3 +1,4 @@
+import { useDraftGuard } from './draftGuard'
 import { useEnabled } from './availability'
 import { assignmentLayer } from './assignmentLayer'
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
@@ -3046,6 +3047,31 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
   const sorting = useReportOrder(setPage)
   const [selected, setSelected] = useState(null)
   const [editing, setEditing] = useState(register === 'deferred' && initial?.view === 'add' ? 'new' : null)
+  const [collapsed, setCollapsed] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [uploadPending, setUploadPending] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [importPending, setImportPending] = useState(false)
+  const [scheduleDrafts, setScheduleDrafts] = useState({})
+  const [lookupPending, setLookupPending] = useState(false)
+  useDraftGuard(() => dirty || uploadPending || importPending || lookupPending)
+  function edit(target) {
+    if (saving) return
+    if (target !== editing && dirty && !window.confirm('Discard unsaved record changes and any selected attachment?')) return
+    if (target !== editing) setDirty(false)
+    setEditing(target)
+    setCollapsed(false)
+    setManageLookups(false)
+    setDeferredView('')
+    setNotice('')
+  }
+  function attachments(row) {
+    if (uploading || selected?.id === row?.id) return
+    if (uploadPending && !window.confirm('Discard unsaved attachment selection?')) return
+    setUploadPending(false)
+    setSelected(row)
+  }
   const [manageLookups, setManageLookups] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [attachmentRevision, setAttachmentRevision] = useState(0)
@@ -3057,9 +3083,9 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
     ['scheduled','available','assign','completed','import','reports'].includes(initial?.view) ? initial.view : '')
   useEffect(() => {
     if (managed) rememberView?.('managed')
-    else if (register === 'deferred') rememberView?.(editing === 'new' ? 'add' : deferredView)
+    else if (register === 'deferred') rememberView?.(editing === 'new' && !collapsed ? 'add' : deferredView)
     else rememberView?.('')
-  }, [register, managed, editing, deferredView, rememberView])
+  }, [register, managed, editing, collapsed, deferredView, rememberView])
   const [filters, setFilters] = useState({})
   const base = 'workspaces/' + workspace + '/operations/' + register
   const params = new URLSearchParams({ q: query, page, revision })
@@ -3070,16 +3096,17 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
   }
   const { data, error, pending } = useResource(managed ? null : base + '?' + params, onExpired, true)
   const changing = pending || text !== query
-  useEffect(() => { setSelected(null) }, [text, page, queue, filters, managed, deferredView, editing, sorting.order])
+  useEffect(() => { if (!uploadPending) setSelected(null) }, [text, page, queue, filters, managed, deferredView, editing, sorting.order])
   const filter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setPage(1) }
   const scopeSwitch = ['followups', 'deferred'].includes(register) && ['Admin', 'Manager'].includes(role) &&
     <Button onClick={() => setManaged(value => !value)}>{managed ? 'Return to workspace' : 'Managed areas'}</Button>
-  if (managed) return <><h1>{config.title}</h1>{scopeSwitch}
-    {register === 'followups' ? <ManagedFollowups onExpired={onExpired} /> : <ManagedDeferred onExpired={onExpired} />}
-  </>
   return <><h1>{config.title}</h1>
+    {managed && <>{scopeSwitch}
+    {register === 'followups' ? <ManagedFollowups onExpired={onExpired} /> : <ManagedDeferred onExpired={onExpired} />}
+    </>}
+    <div hidden={managed}>
     {register === 'followups' && <div className="filterbar">
-      <Button variant="primary" onClick={() => { setEditing('new'); setManageLookups(false); setNotice('') }}>Add follow-up</Button>
+      <Button variant="primary" disabled={saving} aria-expanded={editing === 'new' && !collapsed} onClick={() => edit('new')}>Add follow-up</Button>
       <Button disabled={editing !== null} aria-expanded={manageLookups} onClick={() => setManageLookups(open => !open)}>
         Manage follow-up dropdowns
       </Button>
@@ -3087,28 +3114,42 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
       {scopeSwitch}
     </div>}
     {register === 'deferred' && <div className="filterbar">
-      <Button variant="primary" onClick={() => { setEditing('new'); setDeferredView(''); setNotice('') }}>Add work order</Button>
+      <Button variant="primary" disabled={saving} aria-expanded={editing === 'new' && !collapsed} onClick={() => edit('new')}>Add work order</Button>
       {[['scheduled', 'Scheduled work'], ['available', 'Available work'], ['assign', 'Assign work'],
         ['completed', 'Completed work'], ['import', 'Upload work orders'], ['reports', 'Reports']].map(([value, label]) =>
         <Button key={value} aria-pressed={deferredView === value} onClick={() => {
-          setEditing(null); setDeferredView(current => current === value ? '' : value)
+          if (editing !== null) setCollapsed(true)
+          setDeferredView(current => current === value ? '' : value)
         }}>{label}</Button>)}
       {scopeSwitch}
     </div>}
-    {['scheduled', 'assign'].includes(deferredView) && <DeferredSchedule key={deferredView} base={base + '/schedule'} view={deferredView}
-      revision={revision} onExpired={onExpired} onSaved={() => setRevision(value => value + 1)} />}
+    {['scheduled', 'assign'].map(view => (deferredView === view || scheduleDrafts[view] != null) &&
+      <div key={view} hidden={deferredView !== view}>
+        <DeferredSchedule base={base + '/schedule'} view={view} revision={scheduleDrafts[view] ?? revision}
+          dirty={scheduleDrafts[view] != null}
+          retain={keep => setScheduleDrafts(previous => ({...previous, [view]: keep ? previous[view] ?? revision : null}))}
+          onExpired={onExpired} onSaved={() => setRevision(value => value + 1)} />
+      </div>)}
     {['available', 'completed', 'reports'].includes(deferredView) &&
       <DeferredWorkView key={deferredView} base={base + '/schedule'} view={deferredView} revision={revision} onExpired={onExpired} />}
-    {deferredView === 'import' && <DeferredImport path={base + '/import'} onExpired={onExpired}
-      onSaved={() => { setPage(1); setRevision(value => value + 1) }} />}
-    {manageLookups && <FollowupLookups base={base} onExpired={onExpired} />}
+    {(deferredView === 'import' || importPending) && <div hidden={deferredView !== 'import'}>
+      <DeferredImport retain={setImportPending} path={base + '/import'} onExpired={onExpired}
+      onSaved={() => { setPage(1); setRevision(value => value + 1) }} />
+    </div>}
+    {(manageLookups || lookupPending) && <div hidden={!manageLookups}>
+      <FollowupLookups retain={setLookupPending} dirty={lookupPending} base={base} onExpired={onExpired} />
+    </div>}
     {showHistory && <FollowupAttachmentHistory base={base} revision={revision + attachmentRevision} onExpired={onExpired} />}
     {notice && <p role="status">{notice}</p>}
-    {editing !== null && <OperationForm key={editing} path={base + (editing === 'new' ? '/form' : '/' + editing + '/form')} register={register}
-      creating={editing === 'new'} onExpired={onExpired} onClose={() => setEditing(null)} onSaved={() => {
-        setEditing(null); setNotice(register === 'deferred' ? 'Work order saved.' : 'Follow-up saved.')
+    {collapsed && editing !== null && <Button onClick={() => edit(editing)}>
+      {editing === 'new' ? 'Resume new record' : 'Resume edit'}</Button>}
+    {editing !== null && <div hidden={collapsed}>
+      <OperationForm markDirty={setDirty} setSaving={setSaving} collapse={() => setCollapsed(true)} key={editing} path={base + (editing === 'new' ? '/form' : '/' + editing + '/form')} register={register}
+      creating={editing === 'new'} onExpired={onExpired} onClose={() => edit(null)} onSaved={() => {
+        setDirty(false); setEditing(null); setNotice(register === 'deferred' ? 'Work order saved.' : 'Follow-up saved.')
         setPage(1); setRevision(value => value + 1)
-      }} />}
+      }} />
+    </div>}
     <Panel title="Workspace records" action={<SearchBox value={text} onChange={value => { setText(value); setPage(1) }} placeholder="Search records…" />}>
       {register === 'followups' && <div className="filterbar">
         <Select label="Follow-up queue" value={queue} options={[
@@ -3122,19 +3163,31 @@ export function OperationsRegister({ workspace, register, role, onExpired, initi
             <Download size={16} />{format === 'xlsx' ? 'Excel' : format.toUpperCase()}</a>)}
       </div>}
       {data && !error && !changing ? <><Grid {...sorting} rows={data.rows} id="id" columns={config.columns} action={config.attachment ? row => <>
-        <Button onClick={() => { setEditing(row.id); setManageLookups(false); setDeferredView(''); setNotice('') }}>Edit {row.issue_title ?? row.title}</Button>
-        <Button onClick={() => setSelected(row)}>Attachments</Button>
+        <Button disabled={saving} onClick={() => edit(row.id)}>Edit {row.issue_title ?? row.title}</Button>
+        <Button disabled={uploading} onClick={() => attachments(row)}>Attachments</Button>
       </> : null} />
         <Pager page={page} total={data.total} setPage={setPage} /></> : <Pending error={error} />}
     </Panel>
-    {selected && !changing && !error && data?.rows.some(row => row.id === selected.id) &&
-      <Attachments key={selected.id} path={base + '/' + selected.id + '/attachments'}
+    {/* Keep the original record mounted through an upload even if a search is
+        still resolving when it finishes. Filter changes close idle panels above. */}
+    {selected &&
+      <Attachments retain={setUploadPending} setUploading={setUploading} key={selected.id} path={base + '/' + selected.id + '/attachments'}
       title={selected.issue_title ?? selected.title} spreadsheets={register === "followups"}
-      onUploaded={() => setAttachmentRevision(value => value + 1)} onClose={() => setSelected(null)} onExpired={onExpired} />}
+      onUploaded={() => setAttachmentRevision(value => value + 1)} onClose={() => attachments(null)} onExpired={onExpired} />}
+    </div>
   </>
 }
 
-function DeferredImport({ path, onExpired, onSaved }) {
+function DeferredImport({ retain, path, onExpired, onSaved }) {
+  const input = useRef(null)
+  function clearFile() {
+    if (!result && !window.confirm('Discard unsaved work order file and preview?')) return
+    input.current.value = ''
+    retain(false)
+    setPreview(null)
+    setFile(null)
+    setError('')
+  }
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState(null)
   const [result, setResult] = useState(null)
@@ -3161,6 +3214,7 @@ function DeferredImport({ path, onExpired, onSaved }) {
       })
       if (confirm) {
         setResult(data)
+        retain(false)
         setPreview(null)
         onSaved()
       } else setPreview(data)
@@ -3174,9 +3228,10 @@ function DeferredImport({ path, onExpired, onSaved }) {
   return <Panel title="Upload deferred work orders" subtitle="Work order number is required. Existing numbers update the matching work order.">
     <div className="filterbar">
       <a className="button secondary" href={'/api/' + path + '/template'}><Download size={16} />Download upload template</a>
-      <label className="select-control">Work order file<input type="file" accept=".xlsx,.csv" disabled={busy}
-        onChange={event => { setFile(event.target.files[0] ?? null); setPreview(null); setResult(null); setError('') }} /></label>
+      <label className="select-control">Work order file<input ref={input} type="file" accept=".xlsx,.csv" disabled={busy}
+        onChange={event => { retain(Boolean(event.target.files[0])); setFile(event.target.files[0] ?? null); setPreview(null); setResult(null); setError('') }} /></label>
       <Button disabled={!file || busy} onClick={() => send(false)}>Preview work orders</Button>
+      {file && <Button disabled={busy} onClick={clearFile}>Clear file</Button>}
     </div>
     {error && <p role="alert">{error}</p>}
     {preview && <>
@@ -3258,7 +3313,14 @@ function DeferredWorkView({ base, view, revision, onExpired }) {
   </Panel>
 }
 
-function DeferredSchedule({ base, view, revision, onExpired, onSaved }) {
+function DeferredSchedule({ base, view, revision, onExpired, onSaved, dirty, retain }) {
+  useDraftGuard(() => dirty)
+  function clearSelection() {
+    if (dirty && !window.confirm('Discard unsaved selections, assignment details and notes?')) return false
+    retain(false)
+    setSelected([])
+    return true
+  }
   const assigning = view === 'assign'
   const [period, setPeriod] = useState('This week')
   const [range, setRange] = useState(null)
@@ -3285,6 +3347,7 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved }) {
       const result = await post(base + (assigning ? '/assign' : '/complete'), payload)
       setNotice({ text: assigning ? `Assigned ${result.count} work orders.` : `Completed ${result.count} work orders.` })
       setSelected([])
+      retain(false)
       onSaved()
     } catch (error) {
       if (error.status === 401) onExpired()
@@ -3299,11 +3362,12 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved }) {
       {!assigning && <div className="filterbar">
         <Select label="Time period" value={period} options={['Today', 'This week', 'This month', 'Custom']} disabled={busy}
           onChange={value => {
-            setPeriod(value); setSelected([])
+            if (!clearSelection()) return
+            setPeriod(value)
             if (value !== 'Custom') setRange(deferredPeriod(data.today, value))
           }} />
         {period === 'Custom' && <form className="filterbar" onSubmit={event => {
-          event.preventDefault(); setSelected([]); setRange(Object.fromEntries(new FormData(event.currentTarget)))
+          event.preventDefault(); if (clearSelection()) setRange(Object.fromEntries(new FormData(event.currentTarget)))
         }}>
           <label className="select-control">Start date<input name="start" type="date" defaultValue={data.start} required /></label>
           <label className="select-control">End date<input name="end" type="date" defaultValue={data.end} required /></label>
@@ -3316,7 +3380,7 @@ function DeferredSchedule({ base, view, revision, onExpired, onSaved }) {
           active: 'Assigned or active', stores: 'Stores' }} />
         {!error && <DeferredExports path={base + '/scheduled?' + query} formats={['csv', 'xlsx']} />}
       </>}
-      <form onSubmit={save}>
+      <form onSubmit={save} onChange={() => retain(true)}>
         {assigning ? <Grid id="id" rows={data.work_orders} columns={{ number: 'Work order', title: 'Title', status: 'Status' }}
           action={row => <label><input type="checkbox" checked={selected.includes(row.id)} onChange={() => toggle(row.id)} disabled={busy} />
             Select {row.title}</label>} />
@@ -3447,7 +3511,7 @@ function FollowupAttachmentHistory({ base, revision, onExpired }) {
   </Panel>
 }
 
-function FollowupLookups({ base, onExpired }) {
+function FollowupLookups({ retain, dirty, base, onExpired }) {
   const [kind, setKind] = useState('followup_type')
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -3460,7 +3524,7 @@ function FollowupLookups({ base, onExpired }) {
     setNotice(null)
     try {
       await post(path, payload)
-      form?.reset()
+      if (form) { form.reset(); retain(false) }
       setNotice({ text: payload.deactivate ? 'Option deactivated.' : 'Option saved.' })
       setRevision(value => value + 1)
     } catch (error) {
@@ -3474,8 +3538,11 @@ function FollowupLookups({ base, onExpired }) {
     <p>Options belong to this workspace. Built-in defaults and values already used on follow-ups stay available.</p>
     <Select label="Dropdown to manage" value={kind} disabled={busy}
       options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
-      onChange={value => { setKind(value); setNotice(null) }} />
-    <form key={kind} className="filterbar" onSubmit={event => {
+      onChange={value => {
+        if (dirty && !window.confirm('Discard unsaved dropdown option?')) return
+        retain(false); setKind(value); setNotice(null)
+      }} />
+    <form key={kind} onChange={() => retain(true)} className="filterbar" onSubmit={event => {
       event.preventDefault()
       change(Object.fromEntries(new FormData(event.currentTarget)), event.currentTarget)
     }}>
@@ -3492,7 +3559,7 @@ function FollowupLookups({ base, onExpired }) {
   </Panel>
 }
 
-function OperationForm({ path, creating, register, onExpired, onClose, onSaved }) {
+function OperationForm({ markDirty, setSaving, collapse, path, creating, register, onExpired, onClose, onSaved }) {
   const deferred = register === 'deferred'
   const { data, error } = useResource(path, onExpired)
   const [busy, setBusy] = useState(false)
@@ -3511,6 +3578,7 @@ function OperationForm({ path, creating, register, onExpired, onClose, onSaved }
       return
     }
     setBusy(true)
+    setSaving(true)
     setFailure('')
     try {
       const record = { ...values, version: data.values.version }
@@ -3532,6 +3600,7 @@ function OperationForm({ path, creating, register, onExpired, onClose, onSaved }
       if (error.status === 401) onExpired()
       else setFailure(error.message)
     } finally {
+      setSaving(false)
       setBusy(false)
     }
   }
@@ -3545,8 +3614,12 @@ function OperationForm({ path, creating, register, onExpired, onClose, onSaved }
   const description = deferred ? 'description' : 'issue_description'
   const notes = deferred ? 'notes' : 'internal_notes'
   const subject = deferred ? 'work order' : 'follow-up'
-  return <Panel title={(creating ? 'New ' : 'Edit ') + subject} action={<Button onClick={onClose}>Close form</Button>}>
-    {data ? <form onSubmit={save}>
+  return <Panel title={(creating ? 'New ' : 'Edit ') + subject} action={<div className="filterbar">
+    <Button disabled={busy} onClick={collapse}>Collapse form</Button>
+    <Button disabled={busy} onClick={onClose}>Close form</Button>
+  </div>}>
+    {data ? <form onChange={() => markDirty(true)} onSubmit={save}>
+      <fieldset disabled={busy} style={{margin:0,padding:0,border:0,minWidth:0}}>
       <div className="filterbar">
         {Object.entries(fields).map(([name, label]) => <label className="select-control" key={name}>{label}
           <input name={name} type={['date_opened', 'next_followup_date', 'due_date'].includes(name) ? 'date' : 'text'}
@@ -3582,12 +3655,13 @@ function OperationForm({ path, creating, register, onExpired, onClose, onSaved }
         </label>}
         <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Save ' + subject}</Button>
       </div>
+      </fieldset>
       {failure && <p role="alert">{failure}</p>}
     </form> : <Pending error={error} />}
   </Panel>
 }
 
-function Attachments({ path, title, spreadsheets, onUploaded, onClose, onExpired }) {
+function Attachments({ retain, setUploading, path, title, spreadsheets, onUploaded, onClose, onExpired }) {
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
@@ -3599,19 +3673,21 @@ function Attachments({ path, title, spreadsheets, onUploaded, onClose, onExpired
     if (!file?.size) { setNotice({ error: true, text: 'Choose a file that is not empty.' }); return }
     if (file.size > 10 * 1024 * 1024) { setNotice({ error: true, text: 'Attachments must be 10 MB or smaller.' }); return }
     setBusy(true)
+    setUploading(true)
     setNotice(null)
     try {
       await api(path + '?' + new URLSearchParams({ name: file.name }), {
         method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
       })
       form.reset()
+      retain(false)
       setRevision(value => value + 1)
       onUploaded?.()
       setNotice({ error: false, text: 'Attachment saved.' })
     } catch (error) {
       if (error.status === 401) onExpired()
       else setNotice({ error: true, text: error.message })
-    } finally { setBusy(false) }
+    } finally { setUploading(false); setBusy(false) }
   }
   return <Panel title="Attachments" subtitle={title} action={<Button disabled={busy} onClick={onClose}>Close attachments</Button>}>
     {data ? <div className="attachment-list">{data.length ? data.map(file => <div className="attachment-row" key={file.id}>
@@ -3623,7 +3699,7 @@ function Attachments({ path, title, spreadsheets, onUploaded, onClose, onExpired
         : <span className="badge gray">File unavailable</span>}
     </div>) : <p>No attachments yet.</p>}</div> : <Pending error={error} />}
     <form className="inline-edit" onSubmit={upload}>
-      <label>{spreadsheets ? 'Add PDF, photo, or spreadsheet' : 'Add PDF, PNG, or JPEG'}<input type="file" name="attachment" accept={spreadsheets ? '.pdf,.png,.jpg,.jpeg,.xlsx,.csv' : '.pdf,.png,.jpg,.jpeg'} required disabled={busy} /></label>
+      <label>{spreadsheets ? 'Add PDF, photo, or spreadsheet' : 'Add PDF, PNG, or JPEG'}<input type="file" name="attachment" onChange={event => retain(!!event.target.files.length)} accept={spreadsheets ? '.pdf,.png,.jpg,.jpeg,.xlsx,.csv' : '.pdf,.png,.jpg,.jpeg'} required disabled={busy} /></label>
       <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save attachment'}</Button>
       {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     </form>

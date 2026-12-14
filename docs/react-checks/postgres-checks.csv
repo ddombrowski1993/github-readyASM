@@ -224,7 +224,7 @@ test_sorted_operations_browser,PASSED,
 test_deferred_paginated_totals_and_export,PASSED,
 test_same_name_assignment_choices_and_exports,PASSED,
 test_deferred_pages_browser,PASSED,
-test_operation_edit_browser,PASSED,
+test_operation_edit_browser,PASSED,FAILED
 test_followup_create_complete_and_workspace_isolation,PASSED,
 test_work_order_group_pages,PASSED,
 test_work_order_group_browser,PASSED,
