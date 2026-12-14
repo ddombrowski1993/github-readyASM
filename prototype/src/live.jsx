@@ -475,7 +475,7 @@ export function LiveDirectory({ workspace, kind, role, onExpired, initial, remem
   useDraftGuard(()=>dirty.current)
   const [teamsMounted, mountTeams] = useState(showTeams)
   const [inactiveEmployees, setInactiveEmployees] = useState(initial?.view === 'inactive')
-  const [showHomes, setShowHomes] = useState(false)
+  const [showHomes, setShowHomes] = useState(null)
   const [order, setOrder] = useState({ sort: '', direction: 'asc' })
   const [request, setRequest] = useState({ query: '', page: 1 })
   const [filters, setFilters] = useState(() => kind === 'employees'
@@ -553,12 +553,13 @@ export function LiveDirectory({ workspace, kind, role, onExpired, initial, remem
         {formVisible ? '− Collapse' : '+ Resume'} edit · {edit.full_name || edit.store_number || '#' + edit.id}</Button>}
       <Button aria-expanded={showImport} onClick={() => { setImportMounted(true); setShowImport(!showImport) }}>
         {showImport ? '− Collapse workbook review' : 'Review ' + (employees ? 'employee' : 'store') + ' workbook'}</Button>
-      {employees && !inactiveEmployees && <Button aria-expanded={showHomes} onClick={() => setShowHomes(value => !value)}>Fix home coordinates</Button>}
+      {employees && !inactiveEmployees && <Button aria-expanded={!!showHomes} onClick={() => setShowHomes(value => !value)}>Fix home coordinates</Button>}
     </div>}
-    {browsing && employees && !inactiveEmployees && showHomes && <Suspense fallback={<Pending />}>
+    {employees && showHomes !== null && <div hidden={!browsing || inactiveEmployees || !showHomes}>
+      <Suspense fallback={<Pending />}>
       <EmployeeHomes key={workspace} workspace={workspace} revision={revision} onExpired={onExpired}
         onSaved={() => setRevision(value => value + 1)} />
-    </Suspense>}
+      </Suspense></div>}
     <div hidden={!formVisible} ref={panel} onChangeCapture={() => { dirty.current = true }}>
       {edit && (employees ? <Suspense fallback={<Pending />}><EmployeeProfile key={edit.id ?? 'new'} workspace={workspace}
         identifier={edit.id} onExpired={onExpired} onClose={() => changeEdit(null)} onSaved={saved} /></Suspense>

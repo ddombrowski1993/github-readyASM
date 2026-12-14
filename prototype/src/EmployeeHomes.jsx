@@ -1,3 +1,4 @@
+import { useDraftGuard } from './draftGuard'
 import React, { useEffect, useRef, useState } from 'react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, Progress, Select } from './ui'
@@ -16,6 +17,24 @@ export default function EmployeeHomes({ workspace, revision, onExpired, onSaved 
   useEffect(() => () => { stop.current = true }, [])
   const rows = data?.rows || []
   const current = rows.find(row => String(row.id) === selected) || rows[0]
+  const [drafts, setDrafts] = useState({})
+  const [reset, setReset] = useState(0)
+  useDraftGuard(() => !!count || Object.keys(drafts).length > 0)
+  const pending = drafts[current?.id]
+  const stale = !!pending && pending.version !== current.version
+  function clearDraft(id) {
+    setDrafts(previous => {
+      const next = {...previous}
+      delete next[id]
+      return next
+    })
+  }
+  function discard(id) {
+    if (window.confirm('Discard the unsaved manual coordinates for this employee?')) {
+      clearDraft(id)
+      setReset(value => value + 1)
+    }
+  }
   const candidates = new Map(rows.map(row => [row.id, row]))
   const names = new Map()
   for (const row of rows) names.set(row.name, (names.get(row.name) || 0) + 1)
@@ -26,6 +45,9 @@ export default function EmployeeHomes({ workspace, revision, onExpired, onSaved 
   }
 
   async function run(list, manual) {
+    if (count) return
+    if (!manual && list.some(row => drafts[row.id]) &&
+        !window.confirm('A successful address lookup will replace unsaved manual coordinates for matching employees. Continue?')) return
     stop.current = false
     setConfirm(false)
     setResults([])
@@ -41,7 +63,7 @@ export default function EmployeeHomes({ workspace, revision, onExpired, onSaved 
           const outcome = await post(path + '/' + row.id, {
             version: row.version, method: manual ? 'manual' : 'lookup', ...manual,
           })
-          if (outcome.saved) saved++
+          if (outcome.saved) { saved++; clearDraft(row.id) }
           setResults(previous => [...previous, { ...row, ...outcome }])
         } catch (failure) {
           if (failure.status === 401) return onExpired()
@@ -59,6 +81,10 @@ export default function EmployeeHomes({ workspace, revision, onExpired, onSaved 
 
   return <Panel title="Missing home coordinates" subtitle="Active employees with a street address and missing latitude or longitude."
     action={<Button disabled={!!count} onClick={() => { setConfirm(false); setRefresh(value => value + 1) }}>Refresh list</Button>}>
+    {data && Object.values(drafts).filter(draft => !candidates.has(draft.id)).map(draft =>
+      <p role="alert" key={draft.id}>{draft.name} (#{draft.id}) is no longer in this list. Manual coordinates were not applied.
+        <Button onClick={() => discard(draft.id)}>Discard coordinates for #{draft.id}</Button>
+      </p>)}
     {!data ? <Pending error={error} /> : count ? <>
       <p role="status">Processed {results.length} of {count} addresses</p>
       <Progress value={Math.round(results.length / count * 100)} />
@@ -71,13 +97,19 @@ export default function EmployeeHomes({ workspace, revision, onExpired, onSaved 
         <span>{current.address.filter(Boolean).join(', ')}</span>
         <Button variant="primary" onClick={() => run([current])}>Find and save coordinates</Button>
       </div>
-      <form key={current.version} className="filterbar" onSubmit={event => {
+      {stale && <p role="alert">The employee record changed. Review the address and discard the previous coordinates before entering a new pair.</p>}
+      <form key={current.id + ':' + current.version + ':' + reset} className="filterbar"
+        onChange={event => {
+          const values = Object.fromEntries(new FormData(event.currentTarget))
+          setDrafts(previous => ({...previous, [current.id]:{ id:current.id, name:current.name, version:current.version, ...values }}))
+        }} onSubmit={event => {
         event.preventDefault()
-        run([current], Object.fromEntries(new FormData(event.currentTarget)))
+        if (!stale) run([current], Object.fromEntries(new FormData(event.currentTarget)))
       }}>
-        <label className="select-control">Home latitude<input ref={latitude} type="number" name="latitude" required step="any" min="-90" max="90" defaultValue={current.latitude ?? ''} /></label>
-        <label className="select-control">Home longitude<input type="number" name="longitude" required step="any" min="-180" max="180" defaultValue={current.longitude ?? ''} /></label>
-        <Button type="submit">Save manual coordinates</Button>
+        <label className="select-control">Home latitude<input ref={latitude} type="number" name="latitude" required step="any" min="-90" max="90" readOnly={stale} defaultValue={pending?.latitude ?? current.latitude ?? ''} /></label>
+        <label className="select-control">Home longitude<input type="number" name="longitude" required step="any" min="-180" max="180" readOnly={stale} defaultValue={pending?.longitude ?? current.longitude ?? ''} /></label>
+        <Button type="submit" disabled={stale}>Save manual coordinates</Button>
+        {pending && <Button type="button" onClick={() => discard(current.id)}>Discard manual coordinates</Button>}
       </form>
       <details open={confirm}><summary>Review all {rows.length} addresses</summary>
         <ul>{rows.map(row => <li key={row.id}><strong>{row.name}</strong> · {row.address.filter(Boolean).join(', ')}</li>)}</ul>
