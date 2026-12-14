@@ -331,8 +331,12 @@ def employees_df(rollup=False, *, query):
     )
 
 
-def followups_df(start=None, end=None, rollup=False, *, query):
+def followups_df(start=None, end=None, rollup=False, *, query, individual_id=None):
     date_filter = "and coalesce(f.due_date, f.next_followup_date, f.date_opened) between :start and :end" if start and end else ""
+    params = {"start": start, "end": end}
+    if individual_id is not None:
+        date_filter += " and f.assigned_employee_id = :individual_id"
+        params["individual_id"] = individual_id
     return query(
         f"""
         select f.id, f.priority, f.category, f.vendor, f.status, f.issue_title, f.date_opened,
@@ -344,16 +348,20 @@ def followups_df(start=None, end=None, rollup=False, *, query):
         where 1=1 {date_filter}
         order by (f.due_date is null), f.due_date, f.priority
         """,
-        {"start": start, "end": end},
+        params,
         rollup=rollup,
     )
 
 
-def deferred_df(start=None, end=None, rollup=False, *, query):
+def deferred_df(start=None, end=None, rollup=False, *, query, individual_id=None):
     date_filter = "and coalesce(d.completed_date, d.due_date, d.date_created) between :start and :end" if start and end else ""
     type_select = "'Other' as work_order_type" if rollup else "coalesce(d.work_order_type, 'Other') as work_order_type"
     completed_team_select = "'' as completed_team" if rollup else "ct.team_name as completed_team"
     completed_team_join = "" if rollup else "left join teams ct on ct.id = d.completed_team_id"
+    params = {"start": start, "end": end}
+    if individual_id is not None:
+        date_filter += " and d.assigned_employee_id = :individual_id"
+        params["individual_id"] = individual_id
     return query(
         f"""
         select d.id, d.work_order_number, d.title, {type_select},
@@ -369,7 +377,7 @@ def deferred_df(start=None, end=None, rollup=False, *, query):
         where 1=1 {date_filter}
         order by d.status, (d.due_date is null), d.due_date
         """,
-        {"start": start, "end": end},
+        params,
         rollup=rollup,
     )
 
@@ -419,8 +427,9 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
             sched = sched.drop(columns="weather_notes", errors="ignore")
     stores = stores_df(rollup=rollup, query=query)
     emps = employees_df(rollup=rollup, query=query)
-    fups = followups_df(start, end, rollup=rollup, query=query) if enabled(modules.FOLLOW) else pd.DataFrame()
-    dwos = deferred_df(start, end, rollup=rollup, query=query) if enabled(modules.DEFERRED) else pd.DataFrame()
+    individual_id = filters.get("individual_id")
+    fups = followups_df(start, end, rollup=rollup, query=query, individual_id=individual_id) if enabled(modules.FOLLOW) else pd.DataFrame()
+    dwos = deferred_df(start, end, rollup=rollup, query=query, individual_id=individual_id) if enabled(modules.DEFERRED) else pd.DataFrame()
     pto = pto_df(start, end, rollup=rollup, query=query) if enabled(modules.ATTENDANCE) else pd.DataFrame()
     pm = pm_rows(rollup=rollup, query=query, report_week=filters.get("report_week"))
     pmt_backlog = pmt_backlog_df(rollup=rollup, query=query) if enabled(modules.CARRYOVER) else pd.DataFrame()
@@ -434,6 +443,13 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
     city_filter = filters.get("city", "All")
     status_filter = filters.get("status", "All")
     priority_filter = filters.get("priority", "All")
+    if individual_id is not None:
+        emps = emps[emps["id"] == individual_id]
+        stores = stores[stores[["pmt_technician", "brand_technician", "calibration_technician"]].eq(employee_filter).any(axis=1)]
+        # Preserve historical PM credit by ID even when a technician was renamed.
+        pm = pm[pm["employee_id"].eq(individual_id)].copy()
+        if not pmt_backlog.empty:
+            pmt_backlog = pmt_backlog[pmt_backlog["technician"].eq(employee_filter)]
     if employee_filter != "All" and not sched.empty:
         sched = sched[sched["employee"].fillna("").astype(str) == employee_filter]
     if team_filter != "All" and not sched.empty:
@@ -534,18 +550,19 @@ def build_report(report_type, start, end, rollup=False, filters=None, *, query, 
         insights.append(f"Schedule completion is {completion_rate}%, below the 80% review threshold.")
     if overdue_followups:
         insights.append(f"{overdue_followups} follow-up(s) are overdue.")
-    if missing_coords:
+    if missing_coords and enabled(modules.MAPS):
         insights.append(f"{missing_coords} store(s) are missing coordinates and may not map or schedule correctly.")
-    if unassigned:
+    if unassigned and enabled(modules.MAPS):
         insights.append(f"{unassigned} active store(s) have no assignment layer.")
     if open_dwos:
         insights.append(f"{open_dwos} deferred work order(s) are still open.")
     if not insights:
         insights.append("No major issues found for the selected report filters.")
     actions = []
-    if missing_coords:
-        actions.append("Fix missing store coordinates from Stores or Areas and Maps.")
-    if unassigned:
+    if missing_coords and enabled(modules.MAPS):
+        actions.append("Fix missing store coordinates from Stores or Areas and Maps." if enabled("Stores")
+                       else "Fix missing store coordinates in Areas and Maps.")
+    if unassigned and enabled(modules.MAPS):
         actions.append("Assign stores to Brand Enhancement, PMT, and Calibration layers in Areas and Maps.")
     if overdue_followups:
         actions.append("Review overdue follow-ups and assign next action owners.")

@@ -13626,3 +13626,92 @@ def test_scenario_duplicate_recipient_labels(api_environment):
         assert call("review",**plan)["changes"][0]["after"] == profile["display_name"]
         with api_environment.connect() as conn:
             assert conn.scalar(text("select assigned_pmt_employee_id from fp_member.stores where id=1")) == 1
+
+
+def test_individual_report_assignment_scope(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/reports"
+    body = {"type": "Individual Performance", "employee": "Field Technician",
+            "range": "Custom Date Range", "start": "2027-01-01", "end": "2027-01-31"}
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update public.app_users set manager_user_id=2 where id=4;
+            insert into fp_outside.employees (full_name,role,active,created_at,updated_at)
+            values ('Outside technician','PMT',true,now(),now());
+            insert into fp_outside.pm_completion_report_rows
+                (report_week,employee_id,technician_name,work_order_number,status,created_at,updated_at)
+            values ('2027-01-05',1,'Outside technician','COLLISION','Completed',now(),now());
+            set local search_path to fp_member;
+            insert into followups (assigned_employee_id,issue_title,status,due_date,created_at,updated_at)
+            values (1,'Assigned issue','Open','2027-01-05',now(),now()),
+                   (2,'Other issue','Open','2027-01-05',now(),now());
+            insert into deferred_work_orders (assigned_employee_id,title,status,due_date,created_at,updated_at)
+            values (1,'Assigned order','Available','2027-01-05',now(),now()),
+                   (2,'Other order','Available','2027-01-05',now(),now());
+            insert into pm_completion_report_rows
+                (report_week,employee_id,technician_name,work_order_number,status,created_at,updated_at)
+            values ('2027-01-05',1,'Former Name','HISTORIC','Completed',now(),now()),
+                   ('2027-01-05',2,'Field Technician','OTHER','Open',now(),now()),
+                   ('2027-01-05',1,' FIELD   technician ','CURRENT','Open',now(),now());
+        """)
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        for user, scope in (("member","workspace"), ("manager","managed")):
+            assert client.post("/api/login", json={"identifier":user,"password":"test-password"}).is_success
+            payload = {**body, "scope":scope}
+            response = client.post(path+"/preview", json=payload)
+            assert response.is_success, response.text
+            preview = response.json()
+            for name in ("Scheduled Items", "Active Employees", "Open Follow-Ups", "Open Deferred WOs"):
+                assert preview["summary"][name] == 1
+            tables = {t["name"]: t["rows"] for t in preview["tables"]}
+            assert [row["issue_title"] for row in tables["Follow-Ups"]] == ["Assigned issue"]
+            assert [row["title"] for row in tables["Deferred WOs"]] == ["Assigned order"]
+            assert {row["work_order_number"] for row in tables["PM Rows"]} == {"CURRENT","HISTORIC"}
+            workbook = load_workbook(BytesIO(client.post(path+"/xlsx",json={**payload,"revision":preview["revision"]}).content),read_only=True)
+            for sheet, column, expected in (("Follow-Ups","issue_title",["Assigned issue"]),
+                                            ("Deferred WOs","title",["Assigned order"]),
+                                            ("PM Rows","work_order_number",["CURRENT","HISTORIC"])):
+                header, *rows = workbook[sheet].values
+                assert sorted(row[header.index(column)] for row in rows) == expected
+            assert client.post("/api/logout").is_success
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set full_name=' FIELD  Technician ' where id=2")
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        ambiguous = client.post(path+"/preview", json=body)
+        assert ambiguous.status_code == 400 and "unique employee" in ambiguous.text
+
+
+def test_disabled_report_findings_and_employee_exceptions(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.stores set latitude=null, assigned_brand_team_id=null, assigned_pmt_employee_id=null;
+            update fp_member.employees set home_address='Private home fixture';
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/reports/"
+    body = {"type":"Data Quality", "range":"Custom Date Range", "start":"2027-01-01", "end":"2027-01-31"}
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"admin","password":"test-password"}).is_success
+        original = client.post(path+"preview", json=body).json()
+        assert original["summary"]["Missing Coordinates"] == 1
+        assert original["summary"]["Unassigned Stores"] == 1
+        assert original["summary"]["Exception Items"] == 4
+        choices = client.get("/api/modules").json()["choices"]
+        for key in ("Employees", "Areas & Maps"):
+            choices = client.post("/api/modules",json={"module":key,"enabled":False,"previous":choices}).json()["choices"]
+        filtered = client.post(path+"preview", json=body).json()
+        assert filtered["summary"]["Exception Items"] == 0
+        assert filtered["summary"]["Scheduled Items"] == 1
+        workbook = load_workbook(BytesIO(client.post(path+"xlsx",json=body).content),read_only=True)
+        content = str(filtered) + str(workbook.sheetnames) + str([row for sheet in workbook for row in sheet.values])
+        for removed in ("missing coordinates","unassigned stores","assignment layer","areas and maps",
+                        "employees missing home","private home fixture","geographic coverage ranking"):
+            assert removed not in content.lower()

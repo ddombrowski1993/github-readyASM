@@ -1,5 +1,6 @@
 """Workspace reports using the original report builder and file formats."""
 from datetime import date
+from functools import partial
 
 import pandas as pd
 from sqlalchemy import inspect
@@ -56,6 +57,20 @@ def generate(query, body, *, actor, label, rollup=False, manager_data=None, avai
         raise ValueError("Choose valid report filters.")
     if kind == "Individual Performance" and filters["employee"] == "All":
         raise ValueError("Select an employee for the Individual Performance report.")
+    if kind == "Individual Performance":
+        # IDs are workspace-local. Resolve the directory selection before reading any detail.
+        lookup = "select id, full_name from employees"
+        directory = query(lookup, identify=True) if rollup else query(lookup)
+        name = " ".join(filters["employee"].split()).casefold()
+        matches = [row for row in directory.to_dict("records")
+                   if name and " ".join((row["full_name"] or "").split()).casefold() == name]
+        if len(matches) != 1:
+            raise ValueError("Choose a unique employee. Check the workspace and review duplicate or missing names.")
+        employee = matches[0]
+        filters["employee"] = employee["full_name"]
+        filters["individual_id"] = employee["id"]
+        if rollup:
+            query = partial(query, area_id=employee["_area_id"])
     if kind == "PM Completion" and body.get("report_week"):
         try:
             filters["report_week"] = date.fromisoformat(body["report_week"])
@@ -95,11 +110,15 @@ def managed_query(engine, accounts, user_id):
                 continue
             workspaces.append((schema, {**account, "rollup_manager": _rollup_manager_label(account, user_id, by_id)}))
 
-    def query(sql, params=None, rollup=False):
+    def query(sql, params=None, rollup=False, *, identify=False, area_id=None):
         frames = []
         for schema, account in workspaces:
+            if area_id is not None and int(account["id"]) != area_id:
+                continue
             with workspace_session(engine, schema) as session:
                 frame = read_query(sql, params, session=session)
+            if identify:
+                frame["_area_id"] = int(account["id"])
             frame.insert(0, "Roll-Up Manager", account["rollup_manager"])
             frame.insert(1, "Managed Area", _account_label(account))
             frame.insert(2, "Managed Email", account["email"])

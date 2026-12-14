@@ -244,7 +244,11 @@ def metric_module(name):
     if name in {"Schedule Problems", "Needs Rescheduled", "Duplicate Open Schedule Items",
                 "Inactive Stores Scheduled", "Paused Schedules"}:
         return "View Schedule"
-    return {"Active Employees": "Employees", "Active Stores": "Stores"}.get(name)
+    if name in {"Active Employees", "Employees Missing Home Coordinates"}:
+        return "Employees"
+    if name in {"Active Stores", "Stores By Manager"}:
+        return "Stores"
+    return None
 
 
 def filter_rollup(summary, choices):
