@@ -150,7 +150,7 @@ test_pmt_locations,PASSED,
 test_pmt_month_range_and_draft_downloads,PASSED,
 test_pmt_append_and_replace_with_individual_routes,PASSED,
 test_publish_new_pmt_cycle_preserves_overlapping_schedule_history,PASSED,
-test_react_navigation_browser,PASSED,
+test_react_navigation_browser,PASSED,FAILED
 test_map_audit_browser,PASSED,
 test_assignment_history_reports,PASSED,
 test_map_technician_replacement[pmt-transfer],PASSED,
@@ -283,3 +283,4 @@ test_individual_report_assignment_scope,PASSED,FAILED
 test_disabled_report_findings_and_employee_exceptions,PASSED,
 test_brand_area_drafts_browser,PASSED,
 test_equipment_report_schedule_only_technician,PASSED,
+test_equipment_overview_requests_browser,PASSED,FAILED

@@ -1808,7 +1808,14 @@ function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExp
   const scheduleFilters = { ...filters, ...(overviewTech && { overview_technician: overviewTech }) }
   const root = base + '/' + snapshot.id + '?'
   const [defaults, setDefaults] = useState(() => ({ ...orderFilters, ...releaseFilters }))
-  const { data, error, pending } = useResource(root + new URLSearchParams({ ...scope, ...defaults, source:selectedRun?.value || 'none', rev:referenceRevision }), onExpired, true)
+  // An aborted HTTP request still leaves the server analyzing the full snapshot.
+  // Resolve the schedule once before asking for the overview. On a source error
+  // the existing warning stays visible and the workbook can still be reviewed.
+  const overview = useResource(choices.pending ? null : root + new URLSearchParams({
+    ...scope, ...defaults, source:selectedRun?.value || 'none', rev:referenceRevision,
+  }), onExpired, true)
+  const { data, error } = overview
+  const pending = choices.pending || overview.pending
   const separateOrders = release || query || page !== 1 || defaults.order_technician !== assignee || defaults.order_scope !== orderFilters.order_scope || (defaults.dispatch_month || '') !== dispatch
   const register = useResource(separateOrders && !pending && !error ? root + new URLSearchParams({
     ...scope, ...releaseFilters, ...orderFilters, q: query, page, orders_only: 1,

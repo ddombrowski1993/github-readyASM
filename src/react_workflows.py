@@ -423,9 +423,9 @@ def equipment_overview(session, snapshot, filters, query, page, release_month=No
     expected = {}
     released = filtered
     if release_months and schedule_source and schedule_source != "none":
-        sources, _ = equipment_schedule_choices(session, cycle)
-        if any(option["value"] == schedule_source for option in sources):
-            _, _, plan = equipment_schedule_source(session, cycle, schedule_source)
+        catalog = equipment_schedule_choices(session, cycle)
+        if any(option["value"] == schedule_source for option in catalog[0]):
+            _, _, plan = equipment_schedule_source(session, cycle, schedule_source, catalog=catalog)
             _, _, plan = equipment_schedule_scope(session, cycle, regional_orders, filters, plan)
             aliases = configuration.get("aliases") or {}
             release_labels = dict(zip(regional_orders.technician_key, regional_orders.technician))
@@ -485,8 +485,8 @@ def equipment_schedule_choices(session, cycle):
     return sources, runs
 
 
-def equipment_schedule_source(session, cycle, source):
-    sources, runs = equipment_schedule_choices(session, cycle)
+def equipment_schedule_source(session, cycle, source, *, catalog=None):
+    sources, runs = catalog or equipment_schedule_choices(session, cycle)
     source = source or sources[0]["value"]
     if source not in {row["value"] for row in sources}:
         raise ValueError("That schedule source is unavailable in this reporting cycle.")

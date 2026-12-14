@@ -13780,3 +13780,8 @@ def test_equipment_report_schedule_only_technician(api_environment):
         book = load_workbook(BytesIO(download.content),read_only=True)
         assert sum(cell=="No Reporting Data" for row in book["Monthly Progress"].values for cell in row) == 2
         book.close()
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_equipment_overview_requests_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "equipment_overview_requests.cjs")
