@@ -2,9 +2,10 @@ import {ToolPage, ToolAction} from './ToolExports'
 import {useDraftGuard} from './draftGuard'
 import { useEnabled } from './availability'
 import React, { lazy, Suspense, useEffect, useState } from 'react'
-import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Store, Users } from 'lucide-react'
+import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, MapPin, Store, Users } from 'lucide-react'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 
+const ManagedMap = lazy(() => import('./ManagedMap'))
 const DashboardCharts = lazy(() => import('./dashboardCharts'))
 const DashboardEquipment = lazy(() => import('./DashboardEquipment'))
 const DashboardDetails = lazy(() => import('./DashboardDetails'))
@@ -484,6 +485,7 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
   const [teamsMounted, mountTeams] = useState(showTeams)
   const [inactiveEmployees, setInactiveEmployees] = useState(initial?.view === 'inactive')
   const enabled = useEnabled()
+  const [mapOpen, setMapOpen] = useState(false)
   const canReviewAddresses = kind === 'stores' && enabled('GPS Activity & Store Visits') && ['Manager','Admin'].includes(role)
   const [addressReview, showAddresses] = useState(false)
   const [showHomes, setShowHomes] = useState(null)
@@ -557,10 +559,17 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
       <p>Employees are the people who perform the work. Website accounts control who can sign in.</p>
       <Button destination="PMT Monthly Scheduler" navigate={navigate}>Review PMT monthly targets</Button>
     </div> : <>
-      <div className="filterbar">{switcher}
+      <div className="filterbar">
+        {enabled('Areas & Maps') && (['Manager', 'Admin'].includes(role)
+          ? <Button variant="primary" icon={MapPin} aria-expanded={mapOpen} onClick={() => setMapOpen(!mapOpen)}>{mapOpen ? 'Close store map' : 'Map all stores'}</Button>
+          : <Button icon={MapPin} onClick={() => navigate('Areas & Maps', '', { view: 'overview' })}>Map all stores</Button>)}
+        {switcher}
         <Button aria-expanded={ownership} onClick={()=>showOwnership(!ownership)}>ASM Ownership</Button>
         <Button destination="Areas & Maps" navigate={navigate}>Edit service assignments</Button>
       </div>
+      {mapOpen && enabled('Areas & Maps') && <Suspense fallback={<Pending />}>
+        <ManagedMap workspace={workspace} onExpired={onExpired} includeOwn />
+      </Suspense>}
       {ownership && <section className="panel">
         <h2>ASM Ownership</h2>
         <p>Current inventory · {name}. Store records belong to the selected workspace. Changing service assignments does not transfer records between areas.</p>

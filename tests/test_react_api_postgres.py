@@ -2716,6 +2716,11 @@ def test_managed_store_rollup_filters_exports_and_scope(api_environment):
     route = "/api/managed-stores"
     with api_environment.begin() as connection:
         connection.exec_driver_sql("""
+            create schema fp_manager;
+            create table fp_manager.stores as select * from fp_member.stores;
+            update fp_manager.stores set store_number='OWN', latitude=41, longitude=-81, city='Akron', assigned_pmt_employee_id=null;
+            create table fp_manager.teams as select * from fp_member.teams;
+            create table fp_manager.employees as select * from fp_member.employees;
             alter table fp_member.stores drop column service_type;
             update fp_member.stores set city='Dayton', state='OH' where id=1;
             insert into fp_member.stores (store_number, store_name, city, state, active, created_at, updated_at)
@@ -2734,7 +2739,10 @@ def test_managed_store_rollup_filters_exports_and_scope(api_environment):
                 continue
             assert response.is_success, response.text
             data = response.json()
-            assert data["totals"]["stores"] == (2 if user == "manager" else 3)
+            assert data["totals"]["stores"] == (2 if user == "manager" else 4)
+            combined = client.get(assignment_map + "?include_own=1").json()
+            assert combined["total"] == (3 if user == "manager" else 4)
+            assert "OWN" in {r["store_number"] for r in combined["rows"]}
             assert next(row for row in data["rows"] if row["city"] == "Dayton")["service_type"] == "Standard"
             assert points.json()["total"] == data["totals"]["stores"]
             assert points.json()["totals"]["pmt"] == 1
@@ -2775,7 +2783,8 @@ def test_managed_store_rollup_filters_exports_and_scope(api_environment):
                     """)
                 scoped = client.get(assignment_map, params={"reporting_manager": "2"}).json()
                 assert len(scoped["rows"]) == scoped["total"] == 82
-                assert client.get(assignment_map).json()["total"] == 83
+                assert client.get(assignment_map).json()["total"] == 84
+                assert client.get(assignment_map + "?reporting_manager=2&include_own=1").json()["total"] == 82
 
 
 def test_store_related_records_and_attachments_are_scoped(api_environment):

@@ -2,7 +2,7 @@ import {ToolPage, ToolAction} from './ToolExports'
 import { useEnabled } from './availability'
 import EmployeeClaims from './EmployeeClaims'
 import React, { useState } from 'react'
-import { Building2, CalendarDays, ClipboardList, Store, Users } from 'lucide-react'
+import { Building2, CalendarDays, ClipboardList, MapPin, Store, Users } from 'lucide-react'
 import { Button, Panel, Progress, SearchBox, Select, Stat } from './ui'
 import { ManagedStores, ManagedEmployees, Pending, PmtTrend, useResource } from './live'
 import { Grid, ManagedFollowups, ManagedDeferred, Pager } from './workflows'
@@ -113,10 +113,17 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
   const [registerName, setDetail] = useState('')
   const [schedule, setSchedule] = useState(null)
   const [showMap, setShowMap] = useState(true)
-  const canMap = enabled('Areas & Maps')
+  const canMap = enabled('Areas & Maps') && enabled('Stores')
+  const [allStores, setAllStores] = useState(false)
+  const mapAll = () => {
+    setAllStores(true)
+    setShowMap(true)
+    setDetail('Stores')
+  }
   const Register = registers[registerName]
   const managed = (page, schedule = null) => () => {
     if (!manager && !(page === 'Stores' && canMap)) return navigate(page, '', { managed: true, schedule })
+    setAllStores(false)
     setShowMap(true)
     setSchedule(schedule)
     setDetail(page)
@@ -129,11 +136,12 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
   const storeViews = registerName === 'Stores' && canMap
   if (Register && (manager || storeViews)) return <>
     <div className="filterbar"><Button onClick={() => setDetail('')}>Back to comparison</Button>
-      <strong>{manager ? data.managers[manager] : 'All managed areas'} · {registerName}</strong>
-      {storeViews && <Button onClick={() => setShowMap(!showMap)}>{showMap ? 'View store directory' : 'View store map'}</Button>}</div>
+      <strong>{manager ? data.managers[manager] : allStores && showMap ? 'All authorized workspaces' : 'All managed areas'} · {registerName}</strong>
+      {storeViews && !manager && !(allStores && showMap) && <Button variant="primary" icon={MapPin} onClick={mapAll}>Map all stores</Button>}
+      {storeViews && <Button onClick={() => { setAllStores(false); setShowMap(!showMap) }}>{showMap ? allStores ? 'Managed area directory' : 'View store directory' : 'View store map'}</Button>}</div>
     <React.Suspense fallback={<p role="status">Loading managed records…</p>}>
       {storeViews && showMap
-        ? <ManagedMap workspace={workspace} onExpired={onExpired} scope={scope} fromManager />
+        ? <ManagedMap key={String(allStores)} workspace={workspace} onExpired={onExpired} scope={scope} fromManager includeOwn={allStores && !manager} />
         : <Register scope={scope} onExpired={onExpired} workspace={workspace}
         navigate={navigate} manager={manager} preset={registerName === 'View Schedule' ? schedule :
           { scope: 'managed', type: 'Manager Roll-Up' }} initial={{ scope: 'managed' }} />}
@@ -142,6 +150,10 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
   const total = key => distinct[key] + (unnumbered[key] || 0)
   const detail = key => unnumbered[key] ? distinct[key] + ' distinct numbers · ' + unnumbered[key] + ' unnumbered' : 'Distinct numbers'
   return <>
+    {canMap && <div className="filterbar">
+      <Button variant="primary" icon={MapPin} onClick={manager ? managed('Stores') : mapAll}>{manager ? 'Map managed stores' : 'Map all stores'}</Button>
+      {!manager && <span>Includes your own workspace and all areas you can access.</span>}
+    </div>}
     {data.unavailable.length > 0 && <p className="panel" role="alert">Excluded unavailable workspaces · {data.unavailable.join(', ')}</p>}
     {!t ? <Panel title="No managed data available"><p>Review the account assignments and workspace availability.</p></Panel> : <>
       <div className="stats">

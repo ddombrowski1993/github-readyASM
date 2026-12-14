@@ -34,7 +34,7 @@ def workspace_session(engine, schema):
         yield session
 
 
-def managed_workspace_frame(engine, accounts, user_id, sql, required_tables, params=None):
+def managed_workspace_frame(engine, accounts, user_id, sql, required_tables, params=None, *, include_own=False):
     areas = {int(account["id"]): account for account in accounts}
     frames, unavailable = [], []
     metadata = (
@@ -42,7 +42,7 @@ def managed_workspace_frame(engine, accounts, user_id, sql, required_tables, par
         ("Managed City", "city"), ("Managed State", "state"),
     )
     for identifier, account in areas.items():
-        if identifier == user_id:
+        if identifier == user_id and not include_own:
             continue
         label = _account_label(account)
         schema = "fp_" + (account["account_slug"] or "")

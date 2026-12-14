@@ -60,7 +60,8 @@ def managed_assignment_map(engine, accounts, user_id, query, params):
         left join employees p on p.id=s.assigned_pmt_employee_id
         left join employees c on c.id=s.assigned_calibration_employee_id
         where s.active order by s.store_number
-    """, {"stores", "employees", "teams"})
+    """, {"stores", "employees", "teams"},
+        include_own=params.get("include_own") == "1" and "reporting_manager" not in params)
     frame = frame.reindex(columns=list(dict.fromkeys(columns + ["address", *MAP_GROUPS.values()])))
     assigned = frame[list(MAP_GROUPS.values())].fillna("").apply(lambda col: col.astype(str).str.strip().ne(""))
     totals = {"areas": frame["Managed Area"].nunique(), "stores": len(frame), "unavailable": unavailable,

@@ -16,7 +16,7 @@ const owner = row => row['Managed Area']
 const describe = row => [owner(row), row.address, [row.city, row.state].filter(Boolean).join(', '),
   ...Object.values(services).map(([name, key]) => name + ' · ' + (row[key] || 'Unassigned'))]
 
-export default function ManagedMap({ workspace, onExpired, scope = {}, fromManager = false }) {
+export default function ManagedMap({ workspace, onExpired, scope = {}, fromManager = false, includeOwn = false }) {
   const [filters, setFilters] = useState(initial)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
@@ -25,7 +25,8 @@ export default function ManagedMap({ workspace, onExpired, scope = {}, fromManag
     const timer = setTimeout(() => setQuery(search), 250)
     return () => clearTimeout(timer)
   }, [search])
-  const request = { ...filters, q: query, ...scope }
+  const request = { ...filters, q: query, ...scope, ...(includeOwn && { include_own: '1' }) }
+  const mapStart = React.useRef(null)
   const params = new URLSearchParams(request)
   const result = useResource(query === search ? 'managed-map?' + params : null, onExpired)
   const { data, error } = result
@@ -37,14 +38,35 @@ export default function ManagedMap({ workspace, onExpired, scope = {}, fromManag
   const columns = { 'Roll-Up Manager': 'Manager', 'Managed Area': 'Area', store_number: 'Store',
     city: 'City', state: 'State', [field]: service, latitude: 'Latitude', longitude: 'Longitude' }
   const mapped = data?.rows.filter(located) || []
+  const opened = React.useRef(false)
+  useEffect(() => {
+    if (data && (fromManager || includeOwn) && mapStart.current && !opened.current) {
+      opened.current = true
+      mapStart.current.scrollIntoView({ block: 'start' })
+    }
+  }, [fromManager, includeOwn, data])
   const colors = data?.choices.colors || {}
   const counts = new Map()
   for (const row of mapped) counts.set(owner(row), (counts.get(owner(row)) || 0) + 1)
   const color = row => colors[owner(row)]
   return <ToolPage group="managed_map" workspace={workspace} filters={request}>
-  <Panel action={<ToolAction name="assignments" disabled={!data || search!==query}/>} title={fromManager ? 'Stores across managed areas' : 'Managed area assignments'}
-    subtitle={fromManager ? 'Each active store record is included, even when areas share a store number. Select a marker to see assignments.' :
+  <Panel action={<ToolAction name="assignments" disabled={!data || search!==query}/>} title={includeOwn ? 'All active stores' : fromManager ? 'Stores across managed areas' : 'Managed area assignments'}
+    subtitle={includeOwn ? 'Your workspace and all authorized areas. Select a marker for store details or zoom in to separate nearby stores.' : fromManager ? 'Each active store record is included, even when areas share a store number. Select a marker to see assignments.' :
       'Read-only comparison. Return to the workspace map to edit assignments.'}>
+    <div ref={mapStart} style={{ scrollMarginTop: '90px' }}>
+      {data && <p role="status">{mapped.length} of {data.total} matching stores mapped · {data.total - mapped.length} without usable coordinates</p>}
+    </div>
+    {data && !mapped.length && <p>{data.total ? 'These stores need valid coordinates before they can appear on the map.' : 'No active stores match this selection.'}</p>}
+    {mapped.length > 0 && <>
+      <GeographicMap title="Managed stores by area" stores={mapped} describe={describe} colorFor={color}
+        clusterStores={mapped.length >= 75} fitKey={params.toString()} />
+      <div className="map-legend" aria-label="Managed area legend">
+        {[...counts].map(([name, count]) => <Button key={name} aria-pressed={filters.owner === name}
+          onClick={() => change('owner')(filters.owner === name ? '' : name)}>
+          <i style={{ background: colors[name] }} />{name} · {count}
+        </Button>)}
+      </div>
+    </>}
     <div className="filterbar">
       <Select label="Work group" value={filters.service} onChange={change('service')}
         options={Object.entries(services).map(([value, [label]]) => ({ value, label }))} />
@@ -65,17 +87,6 @@ export default function ManagedMap({ workspace, onExpired, scope = {}, fromManag
         <Stat icon={Wrench} tone="orange" label="PMT assigned" value={data.totals.pmt} />
         <Stat icon={MapPin} tone="mint" label="Calibration assigned" value={data.totals.calibration} />
       </div>
-      <p role="status">{mapped.length} of {data.total} matching stores mapped · {data.total - mapped.length} without usable coordinates</p>
-      {mapped.length > 0 && <>
-        <GeographicMap title="Managed stores by area" stores={mapped} describe={describe} colorFor={color}
-          clusterStores={mapped.length >= 75} fitKey={params.toString()} />
-        <div className="map-legend" aria-label="Managed area legend">
-          {[...counts].map(([name, count]) => <Button key={name} aria-pressed={filters.owner === name}
-            onClick={() => change('owner')(filters.owner === name ? '' : name)}>
-            <i style={{ background: colors[name] }} />{name} · {count}
-          </Button>)}
-        </div>
-      </>}
       <div className="filterbar">
         <MapDownload title="Managed store assignments" filename="manager_rollup_store_map.html"
           stores={mapped} color={color} label={owner} details={describe}>Export managed map</MapDownload>
