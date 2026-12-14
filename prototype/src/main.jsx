@@ -335,14 +335,16 @@ function App() {
   useEffect(() => {
     if (!session) return
     let live = true
+    let latest = 0
     const refresh = async () => {
       if (document.hidden) return
+      const request = ++latest
       try {
         const current = await api('session')
-        if (!live) return
+        if (!live || request !== latest) return
         if (current.user.id !== session.user.id || current.user.role !== session.user.role) { window.location.reload(); return }
         if (JSON.stringify(current.modules) !== JSON.stringify(session.modules)) changed(current.modules)
-      } catch (error) { if (live && error.status === 401) expire() }
+      } catch (error) { if (live && request === latest && error.status === 401) expire() }
     }
     const timer = setInterval(refresh, 60000)
     window.addEventListener('focus',refresh)
@@ -461,7 +463,7 @@ function App() {
         {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire}
           initialTechnician={context?.technician} initialScope={context?.scope} rememberTechnician={rememberTechnician} />}
         {page === 'Report generation' && <Suspense fallback={<p role="status">Loading report generation…</p>}>
-          <Reports key={workspace+JSON.stringify(session.modules)} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
+          <Reports key={workspace} availability={JSON.stringify(session.modules)} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
             preset={context?.filters} rememberView={rememberView} />
         </Suspense>}
         {page === 'Weather' && <Suspense fallback={<p role="status">Loading weather…</p>}>

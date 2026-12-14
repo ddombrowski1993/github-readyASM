@@ -13,13 +13,26 @@ const initial = {
 }
 const readable = value => value.replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase())
 
-export default function Reports({ workspace, role, navigate, onExpired, preset, manager, rememberView }) {
+export default function Reports(props) {
+  const { workspace, onExpired, preset, manager, rememberView, availability } = props
   const path = 'workspaces/' + workspace + '/reports'
-  const scope = manager ? { reporting_manager: manager } : {}
-  const action = operation => path + '/' + operation + (manager ? '?' + new URLSearchParams(scope) : '')
   const [template, setTemplate] = useState('Custom')
   const [form, setForm] = useState({ ...initial, ...preset })
   React.useEffect(() => rememberView?.(form.scope === 'managed' ? 'managed' : ''), [form.scope, rememberView])
+  // Refresh options and retire old previews without discarding the workbook or filters.
+  return <>
+    {!manager && <details className="panel"><summary>Upload weekly PM report</summary>
+      <Suspense fallback={<Pending />}><WeeklyPmUpload path={path + '/weekly-pm'} onExpired={onExpired} /></Suspense>
+    </details>}
+    <ReportBuilder key={availability} {...props} path={path} template={template} setTemplate={setTemplate}
+      form={form} setForm={setForm} />
+  </>
+}
+
+function ReportBuilder({ path, role, navigate, onExpired, manager, template, setTemplate, form, setForm }) {
+  const scope = manager ? { reporting_manager: manager } : {}
+  const action = operation => path + '/' + operation + (manager ? '?' + new URLSearchParams(scope) : '')
+  const [removed, setRemoved] = useState(false)
   const { data, error, pending } = useResource(path + '?' + new URLSearchParams({ ...scope, scope: form.scope }), onExpired, true)
   const [report, setReport] = useState(null)
   const [recipe, setRecipe] = useState(null)
@@ -28,6 +41,17 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [notice, setNotice] = useState('')
+
+  React.useEffect(() => {
+    if (!data || pending || error) return
+    const typeRemoved = !data.types.includes(form.type)
+    const groupRemoved = !data.groups.includes(form.work_group)
+    if ((!typeRemoved || !form.type) && (!groupRemoved || !form.work_group)) return
+    setRemoved(true)
+    setTemplate('Custom')
+    setForm(previous => ({ ...previous, ...(typeRemoved ? {type: ''} : {}), ...(groupRemoved ? {work_group: ''} : {}) }))
+  }, [data, pending, error, form.type, form.work_group, setForm, setTemplate])
+  const valid = data?.types.includes(form.type) && data.groups.includes(form.work_group)
 
   function change(key, value) {
     setForm(previous => ({ ...previous, [key]: value, ...(key === 'type'
@@ -47,7 +71,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
 
   async function generate(event) {
     event.preventDefault()
-    if (busy || pending || error) return
+    if (busy || pending || error || !valid) return
     setNotice('')
     setReport(null)
     setBusy(true)
@@ -114,13 +138,11 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
   const table = detail?.name === selectedTable ? detail : report?.tables.find(item => item.name === selectedTable)
   const chartTables = report?.tables.filter(item => item.total && item.columns.includes('Count'))
   return <>
-    {!manager && <details className="panel"><summary>Upload weekly PM report</summary>
-      <Suspense fallback={<Pending />}><WeeklyPmUpload path={path + '/weekly-pm'} onExpired={onExpired} /></Suspense>
-    </details>}
     <Panel title="Generate an operations report"
       action={<Button destination="Work Order Analytics" navigate={navigate}>Open Work Order Analytics</Button>}>
       {error && <Pending error={error} />}
       {!!data.unavailable?.length && <p role="status">Reporting data unavailable for {data.unavailable.join(', ')}.</p>}
+      {removed && !valid && <p role="alert">A report option is no longer available. Choose a report type and work group before generating.</p>}
       <details open><summary>Report configuration</summary>
       <form onSubmit={generate} aria-busy={busy || pending}>
         <div className="filterbar">
@@ -132,7 +154,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
         <fieldset disabled={busy || pending || !!error} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <div className="filterbar">
           <Select label="Report template" value={template} options={['Custom', ...Object.keys(data.templates)]} onChange={selectTemplate} />
-          <Select label="Report type" value={form.type} options={data.types} onChange={value => {
+          <Select label="Report type" value={form.type} options={form.type ? data.types : ['', ...data.types]} onChange={value => {
             setTemplate('Custom'); change('type', value)
           }} />
           <Select label="Date range" value={form.range} options={data.ranges} onChange={value => change('range', value)} />
@@ -152,7 +174,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
         </div>}
         {form.type === 'PM Completion' && <p className="thresholds">PM work orders use the selected upload week independently of the schedule date range. Leave it blank to include every upload.</p>}
         <div className="filterbar">
-          <Select label="Work group" value={form.work_group} options={data.groups} onChange={value => change('work_group', value)} />
+          <Select label="Work group" value={form.work_group} options={form.work_group ? data.groups : ['', ...data.groups]} onChange={value => change('work_group', value)} />
           {Object.entries(data.choices).map(([key, choices]) => <Select key={key} label={readable(key)} value={form[key]}
             options={choices} onChange={value => change(key, value)} />)}
           <Select label="Status" value={form.status} options={data.statuses} onChange={value => change('status', value)} />
@@ -160,7 +182,7 @@ export default function Reports({ workspace, role, navigate, onExpired, preset, 
           <label className="checkbox-row"><input type="checkbox" checked={form.exceptions_only}
             onChange={event => change('exceptions_only', event.target.checked)} /> Exceptions only</label>
         </div>
-        <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Working…' : 'Generate report'}</Button>
+        <Button variant="primary" type="submit" disabled={busy || !valid}>{busy ? 'Working…' : 'Generate report'}</Button>
         </fieldset>
       </form>
       </details>
