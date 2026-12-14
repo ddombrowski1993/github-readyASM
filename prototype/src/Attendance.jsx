@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { CalendarDays, Download, Plus } from 'lucide-react'
 import { Button, Panel, Stat } from './ui'
 import { Pending, post, useResource } from './live'
+import { useDraftGuard } from './draftGuard'
 import { Grid } from './workflows'
 
 const isoDay = value => value.slice(0, 10)
@@ -68,7 +69,9 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
       tab === tabs[0] && filters.start <= filters.end ? {start:filters.start,end:filters.end} : undefined)
   }, [tab, reporting, month, filters.start, filters.end, rememberView, managedRange])
   const [form, setForm] = useState(blank)
-  const [original, setOriginal] = useState(null)
+  const [original, setOriginal] = useState(form)
+  const dirty = Object.keys(original).some(key => String(original[key] ?? '') !== String(form[key] ?? ''))
+  useDraftGuard(() => dirty)
   const [revision, refresh] = useState(0)
   const [feedback, setFeedback] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -80,12 +83,30 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
   const field = key => value => setForm(previous => ({ ...previous, [key]: value }))
   const filter = key => value => setFilters(previous => ({ ...previous, [key]: value }))
 
-  function openForm(row) {
+  function resetForm(row) {
+    const next = row ? { ...row, approved_by: row.approved_by || '', notes: row.notes || '',
+      event_date: isoDay(row.event_date), end_date: isoDay(row.end_date || row.event_date) } : blank()
+    setOriginal(next)
+    setForm(next)
     setFeedback(null)
-    setOriginal(row || null)
     setRemoving(false)
-    setForm(row ? { ...row, approved_by: row.approved_by || '', notes: row.notes || '', event_date: isoDay(row.event_date), end_date: isoDay(row.end_date || row.event_date) } : blank())
-    setTab('Add Event')
+  }
+
+  function switchTab(name) {
+    setRemoving(false)
+    setTab(name)
+  }
+
+  function openForm(row) {
+    if (dirty && form.id !== row?.id && !window.confirm('Discard unsaved attendance changes and open a different entry?')) return
+    if (!dirty || form.id !== row?.id) resetForm(row)
+    switchTab(tabs[1])
+  }
+
+  function cancel() {
+    if (dirty && !window.confirm('Discard unsaved attendance changes?')) return
+    resetForm()
+    switchTab(tabs[0])
   }
 
   async function persist(remove = false) {
@@ -95,6 +116,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
       await post(base + (form.id ? '/' + form.id : ''), remove
         ? { version: form.version, remove: true, confirm: true } : { ...form, employee_id: Number(form.employee_id) })
       if (!remove) setFilters({ ...initialFilters(), start: form.event_date, end: form.event_date })
+      resetForm()
       refresh(value => value + 1)
       setFeedback({ message: remove ? 'Attendance entry removed.' : 'Attendance entry saved.' })
       setTab(tabs[0])
@@ -110,8 +132,13 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
   return <>
     <nav className="attendance-tabs" aria-label="Attendance sections">
       {sections.map(name => <Button key={name} aria-pressed={tab === name} variant={tab === name ? 'primary' : 'secondary'}
-        onClick={() => name === 'Add Event' ? openForm() : setTab(name)}>{name}</Button>)}
+        disabled={busy} onClick={() => name === tabs[1] && !dirty ? openForm() : switchTab(name)}>
+        {name === tabs[1] && dirty && form.id ? 'Resume edit' : name}</Button>)}
     </nav>
+    {dirty && tab !== tabs[1] && <p className="panel" role="status">
+      {form.id ? 'Unsaved changes for ' + original.employee + ' · ' + original.event_date + '. Select Resume edit to continue.'
+        : 'Unsaved attendance entry. Select Add Event to continue.'}
+    </p>}
     {feedback && <p className="panel" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
     {tab === 'Managed areas' ? <ManagedAttendance onExpired={onExpired} initialRange={managedRange} rememberRange={setManagedRange} /> : needsEvents && !data ? <Pending error={error} /> : <>
     {tab === tabs[0] && <>
@@ -134,6 +161,7 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
       </Panel>
     </>}
     {tab === tabs[1] && <Panel title={form.id ? 'Edit attendance entry' : 'Record attendance'}>
+      {form.id && <p>Editing {original.event_type} for {original.employee} · {original.event_date}</p>}
       <form onSubmit={e => { e.preventDefault(); if (!removing && !busy) persist() }}>
         <fieldset disabled={busy || removing} style={{border:0, margin:0, padding:0, minWidth:0}}>
         <div className="attendance-fields">
@@ -155,7 +183,8 @@ export default function Attendance({ workspace, role, onExpired, initial, rememb
         </div>}
         <div className="attendance-tabs">
           <Button variant="primary" type="submit" disabled={busy || removing}>{busy ? 'Saving…' : 'Save entry'}</Button>
-          <Button type="button" onClick={() => setTab(tabs[0])}>Cancel</Button>
+          <Button type="button" disabled={busy} onClick={cancel}>Cancel</Button>
+          <Button type="button" disabled={busy} onClick={() => switchTab(tabs[0])}>Collapse entry</Button>
           {form.id && !removing && <Button type="button" onClick={() => setRemoving(true)}>Remove entry</Button>}
           {removing && <><Button type="button" disabled={busy} onClick={() => persist(true)}>Confirm removal</Button>
             <Button type="button" onClick={() => setRemoving(false)}>Keep entry</Button></>}
