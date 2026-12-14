@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Download, MapPin } from 'lucide-react'
 import { Pending, post, useResource } from './live'
 import { Button, Panel, Stat } from './ui'
+import { useDraftGuard } from './draftGuard'
 import { Grid, Pager, useReportOrder } from './workflows'
 
 const fields = {
@@ -16,22 +17,37 @@ export default function SiteVisits({ workspace, role, onExpired, initial, rememb
   const [revision, setRevision] = useState(0)
   const tabs = { year: 'Year plan', plan: 'Plan visits', complete: 'Complete visit', list: 'Visit list' }
   if (['Admin', 'Manager'].includes(role)) tabs.managed = 'Managed areas'
-  const base = 'workspaces/' + workspace + '/site-visits/' + tab
+  const root = 'workspaces/' + workspace + '/site-visits'
+  // Freeze the revision that supplied an unfinished form's record version.
+  // A save in another section must not refresh its inputs or replace the version.
+  const [drafts, setDrafts] = useState({})
+  useDraftGuard(() => Object.values(drafts).some(value => value != null))
   return <>
     <h1>Site Visits</h1>
     <nav className="filterbar" aria-label="Site Visit sections">
       {Object.entries(tabs).map(([key, label]) => <Button key={key} aria-pressed={tab === key}
         variant={tab === key ? 'primary' : 'secondary'} onClick={() => setTab(key)}>{label}</Button>)}
     </nav>
-    {['year', 'list', 'managed'].includes(tab)
-      ? <VisitReport key={tab} base={tab === 'managed' ? 'managed-site-visits' : base}
-        visitBase={`workspaces/${workspace}/site-visits`} view={tab} revision={revision} onExpired={onExpired} onSaved={() => setRevision(value => value + 1)} />
-      : <VisitForm key={tab} base={base} planning={tab === 'plan'} revision={revision}
-        onSaved={() => setRevision(value => value + 1)} onExpired={onExpired} />}
+    {Object.keys(tabs).map(key => {
+      const active = tab === key
+      const dirty = drafts[key] != null
+      if (!active && !dirty) return null
+      const retain = value => setDrafts(current => ({ ...current, [key]: value ? current[key] ?? revision : null }))
+      const props = {
+        base: key === 'managed' ? 'managed-site-visits' : root + '/' + key,
+        revision: drafts[key] ?? revision, onExpired, retain, dirty,
+        onSaved: () => { retain(false); setRevision(value => value + 1) },
+      }
+      return <div key={key} hidden={!active}>
+        {['year', 'list', 'managed'].includes(key)
+          ? <VisitReport {...props} visitBase={root} view={key} />
+          : <VisitForm {...props} planning={key === 'plan'} collapse={() => setTab('year')} />}
+      </div>
+    })}
   </>
 }
 
-function ScheduleChange({ base, visit, onExpired, onSaved, onClose }) {
+function ScheduleChange({ retain, base, visit, onExpired, onSaved, onClose }) {
   const { data, error } = useResource(base + '/complete?visit=' + visit, onExpired)
   const [day, setDay] = useState('')
   const [confirmed, setConfirmed] = useState(false)
@@ -51,13 +67,15 @@ function ScheduleChange({ base, visit, onExpired, onSaved, onClose }) {
       setBusy(false)
     }
   }
-  return <Panel title="Reschedule site visit" action={<Button disabled={busy} onClick={onClose}>Cancel change</Button>}>
+  return <Panel title="Reschedule site visit" action={<Button disabled={busy} onClick={() => {
+    if (!day || window.confirm('Discard unsaved schedule changes?')) { retain(false); onClose() }
+  }}>Cancel change</Button>}>
     {data ? <form onSubmit={submit}>
       <p><strong>Store {data.store_number}</strong> · {data.visit_type} · {data.status}</p>
       <p>Current date · {data.scheduled_date || 'Unscheduled'}. Changing this date keeps the existing checklist and visit notes.</p>
       <div className="filterbar">
         <label className="select-control">New scheduled date<input autoFocus type="date" required value={day} disabled={busy}
-          onChange={event => { setDay(event.target.value); setConfirmed(false) }} /></label>
+          onChange={event => { setDay(event.target.value); retain(Boolean(event.target.value)); setConfirmed(false) }} /></label>
         {day && day !== data.scheduled_date && <label><input type="checkbox" checked={confirmed} disabled={busy}
           onChange={event => setConfirmed(event.target.checked)} /> Move visit to {day}</label>}
         <Button variant="primary" type="submit" disabled={!confirmed || busy}>Save scheduled date</Button>
@@ -67,7 +85,7 @@ function ScheduleChange({ base, visit, onExpired, onSaved, onClose }) {
   </Panel>
 }
 
-function VisitReport({ base, visitBase, view, revision, onExpired, onSaved }) {
+function VisitReport({ retain, base, visitBase, view, revision, onExpired, onSaved }) {
   const [selected, setSelected] = useState(null)
   const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
@@ -114,7 +132,7 @@ function VisitReport({ base, visitBase, view, revision, onExpired, onSaved }) {
           <Download size={16} />{format === 'xlsx' ? 'Excel' : format.toUpperCase()}</a>)}
     </form>
     {notice && <p role="status">{notice}</p>}
-    {selected && <ScheduleChange base={visitBase} visit={selected} key={selected}
+    {selected && <ScheduleChange retain={retain} base={visitBase} visit={selected} key={selected}
       onExpired={onExpired} onClose={() => setSelected(null)}
       onSaved={message => { setSelected(null); setNotice(message); onSaved() }} />}
     {data ? <><Grid {...sorting} id="id" rows={managed ? data.rows.map(row => ({ ...row,
@@ -127,13 +145,21 @@ function VisitReport({ base, visitBase, view, revision, onExpired, onSaved }) {
   </Panel>
 }
 
-function VisitForm({ base, planning, revision, onSaved, onExpired }) {
+function VisitForm({ retain, dirty, collapse, base, planning, revision, onSaved, onExpired }) {
   const { data, error } = useResource(base + '?revision=' + revision, onExpired)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null)
   const [visit, setVisit] = useState('')
   const detail = useResource(visit ? base + '?' + new URLSearchParams({ visit, revision }) : null, onExpired)
   const saved = detail.data
+  const [reset, setReset] = useState(0)
+  function discard() {
+    if (dirty && !window.confirm('Discard unsaved visit changes?')) return false
+    retain(false)
+    setNotice(null)
+    setReset(value => value + 1)
+    return true
+  }
   const save = async event => {
     event.preventDefault()
     if (busy || (visit && !saved)) return
@@ -165,7 +191,10 @@ function VisitForm({ base, planning, revision, onSaved, onExpired }) {
   return <Panel title={planning ? 'Plan store visits' : 'Complete a store visit'}>
     {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     {error && data && <p role="alert">{error}</p>}
-    {data ? <form onSubmit={save}>
+    {data ? <form key={reset} onSubmit={save} onChange={event => {
+      if (event.target.name) retain(true)
+    }}>
+      <fieldset disabled={busy} style={{margin:0,border:0,padding:0,minWidth:0}}>
       {planning ? <>
         <div className="stats"><Stat label="Stores not visited this year" value={data.total} icon={MapPin} tone="teal" /></div>
         <div className="filterbar">
@@ -179,7 +208,7 @@ function VisitForm({ base, planning, revision, onSaved, onExpired }) {
       </> : <>
         <div className="filterbar">
           <label className="select-control">Planned visit<select aria-label="Planned visit" value={visit} disabled={busy}
-            onChange={event => { setNotice(null); setVisit(event.target.value) }}>
+            onChange={event => { if (discard()) setVisit(event.target.value) }}>
             <option value="">No planned visit selected</option>
             {data.visits.map(row => <option key={row.id} value={row.id}>#{row.id} · Store {row.store_number} · {row.scheduled_date ?? 'No date'} · {row.status}</option>)}
           </select></label>
@@ -208,9 +237,16 @@ function VisitForm({ base, planning, revision, onSaved, onExpired }) {
         </div>
         </React.Fragment>}
       </>}
+      </fieldset>
+      <div className="filterbar">
       <Button type="submit" variant="primary" disabled={busy || (!!visit && !saved) || (planning && !data.total)}>
         {planning ? 'Create visit plan' : 'Save site visit'}
       </Button>
+      <Button type="button" disabled={busy} onClick={collapse}>Collapse visit form</Button>
+      <Button type="button" disabled={busy} onClick={() => {
+        if (discard()) { setVisit(''); collapse() }
+      }}>Cancel</Button>
+      </div>
     </form> : <Pending error={error} />}
   </Panel>
 }
