@@ -55,6 +55,15 @@ const sections = [
         }
         await page.locator('a[href*="fp_view=managed"]').click()
         await page.getByText(legacy).first().waitFor()
+        if (name === 'Follow-Ups') {
+          const metric = title => page.locator('[data-testid=stMetric]').filter({hasText:title})
+            .locator('[data-testid=stMetricValue]')
+          assert.equal(await metric('Open Follow-Ups').innerText(),'2')
+          assert.equal(await metric('Overdue Follow-Ups').innerText(),'0')
+          const filter = page.getByText('Overdue only',{exact:true})
+          await filter.click()
+          await page.getByText('No rows to show.',{exact:true}).waitFor()
+        }
         if (scope === 'Report scope') {
           const selector = page.locator('[data-testid=stSelectbox]').filter({hasText:/Scope/}).first()
           const input = selector.locator('input').first()

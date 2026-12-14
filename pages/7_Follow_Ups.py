@@ -218,6 +218,12 @@ def followup_base_query():
     """
 
 
+def overdue_dates(values):
+    # With all dates missing, pandas can retain a datetime dtype after .dt.date.
+    # Comparing like types keeps missing dates out of the overdue population.
+    return pd.to_datetime(values, errors="coerce") < pd.Timestamp(date.today())
+
+
 def apply_filters(df, manager=False):
     if df.empty:
         return df
@@ -247,8 +253,7 @@ def apply_filters(df, manager=False):
     if store_search.strip():
         df = df[df["store_number"].fillna("").astype(str).str.contains(store_search.strip(), case=False, na=False)]
     if overdue_only:
-        due_dates = pd.to_datetime(df["due_date"], errors="coerce").dt.date
-        df = df[(~df["status"].isin(["Completed", "Cancelled"])) & (due_dates < date.today())]
+        df = df[(~df["status"].isin(["Completed", "Cancelled"])) & overdue_dates(df["due_date"])]
     return df
 
 
@@ -262,8 +267,7 @@ if is_all_managed_view():
             st.warning("No managed follow-ups were found.")
         else:
             open_mask = ~followups_rollup["status"].isin(["Completed", "Cancelled"])
-            due_dates = pd.to_datetime(followups_rollup["due_date"], errors="coerce").dt.date
-            overdue_mask = open_mask & (due_dates < date.today())
+            overdue_mask = open_mask & overdue_dates(followups_rollup["due_date"])
             c1, c2, c3, c4 = st.columns(4)
             c1.metric("Managed Areas", followups_rollup["Managed Area"].nunique())
             c2.metric("Open Follow-Ups", int(open_mask.sum()))
