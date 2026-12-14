@@ -167,3 +167,79 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
                   "Team · Unmatched orders cover the full release cycle"))
     tables = {name: pd.DataFrame(group) for name, group in groups.items()}
     return context, tables or {"Review": pd.DataFrame(columns=["store", "reason"])}
+
+
+def dispatch_review(session, run, source, rows, start, end, employee, today):
+    """Filter only actionable PMT visits. No optimization, schedule writes or inferred completion."""
+    import pandas as pd
+    from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status
+
+    mode = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"), {"run": run["id"]})
+    monthly = mode == "Monthly store list only"
+    from src.territory_assignments import employee_role_matches
+    assignments = session.execute(text("""
+        select s.id, e.id, e.role from stores s join employees e on e.id=s.assigned_pmt_employee_id
+        where s.active and e.active and coalesce(s.service_type,'Standard')='Standard'
+    """))
+    eligible = {(store, tech) for store, tech, role in assignments if employee_role_matches(role, "PMT")}
+    year = int(source["cycle"][:4])
+    first_half = source["cycle"].endswith("1")
+    competing = defaultdict(list)
+    for visit in session.execute(text("""
+        select i.id, i.store_id, i.status, i.schedule_date, r.id as run, r.status as state
+        from schedule_items i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+        where i.work_type='PMT' and i.schedule_date between :first and :last
+        and lower(trim(coalesce(r.status,''))) not in ('deleted','archived','historical','snapshot','superseded','voided','cancelled','canceled')
+    """), {"first": date(year, 1 if first_half else 7, 1),
+            "last": date(year, 6, 30) if first_half else date(year, 12, 31)}):
+        if normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES:
+            competing[visit.store_id].append(visit)
+    absent = set(session.scalars(text("""
+        select distinct i.id from schedule_items i join calloff_pto c on c.employee_id=i.employee_id
+        where i.pmt_schedule_run_id=:run and i.schedule_date between c.event_date and coalesce(c.end_date,c.event_date)
+        and lower(trim(coalesce(c.status,''))) not in ('denied','cancelled','canceled')
+    """), {"run":run["id"]}))
+    excluded = []
+    visits = []
+    records = []
+    sequences = Counter()
+    ordered = sorted(rows, key=lambda r: (r["employee_id"] or 0, r["schedule_date"][:7],
+                     r["sequence_number"] or 0, r["schedule_date"], r["schedule_item_id"]))
+    for row in ordered:
+        day = date.fromisoformat(row["schedule_date"][:10])
+        if (start and day < start) or (end and day > end) or (employee and str(row["employee_id"]) != employee):
+            continue
+        visit = row["schedule_item_id"]
+        others = [item for item in competing[row["store_id"]] if item.id != visit]
+        reason = row["reason"]
+        if not reason and not row["open"]:
+            reason = row["progress"]
+        if not reason and normalize_schedule_status(row["status"]) not in ("scheduled", "rescheduled"):
+            reason = "Visit requires review or return decision"
+        if not reason and (day.replace(day=1) < today.replace(day=1) if monthly else day < today):
+            reason = "Past visit needs a return decision"
+        if not reason and others:
+            reason = "Check competing PMT visit " + ", ".join(f"#{item.id} ({item.state or 'unlinked'})" for item in others)
+        if not reason and (row["store_id"], row["employee_id"]) not in eligible:
+            reason = "Check active assignment and PMT eligibility"
+        if not reason and not monthly and visit in absent:
+            reason = "Check technician availability"
+        if not reason and (not row["sequence_number"] or any(period > day.isoformat()[:7] for period in row["releases"])):
+            reason = "Check stop order and release window"
+        base = dict(visit=visit, store=row["store_number"], technician=row["technician"],
+                    scheduled=day.isoformat()[:7] if monthly else day.isoformat(), original_stop=row["sequence_number"])
+        if reason:
+            excluded.append({**base, "reason":reason})
+            continue
+        group = (row["employee_id"],day.year,day.month)
+        sequences[group] += 1
+        base.update(remaining_stop=sequences[group], address=", ".join(filter(None,[row["address"],row["city"],row["state"]])))
+        visits.append({**base,"orders":row["open"]})
+        for order in row["outstanding"]:
+            if order["status"] in OPEN:
+                records.append({**base, "release":order["release"], "wo":order["wo"], "equipment":order["equipment"]})
+    context = (f"PMT #{run['id']} · {run['run_name']} · {source['label']} · {source['cycle']} · "
+               f"As of {source['date']} · {source['file']} #{source['id']} · "
+               f"{start or run['cycle_start']} to {end or run['cycle_end']} · "
+               f"{len(visits)} visits · {len(records)} orders · Original order preserved. Travel has not been recalculated.")
+    return context, {"Remaining route":pd.DataFrame(records)}, visits, excluded

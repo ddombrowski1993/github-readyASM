@@ -14565,3 +14565,64 @@ def test_operations_scale(api_environment):
         assert len({row[7] for row in sheet.iter_rows(min_row=6,values_only=True)}) == 500
         result = timed("Comparison", base+"equipment/2/compare/1").json()
         assert result["changes"][0]["newly"] == 501 and result["changes"][0]["matched"] == 100200
+
+
+def test_filtered_dispatch(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src import react_api
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+
+    class Clock(date):
+        @classmethod
+        def today(cls):
+            return date(2027, 1, 8)
+
+    monkeypatch.setattr(react_api, "date", Clock)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path = fp_member;
+            update equipment_reporting_work_orders set dispatched='January';
+            update schedule_items set sequence_number=9 where pmt_schedule_run_id=1;
+            insert into stores(store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('102',1,true,now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-10',4,2,1,1,'PMT','Scheduled',false,now(),now());
+        """)
+    path = "/api/workspaces/3/published-schedules/1/progress?dispatch=1"
+    origin = "https://field-planner.example.test"
+    with TestClient(react_api.create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        preview = client.get(path).json()
+        included, = preview["visits"]
+        assert included["orders"] == 1 and included["remaining_stop"] == 1 and included["original_stop"] == 9
+        assert preview["excluded"][0]["reason"] == "No reporting data"
+        review = preview["parts"]["review"]
+        assert client.get(path + "&format=xlsx").status_code == 409
+        for fmt in ["xlsx","pdf","html"]:
+            download = client.get(path + "&format=" + fmt + "&review=" + review)
+            assert download.status_code == 200
+            if fmt == "xlsx":
+                sheet = load_workbook(BytesIO(download.content)).active
+                assert sheet.max_row == 6
+                content = str(list(sheet.values)[-1])
+            elif fmt == "pdf":
+                content = " ".join(page.extract_text() for page in PdfReader(BytesIO(download.content)).pages)
+            else:
+                content = download.text
+            assert "WO-open" in content and "WO-complete" not in content and "2027-01-10" in content
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-04-10',1,1,2,2,'PMT','Scheduled',false,now(),now());
+            """)
+        assert client.get(path + "&employee=1").json()["visits"] == []
+        assert client.get(path + "&format=xlsx&review=" + review).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.schedule_items set status='Superseded' where pmt_schedule_run_id=2;
+                update fp_member.schedule_items set schedule_date='2027-01-07' where store_id=1 and pmt_schedule_run_id=1;
+            """)
+        assert client.get(path).json()["visits"] == []

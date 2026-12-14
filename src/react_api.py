@@ -2203,7 +2203,7 @@ def schedule_runs(request):
 
 
 def schedule_progress(request):
-    from src.pmt_evidence import group_sources, manager_checklist, schedule_evidence, sources
+    from src.pmt_evidence import dispatch_review, group_sources, manager_checklist, schedule_evidence, sources
 
     schema = workspace_schema(request)
     params = request.query_params
@@ -2222,19 +2222,43 @@ def schedule_progress(request):
             if not history:
                 raise ApiError(404, "Choose a validated report from this cycle.")
         if not history:
-            if "format" in params or "checklist" in params:
+            if any(key in params for key in ("format", "checklist", "dispatch")):
                 raise ApiError(409, "Choose a compatible report before reviewing remaining work.")
             return safe_json(dict(sources=options, source=None, rows=[]))
+        current = any(group[0]["id"] == history[0]["id"] for group in groups)
+        if "dispatch" in params and not current:
+            raise ApiError(409, "Refresh current evidence before preparing a route.")
         rows, unmatched = schedule_evidence(session, run, history)
-    if "checklist" not in params and "format" not in params:
-        return safe_json(dict(sources=options, source=history[0], rows=rows))
-    try:
-        start, end = workflows.date_range(params.get("start"), params.get("end"))
-    except ValueError:
-        raise ApiError(400, "Choose valid dates for the checklist.") from None
-    employee = params.get("employee")
-    if employee and not any(str(r["employee_id"]) == employee and r["employee_id"] for r in rows):
-        raise ApiError(400, "Choose a scheduled technician.")
+        if not any(key in params for key in ("format", "checklist", "dispatch")):
+            return safe_json(dict(sources=options, source=history[0], rows=rows, current=current))
+        try:
+            start, end = workflows.date_range(params.get("start"), params.get("end"))
+        except ValueError:
+            raise ApiError(400, "Choose valid dates for the checklist.") from None
+        employee = params.get("employee")
+        if employee and not any(str(r["employee_id"]) == employee and r["employee_id"] for r in rows):
+            raise ApiError(400, "Choose a scheduled technician.")
+        if "dispatch" in params:
+            context, tables, visits, excluded = dispatch_review(
+                session, run, history[0], rows, start, end, employee, date.today())
+            title = "Filtered PMT route"
+            parts = equipment_parts(title, context, tables)
+            output = params.get("format")
+            if output is None:
+                return safe_json(dict(parts=parts, context=context, visits=visits, excluded=excluded))
+            if not visits or params.get("review") != parts["review"]:
+                raise ApiError(409, "Review the current included visits before downloading.")
+            if output == "html":
+                from html import escape
+                body = ("<!doctype html><html lang=en><meta charset=utf-8><title>Filtered PMT route</title>"
+                        "<style>body{font:16px system-ui;color:#142842}td,th{padding:7px;text-align:left}"
+                        "tr:nth-child(even){background:#eef7f3}</style><h1>Filtered PMT route</h1><p>"
+                        + escape(context) + "</p>" + tables["Remaining route"].to_html(index=False, escape=True) + "</html>")
+                return Response(body, media_type="text/html", headers={"Content-Disposition":'attachment; filename="remaining-route.html"',
+                    "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'"})
+            if output not in EQUIPMENT_EXPORT_LIMITS:
+                raise ApiError(400, "Choose Excel, PDF or HTML.")
+            return equipment_document(title, context, tables, output, "remaining-route", params, parts)
     context, tables = manager_checklist(run, history[0], rows, unmatched, start, end, employee)
     title = "Remaining work report"
     parts = equipment_parts(title, context, tables)

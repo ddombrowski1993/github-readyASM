@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Button, Select } from './ui'
 import { Pending, useResource } from './live'
-import { EquipmentDownloads, Pager } from './workflows'
+import { EquipmentDownloads, Grid, Pager } from './workflows'
 import PmtSavedMap from './PmtSavedMap'
 import SectionActions from './SectionActions'
 
@@ -49,6 +49,28 @@ function Visits({ rows, scope, fitKey, mode, source }) {
   </>
 }
 
+function Dispatch({ query, onExpired }) {
+  const [preview,setPreview] = useState(0)
+  const {data,error} = useResource(preview ? query + '&preview=' + preview : null,onExpired)
+  const columns = {store:'Store',technician:'Technician',scheduled:'Scheduled',original_stop:'Original stop'}
+  return <>
+    <Button variant="primary" onClick={() => setPreview(preview+1)}>{preview ? 'Refresh route preview' : 'Download updated route'}</Button>
+    {preview > 0 && (data ? <SectionActions title="Updated route preview"
+      help="Check included visits and exclusions before downloading. This filtered copy retains planned dates and order. It never publishes a change or sends a message. A past visit with one open order needs a return decision.">
+      <p>{data.context}</p>
+      <h4>{data.excluded.length} excluded visits</h4>
+      {!!data.excluded.length && <Grid id="visit" rows={data.excluded} columns={{...columns,reason:'Reason'}}/>}
+      {data.visits.length ? <>
+        <h4>{data.visits.length} included visits</h4>
+        <Grid id="visit" rows={data.visits} columns={{...columns,remaining_stop:'Remaining stop',orders:'Open orders'}}/>
+        <EquipmentDownloads parts={data.parts} query={query} label="updated route" />
+        <a className="button secondary" href={'/api/' + query + '&format=html&review=' + data.parts.review}>Download updated route HTML</a>
+      </> : <p>No confirmed actionable visits. Check exclusions and the original schedule before dispatch.</p>}
+      <Button onClick={() => setPreview(0)}>Close route preview</Button>
+    </SectionActions> : <Pending error={error}/>)}
+  </>
+}
+
 function Checklist({ query, onExpired }) {
   const [review, setReview] = useState(0)
   const {data,error} = useResource(review ? query + '&reviewNumber=' + review : null, onExpired)
@@ -83,6 +105,9 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
           <p>{source.label} · {source.cycle} · As of {source.date} · Uploaded {new Date(source.uploaded).toLocaleString()} · {snapshot ? 'Pinned' : 'Current'} · {source.file} #{source.id}</p>
           {mode === 'Remaining work' && rows.length > 0 && rows.every(row => row.progress === 'Complete') &&
             <Button onClick={() => setMode('Completed')}>View completed</Button>}
+          {data.current ? <Dispatch key={source.id + ':' + refresh} onExpired={onExpired}
+            query={path + '/progress?' + new URLSearchParams({snapshot:String(source.id), ...range, employee, dispatch:1})} />
+            : <p>Historical evidence is for review only. Choose current evidence to download a route.</p>}
           <Checklist key={source.id + ':' + refresh} onExpired={onExpired}
             query={path + '/progress?' + new URLSearchParams({snapshot, ...range, employee, checklist:1})} />
           <Visits key={source.id} rows={rows} source={source} scope={data.rows} mode={mode} fitKey={run.id} />
