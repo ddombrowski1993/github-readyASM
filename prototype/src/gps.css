@@ -69,3 +69,21 @@
   .gps .panel {padding:12px}
   .gps-days {gap:2px}
 }
+.gps-key,.gps-suggestion,.gps-steps {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.gps-key button,.gps .gps-more,.gps-steps li {background:white;border:1px solid #d3e1ea;border-radius:12px;padding:14px 16px;text-align:left;color:#34526a;overflow-wrap:anywhere;font:inherit;font-size:14px}
+.gps-key button {cursor:pointer;border-top:3px solid #068767}
+.gps-key button:hover {background:#effbf7}
+.gps-key strong {display:flex;align-items:center;justify-content:space-between;color:#103b55;font-size:clamp(18px,2vw,28px);margin-top:6px}
+.gps-suggestion {grid-template-columns:minmax(0,2fr) minmax(0,3fr);padding:12px 0;border-top:1px solid #dbe6ee;align-items:center}
+.gps-suggestion small {display:block;margin:5px 0}
+.gps-steps {grid-template-columns:repeat(3,1fr);list-style-position:inside;padding:0}
+.gps-steps li {background:#eff8f6}
+.gps-steps li::marker {font-weight:bold;color:#00694c}
+.gps .gps-more,.gps .gps-warning details,.gps .gps-filters details {margin:0}
+.gps .gps-more>summary {padding:2px 0}
+.gps-guide {font-size:14px;line-height:1.6;color:#476276}
+.gps-guide b {color:#123650;margin-right:10px}
+@media(max-width:760px){
+  .gps-key {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gps-suggestion,.gps-steps {grid-template-columns:minmax(0,1fr)}
+}

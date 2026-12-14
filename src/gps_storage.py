@@ -3,7 +3,9 @@
 The authorized API supplies the workspace transaction and actor. No operational
 tables are modified. Reads resolve mappings for the requested interval only.
 """
+import re
 import hashlib
+from bisect import bisect_left, bisect_right
 import json
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
@@ -12,6 +14,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select, text
 
 from src.gps_metrics import file_sessions
+from src.geocoding import expand_street_suffixes
 from src.gps_import import CATEGORIES, digest, norm, prepare
 from src.models import Employee, Store, Team
 from src.scheduler import haversine_miles
@@ -108,7 +111,26 @@ def source(session, batch_id):
 
 
 def _addr(value):
-    return norm(value).replace(",", "").removesuffix(" usa")
+    if not value:
+        return ""
+    return norm(expand_street_suffixes(norm(value).replace(",", " ").replace(".", ""))).removesuffix(" usa")
+
+
+def store_address(store):
+    if not store or not store.address:
+        return None
+    return ", ".join(filter(None, [store.address, store.city, " ".join(filter(None, [store.state, store.zip]))]))
+
+
+def match_radius(session):
+    return session.scalar(text("SELECT (data->>'meters')::int FROM gps_analysis "
+                               "WHERE kind='radius' ORDER BY id DESC LIMIT 1"))
+
+
+def distance(store, lat, lon):
+    if None not in (lat, lon, store.latitude, store.longitude):
+        return round(haversine_miles(lat, lon, store.latitude, store.longitude)*1609.344, 1)
+
 
 
 class Directory:
@@ -137,6 +159,9 @@ class Directory:
                 self.index["address", _addr(address)].add(store.id)
             if store.latitude is not None and store.longitude is not None:
                 self.index["point", (store.latitude, store.longitude)].add(store.id)
+        self.points = sorted((s.latitude, s.id) for s in self.stores.values()
+                             if s.latitude is not None and s.longitude is not None)
+        self.radius = match_radius(session)
         self.cache = {}
 
     def lookup(self, kind, value, day):
@@ -192,45 +217,84 @@ class Directory:
         ids = self.index["store", norm(p.get("store"))]
         address = self.index["address", _addr(p.get("location"))]
         coordinates = self.index["point", (lat, lon)]
-        nearby = set()
-        if radius and lat is not None:
-            nearby = {s.id for s in self.stores.values() if s.latitude is not None and s.longitude is not None
-                      and abs(s.latitude-lat) < 0.003
-                      and haversine_miles(lat, lon, s.latitude, s.longitude) * 1609.344 <= radius}
-        evidence = ids | address | coordinates | nearby
+        labels = {norm(label) for label in (p.get("labels") or "").split(",")}
+        for label in labels:
+            code = re.match(r"^(\d+)\s*[-–]", label)
+            if code:
+                suggestions.update(self.index["store", code[1]])
+        distances = {}
+        if lat is not None and radius:
+            lo = bisect_left(self.points, (lat - .003,))
+            hi = bisect_right(self.points, (lat + .003, float("inf")))
+            for _, key in self.points[lo:hi]:
+                meters = distance(self.stores[key], lat, lon)
+                if meters <= radius:
+                    distances[key] = meters
+        nearby = set(distances)
+        evidence = ids | address | coordinates
+        # Require corroboration for parking-lot offsets. A nearby store by itself
+        # is only a review candidate, even when it is the sole nearby store.
+        for key in nearby:
+            candidate = self.stores[key]
+            street = _addr((p.get("location") or "").split(",")[0])
+            if (key in suggestions or (candidate.address and street == _addr(candidate.address))
+                    or (candidate.store_name and norm(candidate.store_name) == norm(p.get("location")))):
+                evidence.add(key)
+        candidates = evidence | nearby | suggestions
         category = alias.get("category", "unclassified")
         store = self.stores.get(alias.get("store_id"))
         status, reason = "Confirmed", "Approved location mapping"
         if not alias:
-            if len(evidence) == 1 and (not p.get("store") or ids):
-                store = self.stores[next(iter(evidence))]
-                category = "store"
+            chosen = self.stores[next(iter(evidence))] if len(evidence) == 1 else None
+            offset = distance(chosen, lat, lon) if chosen else None
+            conflict = (offset is not None and offset > max(radius, 200)) or bool(p.get("store") and not ids)
+            if chosen and len(candidates) == 1 and not conflict:
+                store, category = chosen, "store"
                 if ids:
                     reason = "Store number"
                 else:
-                    status, reason = "Inferred", "Inventory address" if address else "Inventory coordinates"
+                    status = "Inferred"
+                    reason = ("Inventory address" if address else "Exact store coordinates" if coordinates
+                              else "Nearby store and Verizon store ID" if suggestions
+                              else "Nearby store and matching street or name")
             else:
-                candidates = evidence | suggestions
                 if candidates or p.get("store") or places:
                     category = "unresolved"
-                status = "Ambiguous" if len(candidates) > 1 else "Unmatched"
+                status = "Ambiguous" if len(candidates) > 1 or conflict else "Unmatched"
                 reason = ("Multiple store candidates" if len(candidates) > 1 else
+                          "Store number or coordinates conflict" if conflict else
+                          "Nearby store needs supporting evidence" if nearby else
                           "Place ID alone is insufficient" if places else "No unique store evidence")
                 self.issue("location", value, reason, candidates)
                 if value:
-                    self.unresolved["location", value].update(labels=p.get("labels"), places=p.get("places"))
+                    self.unresolved["location", value].update(
+                        labels=p.get("labels"), places=p.get("places"),
+                        stores=[dict(number=self.stores[k].store_number, meters=distance(self.stores[k], lat, lon))
+                                for k in sorted(candidates)])
         if category == "store" and not store:
             category, status, reason = "unresolved", "Unmatched", "Mapped store unavailable"
             self.issue("location", value, reason, [])
-        label = alias.get("label") or value
+        label = alias.get("label") or p.get("location") or p.get("labels") or "Unidentified location"
+        address = store_address(store)
+        address_status = "Confirmed in Stores" if address else "Unresolved"
+        if not store and category != "home" and re.match(r"^\d+\s+\D", p.get("location") or ""):
+            address = p["location"]
+            address_status = "Verizon report"
         if store:
-            label = store.store_name or store.store_number
+            names = {m[2].strip() for raw in (p.get("labels") or "").split(",")
+                     if (m := re.fullmatch(r"(\d+)\s*[-–]\s*(.+)", raw.strip()))
+                     and m[1] == store.store_number}
+            name = store.store_name or (next(iter(names)) if len(names) == 1 else "Store")
+            label = f"{name} #{store.store_number}"
+            if not address and re.match(r"^\d+\s+\D", p.get("location") or ""):
+                address, address_status = p["location"], "Estimated from Verizon stop"
         if category == "home":
             label, lat, lon = "Home", None, None
         return dict(location=label, category=category, own_home=own_home,
                     base=bool(category != "home" and alias.get("base") and applies),
                     store_id=store.id if store else None, store_number=store.store_number if store else None,
-                    lat=lat, lon=lon, address=store.address if store else None,
+                    lat=lat, lon=lon, address=address, address_status=address_status,
+                    match_meters=distance(store, lat, lon) if store else None,
                     location_id=("store:" + str(store.id) if store else digest(norm(value))[:18] if value else None),
                     match=status, match_reason=reason)
 
@@ -244,7 +308,7 @@ class Directory:
             event[k] = datetime.fromisoformat(event[k]) if event[k] else None
         day = event["start"].astimezone(ZoneInfo(profile.get("timezone") or "UTC")).date().isoformat()
         subject = self.identify(event, day)
-        radius = profile.get("proximity_meters", 0)
+        radius = self.radius if self.radius is not None else (profile.get("proximity_meters") or 50)
         dest = self.resolve(event.pop("destination"), day, subject, radius)
         origin = self.resolve(event.pop("origin"), day, subject, radius)
         event.update(dest, **subject, id=event_id, source=source, profile_id=profile_id, mapping_version=self.revision,
@@ -443,6 +507,13 @@ def _plan(session, rows, preview, replace):
                   matched_employees=len(employees), unmatched_drivers=issues["driver"],
                   unresolved_vehicles=issues["vehicle"], matched_locations=len(locations),
                   unresolved_locations=issues["location"], incomplete_events=len(incomplete), observed_dates=len(dates))
+    matches = {}
+    for e in file_events:
+        if e["kind"] == "stop" and e["store_id"]:
+            matches.setdefault((e["store_id"], e["match_reason"]), dict(
+                number=e["store_number"], name=e["location"], address=e["address"],
+                status=e["address_status"], meters=e["match_meters"], reason=e["match_reason"]))
+    preview["store_matches"] = list(matches.values())
     receipt = dict(counts=counts, dates=sorted(dates), vehicles=sorted(vehicles), overlaps=sorted(overlaps),
                    vehicle_dates={k: sorted(v) for k, v in vehicle_dates.items()})
     preview.update(receipt, errors=errors, conflicts=conflicts, unresolved=list(directory.unresolved.values()),

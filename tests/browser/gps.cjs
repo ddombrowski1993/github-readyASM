@@ -90,6 +90,13 @@ const assert = require('node:assert/strict')
       await page.locator(name==='Imports & Settings'?'.gps-form input[type=file]':'.gps-warning').waitFor()
       await fit()
     }
+    await button('Find missing store addresses (1)').click()
+    await button('Find 1 missing addresses').click()
+    await button('Select all 1 reliable matches').click()
+    await button('Review & save (1)').click()
+    await button('Confirm 1 addresses').click()
+    await page.getByText('1 store addresses saved.').waitFor()
+    await fit()
     await page.locator('input[type=file]').setInputFiles({name:'week.csv',mimeType:'text/csv',buffer:Buffer.from(
       'Vehicle Number,Driver Name,Date,Start Time,Start Time Zone,Arrival Time,Arrival Time Zone,Departure Time,Travel Time Seconds,Time There (Seconds),Time There,Idle Time (Seconds),Distance,Start Location,Stop Location,Store Number\n004,Field Technician,12/20/2026,7:00 AM,EST,8:00 AM,EST,9:00 AM,3600,3600,1h,900,10,Base,Shop,101\n')})
     await button('Preview GPS report').click()

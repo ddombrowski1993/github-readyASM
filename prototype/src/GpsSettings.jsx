@@ -1,4 +1,6 @@
 import React,{useRef,useState} from 'react'
+import StoreAddresses from './StoreAddresses'
+import {useEnabled} from './availability'
 import {Button,Panel,Select} from './ui'
 import {api,post,useResource} from './live'
 
@@ -25,6 +27,7 @@ export function Facts({values}){
 function Intake({base,config,run,busy,onSaved,open,resolve}){
   const [file,setFile]=useState(null)
   const [preview,setPreview]=useState(null)
+  const [matches,showMatches]=useState(10)
   const [settings,setSettings]=useState({})
   const [valid,setValid]=useState(false)
   const [units,setUnits]=useState('mi')
@@ -46,13 +49,13 @@ function Intake({base,config,run,busy,onSaved,open,resolve}){
         setFile(e.target.files[0]);setPreview(null);setSettings({});setValid(false)
       }}/></label>
       <Select label="Distance units" options={choices(fields.distance,'Choose units').slice(1)} value={units} onChange={v=>{setUnits(v);setValid(false)}}/>
-      <Select label="Import action" options={choices(Object.fromEntries(config.imports.filter(r=>!r.removed).map(r=>[r.id,'Replace #'+r.id+' · '+r.filename])),'Add or link overlapping data')}
-        value={settings.replace||''} onChange={replace=>change({replace})}/>
+      {config.imports.some(r=>!r.removed)&&<Select label="Import action" options={choices(Object.fromEntries(config.imports.filter(r=>!r.removed).map(r=>[r.id,'Replace #'+r.id+' · '+r.filename])),'Add or link overlapping data')}
+        value={settings.replace||''} onChange={replace=>change({replace})}/>}
     </div>
     <p>Verify miles against the report settings. Leave unconfirmed coverage and suppression settings unknown.</p>
     {preview && !preview.id && <>
       <details><summary>Review profile, declared coverage and source settings</summary>
-        <div className="gps-form">{Object.entries(settings.profile).filter(([k])=>k!=='distance').map(([key,value])=>{
+        <div className="gps-form">{Object.entries(settings.profile).filter(([k])=>!['distance','proximity_meters'].includes(k)).map(([key,value])=>{
           const update=v=>change({profile:{...settings.profile,[key]:v}})
           return fields[key]?<Select key={key} label={names[key]||label(key)} options={choices(fields[key],'Unknown')} value={value} onChange={update}/>:
             <label key={key}>{names[key]||label(key)}<input placeholder="Unknown" type={['from','to'].includes(key)?'date':'text'} value={value} onChange={e=>update(e.target.value)}/></label>
@@ -74,7 +77,15 @@ function Intake({base,config,run,busy,onSaved,open,resolve}){
     {!preview?.id && <Button disabled={!file||busy} onClick={()=>submit(false)}>{preview?'Refresh preview':'Preview GPS report'}</Button>}
     {preview && <div aria-live="polite"><h3>{preview.id?'Imported #'+preview.id:'Preview'}</h3>
       <p>{preview.dates.length?preview.dates[0]+' – '+preview.dates.at(-1):'No activity dates'} · {preview.profile.timezone||'Timezone unavailable'} · {preview.profile.coverage} coverage · Overlapping imports {preview.overlaps.join(', ')||'none'}</p>
-      <Facts values={preview.counts}/>
+      <Facts values={{'Rows in file':preview.counts.rows,'Store visits':preview.counts.file_store_visits,
+        'Locations to review':preview.counts.unresolved_locations,'Invalid rows':preview.counts.invalid}}/>
+      <details><summary>How the file was processed</summary><Facts values={preview.counts}/></details>
+      {!!preview.store_matches?.length&&<details><summary>Check matched stores and distances ({preview.store_matches.length})</summary>
+        {preview.store_matches.slice(0,matches).map((r,i)=><div className="gps-suggestion" key={i}>
+          <b>{r.name}</b><div>{r.address||'Street unavailable'}<small>{r.status} · {r.reason}{r.meters!=null?' · '+r.meters+' m':''}</small></div>
+        </div>)}
+        {matches<preview.store_matches.length&&<Button onClick={()=>showMatches(matches+20)}>Show more stores</Button>}
+      </details>}
       {preview.impact?.batch && <Facts values={preview.impact}/>}
       {preview.problems.map(message=><p role="alert" key={message}>{message}</p>)}
       {[...preview.errors,...preview.conflicts].map((r,i)=><p key={i}>Row {r.row} · {r.reason||'Conflicts with '+r.imports.join(', ')}</p>)}
@@ -90,7 +101,8 @@ function Issues({rows,resolve}){
   const [page,set]=useState(0)
   return <>{rows.slice(page*20,page*20+20).map((r,i)=><div className="gps-issue" key={i}>
     <Button onClick={()=>resolve(r)}>Identify {r.kind}</Button> {r.value} · {r.reason} {r.labels} {r.places}
-    {r.candidates?.length>0 && ' · Candidate IDs '+r.candidates.join(', ')}
+    {r.stores?.length>0?' · '+r.stores.map(s=>'Store #'+s.number+(s.meters==null?'':' ('+s.meters+' m)')).join(', '):
+      r.candidates?.length>0 && ' · Candidate IDs '+r.candidates.join(', ')}
   </div>)}
     {page>0 && <Button onClick={()=>set(page-1)}>Previous matches</Button>}
     {rows.length>(page+1)*20 && <Button onClick={()=>set(page+1)}>More matches</Button>}</>
@@ -122,13 +134,19 @@ function Rules({config,save,busy}){
   </Panel>
 }
 
-export default function GpsSettings({base,config,onSaved,open,onExpired,revision}){
+export default function GpsSettings({identify,base,workspace,config,onSaved,open,onExpired,revision}){
+  const enabled=useEnabled()
+  const [review,setReview]=useState(false)
+  const [radius,setRadius]=useState(config.radius??50)
   const [busy,setBusy]=useState(false)
   const [message,tell]=useState('')
   const [removal,setRemoval]=useState(null)
   const [batch,setBatch]=useState('')
   const [mapping,set]=useState({kind:'vehicle',value:''})
   const mappingBox=useRef()
+  React.useEffect(()=>{
+    if(identify&&mappingBox.current)resolve({kind:'location',value:identify})
+  },[identify])
   const issues=useResource(batch?base+'unresolved?id='+batch+'&revision='+revision:null,onExpired)
   const [policy,setPolicy]=useState(config.retention||{})
   async function run(fn){
@@ -141,13 +159,24 @@ export default function GpsSettings({base,config,onSaved,open,onExpired,revision
   })
   function resolve(row){
     set({kind:row.kind,value:row.value})
-    mappingBox.current.scrollIntoView({block:'start'})
+    mappingBox.current.open=true
     mappingBox.current.focus()
+    mappingBox.current.scrollIntoView({block:'center'})
   }
   const patch=change=>set({...mapping,...change})
   return <>
     {(message||busy) && <p role="status" className="gps-message">{busy?'Processing GPS data…':message}</p>}
     {config.management?<><Intake {...{base,config,onSaved,open,busy,run,resolve}}/>
+      <Panel title="Match stops to stores" subtitle={config.located+' stores have coordinates. A nearby store also needs a matching number, address or business name.'}>
+        {enabled('Stores')&&<Button aria-expanded={review} onClick={()=>setReview(!review)}>{review?'Close address review':'Find missing store addresses ('+config.missing_addresses+')'}</Button>}
+        {review&&<StoreAddresses {...{workspace,onExpired,onSaved}}/>}
+        <details><summary>Parking distance · {config.radius??'50'} meters{config.radius==null?' by default':''}</summary>
+          <p>Allow for parking lots and GPS drift. Zero turns off nearby matching. Saving changes the workspace’s existing reports and future imports. Original GPS records stay unchanged.</p>
+          <div className="gps-flex"><label>Maximum distance in meters<input type="number" min="0" max="200" value={radius} onChange={e=>setRadius(e.target.value)}/></label>
+            <Button disabled={busy||radius===''||Number(radius)<0||Number(radius)>200} onClick={()=>save('radius',{meters:Number(radius)})}>Save distance</Button></div>
+        </details>
+      </Panel>
+      <details className="gps-more"><summary>Import history and unresolved stops ({config.imports.length})</summary>
       <Panel title="Import history" subtitle="Removing a file retires its evidence. Reports use any remaining support.">
         {config.imports.map(r=><details key={r.id}>
           <summary>#{r.id} · {r.filename} · {r.removed?'Removed':(r.profile.from||r.dates[0])+' – '+(r.profile.to||r.dates.at(-1))}</summary>
@@ -166,7 +195,8 @@ export default function GpsSettings({base,config,onSaved,open,onExpired,revision
             setRemoval(null);setBatch('');onSaved('remove')
           })}>Confirm removal of import #{removal.impact.batch}</Button></>}
       </Panel>
-      <div tabIndex="-1" ref={mappingBox}><Panel title="Identify a driver, vehicle or location" subtitle="Save a dated correction to recalculate matching GPS evidence. Source values remain unchanged.">
+      </details>
+      <details className="gps-more" tabIndex="-1" ref={mappingBox}><summary>Correct a driver, vehicle or location</summary><Panel title="Identify a driver, vehicle or location" subtitle="Save a dated correction to recalculate matching GPS evidence. Source values remain unchanged.">
         <div className="gps-form">
           <Select label="Mapping type" value={mapping.kind} options={['driver','vehicle','location']} onChange={kind=>set({kind,value:''})}/>
           <label>Original value<input value={mapping.value} onChange={e=>patch({value:e.target.value})}/></label>
@@ -187,12 +217,12 @@ export default function GpsSettings({base,config,onSaved,open,onExpired,revision
         <details><summary>Mapping history ({config.mappings.length})</summary>
           {config.mappings.map(r=><Facts key={r.id} values={{...r.data,actor:r.actor,at:r.at}}/>)}
         </details>
-      </Panel></div>
-      <Panel title="Retention" subtitle="Record the approved policy for manual review. Nothing is automatically deleted.">
+      </Panel></details>
+      <details className="gps-more"><summary>Data retention policy</summary><Panel title="Retention" subtitle="Record the approved policy for manual review. Nothing is automatically deleted.">
         <div className="gps-form"><label>Policy reference<input value={policy.policy||''} onChange={e=>setPolicy({...policy,policy:e.target.value})}/></label>
           <label>Days to retain<input type="number" value={policy.days??''} min="1" onChange={e=>setPolicy({...policy,days:e.target.value?Number(e.target.value):null})}/></label></div>
         <Button disabled={busy} onClick={()=>save('retention',{days:null,...policy})}>Save policy</Button>
-      </Panel></>:<p>Imports, source files, corrections and review notes require management access.</p>}
-    <Rules {...{config,save,busy}}/>
+      </Panel></details></>:<p>Imports, source files, corrections and review notes require management access.</p>}
+    <details className="gps-more"><summary>Visit definitions and review rules</summary><Rules {...{config,save,busy}}/></details>
   </>
 }

@@ -220,7 +220,7 @@ def test_mapping_and_overnight(workspace):
     data = b"""Vehicle,Kind,Date,Start,End,Latitude,Longitude,Stop Place IDs,Place,Employee ID
 1,stop,2026-10-31,2026-10-31T23:50-04:00,2026-11-01T00:30-04:00,40.1,-82.4,101,Shop,1234
 1,stop,2026-11-01,11:00,12:00,40,-82,"101, 102",Road,1234
-1,stop,2026-11-02,11:00,12:00,40.1001,-82.4,,Mall,1234
+1,stop,2026-11-02,11:00,12:00,40.1001,-82.4,101,Mall,1234
 """
     workspace.execute(text("UPDATE employees SET employee_number='1234' WHERE id=2"))
     opts = {"profile":{"timezone":"America/New_York","proximity_meters":50}, "mapping":{"location":"Place","idle":""}}
@@ -341,3 +341,21 @@ def test_home_redaction_is_independent_of_commuting(workspace):
         if not expected:
             assert day["miles"] == 10
             assert day["unknown_segment_miles"] == 10
+
+
+def test_parking_and_adjacent_stores(workspace):
+    point = dict(location="123 Main St, Columbus, OH 43201", lat=40.1003, lon=-82.4, labels="", places="")
+    subject = dict(employee_id=None, team_id=None)
+    directory = db.Directory(workspace)
+    def resolve(radius=50):
+        return directory.resolve(point, "2026-11-15", subject, radius)
+    assert resolve()["store_id"] is None
+    point.update(places="101")
+    assert resolve(20)["store_id"] is None
+    assert resolve()["store_id"] == 1 and 32 < resolve()["match_meters"] < 35
+    workspace.execute(text("INSERT INTO stores(store_number,latitude,longitude,active,created_at,updated_at) VALUES ('102',40.1004,-82.4,true,now(),now())"))
+    directory = db.Directory(workspace)
+    assert resolve()["match"] == "Ambiguous" and resolve()["store_id"] is None
+    db.mapping(workspace, 3, dict(kind="location", value=point["location"], category="home"))
+    directory = db.Directory(workspace)
+    assert resolve()["location"] == "Home" and resolve()["address"] is None and resolve()["lat"] is None

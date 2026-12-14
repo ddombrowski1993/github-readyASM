@@ -300,7 +300,7 @@ def _location(event):
         return dict(
             category="home", location="Home", store_number=None, store_id=None, address=None, lat=None, lon=None
         )
-    return dict(_pick(event, "location", "store_number", "store_id", "address", "lat", "lon"), category=category)
+    return dict(_pick(event, "location", "store_number", "store_id", "address", "address_status", "match_meters", "lat", "lon"), category=category)
 
 
 def _local(value, zone):
@@ -1236,7 +1236,7 @@ def _location_summary(details, rules):
         dates = Counter(r["date"] for r in rows if not r["carried_in"])
         visits = _visits(rows, rules)
         yield dict(
-            _pick(first, "store_id", "store_number", "location", "address", "category", "lat", "lon"),
+            _pick(first, "store_id", "store_number", "location", "address", "address_status", "category", "lat", "lon"),
             **visits,
             repeat_visits=max(0, visits["visits"] - 1),
             distinct_dates=len(dates),

@@ -11,6 +11,7 @@ const DashboardDetails = lazy(() => import('./DashboardDetails'))
 const CardRecords = lazy(() => import('./DashboardDetails').then(module => ({default: module.CardRecords})))
 const DashboardWeather = lazy(() => import('./DashboardWeather'))
 const DashboardStops = lazy(() => import('./DashboardStops'))
+const StoreAddresses = lazy(() => import('./StoreAddresses'))
 const StoreImport = lazy(() => import('./StoreImport'))
 const EmployeeProfile = lazy(() => import('./EmployeeProfile'))
 const EmployeeHomes = lazy(() => import('./EmployeeHomes'))
@@ -482,6 +483,9 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
   useDraftGuard(()=>dirty.current)
   const [teamsMounted, mountTeams] = useState(showTeams)
   const [inactiveEmployees, setInactiveEmployees] = useState(initial?.view === 'inactive')
+  const enabled = useEnabled()
+  const canReviewAddresses = kind === 'stores' && enabled('GPS Activity & Store Visits') && ['Manager','Admin'].includes(role)
+  const [addressReview, showAddresses] = useState(false)
   const [showHomes, setShowHomes] = useState(null)
   const [order, setOrder] = useState(initial?.order || { sort: '', direction: 'asc' })
   const [request, setRequest] = useState({ query: initial?.query || '', page: initial?.number || 1 })
@@ -579,6 +583,7 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
         {formVisible ? '− Collapse' : '+ Resume'} edit · {edit.full_name || edit.store_number || '#' + edit.id}</Button>}
       <Button aria-expanded={showImport} onClick={() => { setImportMounted(true); setShowImport(!showImport) }}>
         {showImport ? '− Collapse workbook review' : 'Review ' + (employees ? 'employee' : 'store') + ' workbook'}</Button>
+      {canReviewAddresses && <Button aria-expanded={addressReview} onClick={()=>showAddresses(!addressReview)}>Find missing store addresses</Button>}
       {employees && !inactiveEmployees && <Button aria-expanded={!!showHomes} onClick={() => setShowHomes(value => !value)}>Fix home coordinates</Button>}
     </div>}
     {employees && showHomes !== null && <div hidden={!browsing || inactiveEmployees || !showHomes}>
@@ -594,8 +599,11 @@ export function LiveDirectory({ workspace, name, kind, role, onExpired, initial,
     </div>
     {importMounted && <div hidden={!showImport || !browsing}><Suspense fallback={<Pending />}>
       <StoreImport key={workspace} workspace={workspace} employees={employees} onStorage={setStorage}
-        onExpired={onExpired} onClose={() => {setShowImport(false);setImportMounted(false)}} onImported={() => setRevision(value => value + 1)} />
+        onExpired={onExpired} onClose={() => {setShowImport(false);setImportMounted(false)}} onImported={() => {setRevision(value => value + 1);if(canReviewAddresses)showAddresses(true)}} />
     </Suspense></div>}
+    {browsing && canReviewAddresses && addressReview && <Suspense fallback={<Pending/>}>
+      <StoreAddresses key={workspace+':'+revision} workspace={workspace} onExpired={onExpired} onSaved={()=>setRevision(v=>v+1)}/>
+    </Suspense>}
     {browsing && <Panel title={employees ? (inactiveEmployees ? 'Inactive employees' : 'Employee directory') : 'Store directory'}
       action={<SearchBox value={query} onChange={setQuery} placeholder={'Search ' + kind + '…'} />}>
       {employees && data?.options && <div className="filterbar">

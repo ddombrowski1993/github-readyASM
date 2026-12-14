@@ -1,4 +1,4 @@
-"""Protected GPS endpoints. Operational models are read only throughout."""
+"""GPS evidence is read only for operational records. Store edits require explicit review."""
 
 from datetime import date
 from urllib.parse import quote, unquote
@@ -27,7 +27,7 @@ async def gps_request(request):
         if action == "upload":
             body = await api.read_file(request, 25 * 1024 * 1024)
         else:
-            body = await api.json_payload(request, limit=65536)
+            body = await api.json_payload(request, limit=1024*1024 if action == "approve" else 65536)
     return await run_in_threadpool(process, request, action, body, context)
 
 
@@ -39,6 +39,7 @@ def process(request, action, body, context):
     if (
         action
         in (
+            "addresses", "lookup", "approve", "radius",
             "source",
             "upload",
             "mapping",
@@ -53,6 +54,20 @@ def process(request, action, body, context):
         and not manager
     ):
         raise api.ApiError(403, "Management access is required for this action.")
+    from src import store_addresses
+    if action == "lookup":
+        if not isinstance(body.get("ids"), list) or len(body["ids"]) > 20 or any(type(i) is not int for i in body["ids"]):
+            raise api.ApiError(400, "Choose up to 20 store IDs.")
+        with react_workflows.workspace_session(request.app.state.engine, schema) as session:
+            api.confirm_workspace_access(request, session, actor, slug)
+            if not db.ready(session):
+                raise api.ApiError(409, "GPS storage unavailable.")
+            points = store_addresses.pending(session, body["ids"])
+        # Do not hold a database connection or workspace lock during external I/O.
+        try:
+            found = dict(zip(points, store_addresses.suggestions(tuple(points.values())))) if points else {}
+        except ValueError as exc:
+            raise api.ApiError(502, str(exc)) from None
     with react_workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
             if action in ("options", "report", "calendar"):
@@ -84,7 +99,23 @@ def process(request, action, body, context):
                     media_type="application/octet-stream",
                     headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe="")},
                 )
-            if action == "upload":
+            if action == "addresses":
+                return api.safe_json(store_addresses.review(session))
+            if action == "lookup":
+                if found:
+                    db.record(session, user, "store_addresses", found)
+                session.commit()
+                return api.safe_json({"looked_up": len(found)})
+            if action == "approve":
+                if body.get("confirm") is not True or not body.get("selections"):
+                    raise ValueError("Confirm the selected addresses.")
+                result = store_addresses.review(session, body["selections"], user)
+            elif action == "radius":
+                meters = body.get("meters")
+                if type(meters) is not int or not 0 <= meters <= 200:
+                    raise ValueError("Choose a distance from 0 to 200 meters.")
+                result = db.record(session, user, "radius", {"meters": meters})
+            elif action == "upload":
                 options = json.loads(unquote(request.headers.get("x-gps-profile", "{}")))
                 if not isinstance(options, dict):
                     raise ValueError("Check the report profile.")

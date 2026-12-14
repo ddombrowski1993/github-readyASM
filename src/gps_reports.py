@@ -80,6 +80,7 @@ def availability(batches):
             dict(
                 timezone=profile.get("timezone") or "UTC",
                 distance=profile["distance"],
+                proximity_meters=profile.get("proximity_meters"),
                 dates=set(),
                 vehicles=set(),
                 windows=[],
@@ -111,6 +112,10 @@ def options(session, actor, enabled):
     return dict(
         ready=True,
         management=manager,
+        radius=db.match_radius(session),
+        located=sum(s.latitude is not None and s.longitude is not None for s in stores.values()),
+        missing_addresses=sum(not (s.address or "").strip() and s.latitude is not None and s.longitude is not None
+                              for s in stores.values()),
         profiles=availability(imports),
         employees=[{k: v for k, v in row.items() if k != "hire"} for row in people.values()],
         teams=teams,
@@ -555,7 +560,12 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
         warning += " No recorded activity for the selected filters."
     if "qualifying" not in rules.get("rules", {}):
         warning += " Visit qualification is disabled."
+    radius = db.match_radius(session)
+    if radius is None:
+        radius = profile.get("proximity_meters") or 50
     version = (
+        f'Store search {radius} m · '
+
         f'{metrics.VERSION} · {profile["timezone"]} · profile {key[:12]} · imports {", ".join(str(b["id"]) for b in batches)}'
         f' · mapping {mappings[-1]["id"] if mappings else 0} · rules {settings.get("id",0)} · gap {gap} min'
         f' · {service} · {schedule["name"] if schedule else "No schedule selected"}'
@@ -629,6 +639,7 @@ def visible_rows(results, key, filters, manager, employee=False):
                 "lat",
                 "lon",
                 "address",
+                "match_meters",
                 "location",
                 "assignee",
                 "current_assignee",
@@ -652,6 +663,7 @@ def visible_rows(results, key, filters, manager, employee=False):
             item.pop("lat", None)
             item.pop("lon", None)
             item.pop("location", None)
+            item.pop("address", None)
         safe.append(item)
     return safe
 
@@ -686,6 +698,7 @@ def screen(session, actor, body, enabled):
                         "vehicle",
                         "store_number",
                         "location",
+                        "address",
                         "start",
                         "end",
                         "minutes",

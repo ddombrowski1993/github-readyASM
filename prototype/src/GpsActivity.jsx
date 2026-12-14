@@ -10,7 +10,18 @@ import GpsSettings,{Facts,label,choices} from './GpsSettings'
 import './gps.css'
 
 const tabs=['Overview','Daily Activity','Store Visits','Other Stops','Schedule & Assignment Comparison','Mileage & Route Analysis','Review Flags & Exceptions','Reports & Exports','Imports & Settings']
-const overview=['gps.overview','gps.history','periods','weekly','comparison','areas','gps.daily_activity','gps.repeat_visits','gps.review_flags','gps.coverage','calendar']
+const guides=[
+  'Choose a total to see what contributed to it, or open a month, week or day below.',
+  'Open a day or a stop to check arrivals, departures and the recorded route.',
+  'Choose a store to see repeat visits, time on site and who visited.',
+  'Review facilities and stops that could not be linked to a store.',
+  'Choose a published schedule to compare planned visits with recorded stops.',
+  'Compare miles and travel time across the selected period.',
+  'Check missing records and unusual activity before drawing conclusions.',
+  'Download individual reports or combine sections into one file.',
+  'Add reports, review store matches and manage corrections.'
+]
+const overview=['gps.history','periods','weekly','comparison','areas','gps.daily_activity','gps.overview','gps.repeat_visits','gps.review_flags','gps.coverage','calendar']
 const sections=[overview,['gps.daily_activity','timeline','gps.start_finish','gps.concentration','gps.visit_details','gps.other_stops','gps.travel_store_time','gps.schedule_comparison','gps.review_flags','gps.missing_dates','by_subject'],
   ['gps.store_summary','store_subjects','gps.visit_details','gps.repeat_visits','gps.concentration','gps.short_visits','gps.other_assignments'],
   ['other_summary','gps.other_stops','gps.supply_stops'],['gps.schedule_comparison','gps.other_assignments'],
@@ -22,7 +33,8 @@ const cards=[
   ['Time and distance',{store_minutes:2,travel_minutes:5,travel_percent:5,idle_minutes:5,miles:5,miles_per_day:5,average_span_minutes:1}],
   ['Assignment and schedule',{assigned_stores:4,other_technician_stores:4,scheduled_stores:4,schedule_percent:4}],
 ]
-const primary='date weekday start end number employee vehicle store_number location kind minutes miles idle_minutes travel_minutes store_minutes span_minutes travel_percent visits repeat_visits main_store concentration_percent assignment schedule status rule finding severity evidence coverage state'.split(' ')
+const columnNames={assignee:'Assigned to',employee:'Visiting technician',match_meters:'Distance to store (m)',match:'Store match',minutes:'Duration (min)',address_status:'Address source',location:'Location',travel_minutes:'Travel (min)',store_minutes:'Store time (min)',idle_minutes:'Idle (min)'}
+const primary='date weekday start end number employee vehicle store_number location address address_status match match_meters assignee schedule kind minutes miles idle_minutes travel_minutes store_minutes span_minutes travel_percent visits repeat_visits main_store concentration_percent assignment schedule status rule finding severity evidence coverage state'.split(' ')
 const dayStats=['miles','travel_percent','store_minutes','concentration_percent','average_minutes','median_minutes','idle_minutes','schedule_percent','span_minutes','visits','assigned_visits','other_technician_visits','scheduled_visits','outside_schedule','repeat_visits','short_visits','supply_stops','review_days']
 const colors={'Within configured range':'green','Review suggested':'orange','Outside configured range':'red','Insufficient data or not applicable':'gray'}
 const show=(k,v)=>v==null||v===''?'Unavailable':typeof v==='boolean'?v?'Yes':'No':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:2})+(k.endsWith('_percent')?'%':''):String(v)
@@ -45,7 +57,7 @@ function MapPanel({points,route}){
     <GeographicMap title={route?'Recorded stop order':'Scheduled stores'} stores={stores} routes={routes}
       routeColors={routes.map(()=> '#0b826b')} fitKey={JSON.stringify(stores.map(r=>[r.lat,r.lon]))}
       numberFor={r=>r.number||r.id} colorFor={r=>route||r.status==='Qualifying evidence'?'#087c62':'#566783'}
-      describe={r=>[r.vehicle,r.start,r.end,r.minutes==null?'Duration unavailable':show('minutes',r.minutes)+' minutes',r.inbound_miles!=null?show('miles',r.inbound_miles)+' incoming miles':null,r.schedule,r.status]} />
+      describe={r=>[r.location,r.address,r.vehicle,r.start,r.end,r.minutes==null?'Duration unavailable':show('minutes',r.minutes)+' minutes',r.inbound_miles!=null?show('miles',r.inbound_miles)+' incoming miles':null,r.schedule,r.status]} />
   </>
 }
 
@@ -116,9 +128,20 @@ function Report({id,table,config,filters,workspace,base,refresh,change,go,page,t
   const [editor,edit]=useState(null)
   useEffect(()=>{if(detail||editor)editorRef.current?.scrollIntoView({block:'center'})},[detail,editor])
   const key=id.slice(4)
+  const column=k=>columnNames[k]||label(k)
   const title=evidence?'Events supporting this visit':config.titles[id]||config.extras[id]
   const cols=new Set(rows.flatMap(Object.keys))
-  const fields=[...primary.filter(k=>cols.has(k)),...[...cols].filter(k=>!primary.includes(k))]
+  const [expanded,expand]=useState(false)
+  const priority={
+    timeline:'number kind start end minutes miles location address employee vehicle match match_meters',
+    'gps.visit_details':'location address start end minutes employee assignee schedule match match_meters address_status vehicle',
+    'gps.store_summary':'location address visits minutes employees distinct_dates repeat_visits first_date last_date address_status',
+    'gps.daily_activity':'date weekday employee vehicle visits miles store_minutes travel_minutes idle_minutes first_activity last_activity coverage',
+    'gps.review_flags':'date finding rule severity status employee vehicle location evidence',
+    'gps.other_stops':'location category start end minutes employee vehicle match match_reason',
+  }[id]?.split(' ')||[]
+  const allFields=[...new Set([...[...priority,...primary].filter(k=>cols.has(k)),...cols])]
+  const fields=expanded?allFields:allFields.filter(k=>!['lat','lon','source','version','source_quality','mapping_version','event_ids'].includes(k)&&!k.endsWith('_id')).slice(0,12)
   const visits=['visit_details','other_stops','other_assignments','short_visits'].includes(key)
   function open(r){
     if(id==='comparison')return go(0,{employee_id:r.employee_id||'',vehicle:r.employee_id?filters.vehicle||'':r.vehicle||''})
@@ -139,7 +162,16 @@ function Report({id,table,config,filters,workspace,base,refresh,change,go,page,t
     {chart && rows.length>0 && <Trend rows={rows} open={open} kind={id}/>}
     <div ref={editorRef}/>
     {editor && <Editor {...{base,filters,refresh}} review={id==='gps.review_flags'} row={editor} close={()=>edit(null)}/>}
-    {detail && <div className="gps-editor"><h3>Supporting record</h3><Facts values={detail}/>
+    {detail && <div className="gps-editor"><h3>Supporting record</h3>
+      {detail.location && <><h3>{detail.location}</h3>
+        {detail.address && <p>{detail.address} · {detail.address_status}</p>}
+        {detail.kind==='travel'?<Facts values={{Departure:detail.start,Arrival:detail.end,'Travel minutes':detail.minutes,Miles:detail.miles}}/>:
+        <Facts values={{['Assigned '+filters.service]:detail.assignee,'Visiting technician':detail.employee,
+          Arrival:detail.start,Departure:detail.end,'Minutes at location':detail.minutes,Schedule:detail.schedule,
+          Match:detail.match,Reason:detail.match_reason,'Distance to store (m)':detail.match_meters}}/>}
+        {config.management&&['unclassified','unresolved'].includes(detail.category)&&detail.location!=='Unidentified location'&&
+          <Button onClick={()=>go(8,{},detail.location)}>Identify this location</Button>}</>}
+      <details open={!detail.location}><summary>All fields and available coordinates</summary><Facts values={detail}/></details>
       {(visits||id==='timeline') && <SectionActions workspace={workspace} title="Selected activity"
         id={id==='timeline'?'gps.daily_activity':key==='other_stops'?id:'gps.visit_details'}
         filters={{...filters,...(id==='timeline'?{event_id:detail.event_id}:{session_id:detail.session_id})}}/>}
@@ -147,9 +179,10 @@ function Report({id,table,config,filters,workspace,base,refresh,change,go,page,t
       {visits && <VisitEvidence key={detail.session_id} filters={{...filters,session_id:detail.session_id}}
         {...{workspace,base,config,go,change,refresh}}/>}</div>}
     {!total?<p>No applicable records for these filters.</p>:<>
+      {(expanded||fields.length<allFields.length)&&<Button onClick={()=>expand(!expanded)}>{expanded?'Show key columns':'Show all columns'}</Button>}
       <div tabIndex="0" role="region" aria-label={title+' records'} className="gps-scroll">
-        <table><thead><tr><th>Details</th>{fields.map(k=><th key={k}>{evidence?label(k):<button onClick={()=>change({sort:k,focus:id,descending:filters.sort!==k||!filters.descending})}>
-          {label(k)} {filters.focus===id&&filters.sort===k?(filters.descending?'↓':'↑'):'↕'}</button>}</th>)}</tr></thead>
+        <table><thead><tr><th>Details</th>{fields.map(k=><th key={k}>{evidence?column(k):<button onClick={()=>change({sort:k,focus:id,descending:filters.sort!==k||!filters.descending})}>
+          {column(k)} {filters.focus===id&&filters.sort===k?(filters.descending?'↓':'↑'):'↕'}</button>}</th>)}</tr></thead>
           <tbody>{rows.map((r,i)=><tr key={i}><td>
             <Button disabled={r.coverage==='Outside coverage'} onClick={()=>open(r)}>{id==='gps.history'?'Month':id==='weekly'?'Week':r.date&&!visits&&id!=='timeline'?'Day':'View'}</Button>
             {config.management && (id==='gps.review_flags'||id==='by_subject'&&r.employee_id!=null) &&
@@ -185,15 +218,22 @@ function Reports({workspace,base,config,filters,go,change,tab,revision,refresh,o
   const visible=tab===7?config.titles:Object.fromEntries(ids.filter(k=>config.titles[k]).map(k=>[k,config.titles[k]]))
   const summary=data.tables['gps.overview']?.rows[0]
   return <>
-    <div className="gps-warning"><strong>Data coverage</strong> · {data.warning}<small>{data.version}</small><Button onClick={()=>{refresh();repeat(retry+1)}}>Refresh report</Button></div>
-    {summary && <div className="gps-cards">{cards.map(([title,metrics])=><section key={title}><h3>{title}</h3>
+    {summary&&<div className="gps-key">{[['Stores visited','unique_stores',2],['Store visits','visits',2],['Minutes at stores','store_minutes',2],['Miles driven','miles',5]].map(([title,k,target])=>
+      <button key={k} onClick={()=>go(target)}>{title}<strong>{show(k,summary[k])}<ArrowRight size={18}/></strong></button>)}</div>}
+    <div className="gps-warning"><strong>Data coverage</strong> · {data.warning}
+      <details><summary>Report settings and sources</summary><small>{data.version}</small><Button onClick={()=>{refresh();repeat(retry+1)}}>Refresh report</Button></details></div>
+    {summary && <details className="gps-more"><summary>More totals · workdays, travel time, assignments and schedules</summary><div className="gps-cards">{cards.map(([title,metrics])=><section key={title}><h3>{title}</h3>
       {Object.entries(metrics).map(([k,target])=><button key={k} onClick={()=>go(target)}>
-        {label(k)} <b>{show(k,summary[k])}</b><ArrowRight size={14}/></button>)}</section>)}</div>}
+        {label(k)} <b>{show(k,summary[k])}</b><ArrowRight size={14}/></button>)}</section>)}</div></details>}
     {tab===7 && <Panel title="Individual reports" subtitle="All downloads use the selected calendar period and subject.">
       {Object.entries(config.titles).map(([id,title])=><div className="gps-download" key={id}><b>{title}</b><SectionActions {...{id,title,workspace}} filters={scoped}/></div>)}
     </Panel>}
-    {ids.map(id=><Report key={id+':'+(pages[id]||1)} {...{workspace,base,config,go,change,tab,refresh,id}} filters={scoped}
-      table={data.tables[id]} page={n=>paginate({...pages,[id]:n})}/>)}
+    {ids.map(id=>{
+      const panel=<Report key={id+':'+(pages[id]||1)} {...{workspace,base,config,go,change,tab,refresh,id}} filters={scoped}
+      table={data.tables[id]} page={n=>paginate({...pages,[id]:n})}/>
+      return tab===0 && ['gps.coverage','calendar','gps.repeat_visits','gps.review_flags'].includes(id)?
+        <details className="gps-more" key={id}><summary>{config.titles[id]||config.extras[id]} · {data.tables[id].total} records</summary>{panel}</details>:panel
+    })}
     <SectionCenter workspace={workspace} filters={scoped} sections={visible} context={'GPS '+tabs[tab]} crossModule={tab===7}/>
   </>
 }
@@ -224,13 +264,13 @@ export default function GpsActivity({workspace,name,onExpired}){
   const filters={...current.filters,profile,start:current.filters.start||start,end:current.filters.end||end}
   const open=r=>{
     const dates=[...r.dates,r.profile.from,r.profile.to].filter(Boolean).sort()
-    save([]);set({tab:0,filters:{service:filters.service,profile:r.profile_id,start:dates[0],end:dates.at(-1)}})
+    window.scrollTo({top:0});save([]);set({tab:0,filters:{service:filters.service,profile:r.profile_id,start:dates[0],end:dates.at(-1)}})
   }
   function change(patch){set({tab,filters:{...filters,...patch}})}
-  function go(target,patch={}){
+  function go(target,patch={},identify){
     save(old=>[...old,{tab,filters}])
     const local=['employee_id','vehicle','store'].some(k=>patch[k])
-    set({tab:target,filters:{...filters,...clean,...patch,...(local?{compare_areas:false}:{})}})
+    set({tab:target,identify,filters:{...filters,...clean,...patch,...(local?{compare_areas:false}:{})}})
     window.scrollTo({top:0})
   }
   function refresh(action){
@@ -245,7 +285,12 @@ export default function GpsActivity({workspace,name,onExpired}){
     <div className="gps-title"><div><h1>GPS Activity &amp; Store Visits</h1><small>{name} · {tabs[tab]}</small></div>
       {config.management && tab!==8 && <Button icon={Upload} variant="primary" onClick={()=>go(8)}>Upload GPS Report</Button>}
     </div>
-    {periods && <div className="panel gps-filters">
+    {!periods && tab!==8 && <Panel title="Start with a Verizon Daily Report" subtitle="One upload can cover a day, a month or multiple months.">
+      <ol className="gps-steps"><li>Choose a file and preview the stops.</li><li>Check suggested stores and confirm the import.</li><li>Choose a period and open a visit or report.</li></ol>
+      <p>{config.located} stores have coordinates for matching. {config.missing_addresses} need street addresses.</p>
+      {config.management?<Button onClick={()=>go(8)}>Review store addresses and import settings</Button>:<p>A manager can import the first report.</p>}
+    </Panel>}
+    {periods && tab!==8 && <div className="panel gps-filters">
       <GpsPeriod {...{base,onExpired,revision}} key={[filters.start,filters.end,profile,filters.vehicle].join('/')} profile={source} filters={filters}
         apply={range=>change({...range,...clean,compare_start:'',compare_end:''})}/>
       <div className="gps-form">
@@ -256,6 +301,9 @@ export default function GpsActivity({workspace,name,onExpired}){
           .map(r=>[r.id,r.name+(r.active?'':' · Inactive')])),'All technicians'))}
         {pick('team_id','Team',choices(config.teams,'All teams'),{employee_id:''})}
         {pick('vehicle','Vehicle',[{value:'',label:'All vehicles'},...source.vehicles])}
+      </div>
+      <details open={tab===4||!!filters.schedule||!!filters.compare_areas||!!filters.exclude_commute||filters.preference==='personal'}>
+        <summary>Schedule comparison and advanced filters</summary><div className="gps-form">
         {pick('service','Comparison service',['PMT','BET','Calibration'],{schedule:''})}
         {pick('schedule','Published schedule',choices(Object.fromEntries(config.schedules.filter(s=>s.service===filters.service)
           .map(s=>[s.id,s.name+' · #'+s.id+' · '+s.status])),'No comparison'))}
@@ -265,11 +313,12 @@ export default function GpsActivity({workspace,name,onExpired}){
           Compare all managed areas (clears local selections)</label>}
         <label><input type="checkbox" checked={!!filters.exclude_commute} onChange={e=>change({exclude_commute:e.target.checked})}/> Exclude identifiable home commutes</label>
       </div>
-      <Compare key={[filters.compare_start,filters.compare_end].join("/")} filters={filters} change={change}/>
+      </details><Compare key={[filters.compare_start,filters.compare_end].join("/")} filters={filters} change={change}/>
     </div>}
-    <div className="gps-nav" aria-label="GPS destinations" role="group">
+    {periods && <div className="gps-nav" aria-label="GPS destinations" role="group">
       {tabs.map((t,i)=><button key={t} aria-pressed={tab===i} onClick={()=>set({tab:i,filters})}>{t}</button>)}
-    </div>
+    </div>}
+    {(periods||tab===8)&&<div className="gps-guide"><b>{tabs[tab]}</b> {guides[tab]}</div>}
     {['store','assignment','rule','status','severity','compare_start'].some(k=>filters[k]) && <div className="gps-flex">
       {['store','assignment','rule','status','severity','compare_start','compare_end'].filter(k=>filters[k]).map(k=><Button key={k}
         onClick={()=>change(k.startsWith('compare_')?{compare_start:'',compare_end:''}:{[k]:''})}>{label(k)} · {filters[k]} ×</Button>)}
@@ -285,8 +334,8 @@ export default function GpsActivity({workspace,name,onExpired}){
       {pick('status','Review status',[{value:'',label:'Any status'},...config.statuses])}
       {pick('severity','Severity',[{value:'',label:'Any severity'},'Review suggested','Outside configured range'])}
     </div>}
-    {tab===8?<GpsSettings {...{base,config,open,onExpired,revision}} onSaved={refresh}/>:
+    {tab===8?<GpsSettings identify={current.identify} {...{base,workspace,config,open,onExpired,revision}} onSaved={refresh}/>:
       periods?<Reports key={JSON.stringify([tab,filters,modules])} {...{base,workspace,config,filters,tab,onExpired,refresh,revision,change,go}}/>:
-      <Panel title="No GPS imports"><p>{config.management?'Upload a Verizon Daily Report to review activity.':'A manager can import the first report for this workspace.'}</p></Panel>}
+      null}
   </div>
 }

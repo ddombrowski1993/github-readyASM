@@ -177,6 +177,11 @@ def test_periods_access_and_files(api_environment):
 
 
 def test_gps_browser(api_environment, monkeypatch):
+    from src import store_addresses
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("update fp_member.stores set store_name='Speedway'")
+    monkeypatch.setattr(store_addresses, "suggestions", lambda points: [
+        [dict(address="123 MAIN ST", city="TEST CITY", zip="43201", historical="Speedway", meters=10)] for point in points])
     migrate(api_environment)
     with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
         login(client)
@@ -462,3 +467,66 @@ def test_gps_map_and_timeline_pagination(api_environment, monkeypatch):
         assert [r[sheet[0].index("Number")] for r in sheet[1:]] == list(range(60, 0, -1))
     monkeypatch.setenv("FIELD_PLANNER_GPS_ROUTE_FIXTURE", "1")
     run_browser_workflow(monkeypatch, "gps.cjs")
+
+
+def test_store_address_review(api_environment, monkeypatch):
+    from src import store_addresses
+    migrate(api_environment)
+    calls = []
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("update fp_member.stores set store_name='Speedway'")
+
+    def lookup(points):
+        calls.append(points)
+        return [[dict(address="123 MAIN ST", city="TEST CITY", zip="43201", historical="Speedway", meters=10)]]
+
+    monkeypatch.setattr(store_addresses, "suggestions", lookup)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        assert ok(client.post(GPS+"addresses", json={}))[0]["status"] == "Pending"
+        assert client.post(GPS+"lookup", json={"ids":[[40, -83]]}).status_code == 400
+        for _ in range(2):
+            ok(client.post(GPS+"lookup", json={"ids":[1]}))
+        assert calls == [((40.1, -82.4),)]
+        row = ok(client.post(GPS+"addresses", json={}))[0]
+        assert row["status"] == "Reliable"
+        data = dict(selections={"1":dict(index=0, version=row["version"])})
+        assert client.post(GPS+"approve", json=data).status_code == 400
+        data["confirm"] = True
+        assert ok(client.post(GPS+"approve", json=data)) == {"saved":1}
+        assert client.post(GPS+"approve", json=data).status_code == 400
+        assert ok(client.post(GPS+"addresses", json={})) == []
+        with api_environment.connect() as connection:
+            assert connection.exec_driver_sql("select address, city, state, zip, latitude, longitude, assigned_pmt_employee_id from fp_member.stores").one() == ("123 MAIN ST","TEST CITY","OH","43201",40.1,-82.4,1)
+        ok(client.post(GPS+"radius",json={"meters":75}))
+        assert ok(client.get(GPS+"options"))["radius"] == 75
+        login(client, "member")
+        for action in ("lookup","addresses","approve","radius"):
+            assert client.post(GPS+action,json={}).status_code == 403
+
+
+def test_ohio_candidate_review_and_public_lookup(monkeypatch):
+    from types import SimpleNamespace
+    from src import store_addresses as addresses
+    from urllib.parse import parse_qs, urlparse
+    store = SimpleNamespace(city=None, zip=None, state="OH", store_name=None)
+    def provider(request, timeout):
+        params = parse_qs(urlparse(request.full_url).query)
+        assert json.loads(params['geometry'][0]) == {'points':[[-82.4,40.1]]}
+        assert 'where' not in params
+        point = dict(geometry=dict(x=-82.4,y=40.10005),
+                     attributes=dict(HOUSENUM='123',ST_NAME='MAIN',ST_TYPE='ST',USPS_CITY='COLUMBUS',ZIPCODE='43201'))
+        return BytesIO(json.dumps(dict(features=[point,point])).encode())
+    monkeypatch.setattr(addresses, "urlopen", provider)
+    points = ((40.1,-82.4),)
+    addresses.nearby.cache_clear()
+    choices = addresses.nearby(points)
+    addresses.nearby.cache_clear()
+    assert len(choices[0]) == 1
+    assert addresses.classify(store,choices[0])[0] == "Review"
+    assert addresses.classify(store,choices[0],streets={"123 main street"})[0] == "Reliable"
+    assert addresses.classify(store,choices[0],streets={"125 main street"})[0] == "Conflict"
+    assert addresses.classify(store,choices[0],True)[0] == "Review"
+    assert addresses.classify(store,[])[0] == "No result"
+    addresses.crosscheck(points, choices, [dict(Address="123 Main Street", Zip_Code="43201", Latitude=40.1, Longitude=-82.4)])
+    assert addresses.classify(store,choices[0])[0] == "Reliable"
