@@ -64,6 +64,13 @@ const assert=require('node:assert/strict')
       [/Deferred WOs available/,'deferred']]) {
     const response=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/managed-'+endpoint)
     await p.getByRole('button',{name}).first().click()
+    if (endpoint==='stores') {
+      await p.getByRole('region',{name:'Managed stores by area'}).waitFor()
+      await p.locator('.leaflet-marker-icon[title="Store 101"]').first().waitFor()
+      await p.getByText('1 of 2 matching stores mapped · 1 without usable coordinates').waitFor()
+      await p.locator('a[href*="managed-map?"][href*="reporting_manager=2"][href*="format=xlsx"]').waitFor()
+      await button('View store directory').click()
+    }
     const result=await response
     assert.equal(result.status(),200)
     assert.equal(new URL(result.url()).searchParams.get('reporting_manager'),'2')
@@ -114,6 +121,14 @@ const assert=require('node:assert/strict')
   await p.getByRole('button',{name:target}).first().click()
   await p.getByText(title,{exact:true}).first().waitFor()
   assert.ok(!p.url().includes('/legacy'))
+  if (title==='Stores across managed areas') {
+    await p.getByRole('region',{name:'Managed stores by area'}).waitFor()
+    await p.locator('.leaflet-marker-icon[title="Store 101"]').first().waitFor()
+    assert.equal(await label('Workspace').inputValue(),'3')
+    assert.equal(await p.getByText(/workspace (?:data is temporarily |is )?unavailable/i).count(),0)
+    await button('Back to comparison').click()
+    await p.getByText('Managed area comparison',{exact:true}).waitFor()
+  }
   await back()
  }
  await button('Manager roll-up report').click()

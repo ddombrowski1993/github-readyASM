@@ -2716,6 +2716,7 @@ def test_managed_store_rollup_filters_exports_and_scope(api_environment):
     route = "/api/managed-stores"
     with api_environment.begin() as connection:
         connection.exec_driver_sql("""
+            alter table fp_member.stores drop column service_type;
             update fp_member.stores set city='Dayton', state='OH' where id=1;
             insert into fp_member.stores (store_number, store_name, city, state, active, created_at, updated_at)
             values ('4077', 'Managed unassigned store', 'Toledo', 'OH', true, now(), now());
@@ -2734,6 +2735,7 @@ def test_managed_store_rollup_filters_exports_and_scope(api_environment):
             assert response.is_success, response.text
             data = response.json()
             assert data["totals"]["stores"] == (2 if user == "manager" else 3)
+            assert next(row for row in data["rows"] if row["city"] == "Dayton")["service_type"] == "Standard"
             assert points.json()["total"] == data["totals"]["stores"]
             assert points.json()["totals"]["pmt"] == 1
             assert "Managed Email" not in points.text and "Managed S Number" not in points.text
@@ -2765,6 +2767,15 @@ def test_managed_store_rollup_filters_exports_and_scope(api_environment):
             workbook = load_workbook(BytesIO(client.get(route, params={**filters, "format": "xlsx"}).content))
             header, row = list(workbook.active.values)
             assert dict(zip(header, row))["store_number"] == "4077"
+            if user == "admin":
+                with api_environment.begin() as connection:
+                    connection.exec_driver_sql("""
+                        insert into fp_member.stores (store_number, latitude, longitude, active, created_at, updated_at)
+                        select n::text, 40 + n / 1000.0, -82, true, now(), now() from generate_series(1, 80) n
+                    """)
+                scoped = client.get(assignment_map, params={"reporting_manager": "2"}).json()
+                assert len(scoped["rows"]) == scoped["total"] == 82
+                assert client.get(assignment_map).json()["total"] == 83
 
 
 def test_store_related_records_and_attachments_are_scoped(api_environment):

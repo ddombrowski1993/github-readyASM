@@ -8,6 +8,8 @@ import { ManagedStores, ManagedEmployees, Pending, PmtTrend, useResource } from 
 import { Grid, ManagedFollowups, ManagedDeferred, Pager } from './workflows'
 import ManagedAccountSummary from './ManagedAccountSummary'
 
+const ManagedMap = React.lazy(() => import('./ManagedMap'))
+
 const sections = {
   'Managed area breakdown': ['Active Stores', 'Brand Scheduled Today', 'Brand Completed This Week',
     'Calibration Scheduled Today', 'Calibration Completed This Week', 'Brand Delayed', 'Calibration Delayed',
@@ -110,9 +112,12 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
   const { distinct, unnumbered, totals: t } = data
   const [registerName, setDetail] = useState('')
   const [schedule, setSchedule] = useState(null)
+  const [showMap, setShowMap] = useState(true)
+  const canMap = enabled('Areas & Maps')
   const Register = registers[registerName]
   const managed = (page, schedule = null) => () => {
-    if (!manager) return navigate(page, '', { managed: true, schedule })
+    if (!manager && !(page === 'Stores' && canMap)) return navigate(page, '', { managed: true, schedule })
+    setShowMap(true)
     setSchedule(schedule)
     setDetail(page)
   }
@@ -120,13 +125,18 @@ function Overview({ data, navigate, openArea, manager, onExpired, workspace }) {
     const [start,end] = data.periods[period]
     return managed('View Schedule', { start, end, status, work_type: service === 'Brand' ? 'Brand Enhancement' : service })
   }
-  if (manager && Register) return <>
+  const scope = manager ? { reporting_manager: manager } : {}
+  const storeViews = registerName === 'Stores' && canMap
+  if (Register && (manager || storeViews)) return <>
     <div className="filterbar"><Button onClick={() => setDetail('')}>Back to comparison</Button>
-      <strong>{data.managers[manager]} · {registerName}</strong></div>
+      <strong>{manager ? data.managers[manager] : 'All managed areas'} · {registerName}</strong>
+      {storeViews && <Button onClick={() => setShowMap(!showMap)}>{showMap ? 'View store directory' : 'View store map'}</Button>}</div>
     <React.Suspense fallback={<p role="status">Loading managed records…</p>}>
-      <Register scope={{ reporting_manager: manager }} onExpired={onExpired} workspace={workspace}
+      {storeViews && showMap
+        ? <ManagedMap workspace={workspace} onExpired={onExpired} scope={scope} fromManager />
+        : <Register scope={scope} onExpired={onExpired} workspace={workspace}
         navigate={navigate} manager={manager} preset={registerName === 'View Schedule' ? schedule :
-          { scope: 'managed', type: 'Manager Roll-Up' }} initial={{ scope: 'managed' }} />
+          { scope: 'managed', type: 'Manager Roll-Up' }} initial={{ scope: 'managed' }} />}
     </React.Suspense>
   </>
   const total = key => distinct[key] + (unnumbered[key] || 0)

@@ -17,11 +17,11 @@ from src.store_service_rules import NON_FIELD_SERVICE_TYPES, STORE_SERVICE_TYPES
 TEXT_FIELDS = {"store_name": 200, "address": 255, "city": 120, "state": 20, "zip": 20,
                "market": 120, "district": 120, "area": 120, "store_status": 80, "priority": 40, "notes": 8000}
 
-STORE_LIST = """
+_STORE_LIST_SQL = """
     select s.id, s.store_number, s.store_name, s.address, s.city, s.state, s.zip, s.latitude, s.longitude,
            p.full_name as assigned_pmt, b.full_name as assigned_brand, c.full_name as assigned_calibration,
            pt.team_name as pmt_team, bt.team_name as brand_team, ct.team_name as calibration_team,
-           coalesce(s.service_type, 'Standard') as service_type, s.store_status, s.priority, s.notes,
+           coalesce({service_type}, 'Standard') as service_type, s.store_status, s.priority, s.notes,
            s.area, s.active
     from stores s
     left join employees p on p.id = s.assigned_pmt_employee_id
@@ -31,6 +31,11 @@ STORE_LIST = """
     left join teams bt on bt.id = s.assigned_brand_team_id
     left join teams ct on ct.id = s.assigned_calibration_team_id
 """
+
+STORE_LIST = _STORE_LIST_SQL.format(service_type="s.service_type")
+# Older managed workspaces predate service_type. Read the optional key without
+# requiring a schema upgrade in every area to open the combined directory.
+_MANAGED_STORE_LIST = _STORE_LIST_SQL.format(service_type="to_jsonb(s)->>'service_type'")
 
 EXPORT_COLUMNS = """id, store_number, store_name, address, city, state, zip, latitude, longitude,
     assigned_pmt, assigned_brand, assigned_calibration, pmt_team, brand_team, calibration_team,
@@ -86,7 +91,7 @@ def managed_store_queue(engine, accounts, user_id, query, params):
 
     columns = EXPORT_COLUMNS.removeprefix("id, ")
     frame, unavailable = managed_workspace_frame(
-        engine, accounts, user_id, f"select {columns} from ({STORE_LIST}) as stores where active order by store_number",
+        engine, accounts, user_id, f"select {columns} from ({_MANAGED_STORE_LIST}) as stores where active order by store_number",
         {"stores", "employees", "teams"},
     )
     filters = {"owner": "Managed Area", "city": "city", "state": "state"}

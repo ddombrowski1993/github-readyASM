@@ -16,7 +16,7 @@ const owner = row => row['Managed Area']
 const describe = row => [owner(row), row.address, [row.city, row.state].filter(Boolean).join(', '),
   ...Object.values(services).map(([name, key]) => name + ' · ' + (row[key] || 'Unassigned'))]
 
-export default function ManagedMap({ workspace, onExpired }) {
+export default function ManagedMap({ workspace, onExpired, scope = {}, fromManager = false }) {
   const [filters, setFilters] = useState(initial)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
@@ -25,7 +25,8 @@ export default function ManagedMap({ workspace, onExpired }) {
     const timer = setTimeout(() => setQuery(search), 250)
     return () => clearTimeout(timer)
   }, [search])
-  const params = new URLSearchParams({ ...filters, q: query })
+  const request = { ...filters, q: query, ...scope }
+  const params = new URLSearchParams(request)
   const result = useResource(query === search ? 'managed-map?' + params : null, onExpired)
   const { data, error } = result
   const change = key => value => {
@@ -40,8 +41,10 @@ export default function ManagedMap({ workspace, onExpired }) {
   const counts = new Map()
   for (const row of mapped) counts.set(owner(row), (counts.get(owner(row)) || 0) + 1)
   const color = row => colors[owner(row)]
-  return <ToolPage group="managed_map" workspace={workspace} filters={{...filters, q:query}}>
-  <Panel action={<ToolAction name="assignments" disabled={!data || search!==query}/>} title="Managed area assignments" subtitle="Read-only comparison. Return to the workspace map to edit assignments.">
+  return <ToolPage group="managed_map" workspace={workspace} filters={request}>
+  <Panel action={<ToolAction name="assignments" disabled={!data || search!==query}/>} title={fromManager ? 'Stores across managed areas' : 'Managed area assignments'}
+    subtitle={fromManager ? 'Each active store record is included, even when areas share a store number. Select a marker to see assignments.' :
+      'Read-only comparison. Return to the workspace map to edit assignments.'}>
     <div className="filterbar">
       <Select label="Work group" value={filters.service} onChange={change('service')}
         options={Object.entries(services).map(([value, [label]]) => ({ value, label }))} />
