@@ -1,3 +1,4 @@
+import { ServiceForm } from './ServiceDrafts'
 import React, { useEffect, useState } from 'react'
 import { ClipboardCheck, Download } from 'lucide-react'
 import { Pending, post, useResource } from './live'
@@ -74,7 +75,7 @@ function OwnerDetails({ data, base, group, owner, revision, onExpired, onSaved }
     <ul>{Object.entries(data.services).map(([key, label]) => {
       const expected = totals[key + '_expected']
       const completed = totals[key + '_applicable_completed']
-      return <li key={key}>{label} · {completed} / {expected} ({expected ? (completed / expected * 100).toFixed(1) : '0.0'}%) · {totals[key + '_remaining']} remaining</li>
+      return <li key={key}>{label} · {completed} / {expected} ({expected ? (completed / expected * 100).toFixed(1) + '%' : 'Not applicable'}) · {totals[key + '_remaining']} remaining</li>
     })}</ul>
     <p>{totals.applicable_services_completed} / {totals.expected_services} applicable services complete</p>
     <Completion data={data} base={base} scopedStores={stores} onExpired={onExpired} onSaved={onSaved} />
@@ -285,12 +286,14 @@ export function Completion({ data, base, selectedStore, scopedStores, onExpired,
         : `Saved ${result.created.length} new service completions.`
       setNotice({ text })
       onSaved(text)
+      return true
     } catch (failure) {
       if (failure.status === 401) onExpired()
       else setNotice({ error: true, text: failure.message })
     } finally { setBusy(false) }
   }
   const corrections = data.corrections.filter(record => record.store_id === row?.id)
+  const identity = data.year + ':' + row?.id
   return <Panel title={selectedStore ? 'Selected store service changes' : 'Find a store and log BET service'}>
     {!selectedStore && <div className="filterbar">
       <label className="select-control">Store number<input onChange={event => {
@@ -303,7 +306,8 @@ export function Completion({ data, base, selectedStore, scopedStores, onExpired,
     {query && !row && <p>No active store matches that number.</p>}
     {row && <Panel title={'Store ' + row.store_number} subtitle={row.owner_label}>
       {!row.bet_assigned && <p>Assign this store in Areas &amp; Maps before logging completed work.</p>}
-      <form className="filterbar" key={row.id + ':' + row.total_services_completed} onSubmit={event => submit(event, false)}>
+      <ServiceForm key={identity + ':' + row.total_services_completed} identity={identity + ':log'}
+        busy={busy} save={event => submit(event, false)}>
         {Object.entries(data.services).map(([key, label]) => <label key={key}>
           <input type="checkbox" name="services" value={key} disabled={row[key + '_complete'] || !row[key + '_applicable']}
             defaultChecked={row[key + '_complete']} /> {label} · {status(row, key)}
@@ -321,16 +325,16 @@ export function Completion({ data, base, selectedStore, scopedStores, onExpired,
           <label className="select-control">Override reason<input name="override_reason" maxLength={3000} /></label>
         </details>}
         <Button type="submit" variant="primary" disabled={busy || !row.bet_assigned || !row.remaining_services}>Save service completion</Button>
-      </form>
+      </ServiceForm>
       {!!corrections.length && <details><summary>Undo or correct completion</summary>
-        <form className="filterbar" onSubmit={event => submit(event, true)}>
-          <label className="select-control">Completion to correct<select aria-label="Completion to correct" name="completion">
+        <ServiceForm key={identity} identity={identity + ':void'} busy={busy} save={event => submit(event, true)}>
+          <label className="select-control">Completion to correct<select aria-label="Completion to correct" name="completion" required>
             {corrections.map(record => <option key={record.id} value={record.id}>{data.services[record.type]} · {record.date}</option>)}
           </select></label>
           <label className="select-control">Correction reason<input name="reason" required maxLength={1000} /></label>
           <label><input type="checkbox" name="confirmed" required /> Confirm this completion should be voided</label>
           <Button type="submit" disabled={busy}>Void completion</Button>
-        </form>
+        </ServiceForm>
       </details>}
     </Panel>}
   </Panel>

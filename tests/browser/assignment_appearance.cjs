@@ -6,6 +6,15 @@ const origin = 'http://127.0.0.1:' + Number(process.argv[2])
   try {
     const page = await browser.newPage({viewport:{width:1360,height:910}})
     page.setDefaultTimeout(30000)
+    // Record actual Leaflet drawing calls in addition to checking exported colors.
+    await page.addInitScript(() => {
+      window.boundaryStrokes = new Set()
+      const stroke = CanvasRenderingContext2D.prototype.stroke
+      CanvasRenderingContext2D.prototype.stroke = function (...args) {
+        if (this.canvas.closest('.leaflet-overlay-pane')) window.boundaryStrokes.add(this.strokeStyle)
+        return stroke.apply(this,args)
+      }
+    })
     const errors = []
     page.on('pageerror',e=>errors.push(e.message))
     await page.route('https://**', r=>r.abort())
@@ -31,6 +40,15 @@ const origin = 'http://127.0.0.1:' + Number(process.argv[2])
     const initial = await size()
     const colors = await Promise.all([101,102,103,104].map(color))
     assert.equal(new Set(colors).size,4)
+    await page.waitForFunction(pair=>pair.every(color=>window.boundaryStrokes.has(color)),colors.slice(0,2))
+    for (const [index,name] of ['Field Technician','Second PMT'].entries()) {
+      const swatch = await button(name).locator('i').evaluate(element=>{
+        const context=document.createElement('canvas').getContext('2d')
+        context.fillStyle=getComputedStyle(element).backgroundColor
+        return context.fillStyle
+      })
+      assert.equal(swatch,colors[index])
+    }
     assert.equal(colors[2],'#000000')
     assert.equal(await page.locator('.field-map-dot.target').count(),2)
     assert.equal((await options('Technician')).length,4)

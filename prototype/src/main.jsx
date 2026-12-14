@@ -1,3 +1,4 @@
+import { ServiceDrafts } from './ServiceDrafts'
 import {mayLeavePage} from './draftGuard'
 import { Availability, label as moduleLabel } from './availability'
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react'
@@ -481,8 +482,8 @@ function App() {
             initial={context} rememberView={rememberView} />
         </Suspense>}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
-        {page === 'Areas & Maps' && <WorkspaceMap key={workspace} workspace={workspace} role={session.user.role}
-          initialLayer={context?.layer || context?.view} showCoverage={Boolean(context?.layer)} rememberView={rememberView} onExpired={expire} />}
+        {page === 'Areas & Maps' && <ServiceDrafts key={workspace}><WorkspaceMap workspace={workspace} role={session.user.role}
+          initialLayer={context?.layer || context?.view} showCoverage={Boolean(context?.layer)} rememberView={rememberView} onExpired={expire} /></ServiceDrafts>}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire}
           initial={context} rememberView={rememberView} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace}
@@ -502,7 +503,7 @@ function App() {
           <Landscaping key={workspace} workspace={workspace} onExpired={expire} initialView={context?.view} rememberView={rememberView} />
         </Suspense>}
         {page === 'Brand Enhancement' && <Suspense fallback={<div className="panel">Loading BET service tracker…</div>}>
-          <BetServices key={workspace} workspace={workspace} onExpired={expire} navigate={navigate} initial={context} rememberView={rememberView} />
+          <ServiceDrafts key={workspace}><BetServices workspace={workspace} onExpired={expire} navigate={navigate} initial={context} rememberView={rememberView} /></ServiceDrafts>
         </Suspense>}
 
         </>}
