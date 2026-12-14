@@ -12591,6 +12591,9 @@ def test_draft_route_sequences(api_environment, monkeypatch):
         assert client.get(base[:-1]).json()["saved_route"] == saved_route
         params["draft_version"] = updated["draft_version"]
         assert post("publish-review",saved_version=pending["version"]).status_code == 409
+        # Technician 2 has one stop. Removing this choice leaves all stops identical
+        # but changes protection against skipping overlaps.
+        assert post("publish-review",route_choices=params["route_choices"][:1]).status_code == 409
         assert post("publish-review",pending=custom).status_code == 400
         assert post(source_version="stale").status_code == 409
         expected = [row["store_number"] for row in route(updated)]
@@ -13408,3 +13411,44 @@ def test_disabled_module_http_routes(api_environment):
             assert client.get("/api/session").is_success
         print("Disabled module requests",count,"distinct",len(requests),"gates",len(gates),"unexpected",failures)
         assert not failures
+
+
+def test_pmt_legacy_draft_publication(api_environment):
+    """A pre-digest saved draft must still publish only its reviewed schedule."""
+    import json
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.pmt_planning import DAILY_LIMIT
+
+    seed_draft_routes(api_environment)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-planning/"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        params = {"start":"2030-03","end":"2030-04","default_target":2,"direction":"North to South",
+                  "mode":DAILY_LIMIT,"daily_limit":1,"technicians":[{"id":1},{"id":2}],"name":"Earlier draft"}
+
+        def post(operation, **extra):
+            return client.post(base + operation, json={**params, **extra})
+
+        generated = post("draft").json()
+        validated = post("save-route", source_version=generated["draft_version"],route_choices=[]).json()
+        record = validated["saved_route"]
+        record.pop("draft_version")
+        with api_environment.begin() as conn:
+            assert conn.execute(text("""update public.app_metadata set metadata_value=:saved
+                where metadata_key like 'hybrid.pmt.route.%' and metadata_value::jsonb->>'version'=:version"""),
+                {"saved":json.dumps(record), "version":record["version"]}).rowcount == 1
+        assert client.get(base[:-1]).json()["saved_route"] == record
+        restored = client.post(base+"draft",json=record["inputs"]).json()
+        assert restored["draft"] == generated["draft"]
+        # Manual-only drafts have no route choices. React sends their output digest.
+        params.update(saved_version=record["version"],draft_version=restored["draft_version"])
+        assert post("publish-review",draft_version="wrong").status_code == 409
+        assert post("publish-review",route_choices=[{"employee_id":1,"mode":"reverse"}]).status_code == 409
+        review = post("publish-review")
+        assert review.is_success, review.text
+        assert review.json()["draft"] == restored["draft"]
+        assert client.get(base[:-1]).json()["saved_route"] == record
+        assert post("publish-new-cycle",confirm=True,signature=review.json()["signature"]).is_success
+        assert client.get(base[:-1]).json()["saved_route"] is None

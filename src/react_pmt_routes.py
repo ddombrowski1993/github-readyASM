@@ -204,11 +204,16 @@ def check_publication(session, key, data, *, consume=False):
     prior = locked_draft(session, key, data)
     if not prior or unfinished(prior):
         raise TerritoryConflict("Finish every saved custom sequence before publishing this draft.")
-    # Old records predate the output digest. Their saved inputs remain authoritative.
-    matches = (data.get("draft_version") == prior["draft_version"] if prior.get("draft_version") else
-               all(data.get(field, []) == prior["inputs"].get(field, []) for field in
-                   ("route_choices", "edits", "source_version")))
-    if not matches:
+    digest = prior.get("draft_version")
+    if not digest:
+        # Rebuild older records with their actual saved inputs. A manual-only
+        # draft may have an output digest but no route choices or source field
+        # in the publication request.
+        from src.react_pmt_planning import draft_preview
+        digest = draft_preview(session, prior["inputs"])["draft_version"]
+    # Even identical stop orders can have different lock/overlap protections.
+    if (data.get("draft_version") != digest or
+            data.get("route_choices", []) != prior["inputs"].get("route_choices", [])):
         raise TerritoryConflict("Resume the saved route draft and review its exact stop order before publishing.")
     if consume:
         # Runs inside the publication transaction. A rejected publish rolls back this deletion.

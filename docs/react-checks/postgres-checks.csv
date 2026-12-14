@@ -275,3 +275,4 @@ test_map_technician_team_collision[PMT-False],PASSED,FAILED
 test_navigation_keyboard_browser,PASSED,FAILED
 test_reporting_drafts_browser,PASSED,"ERROR, FAILED"
 test_disabled_module_http_routes,PASSED,FAILED
+test_pmt_legacy_draft_publication,PASSED,FAILED
