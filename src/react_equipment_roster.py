@@ -5,6 +5,7 @@ import unicodedata
 from sqlalchemy import select
 
 from src import equipment_reporting as metrics
+from src import equipment_reporting_store as equipment_storage
 from src.models import Employee
 from src.territory_assignments import ROLE_MATCHES, employee_role_matches
 
@@ -99,3 +100,17 @@ def ranking(frame, mode):
     rows["technician_key"] = rows.directory_id.astype(int).astype(str)
     rows["technician"] = rows.directory_name
     return metrics.assignee_population(rows, mode)
+
+
+def schedule_reference(session, rows):
+    """Resolve imported schedule labels before grouping duplicate stores and months."""
+    resolve = resolver(session, equipment_storage.configuration(session))
+    names = {}
+    for label in {row["technician"] for row in rows}:
+        state, _, name = resolve(metrics.person_key(label))
+        # An ambiguous name cannot establish personal completion credit. Retain
+        # the assignment and make the uncertainty visible in every schedule view.
+        if state == "Ambiguous":
+            name = f"{label} (ambiguous assignment)"
+        names[label] = name or label
+    return [{**row, "technician": names[row["technician"]]} for row in rows]

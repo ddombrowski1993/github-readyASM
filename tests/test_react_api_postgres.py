@@ -13076,3 +13076,57 @@ def test_pmt_no_available_workdays(api_environment):
                                                    "default_target":31,"avoid_pto":False,"avoid_weekends":False,
                                                    "start":"2030-04","end":"2030-04"})
         assert overflow.status_code == 400 and "stops outside" in overflow.text
+
+
+def test_imported_schedule_identity_and_release_coverage(api_environment):
+    from src import react_workflows as reports
+    from src.equipment_reporting_store import save_configuration, reference
+
+    # Synthetic fall cycle. One person has two spellings in an imported reference,
+    # one scheduled technician has no facts and a different person finished store 303.
+    with reports.workspace_session(api_environment, "fp_member") as session:
+        session.connection().exec_driver_sql("""
+            update employees set full_name='Alex West', employee_number='AX12' where id=1;
+            update employees set full_name='Blair North' where id=2;
+            insert into employees(full_name,role,active,created_at,updated_at)
+            values ('Casey South','PMT',true,now(),now()), ('Dana East','PMT',true,now(),now()),
+                   ('Same Name','PMT',false,now(),now()), ('Same Name','PMT',true,now(),now());
+            update equipment_reporting_snapshots set cycle='2026-H2', as_of='2026-10-31', row_count=5 where id=1;
+            update equipment_reporting_work_orders set technician='A. West',technician_key='a. west',dispatched='Sept.';
+            insert into equipment_reporting_work_orders
+            (snapshot_id,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+             raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp)
+            select 1,wo,store,store,'PM',name,lower(name),true,'Area Manager','area manager','Regional Manager',
+                   'Director',status,status,'Ice Maker','','',release_label,'','','',''
+            from (values ('Earlier','202','Blair North','Accepted','August'),
+                         ('Other','303','AX12','Closed Complete','2026-09'),
+                         ('Unclear','505','Same Name','Closed Complete','09')) x(wo,store,name,status,release_label);
+            insert into equipment_reporting_references(kind,cycle,filename,imported_by,rows)
+            values ('schedule','2026 H2','fixture.csv','Fixture',
+                    '[{"store":"101","technician":"WEST, Alex","month":"2026-09-01"},
+                      {"store":"101","technician":"AX12","month":"2026-09-01"},
+                      {"store":"202","technician":"Blair North","month":"2026-08-01"},
+                      {"store":"303","technician":"Casey South","month":"2026-09-01"},
+                      {"store":"404","technician":"Dana East","month":"2026-09-01"},
+                      {"store":"505","technician":"Same Name","month":"2026-09-01"}]');
+        """)
+        save_configuration(session, {"aliases":{"alex west":"a. west"}})
+        session.flush()
+        snapshot = reports.reporting_snapshots(session)[0]
+        result = reports.equipment_planned_progress(session,snapshot,{},"reference",None,None,1)
+        assert result["coverage"]["scheduled_technicians"] == result["coverage"]["scheduled_stores"] == 5
+        assert result["coverage"]["unmatched_scheduled_stores"] == 1
+        stores = {row["store"]:row for row in result["stores"]}
+        assert stores["101"]["scheduled_technician"] == "Alex West"
+        assert stores["101"]["ambiguous_schedule"] is False
+        assert stores["101"]["assigned_completion"] == .5
+        assert stores["202"]["completion"] == 0
+        assert stores["303"]["completion"] == 1 and stores["303"]["assigned_completion"] is None
+        assert stores["404"]["completion"] is None
+        assert "ambiguous" in stores["505"]["scheduled_technician"] and stores["505"]["assigned_completion"] is None
+        info = reports.equipment_overview(session,snapshot,{},"",1,schedule_source="reference")
+        assert info["scheduled_evidence"]["Dana East"] == ["2026-09-01"]
+        alex = next(row for row in info["released_progress"] if row["technician"]=="Alex West")
+        assert alex["release_month"].startswith("2026-09") and alex["completion"] == pytest.approx(2/3)
+        assert info["totals"]["completion"] == pytest.approx(3/5)
+        assert len(reference(session,"2026 H2","schedule")) == 6

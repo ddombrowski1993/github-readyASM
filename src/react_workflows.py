@@ -496,7 +496,8 @@ def equipment_schedule_source(session, cycle, source):
         current = [run for run in runs if run.status.strip().casefold() in equipment_schedule.CURRENT_SCHEDULES]
         plan = equipment_schedule.read_schedules(session, current, cycle, labels=labels)
     elif source == "reference":
-        plan = equipment_schedule.reference_schedule(equipment_storage.reference(session, cycle, "schedule"))
+        rows = equipment_storage.reference(session, cycle, "schedule")
+        plan = equipment_schedule.reference_schedule(roster.schedule_reference(session, rows))
     else:
         run = next(run for run in runs if str(run.id) == source)
         plan = equipment_schedule.read_schedules(session, [run], cycle, labels=labels)
