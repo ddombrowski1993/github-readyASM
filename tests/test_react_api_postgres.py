@@ -6299,6 +6299,14 @@ def test_pmt_transfer_preserves_other_cycles(api_environment):
         before = visits()
         preview = compare().json()
         assert preview["impact"]["transferred"] == 1 and preview["impact"]["superseded"] == 0
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.equipment_reporting_snapshots
+                    (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+                values ('2035 H1','Full regional snapshot','Ohio','2035-01-02','Fixture','correction.xlsx','Data','correction',0,'{}','Validated')
+            """)
+        assert compare(apply=True, signature=preview["signature"]).status_code == 409
+        preview = compare().json()
         assert visits() == before
         assert compare(apply=True, signature=preview["signature"]).json() == preview["impact"]
         current, *other = visits()
@@ -6453,7 +6461,7 @@ def test_pmt_transfer_projection(api_environment, monkeypatch):
         book.close()
         assert state() == before
         with api_environment.begin() as conn:
-            conn.execute(text("update fp_member.schedule_items set schedule_date='2035-01-31' where id=4"))
+            conn.execute(text("update fp_member.schedule_items set schedule_date='2035-05-31' where id=4"))
         blocked = compare().json()
         assert blocked["overlaps"][0]["store_number"] == "303"
         assert blocked["overlaps"][0]["status"] == "Completed"
@@ -14626,3 +14634,72 @@ def test_filtered_dispatch(api_environment, monkeypatch):
                 update fp_member.schedule_items set schedule_date='2027-01-07' where store_id=1 and pmt_schedule_run_id=1;
             """)
         assert client.get(path).json()["visits"] == []
+
+
+def seed_departure(api_environment):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path = fp_member;
+            update pmt_schedule_runs set cycle_start='2035-01-01',cycle_end='2035-06-30';
+            update schedule_items set schedule_date='2035-01-10';
+            update stores set assigned_pmt_employee_id=2;
+            insert into stores(store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+            select (100+i)::text,2,true,now(),now() from generate_series(2,10) i;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            select 1,case when i=10 then date '2035-01-01' else date '2035-04-01' end,i,i,1,
+                1,'PMT','Scheduled',false,now(),now() from generate_series(2,10) i;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            select 1,date '2035-05-01',i-4,i,2,1,'PMT','Scheduled',false,now(),now() from generate_series(5,7) i;
+            insert into equipment_reporting_snapshots
+                (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+            values ('2035 H1','Full regional snapshot','Ohio','2035-02-02','Fixture','feb.xlsx','Data','feb',9,'{}','Validated');
+            insert into equipment_reporting_work_orders
+            select 2,'fixture-'||i,(100+i)::text,(100+i)::text,'PM','Field Technician','field technician',
+                true,'Ohio','ohio','Region','Director',outcome,outcome,'Ice Maker','','','January','','','',''
+            from generate_series(1,9) i cross join lateral
+                (select case when i<=4 then 'Closed Complete' else 'Accepted' end as outcome) s;
+        """)
+
+
+def test_departure_ten_obligations(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from concurrent.futures import ThreadPoolExecutor
+    from collections import Counter
+
+    seed_departure(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        scope = dict(employee=1, effective="2035-02-03")
+        assert client.post(path.replace("/3/","/4/"),json=scope).status_code == 403
+        scan = client.post(path,json=scope).json()
+        assert Counter(row["state"] for row in scan["rows"]) == {
+            "Completed":4, "Already scheduled":3, "Ready to schedule":2, "Missing evidence":1}
+        assert client.post(path,json=dict(scope,selected=[1])).status_code == 409
+        move = dict(scope,selected=[8,9])
+        preview = client.post(path,json=move).json()
+        assert [row["proposed_stop"] for row in preview["changes"]] == [1,2]
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=1 where id=8")
+        apply = dict(move,confirm=True,signature=preview["signature"])
+        assert client.post(path,json=apply).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=2 where id=8")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert sorted(pool.map(lambda _:client.post(path,json=apply).status_code,range(2))) == [200,409]
+        with api_environment.connect() as conn:
+            assert conn.scalars(text("""select id from fp_member.schedule_items
+                where pmt_schedule_run_id=1 and id<=10 and employee_id=2 order by id""")).all() == [8,9]
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='PMT remaining work reassigned'")) == 2
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_departure_browser(api_environment, monkeypatch):
+    seed_departure(api_environment)
+    run_browser_workflow(monkeypatch, "departure.cjs")

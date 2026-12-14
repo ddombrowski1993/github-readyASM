@@ -57,7 +57,7 @@ const tools = [
   ['Areas & Maps','Fix assignments · PMT','pmt'], ['Areas & Maps','Fix assignments · BET','bet'],
   ['Areas & Maps','Fix assignments · Calibration','calibration'],
   [pmt,'Reverse route or create a custom route',null,'PMT draft route editing'],
-  ['Published schedules','PMT · Download Excel or PDF'], ['Schedule reconciliation','Schedule reconciliation · Review Assignment Changes'],
+  ['Published schedules','PMT · Download Excel or PDF'], ['Schedule reconciliation','Schedule reconciliation · Review Schedule Changes · Review Assignment Changes'],
   ['Carryover & Backlog','PMT · Carryover & Backlog'], ['Report generation','Report downloads · PDF and Excel'],
   ['Call-Off & PTO','Record a call-off or PTO'], ['Manager tools','Claim or release accounts','claims'],
 ]

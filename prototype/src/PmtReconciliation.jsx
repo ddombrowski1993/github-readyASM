@@ -1,3 +1,5 @@
+import DepartureReview from './DepartureReview'
+import SectionActions from './SectionActions'
 import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import React, { useState } from 'react'
@@ -178,7 +180,7 @@ export function PackagePreview({data}) {
   </>
 }
 
-export default function PmtReconciliation({ workspace, initialRun = '', rememberRun, navigate, onExpired }) {
+export default function PmtReconciliation({ workspace, departing, initialRun = '', rememberRun, navigate, onExpired }) {
   const enabled = useEnabled()
   const local = new Date()
   const today = new Date(local.getTime() - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
@@ -267,7 +269,13 @@ export default function PmtReconciliation({ workspace, initialRun = '', remember
     } finally { setBusy(false) }
   }
   return <>
-    <Panel title="Review schedule discrepancies" subtitle="Compare saved PMT stops with current store assignments and identify work that needs attention.">
+    <SectionActions title="Review Schedule Changes" status="Schedule reconciliation · PMT" help={<>
+      <p>Use this after a technician leaves or assignments change. Choose the published schedule and effective date, then select Scan for conflicts.</p>
+      <p>For example, if store 321 changed hands, select its transfer and use Preview repair. Review both technicians’ routes and any additional changes from rebuilding them.</p>
+      <p>Scanning and previewing leave the plan unchanged. Apply selected changes revises the published schedule and saves a snapshot. Completed stops stay protected.</p>
+      <Button destination="Carryover & Backlog" navigate={navigate}>Review earlier unfinished work</Button>
+    </>}>
+      <h4>Choose schedule</h4>
       <div className="filterbar">
         <Select label="Assignment effective date" value={preset} disabled={busy} onChange={value => {
           setDate(data?.diagnostics.effective_date || today); setPreset(value); resetComparison()
@@ -285,13 +293,23 @@ export default function PmtReconciliation({ workspace, initialRun = '', remember
           }))]} />
         <label className="checkbox-row"><input type="checkbox" disabled={busy} checked={allDates}
           onChange={event => { setAllDates(event.target.checked); resetComparison() }} /> Scan all dates</label>
-        <Button disabled={busy} onClick={() => { resetComparison(); setRevision(value => value + 1) }}>Refresh assignments and rescan</Button>
+        <Button variant={selection.length ? 'secondary' : 'primary'} disabled={busy || !data && !error}
+          onClick={() => { resetComparison(); setRevision(value => value + 1) }}>Scan for conflicts</Button>
       </div>
+      {run && data && enabled('equipment') && enabled('Published schedules') && <DepartureReview
+        key={run + ':' + data.diagnostics.effective_date} workspace={workspace} run={run} initial={departing}
+        effective={data.diagnostics.effective_date} navigate={navigate} onExpired={onExpired}
+        refreshed={(count,owner) => {
+          resetComparison()
+          setResult(<>{count} visits moved. <Button onClick={() => navigate('Published schedules',run,
+            {route:{progress:true,employee:String(owner)}})}>Review updated route</Button></>)
+          setRevision(value => value+1)
+        }}/>}
       {data && <ScanSummary data={data} />}
       <div className="filterbar">
         <small>Scanning all dates includes earlier unfinished work. Only eligible transfers on published plans can be applied.</small>
       </div>
-    </Panel>
+    </SectionActions>
     {result && <p role="status">{result}</p>}
     {error || !data ? <Pending error={error} /> : <>
       <Panel title="Reconciliation workbook" subtitle="Download conflicts, schedule gaps, affected technicians, and the original color legend.">
@@ -329,14 +347,14 @@ export default function PmtReconciliation({ workspace, initialRun = '', remember
         <div className="filterbar">
           <label className="select-control">Monthly target <input type="number" min={1} max={50} value={target} disabled={busy}
             onChange={event => { setTarget(event.target.value); choose(selection) }} /></label>
-          <Button onClick={() => compare()} disabled={busy || !data.preview_available || !selection.length || !Number.isInteger(Number(target)) || target < 1 || target > 50}>Preview selected changes</Button>
+          <Button variant={selection.length && !comparison ? "primary" : "secondary"} onClick={() => compare()} disabled={busy || !data.preview_available || !selection.length || !Number.isInteger(Number(target)) || target < 1 || target > 50}>Preview repair</Button>
         </div>
         {comparison && <Panel title="Proposed schedule changes">
           <p>{selection.length} selected · {comparison.compare.filter(row => row.change_status !== 'No change').length} changed or resequenced · {comparison.protected.length} protected PMTs · {comparison.compare.length} rows compared</p>
           <p className="thresholds">{comparison.impact.transferred} transfers · {comparison.impact.rebuilt_rows} rebuilt stops · {comparison.impact.superseded} superseded · {comparison.impact.rebuild_overflow} in overflow</p>
           <p>Review both technicians’ routes. The rebuild uses current assignments and can change stops you did not select.</p>
           {!!comparison.overlaps.length && <>
-            <p role="alert">Resolve these same-month overlaps before applying transfers. Completed work stays protected.</p>
+            <p role="alert">Resolve these possible duplicate visits across the PMT cycle before applying transfers. Completed work stays protected.</p>
             <Grid rows={comparison.overlaps} columns={{ store_number: 'Store', technician: 'Technician',
               schedule_date: 'Existing date', status: 'Status', saved_schedule: 'Schedule', run_id: 'Run ID' }} />
             {enabled('PMT Monthly Scheduler') && <Button disabled={busy} onClick={() => navigate('PMT Monthly Scheduler', run)}>Review published schedule</Button>}
@@ -362,7 +380,11 @@ export default function PmtReconciliation({ workspace, initialRun = '', remember
           {!!comparison.compare.length && !comparison.overlaps.length && <>
             <label className="checkbox-row"><input type="checkbox" checked={confirmed}
               onChange={event => setConfirmed(event.target.checked)} /> Confirm the reviewed schedule changes</label>
-            <Button variant="primary" onClick={() => compare(true)} disabled={!confirmed || busy}>Apply selected transfers</Button>
+            <p>Applying revises the published schedule and saves a recovery snapshot. Review all affected stops before confirming.</p>
+            <div className="filterbar">
+              <Button disabled={busy} onClick={() => choose(selection)}>Cancel preview</Button>
+              <Button variant="primary" onClick={() => compare(true)} disabled={!confirmed || busy}>Apply selected changes</Button>
+            </div>
           </>}
         </Panel>}
       </Panel>

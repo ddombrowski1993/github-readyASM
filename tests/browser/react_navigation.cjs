@@ -113,7 +113,7 @@ const pages = [
           await page.locator('main h1, main h2').first().waitFor()
           await page.locator('main .loading:visible').first().waitFor({state:'hidden'})
         } catch (error) {
-          console.error(user, name, errors, (await page.locator('main').innerText()).slice(0,180))
+          console.error(user, name, errors, await page.locator('main .loading:visible').evaluateAll(nodes=>nodes.map(n=>[n.previousElementSibling?.outerHTML.slice(0,150),n.nextElementSibling?.outerHTML.slice(0,150),n.closest("details")?.id])))
           throw error
         }
         if(name==='Getting Started'){
@@ -141,7 +141,7 @@ const pages = [
       // Independent PMT switches now own local destinations inside Schedule Planning.
       for (const [source,action,id] of [
         ['PMT Monthly Scheduler','Published schedules','Published schedules'],
-        ['Published schedules','Review Assignment Changes','Schedule reconciliation'],
+        ['Published schedules','Review Schedule Changes','Schedule reconciliation'],
         ['PMT Monthly Scheduler','Carryover & Backlog','Carryover & Backlog'],
       ]){
         await page.goto('http://127.0.0.1:'+Number(process.argv[2])+'/?workspace=3&page='+encodeURIComponent(source))

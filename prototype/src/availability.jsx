@@ -14,7 +14,7 @@ export const names = {
   'Brand Enhancement': 'BET Service Tracker', Weather: 'Weather Outlook',
   'Report generation': 'Generate Reports', 'Manager tools': 'Manager Tools',
   'Admin controls': 'Admin Controls', 'My profile': 'My Profile', Help: 'Help & How To',
-  'Published schedules': 'Published Schedules', 'Schedule reconciliation': 'Review Assignment Changes',
+  'Published schedules': 'Published Schedules', 'Schedule reconciliation': 'Review Schedule Changes',
   'Territory scenarios': 'Planning Scenarios',
 }
-export const pageKey = value => Object.keys(names).find(key => names[key] === value) || value
+export const pageKey = value => value === 'Review Assignment Changes' ? 'Schedule reconciliation' : Object.keys(names).find(key => names[key] === value) || value

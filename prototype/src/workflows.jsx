@@ -878,7 +878,7 @@ function ScheduleRun({ workspace, run, base, route, rememberRun, navigate, onExp
         <Button onClick={()=>navigate('PMT Monthly Scheduler',run.id,{route:{employee:technician,month:range.start?.slice(0,7)}})}>Edit scheduled dates and stop order</Button>
         <Button onClick={()=>navigate('PMT Monthly Scheduler',run.id,{view:'download'})}>Download Schedule</Button>
       </>}
-      {enabled('Schedule reconciliation') && <Button onClick={()=>navigate('Schedule reconciliation',run.id)}>Review Assignment Changes</Button>}
+      {enabled('Schedule reconciliation') && <Button onClick={()=>navigate('Schedule reconciliation',run.id)}>Review Schedule Changes</Button>}
       <Button destination="Carryover & Backlog" navigate={navigate}>Carryover &amp; Backlog</Button>
     </div>}
     {published && (review.data ? <Suspense fallback={<Pending />}>
@@ -896,6 +896,8 @@ function ScheduleRun({ workspace, run, base, route, rememberRun, navigate, onExp
       }}
         options={[{ value: '', label: 'All' }, ...people.values()]} />
       {published && enabled('equipment') && <Button variant="primary" onClick={() => setProgress(!progress)}>{progress ? 'Back to saved stops' : 'Remaining work'}</Button>}
+      {progress && technician && enabled('Schedule reconciliation') && <Button
+        onClick={() => navigate('Schedule reconciliation',run.id,{departing:technician})}>Reassign remaining work</Button>}
       {!progress && <Button onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide route map' : 'Show route map'}</Button>}
     </div>
     {!valid ? <p role="alert">Choose an end date on or after the start date.</p> : !data ? <Pending error={error} /> : <>
@@ -1695,7 +1697,7 @@ export function EquipmentReporting({ workspace, onExpired, initial, rememberView
           if (history) { history.open = true; history.scrollIntoView() }
         }}>Compare with previous report</Button> : <p>First report in this series establishes a baseline.</p>}
       </div>}
-      {enabled('Published schedules') && <ScheduleProgressLink key={snapshot.id} workspace={workspace} imported={receipt?.id === snapshot.id}
+      {enabled('Published schedules') && <ScheduleProgressLink key={'progress-' + snapshot.id} workspace={workspace} imported={receipt?.id === snapshot.id}
         snapshot={snapshot} navigate={navigate} onExpired={onExpired} />}
       <EquipmentReferenceImport key={snapshot.id} path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
         importing={importing} setPending={setReferencePending} setBusy={setReferenceBusy} busy={referenceBusy}
@@ -2883,7 +2885,7 @@ function EquipmentSnapshotHistory({ path, snapshot, snapshots, filters, onExpire
     {peers.length ? <Select label="Comparison snapshot" value={peer}
       options={[{ value: '', label: 'Choose a snapshot' }, ...peers.map(row => ({ value: String(row.id), label: `${row.date} · #${row.id}` }))]}
       onChange={setPeer} /> : <p>No earlier snapshot is available for this cycle and scope.</p>}
-    {peer && (data ? <>
+    {expanded && peer && (data ? <>
       <div className="filterbar">
         <Select label="Comparison technician" value={technician} onChange={setTechnician}
           options={[{ value: '', label: 'All technicians' }, ...data.filters.technician.filter(Boolean)]} />

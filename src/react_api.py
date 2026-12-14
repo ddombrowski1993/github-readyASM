@@ -2497,6 +2497,51 @@ async def pmt_reconciliation_compare(request):
         raise ApiError(409, str(error)) from None
 
 
+async def departure_review(request):
+    require_origin(request)
+    payload = await json_payload(request, limit=16384)
+    return await run_in_threadpool(departure_response, request, payload)
+
+
+def departure_response(request, payload):
+    from src.pmt_carryover import lock_import_writes
+    from src.react_pmt_departure import departure_review, apply_departure
+    from src.models import PMTScheduleRun
+
+    actor, slug, schema = workspace_context(request)
+    try:
+        effective = date.fromisoformat(payload.get("effective"))
+    except (TypeError, ValueError):
+        raise ApiError(400, "Choose an effective date.") from None
+    employee = payload.get("employee")
+    selected = payload.get("selected", [])
+    if (type(employee) is not int or not 0 < employee <= 2147483647 or not isinstance(selected, list)
+            or len(selected) > 500 or any(type(i) is not int or i <= 0 for i in selected)
+            or len(set(selected)) != len(selected)):
+        raise ApiError(400, "Choose the departing employee and up to 500 distinct stops.")
+    apply = payload.get("confirm") is True
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        if apply:
+            actor = confirm_workspace_access(request, session, actor, slug)
+            lock_import_writes(session)
+            session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_import'))"))
+            session.execute(text("lock table schedule_items, pmt_schedule_runs, employees, stores, calloff_pto in share row exclusive mode"))
+        run = session.get(PMTScheduleRun, request.path_params["run"])
+        if not run or run.status.strip().lower() != "published":
+            raise ApiError(404, "Choose a published schedule.")
+        try:
+            review = departure_review(session, run, employee, effective, selected)
+        except ValueError as exc:
+            raise ApiError(409, str(exc)) from None
+        if not apply:
+            return safe_json(review)
+        if not selected or payload.get("signature") != review["signature"]:
+            raise ApiError(409, "A current preview is required. Scan again.")
+        result = apply_departure(session, run, review, actor["username"], effective)
+        session.commit()
+        return safe_json(result)
+
+
 def reconciliation_preview_available(session):
     return bool(session.scalar(text("select has_database_privilege(current_database(), 'TEMP')")))
 
@@ -2527,6 +2572,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
             raise ApiError(503, "Reconciliation preview needs PostgreSQL temporary table access. No changes saved.")
         if transfer:
             lock_import_writes(session)
+            session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_import'))"))
             session.execute(text("""
                 select si.id from schedule_items si join stores s on s.id = si.store_id
                 where si.id = any(:stops) order by si.id for update of si, s
@@ -2564,8 +2610,11 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
                 raise ApiError(409, "Workspace changed. Refresh the reconciliation scan.")
             display = {key: workflows.json_records(frame) for key, frame in preview.items()}
             reviewed = eligible.loc[eligible["schedule_item_id"].isin(selected)]
+            from src.pmt_evidence import sources
+            affected = set(reviewed["pmt_schedule_run_id"])
+            versions = sorted({s["id"] for run in runs if run["id"] in affected for s in sources(session, run)})
             fingerprint = sha256(json.dumps([
-                str(start), identifier, target, workflows.json_records(reviewed), display, projected,
+                schema, versions, str(start), identifier, target, workflows.json_records(reviewed), display, projected,
             ], sort_keys=True).encode()).hexdigest()
             if export_signature is not None:
                 if fingerprint != export_signature:
@@ -5248,6 +5297,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/map/history", map_history),
         Route("/api/workspaces/{workspace}/map/{operation}/{territory:int}", map_edit, methods=["POST"]),
         Route("/api/workspaces/{workspace}/map/{operation}", map_edit, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/pmt-reconciliation/{run:int}/departure", departure_review, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-reconciliation/{run:int}/history", pmt_reconciled_schedule_report),
         Route("/api/workspaces/{workspace}/pmt-reconciliation/compare", pmt_reconciliation_compare, methods=["POST"]),
         Route("/api/workspaces/{workspace}/pmt-reconciliation", pmt_reconciliation_scan),

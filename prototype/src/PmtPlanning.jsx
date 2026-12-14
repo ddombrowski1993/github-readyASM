@@ -84,7 +84,7 @@ function WorkspacePlanning({ workspace, area, navigate, intent, initialRun = '',
         {enabled('PMT assignment import') && <Button onClick={() => setAssigning(!assigning)}>{assigning ? 'Close assignments' : 'Import PMT assignments'}</Button>}
         {enabled('PMT schedule import') && <Button onClick={() => setImporting(!importing)}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>}
         {enabled('Carryover & Backlog') && <Button onClick={() => setRotation(!rotation)}>{rotation ? 'Close rotation review' : 'Rotation gaps'}</Button>}
-        {enabled('Schedule reconciliation') && <Button onClick={()=>navigate('Schedule reconciliation',initialRun)}>Review Assignment Changes</Button>}</div>} />
+        {enabled('Schedule reconciliation') && <Button onClick={()=>navigate('Schedule reconciliation',initialRun)}>Review Schedule Changes</Button>}</div>} />
     {published && <div className="filterbar">
       <strong>Saved plan #{published}</strong>
       {enabled('Published schedules') && <Button variant="primary" onClick={() => navigate('Published schedules', published)}>Review and export saved plan</Button>}

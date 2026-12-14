@@ -1,6 +1,6 @@
 """Preview reconciliation with the original transfer writer, including both route rebuilds."""
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import date
 from functools import lru_cache, partial
 
 import pandas as pd
@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.database import _quote_identifier
-from src.pmt_planning import add_months, first_workday
+from src.pmt_planning import first_workday
 from src.pmt_reconciliation import apply_transfers
 from src.pmt_schedule_reader import month_label, read_query, PMT_COMPLETED_STATUSES, PMT_CANCELED_STATUSES
 from src.pmt_schedule_writes import pmt_new_cycle_conflicts
@@ -72,17 +72,24 @@ def backlog(session, runs):
 
 def overlaps(session, before, after):
     """Check changed placements against other live work, including completed and out-of-scope stops."""
-    proposed = {(row["store_id"], row["schedule_date"].replace(day=1)): item
-                for item, row in after.items() if row["store_id"] is not None and before.get(item) != row}
+    def period(day):
+        return date(day.year, 1 if day.month <= 6 else 7, 1)
+
+    proposed = {}
+    for item, row in after.items():
+        if row["store_id"] is not None and before.get(item) != row:
+            key = (row["store_id"], period(row["schedule_date"]))
+            proposed.setdefault(key, set()).add(item)
     if not proposed:
         return []
-    months = [month for _, month in proposed]
-    query = pmt_new_cycle_conflicts([], min(months), add_months(max(months), 1) - timedelta(days=1),
-                                    sorted({store for store, _ in proposed}))
+    cycles = [cycle for _, cycle in proposed]
+    last = max(cycles)
+    end = date(last.year, 6, 30) if last.month == 1 else date(last.year, 12, 31)
+    query = pmt_new_cycle_conflicts([], min(cycles), end, sorted({store for store, _ in proposed}))
     conflicts = []
     for row in session.execute(query).mappings():
-        item = proposed.get((row["store_id"], row["schedule_date"].replace(day=1)))
-        if item is not None and item != row["item_id"]:
+        items = proposed.get((row["store_id"], period(row["schedule_date"])))
+        if items and items != {row["item_id"]}:
             conflicts.append({key: row[key] for key in ("store_number", "technician", "schedule_date",
                                                         "status", "saved_schedule", "run_id")})
     return conflicts

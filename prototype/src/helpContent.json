@@ -199,13 +199,13 @@
     },
     {
       "module": "Schedule reconciliation",
-      "title": "Review assignment changes",
+      "title": "Review Schedule Changes",
       "items": [
         {
           "text": "Schedule reconciliation compares current assignments with saved PMT stops."
         },
         {
-          "text": "Choose the run, effective date and affected technicians. Review differences, protected technicians and before/after stops. Preview selected changes before applying."
+          "text": "Choose a published schedule and effective date, then select Scan for conflicts. Select eligible transfers and use Preview repair to check both routes, including any other stops the rebuild changes."
         },
         {
           "text": "Only the confirmed repair changes the schedule. Completed work stays protected. Rescan if assignments changed. Keep the comparison package for reference."
