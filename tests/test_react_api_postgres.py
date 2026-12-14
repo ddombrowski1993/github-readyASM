@@ -12876,9 +12876,12 @@ def test_scenario_layer_isolation_at_scale(api_environment):
         connection.exec_driver_sql("""
             set local search_path to fp_member;
             insert into employees(full_name, role, active, created_at, updated_at)
-                values ('Cal West', 'Calibration', true, now(), now());
+                values ('Cal West', 'Calibration', true, now(), now()),
+                       ('Brand West', 'Brand Enhancement', true, now(), now());
             insert into teams(team_name, team_type, active, created_at, updated_at)
-                values ('West team', 'Brand Enhancement', true, now(), now());
+                values ('West team', 'Brand Enhancement', true, now(), now()),
+                       ('Original calibration team', 'Calibration', true, now(), now());
+            update stores set assigned_brand_employee_id=4, assigned_calibration_team_id=3 where id=1;
             insert into stores(store_number, active, assigned_pmt_employee_id, assigned_brand_team_id, created_at, updated_at)
                 select n::text, true, 1, 1, now(), now() from generate_series(1001,1500) n;
         """)
@@ -12929,8 +12932,28 @@ def test_scenario_layer_isolation_at_scale(api_environment):
         for event, expected in zip(events, ((1,1,3),(1,1,None))):
             rollback = call("rollback-review",event=event)
             assert not rollback["blocked"]
+            link = next(row["restore_link"] for row in rollback["changes"] if row["id"] == 1)
+            if event == events[0]:
+                assert link == "Brand West (#4)"
+                with api_environment.begin() as connection:
+                    connection.exec_driver_sql("update fp_member.employees set active=false where id=4")
+                assert any("employee #4" in issue for issue in call("rollback-review",event=event)["blocked"])
+                assert client.post(path,json={"action":"rollback","event":event,"signature":rollback["signature"],
+                                              "confirm":True}).status_code == 409
+                assert audit() == (1,2,3)
+                with api_environment.begin() as connection:
+                    connection.exec_driver_sql("update fp_member.employees set active=true where id=4")
+                rollback = call("rollback-review",event=event)
+            else:
+                assert link == "Original calibration team (#3)"
             call("rollback",event=event,signature=rollback["signature"],confirm=True)
             assert audit() == expected
+        with api_environment.connect() as connection:
+            assert connection.exec_driver_sql("""
+                select assigned_brand_employee_id,assigned_calibration_team_id from fp_member.stores where id=1
+            """).one() == (4,3)
+            assert connection.scalar(text("""select count(*) from fp_member.stores where id<>1 and
+                (assigned_brand_employee_id is not null or assigned_calibration_team_id is not null)""")) == 0
 
 
 def test_equipment_distinct_employee_numbers_and_aliases(api_environment):
@@ -13493,3 +13516,63 @@ def test_equipment_verified_operational_roles(api_environment):
         session.flush()
         team = reports.equipment_team(session,snapshot,{},{"population":verified},1)
         assert {row["technician"] for row in team["ranked"]} == {"Field Technician","Calibration Employee"}
+
+
+def test_scenario_rollback_original_team_links(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/map/scenarios"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into teams(team_name,team_type,active,created_at,updated_at)
+                values ('North coverage','PMT',true,now(),now());
+            update stores set assigned_pmt_team_id=2 where id=1;
+            insert into stores(store_number,active,assigned_pmt_employee_id,created_at,updated_at)
+                values ('202',true,1,now(),now())
+        """)
+
+    def state():
+        with api_environment.connect() as conn:
+            return conn.exec_driver_sql("""
+                select assigned_pmt_employee_id,assigned_pmt_team_id
+                from fp_member.stores order by id""").all()
+
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+
+        def call(action, status=200, **fields):
+            response = client.post(path,json={"action":action,**fields})
+            assert response.status_code == status, response.text[:240]
+            return response.json()
+
+        assert state() == [(1,2),(1,None)]
+        plan = call("create",name="North reassignment",initial="live")
+        plan = call("assign",**plan,target=2,stores=[1,2])
+        review = call("review",**plan)
+        publication = call("publish",**plan,signature=review["signature"],confirm=True)
+        event = publication["event"]["id"]
+        saved = state()
+        first = call("rollback-review",event=event)
+        assert not first["blocked"]
+        assert {row["store"]:row["restore_link"] for row in first["changes"]} == {
+            "101":"North coverage (#2)", "202":"No linked team"}
+        for active, service in ((False,"PMT"),(True,"Calibration")):
+            with api_environment.begin() as conn:
+                conn.execute(text("update fp_member.teams set active=:active,team_type=:service where id=2"),
+                             {"active":active,"service":service})
+            blocked = call("rollback-review",event=event)
+            assert any("team" in message.lower() for message in blocked["blocked"])
+            call("rollback",409,event=event,signature=first["signature"],confirm=True)
+            assert state() == saved and len(call("list")["history"]) == 1
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.teams set team_type='PMT' where id=2")
+        current = call("rollback-review",event=event)
+        assert not current["blocked"]
+        call("rollback",event=event,signature=current["signature"],confirm=True)
+        assert state() == [(1,2),(1,None)]
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.teams where team_name='Field Technician'")) == 0
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where store_id=1 and employee_id=1")) == 1

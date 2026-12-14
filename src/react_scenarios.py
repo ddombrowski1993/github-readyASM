@@ -224,6 +224,29 @@ def impacts(session, changes):
     return [dict(row) for row in session.execute(query).mappings()]
 
 
+def rollback_links(session, layer, event, changes, blocked):
+    """Resolve saved secondary links independently of today's team name conventions."""
+    employee_link = layer == "bet"
+    model = Employee if employee_link else Team
+    kind = "employee" if employee_link else "team"
+    links = {int(key):pair[1] for key,pair in event["before"].items()}
+    ids = set(links.values()) - {None}
+    records = {row.id:row for row in session.scalars(select(model).where(model.id.in_(ids)))} if ids else {}
+    names = {None:"No linked " + kind}
+    for identifier in sorted(ids):
+        record = records.get(identifier)
+        valid = record and record.active and (
+            maps.employee_role_matches(record.role, LAYERS[layer]) if employee_link
+            else record.team_type == LAYERS[layer])
+        if not valid:
+            blocked.append(f"Original {kind} #{identifier} is missing, inactive or no longer eligible for {LAYERS[layer]}.")
+        name = (record.full_name if employee_link else record.team_name) if record else "Unavailable"
+        names[identifier] = f"{name} (#{identifier})"
+    for item in changes:
+        item["restore_link"] = names[links[item["id"]]]
+    return links
+
+
 def publication(session, stores, record, layer, data, actor, events, rollback=None):
     applying = data["action"] in ("publish", "rollback")
     if rollback:
@@ -245,9 +268,9 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
     valid = {recipient["id"] for recipient in report["recipients"] if type(recipient["id"]) is int}
     if any(row["target"] is not None and row["target"] not in valid for row in changes):
         blocked.append("Choose active operational recipients for all proposed changes.")
-    if layer != "bet":
-        # The live editor can repurpose a same-named team. Do not let scenario
-        # publication change another service's team or reactivate old records.
+    restored = rollback_links(session, layer, rollback, changes, blocked) if rollback else None
+    if not rollback and layer != "bet":
+        # Publication follows the same team eligibility rules as live editing.
         existing = {team.team_name:team for team in session.scalars(select(Team))}
         targets = {row["target"] for row in changes}
         for person in report["recipients"]:
@@ -275,13 +298,9 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
     for target, versions in grouped.items():
         payload = {"layer":layer, "stores":versions, "target":target, "confirm":True}
         updates = maps.assignment_changes(session, payload, actor, save=True, snapshot=False, batch=batch,
-                                           change_source=reason)
+                                           change_source=reason, restored_links=restored)
         if len(updates) != len(versions):
             raise Conflict("Some assignments changed. Review again.")
-    if rollback:
-        # Restore the exact auxiliary team/employee link, including a null link.
-        for key, pair in rollback["before"].items():
-            setattr(stores[key], fields(layer)[1], pair[1])
     session.flush()
     after = {key:state(stores[key],layer) for key in before}
     event = dict(id=batch, name=record["name"], scenario=record["id"], version=record["version"], actor=actor,

@@ -149,7 +149,8 @@ function Comparison({data}) {
       prior_miles:'Before · miles',miles:'Proposed · miles'}}/>
     <p>Distance sums straight-line trips from each available base to assigned stores with coordinates. The count shows coverage. Returns and road routes are excluded.</p>
     <details><summary>Changed stores and recipients</summary>
-      <Grid rows={data.changes} columns={changeColumns} id="id"/>
+      <Grid rows={data.changes} columns={data.event ? {...changeColumns,
+        restore_link:data.layer==='bet'?'Employee to restore':'Team to restore'} : changeColumns} id="id"/>
     </details>
   </>
 }

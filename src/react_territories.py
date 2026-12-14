@@ -54,7 +54,8 @@ def check_technician_team(team, group):
         raise ValueError(f"Review the inactive or different service team named {team.team_name} before assigning {group} stores.")
 
 
-def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None, change_source=None):
+def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None, change_source=None,
+                       restored_links=None):
     layer, target, stores = data.get("layer"), data.get("target"), data.get("stores")
     if not isinstance(layer, str) or layer not in LAYERS or (target is not None and (type(target) is not int or target <= 0)):
         raise ValueError("Select a valid assignment layer and recipient.")
@@ -114,7 +115,7 @@ def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None,
         current = (source.team_name if layer == "bet" and source else source.full_name if source
                    else previous_team.team_name if previous_team else "Unassigned")
         changes.append((store, current))
-    if changes and recipient and layer != "bet":
+    if changes and recipient and layer != "bet" and restored_links is None:
         matching = select(Team).where(Team.team_name == recipient.full_name)
         check_technician_team(session.scalar(matching.with_for_update() if save else matching), group)
     if save and changes:
@@ -126,16 +127,21 @@ def assignment_changes(session, data, actor, *, save, snapshot=True, batch=None,
         ).order_by(MapArea.id).with_for_update()).all()
         if snapshot:
             track_map_changes(session, f"{group} map assignment")
-        team = recipient if layer == "bet" else ensure_technician_team(session, recipient, group)
-        team_id = team.id if team else None
+        # Only rollback supplies these validated links, from locked publication history.
+        # Never create a team just to replace it with the original link.
+        team = None
+        if layer != "bet" and restored_links is None:
+            team = ensure_technician_team(session, recipient, group)
         batch = batch or uuid4().hex
         for store, current in changes:
+            link = restored_links[store.id] if restored_links is not None else (team.id if team else None)
+            team_id = target if layer == "bet" else link
             if layer == "pmt":
                 apply_pmt_assignment_change(store, target, team_id, change_source or "React Map Assignment Editor",
                                             "Removed" if target is None else "Reassigned", batch, actor=actor)
             else:
                 setattr(store, team_field, team_id)
-                setattr(store, employee_field, target if layer == "calibration" else None)
+                setattr(store, employee_field, target if layer == "calibration" else link)
             session.add(AuditLog(
                 action_type=f"{group.lower()} store assignment changed", table_name="stores", record_id=store.id,
                 description=f"Store {store.store_number}: {current} to {proposed} from {change_source or 'map store editor'}. Actor: {actor}",
