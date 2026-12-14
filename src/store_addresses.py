@@ -1,6 +1,7 @@
 """Review Ohio LBRS suggestions and fill only explicitly approved blank store fields."""
 from functools import lru_cache
 import json
+import re
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -47,7 +48,8 @@ def nearby(points):
                 city, zipcode = str(a.get("USPS_CITY") or ""), str(a.get("ZIPCODE") or "")
                 key = (street, city, zipcode)
                 if key not in choices or meters < choices[key]["meters"]:
-                    choices[key] = dict(address=street, city=city, zip=zipcode, meters=round(meters, 1))
+                    choices[key] = dict(address=street, city=city, zip=zipcode, meters=round(meters, 1),
+                                        latitude=g["y"], longitude=g["x"])
             results.append(sorted(choices.values(), key=lambda item: item["meters"])[:3])
         return results
     except (OSError, KeyError, TypeError, json.JSONDecodeError):
@@ -82,37 +84,136 @@ def crosscheck(points, results, facilities):
     return results
 
 
+RETAILERS = "https://services1.arcgis.com/RLQu0rK7h4kbsBq5/arcgis/rest/services/snap_retailer_location_data/FeatureServer/0/query"
+
+
+@lru_cache(maxsize=1)
+def public_retailers():
+    # Fixed statewide request. Even store numbers and locations stay local.
+    brands = ["SPEEDWAY", "7-ELEVEN", "7 ELEVEN", "7ELEVEN"]
+    condition = " OR ".join(f"UPPER(Store_Name) LIKE '%{name}%'" for name in brands)
+    params = dict(f="json", where=f"State='OH' AND ({condition})",
+                  outFields="Store_Name,Store_Street_Address,City,Zip_Code,Latitude,Longitude",
+                  returnGeometry="false")
+    with urlopen(RETAILERS + "?" + urlencode(params), timeout=10) as response:
+        data = json.load(response)
+    if data.get("exceededTransferLimit") or not data.get("features"):
+        raise ValueError("Incomplete retailer directory")
+    return [f["attributes"] for f in data["features"]]
+
+
+def street_key(value):
+    from src.gps_storage import _addr
+    direction = {"north":"n", "south":"s", "east":"e", "west":"w",
+                 "northeast":"ne", "northwest":"nw", "southeast":"se", "southwest":"sw"}
+    return " ".join(direction.get(word, word) for word in _addr(value).split())
+
+
+def retail_check(points, results, retailers):
+    from collections import defaultdict
+    index = defaultdict(list)
+    for r in retailers:
+        if eligible(r.get("Latitude"), r.get("Longitude")) and r.get("Store_Street_Address"):
+            index[street_key(r["Store_Street_Address"]), str(r.get("Zip_Code") or "")[:5]].append(r)
+    for (lat, lon), choices in zip(points, results):
+        for c in choices:
+            c["checked"] = True
+            matches = index[street_key(c["address"]), c["zip"]]
+            if len(matches) != 1:
+                continue
+            r = matches[0]
+            d = haversine_miles(lat, lon, r["Latitude"], r["Longitude"]) * 1609.344
+            if d <= 150:
+                c.update(retailer=r["Store_Name"], retailer_meters=round(d, 1))
+    return results
+
+
 def suggestions(points):
     results = [[dict(item) for item in choices] for choices in nearby(points)]
     try:
-        return crosscheck(points, results, public_facilities())
+        crosscheck(points, results, public_facilities())
     except (OSError, KeyError, ValueError, TypeError):
-        return results
+        pass
+    try:
+        retail_check(points, results, public_retailers())
+    except (OSError, KeyError, ValueError, TypeError):
+        pass
+    return results
+
+
+def postal_conflict(store, item):
+    city = (store.city or "").strip().casefold()
+    return bool((city and city != item["city"].strip().casefold())
+                or (store.zip and store.zip.strip()[:5] != item["zip"])
+                or (store.state and store.state.strip().upper() not in ("OH", "OHIO")))
+
+
+def rank(store, choices, streets, names):
+    """Rank evidence independently of distance. Never mutate a shared cached list."""
+    known = set(names)
+    if store.store_name:
+        known.add(store.store_name)
+    ranked = []
+    for raw in choices:
+        c = dict(raw)
+        retailer = c.get("retailer", "")
+        numbers = re.findall(r"(?<!\w)\d{4,6}(?!\d)", retailer)
+        number = store.store_number in numbers
+        number_conflict = not number and any(len(n) == len(store.store_number) for n in numbers)
+        evidence = []
+        if number:
+            evidence.append("Store number in USDA listing")
+        if street_key(c["address"]) in streets:
+            evidence.append("Verizon geofence street")
+        if retailer:
+            evidence.append("USDA street and ZIP")
+        if c.get("historical"):
+            evidence.append("Historical EPA street and ZIP")
+        mismatch = False
+        if retailer:
+            brand = "speedway" if "speedway" in retailer.casefold() else "7eleven"
+            mismatch = any(brand not in re.sub("[^a-z0-9]", "", name.casefold()) for name in known)
+        c.update(evidence=evidence, number_match=number, blocked=postal_conflict(store, c),
+                 mismatch=mismatch, number_conflict=number_conflict)
+        ranked.append(c)
+    return sorted(ranked, key=lambda c: (c["blocked"] or c["mismatch"] or c["number_conflict"], -len(c["evidence"]),
+                                         not c["number_match"], not c.get("retailer"), c["meters"]))
 
 
 def classify(store, choices, competing=False, streets=None):
-    from src.gps_storage import _addr
     if not choices:
         return "No result", "No numbered street address within 100 m"
     first = choices[0]
-    city = (store.city or "").strip().casefold()
-    if ((city and city != first["city"].strip().casefold())
-            or (store.zip and store.zip.strip()[:5] != first["zip"])
-            or (store.state and store.state.strip().upper() not in ("OH", "OHIO"))):
+    if postal_conflict(store, first):
         return "Conflict", "City, state or ZIP differs from the store record"
-    if streets and streets != {_addr(first["address"])}:
+    if streets and streets != {street_key(first["address"])}:
         return "Conflict", "A numbered Verizon geofence has a different street or number"
+    if first.get("number_conflict"):
+        return "Conflict", "USDA listing shows a different store number"
+    if first.get("mismatch"):
+        return "Conflict", "Business name differs from the USDA listing"
     if first.get("historical") and store.store_name and "speedway" not in store.store_name.casefold():
         return "Conflict", "Existing business name differs from the historical facility"
-    if any(c.get("historical") for c in choices[1:]):
-        return "Review", "Another nearby street matches a historical facility"
-    if competing or len(choices) > 1 and choices[1]["meters"] - first["meters"] < (10 if first.get("historical") else 25):
-        return "Review", "Another address or store is close by"
-    if first["meters"] > 25:
-        return "Review", "More than 25 m from the nearest address"
+    if competing:
+        return "Review", "Another inventory store is within 50 m"
+    if any(c.get("retailer") or c.get("historical") for c in choices[1:]):
+        return "Review", "Another address has business evidence"
+    if first["meters"] > 50:
+        return "Review", "Address point is more than 50 m away"
     if not (first["city"].strip() and first["zip"].isdigit() and len(first["zip"]) == 5
             and first["address"].split()[0].isdigit()):
         return "Review", "Incomplete postal address"
+    if first.get("retailer"):
+        supported = first.get("number_match") or streets or first.get("historical")
+        if first["meters"] <= 25 and first["retailer_meters"] <= 35 and (supported or len(choices) == 1):
+            return "Reliable", "Nearby USDA retailer and Ohio address agree on street and ZIP"
+        if supported and first["retailer_meters"] <= 60:
+            return "Reliable", "Ohio address and USDA listing agree with additional evidence"
+        return "Review", "USDA street and ZIP match. Check the business and store number."
+    if first["meters"] > 25:
+        return "Review", "Address point is more than 25 m away"
+    if len(choices) > 1 and choices[1]["meters"] - first["meters"] < (10 if first.get("historical") else 25):
+        return "Review", "Another address is close by"
     if first.get("historical"):
         return "Reliable", "Ohio point within 25 m and street and ZIP agree with EPA records"
     if not streets:
@@ -141,18 +242,22 @@ def missing(store):
     return not (store.address or "").strip() and eligible(store.latitude, store.longitude)
 
 
-def pending(session, ids):
+def needs_check(choices):
+    return bool(choices) and not all(c.get("checked") for c in choices)
+
+
+def pending(session, ids, upgrade=False):
     cache = address_cache(session)
     return {address_key(s): (s.latitude, s.longitude) for s in inventory(session)
-            if s.id in ids and missing(s) and address_key(s) not in cache}
+            if s.id in ids and missing(s) and (address_key(s) not in cache or
+                upgrade and needs_check(cache[address_key(s)]))}
 
 
 def local_evidence(session, stores, cache):
     """Compare only numbered company geofences locally. Never return raw stops."""
     from collections import defaultdict
-    import re
     from sqlalchemy import text
-    from src.gps_storage import _addr, records
+    from src.gps_storage import records
     from src.gps_import import norm
 
     private = {norm(row["data"]["value"]) for row in records(session, "mapping")
@@ -179,7 +284,7 @@ def local_evidence(session, stores, cache):
                 continue
             names[store.id].add(label[2].strip())
             if re.match(r"^\d+\s+\D", location):
-                streets[store.id].add(_addr(location.split(",")[0]))
+                streets[store.id].add(street_key(location.split(",")[0]))
     return streets, names
 
 
@@ -202,6 +307,7 @@ def review(session, selections=None, actor=None):
         if (s.address or "").strip() or s.latitude is None or s.longitude is None:
             continue
         choices = cache.get(address_key(s))
+        competing = False
         if not eligible(s.latitude, s.longitude):
             status, reason = "No result", "Outside Ohio address coverage"
         elif choices is None:
@@ -210,10 +316,15 @@ def review(session, selections=None, actor=None):
             competing = any(t.id != s.id and abs(t.latitude-s.latitude) < .001 and
                             haversine_miles(s.latitude, s.longitude, t.latitude, t.longitude)*1609.344 <= 50
                             for t in points)
+            choices = rank(s, choices, streets[s.id], names[s.id])
             status, reason = classify(s, choices, competing, streets[s.id])
         suggested = next(iter(names[s.id])) if len(names[s.id]) == 1 else None
         version = digest([s.id, s.store_number, str(s.updated_at), address_key(s), choices, status, suggested])
-        rows.append(dict(id=s.id, number=s.store_number, name=s.store_name or suggested, suggested=bool(suggested and not s.store_name), city=s.city, state=s.state,
+        recommended = bool(choices and choices[0]["evidence"] and status != "Conflict"
+                           and not choices[0]["blocked"] and not choices[0]["mismatch"]
+                           and not any(c["evidence"] for c in choices[1:]) and not competing)
+        rows.append(dict(id=s.id, number=s.store_number, latitude=s.latitude, longitude=s.longitude,
+                         upgrade=needs_check(choices), recommended=recommended, name=s.store_name or suggested, suggested=bool(suggested and not s.store_name), city=s.city, state=s.state,
                          zip=s.zip, status=status, reason=reason, choices=choices or [], version=version))
         if saving and str(s.id) in selections:
             selection = selections[str(s.id)]
@@ -221,11 +332,8 @@ def review(session, selections=None, actor=None):
             if (not choices or type(index) is not int or not 0 <= index < len(choices)
                     or selection["version"] != version):
                 raise ValueError("A store or suggestion changed. Reload and review again.")
-            if status == "Conflict" and reason.startswith("City"):
-                raise ValueError("Resolve the postal conflict in Stores before saving.")
             selected = choices[index]
-            if ((s.city and s.city.strip().casefold() != selected["city"].strip().casefold())
-                    or (s.zip and s.zip.strip()[:5] != selected["zip"])):
+            if postal_conflict(s, selected):
                 raise ValueError("The selected street conflicts with the saved city or ZIP.")
             changes.append((s, selected, suggested if selection.get("name") is True else None))
     if not saving:

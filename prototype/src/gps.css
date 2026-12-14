@@ -87,3 +87,15 @@
   .gps-key {grid-template-columns:repeat(2,minmax(0,1fr))}
   .gps-suggestion,.gps-steps {grid-template-columns:minmax(0,1fr)}
 }
+.gps .address-record {padding:16px 0;border-bottom:1px solid #cfdee8;font-size:14px}
+.address-record header {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.address-record p {color:#455e73;margin:6px 0 12px}
+.address-state {font-size:12px;font-weight:700;padding:4px 10px;border-radius:14px;background:#edf2f7}
+.address-state.Reliable {background:#dcf6ec;color:#075942}
+.address-state.Suggested {background:#e1efff;color:#174987}
+.address-state.Conflict {background:#fff0d3;color:#824a0a}
+.gps .address-option {display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:10px;margin:6px 0;padding:12px;border:1px solid #d7e5ee;border-radius:10px;cursor:pointer}
+.gps .address-option.chosen {background:#effbf6;border-color:#048366}
+.gps .address-option input[type=radio] {min-height:16px;width:16px;height:16px;accent-color:#08785d}
+.address-option small {display:block;margin-top:4px;font-size:12px;font-weight:400}
+.gps .address-record .gps-flex {margin-top:8px}

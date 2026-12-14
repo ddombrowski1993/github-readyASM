@@ -62,10 +62,13 @@ def process(request, action, body, context):
             api.confirm_workspace_access(request, session, actor, slug)
             if not db.ready(session):
                 raise api.ApiError(409, "GPS storage unavailable.")
-            points = store_addresses.pending(session, body["ids"])
+            upgrade = body.get("upgrade") is True
+            points = store_addresses.pending(session, body["ids"], upgrade)
         # Do not hold a database connection or workspace lock during external I/O.
         try:
             found = dict(zip(points, store_addresses.suggestions(tuple(points.values())))) if points else {}
+            if upgrade and any(not items or store_addresses.needs_check(items) for items in found.values()):
+                raise ValueError("Business lookup incomplete. Previous results retained. Retry later.")
         except ValueError as exc:
             raise api.ApiError(502, str(exc)) from None
     with react_workflows.workspace_session(request.app.state.engine, schema) as session:

@@ -181,7 +181,10 @@ def test_gps_browser(api_environment, monkeypatch):
     with api_environment.begin() as connection:
         connection.exec_driver_sql("update fp_member.stores set store_name='Speedway'")
     monkeypatch.setattr(store_addresses, "suggestions", lambda points: [
-        [dict(address="123 MAIN ST", city="TEST CITY", zip="43201", historical="Speedway", meters=10)] for point in points])
+        [dict(address="125 MAIN ST", city="TEST CITY", zip="43201", meters=5, latitude=40.10005, longitude=-82.4, checked=True),
+         dict(address="123 MAIN ST", city="TEST CITY", zip="43201", historical="Speedway", meters=22,
+              latitude=40.1002, longitude=-82.4, retailer="Speedway 1234", retailer_meters=30, checked=True)]
+        for point in points])
     migrate(api_environment)
     with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
         login(client)
@@ -530,3 +533,53 @@ def test_ohio_candidate_review_and_public_lookup(monkeypatch):
     assert addresses.classify(store,[])[0] == "No result"
     addresses.crosscheck(points, choices, [dict(Address="123 Main Street", Zip_Code="43201", Latitude=40.1, Longitude=-82.4)])
     assert addresses.classify(store,choices[0])[0] == "Reliable"
+
+
+def test_retailer_ranking():
+    from types import SimpleNamespace
+    from src import store_addresses as addresses
+    store = SimpleNamespace(city=None, zip=None, state="OH", store_number="45678", store_name=None)
+    choices = [dict(address="121 Main St", city="Columbus", zip="43201", meters=8),
+               dict(address="123 N Main St", city="Columbus", zip="43201", meters=28)]
+    retailer = dict(Store_Name="Speedway 45678", Store_Street_Address="123 North Main Street",
+                    Zip_Code="43201", Latitude=40.1, Longitude=-82.4)
+    assert addresses.needs_check(choices)
+    addresses.retail_check([(40.1002,-82.4)], [choices], [retailer])
+    assert not addresses.needs_check(choices)
+    ranked = addresses.rank(store, choices, set(), set())
+    assert ranked[0]["number_match"] and ranked[0]["meters"] == 28
+    assert addresses.classify(store,ranked)[0] == "Reliable"
+    assert addresses.classify(store,ranked,True)[0] == "Review"
+    assert addresses.classify(store,ranked,streets={"121 main street"})[0] == "Conflict"
+    assert choices[0]["meters"] == 8
+    store.store_number="45679"
+    assert addresses.classify(store,addresses.rank(store,[choices[1]],set(),set()))[0] == "Conflict"
+    store.store_number="45678"
+    store.store_name="Other business"
+    assert addresses.classify(store,addresses.rank(store,[choices[1]],set(),set()))[0] == "Conflict"
+
+
+def test_recheck_cached_addresses(api_environment, monkeypatch):
+    from src import store_addresses
+    migrate(api_environment)
+    calls = []
+    def lookup(points):
+        calls.append(points)
+        return [[dict(address="15 Park St", city="Columbus", zip="43201", meters=10,
+                      checked=len(calls)>2)]]
+    monkeypatch.setattr(store_addresses, "suggestions", lookup)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        body = {"ids":[1]}
+        ok(client.post(GPS+"lookup", json=body))
+        before = ok(client.post(GPS+"addresses", json={}))[0]
+        assert before["upgrade"]
+        body["upgrade"] = True
+        assert client.post(GPS+"lookup", json=body).status_code == 502
+        assert ok(client.post(GPS+"addresses", json={}))[0] == before
+        assert ok(client.post(GPS+"lookup", json=body))["looked_up"] == 1
+        assert ok(client.post(GPS+"lookup", json=body))["looked_up"] == 0
+        after = ok(client.post(GPS+"addresses", json={}))[0]
+        assert not after["upgrade"] and len(calls) == 3
+        data = dict(selections={"1":dict(index=0, version=before["version"])}, confirm=True)
+        assert client.post(GPS+"approve", json=data).status_code == 400
