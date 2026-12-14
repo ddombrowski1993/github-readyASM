@@ -2203,7 +2203,7 @@ def schedule_runs(request):
 
 
 def schedule_progress(request):
-    from src.pmt_evidence import group_sources, schedule_evidence, sources
+    from src.pmt_evidence import group_sources, manager_checklist, schedule_evidence, sources
 
     schema = workspace_schema(request)
     params = request.query_params
@@ -2221,8 +2221,31 @@ def schedule_progress(request):
                             if str(source["id"]) == selected), None)
             if not history:
                 raise ApiError(404, "Choose a validated report from this cycle.")
-        return safe_json(dict(sources=options, source=history[0] if history else None,
-                              rows=schedule_evidence(session, run, history) if history else []))
+        if not history:
+            if "format" in params or "checklist" in params:
+                raise ApiError(409, "Choose a compatible report before reviewing remaining work.")
+            return safe_json(dict(sources=options, source=None, rows=[]))
+        rows, unmatched = schedule_evidence(session, run, history)
+    if "checklist" not in params and "format" not in params:
+        return safe_json(dict(sources=options, source=history[0], rows=rows))
+    try:
+        start, end = workflows.date_range(params.get("start"), params.get("end"))
+    except ValueError:
+        raise ApiError(400, "Choose valid dates for the checklist.") from None
+    employee = params.get("employee")
+    if employee and not any(str(r["employee_id"]) == employee and r["employee_id"] for r in rows):
+        raise ApiError(400, "Choose a scheduled technician.")
+    context, tables = manager_checklist(run, history[0], rows, unmatched, start, end, employee)
+    title = "Remaining work report"
+    parts = equipment_parts(title, context, tables)
+    output = params.get("format")
+    if output is None:
+        return safe_json(dict(parts=parts, context=context, groups={k: len(v) for k, v in tables.items()}))
+    if output not in EQUIPMENT_EXPORT_LIMITS:
+        raise ApiError(400, "Choose Excel or PDF.")
+    if params.get("review") != parts["review"]:
+        raise ApiError(409, "Refresh the checklist before downloading. The schedule or evidence may have changed.")
+    return equipment_document(title, context, tables, output, "remaining-work", params, parts)
 
 
 def schedule_stops(request):

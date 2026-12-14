@@ -2528,7 +2528,7 @@ function EquipmentPerformance({ activation, path, filters, thresholds, onExpired
   </>
 }
 
-function EquipmentDownloads({ parts, query, label }) {
+export function EquipmentDownloads({ parts, query, label }) {
   return <div className="filterbar">{[['xlsx', 'Excel'], ['pdf', 'PDF']].map(([format, kind]) => {
     const path = '/api/' + query + '&format=' + format
     const limit = parts?.limits?.[format]

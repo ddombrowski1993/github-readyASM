@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Button, Select } from './ui'
 import { Pending, useResource } from './live'
-import { Pager } from './workflows'
+import { EquipmentDownloads, Pager } from './workflows'
 import PmtSavedMap from './PmtSavedMap'
 import SectionActions from './SectionActions'
 
@@ -49,6 +49,19 @@ function Visits({ rows, scope, fitKey, mode, source }) {
   </>
 }
 
+function Checklist({ query, onExpired }) {
+  const [review, setReview] = useState(0)
+  const {data,error} = useResource(review ? query + '&reviewNumber=' + review : null, onExpired)
+  return <>
+    <Button onClick={() => setReview(review+1)}>{review ? 'Refresh remaining work report' : 'Remaining work report'}</Button>
+    {review > 0 && (data ? <>
+      <p>{data.context}</p>
+      <p>Manager checklist · {Object.entries(data.groups).map(([name,n]) => name + ' ' + n).join(' · ')} rows</p>
+      <EquipmentDownloads query={query} parts={data.parts} label="remaining work" />
+    </> : <Pending error={error} />)}
+  </>
+}
+
 export default function RemainingWork({ run, path, range, employee, onExpired, navigate, snapshot, setSnapshot }) {
   const [mode, setMode] = useState('Remaining work')
   const [refresh, setRefresh] = useState(0)
@@ -70,6 +83,8 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
           <p>{source.label} · {source.cycle} · As of {source.date} · Uploaded {new Date(source.uploaded).toLocaleString()} · {snapshot ? 'Pinned' : 'Current'} · {source.file} #{source.id}</p>
           {mode === 'Remaining work' && rows.length > 0 && rows.every(row => row.progress === 'Complete') &&
             <Button onClick={() => setMode('Completed')}>View completed</Button>}
+          <Checklist key={source.id + ':' + refresh} onExpired={onExpired}
+            query={path + '/progress?' + new URLSearchParams({snapshot, ...range, employee, checklist:1})} />
           <Visits key={source.id} rows={rows} source={source} scope={data.rows} mode={mode} fitKey={run.id} />
         </>}
       </>}

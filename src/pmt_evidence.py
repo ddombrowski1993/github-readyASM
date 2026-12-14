@@ -99,7 +99,7 @@ def schedule_evidence(session, run, history):
     evidence, incomplete = release_evidence(session, history)
     for row in rows:
         number = store_number(row["store_number"])
-        orders = list(evidence.get(number, {}).values()) if number else []
+        orders = sorted(evidence.get(number, {}).values(), key=lambda o: o["wo"]) if number else []
         day = (row["original_schedule_date"] or row["schedule_date"])[:10]
         reason = None
         if not number or directory[number] != 1:
@@ -114,7 +114,9 @@ def schedule_evidence(session, run, history):
             reason = "Multiple visits need an explicit order link"
         row.update(summarize(orders, reason))
         row["outstanding"] = [o for o in orders if o["status"] not in (CANCELLED, CLOSED)]
-    return rows
+    linked = {store_number(row["store_number"]) for row in rows}
+    unmatched = {key: evidence[key] for key in sorted(evidence) if key not in linked or directory[key] != 1}
+    return rows, unmatched
 
 
 def import_progress(session, snapshot_id):
@@ -129,3 +131,39 @@ def import_progress(session, snapshot_id):
     counts = Counter(summarize(list(orders.values()), "Incomplete" if incomplete else None)["progress"]
                      for orders in stores.values())
     return {"active": snapshot_id, "stores": dict(counts), "previous": group[1]["id"] if len(group) > 1 else None}
+
+
+def manager_checklist(run, source, rows, unmatched, start, end, employee):
+    import pandas as pd
+
+    groups = defaultdict(list)
+    for row in rows:
+        day = row["schedule_date"][:10]
+        if (start and day < start.isoformat()) or (end and day > end.isoformat()):
+            continue
+        if employee and str(row["employee_id"]) != employee:
+            continue
+        if row["progress"] == "Complete":
+            continue
+        group = ("Review exceptions" if row["reason"] else "No applicable work" if not row["eligible"]
+                 else "Confirmed open work")
+        for item in row["outstanding"] or [{}]:
+            groups[group].append(dict(store=row["store_number"], technician=row["technician"],
+                                      date=day, stop=row["sequence_number"], visit=row["schedule_item_id"],
+                                      progress=row["progress"], release=item.get("release"), wo=item.get("wo"),
+                                      equipment=item.get("equipment"), outcome=item.get("status"),
+                                      reason=row["reason"], source=item.get("source", source["id"])))
+    if not employee:
+        for number, orders in unmatched.items():
+            for item in sorted(orders.values(), key=lambda o: o["wo"]):
+                if item["status"] not in (CLOSED, CANCELLED):
+                    groups["Unmatched to run"].append(dict(store=number, assignee=item["technician"],
+                        release=item["release"], wo=item["wo"], equipment=item["equipment"],
+                        outcome=item["status"], source=item["source"]))
+    context = (f"PMT #{run['id']} · {run['run_name']} · {source['cycle']} · {source['label']} · "
+               f"As of {source['date']} · {source['file']} #{source['id']} uploaded {source['uploaded']} · "
+               f"Visits {start or run['cycle_start']} to {end or run['cycle_end']} · "
+               + (f"Technician #{employee} · Unmatched records available in team report" if employee else
+                  "Team · Unmatched orders cover the full release cycle"))
+    tables = {name: pd.DataFrame(group) for name, group in groups.items()}
+    return context, tables or {"Review": pd.DataFrame(columns=["store", "reason"])}

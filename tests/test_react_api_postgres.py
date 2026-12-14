@@ -14414,6 +14414,18 @@ def test_pmt_release_evidence(api_environment):
         assert first["completion"] == .5 and first["progress"] == "Partly complete"
         assert [o["wo"] for o in first["outstanding"]] == ["WO-open"]
         assert "home_latitude" not in first and "notes" not in first
+        from openpyxl import load_workbook
+        from pypdf import PdfReader
+        report = client.get(path + "?checklist=1").json()
+        assert report["groups"] == {"Confirmed open work": 1}
+        params = {"format": "xlsx", "review": report["parts"]["review"]}
+        workbook = client.get(path, params=params)
+        sheet = load_workbook(BytesIO(workbook.content)).active
+        assert sheet.max_row == 6 and sheet.cell(6, 8).value == "WO-open"
+        pdf = client.get(path, params={**params, "format": "pdf"})
+        content = " ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+        assert "WO-open" in content and "WO-complete" not in content
+        assert client.get(path, params={**params, "employee":"99"}).status_code == 400
         with api_environment.begin() as conn:
             conn.exec_driver_sql("""
                 set local search_path = fp_member;
@@ -14428,6 +14440,8 @@ def test_pmt_release_evidence(api_environment):
             """)
         latest = client.get(path).json()
         assert latest["source"]["id"] == 2
+        assert client.get(path, params=params).status_code == 409
+        assert client.get(path, params={**params, "snapshot":"1"}).is_success
         row = latest["rows"][0]
         assert row["progress"] == "Check evidence" and row["completion"] is None
         assert row["outstanding"][0]["status"] == "Missing"
