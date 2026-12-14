@@ -13806,3 +13806,68 @@ def test_equipment_report_schedule_only_technician(api_environment):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_equipment_overview_requests_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "equipment_overview_requests.cjs")
+
+
+def test_equipment_trends_follow_population_and_retain_full_backlog(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.equipment_reporting_work_orders
+                (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
+                 director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
+            select snapshot_id, 'ICE-'||number, number, number, 'Ice maker PM', 'Second PMT', 'second pmt', true,
+                   asm, asm_key, rsm, director, 'Accepted', 'Accepted', 'Ice Maker', '', '', 'January', '', '', '', ''
+            from fp_member.equipment_reporting_work_orders cross join unnest(array['101','202','303']) number
+            where wo='WO-open';
+            insert into fp_member.equipment_reporting_references(kind,cycle,filename,imported_by,rows)
+            values ('schedule','2027 H1','plan.csv','Fixture',
+                    '[{"store":"101","technician":"Field Technician","month":"2027-01-01"},
+                      {"store":"202","technician":"Second PMT","month":"2027-02-01"}]');
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/1/"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        for count, mode in enumerate(["Partially completed stores only", "All incomplete scheduled stores",
+                                      "All outstanding work orders in reporting scope"], 1):
+            params = {"source":"reference", "population":mode}
+            custom = {"template":"Custom Report", "section":["Equipment Trends", "Equipment Outstanding Work Orders"]}
+            summary, details = client.get(path+"report", params={**params, **custom}).json()["sections"]
+            ice = next(row for row in summary["rows"] if row["equipment"]=="Ice Maker")
+            assert ice["open"] == ice["stores"] == count
+            assert {row["wo"] for row in details["rows"] if row["equipment"]=="Ice Maker"} == set(
+                ["ICE-101","ICE-202","ICE-303"][:count])
+            quick = client.get(path+"outstanding", params={**params, "category":"Ice Maker"}).json()
+            assert quick["total"] == count
+            params["template"] = "Team Performance Report"
+            preview = client.get(path+"report", params=params).json()
+            tables = {section["title"]: section["rows"] for section in preview["sections"]}
+            assert tables["Equipment Trends"] == summary["rows"]
+            assert {row["wo"] for row in tables["Outstanding Work Orders"]} == {"WO-open","ICE-101","ICE-202","ICE-303"}
+            assert "Outstanding Work Orders includes all open orders" in preview["context"]
+            if count < 3:
+                total = next(row for row in tables["Overall Equipment"] if row["equipment"]=="Ice Maker")
+                assert total["open"] == total["stores"] == 3 and total["scheduled_stores"] == 2
+                quick_export = client.get(path+"outstanding", params={"source":"reference", "category":"Ice Maker",
+                    "population":mode, "format":"xlsx","review":quick["parts"]["review"]})
+                book = load_workbook(BytesIO(quick_export.content), read_only=True)
+                assert "Overall Equipment" in book.sheetnames
+                book.close()
+            params["review"] = preview["review"]
+            book = load_workbook(BytesIO(client.get(path+"report", params={**params,"format":"xlsx"}).content), read_only=True)
+            assert next(row for row in book["Equipment Trends"].values if row[1]=="Ice Maker")[2:4] == (count,count)
+            assert {row[2] for row in list(book["Outstanding Work Orders"].values)[5:]} == {"WO-open","ICE-101","ICE-202","ICE-303"}
+            book.close()
+            if count == 1:
+                pdf = client.get(path+"report", params={**params,"format":"pdf"})
+                reader = pytest.importorskip("pypdf").PdfReader(BytesIO(pdf.content))
+                contents = " ".join(page.extract_text() for page in reader.pages)
+                assert "Equipment Trends" in contents and "ICE-303" in contents and "Overall Equipment" in contents
+        filters = {"source":"reference","overview_technician":"Field Technician",
+                   "population":"All outstanding work orders in reporting scope"}
+        quick = client.get(path+"outstanding", params=filters).json()
+        assert quick["totals"]["open"] == 1 and quick["categories"] == ["Bean-to-Cup"]
+        assert client.get(path.replace("/3/", "/4/")+"report", params=params).status_code == 403

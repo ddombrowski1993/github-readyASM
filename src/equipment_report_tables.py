@@ -93,7 +93,7 @@ def dispatch_analysis(frame, dimension):
     return rows.groupby([dimension, "dispatched"], as_index=False).agg(open=("wo", "nunique")).sort_values("open", ascending=False)
 
 def report_tables(frame, baseline, progress, cycle, thresholds, config, equipment_mode="Partially completed stores only",
-                  *, ranking_frames=None):
+                  *, ranking_frames=None, trends_follow_population=False):
     monthly = schedule.monthly_progress(progress)
     rank_scope, rank_baseline = ranking_frames if ranking_frames is not None else (frame, baseline)
     people = metrics.technician_comparison(rank_scope, rank_baseline, thresholds)
@@ -118,6 +118,9 @@ def report_tables(frame, baseline, progress, cycle, thresholds, config, equipmen
     equipment_summary = schedule.equipment_totals(equipment_population)
     technician_equipment = schedule.equipment_breakdown(equipment_population)
     equipment_orders = equipment_population[equipment_population["open"]]
+    # The standalone Streamlit report historically shows partial-store trends.
+    # The React population control applies to all equipment-specific sections.
+    trend_orders = equipment_orders if trends_follow_population else schedule.action_orders(frame, progress, True)
     return {
         "Executive Summary": pd.DataFrame([summary]),
         "Team Performance": columns(people, TEAM_COLUMNS + ["completion_rank", "workload_rank"]),
@@ -128,7 +131,7 @@ def report_tables(frame, baseline, progress, cycle, thresholds, config, equipmen
         "Earlier-Month Work": schedule.earlier_incomplete(monthly),
         "Incomplete Stores": columns(progress[progress["open"].gt(0)], SCHEDULE_DETAIL),
         "Outstanding Work Orders": columns(orders, ["scheduled_month", *details]),
-        "Equipment Trends": schedule.equipment_trends(schedule.action_orders(frame, progress, True)),
+        "Equipment Trends": schedule.equipment_trends(trend_orders),
         "Team Outstanding Equipment PMs": equipment_summary,
         "Outstanding Equipment by Technician": technician_equipment,
         "Equipment Performance Heatmap": equipment_heatmap(technician_equipment, equipment_summary, "Outstanding WO count"),

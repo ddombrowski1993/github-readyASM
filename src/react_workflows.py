@@ -737,6 +737,17 @@ EQUIPMENT_TECH_SORTS = {
 }
 
 
+def _overall_equipment(frame, plan, source):
+    """All filtered WOs, including those outside the selected backlog subset."""
+    overall = equipment_schedule.equipment_totals(frame)
+    if source == "none":
+        overall["scheduled_stores"] = "No schedule"
+    else:
+        scheduled = frame[frame.store.isin(plan.store)].groupby("equipment").store.nunique()
+        overall["scheduled_stores"] = overall.equipment.map(scheduled).fillna(0).astype(int)
+    return overall
+
+
 def equipment_outstanding(session, snapshot, filters, params, page):
     from src.equipment_report_tables import columns, equipment_heatmap
 
@@ -745,6 +756,8 @@ def equipment_outstanding(session, snapshot, filters, params, page):
     regional, config = equipment_reporting_data(session, snapshot)
     team, _, plan = equipment_schedule_scope(session, cycle, regional, filters, regional_plan)
     plan = equipment_technician_plan(plan, config.get("aliases") or {}, params.get("overview_technician"))
+    if params.get("overview_technician"):
+        team = team[team["technician"].eq(params["overview_technician"])]
     baseline = regional
     for key in ("equipment", "status"):
         if key in filters:
@@ -760,9 +773,7 @@ def equipment_outstanding(session, snapshot, filters, params, page):
     )
     population = equipment_schedule.equipment_population(team, progress, mode)
     summary = equipment_schedule.equipment_totals(population)
-    overall = equipment_schedule.equipment_totals(team)
-    scheduled = team[team.store.isin(plan.store)].groupby("equipment").store.nunique()
-    overall["scheduled_stores"] = overall.equipment.map(scheduled).fillna(0).astype(int)
+    overall = _overall_equipment(team, plan, source)
     breakdown = equipment_schedule.equipment_breakdown(population)
     available = summary["equipment"].tolist()
     category = params.get("category") or (available[0] if available else None)
@@ -798,6 +809,9 @@ def equipment_outstanding(session, snapshot, filters, params, page):
     context = " · ".join((cycle, f"Data as of {snapshot['date']}", mode, category or "No category", *([technician] if technician else [])))
     tables = {"Team Equipment Totals": summary, "Outstanding Equipment by Technician": ranked,
               "Outstanding Work Orders": order_table}
+    if len(population) < len(team):
+        tables["Overall Equipment"] = overall
+        context += " · Overall Equipment includes all reported stores in scope"
     return result, context, tables
 
 
@@ -981,6 +995,12 @@ def equipment_preview_page(name, table, page):
 def equipment_report(session, snapshot, filters, params):
     from src.equipment_report_tables import TEMPLATES, report_tables
 
+    # Retain the original team backlog and trend sheets alongside the newer
+    # equipment totals and heatmap without changing the standalone templates.
+    templates = {**TEMPLATES, "Team Performance Report": [
+        *TEMPLATES["Team Performance Report"], "Outstanding Work Orders", "Equipment Trends",
+    ]}
+
     cycle = snapshot["cycle"].replace("-H", " H")
     months = metrics.cycle_months(cycle)
     sources, source, regional_plan = equipment_schedule_source(session, cycle, params.get("source"))
@@ -1004,14 +1024,14 @@ def equipment_report(session, snapshot, filters, params):
         if key:
             people.setdefault(aliases.get(key, key), name)
     choices["technicians"] = sorted(people.values(), key=str.casefold)
-    sections = list(dict.fromkeys(section for group in TEMPLATES.values() for section in group))
-    options = {"templates": list(TEMPLATES), "sections": [*sections, "All Work Orders"], "rosters": roster.POPULATIONS,
+    sections = list(dict.fromkeys(section for group in templates.values() for section in group))
+    options = {"templates": list(templates), "sections": [*sections, "All Work Orders", "Overall Equipment"], "rosters": roster.POPULATIONS,
                "sources": sources, "source": source, "choices": choices,
                "months": [month.isoformat() for month in months]}
     template = params.get("template")
     if template is None:
         return options, None
-    if template not in TEMPLATES:
+    if template not in templates:
         raise ValueError("Choose a supported equipment report template.")
     scope = params.get("scope", "Current filters")
     if template == "Regional Management Overview":
@@ -1062,7 +1082,9 @@ def equipment_report(session, snapshot, filters, params):
     thresholds = metrics.Thresholds(**{key: config[key] for key in ("heavy", "low", "gap") if key in config})
     population = params.get("roster") or roster.ACTIVE
     ranking_frames = roster.ranking(scoped, population), roster.ranking(baseline, population)
-    tables = report_tables(scoped, baseline, progress, cycle, thresholds, config, mode, ranking_frames=ranking_frames)
+    tables = report_tables(scoped, baseline, progress, cycle, thresholds, config, mode,
+                           ranking_frames=ranking_frames, trends_follow_population=True)
+    tables["Overall Equipment"] = _overall_equipment(scoped, progress, source)
     for name in ("WO Completion Matrix", "Store Completion Matrix"):
         tables[name] = tables[name].replace({"—":"Not Assigned", "Missing data":"No Reporting Data"})
     # The individual action template includes Monthly Progress without the
@@ -1080,9 +1102,15 @@ def equipment_report(session, snapshot, filters, params):
         table = tables["Management Comparison"]
         asm_rows = table["comparison_level"].eq("ASM")
         tables["Management Comparison"] = table[asm_rows if template == "ASM Comparison Report" else ~asm_rows]
-    sections = list(dict.fromkeys(params.getlist("section"))) if template == "Custom Report" else TEMPLATES[template]
+    sections = list(dict.fromkeys(params.getlist("section"))) if template == "Custom Report" else templates[template]
     if not sections or any(section not in tables for section in sections):
         raise ValueError("Choose valid report sections.")
+    if template != "Custom Report" and "Team Outstanding Equipment PMs" in sections and mode != EQUIPMENT_POPULATIONS[-1]:
+        sections = [*sections, "Overall Equipment"]
+    if "Overall Equipment" in sections:
+        context.append("Overall Equipment includes all reported stores in scope.")
+    if "Outstanding Work Orders" in sections:
+        context.append("Outstanding Work Orders includes all open orders in scope, including unscheduled stores.")
     if "Team Performance" in sections:
         context.append(f"Team rankings · {population}. Overall totals include all assignees.")
     selected = {name: tables[name] for name in sections}
