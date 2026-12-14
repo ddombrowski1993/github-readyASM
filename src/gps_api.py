@@ -39,7 +39,7 @@ def process(request, action, body, context):
     if (
         action
         in (
-            "addresses", "lookup", "approve", "radius",
+            "addresses", "lookup", "approve", "radius", "chains",
             "source",
             "upload",
             "mapping",
@@ -55,6 +55,21 @@ def process(request, action, body, context):
     ):
         raise api.ApiError(403, "Management access is required for this action.")
     from src import store_addresses
+    chain_updates = None
+    if action == "chains":
+        if type(body.get("enabled")) is not bool:
+            raise api.ApiError(400, "Choose a store matching mode.")
+        if body["enabled"]:
+            with react_workflows.workspace_session(request.app.state.engine, schema) as session:
+                api.confirm_workspace_access(request, session, actor, slug)
+                if not db.ready(session):
+                    raise api.ApiError(409, "GPS storage unavailable.")
+                points = {store_addresses.address_key(s): (s.latitude, s.longitude)
+                          for s in store_addresses.inventory(session) if store_addresses.missing(s)}
+            try:
+                chain_updates = store_addresses.check_chains(points) if points else {}
+            except ValueError as exc:
+                raise api.ApiError(502, str(exc)) from None
     if action == "lookup":
         if not isinstance(body.get("ids"), list) or len(body["ids"]) > 20 or any(type(i) is not int for i in body["ids"]):
             raise api.ApiError(400, "Choose up to 20 store IDs.")
@@ -64,9 +79,12 @@ def process(request, action, body, context):
                 raise api.ApiError(409, "GPS storage unavailable.")
             upgrade = body.get("upgrade") is True
             points = store_addresses.pending(session, body["ids"], upgrade)
+            enabled = store_addresses.chains_enabled(session)
         # Do not hold a database connection or workspace lock during external I/O.
         try:
             found = dict(zip(points, store_addresses.suggestions(tuple(points.values())))) if points else {}
+            if points and enabled:
+                chain_updates = store_addresses.check_chains(points)
             if upgrade and any(not items or store_addresses.needs_check(items) for items in found.values()):
                 raise ValueError("Business lookup incomplete. Previous results retained. Retry later.")
         except ValueError as exc:
@@ -102,11 +120,20 @@ def process(request, action, body, context):
                     media_type="application/octet-stream",
                     headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(name, safe="")},
                 )
+            if action == "chains":
+                db.record(session, user, "store_chains", dict(enabled=body["enabled"], matches=chain_updates or {}))
+                session.commit()
+                return api.safe_json({"enabled": body["enabled"]})
             if action == "addresses":
-                return api.safe_json(store_addresses.review(session))
+                rows = store_addresses.review(session)
+                if body.get("with_mode") is True:
+                    return api.safe_json(dict(rows=rows, chains=store_addresses.chains_enabled(session)))
+                return api.safe_json(rows)
             if action == "lookup":
                 if found:
                     db.record(session, user, "store_addresses", found)
+                    if chain_updates and store_addresses.chains_enabled(session):
+                        db.record(session, user, "store_chains", dict(enabled=True, matches=chain_updates))
                 session.commit()
                 return api.safe_json({"looked_up": len(found)})
             if action == "approve":

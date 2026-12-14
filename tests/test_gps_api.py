@@ -180,6 +180,7 @@ def test_gps_browser(api_environment, monkeypatch):
     from src import store_addresses
     with api_environment.begin() as connection:
         connection.exec_driver_sql("update fp_member.stores set store_name='Speedway'")
+    monkeypatch.setattr(store_addresses, "check_chains", lambda points: {key: [] for key in points})
     monkeypatch.setattr(store_addresses, "suggestions", lambda points: [
         [dict(address="125 MAIN ST", city="TEST CITY", zip="43201", meters=5, latitude=40.10005, longitude=-82.4, checked=True),
          dict(address="123 MAIN ST", city="TEST CITY", zip="43201", historical="Speedway", meters=22,
@@ -504,7 +505,7 @@ def test_store_address_review(api_environment, monkeypatch):
         ok(client.post(GPS+"radius",json={"meters":75}))
         assert ok(client.get(GPS+"options"))["radius"] == 75
         login(client, "member")
-        for action in ("lookup","addresses","approve","radius"):
+        for action in ("lookup","addresses","approve","radius","chains"):
             assert client.post(GPS+action,json={}).status_code == 403
 
 
@@ -583,3 +584,63 @@ def test_recheck_cached_addresses(api_environment, monkeypatch):
         assert not after["upgrade"] and len(calls) == 3
         data = dict(selections={"1":dict(index=0, version=before["version"])}, confirm=True)
         assert client.post(GPS+"approve", json=data).status_code == 400
+
+
+def test_chain_matching_and_approval(api_environment, monkeypatch):
+    from src import store_addresses as addresses
+    migrate(api_environment)
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("update fp_member.stores set store_name=null, store_number='45678'")
+    retailers = [dict(Store_Name="7-11 Store 45678A", City="Columbus", Store_Street_Address="123 Main St",
+                      Zip_Code="43201", Latitude=40.10045, Longitude=-82.4)]
+    monkeypatch.setattr(addresses, "public_retailers", lambda: retailers)
+    monkeypatch.setattr(addresses, "public_facilities", lambda: [])
+    monkeypatch.setattr(addresses, "suggestions", lambda points: [[
+        dict(address="121 Main St", city="Columbus", zip="43201", meters=10),
+        dict(address="123 Main St", city="Columbus", zip="43201", meters=55)]])
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        def review():
+            return ok(client.post(GPS+"addresses",json={"with_mode": True}))
+        ok(client.post(GPS+"lookup",json={"ids":[1]}))
+        old = review()["rows"][0]
+        assert old["status"] == "Review"
+        assert client.post(GPS+"chains",json={"enabled":"yes"}).status_code == 400
+        ok(client.post(GPS+"chains",json={"enabled":True}))
+        data = review()
+        assert data["chains"]
+        row = data["rows"][0]
+        assert row["status"] == "Reliable" and row["name"] == "7-Eleven"
+        assert row["choices"][0]["number_match"] and row["choices"][0]["address"] == "123 Main St"
+        assert row["choices"][0]["meters"] > row["choices"][1]["meters"]
+        save = {"confirm": True, "selections":{"1":{"version":old["version"],"index":0,"name":True}}}
+        assert client.post(GPS+"approve",json=save).status_code == 400
+        ok(client.post(GPS+"chains",json={"enabled":False}))
+        assert not review()["chains"] and review()["rows"][0]["status"]=="Review"
+        ok(client.post(GPS+"chains",json={"enabled":True}))
+        save["selections"]["1"]["version"]=review()["rows"][0]["version"]
+        assert ok(client.post(GPS+"approve",json=save))["saved"]==1
+        with api_environment.connect() as c:
+            assert c.exec_driver_sql("select store_number,store_name,address,latitude,longitude from fp_member.stores").one()==(
+                "45678","7-Eleven","123 Main St",40.1,-82.4)
+
+
+def test_chain_legacy_numbers_and_competition():
+    from src import store_addresses as addresses
+    from types import SimpleNamespace
+    store = SimpleNamespace(store_number="45678",store_name=None,city=None,state="OH",zip=None)
+    ohio = [dict(address="123 Main St",city="Columbus",zip="43201",meters=45)]
+    public = [dict(Store_Name="Speedway 5678",Store_Street_Address="123 Main St",
+                   City="Columbus", Zip_Code="43201", Latitude=40.10045,Longitude=-82.4)]
+    def classify(points):
+        choices = addresses.chain_choices(store, ohio, points)
+        ranked = addresses.rank(store, choices, set(), set(), True)
+        return ranked, addresses.classify(store, ranked)[0]
+    listing=addresses.chain_matches({"a":(40.1,-82.4)},public,[])["a"]
+    ranked,status=classify(listing)
+    assert status=="Reliable" and not ranked[0]["number_match"]
+    assert classify([dict(listing[0],retailer="Speedway 45679")])[1]=="Conflict"
+    assert classify(listing+[dict(listing[0],address="122 Main St",retailer="7-Eleven 45678")])[1]=="Review"
+    assert classify([dict(listing[0],meters=115,retailer_meters=115)])[1]=="Review"
+    assert addresses.chain_name("Speedway Lanes") is None
+    assert addresses.chain_name("7 Eleven Store")=="7-Eleven"

@@ -18,7 +18,7 @@ function AddressComparison({row,chosen,choose,busy,showMap,toggleMap}){
   const showAll=expanded||showMap||!row.recommended||chosen>0
   return <section className="address-record">
     <header><div><strong>{row.name||'Store'} #{row.number}</strong> {[row.city,row.state,row.zip].filter(Boolean).join(' ')}
-      {row.suggested&&<small> · Name from Verizon</small>}</div>
+      {row.suggested&&<small> · Name from {row.name_source}</small>}</div>
       <span className={'address-state '+groupFor(row)}>{groupFor(row)}</span></header>
     <p>{row.reason}</p>
     {choices.length===0&&row.status!=='Pending'&&<small>Check the store record for a verified street.</small>}
@@ -26,7 +26,8 @@ function AddressComparison({row,chosen,choose,busy,showMap,toggleMap}){
       <input type="radio" name={'street-'+row.id} disabled={busy||c.blocked} checked={chosen===i}
         onChange={()=>choose(row,i)}/>
       <span><b>{i+1} · {formatted(c)}</b>
-        {c.retailer&&<small>USDA listing · {c.retailer} · {c.retailer_meters} m from the store</small>}
+        {c.retailer&&<small>{c.directory_only?'Retailer map point':'USDA listing'} · {c.retailer} · {c.retailer_meters} m from the store</small>}
+        {c.brand&&!c.number_match&&!c.number_conflict&&<small>Public numbering differs or is unavailable. Keep store #{row.number}.</small>}
         <small>{c.blocked?'Check city, state and ZIP in Stores':c.number_conflict?'Store number conflict':c.mismatch?'Business name conflict':
           c.evidence.join(' · ')||'Distance only'}</small>
       </span>
@@ -50,6 +51,7 @@ function AddressComparison({row,chosen,choose,busy,showMap,toggleMap}){
 export default function StoreAddresses({workspace,onSaved,onExpired}){
   const base='workspaces/'+workspace+'/gps/'
   const [rows,setRows]=useState([])
+  const [chains,setChains]=useState(false)
   const [selection,select]=useState({})
   const [group,filter]=useState('All')
   const [query,search]=useState('')
@@ -66,7 +68,9 @@ export default function StoreAddresses({workspace,onSaved,onExpired}){
   const count=Object.keys(selection).length
   const visible=rows.filter(r=>(!selectedOnly||selection[r.id])&&(group==='All'||group===groupFor(r))&&
     [r.number,r.name,r.city,...r.choices.flatMap(c=>[formatted(c),c.retailer])].join(' ').toLowerCase().includes(query.toLowerCase()))
-  async function load(){const data=await post(base+'addresses')
+  async function load(){
+    const {rows:data,chains:mode}=await post(base+'addresses',{with_mode:true})
+    setChains(mode)
     setRows(data.sort((a,b)=>groups.indexOf(groupFor(a))-groups.indexOf(groupFor(b))||a.number.localeCompare(b.number)))
     turn(0);setMap(null)}
   async function run(fn){
@@ -75,6 +79,15 @@ export default function StoreAddresses({workspace,onSaved,onExpired}){
     finally{setBusy(false)}
   }
   useEffect(()=>{run(load)},[workspace])
+  function switchMode(){
+    run(async()=>{
+      tell('Checking store listings…')
+      await post(base+'chains',{enabled:!chains})
+      await load()
+      filter('All');search('');restrict(false);includeNames(false)
+      tell(chains?'Standard matching restored.':'Speedway and 7-Eleven matching enabled. Review the results below.')
+    })
+  }
   function lookup(improve=false){
     const batch=improve?upgrade:pending
     run(async()=>{
@@ -102,6 +115,15 @@ export default function StoreAddresses({workspace,onSaved,onExpired}){
   }
   return <div className="gps"><Panel title="Find missing store addresses"
     subtitle="Ohio LBRS · Only company store coordinates are sent. Saved street addresses and coordinates stay unchanged.">
+    <div className="gps-editor">
+      <b>{chains?'Speedway and 7-Eleven matching is on':'Are all your stores Speedway or 7-Eleven?'}</b>
+      <p>{chains?'This workspace checks both chains when you look up new stores. A public listing can use a different number. Your store numbers stay unchanged.':
+        'Check both chains beyond the nearest street addresses. This applies to this workspace and leaves saved addresses unchanged.'}</p>
+      <Button variant={chains?'secondary':'primary'} disabled={busy||count>0} onClick={switchMode}>
+        {chains?'Use standard matching':'Match Speedway & 7-Eleven'}
+      </Button>
+      {count>0&&<small>Clear or save your selections before switching.</small>}
+    </div>
     <p>Reliable matches have supporting records and can be selected together. Suggested addresses need a manual check. Review and Conflict show competing or incomplete evidence.</p>
     <div className="gps-flex">
       {upgrade.length>0&&<Button disabled={busy||count>0} variant="primary" onClick={()=>lookup(true)}>Check business listings ({upgrade.length})</Button>}
@@ -113,7 +135,7 @@ export default function StoreAddresses({workspace,onSaved,onExpired}){
         <Button disabled={busy} variant="primary" onClick={()=>{restrict(true);search('');filter('All');turn(0);ask(true)}}>Review &amp; save ({count})</Button></>}
     </div>
     {upgrade.length>0&&<small>Run the business check once to update older results with retailer listings and map positions. Clear selections before updating.</small>}
-    {rows.some(r=>r.suggested)&&<label><input type="checkbox" checked={names} onChange={e=>{includeNames(e.target.checked);ask(false)}}/>Also fill blank business names from the shown Verizon geofence labels</label>}
+    {rows.some(r=>r.suggested)&&<label><input type="checkbox" checked={names} onChange={e=>{includeNames(e.target.checked);ask(false)}}/>Also fill blank business names from the suggested names shown for first choices</label>}
     {confirm&&<div className="gps-warning">Apply {count} selected street addresses across all pages to Stores? {rows.filter(r=>selection[r.id]&&(r.status!=='Reliable'||selection[r.id].index!==0)).length} manual choices included. {names?'Blank business names will also be filled.':'Only blank postal fields will be filled.'} Existing locality details take priority.
       <div className="gps-flex"><Button onClick={save}>Confirm {count} addresses</Button><Button onClick={()=>ask(false)}>Cancel</Button></div></div>}
     <p role="status">{message||(busy?'Loading addresses…':rows.length?rows.length+' stores have coordinates and no street address.':'No missing streets for stores with coordinates.')}</p>

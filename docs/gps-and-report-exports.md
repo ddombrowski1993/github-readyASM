@@ -96,3 +96,10 @@ Branch `field-planner-2.0` · foundation `e95d855` · initial delivery `2235b76`
 - [x] A unique retailer match can support a complete Ohio address within 25 m if the listing is within 35 m and there is supporting evidence or only one candidate. Up to 50 m requires additional confirmation from a matching store number, geofence street or historical listing, with the retailer within 60 m. Conflicts and competing stores require review. Suggested addresses stay outside bulk selection.
 - [x] Verified ranking, mobile comparison map, approval, stale selections, failed upgrades, caching and a disposable inventory replay. Public retailer listings can use different store numbering systems. Check proposed changes before confirming.
 - [ ] Deploy the business comparison update and use the workspace review to confirm addresses. No schema change required.
+
+## Speedway and 7-Eleven matching
+
+- [x] Managers and administrators can choose **Stores → Find missing store addresses → Match Speedway & 7-Eleven**. This saves a workspace preference and checks both chains against cached addresses. For newly imported stores use **Find missing addresses**. Standard matching remains available.
+- [x] The retailer query is statewide. Inventory IDs, home locations and GPS traces stay local. Four-digit public numbers are never converted into five-digit inventory numbers. Nearby streets and ZIP codes are compared against the public listings. The chain mode can consider a matching Ohio street and retailer point within 75 m, or a directory-only point within 100 m with independent corroboration. Exact store numbers can surface listings up to 200 m away for manual review. These thresholds apply only to address review. GPS stop matching keeps its own distance setting.
+- [x] Shared retailer listings and business, postal or store number conflicts require review. Suggested names are optional and apply to first choices only. Stores with saved addresses remain excluded. Seven targeted tests and an isolated inventory replay passed. A test approval preserved store numbers and coordinates.
+- [ ] Deploy and review the proposed addresses before approving any production store edits.

@@ -90,7 +90,7 @@ RETAILERS = "https://services1.arcgis.com/RLQu0rK7h4kbsBq5/arcgis/rest/services/
 @lru_cache(maxsize=1)
 def public_retailers():
     # Fixed statewide request. Even store numbers and locations stay local.
-    brands = ["SPEEDWAY", "7-ELEVEN", "7 ELEVEN", "7ELEVEN"]
+    brands = ["SPEEDWAY", "7-ELEVEN", "7 ELEVEN", "7ELEVEN", "7-11", "7 11"]
     condition = " OR ".join(f"UPPER(Store_Name) LIKE '%{name}%'" for name in brands)
     params = dict(f="json", where=f"State='OH' AND ({condition})",
                   outFields="Store_Name,Store_Street_Address,City,Zip_Code,Latitude,Longitude",
@@ -107,6 +107,98 @@ def street_key(value):
     direction = {"north":"n", "south":"s", "east":"e", "west":"w",
                  "northeast":"ne", "northwest":"nw", "southeast":"se", "southwest":"sw"}
     return " ".join(direction.get(word, word) for word in _addr(value).split())
+
+
+def chain_name(value):
+    """Only recognize the two approved chains at the beginning of a business name."""
+    value = (value or "").strip()
+    if re.match(r"^speedway(?:$|[ #\-]*\d|\s+(?:store|llc)\b)", value, re.I):
+        return "Speedway"
+    if re.match(r"^7[\s-]*(?:eleven|11)\b", value, re.I):
+        return "7-Eleven"
+    return None
+
+
+def listing_numbers(label):
+    # 7-Eleven sometimes includes a trailing franchise suffix. Do not convert
+    # short legacy numbers into an assumed five-digit company identifier.
+    return set(re.findall(r"(?<!\w)\d{4,6}(?!\d)", label))
+
+
+def chain_matches(points, retailers, facilities):
+    """Retain only nearby, public business evidence in the workspace cache."""
+    from collections import defaultdict
+    by_latitude = defaultdict(list)
+    for r in retailers:
+        lat, lon = r.get("Latitude"), r.get("Longitude")
+        if (eligible(lat, lon) and chain_name(r.get("Store_Name")) and r.get("Store_Street_Address")
+                and r.get("City") and re.fullmatch(r"\d{5}", str(r.get("Zip_Code") or "")[:5])):
+            by_latitude[int(lat*100)].append(r)
+    found = {}
+    for key, (lat, lon) in points.items():
+        choices = []
+        for band in range(int(lat*100)-1, int(lat*100)+2):
+            for r in by_latitude[band]:
+                meters = haversine_miles(lat, lon, r["Latitude"], r["Longitude"])*1609.344
+                if meters <= 200:
+                    choices.append(dict(address=r["Store_Street_Address"].strip(), city=r["City"].strip(),
+                                        zip=str(r["Zip_Code"])[:5], retailer=r["Store_Name"],
+                                        latitude=r["Latitude"], longitude=r["Longitude"],
+                                        meters=round(meters, 1), retailer_meters=round(meters, 1),
+                                        directory_only=True, checked=True))
+        found[key] = choices
+    crosscheck(points.values(), found.values(), facilities)
+    return found
+
+
+def check_chains(points):
+    try:
+        retailers = public_retailers()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError("Retailer directory unavailable. Previous matches were kept.") from exc
+    try:
+        historical = public_facilities()
+    except (OSError, ValueError, KeyError, TypeError):
+        historical = []
+    return chain_matches(points, retailers, historical)
+
+
+def chains_enabled(session):
+    from sqlalchemy import text
+    return session.scalar(text("""
+        SELECT data->>'enabled' FROM gps_analysis
+        WHERE kind='store_chains' ORDER BY id DESC LIMIT 1
+    """)) == "true"
+
+
+def chain_cache(session):
+    from src.gps_storage import records
+    result = {}
+    for record in records(session, "store_chains"):
+        if not record["data"]["enabled"]:
+            result = {}
+        else:
+            result.update(record["data"]["matches"])
+    return result
+
+
+def chain_choices(store, choices, listings):
+    # Search beyond the three closest Ohio points, including previously empty
+    # results. A directory-only point must not masquerade as an Ohio address.
+    result = [dict(c, checked=True) for c in choices]
+    for listing in listings:
+        label = listing["retailer"]
+        if listing["meters"] > 100 and store.store_number not in listing_numbers(label):
+            continue
+        matches = [c for c in result if c["zip"] == listing["zip"] and
+                   street_key(c["address"]) == street_key(listing["address"])]
+        if len(matches) == 1 and (not matches[0].get("retailer") or matches[0]["retailer"] == label):
+            matches[0].update(retailer=label, retailer_meters=listing["retailer_meters"])
+            if listing.get("historical"):
+                matches[0]["historical"] = listing["historical"]
+        else:
+            result.append(dict(listing))
+    return result
 
 
 def retail_check(points, results, retailers):
@@ -148,7 +240,7 @@ def postal_conflict(store, item):
                 or (store.state and store.state.strip().upper() not in ("OH", "OHIO")))
 
 
-def rank(store, choices, streets, names):
+def rank(store, choices, streets, names, chains=False):
     """Rank evidence independently of distance. Never mutate a shared cached list."""
     known = set(names)
     if store.store_name:
@@ -157,7 +249,7 @@ def rank(store, choices, streets, names):
     for raw in choices:
         c = dict(raw)
         retailer = c.get("retailer", "")
-        numbers = re.findall(r"(?<!\w)\d{4,6}(?!\d)", retailer)
+        numbers = listing_numbers(retailer)
         number = store.store_number in numbers
         number_conflict = not number and any(len(n) == len(store.store_number) for n in numbers)
         evidence = []
@@ -166,13 +258,19 @@ def rank(store, choices, streets, names):
         if street_key(c["address"]) in streets:
             evidence.append("Verizon geofence street")
         if retailer:
-            evidence.append("USDA street and ZIP")
+            evidence.append("USDA retailer location" if c.get("directory_only") else "USDA street and ZIP")
+        if chains:
+            c["brand"] = chain_name(retailer)
+            if c["brand"]:
+                evidence.append(c["brand"] + " listing")
         if c.get("historical"):
             evidence.append("Historical EPA street and ZIP")
         mismatch = False
         if retailer:
-            brand = "speedway" if "speedway" in retailer.casefold() else "7eleven"
-            mismatch = any(brand not in re.sub("[^a-z0-9]", "", name.casefold()) for name in known)
+            brand = chain_name(retailer)
+            mismatch = not brand or any(chain_name(name) != brand for name in known)
+            if chains and c.get("historical") and brand != c["historical"]:
+                mismatch = True
         c.update(evidence=evidence, number_match=number, blocked=postal_conflict(store, c),
                  mismatch=mismatch, number_conflict=number_conflict)
         ranked.append(c)
@@ -196,13 +294,22 @@ def classify(store, choices, competing=False, streets=None):
         return "Conflict", "Existing business name differs from the historical facility"
     if competing:
         return "Review", "Another inventory store is within 50 m"
-    if any(c.get("retailer") or c.get("historical") for c in choices[1:]):
+    if any(c.get("retailer") or c.get("historical") or c.get("mismatch") for c in choices[1:]):
         return "Review", "Another address has business evidence"
+    if not (first["city"].strip() and first["zip"].isdigit() and len(first["zip"]) == 5
+            and re.match(r"^\d+\s+\S", first["address"].strip())):
+        return "Review", "Incomplete postal address"
+    if first.get("brand"):
+        # A named retailer must also agree with a distinct source. A household,
+        # a street-only result or the closest marker alone never qualifies.
+        if first.get("directory_only"):
+            if first["meters"] <= 100 and (first["number_match"] or first.get("historical") or streets):
+                return "Reliable", "Nearby retailer corroborated by store number, historical street or Verizon"
+            return "Review", "Retailer location only. Verify the street before saving."
+        if first["meters"] <= 75 and first["retailer_meters"] <= 75:
+            return "Reliable", "Unique approved chain matches the Ohio street and ZIP within 75 m"
     if first["meters"] > 50:
         return "Review", "Address point is more than 50 m away"
-    if not (first["city"].strip() and first["zip"].isdigit() and len(first["zip"]) == 5
-            and first["address"].split()[0].isdigit()):
-        return "Review", "Incomplete postal address"
     if first.get("retailer"):
         supported = first.get("number_match") or streets or first.get("historical")
         if first["meters"] <= 25 and first["retailer_meters"] <= 35 and (supported or len(choices) == 1):
@@ -300,13 +407,21 @@ def review(session, selections=None, actor=None):
         track_directory_changes(session, "Confirm store addresses")
     stores = inventory(session, saving)
     cache = address_cache(session)
+    chains = chain_cache(session)
     rows, changes = [], []
-    streets, names = local_evidence(session, stores, cache)
+    streets, names = local_evidence(session, stores, cache.keys() | chains.keys())
     points = [s for s in stores if eligible(s.latitude, s.longitude)]
+    from collections import Counter
+    claims = Counter((c["retailer"], c["address"], c["zip"]) for t in points
+                     for c in chains.get(address_key(t), []) if c["meters"] <= 100)
     for s in stores:
         if (s.address or "").strip() or s.latitude is None or s.longitude is None:
             continue
-        choices = cache.get(address_key(s))
+        key = address_key(s)
+        choices = cache.get(key)
+        chain_mode = key in chains
+        if chain_mode and choices is not None:
+            choices = chain_choices(s, choices, chains[key])
         competing = False
         if not eligible(s.latitude, s.longitude):
             status, reason = "No result", "Outside Ohio address coverage"
@@ -316,15 +431,31 @@ def review(session, selections=None, actor=None):
             competing = any(t.id != s.id and abs(t.latitude-s.latitude) < .001 and
                             haversine_miles(s.latitude, s.longitude, t.latitude, t.longitude)*1609.344 <= 50
                             for t in points)
-            choices = rank(s, choices, streets[s.id], names[s.id])
+            choices = rank(s, choices, streets[s.id], names[s.id], chain_mode)
             status, reason = classify(s, choices, competing, streets[s.id])
+            if chain_mode and choices:
+                first = choices[0]
+                if any(claims[c["retailer"], c["address"], c["zip"]] > 1
+                       for c in chains[key] if c["retailer"] == first.get("retailer")):
+                    competing = True
+                    if status != "Conflict":
+                        status, reason = "Review", "Two inventory stores share a nearby retailer listing"
+                if status == "Reliable" and not first.get("brand") and not any(
+                        chain_name(n) for n in names[s.id]):
+                    status, reason = "Review", "Check the current brand at this street"
         suggested = next(iter(names[s.id])) if len(names[s.id]) == 1 else None
-        version = digest([s.id, s.store_number, str(s.updated_at), address_key(s), choices, status, suggested])
+        name_source = "Verizon" if suggested else None
+        if chain_mode and suggested:
+            suggested = chain_name(suggested)
+        if not suggested and choices and status == "Reliable" and choices[0].get("brand"):
+            suggested = choices[0]["brand"]
+            name_source = "USDA"
+        version = digest([chain_mode, s.id, s.store_number, str(s.updated_at), address_key(s), choices, status, suggested])
         recommended = bool(choices and choices[0]["evidence"] and status != "Conflict"
                            and not choices[0]["blocked"] and not choices[0]["mismatch"]
                            and not any(c["evidence"] for c in choices[1:]) and not competing)
         rows.append(dict(id=s.id, number=s.store_number, latitude=s.latitude, longitude=s.longitude,
-                         upgrade=needs_check(choices), recommended=recommended, name=s.store_name or suggested, suggested=bool(suggested and not s.store_name), city=s.city, state=s.state,
+                         chains=chain_mode, name_source=name_source, upgrade=needs_check(choices), recommended=recommended, name=s.store_name or suggested, suggested=bool(suggested and not s.store_name), city=s.city, state=s.state,
                          zip=s.zip, status=status, reason=reason, choices=choices or [], version=version))
         if saving and str(s.id) in selections:
             selection = selections[str(s.id)]
@@ -335,7 +466,7 @@ def review(session, selections=None, actor=None):
             selected = choices[index]
             if postal_conflict(s, selected):
                 raise ValueError("The selected street conflicts with the saved city or ZIP.")
-            changes.append((s, selected, suggested if selection.get("name") is True else None))
+            changes.append((s, selected, suggested if selection.get("name") is True and index == 0 else None))
     if not saving:
         return rows
     if len(changes) != len(selections):
@@ -348,6 +479,6 @@ def review(session, selections=None, actor=None):
         store.state = store.state or "OH"
         store.zip = store.zip or item["zip"] or None
         session.add(AuditLog(action_type="store details updated", table_name="stores", record_id=store.id,
-                             description=f"Ohio LBRS street approved by account {actor} for store {store.store_number}"))
+                             description=f"Store street approved by account {actor} for store {store.store_number}"))
     session.flush()
     return {"saved": len(changes)}
