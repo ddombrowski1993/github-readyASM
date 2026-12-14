@@ -12,6 +12,6 @@ export function preference(owner, name) {
 
 export function remember(owner, name, value) {
   if (owner == null) return
-  try { localStorage.setItem(key(owner, name), JSON.stringify(value)) }
-  catch { /* Private browsing can restrict storage. Keep the current UI usable. */ }
+  try { localStorage.setItem(key(owner, name), JSON.stringify(value)); return true }
+  catch { return false }
 }

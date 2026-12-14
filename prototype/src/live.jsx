@@ -451,8 +451,11 @@ function DirectoryTable({ rows, employees, inactive, order, onSort, onEdit }) {
 
 const directoryDefaults = { city: '', status: '', service: '', activity: 'active', role: '', team: '' }
 
-export function LiveDirectory({ workspace, kind, role, onExpired, initial, rememberView }) {
-  const [query, setQuery] = useState('')
+export function LiveDirectory({ workspace, name, kind, role, onExpired, initial, rememberView, keepDirectory, navigate }) {
+  const [ownership,showOwnership]=useState(initial?.view==='ownership')
+  const [area,setArea]=useState('')
+  const [owners,setOwners]=useState([])
+  const [query, setQuery] = useState(initial?.query || '')
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
   const [edit, setEdit] = useState(initial?.view === 'add' ? {id: null} : null)
@@ -476,21 +479,24 @@ export function LiveDirectory({ workspace, kind, role, onExpired, initial, remem
   const [teamsMounted, mountTeams] = useState(showTeams)
   const [inactiveEmployees, setInactiveEmployees] = useState(initial?.view === 'inactive')
   const [showHomes, setShowHomes] = useState(null)
-  const [order, setOrder] = useState({ sort: '', direction: 'asc' })
-  const [request, setRequest] = useState({ query: '', page: 1 })
-  const [filters, setFilters] = useState(() => kind === 'employees'
-    ? {...directoryDefaults, activity: initial?.activeOnly ? 'active' : 'all'} : directoryDefaults)
+  const [order, setOrder] = useState(initial?.order || { sort: '', direction: 'asc' })
+  const [request, setRequest] = useState({ query: initial?.query || '', page: initial?.number || 1 })
+  const [filters, setFilters] = useState(() => initial?.filters || (kind === 'employees'
+    ? {...directoryDefaults, activity: initial?.activeOnly ? 'active' : 'all'} : directoryDefaults))
   useEffect(() => {
     const timer = setTimeout(() => setRequest(current => current.query === query ? current : { query, page: 1 }), 250)
     return () => clearTimeout(timer)
   }, [query])
+  useEffect(()=>{
+    keepDirectory({workspace,page:kind==='employees'?'Employees':'Stores',filters,query,order,number:request.page,managed})
+  },[keepDirectory,workspace,kind,filters,query,order,request.page,managed])
   const employees = kind === 'employees'
   const scope = employees ? { activity: inactiveEmployees ? 'inactive' : filters.activity, team: filters.team, role: filters.role } : filters
   const params = new URLSearchParams({ q: request.query, page: request.page, rev: revision, ...scope, ...order })
   const path = 'workspaces/' + workspace + (employees ? '/employee-register' : '/store-register')
   const browsing = !managed && !showTeams
-  const view = managed ? '' : showTeams ? 'teams' : editing && edit?.id === null && !inactiveEmployees ? 'add'
-    : showImport ? 'import' : inactiveEmployees ? 'inactive' : ''
+  const view = managed ? 'managed' : showTeams ? 'teams' : editing && edit?.id === null && !inactiveEmployees ? 'add'
+    : showImport ? 'import' : inactiveEmployees ? 'inactive' : ownership ? 'ownership' : ''
   const [storage, setStorage] = useState(null)
   // Keep the same URL during the first response so the directory is not fetched twice.
   const initialQuery = React.useRef(params.toString())
@@ -513,9 +519,11 @@ export function LiveDirectory({ workspace, kind, role, onExpired, initial, remem
   const exportUrl = format => '/api/' + path + '?' + new URLSearchParams({ ...scope, ...order, q: query, format })
   const title = employees ? 'Employees' : 'Stores'
   const pageCount = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
-  const switcher = !employees && ['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Store scope">
-    <Button variant={!managed ? 'primary' : 'secondary'} aria-pressed={!managed} onClick={() => setManaged(false)}>Workspace stores</Button>
-    <Button variant={managed ? 'primary' : 'secondary'} aria-pressed={managed} onClick={() => setManaged(true)}>Managed areas</Button>
+  const switcher = !employees && ['Manager', 'Admin'].includes(role) && <div className="filterbar" role="group" aria-label="Store directory scope">
+    <Select label="Store scope" value={managed ? area ? 'area:'+area : 'all' : 'local'}
+      options={[{value:'local',label:'My Stores · '+name},{value:'all',label:'All authorized ASM stores (read-only)'},
+        ...owners.map(owner=>({value:'area:'+owner,label:owner+' (read-only)'}))]}
+      onChange={value=>{setArea(value.startsWith('area:')?value.slice(5):'');setManaged(value!=='local')}}/>
   </div>
   const employeeViews = employees && <div className="directory-tabs" role="group" aria-label="Employee views">
     <Button variant={browsing && !inactiveEmployees ? 'primary' : 'secondary'} aria-pressed={browsing && !inactiveEmployees}
@@ -537,10 +545,24 @@ export function LiveDirectory({ workspace, kind, role, onExpired, initial, remem
     setRevision(value => value + 1)
   }
   return <><div className="page-title"><h1>{title}</h1></div>
-    {switcher}
+    {employees ? <div>
+      <p>Employees are the people who perform the work. Website accounts control who can sign in.</p>
+      <Button destination="PMT Monthly Scheduler" navigate={navigate}>Review PMT monthly targets</Button>
+    </div> : <>
+      <div className="filterbar">{switcher}
+        <Button aria-expanded={ownership} onClick={()=>showOwnership(!ownership)}>ASM Ownership</Button>
+        <Button destination="Areas & Maps" navigate={navigate}>Edit service assignments</Button>
+      </div>
+      {ownership && <section className="panel">
+        <h2>ASM Ownership</h2>
+        <p>Current inventory · {name}. Store records belong to the selected workspace. Changing service assignments does not transfer records between areas.</p>
+        {['Manager','Admin'].includes(role) && <p>Choose All authorized ASM stores to see each source area and filter by individual area. Use Workspace above to edit a permitted inventory.</p>}
+        <p>Store transfers are unavailable here. Deactivating a store or releasing a managed account does not transfer ownership.</p>
+      </section>}
+    </>}
     {employeeViews}
     {notice && <p role="status">{notice}</p>}
-    {managed && (employees ? <ManagedEmployees onExpired={onExpired} /> : <ManagedStores onExpired={onExpired} />)}
+    {managed && (employees ? <ManagedEmployees onExpired={onExpired} /> : <ManagedStores key={area} owner={area} onOwners={setOwners} onExpired={onExpired} />)}
     {teamsMounted && <div hidden={!showTeams}>
       <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense>
     </div>}
@@ -563,7 +585,7 @@ export function LiveDirectory({ workspace, kind, role, onExpired, initial, remem
     <div hidden={!formVisible} ref={panel} onChangeCapture={() => { dirty.current = true }}>
       {edit && (employees ? <Suspense fallback={<Pending />}><EmployeeProfile key={edit.id ?? 'new'} workspace={workspace}
         identifier={edit.id} onExpired={onExpired} onClose={() => changeEdit(null)} onSaved={saved} /></Suspense>
-        : <StoreForm key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
+        : <StoreForm area={name} key={edit.id ?? 'new'} workspace={workspace} identifier={edit.id}
           onExpired={onExpired} onClose={() => changeEdit(null)} onSaved={saved} />)}
     </div>
     {importMounted && <div hidden={!showImport || !browsing}><Suspense fallback={<Pending />}>
@@ -588,6 +610,7 @@ export function LiveDirectory({ workspace, kind, role, onExpired, initial, remem
         {canDownload && <><a className="button secondary" href={exportUrl('xlsx')}>Download Excel</a>
           <a className="button secondary" href={exportUrl('csv')}>Download CSV</a></>}
       </div>}
+      {!employees && data?.options && !error && !pending && <p>{name} · {data.options.active_count} active · {data.options.inactive_count} inactive · {data.options.missing_count} active stores missing coordinates</p>}
       {!employees && data?.options && <div className="filterbar">
         <Select label="City" value={filters.city} onChange={changeFilter('city')} options={[
           { label: 'All cities', value: '' }, { label: 'Missing city', value: '__missing__' }, ...data.options.cities,
@@ -668,8 +691,8 @@ const managedStoreFields = { 'Managed Area': 'Managed area', store_number: 'Stor
   pmt_team: 'PMT team', brand_team: 'BET team', calibration_team: 'Calibration team',
   service_type: 'Service type', store_status: 'Status' }
 
-export function ManagedStores({ onExpired, scope = {} }) {
-  const [filters, setFilters] = useState({ q: '', number: '', owner: '', city: '', state: '', setup: '' })
+export function ManagedStores({ onExpired, scope = {}, owner='', onOwners }) {
+  const [filters, setFilters] = useState({ q: '', number: '', owner, city: '', state: '', setup: '' })
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState(filters)
   useEffect(() => {
@@ -677,9 +700,10 @@ export function ManagedStores({ onExpired, scope = {} }) {
     return () => clearTimeout(timer)
   }, [filters])
   const params = new URLSearchParams({ ...scope, ...query, page })
-  const { data, error } = useResource('managed-stores?' + params, onExpired, true)
+  const { data, error, pending } = useResource('managed-stores?' + params, onExpired, true)
+  useEffect(()=>{ if(data && onOwners) onOwners(data.choices.owner) },[data,onOwners])
   const setFilter = key => value => setFilters(current => ({ ...current, [key]: value }))
-  return <Panel title="Stores across managed areas" subtitle="Choose an individual workspace to edit its stores.">
+  return <Panel title="Stores across managed areas" subtitle="Read-only inventory. Choose an authorized workspace to edit its stores.">
     {data && <div className="stats">
       <Stat icon={Users} tone="violet" label="Managed areas with stores" value={data.totals.areas} />
       <Stat icon={Store} tone="mint" label="Active store records" value={data.totals.stores} />
@@ -689,14 +713,14 @@ export function ManagedStores({ onExpired, scope = {} }) {
     <div className="filterbar">
       <SearchBox value={filters.number} onChange={setFilter('number')} placeholder="Search store number" />
       <SearchBox value={filters.q} onChange={setFilter('q')} placeholder="Search all store fields" />
-      {Object.entries({ owner: 'Managed area', city: 'City', state: 'State' }).map(([key, label]) => <Select key={key}
+      {Object.entries({ ...(!onOwners && {owner:'Managed area'}), city: 'City', state: 'State' }).map(([key, label]) => <Select key={key}
         label={label} value={filters[key]} onChange={setFilter(key)}
         options={[{ label: 'All', value: '' }, ...(data?.choices[key] || [])]} />)}
       <Select label="Setup" value={filters.setup} onChange={setFilter('setup')} options={[
         { label: 'All', value: '' }, { label: 'Missing coordinates', value: 'missing' },
         { label: 'No assignment', value: 'unassigned' }, { label: 'Assigned', value: 'assigned' },
       ]} />
-      {data?.total > 0 && ['xlsx', 'csv'].map(format => <a key={format} className="button secondary"
+      {data?.total > 0 && !pending && !error && query===filters && ['xlsx', 'csv'].map(format => <a key={format} className="button secondary"
         href={'/api/managed-stores?' + new URLSearchParams({ ...scope, ...filters, format })}>Download {format === 'xlsx' ? 'Excel' : 'CSV'}</a>)}
     </div>
     {error || !data ? <Pending error={error} /> : <>
@@ -714,13 +738,14 @@ export function ManagedStores({ onExpired, scope = {} }) {
   </Panel>
 }
 
-function StoreForm({ workspace, identifier, onExpired, onClose, onSaved }) {
+function StoreForm({ workspace, area, identifier, onExpired, onClose, onSaved }) {
   const base = 'workspaces/' + workspace + '/stores'
   const path = identifier ? base + '/' + identifier : base
   const { data, error } = useResource(identifier ? path : null, onExpired)
   return <Panel title={identifier ? 'Edit store details' : 'Add store'} action={<Button onClick={onClose}>Close form</Button>}>
     {identifier && !data ? <Pending error={error} />
       : <StoreFields key={identifier ?? 'new'} row={data} path={path} lookupPath={base + '/coordinates'} onExpired={onExpired} onSaved={onSaved} />}
+    {data && <p>Inventory · {area} · Store {data.store_number} · {data.service_type || 'Standard'} · {data.service_type==='CODO'?'CODO':'Non-CODO'} · {['CODO','COCM'].includes(data.service_type)?'Excluded from field service':'Standard field service'}</p>}
     {data && <StoreRelated path={path} assignments={data.assignments} onExpired={onExpired} />}
   </Panel>
 }

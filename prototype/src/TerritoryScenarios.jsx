@@ -265,6 +265,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
         const key=e.target.form?.dataset.draft
         if(key) drafts.current.add(key)
       }}>
+        <p><strong>Planning Scenario</strong> · Try a future assignment layout without changing current assignments. Select Live Assignment Map to edit current work.</p>
         <div className="filterbar">
           <Select label="Assignment map" value={id} disabled={locked||!!review}
             options={[{value:'',label:'Live Assignment Map'},...options,{value:'new',label:'Create New Scenario'}]}

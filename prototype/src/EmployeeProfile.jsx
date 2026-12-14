@@ -191,7 +191,7 @@ function ProfileFields({ onClose, data, path, lookupPath, onExpired, onSaved, ma
       <Select label="Role" value={role} options={data.roles} onChange={setRole} disabled={Boolean(mapRole)} />
       {role === 'Brand Enhancement' && <Select label="Team" value={team} onChange={setTeam}
         options={[{ label: 'No team', value: '' }, ...data.teams]} />}
-      <label className="select-control">Monthly PMT store target<input name="monthly_pmt_store_target" type="number" min="1" max="100"
+      <label hidden={role!=='PMT'} className="select-control">Monthly PMT store target<input name="monthly_pmt_store_target" type="number" min="1" max="100"
         defaultValue={row?.monthly_pmt_store_target ?? 10} required /></label>
     </div>
     <h3>Contact and equipment</h3>

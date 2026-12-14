@@ -143,10 +143,14 @@ def store_filter_options(session):
     row = session.execute(text("""
         select array_agg(distinct nullif(trim(city), '') order by nullif(trim(city), '')) as cities,
                array_agg(distinct store_status order by store_status) as statuses,
-               array_agg(distinct service_type order by service_type) as services
+               array_agg(distinct service_type order by service_type) as services,
+               count(*) filter (where active) as active_count,
+               count(*) filter (where not active) as inactive_count,
+               count(*) filter (where active and (latitude is null or longitude is null)) as missing_count
         from stores
     """)).mappings().one()
-    return {key: [item for item in (values or []) if item] for key, values in row.items()}
+    return {key: values if key.endswith("_count") else [item for item in (values or []) if item]
+            for key, values in row.items()}
 
 
 def text_fields(data, fields):

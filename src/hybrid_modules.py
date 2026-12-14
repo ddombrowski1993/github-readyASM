@@ -25,43 +25,50 @@ DEFAULT_OFF = {FOLLOW, DEFERRED}
 CATALOG = {
     "Workspace": {
         "dashboard": "Operational overview and drill-downs.",
+        "Getting Started": "Optional guidance through authorized setup tasks. Each step also requires its own module.",
         "Undo last change": "Workspace recovery from the latest undo snapshot.",
     },
-    "Planning": {
+    "Set Up & Maintain": {
+        "Stores": "Store directory, imports and details.",
+        "Employees": "Employee directory, teams and profile changes.",
+        MAPS: "Geographic assignments, territories and map exports.",
+        SCENARIOS: "Plan, compare, publish and roll back assignment scenarios. Live assignments stay available.",
+    },
+    "Schedule Planning": {
         PMT: "Generate, review and manage monthly PMT routes.",
         ROUTES: "Reverse or customize a generated draft. Automatic planning remains available.",
         "PMT assignment import": "Load a PMT assignment workbook in planning.",
         "PMT schedule import": "Import an existing monthly plan.",
-        "View Schedule": "Combined agendas and operational status, including managed BET and Calibration schedule views.",
         PUBLISHED: "Saved schedules, history and downloads, including managed PMT run history.",
         RECONCILE: "Review and repair affected PMT stops.",
         CARRYOVER: "Prior PMT work and backlog review.",
-        "Brand Enhancement": "Service completion records and annual progress.",
         BET: "Plan and manage Brand Enhancement schedules.",
         "Calibration": "Plan and manage Calibration schedules.",
-        "Landscaping": "Vendor areas, corrections and exports.",
+        "View Schedule": "Combined agendas and operational status, including managed BET and Calibration schedule views.",
     },
-    "Field operations": {
-        "Employees": "Employee directory, teams and profile changes.",
+    "Daily Operations": {
         ATTENDANCE: "Availability, events and attendance reports.",
-        "Stores": "Store directory, imports and details.",
-        MAPS: "Geographic assignments, territories and map exports.",
-        SCENARIOS: "Plan, compare, publish and roll back assignment scenarios. Live assignments stay available.",
-        "Site Visits": "Plan visits, record outcomes and review coverage.",
-        FOLLOW: "Follow-up register, attachments and reports.",
-        DEFERRED: "Deferred orders, scheduling, attachments and reports.",
         "Weather": "Forecast and territory risk review.",
+        "Brand Enhancement": "Service completion records and annual progress.",
     },
-    "Analytics": {
+    "Reports & Analytics": {
         "equipment": "Equipment snapshots, completion and reporting.",
         ORDERS: "Work-order imports, analysis and history.",
         REPORTS: "Report templates, weekly imports and downloads.",
     },
+    "Additional Tools": {
+        "Site Visits": "Plan visits, record outcomes and review coverage.",
+        "Landscaping": "Vendor areas, corrections and exports.",
+        FOLLOW: "Follow-up register, attachments and reports.",
+        DEFERRED: "Deferred orders, scheduling, attachments and reports.",
+    },
     "Administration": {
-        "Admin controls": "Account administration. Module management stays accessible.",
         MANAGER: "Management rollups, managed PMT progress and account claims.",
-        "My profile": "Profile editing. Account security remains available.",
+        "Admin controls": "Account administration. Module management stays accessible.",
         "Settings": "Workspace settings, diagnostics and recovery.",
+        "My profile": "Profile editing. Account security remains available.",
+    },
+    "Help": {
         "Help": "Field Planner instructions, including manager guidance.",
     },
 }
@@ -73,7 +80,7 @@ REPORT_MODULES = {"Geographic Coverage Report": MAPS, "Workload / Store Assignme
                   "Schedule Completion": "View Schedule", "Follow-Up Report": FOLLOW, "Deferred Work Order Report": DEFERRED,
                   "Weather Impact": "Weather", "Manager Roll-Up": MANAGER}
 PATHS = {
-    "profile": "My profile", "dashboard": "dashboard", "undo": "Undo last change",
+    "setup": "Getting Started", "profile": "My profile", "dashboard": "dashboard", "undo": "Undo last change",
     "employee-claims": MANAGER, "managed-dashboard": MANAGER,
     "employee-homes": "Employees", "employee-import": "Employees", "employee-profile": "Employees",
     "employee-register": "Employees", "employee-teams": "Employees", "employees": "Employees",

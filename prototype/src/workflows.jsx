@@ -248,7 +248,7 @@ function OverviewList({ path, stores, details, onExpired, revision, refresh, clo
   </Panel>
 }
 
-function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, rememberView, managed }) {
+function AssignmentEditor({ workspace, navigate, onExpired, initialLayer, showCoverage, rememberView, managed }) {
   const [revision, setRevision] = useState(0)
   const path = 'workspaces/' + workspace + '/map'
   const { data, error } = useResource(path + '?rev=' + revision, onExpired, true)
@@ -360,7 +360,9 @@ function AssignmentEditor({ workspace, onExpired, initialLayer, showCoverage, re
   </div>, rosterHost)
   if (overview) return <>{rosterPanels}<OverviewList path={path} stores={data.stores} revision={revision} refresh={refresh}
     onExpired={onExpired} details={details} close={()=>setOverview(false)} /></>
-  return <>{rosterPanels}<h1 ref={mapStart}>Areas & Maps</h1>
+  return <>{rosterPanels}<h1 ref={mapStart}>Areas &amp; Assignments</h1>
+    <p>Select stores, choose a technician or team, then review and confirm the service assignment. Store ownership stays with the workspace.</p>
+    <Button destination="Stores" onClick={()=>navigate('Stores','',{view:'ownership'})}>ASM Ownership</Button>
   <Suspense fallback={<Pending/>}><TerritoryScenarios key={path} path={path} live={data} onExpired={onExpired} refresh={refresh}
     initialLayer={service} locked={Boolean(editor)||teamDrawing}>
   <Panel title="Workspace territory map"
@@ -823,6 +825,7 @@ function PublishedRoutes({ workspace, initialRun, selected, setSelected, route, 
 }
 
 function ScheduleRun({ run, base, route, rememberRun, navigate, onExpired }) {
+  const enabled=useEnabled()
   const [range, setRange] = useState({ start: route?.start || run.cycle_start, end: route?.end || run.cycle_end })
   const [technician, setTechnician] = useState(route?.employee || '')
   useEffect(() => {
@@ -857,6 +860,14 @@ function ScheduleRun({ run, base, route, rememberRun, navigate, onExpired }) {
     setRange({ ...range, ...change }); setPage(1)
   }
   return <Panel title={run.run_name} subtitle={'Run #' + run.id + ' · ' + run.status + ' · ' + run.cycle_start + ' to ' + run.cycle_end}>
+    {published && <div className="help-actions">
+      {enabled('PMT Monthly Scheduler') && <>
+        <Button onClick={()=>navigate('PMT Monthly Scheduler',run.id,{route:{employee:technician,month:range.start?.slice(0,7)}})}>Edit scheduled dates and stop order</Button>
+        <Button onClick={()=>navigate('PMT Monthly Scheduler',run.id,{view:'download'})}>Download Schedule</Button>
+      </>}
+      {enabled('Schedule reconciliation') && <Button onClick={()=>navigate('Schedule reconciliation',run.id)}>Review Assignment Changes</Button>}
+      <Button destination="Carryover & Backlog" navigate={navigate}>Carryover &amp; Backlog</Button>
+    </div>}
     {published && (review.data ? <Suspense fallback={<Pending />}>
       <PmtExportReview review={review.data} path={path} manage={() => navigate('PMT Monthly Scheduler', String(run.id))} />
     </Suspense> : <Pending error={review.error} />)}

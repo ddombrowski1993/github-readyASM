@@ -30,6 +30,20 @@ const origin = 'http://127.0.0.1:' + port
    await button('Scan workbook').click()
    await label('Mapping name').waitFor()
  }
+ await button('ASM Ownership').click()
+ await p.getByText(/Store transfers are unavailable/).waitFor()
+ if(user==='member') assert.equal(await p.getByRole('combobox',{name:'Store scope',exact:true}).count(),0)
+ else {
+   await p.getByRole('combobox',{name:'Store scope',exact:true}).selectOption('all')
+   await p.getByRole('heading',{name:'Stores across managed areas'}).waitFor()
+   await label('Search store number').fill('101')
+   await p.getByRole('cell',{name:'Field Technician',exact:true}).first().waitFor()
+   assert.equal(await button('+ Add Store').count(),0)
+   const owner=await p.getByRole('combobox',{name:'Store scope',exact:true}).locator('option[value^="area:"]').first().getAttribute('value')
+   await p.getByRole('combobox',{name:'Store scope',exact:true}).selectOption(owner)
+   assert.equal(await p.getByRole('combobox',{name:'Store scope',exact:true}).inputValue(),owner)
+   await p.getByRole('combobox',{name:'Store scope',exact:true}).selectOption('local')
+ }
  await scan()
  await label('Mapping name').fill('Vendor '+user)
  if(process.env.FIELD_PLANNER_MAPPING_UNAVAILABLE==='1'){
@@ -67,10 +81,26 @@ const origin = 'http://127.0.0.1:' + port
  await download(button('Download all affected stores'),'deactivation.xlsx')
  assert.ok(await button('Import stores').isDisabled())
  await label('Replace active store list').uncheck()
- await button('Import stores').click()
- const report=p.getByRole('region',{name:'Import results'})
- await report.getByText('Import details').click()
- await report.getByText('Duplicates').waitFor()
+ if(user==='member' && !temporary) {
+   await p.route('**/store-import/apply?*',async route=>{
+     const response=await route.fetch()
+     assert(response.ok())
+     await route.abort()
+   },{times:1})
+   await button('Import stores').click()
+   await p.getByText(/Import outcome unknown/).waitFor()
+   assert(await button('Import stores').isDisabled())
+   await p.reload()
+   await button('Review store workbook').click()
+   await button('Check import result').click()
+   await p.getByText(/Import confirmed · 1 created/).waitFor()
+ } else {
+   await button('Import stores').click()
+   const report=p.getByRole('region',{name:'Import results'})
+   await report.getByText('Import details').click()
+   await report.getByText('Duplicates').waitFor()
+   assert(await button('Import stores').isDisabled())
+ }
  await p.reload()
  await p.getByRole('row').filter({hasText:'Sample '+user}).getByRole('button',{name:'Edit'}).click()
  await label('Store name').fill('Edited '+user)

@@ -487,3 +487,35 @@ fieldset.form-fields{margin:0;min-width:0;border:1px solid #8c9baa70}
   .service-metrics .stat:last-child:nth-child(odd){grid-column:1/-1}
   .service-year .select-control{flex:1 1 100px}
 }
+
+/* Workspace navigation and the optional setup journey */
+.sidebar .group-button{margin-top:4px;min-height:38px}
+.tool-search{display:flex;align-items:center;gap:7px;padding:9px;margin:10px 2px;border:1px solid #63748d;border-radius:8px;color:white}
+.tool-search input{background:transparent;color:white;border:0;min-width:0;width:100%;font:inherit;font-size:13px;padding:0}
+.tool-search input::placeholder{color:#cbd6e6}
+.tool-search:focus-within,.sidebar button:focus-visible{outline:2px solid #85f2cc;outline-offset:-2px}
+.nav-link{overflow-wrap:anywhere}
+.setup-grid{display:grid;grid-template-columns:minmax(245px,30%) minmax(0,1fr);gap:18px;align-items:start}
+.setup-grid p,.setup-facts,.setup-gaps{line-height:1.55}
+.setup-grid .button{margin:4px 5px 4px 0}
+.setup-list{display:grid;gap:1px;background:var(--track);border-radius:12px;overflow:hidden;border:1px solid var(--track)}
+.setup-list button{border:0;text-align:left;display:grid;gap:4px;background:var(--surface);color:var(--ink);padding:11px 13px;font-weight:600}
+.setup-list button:hover{background:var(--hover)}
+.setup-list button[aria-current]{background:var(--mint-bg);color:var(--mint-text);box-shadow:inset 4px 0 var(--primary)}
+.setup-list small{font-weight:500}
+.setup-controls,.setup-facts,.setup-return{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.setup-facts{margin-bottom:12px;gap:6px 20px;color:var(--muted)}
+.setup-controls{border-top:1px solid var(--track);margin-top:18px;padding-top:14px}
+.setup-return,.setup-gaps{background:var(--blue-bg);color:var(--blue-text);padding:12px;border-radius:10px}
+.setup-gaps{margin-top:12px;background:var(--yellow-bg);color:var(--yellow-text)}
+.setup-gaps div{margin-top:6px}
+main :is(button,select,input,textarea,summary,a,[tabindex]){scroll-margin-block:96px 30px}
+.setup-list button:focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
+@media(max-width:960px){
+  .setup-grid{display:flex;flex-direction:column-reverse;align-items:stretch}
+  .setup-list button{padding:9px}
+}
+.setup-grid .button,.setup-return .button,.setup-home .button{max-width:100%;white-space:normal;overflow-wrap:anywhere;min-height:40px;height:auto;padding-block:9px}
+.setup-grid .panel{min-width:0;overflow-wrap:anywhere}
+.setup-controls .button{margin:0}
+.employee-fields .select-control[hidden]{display:none}

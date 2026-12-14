@@ -179,7 +179,7 @@ function Actions({workspace, path, run, review, onExpired, reconcile, reload}) {
   </>
 }
 
-export default function PmtExportCenter({workspace, initialRun, onExpired, managing}) {
+export default function PmtExportCenter({workspace, initialRun, onExpired, managing, focus}) {
   const enabled = useEnabled()
   const reconcile = enabled('Schedule reconciliation')
   const [revision, refresh] = useState(0)
@@ -192,7 +192,10 @@ export default function PmtExportCenter({workspace, initialRun, onExpired, manag
   const available = published.some(item=>String(item.id)===run)
   const review = useResource(available ? path+'?variant=active&snapshots='+Number(reconcile)+'&rev='+revision : null,onExpired)
   const reload = () => refresh(value=>value+1)
-  return <Panel title="PMT Export Center" subtitle="Full-team files use the selected published schedule for the whole cycle."
+  useEffect(()=>{
+    if(focus && catalog.data) document.getElementById('pmt-downloads')?.scrollIntoView({block:'start'})
+  },[focus,catalog.data])
+  return <Panel id="pmt-downloads" title="PMT Export Center" subtitle="Full-team files use the selected published schedule for the whole cycle."
     action={<Button onClick={reload}>Refresh exports</Button>}>
     {!catalog.data ? <Pending error={catalog.error}/> : !published.length ? <p>No published schedules are available in this workspace.</p> : <>
       <Select label="New or updated schedule" value={available ? run : ''} disabled={managing} onChange={choose}

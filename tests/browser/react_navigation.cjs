@@ -55,9 +55,14 @@ async function checkLayout(page, name) {
   }
 }
 
+const labels = {
+  'PMT Monthly Scheduler':'PMT Scheduler', 'View Schedule':'All Schedules', 'Areas & Maps':'Areas & Assignments',
+  'Brand Enhancement':'BET Service Tracker', Calibration:'Calibration Scheduler', Employees:'Employees & Teams',
+  Weather:'Weather Outlook', 'Report generation':'Generate Reports','Admin controls':'Admin Controls',
+  'Manager tools':'Manager Tools','My profile':'My Profile',Help:'Help & How To',
+}
 const pages = [
-  'PMT Monthly Scheduler', 'View Schedule', 'Published schedules', 'Schedule reconciliation',
-  'Carryover & Backlog', 'Brand Enhancement', 'BET Scheduler', 'Calibration', 'Landscaping',
+  'Getting Started','PMT Monthly Scheduler', 'View Schedule', 'Brand Enhancement', 'BET Scheduler', 'Calibration', 'Landscaping',
   'Employees', 'Call-Off & PTO', 'Stores', 'Areas & Maps', 'Site Visits', 'Follow-Ups',
   'Deferred Work Orders', 'Weather', 'Equipment Reporting', 'Work Order Analytics',
   'Report generation', 'Admin controls', 'Manager tools', 'My profile',
@@ -96,7 +101,7 @@ const pages = [
         && !(name === 'Manager tools' && user === 'member'))
       assert.equal(await nav.locator('a[href*="/legacy"]').count(),0)
       for (const name of pages) {
-        const item = nav.getByRole('button',{name,exact:true})
+        const item = nav.getByRole('button',{name:labels[name] || name,exact:true})
         if (!visible.includes(name)) {
           assert.equal(await item.count(),0)
           continue
@@ -110,6 +115,12 @@ const pages = [
         } catch (error) {
           console.error(user, name, errors, (await page.locator('main').innerText()).slice(0,180))
           throw error
+        }
+        if(name==='Getting Started'){
+          await page.getByLabel('Guide service',{exact:true}).waitFor()
+          if(responsive) await checkLayout(page,name)
+          await open()
+          continue
         }
         const legacy = new URL(await page.locator('.legacy-toolbar a').getAttribute('href'), page.url())
         assert.ok(legacy.pathname.startsWith('/legacy/'), name)
@@ -126,6 +137,23 @@ const pages = [
         if (responsive) await checkLayout(page,name)
         else if (process.env.FIELD_PLANNER_SCREENSHOTS) await page.screenshot({path:process.env.FIELD_PLANNER_SCREENSHOTS+'/'+user+'-'+name+'.png'})
         if (name !== 'Dashboard') await open()
+      }
+      // Independent PMT switches now own local destinations inside Schedule Planning.
+      for (const [source,action,id] of [
+        ['PMT Monthly Scheduler','Published schedules','Published schedules'],
+        ['Published schedules','Review Assignment Changes','Schedule reconciliation'],
+        ['PMT Monthly Scheduler','Carryover & Backlog','Carryover & Backlog'],
+      ]){
+        await page.goto('http://127.0.0.1:'+Number(process.argv[2])+'/?workspace=3&page='+encodeURIComponent(source))
+        await page.locator('main').getByRole('button',{name:action,exact:true}).first().click()
+        await page.waitForURL(url=>url.searchParams.get('page')===id)
+        await page.locator('main h1,main h2').first().waitFor()
+        await page.locator('main .loading:visible').first().waitFor({state:'hidden'})
+        const legacy = new URL(await page.locator('.legacy-toolbar a').getAttribute('href'), page.url())
+        assert.equal(legacy.searchParams.get('fp_page'),id)
+        assert.equal(legacy.searchParams.get('fp_workspace'),'3')
+        if(responsive) await checkLayout(page,id)
+        assert.deepEqual(errors,[])
       }
       await page.close()
     }

@@ -1,3 +1,4 @@
+import { focusSection } from './ScheduleSteps'
 import { useDraftGuard } from './draftGuard'
 import { useEnabled } from './availability'
 import { shade } from './assignmentLayer'
@@ -46,7 +47,7 @@ export default function PmtPlanning({ role, ...props }) {
   </PlanningScope>
 }
 
-function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, route, onExpired }) {
+function WorkspacePlanning({ workspace, navigate, intent, initialRun = '', rememberRun, route, onExpired }) {
   const enabled = useEnabled()
   const endpoint = 'workspaces/' + workspace + '/pmt-planning'
   const [revision, setRevision] = useState(0)
@@ -67,7 +68,13 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
     setRevision(value => value + 1)
   }
   const { data, error } = useResource(endpoint + '?rev=' + revision, onExpired, true)
-  return <><h1>PMT Monthly Scheduler</h1>
+  return <><h1>PMT Scheduler</h1>
+    <nav className="directory-tabs" aria-label="PMT schedule sections">
+      <Button onClick={()=>focusSection('create')}>Create Schedule</Button>
+      {enabled('Published schedules') && <Button onClick={() => navigate('Published schedules', initialRun)}>Published schedules</Button>}
+      {enabled('Carryover & Backlog') && <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>}
+      {enabled('Published schedules') && <Button onClick={()=>focusSection('pmt-downloads')}>Download Schedule</Button>}
+    </nav>
     <Panel title="Planning workspace" subtitle="Generate a draft or review a carryover-priority route using current PMT assignments."
       action={<div className="help-actions"><Button variant="primary" onClick={() => {
         if (manage) rememberRun('')
@@ -76,8 +83,7 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
         {enabled('PMT assignment import') && <Button onClick={() => setAssigning(!assigning)}>{assigning ? 'Close assignments' : 'Import PMT assignments'}</Button>}
         {enabled('PMT schedule import') && <Button onClick={() => setImporting(!importing)}>{importing ? 'Close schedule import' : 'Import existing schedule'}</Button>}
         {enabled('Carryover & Backlog') && <Button onClick={() => setRotation(!rotation)}>{rotation ? 'Close rotation review' : 'Rotation gaps'}</Button>}
-        {enabled('Carryover & Backlog') && <Button onClick={() => navigate('Carryover & Backlog')}>Carryover &amp; Backlog</Button>}
-        {enabled('Published schedules') && <Button onClick={() => navigate('Published schedules', initialRun)}>Published schedules</Button>}</div>} />
+        {enabled('Schedule reconciliation') && <Button onClick={()=>navigate('Schedule reconciliation',initialRun)}>Review Assignment Changes</Button>}</div>} />
     {published && <div className="filterbar">
       <strong>Saved plan #{published}</strong>
       {enabled('Published schedules') && <Button variant="primary" onClick={() => navigate('Published schedules', published)}>Review and export saved plan</Button>}
@@ -107,13 +113,13 @@ function WorkspacePlanning({ workspace, navigate, initialRun = '', rememberRun, 
       <DraftBuilder key={'temporary' + assignmentRevision} data={temporary.data} temporary={temporary}
         endpoint={endpoint} onExpired={onExpired} onPublished={savedPlan} refresh={() => setRevision(value => value + 1)} />
     </> : !data ? <Pending error={error} /> : data.technicians.length ? <>
-      <DraftBuilder key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired}
+      <DraftBuilder resumeRequested={intent==='resume'} key={'draft' + assignmentRevision} data={data} endpoint={endpoint} onExpired={onExpired}
         onPublished={savedPlan} refresh={() => setRevision(value => value + 1)} />
       {enabled('Carryover & Backlog') && <PriorityRoute key={'priority' + assignmentRevision} data={data} endpoint={endpoint}
         refresh={() => setRevision(value => value + 1)} onExpired={onExpired} />}
     </> : <Panel title="Technician assignments"><p>No active PMT assignments are available in this workspace.</p></Panel>}
     {enabled('Published schedules') && <Suspense fallback={<Pending/>}>
-      <PmtExportCenter key={[workspace,initialRun,revision,exportRevision,manage].join(':')} workspace={workspace}
+      <PmtExportCenter focus={intent==='download'} key={[workspace,initialRun,revision,exportRevision,manage].join(':')} workspace={workspace}
         managing={manage} initialRun={initialRun} onExpired={onExpired}/>
     </Suspense>}
   </>
@@ -164,7 +170,7 @@ function CycleReview({draft, roster, start}) {
   </section>
 }
 
-function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublished }) {
+function DraftBuilder({ data, endpoint, resumeRequested, onExpired, refresh, temporary, onPublished }) {
   const enabled = useEnabled()
   const [locations, setLocations] = useState(false)
   const [start, setStart] = useState(currentMonth)
@@ -196,7 +202,10 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
   const ordering = choices.length ? {route_choices:choices,source_version:source} : {}
   const [editorOpen, setEditorOpen] = useState(false)
   const [editorDirty, setEditorDirty] = useState(false)
-  useDraftGuard(()=>editorDirty)
+  useDraftGuard(()=>editorDirty || Boolean(draft && !resumed && edits.length))
+  React.useEffect(()=>{
+    if(resumeRequested && savedRoute) resume()
+  },[])
   // The manual editor operates on generated calendar slots, before saved sequences
   // are applied. Only offer destinations whose original order is still visible.
   const protectedIds = new Set(choices.filter(item=>item.mode!=='recommended' || item.locked?.length).map(item=>item.employee_id))
@@ -445,10 +454,11 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
       else setProblem(error.message)
     } finally { setBusy(false) }
   }
-  return <Panel title="Build draft" action={draft && <Button variant="primary" onClick={() => {
+  return <Panel id="create" title="Build draft" action={draft && <Button variant="primary" onClick={() => {
     reviewAnchor.current?.focus()
     reviewAnchor.current?.scrollIntoView({block:'start'})
   }}>Review draft schedule</Button>} subtitle="Choose the cycle, release stores, and review the generated stops and overflow.">
+    {resumeRequested && !savedRoute && !draft && <p role="status">No saved route draft is available. Check current assignments before generating.</p>}
     {savedRoute && <div className="filterbar">
       <strong>Saved route draft · {savedRoute.inputs.start} – {savedRoute.inputs.end}</strong>
       {!draft && <Button disabled={busy} onClick={resume}>Resume saved draft</Button>}
@@ -544,6 +554,10 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
         <span>{capacity.reduce((sum,row) => sum + row.assigned_stores,0)} released</span>
         <span>{draft.draft.length} scheduled</span><span>{draft.unscheduled.length} unscheduled</span>
         <span>Monthly targets · {[...new Set(capacity.map(row => row.monthly_target))].join(', ')}</span>
+      </div>
+      <div className="help-actions">
+        <span>Setup ready for this selection · {resumed ? 'Saved draft #'+savedRoute?.version.slice(0,8) : 'Unsaved draft'} · Review before publication</span>
+        {sequence && !resumed && !pendingRoute && <Button disabled={busy} onClick={()=>saveChoices(choices,[],draft.draft_version)}>Save Draft for Later</Button>}
       </div>
       <p className="thresholds">Draft preview · {draft.draft.length} stops proposed · {draft.unscheduled.length} unscheduled</p>
       {!pendingRoute && <CycleReview draft={draft} roster={data.technicians} start={start}/>}

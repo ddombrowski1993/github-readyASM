@@ -233,10 +233,16 @@ def test_store_workbook_preview_preserves_detection_and_remapping(api_environmen
         assert client.post(apply, params=commit, headers=headers, content=upload.replace(b"Dayton", b"Toledo")).status_code == 409
         assert client.post(apply, params={**commit, "replace": "true"}, headers=headers, content=upload).status_code == 400
         assert client.post(apply.replace("/3/", "/4/"), params=commit, headers=headers, content=upload).status_code == 403
-        imported = client.post(apply, params=commit, headers=headers, content=upload)
+        attempt = {**headers, "X-Import-Attempt": "ab"*16}
+        status = route.replace("/preview", "/result")
+        assert client.get(status, headers=attempt).json()["receipt"] is None
+        imported = client.post(apply, params=commit, headers=attempt, content=upload)
         assert imported.is_success, imported.text
         assert imported.json()["created"] == 1
         assert imported.json()["duplicates"] == 1
+        assert client.get(status, headers=attempt).json()["receipt"]["created"] == 1
+        assert client.get(status.replace("/3/", "/4/"), headers=attempt).status_code == 403
+        assert client.post(apply, params=commit, headers=attempt, content=upload).status_code == 409
         listing = client.get("/api/workspaces/3/store-register", params={"city": "Columbus"}).json()
         assert [row["store_number"] for row in listing["rows"]] == ["45201"]
         assert client.get("/api/workspaces/3/store-register").json()["total"] == 2
@@ -13981,3 +13987,64 @@ def test_release_schedule_evidence_browser(api_environment, monkeypatch, tmp_pat
                         "Second PMT":(1,"Not Assigned","No Reporting Data")}
         assert list(book["WO Completion Matrix"].values)[5][:2] == ("Field Technician",.5)
         assert list(book["Outstanding Work Orders"].values)[5][2] == "WO-open"
+
+
+def test_setup_summary_scope_and_readiness(api_environment):
+    import json
+    import time
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.hybrid_modules import MAPS, PMT, PUBLISHED
+
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/setup"
+
+    def disable(*keys):
+        with api_environment.begin() as conn:
+            conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
+                         {"v": json.dumps(dict.fromkeys(keys, False))})
+
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.get(path).status_code == 401
+        assert client.post("/api/login", json={"identifier": "member", "password": "test-password"}).is_success
+        assert client.get("/api/workspaces/4/setup").status_code == 403
+        facts = client.get(path).json()
+        assert facts["stores"] == {"active": 1, "total": 1}
+        assert facts["employees"]["active"] == 2
+        pmt = facts["services"]["pmt"]
+        assert pmt["published"] == {"id": 1, "start": "2027-01-01", "end": "2027-06-30", "count": 1}
+        assert pmt["coverage"]["assigned"] == 1
+        assert "draft" not in pmt
+        assert facts["services"]["bet"]["coverage"]["assigned"] == 1
+        assert facts["services"]["calibration"]["coverage"]["unassigned"] == 1
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.employees set active=false where id=1;
+                insert into fp_member.stores(store_number, service_type, active, created_at, updated_at)
+                select 'Extra ' || i, case when i=1 then 'Excluded' else 'Standard' end,true,now(),now()
+                from generate_series(1,5000) i
+            """)
+        start = time.perf_counter()
+        large = client.get(path).json()
+        print("Setup summary for 5,001 stores (seconds)", time.perf_counter()-start)
+        assert large["stores"]["active"] == 5001
+        assert large["services"]["pmt"]["coverage"] == {
+            "assigned": 0, "review": 1, "excluded": 1, "unassigned": 4999, "missing": 0}
+        assert large["services"]["pmt"]["published"] == pmt["published"]
+        disable("Stores", MAPS, PUBLISHED)
+        scoped = client.get(path).json()
+        assert "stores" not in scoped and "published" not in scoped["services"]["pmt"]
+        assert all("coverage" not in row for row in scoped["services"].values())
+        disable(PMT, "Employees")
+        scoped = client.get(path).json()
+        assert "employees" not in scoped and "pmt" not in scoped["services"]
+        disable("Getting Started")
+        assert client.get(path).status_code == 403
+        assert client.get("/api/workspaces/3/dashboard").is_success
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_setup_journey_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("delete from fp_outside.stores")
+    run_browser_workflow(monkeypatch, "setup_journey.cjs")

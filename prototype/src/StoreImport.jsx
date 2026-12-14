@@ -1,3 +1,4 @@
+import {PreferenceOwner, preference, remember} from './preferences'
 import {useDraftGuard} from './draftGuard'
 import React, { useRef, useState } from 'react'
 import { CirclePlus, Copy, FilePenLine, SkipForward } from 'lucide-react'
@@ -104,7 +105,40 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
-  useDraftGuard(()=>Boolean(file && !result))
+  const owner=React.useContext(PreferenceOwner)
+  const storage=base+'/pending'
+  const [pending,setPending]=useState(()=>preference(owner,storage))
+  const [receipt,setReceipt]=useState(null)
+  const retry=useRef(preference(owner,storage+'/retry'))
+  function track(id) {
+    remember(owner,storage,id)
+    setPending(id)
+  }
+  async function reconcile() {
+    setBusy(true)
+    setError('')
+    try {
+      const response=await api(base+'/result',{headers:{'X-Import-Attempt':pending}})
+      if(!Object.hasOwn(response,'receipt')) throw new Error('Import status unavailable.')
+      if(response.receipt) {
+        setReceipt(response.receipt)
+        retry.current=null
+        remember(owner,storage+'/retry',null)
+        onImported()
+        track(null)
+      } else {
+        setError('No committed import found for this attempt. Review the directory and scan again before retrying.')
+        retry.current=pending
+        remember(owner,storage+'/retry',pending)
+        setPreview(null)
+        track(null)
+      }
+    } catch(failure) {
+      if(failure.status===401) onExpired()
+      else setError(failure.message)
+    } finally { setBusy(false) }
+  }
+  useDraftGuard(()=>Boolean(file && !result && !receipt))
   const [mode, setMode] = useState('fill_missing')
   const [replace, setReplace] = useState(false)
   const [confirmReplace, setConfirmReplace] = useState(false)
@@ -227,8 +261,8 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
   }
 
   async function scan(sheet = '', columns = {}, format, apply = false, page = null) {
-    if (!file || busy) return
-    if (!format && !page) setResult(null)
+    if (!file || busy || pending || (apply && (receipt || result))) return
+    if (!format && !page) {setResult(null);setReceipt(null)}
     setBusy(true)
     setError('')
     const params = new URLSearchParams({ name: file.name, sheet, mapping: JSON.stringify(columns), ...(format && { format }) })
@@ -265,7 +299,15 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
       } else if (apply) {
-        setResult(await api(path, options))
+        const id=retry.current || crypto.randomUUID().replaceAll('-','')
+        track(id)
+        options.headers['X-Import-Attempt']=id
+        const saved=await api(path, options)
+        if(!Number.isInteger(saved.created)) throw new Error('Import response unavailable.')
+        track(null)
+        retry.current=null
+        remember(owner,storage+'/retry',null)
+        setResult(saved)
         onImported()
       } else {
         const result = await api(path, options)
@@ -279,16 +321,23 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       }
     } catch (failure) {
       if (failure.status === 401) onExpired()
-      else setError(failure.message)
+      else {
+        if (apply && failure.status>=400 && failure.status<500 && failure.status!==409) track(null)
+        setError(failure.message)
+      }
     } finally {
       setBusy(false)
     }
   }
 
   return <Panel title={title + ' workbook review'} action={<Button onClick={()=>{
-    if(!file || result || window.confirm('Discard this workbook review and the unsaved mapping changes?')) onClose()
+    if(!file || result || receipt || window.confirm('Discard this workbook review and the unsaved mapping changes?')) onClose()
   }} disabled={busy}>Close workbook review</Button>}>
-    <p>Check the sheet, columns, and rows before importing.</p>
+    <p>Choose a file → Scan and select a sheet → Review column mapping and proposed changes → Confirm import → Check results</p>
+    {pending && <div role="status">{busy?'Checking import…':'Import outcome unknown. Check before retrying.'}
+      <Button disabled={busy} onClick={reconcile}>Check import result</Button></div>}
+    {receipt && <p role="status">Import confirmed · {receipt.created} created · {receipt.updated} updated · {receipt.skipped} skipped · {receipt.errors} errors · {receipt.review} review notes. Check the directory before another import.</p>}
+    {preview && !result && !receipt && !pending && <p>Preview only. Import {record}s saves the reviewed changes in this workspace.</p>}
     {patternError && <p role="alert">{patternError}</p>}
     {recoveryNotice && <p role="status">{recoveryNotice}</p>}
     {library?.storage === 'database' && <RecoverLibrary base={base} busy={busy} setBusy={setBusy} setMessage={setRecoveryNotice}
@@ -304,7 +353,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
       <label className="select-control">{title} workbook<input ref={fileInput} type="file" accept=".csv,.xlsx,.xls,.xlsm" disabled={busy}
         onChange={event => selectFile(event.target.files[0] || null)} /></label>
       {!employees && <Button disabled={busy} onClick={loadBundled}>Load bundled store list</Button>}
-      <Button variant="primary" disabled={!file || busy} onClick={() => scan()}>{busy ? 'Reading workbook…' : 'Scan workbook'}</Button>
+      <Button variant="primary" disabled={!file || busy || !!pending} onClick={() => scan()}>{busy ? 'Reading workbook…' : 'Scan workbook'}</Button>
       <a className="button secondary" href={'/api/' + base + '/template'}>Download {record} template</a>
     </div>
     {file && <p>Selected file <strong>{file.name}</strong></p>}
@@ -418,7 +467,7 @@ export default function StoreImport({ workspace, onExpired, onClose, onImported,
           <label><input type="checkbox" checked={confirmReplace} disabled={busy || mappingChanged} onChange={event => setConfirmReplace(event.target.checked)} />
             Confirm deactivating active stores absent from this workbook and clearing their assignments</label>
         </section>)}
-        <Button variant="primary" disabled={busy || !preview.identity_mapped || mappingChanged || (replace && (!confirmReplace || !preview.replacement))}
+        <Button variant="primary" disabled={busy || !!pending || !!receipt || !!result || !preview.identity_mapped || mappingChanged || (replace && (!confirmReplace || !preview.replacement))}
           onClick={() => scan(preview.sheet, mapping, undefined, true)}>Import {record}s</Button>
       </div>
       {result && <ImportResults result={result} employees={employees} />}

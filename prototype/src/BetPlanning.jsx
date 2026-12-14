@@ -1,5 +1,6 @@
 import { useEnabled } from './availability'
 import { useDraftGuard } from './draftGuard'
+import ScheduleSteps from './ScheduleSteps'
 import React, { lazy, Suspense, useState } from 'react'
 import PlanningScope from './PlanningScope'
 import { CalendarDays, Download } from 'lucide-react'
@@ -222,21 +223,27 @@ function BetRunDelete({ run, path, stops, onDeleted, onExpired }) {
   </details>
 }
 
-function PublishedBet({ workspace, revision, onExpired }) {
+function PublishedBet({ workspace, revision, initialRun, rememberRun, onExpired }) {
   const deferredEnabled = useEnabled()('Deferred Work Orders')
   const base = 'workspaces/' + workspace + '/bet-published'
   const [updates, setUpdates] = useState(0)
   const [notice, setNotice] = useState('')
   const runs = useResource(base + '?revision=' + revision + ':' + updates, onExpired)
-  const [selected, setSelected] = useState(String(revision))
+  const [selected, setSelected] = useState(String(revision || initialRun || ''))
   const [area, setArea] = useState('')
   const teams = Object.assign({}, ...(runs.data || []).map(row => row.areas))
   const filtered = (runs.data || []).filter(row => !area || row.areas?.[area])
   const run = filtered.find(row => String(row.id) === selected) ?? filtered[0]
+  React.useEffect(()=>{
+    if (runs.data && run) rememberRun(run.id)
+    else if (runs.data && !run) rememberRun('')
+  },[runs.data,run?.id,rememberRun])
   const path = run ? base + '/' + run.id : null
   const scope = area ? '&team=' + area : ''
   const details = useResource(path ? path + '?revision=' + updates + scope + '&deferred=' + Number(deferredEnabled) : null, onExpired)
-  return <Panel title="Saved BET schedules">
+  return <Panel id="published" title="Saved BET schedules">
+    {runs.data && selected && !runs.data.some(row=>String(row.id)===selected) &&
+      <p role="alert">The requested schedule is unavailable. Check the selected run before making changes.</p>}
     {runs.data && <Select label="Revision team or area" value={area} onChange={value => { setArea(value); setNotice('') }}
       options={[{ value: '', label: 'All BET teams' }, ...Object.entries(teams).map(([value, label]) => ({ value, label }))]} />}
     {area && <p>Showing team stops, revisions and exports. Select all teams to pause, resume or delete the entire run.</p>}
@@ -306,7 +313,7 @@ export default function BetPlanning({ role, ...props }) {
   </PlanningScope>
 }
 
-function WorkspacePlanning({ workspace, navigate, onExpired }) {
+function WorkspacePlanning({ workspace, navigate, onExpired, initialRun, rememberRun }) {
   const today = new Date()
   const end = new Date(today)
   end.setDate(end.getDate() + 4)
@@ -405,7 +412,8 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
   if (!options.data) return <Pending error={options.error} />
   const manualStores = options.data.stores
   return <>
-    <Panel title="Build Brand Enhancement schedule" action={<Button destination="View Schedule" navigate={navigate}>View schedules</Button>}>
+    <ScheduleSteps service="BET" draft={draft} initialRun={initialRun} navigate={navigate}/>
+    <Panel id="create" title="Build Brand Enhancement schedule" action={<Button destination="View Schedule" navigate={navigate}>View schedules</Button>}>
       {options.error && <Pending error={options.error} />}
       <details open><summary>BET settings</summary>
       <form onSubmit={event => { event.preventDefault(); run('draft') }}>
@@ -459,7 +467,7 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
       settings={settings} download={() => run('manual-csv')} busy={busy} onExpired={onExpired} onEditing={setEditing} />}
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
-    {draft && <Panel title="Review BET draft">
+    {draft && <Panel id="review" title="Review BET draft">
       <div className="stats-grid"><Stat label="Eligible stores" value={draft.stats.eligible} icon={CalendarDays} tone="blue" />
         <Stat label="Draft stops" value={draft.rows.length} icon={CalendarDays} tone="green" detail={settings.capacity + ' per day'} />
         <Stat label="Schedule days" value={new Set(draft.rows.map(row => row.schedule_date)).size} icon={CalendarDays} tone="teal" />
@@ -497,6 +505,6 @@ function WorkspacePlanning({ workspace, navigate, onExpired }) {
         </div>
       </>}
     </Panel>}
-    <PublishedBet key={revision} workspace={workspace} revision={revision} onExpired={onExpired} />
+    <PublishedBet initialRun={initialRun} rememberRun={rememberRun} key={revision} workspace={workspace} revision={revision} onExpired={onExpired} />
   </>
 }

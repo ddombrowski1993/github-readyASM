@@ -24,7 +24,7 @@ function Choices({onExpired,onChanged}) {
   const groups = Object.entries(data.catalog).map(([category, entries]) => [category,
     Object.entries(entries).filter(([key, description]) =>
       (filter === 'All' || data.choices[key] === (filter === 'Enabled')) &&
-      [category,label(key),description].join(' ').toLowerCase().includes(query.trim().toLowerCase()))])
+      [category,key,label(key),description].join(' ').toLowerCase().includes(query.trim().toLowerCase()))])
   async function change(module,enabled) {
     if (busy) return
     const confirm = module === '*'

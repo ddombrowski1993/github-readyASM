@@ -1,5 +1,6 @@
 import { useEnabled } from './availability'
 import { useDraftGuard } from './draftGuard'
+import ScheduleSteps from './ScheduleSteps'
 import React, { lazy, Suspense, useState } from 'react'
 import { CalendarDays, Download } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -212,24 +213,30 @@ function RunHistory({ runs, select }) {
   </details>
 }
 
-function PublishedCalibration({ workspace, revision, statuses, workdays, onExpired }) {
+function PublishedCalibration({ workspace, revision, initialRun, rememberRun, statuses, workdays, onExpired }) {
   const basePath = 'workspaces/' + workspace + '/calibration-published'
   const [runRevision, setRunRevision] = useState(0)
   const runs = useResource(basePath + '?revision=' + revision + ':' + runRevision, onExpired)
-  const [selection, setSelection] = useState(String(revision))
+  const [selection, setSelection] = useState(String(revision || initialRun || ''))
   const [item, setItem] = useState('')
   const [stopRevision, setStopRevision] = useState(0)
   const [saved, setSaved] = useState(false)
   const [deleted, setDeleted] = useState('')
   const [pushed, setPushed] = useState('')
   const run = runs.data?.find(row => String(row.id) === selection) ?? runs.data?.[0]
+  React.useEffect(()=>{
+    if (runs.data && run) rememberRun(run.id)
+    else if (runs.data && !run) rememberRun('')
+  },[runs.data,run?.id,rememberRun])
   const path = run ? basePath + '/' + run.id : null
   const stops = useResource(path ? path + '?revision=' + stopRevision : null, onExpired)
   const stop = stops.data?.find(row => String(row.id) === item)
   function selectRun(value) {
     setSelection(value); setItem(''); setSaved(false); setDeleted(''); setPushed('')
   }
-  return <Panel title="Published Calibration schedules">
+  return <Panel id="published" title="Published Calibration schedules">
+    {runs.data && selection && !runs.data.some(row=>String(row.id)===selection) &&
+      <p role="alert">The requested schedule is unavailable. Check the selected run before making changes.</p>}
     {deleted && <p role="status">{deleted}</p>}
     {pushed && <p role="status">{pushed}</p>}
     {!runs.data ? <Pending error={runs.error} /> : !run ? <p>No Calibration schedules have been published yet.</p> : <>
@@ -270,7 +277,7 @@ function PublishedCalibration({ workspace, revision, statuses, workdays, onExpir
   </Panel>
 }
 
-export default function CalibrationPlanning({ workspace, role, navigate, onExpired }) {
+export default function CalibrationPlanning({ workspace, role, navigate, onExpired, initialRun, rememberRun }) {
   const enabled = useEnabled()
   const [requested, setManaged] = useState(false)
   const managed = requested && enabled('View Schedule')
@@ -281,12 +288,12 @@ export default function CalibrationPlanning({ workspace, role, navigate, onExpir
     </div>}
     {managed && <ManagedSchedule fixedGroup="Calibration" onExpired={onExpired} />}
     <div hidden={managed} style={managed ? undefined : { display: 'contents' }}>
-      <WorkspaceCalibration workspace={workspace} navigate={navigate} onExpired={onExpired} />
+      <WorkspaceCalibration initialRun={initialRun} rememberRun={rememberRun} workspace={workspace} navigate={navigate} onExpired={onExpired} />
     </div>
   </>
 }
 
-function WorkspaceCalibration({ workspace, navigate, onExpired }) {
+function WorkspaceCalibration({ workspace, navigate, onExpired, initialRun, rememberRun }) {
   const [teams, setTeams] = useState(false)
   const [openedTeams, setOpenedTeams] = useState(false)
   const [pending, setPending] = useState(null)
@@ -372,11 +379,12 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
 
   if (!options.data) return <Pending error={options.error} />
   return <>
+    <ScheduleSteps service="Calibration" draft={draft} initialRun={initialRun} navigate={navigate}/>
     <Button aria-expanded={teams} onClick={() => { setOpenedTeams(true); setTeams(!teams) }}>{teams ? 'Close Calibration teams' : 'Manage Calibration teams'}</Button>
     {openedTeams && <div hidden={!teams}><Suspense fallback={<Pending />}>
       <EmployeeTeams calibration workspace={workspace} onExpired={onExpired} />
     </Suspense></div>}
-    <Panel title="Build Calibration schedule" action={<Button destination="View Schedule" navigate={navigate}>View schedules</Button>}>
+    <Panel id="create" title="Build Calibration schedule" action={<Button destination="View Schedule" navigate={navigate}>View schedules</Button>}>
       <details open><summary>Calibration settings</summary>
       {!selected ? <p>No active Calibration technicians are available.</p> : <form onSubmit={e => { e.preventDefault(); run('draft', []) }}>
         <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
@@ -420,7 +428,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
     </Panel>
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
-    {draft && <Panel title="Review Calibration draft" subtitle={'Route start · ' + draft.start_label}>
+    {draft && <Panel id="review" title="Review Calibration draft" subtitle={'Route start · ' + draft.start_label}>
       {draft.warning && <p role="status">{draft.warning}</p>}
       <div className="stats-grid">
         <Stat label="Assigned stores with coordinates" value={draft.eligible} icon={CalendarDays} tone="blue" />
@@ -465,7 +473,7 @@ function WorkspaceCalibration({ workspace, navigate, onExpired }) {
         </div>
       </>}
     </Panel>}
-    <PublishedCalibration key={revision} workspace={workspace} revision={revision} statuses={options.data.statuses}
+    <PublishedCalibration initialRun={initialRun} rememberRun={rememberRun} key={revision} workspace={workspace} revision={revision} statuses={options.data.statuses}
       workdays={options.data.days} onExpired={onExpired} />
   </>
 }

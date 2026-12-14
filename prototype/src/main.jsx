@@ -1,13 +1,15 @@
 import { ServiceDrafts } from './ServiceDrafts'
 import {mayLeavePage} from './draftGuard'
-import { Availability, label as moduleLabel } from './availability'
+import { Availability, pageKey, label as moduleLabel } from './availability'
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Activity, ArrowRight, BarChart3, Building2, CalendarDays, ChevronDown, ChevronsLeft, CircleHelp, CloudSun, Eye, EyeOff, FileBarChart, LayoutDashboard, LogOut, Map, Menu, Moon, Shield, Store, Sun, Undo2, Users, X } from 'lucide-react'
+import { ArrowRight, Building2, ChevronDown, ChevronsLeft, Eye, EyeOff, LogOut, Menu, Moon, Shield, Sun, Undo2, Users, X } from 'lucide-react'
+import { Navigation, landing, modernPages, permitted, sidebarState } from './navigation'
+import Setup from './Setup'
 import { Brand, Button, IconButton, Select } from './ui'
 import { api, LiveDashboard, LiveDirectory, post } from './live'
 import { EquipmentReporting, OperationsRegister, PmtCarryover, PublishedSchedules, WorkOrderRegister, WorkspaceMap } from './workflows'
-import { PreferenceOwner, preference, remember } from './preferences'
+import { PreferenceOwner, remember } from './preferences'
 import './styles.css'
 
 const ModuleControls = lazy(() => import('./ModuleControls'))
@@ -32,13 +34,6 @@ const AdminAccounts = lazy(() => import('./AdminAccounts'))
 const WorkspaceSettings = lazy(() => import('./WorkspaceSettings'))
 
 const operations = { 'Follow-Ups': 'followups', 'Deferred Work Orders': 'deferred' }
-const groups = [
-  { name: 'Planning', links: [['PMT Monthly Scheduler', CalendarDays], ['View Schedule', CalendarDays], ['Published schedules', CalendarDays], ['Schedule reconciliation', Activity], ['Carryover & Backlog', CalendarDays], ['Brand Enhancement', CalendarDays], ['BET Scheduler', CalendarDays], ['Calibration', CalendarDays], ['Landscaping', Map]] },
-  { name: 'Field operations', links: [['Employees', Users], ['Call-Off & PTO', CalendarDays], ['Stores', Store], ['Areas & Maps', Map], ['Site Visits', Map], ['Follow-Ups', Activity], ['Deferred Work Orders', Activity], ['Weather', CloudSun]] },
-  { name: 'Analytics', links: [['Equipment Reporting', BarChart3, 'equipment'], ['Work Order Analytics', Activity], ['Report generation', FileBarChart]] },
-  { name: 'Administration', links: [['Admin controls', Shield], ['Manager tools', Users], ['My profile', Users], ['Settings', Activity], ['Help', CircleHelp]] },
-]
-
 const legacyPaths = {
   dashboard: '/', Employees: '/Employees', Stores: '/Stores', 'Areas & Maps': '/Map_Center',
   'View Schedule': '/View_Schedule', 'Published schedules': '/View_Schedule', 'PMT Monthly Scheduler': '/PMT_Monthly_Scheduler',
@@ -50,10 +45,8 @@ const legacyPaths = {
   'Report generation': '/Reports', 'Admin controls': '/Admin_Controls', 'Manager tools': '/',
   'My profile': '/My_Profile', Settings: '/Settings', Help: '/Help_How_It_Works',
 }
-const modernPages = new Set(['dashboard', 'Manager tools', 'Employees', 'Stores', 'View Schedule', 'Published schedules', 'Areas & Maps',
-  'equipment', 'Work Order Analytics', 'PMT Monthly Scheduler', 'BET Scheduler', 'Brand Enhancement', 'Calibration', 'Weather', 'Report generation', 'Schedule reconciliation', 'Carryover & Backlog', 'Call-Off & PTO', 'Site Visits', 'Landscaping', 'Help', 'My profile', 'Admin controls', 'Settings', ...Object.keys(operations)])
-const adminPages = new Set(['Admin controls', 'Settings'])
 const comparisonPages = new Set(['dashboard', 'Manager tools', 'Areas & Maps', 'Weather', 'BET Scheduler', 'View Schedule', 'Calibration', 'My profile', 'Help', 'Call-Off & PTO', 'Report generation', 'Follow-Ups', 'Deferred Work Orders', 'Site Visits', 'Landscaping', 'Brand Enhancement', 'Settings', 'Admin controls', 'Work Order Analytics', 'equipment', 'Carryover & Backlog'])
+const servicePages = new Set(['BET Scheduler','Calibration'])
 const planPages = new Set(['PMT Monthly Scheduler', 'Schedule reconciliation', 'Published schedules'])
 for (const page of planPages) comparisonPages.add(page)
 const legacyUrl = (page, workspace, run, history = false, technician, manager, route, directory) =>
@@ -71,21 +64,10 @@ const legacyUrl = (page, workspace, run, history = false, technician, manager, r
   ...(manager && page === 'Manager tools' ? { fp_manager: manager } : {}),
   ...(directory ? {fp_view: directory} : {}),
 })
-function permittedGroups(session) {
-  return groups.map(group => ({...group,links:group.links.filter(([name,,id=name]) =>
-    session.modules[id] !== false && (!adminPages.has(id) || session.user.role === 'Admin') &&
-    (id !== 'Manager tools' || ['Admin','Manager'].includes(session.user.role)))})).filter(group => group.links.length)
-}
-
-function landing(session) {
-  if (session.modules.dashboard) return 'dashboard'
-  const first = permittedGroups(session)[0]?.links[0]
-  return first ? first[2] || first[0] : session.user.role === 'Admin' ? 'Module management' : 'No modules'
-}
-
 function browserSelection() {
   const params = new URLSearchParams(window.location.search)
-  return { page: params.get('page') === 'Manager Playbook' ? 'Help' : params.get('page'), workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
+  return { page: params.get('page') === 'Manager Playbook' ? 'Help' : pageKey(params.get('page')),
+    guided:params.get('setup')==='1', playbook: params.get('page')==='Manager Playbook', workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
     technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1',
     month: params.get('month'), start: params.get('start'), end: params.get('end'), year: params.get('year'),
     snapshot:params.get('snapshot') }
@@ -137,18 +119,6 @@ function Login({ enter, startupError }) {
   </main>
 }
 
-function sidebarState(owner, page, previous) {
-  const saved = previous || preference(owner, 'sidebar') || {}
-  const expanded = {}
-  for (const group of groups) {
-    const active = group.links.some(([label, , id = label]) => id === page)
-    expanded[group.name] = Boolean(saved.expanded?.[group.name] || (active && page !== saved.page))
-  }
-  const state = { page, expanded }
-  remember(owner, 'sidebar', state)
-  return state.expanded
-}
-
 function App() {
   const [session, setSession] = useState(null)
   const [checkingSession, setCheckingSession] = useState(true)
@@ -172,6 +142,24 @@ function App() {
     remember(session.user.id, 'sidebar', { page, expanded: next })
   }
   const [workspace, setWorkspace] = useState(null)
+  const [guided,setGuided] = useState(false)
+  const [entry,setEntry] = useState(0)
+  const [accessIssue,setAccessIssue] = useState('')
+  const lastUrl = React.useRef('')
+  const historyIndex = React.useRef(0)
+  const directoryHistory = React.useRef(new Map())
+  const keepDirectory = useCallback(value=>directoryHistory.current.set(historyIndex.current,value),[])
+  function newEntry() {
+    window.history.pushState({index:++historyIndex.current},'',window.location.href)
+    setEntry(historyIndex.current)
+    setAccessIssue('')
+    setDirectory(null)
+  }
+  function switchArea(value) {
+    if (!mayLeavePage()) return
+    newEntry()
+    setUndo(null); setDrilldown(null); setScheduleLink(null); setGuided(false); setWorkspace(value)
+  }
   const [profile, setProfile] = useState(false)
   const sidebar = React.useRef(null)
   const returnFocus = React.useRef(null)
@@ -235,9 +223,13 @@ function App() {
   }, [workspace])
   const carryoverTech = page === 'Carryover & Backlog' && context?.technician
   const navigate = (target, run = '', context = null) => {
-    if (page!==target && !mayLeavePage()) return false
+    if (page===target && !run && !context) { setMobile(false); return true }
+    if (!mayLeavePage()) return false
+    newEntry()
+    setGuided(page==='Getting Started' && !!context?.guided)
+    setUndo(null)
     setDrilldown(context ? { ...context, workspace } : null)
-    setScheduleLink(run ? { workspace, run: String(run) } : null)
+    setScheduleLink(run ? { workspace, run: String(run),route:context?.route } : null)
     if (page !== target) setExpanded(sidebarState(session.user.id, target, {page, expanded}))
     setPage(target)
     setMobile(false)
@@ -247,7 +239,7 @@ function App() {
   useEffect(() => {
     if (!session || !workspace) return
     const parameters = new URLSearchParams({ page, workspace })
-    if (planPages.has(page) && initialRun) parameters.set('run', initialRun)
+    if ((planPages.has(page) || servicePages.has(page)) && initialRun) parameters.set('run', initialRun)
     if (savedHistory) parameters.set('history', '1')
     if (route?.employee) parameters.set('technician', route.employee)
     if (route?.month) parameters.set('month', route.month)
@@ -257,15 +249,26 @@ function App() {
     if (page==='equipment' && route?.snapshot) parameters.set('snapshot', route.snapshot)
     if (carryoverTech) parameters.set('technician', carryoverTech)
     if (manager) parameters.set('manager', manager)
-    if (view && !['import','add'].includes(view)) parameters.set('view', view)
-    window.history.replaceState(null, '', '/?' + parameters)
-  }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager, route, view])
-  const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); setProfile(false); setMobile(false); setCollapsed(false); setScheduleLink(null); setDrilldown(null) }, [])
-  const loadSession = useCallback(async () => {
-    const current = await api('session')
+    if (view && (!['import','add'].includes(view) || guided)) parameters.set('view', view)
+    else if (planPages.has(page) && context?.view==='download') parameters.set('view','download')
+    if (guided && enabled('Getting Started')) parameters.set('setup','1')
+    lastUrl.current = '/?' + parameters
+    window.history.replaceState({index:historyIndex.current}, '', lastUrl.current)
+  }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager, route, view, guided, entry])
+  const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); directoryHistory.current.clear(); setDirectory(null); setGuided(false); setProfile(false); setMobile(false); setCollapsed(false); setScheduleLink(null); setDrilldown(null) }, [])
+  const restore = useCallback(current => {
     const requested = browserSelection()
     const allowed = current.workspaces.some(row => row.id === requested.workspace)
-    setWorkspace(allowed ? requested.workspace : String(current.user.id))
+    const denied = Boolean(requested.workspace && !allowed)
+    setWorkspace(denied ? '' : requested.workspace || String(current.user.id))
+    setAccessIssue(denied ? 'This workspace is unavailable. Select an authorized workspace to continue.'
+      : requested.page && !permitted(current,requested.page) ? 'You do not have access to the requested page.'
+      : requested.page && !modernPages.has(requested.page) && !['Module management','No modules'].includes(requested.page)
+        ? 'This page is unavailable. Choose a page from navigation.' : '')
+    setGuided(allowed && requested.guided && current.modules['Getting Started'])
+    setScheduleLink(null)
+    setDirectory(null)
+    setDrilldown(allowed && requested.playbook ? {workspace:requested.workspace,playbook:true} : null)
     if (allowed && requested.page==='equipment' && /^[1-9]\d{0,9}$/.test(requested.snapshot)
         && Number(requested.snapshot)<=2147483647) {
       setDrilldown({workspace:requested.workspace, snapshot:requested.snapshot, view:requested.view})
@@ -290,7 +293,7 @@ function App() {
         month: /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(requested.month) && requested.month >= '1900' && requested.month < '9999' ? requested.month : ''})
     }
     if (allowed && ['Stores','Employees'].includes(requested.page)) {
-      const views = ['import','add']
+      const views = ['import','add',...(requested.page==='Stores'?['ownership']:[])]
       if (requested.page === 'Employees') {
         views.push('teams','inactive')
         if (requested.view === 'claims' && ['Manager','Admin'].includes(current.user.role)) {
@@ -298,7 +301,12 @@ function App() {
           setDrilldown({workspace: requested.workspace, claims: true})
         }
       }
-      if (views.includes(requested.view)) setDrilldown({workspace:requested.workspace, view:requested.view})
+      const saved=directoryHistory.current.get(historyIndex.current)
+      if (requested.view==='managed' && ['Admin','Manager'].includes(current.user.role))
+        setDrilldown({workspace:requested.workspace,managed:true})
+      else if (saved?.workspace===requested.workspace && saved.page===requested.page)
+        setDrilldown({...saved,view:requested.view})
+      else if (views.includes(requested.view)) setDrilldown({workspace:requested.workspace, view:requested.view})
     }
     if (allowed && requested.page === 'Manager tools' && ['Manager','Admin'].includes(current.user.role)
         && /^[1-9]\d{0,9}$/.test(requested.manager) && Number(requested.manager) <= 2147483647) {
@@ -308,7 +316,9 @@ function App() {
         && Number(requested.technician) <= 2147483647) {
       setDrilldown({workspace: requested.workspace, technician: requested.technician, scope: 'assigned'})
     }
-    if (allowed && planPages.has(requested.page) && /^[1-9]\d{0,9}$/.test(requested.run) && Number(requested.run) <= 2147483647) {
+    if (allowed && requested.page==='PMT Monthly Scheduler' && requested.view==='download')
+      setDrilldown({workspace:requested.workspace,view:'download'})
+    if (allowed && (planPages.has(requested.page) || servicePages.has(requested.page)) && /^[1-9]\d{0,9}$/.test(requested.run) && Number(requested.run) <= 2147483647) {
       setScheduleLink({workspace: requested.workspace, run: requested.run, history: requested.history,
         route: requested.page==='PMT Monthly Scheduler' && /^[1-9]\d{0,9}$/.test(requested.technician)
           && Number(requested.technician)<=2147483647 ? {
@@ -321,14 +331,33 @@ function App() {
         } : undefined})
     }
     setSession(current)
-    const permitted = (!adminPages.has(requested.page) || current.user.role === 'Admin') &&
-      (requested.page !== 'Manager tools' || ['Admin', 'Manager'].includes(current.user.role))
     const destination = requested.page === 'Module management' && current.user.role === 'Admin' ? requested.page
-      : permitted && modernPages.has(requested.page) && requested.page !== 'dashboard' ? requested.page : landing(current)
+      : permitted(current,requested.page) && modernPages.has(requested.page) && requested.page !== 'dashboard' ? requested.page : landing(current)
     setExpanded(sidebarState(current.user.id, destination))
     setPage(destination)
     setStartupError('')
   }, [])
+  const loadSession = useCallback(async () => restore(await api('session')), [restore])
+  useEffect(()=>{
+    if(!session) return
+    let reverting=false
+    function back(event) {
+      if (reverting) { reverting=false; return }
+      const index=event.state?.index ?? 0
+      if (!mayLeavePage()) {
+        const offset=historyIndex.current-index
+        if (offset) { reverting=true; window.history.go(offset) }
+        else window.history.replaceState({index},'',lastUrl.current)
+        return
+      }
+      historyIndex.current=index
+      setEntry(index)
+      setUndo(null); setMobile(false); setProfile(false)
+      restore(session)
+    }
+    window.addEventListener('popstate',back)
+    return ()=>window.removeEventListener('popstate',back)
+  },[session,restore])
   useEffect(() => {
     loadSession().catch(error => { if (error.status !== 401) setStartupError(error.message) })
       .finally(() => setCheckingSession(false))
@@ -344,13 +373,20 @@ function App() {
         const current = await api('session')
         if (!live || request !== latest) return
         if (current.user.id !== session.user.id || current.user.role !== session.user.role) { window.location.reload(); return }
-        if (JSON.stringify(current.modules) !== JSON.stringify(session.modules)) changed(current.modules)
+        if (JSON.stringify(current.workspaces)!==JSON.stringify(session.workspaces)) {
+          setSession(current)
+          if (workspace && !current.workspaces.some(row=>row.id===workspace)) {
+            setWorkspace('')
+            setAccessIssue('Access to this workspace changed. Choose an authorized workspace.')
+            setDrilldown(null);setScheduleLink(null);setGuided(false);setUndo(null)
+          }
+        } else if (JSON.stringify(current.modules) !== JSON.stringify(session.modules)) changed(current.modules)
       } catch (error) { if (live && request === latest && error.status === 401) expire() }
     }
     const timer = setInterval(refresh, 60000)
     window.addEventListener('focus',refresh)
     return () => { live=false; clearInterval(timer); window.removeEventListener('focus',refresh) }
-  }, [session,expire])
+  }, [session,expire,workspace])
   async function signOut() {
     if (!mayLeavePage()) return
     try { await post('logout'); window.history.replaceState(null, '', '/'); expire() } catch (error) { setStartupError(error.message) }
@@ -363,20 +399,15 @@ function App() {
   const workspaceName = workspaces.find(row => row.value === workspace)?.label
   const initials = session.user.name.split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase()
 
-  const title = page === 'equipment' ? 'Equipment Reporting' : page === 'dashboard' ? 'Dashboard' : page
+  const title = moduleLabel(page)
   return <Availability.Provider value={session.modules}><PreferenceOwner.Provider value={session.user.id}><div className={'app' + (collapsed && !mobile ? ' compact' : '') + (mobile ? ' menu-open' : '')}>
     {mobile && <div className="mobile-overlay" aria-hidden="true" onClick={() => setMobile(false)} />}
     <aside className="sidebar" ref={sidebar} id="main-sidebar" role={mobile ? 'dialog' : undefined}
       aria-modal={mobile || undefined} aria-label="Workspace navigation" onKeyDown={mobile ? drawerKey : undefined}>
       <div className="sidebar-header"><Brand compact={collapsed && !mobile} /><IconButton icon={X} className="icon-button mobile-close" label="Close navigation" onClick={() => setMobile(false)} /></div>
       <button className="workspace-shortcut" title="Current workspace" aria-label="Current workspace" onClick={focusWorkspace}><span><Building2 size={17} /></span><div><b>Field Operations</b><small>{workspaceName}</small></div><ChevronDown size={15} /></button>
-      <nav aria-label="Main navigation">{enabled('dashboard') && <p className="nav-label">WORKSPACE</p>}{enabled('dashboard') && <button className={'nav-link ' + (page === 'dashboard' ? 'active' : '')} aria-current={page === 'dashboard' ? 'page' : undefined} title="Dashboard" onClick={() => navigate('dashboard')}><LayoutDashboard size={19} /><span>Dashboard</span></button>}
-        {permittedGroups(session).map(group => <div className="nav-group" key={group.name}><button className="group-button" title={group.name} aria-expanded={!!expanded[group.name]} onClick={() => toggleGroup(group.name)}><span>{group.name}</span><ChevronDown size={15} /></button>{expanded[group.name] && group.links
-          .filter(([label]) => (!adminPages.has(label) || session.user.role === 'Admin') &&
-            (label !== 'Manager tools' || ['Manager', 'Admin'].includes(session.user.role)))
-          .map(([label, Icon, id = label]) => modernPages.has(id)
-            ? <button className={'nav-link ' + (page === id ? 'active' : '')} aria-current={page === id ? 'page' : undefined} key={id} title={label} onClick={() => navigate(id)}><Icon size={17} /><span>{label}</span></button>
-            : <a className="nav-link" key={id} title={label} href={legacyUrl(id, workspace)}><Icon size={17} /><span>{label}</span></a>)}</div>)}
+      <nav aria-label="Main navigation">
+        <Navigation key={workspace} session={session} page={page} navigate={navigate} expanded={expanded} toggleGroup={toggleGroup} compact={collapsed && !mobile}/>
         {session.user.role === 'Admin' && !enabled('Admin controls') &&
           <button className="nav-link" onClick={()=>navigate('Module management')}><Shield size={17}/>Module management</button>}
         {enabled('Undo last change') && <button className="nav-link" aria-label="Undo last change" title="Undo last change" onClick={() => {
@@ -387,7 +418,7 @@ function App() {
         <button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span></button></div>
     </aside>
     <div className="main-area" inert={mobile ? '' : undefined}>
-      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" aria-controls="main-sidebar" aria-expanded={mobile} onClick={() => { setProfile(false); setMobile(true) }} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={value => { if (mayLeavePage()) { setUndo(null); setDrilldown(null); setWorkspace(value) } }} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile" onKeyDown={event => {
+      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" aria-controls="main-sidebar" aria-expanded={mobile} onClick={() => { setProfile(false); setMobile(true) }} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspace ? workspaces : [{label:'Select workspace',value:''},...workspaces]} onChange={switchArea} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile" onKeyDown={event => {
         if (profile && event.key === 'Escape') {
           setProfile(false)
           event.currentTarget.querySelector('.profile-trigger').focus()
@@ -400,7 +431,9 @@ function App() {
         }}>My own profile</Button>}
         <Button icon={LogOut} onClick={signOut}>Sign out</Button>
       </div>}</div></div></header>
-      <main className="content" key={restored?.revision}>
+      <main className="content" key={entry+':'+restored?.revision}>
+        {accessIssue && <p role="alert" className="panel">{accessIssue}</p>}
+        {!workspace ? <p>Use the Workspace selector above or contact an administrator if your area is missing.</p> : <>
         {page === 'No modules' ? <h1>No modules are available for your account.</h1>
           : standalone || (page==='Admin controls' && unavailable && session.user.role==='Admin') ?
             <Suspense fallback={<p>Loading modules…</p>}><ModuleControls standalone onExpired={expire} onChanged={changed}/></Suspense>
@@ -413,7 +446,8 @@ function App() {
             }} />
         </Suspense>}
         {restored?.workspace === workspace && <p role="status">{restored.message} <Button onClick={() => setRestored(value => ({ ...value, workspace: null }))}>Dismiss</Button></p>}
-        <div className="legacy-toolbar">
+        {guided && enabled('Getting Started') && <div className="setup-return"><Button onClick={()=>navigate('Getting Started')}>Return to Setup</Button> Save changes on this page before returning.</div>}
+        {page !== 'Getting Started' && <div className="legacy-toolbar">
           {view === 'managed' && session.user.role === 'Admin' &&
             <small>All managed areas are selected. The legacy comparison opens the individual workspace.</small>}
           {page === 'Manager tools' && session.user.role === 'Admin' && !manager &&
@@ -427,7 +461,7 @@ function App() {
           })[currentDirectory?.storage] || 'Check mapping storage before relying on saved workbook formats. Legacy import tools remain available.'}</small>}
           {['import','add'].includes(view) && <small>Unsaved fields and files do not transfer.</small>}
           <a className="button" href={legacyUrl(page, workspace, initialRun, savedHistory, carryoverTech, manager, route, view)}>{comparison ? 'View Legacy Interface' : 'Open remaining legacy workflow'}</a>
-        </div>
+        </div>}
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
           <WorkspaceSettings key={workspace} workspace={workspace} onExpired={expire} navigate={navigate}
@@ -440,6 +474,9 @@ function App() {
         {page === 'My profile' && <Suspense fallback={<p role="status">Loading profile…</p>}>
           <AccountProfile key={workspace} workspace={workspace} name={workspaceName} onExpired={expire} onSaved={loadSession} />
         </Suspense>}
+        {enabled('Getting Started') && ['dashboard','Getting Started'].includes(page) &&
+          <Setup key={workspace+JSON.stringify(session.modules)} session={session} workspace={workspace} name={workspaceName}
+            dashboard={page==='dashboard'} navigate={navigate} onExpired={expire}/>}
         {page === 'dashboard' && <LiveDashboard key={workspace+JSON.stringify(session.modules)} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />}
         {page === 'Manager tools' && ['Manager', 'Admin'].includes(session.user.role) && <Suspense fallback={<p role="status">Loading managed areas…</p>}>
           <ManagerTools key={JSON.stringify(session.modules)} actor={session.user} initialClaims={context?.claims} onClaimsChanged={loadSession} workspace={workspace} navigate={navigate} onExpired={expire}
@@ -451,11 +488,11 @@ function App() {
             }}
             openArea={id => { if(navigate('dashboard')) setWorkspace(id) }} />
         </Suspense>}
-        {(page === 'Employees' || page === 'Stores') && <LiveDirectory key={workspace + page} workspace={workspace}
-          initial={context} rememberView={rememberView}
+        {(page === 'Employees' || page === 'Stores') && <LiveDirectory name={workspaceName} navigate={navigate} key={workspace + page} workspace={workspace}
+          initial={context} rememberView={rememberView} keepDirectory={keepDirectory}
           kind={page.toLowerCase()} role={session.user.role} onExpired={expire} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
-          <PmtPlanning key={workspace+':'+enabled('PMT draft route editing')} workspace={workspace} role={session.user.role} navigate={navigate}
+          <PmtPlanning intent={context?.view} key={workspace+':'+enabled('PMT draft route editing')} workspace={workspace} role={session.user.role} navigate={navigate}
             initialRun={initialRun} route={route} rememberRun={rememberRun} onExpired={expire} />
         </Suspense>}
         {page === 'Schedule reconciliation' && <Suspense fallback={<p role="status">Loading reconciliation…</p>}>
@@ -472,24 +509,24 @@ function App() {
             initial={context?.filters} rememberView={rememberView} />
         </Suspense>}
         {page === 'Calibration' && <Suspense fallback={<p role="status">Loading Calibration scheduler…</p>}>
-          <CalibrationPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
+          <CalibrationPlanning initialRun={initialRun} rememberRun={rememberRun} key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'BET Scheduler' && <Suspense fallback={<p role="status">Loading BET scheduler…</p>}>
-          <BetPlanning key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
+          <BetPlanning initialRun={initialRun} rememberRun={rememberRun} key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire} />
         </Suspense>}
         {page === 'View Schedule' && <Suspense fallback={<p role="status">Loading schedule views…</p>}>
           <ViewSchedule key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
             initial={context} rememberView={rememberView} />
         </Suspense>}
         {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
-        {page === 'Areas & Maps' && <ServiceDrafts key={workspace}><WorkspaceMap workspace={workspace} role={session.user.role}
+        {page === 'Areas & Maps' && <ServiceDrafts key={workspace}><WorkspaceMap navigate={navigate} workspace={workspace} role={session.user.role}
           initialLayer={context?.layer || context?.view} showCoverage={Boolean(context?.layer)} rememberView={rememberView} onExpired={expire} /></ServiceDrafts>}
         {page === 'equipment' && <EquipmentReporting key={workspace} workspace={workspace} onExpired={expire}
           initial={context} rememberView={rememberView} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace}
           initial={context?.view} rememberView={rememberView} onExpired={expire} />}
         {page === 'Help' && <Suspense fallback={<p role="status">Loading guide…</p>}>
-          <Help key={page} navigate={navigate} />
+          <Help key={page} navigate={navigate} role={session.user.role} playbook={context?.playbook} />
         </Suspense>}
         {page === 'Call-Off & PTO' && <Suspense fallback={<p role="status">Loading attendance…</p>}>
           <Attendance key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />
@@ -507,7 +544,7 @@ function App() {
         </Suspense>}
 
         </>}
-      </main>
+      </>}</main>
     </div>
   </div></PreferenceOwner.Provider></Availability.Provider>
 }

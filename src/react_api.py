@@ -235,6 +235,14 @@ def session(request):
     })
 
 
+def setup_summary(request):
+    from src.react_setup import summary
+
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        return safe_json(summary(session, actor, request.path_params["workspace"], request.state.modules))
+
+
 def dashboard(request):
     schema = workspace_schema(request)
     counts = dashboard_counts(engine=request.app.state.engine, schema=schema)
@@ -909,6 +917,28 @@ def preview_store_upload(request, context, filename, content, kind):
     return safe_json(preview)
 
 
+def import_receipt(request, session, actor, kind):
+    """Serialize a single review attempt and recover counts without storing uploaded data."""
+    identifier = request.headers.get("X-Import-Attempt", "")
+    if not re.fullmatch("[0-9a-f]{32}", identifier):
+        raise ApiError(400, "Scan the workbook again before importing.")
+    key = f"workbook receipt {actor['id']} {identifier}"
+    # Receipt and import commit together in the existing workspace audit log.
+    if not session.scalar(text("select pg_try_advisory_xact_lock(hashtext(:key))"), {"key": key}):
+        raise ApiError(409, "Import still processing. Check its result before continuing.")
+    prior = session.scalar(text("""
+        select description from audit_log where table_name=:kind and action_type=:key order by id desc limit 1
+    """), {"kind": kind, "key": key})
+    return key, json.loads(prior) if prior else None
+
+
+def workbook_result(request, kind="stores"):
+    actor, _, schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine, schema) as session:
+        _, prior = import_receipt(request, session, actor, kind)
+        return JSONResponse({"receipt": prior})
+
+
 def commit_store_import(request, context, mapped, kind):
     actor, slug, schema = context
     from src.react_employees import import_employee_workbook
@@ -925,6 +955,11 @@ def commit_store_import(request, context, mapped, kind):
     try:
         with workflows.workspace_session(request.app.state.engine, schema) as session:
             actor = confirm_workspace_access(request, session, actor, slug)
+            key = None
+            if "X-Import-Attempt" in request.headers:
+                key, prior = import_receipt(request, session, actor, kind)
+                if prior:
+                    raise ApiError(409, "This import already completed. Check its result.")
             if kind == "employees":
                 result = import_employee_workbook(session, schema, actor["username"], mapped, mode, geocode,
                                                   params.get("default_role", ""))
@@ -933,6 +968,11 @@ def commit_store_import(request, context, mapped, kind):
                                          replacement_version=params.get("replacement_version"),
                                          clear_blanks=params.get("confirm_clear_blanks") == "true",
                                          create_employees=params.get("create_employees", "true") == "true")
+            if key:
+                from src.models import AuditLog
+                summary = {field: int(result[field]) for field in ("created", "updated", "skipped")}
+                summary.update(errors=len(result["errors"]), review=len(result["review"]))
+                session.add(AuditLog(action_type=key, table_name=kind, description=json.dumps(summary)))
             session.commit()
     except territories.TerritoryConflict as error:
         raise ApiError(409, str(error)) from None
@@ -4946,6 +4986,7 @@ def create_app(frontend=None):
         Route("/api/session", session),
         Route("/api/modules", module_controls),
         Route("/api/modules", update_modules, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/setup", setup_summary),
         Route("/api/workspaces/{workspace}/dashboard", dashboard),
         Route("/api/workspaces/{workspace}/profile", workspace_profile),
         Route("/api/workspaces/{workspace}/profile", workspace_profile_write, methods=["POST"]),
@@ -4987,6 +5028,8 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/employee-teams", employee_team_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-teams/{record:int}", employee_team_write, methods=["PATCH"]),
         Route("/api/workspaces/{workspace}/store-register", store_register),
+        Route("/api/workspaces/{workspace}/store-import/result", workbook_result),
+        Route("/api/workspaces/{workspace}/employee-import/result", partial(workbook_result, kind="employees")),
         Route("/api/workspaces/{workspace}/store-import/patterns", store_import_patterns),
         Route("/api/workspaces/{workspace}/store-import/patterns", store_import_pattern_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/store-import/patterns/recover", recover_import_patterns, methods=["POST"]),
