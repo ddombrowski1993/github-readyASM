@@ -6320,6 +6320,7 @@ def test_reconciliation_browser(api_environment, monkeypatch, tmp_path):
     from openpyxl import load_workbook
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
+            update fp_member.equipment_reporting_work_orders set dispatched='January';
             insert into fp_member.stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
             values ('202',40.5,-82.6,1,true,now(),now()), ('321',40.3,-82.3,2,true,now(),now()),
                    ('322',40.4,-82.4,2,true,now(),now());
@@ -6368,6 +6369,13 @@ def test_pmt_large_transfer_review(api_environment):
         ids = [row["schedule_item_id"] for row in scan["conflicts"]]
         assert len(ids) == 120
         payload = {"target":20,"stops":ids}
+        # The rebuild also moves unselected store 101, initially missing its release month.
+        blocked = client.post(base + "/compare", params=params, json=payload).json()
+        assert [(r["store_number"],r["status"]) for r in blocked["overlaps"]] == [("101","Check reporting coverage")]
+        assert client.post(base + "/compare", params=params,
+                           json=payload | {"apply":True,"signature":blocked["signature"]}).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.equipment_reporting_work_orders set dispatched='January'")
         start = time.monotonic()
         review = client.post(base + "/compare", params=params, json=payload)
         assert review.is_success, review.text[:250]
@@ -14879,3 +14887,36 @@ def test_final_review_browser(api_environment, monkeypatch):
     seed_review(api_environment)
     install_review(api_environment)
     run_browser_workflow(monkeypatch, "final_review.cjs")
+
+
+def test_rebuild_evidence_guards(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+
+    seed_review(api_environment)
+    install_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update stores set assigned_pmt_employee_id=2,latitude=40,longitude=-82;
+            update equipment_reporting_snapshots set scope_label='East',cycle='2027 H2' where id=1;
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-carryover/1/equipment/3?month=2027-01"
+    compare = "/api/workspaces/3/pmt-reconciliation/compare?run=1&date=2027-01-01&all-dates=true"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        for action in ("Final","Deferred"):
+            revision = client.get(path).json()["revision"]
+            assert client.post(path,json=dict(action=action,confirm=True,revision=revision,store=2,
+                review_date="2030-01-01",responsible="Manager",reason="Parts pending")).is_success
+        payload = dict(stops=[1,2],target=5)
+        preview = client.post(compare,json=payload).json()
+        assert {"Completed","Order held for review"} <= {row["status"] for row in preview["overlaps"]}
+        payload["signature"] = preview["signature"]
+        book = load_workbook(BytesIO(client.post(compare,json={**payload,"export":True}).content))
+        assert any("Order held for review" in row for row in book["Overlapping Stops"].values)
+        assert client.post(compare,json={**payload,"apply":True}).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 5

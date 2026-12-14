@@ -151,3 +151,52 @@ def projection(session, scan, selected, effective, target, actor, reason=""):
     return counts, {"compare": pd.DataFrame(changes), "old_schedule": agenda(old), "new_schedule": agenda(new),
                     "protected": protected, "overflow": pd.DataFrame(overflow),
                     "overlaps": pd.DataFrame(overlaps(session, before, after))}
+
+
+def evidence_conflicts(session, runs, changes, visible):
+    """Check every changed visit, including additions and removals outside the selection."""
+    from collections import defaultdict
+    from src.equipment_reporting import store_number
+    from src.pmt_evidence import cycle_for, group_sources, release_evidence, sources, summarize
+    from src.pmt_equipment_review import action_labels
+
+    versions = {}
+    for run in runs:
+        versions.update({s["id"]:s for s in sources(session, run)})
+    evidence = defaultdict(list)
+    for group in group_sources(sorted(versions.values(), key=lambda s:(s["date"],s["id"]), reverse=True)):
+        current = group[0]
+        orders, incomplete = release_evidence(session, group)
+        _, holds = action_labels(session, current)
+        for number, items in orders.items():
+            evidence[current["cycle"],number].append((items, incomplete, holds))
+    blocked = {}
+    for row in changes:
+        if row["change_status"] == "No change":
+            continue
+        number = store_number(row["store_number"])
+        for side in ("old","new"):
+            day = row[side+"_schedule_date"]
+            if not day:
+                continue
+            period = cycle_for(date.fromisoformat(day[:10]))
+            matches = evidence.get((period,number))
+            if not matches:
+                continue
+            items, incomplete, holds = matches[0]
+            status = summarize(list(items.values()))
+            if len(matches) != 1 or incomplete or status["reason"]:
+                reason = "Check reporting coverage"
+            elif not status["open"]:
+                reason = "Completed" if status["closed"] else "No applicable work"
+            elif any(o.get("reopened") or (row["store_id"], o["release"], o["wo"]) in holds
+                     for o in items.values()):
+                reason = "Order held for review"
+            elif side == "new" and any(month > day[:7] for month in status["releases"]):
+                reason = "Before release month"
+            else:
+                continue
+            blocked.setdefault((row["run_id"],row["store_id"],period),dict(
+                store_number=row["store_number"], technician=row[side+"_technician"], schedule_date=day[:10],
+                status=reason if visible else "Hold for review", saved_schedule=row["schedule_name"], run_id=row["run_id"]))
+    return sorted(versions), list(blocked.values())

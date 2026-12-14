@@ -354,9 +354,9 @@ export default function PmtReconciliation({ workspace, departing, initialRun = '
           <p className="thresholds">{comparison.impact.transferred} transfers · {comparison.impact.rebuilt_rows} rebuilt stops · {comparison.impact.superseded} superseded · {comparison.impact.rebuild_overflow} in overflow</p>
           <p>Review both technicians’ routes. The rebuild uses current assignments and can change stops you did not select.</p>
           {!!comparison.overlaps.length && <>
-            <p role="alert">Resolve these possible duplicate visits across the PMT cycle before applying transfers. Completed work stays protected.</p>
+            <p role="alert">Resolve schedule and evidence conflicts across the PMT cycle before applying transfers. Completed work stays protected.</p>
             <Grid rows={comparison.overlaps} columns={{ store_number: 'Store', technician: 'Technician',
-              schedule_date: 'Existing date', status: 'Status', saved_schedule: 'Schedule', run_id: 'Run ID' }} />
+              schedule_date: 'Visit date', status: 'Status', saved_schedule: 'Schedule', run_id: 'Run ID' }} />
             {enabled('PMT Monthly Scheduler') && <Button disabled={busy} onClick={() => navigate('PMT Monthly Scheduler', run)}>Review published schedule</Button>}
           </>}
           <Grid rows={comparison.compare.map(row => ({

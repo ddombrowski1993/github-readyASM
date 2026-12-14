@@ -2586,6 +2586,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
         if transfer:
             lock_import_writes(session)
             session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_import'))"))
+            session.execute(text("lock table schedule_items, pmt_schedule_runs, employees, stores, calloff_pto in share row exclusive mode"))
             session.execute(text("""
                 select si.id from schedule_items si join stores s on s.id = si.store_id
                 where si.id = any(:stops) order by si.id for update of si, s
@@ -2623,9 +2624,14 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
                 raise ApiError(409, "Workspace changed. Refresh the reconciliation scan.")
             display = {key: workflows.json_records(frame) for key, frame in preview.items()}
             reviewed = eligible.loc[eligible["schedule_item_id"].isin(selected)]
-            from src.pmt_evidence import sources
+            from src.react_pmt_projection import evidence_conflicts
             affected = set(reviewed["pmt_schedule_run_id"])
-            versions = sorted({s["id"] for run in runs if run["id"] in affected for s in sources(session, run)})
+            versions, holds = evidence_conflicts(session, [run for run in runs if run["id"] in affected],
+                display["compare"], request.state.modules["equipment"] and request.state.modules[modules.CARRYOVER])
+            display["overlaps"].extend(holds)
+            if holds:
+                import pandas as pd
+                preview["overlaps"] = pd.DataFrame(display["overlaps"])
             fingerprint = sha256(json.dumps([
                 schema, versions, str(start), identifier, target, workflows.json_records(reviewed), display, projected,
             ], sort_keys=True).encode()).hexdigest()
@@ -2642,7 +2648,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
                 if fingerprint != signature:
                     raise ApiError(409, "The reviewed transfer changed. Preview the selected stops again.")
                 if display["overlaps"]:
-                    raise ApiError(409, "Resolve overlapping stops before applying this rebuild.")
+                    raise ApiError(409, "Resolve schedule and evidence conflicts before applying this rebuild.")
                 from src.models import AuditLog
                 from src.react_undo import track_schedule_changes
                 affected_runs = sorted({int(key) for key in reviewed["pmt_schedule_run_id"]})
