@@ -5313,6 +5313,7 @@ if tab_history is not None:
 with tab_export:
     section_header("Export Step 1: Export PMT Schedule", "Download full-team or individual PMT schedules from the current draft or a published PMT schedule run.", "green")
     latest_export_draft = pd.DataFrame(st.session_state.get("pmt_schedule_draft", []))
+    published_available = module_available("Published schedules")
     _export_runs = safe_query(
         """
         select r.id, r.run_name, r.created_at, r.cycle_start, r.cycle_end, r.months, r.technician_count,
@@ -5320,7 +5321,7 @@ with tab_export:
         from pmt_schedule_runs r
         order by r.created_at desc, r.id desc
         """
-    )
+    ) if published_available else pd.DataFrame()
     export_source_options = []
     if not latest_export_draft.empty:
         export_source_options.append("Current Draft Schedule")
@@ -5332,7 +5333,8 @@ with tab_export:
         export_source_options.append("Published PMT Schedule Run")
 
     if not export_source_options:
-        st.info("Generate a PMT draft or publish a PMT schedule run, then export buttons will appear here.")
+        st.info("Generate a PMT draft or publish a PMT schedule run, then export buttons will appear here."
+                if published_available else "Generate a PMT draft to export it here.")
     else:
         default_source = "Published PMT Schedule Run" if "Published PMT Schedule Run" in export_source_options else export_source_options[0]
         export_source = st.radio(
@@ -5388,92 +5390,93 @@ with tab_export:
                         saved_run=selected_run_details, full_team_rows=full_team_rows,
                     )
 
-        st.divider()
-        st.markdown("**Reconciliation Schedule Exports**")
-        st.caption(
-            "Use this after PMT reconciliation. This is separate from the normal schedule export and includes the old snapshot, "
-            "the new normal schedule from the current month forward, month-by-month tabs, changed rows, color legend, and reconciliation change columns."
-        )
-        if _export_runs.empty:
-            st.info("No PMT schedule runs are available for reconciliation exports.")
-        else:
-            reconciled_runs = normal_export_runs
-            snapshot_runs = _export_runs[
-                _export_runs["status"].fillna("").astype(str).str.lower().eq("snapshot")
-            ].copy()
-            if reconciled_runs.empty:
-                st.info("No active PMT schedule run is available for the new schedule export.")
+        if published_available and module_available("Schedule reconciliation"):
+            st.divider()
+            st.markdown("**Reconciliation Schedule Exports**")
+            st.caption(
+                "Use this after PMT reconciliation. This is separate from the normal schedule export and includes the old snapshot, "
+                "the new normal schedule from the current month forward, month-by-month tabs, changed rows, color legend, and reconciliation change columns."
+            )
+            if _export_runs.empty:
+                st.info("No PMT schedule runs are available for reconciliation exports.")
             else:
-                recon_export_cols = st.columns([0.5, 0.5])
-                recon_run_options = reconciled_runs["id"].tolist()
-                last_manual_run = st.session_state.get("pmt_last_manual_route_export_run")
-                recon_run_index = recon_run_options.index(int(last_manual_run)) if last_manual_run and int(last_manual_run) in recon_run_options else 0
-                selected_recon_export_run = recon_export_cols[0].selectbox(
-                    "New / updated schedule run",
-                    recon_run_options,
-                    format_func=lambda value: f"#{value} - {reconciled_runs.set_index('id').loc[value, 'run_name']}",
-                    index=recon_run_index,
-                    key="pmt_reconciliation_export_new_run",
-                )
-                inferred_snapshot_ids = []
-                if not snapshot_runs.empty:
-                    notes_by_id = snapshot_runs.set_index("id")["run_name"].fillna("").astype(str).to_dict()
-                    snapshot_notes = safe_query(
-                        """
-                        select id, run_name, notes
-                        from pmt_schedule_runs
-                        where lower(coalesce(status, '')) = 'snapshot'
-                        order by created_at desc, id desc
-                        """,
-                        use_cache=False,
+                reconciled_runs = normal_export_runs
+                snapshot_runs = _export_runs[
+                    _export_runs["status"].fillna("").astype(str).str.lower().eq("snapshot")
+                ].copy()
+                if reconciled_runs.empty:
+                    st.info("No active PMT schedule run is available for the new schedule export.")
+                else:
+                    recon_export_cols = st.columns([0.5, 0.5])
+                    recon_run_options = reconciled_runs["id"].tolist()
+                    last_manual_run = st.session_state.get("pmt_last_manual_route_export_run")
+                    recon_run_index = recon_run_options.index(int(last_manual_run)) if last_manual_run and int(last_manual_run) in recon_run_options else 0
+                    selected_recon_export_run = recon_export_cols[0].selectbox(
+                        "New / updated schedule run",
+                        recon_run_options,
+                        format_func=lambda value: f"#{value} - {reconciled_runs.set_index('id').loc[value, 'run_name']}",
+                        index=recon_run_index,
+                        key="pmt_reconciliation_export_new_run",
                     )
-                    if not snapshot_notes.empty:
-                        snapshot_notes["notes_text"] = snapshot_notes["notes"].fillna("").astype(str)
-                        inferred_snapshot_ids = snapshot_notes[
-                            snapshot_notes["notes_text"].str.contains(f"Source run #{int(selected_recon_export_run)}", regex=False)
-                        ]["id"].tolist()
-                        notes_by_id.update(snapshot_notes.set_index("id")["run_name"].fillna("").astype(str).to_dict())
-                snapshot_options = [None] + (inferred_snapshot_ids if inferred_snapshot_ids else (snapshot_runs["id"].tolist() if not snapshot_runs.empty else []))
-                selected_old_snapshot_run = recon_export_cols[1].selectbox(
-                    "Old schedule snapshot",
-                    snapshot_options,
-                    format_func=lambda value: "No old snapshot selected" if value is None else f"#{value} - {notes_by_id.get(value, 'Snapshot')}",
-                    key="pmt_reconciliation_export_old_snapshot",
-                )
-                selected_recon_run_row = reconciled_runs.set_index("id").loc[selected_recon_export_run]
-                recon_cycle_start = scalar_date(selected_recon_run_row.get("cycle_start"))
-                recon_cycle_end = scalar_date(selected_recon_run_row.get("cycle_end"))
-                new_schedule_items = get_current_active_pmt_schedule_rows(
-                    selected_recon_export_run,
-                    start_date=recon_cycle_start,
-                    end_date=recon_cycle_end,
-                )
-                new_schedule_items = current_month_forward_schedule_rows(new_schedule_items)
-                old_schedule_items = current_month_forward_schedule_rows(
-                    pmt_manage_run_items(selected_old_snapshot_run),
-                    recon_cycle_start,
-                    recon_cycle_end,
-                ) if selected_old_snapshot_run else pd.DataFrame()
-                recon_export_metrics = st.columns(4)
-                changed_preview = prepare_schedule_export_view(
-                    new_schedule_items,
-                    old_lookup=old_schedule_technician_lookup(old_schedule_items),
-                )
-                changed_count = int(changed_preview.get("Change Type", pd.Series(dtype=str)).astype(str).ne("Unchanged").sum()) if not changed_preview.empty else 0
-                recon_export_metrics[0].metric("New Schedule Rows", len(new_schedule_items))
-                recon_export_metrics[1].metric("Changed Rows", changed_count)
-                recon_export_metrics[2].metric("Old Snapshot Rows", len(old_schedule_items))
-                recon_export_metrics[3].metric("Snapshot Found", "Yes" if selected_old_snapshot_run else "No")
-                st.download_button(
-                    "Export Reconciled Schedule Package",
-                    data=reconciliation_schedule_export_workbook_bytes(
+                    inferred_snapshot_ids = []
+                    if not snapshot_runs.empty:
+                        notes_by_id = snapshot_runs.set_index("id")["run_name"].fillna("").astype(str).to_dict()
+                        snapshot_notes = safe_query(
+                            """
+                            select id, run_name, notes
+                            from pmt_schedule_runs
+                            where lower(coalesce(status, '')) = 'snapshot'
+                            order by created_at desc, id desc
+                            """,
+                            use_cache=False,
+                        )
+                        if not snapshot_notes.empty:
+                            snapshot_notes["notes_text"] = snapshot_notes["notes"].fillna("").astype(str)
+                            inferred_snapshot_ids = snapshot_notes[
+                                snapshot_notes["notes_text"].str.contains(f"Source run #{int(selected_recon_export_run)}", regex=False)
+                            ]["id"].tolist()
+                            notes_by_id.update(snapshot_notes.set_index("id")["run_name"].fillna("").astype(str).to_dict())
+                    snapshot_options = [None] + (inferred_snapshot_ids if inferred_snapshot_ids else (snapshot_runs["id"].tolist() if not snapshot_runs.empty else []))
+                    selected_old_snapshot_run = recon_export_cols[1].selectbox(
+                        "Old schedule snapshot",
+                        snapshot_options,
+                        format_func=lambda value: "No old snapshot selected" if value is None else f"#{value} - {notes_by_id.get(value, 'Snapshot')}",
+                        key="pmt_reconciliation_export_old_snapshot",
+                    )
+                    selected_recon_run_row = reconciled_runs.set_index("id").loc[selected_recon_export_run]
+                    recon_cycle_start = scalar_date(selected_recon_run_row.get("cycle_start"))
+                    recon_cycle_end = scalar_date(selected_recon_run_row.get("cycle_end"))
+                    new_schedule_items = get_current_active_pmt_schedule_rows(
+                        selected_recon_export_run,
+                        start_date=recon_cycle_start,
+                        end_date=recon_cycle_end,
+                    )
+                    new_schedule_items = current_month_forward_schedule_rows(new_schedule_items)
+                    old_schedule_items = current_month_forward_schedule_rows(
+                        pmt_manage_run_items(selected_old_snapshot_run),
+                        recon_cycle_start,
+                        recon_cycle_end,
+                    ) if selected_old_snapshot_run else pd.DataFrame()
+                    recon_export_metrics = st.columns(4)
+                    changed_preview = prepare_schedule_export_view(
                         new_schedule_items,
-                        old_schedule_items,
-                        run_name=selected_recon_run_row["run_name"],
-                        snapshot_name="" if selected_old_snapshot_run is None else notes_by_id.get(selected_old_snapshot_run, "Snapshot"),
-                    ),
-                    file_name=f"pmt_reconciled_schedule_package_run_{selected_recon_export_run}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    disabled=new_schedule_items.empty,
-                    key="pmt_reconciliation_schedule_package_export",
-                )
+                        old_lookup=old_schedule_technician_lookup(old_schedule_items),
+                    )
+                    changed_count = int(changed_preview.get("Change Type", pd.Series(dtype=str)).astype(str).ne("Unchanged").sum()) if not changed_preview.empty else 0
+                    recon_export_metrics[0].metric("New Schedule Rows", len(new_schedule_items))
+                    recon_export_metrics[1].metric("Changed Rows", changed_count)
+                    recon_export_metrics[2].metric("Old Snapshot Rows", len(old_schedule_items))
+                    recon_export_metrics[3].metric("Snapshot Found", "Yes" if selected_old_snapshot_run else "No")
+                    st.download_button(
+                        "Export Reconciled Schedule Package",
+                        data=reconciliation_schedule_export_workbook_bytes(
+                            new_schedule_items,
+                            old_schedule_items,
+                            run_name=selected_recon_run_row["run_name"],
+                            snapshot_name="" if selected_old_snapshot_run is None else notes_by_id.get(selected_old_snapshot_run, "Snapshot"),
+                        ),
+                        file_name=f"pmt_reconciled_schedule_package_run_{selected_recon_export_run}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        disabled=new_schedule_items.empty,
+                        key="pmt_reconciliation_schedule_package_export",
+                    )

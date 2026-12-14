@@ -14,13 +14,14 @@ const directionName = value => 'Start ' + value.slice(6) + ', then closest store
 const markUnfinished = 'Mark selected stops Not Completed'
 
 function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [], area }) {
+  const deferredEnabled = useEnabled()('Deferred Work Orders')
   const paused = run.status === 'Paused'
   const adjusting = Boolean(stops)
   const action = adjusting ? 'adjust' : paused ? 'resume' : 'pause'
   const titles = { adjust: 'Weather, call-off or manual adjustment', pause: 'Pause BET schedule', resume: 'Resume BET schedule' }
   const reasons = ['Rain Delay', 'Snow Delay', 'Crew Call-Off', 'Team Unavailable', markUnfinished,
     { value: 'Manual Schedule Adjustment', label: 'Move stops to a later date' }, 'Other',
-    'Deferred Work Orders Completed Instead', 'Pull Future Work Forward']
+    ...(deferredEnabled ? ['Deferred Work Orders Completed Instead'] : []), 'Pull Future Work Forward']
   const [form, setForm] = useState({ affected: localDay(new Date()), resume: localDay(new Date()),
     capacity: 2, weekdays, notes: '', confirm: false, reason: reasons[0], ids: [], deferred_ids: [] })
   const marking = adjusting && form.reason === markUnfinished
@@ -35,7 +36,7 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [], area
   const pulling = adjusting && form.reason === 'Pull Future Work Forward'
   const [opened, setOpened] = useState(false)
   const team = area ? Number(area) : selected.length ? selected[0].team_id : run.team_id
-  const nearby = useResource(opened && team && deferred.length && !pulling && !marking
+  const nearby = useResource(deferredEnabled && opened && team && deferred.length && !pulling && !marking
     ? path.split('/bet-published/')[0] + '/bet-planning/area/' + team + '?nearby=1' : null, onExpired)
   const orders = nearby.data?.orders ?? deferred.filter(row => !row.assigned_employee_id &&
     (!row.assigned_team_id || row.assigned_team_id === team))
@@ -90,7 +91,7 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [], area
               onChange={e => set('ids', e.target.checked ? [...form.ids, row.id] : form.ids.filter(id => id !== row.id))} />
               Stop {row.stop} · Store {row.store_number || 'Unavailable'} · {row.team_name || 'Unassigned'} · {row.work_type} · {row.status}</label>)}
         </fieldset>
-        {!pulling && !marking && deferred.length > 0 && <fieldset><legend>Deferred work to assign on the affected date</legend>
+        {deferredEnabled && !pulling && !marking && deferred.length > 0 && <fieldset><legend>Deferred work to assign on the affected date</legend>
           {nearby.pending ? <p>Checking nearby work…</p> : !orders.length ? <p>No eligible deferred work for this team.</p> :
             <p>{nearby.data?.filtered ? 'Within ' + nearby.data.radius + ' miles of ' + nearby.data.label :
               (nearby.data?.label ? 'No orders within ' + nearby.data.radius + ' miles of ' + nearby.data.label : 'City location unavailable') +
@@ -111,7 +112,7 @@ function BetRunState({ run, path, onSaved, onExpired, stops, deferred = [], area
         onChange={e => set('notes', e.target.value)} /></label>
       {preview && <>
         <p role="status">{preview.items} selected stops · projected schedule finish {preview.end_date}.</p>
-        <p>{preview.changes.filter(row => row.impact === 'Downstream').length} downstream changes · {preview.changes.filter(row => row.previous && row.previous !== row.proposed).length} dates moving · {preview.deferred_added} deferred orders to add. No changes saved yet.</p>
+        <p>{preview.changes.filter(row => row.impact === 'Downstream').length} downstream changes · {preview.changes.filter(row => row.previous && row.previous !== row.proposed).length} dates moving{deferredEnabled && <> · {preview.deferred_added} deferred orders to add</>}. No changes saved yet.</p>
         <Grid id="key" rows={preview.changes.map((row, key) => ({ ...row, key }))}
           columns={{ impact: 'Impact', store: 'Store', team: 'Team', previous: 'Current date', old_stop: 'Current stop', proposed: 'New date', stop: 'New stop' }} />
       </>}
@@ -221,6 +222,7 @@ function BetRunDelete({ run, path, stops, onDeleted, onExpired }) {
 }
 
 function PublishedBet({ workspace, revision, onExpired }) {
+  const deferredEnabled = useEnabled()('Deferred Work Orders')
   const base = 'workspaces/' + workspace + '/bet-published'
   const [updates, setUpdates] = useState(0)
   const [notice, setNotice] = useState('')
@@ -232,7 +234,7 @@ function PublishedBet({ workspace, revision, onExpired }) {
   const run = filtered.find(row => String(row.id) === selected) ?? filtered[0]
   const path = run ? base + '/' + run.id : null
   const scope = area ? '&team=' + area : ''
-  const details = useResource(path ? path + '?revision=' + updates + scope : null, onExpired)
+  const details = useResource(path ? path + '?revision=' + updates + scope + '&deferred=' + Number(deferredEnabled) : null, onExpired)
   return <Panel title="Saved BET schedules">
     {runs.data && <Select label="Revision team or area" value={area} onChange={value => { setArea(value); setNotice('') }}
       options={[{ value: '', label: 'All BET teams' }, ...Object.entries(teams).map(([value, label]) => ({ value, label }))]} />}
@@ -266,7 +268,7 @@ function PublishedBet({ workspace, revision, onExpired }) {
           }} />}
         <BetStopEditor key={run.id + ':' + updates + scope} path={path} area={area} versions={details.data.versions} rows={details.data.stops} onExpired={onExpired}
           onSaved={() => { setNotice('BET stop saved.'); setUpdates(value => value + 1) }} />
-        {run.status === 'Published' && <BetRunState key={run.id + ':adjust:' + updates + scope} run={run} path={path}
+        {run.status === 'Published' && <BetRunState key={run.id + ':adjust:' + updates + scope + deferredEnabled} run={run} path={path}
           stops={details.data.stops} area={area} deferred={details.data.deferred_choices} onExpired={onExpired} onSaved={result => {
             setNotice(result.marked ? result.items + ' stops marked ' + result.marked + '. Dates unchanged.'
               : 'BET schedule adjusted. ' + result.items + ' selected stops moved.' +
@@ -276,7 +278,7 @@ function PublishedBet({ workspace, revision, onExpired }) {
         <div className="download-row">
           {[['schedule', 'Schedule Excel', details.data.stops.length], ['history', 'Change Log Excel', details.data.history.length],
             ['daily', 'Daily Summary Excel', details.data.stops.length],
-            ['deferred', 'Deferred WO Swaps Excel', details.data.stops.some(row => row.work_type === 'Deferred Work Order')]]
+            ['deferred', 'Deferred WO Swaps Excel', deferredEnabled && details.data.stops.some(row => row.work_type === 'Deferred Work Order')]]
             .filter(([, , available]) => available).map(([key, label]) => <a key={key} className="button"
               href={'/api/' + path + '?export=' + key + scope}><Download size={16} /> {label}</a>)}
         </div>

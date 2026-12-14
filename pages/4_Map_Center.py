@@ -2598,7 +2598,9 @@ if find_store_number:
         )
 
 control_cols = st.columns([0.25, 0.25, 0.25, 0.25])
-view_options = ["All Stores Overview", "Brand Enhancement", "PMT", "Calibration", "Landscaping Map"]
+view_options = ["All Stores Overview", "Brand Enhancement", "PMT", "Calibration"]
+if legacy_page_available("pages/20_Landscaping_Map.py"):
+    view_options.append("Landscaping Map")
 view_mode = control_cols[0].selectbox("Select Work Group View", view_options,
                                       index=view_options.index(directory_comparison("Areas & Maps") or view_options[0]))
 if view_mode == "Landscaping Map":

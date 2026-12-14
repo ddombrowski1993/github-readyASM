@@ -12391,6 +12391,10 @@ def test_module_controls_browser(api_environment, monkeypatch):
 def test_hybrid_module_controls_browser(api_environment, tmp_path):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("delete from public.app_metadata where metadata_key='hybrid.modules'")
+        conn.exec_driver_sql("""
+            insert into public.app_metadata(metadata_key,metadata_value,updated_at)
+            values ('hybrid.modules','{"Published schedules":false,"Schedule reconciliation":false}',now())
+        """)
     run_hybrid_browser(tmp_path, "hybrid_modules.cjs", startup_timeout=120, timeout=360)
 
 
@@ -13238,3 +13242,43 @@ def test_module_route_inventory(api_environment):
         with pytest.raises(ApiError) as exc:
             check_modules(SimpleNamespace(scope={"path": "/api/" + path}, query_params={}), {**enabled, module:False})
         assert exc.value.status == 403 and module in exc.value.message
+
+
+def test_deferred_availability_in_bet_scheduler(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.hybrid_modules import DEFERRED
+
+    origin = "https://field-planner.example.test"
+    root = "/api/workspaces/3/"
+    path = root + "bet-published/98"
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.schedules(id,schedule_name,start_date,end_date,team_id,status,created_at,updated_at)
+            values (98,'BET route','2027-01-01','2027-05-31',1,'Published',now(),now());
+            insert into fp_member.schedule_items(schedule_id,team_id,schedule_date,sequence_number,store_id,work_type,
+                status,rain_delay,created_at,updated_at)
+            values (98,1,'2027-01-18',1,1,'Brand Enhancement','Scheduled',false,now(),now());
+            insert into fp_member.deferred_work_orders(work_order_number,store_id,title,status,created_at,updated_at)
+            values ('Future work',1,'Shop','Available',now(),now())
+        """)
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"admin","password":"test-password"}).is_success
+        choices = client.get("/api/modules").json()["choices"]
+        before = client.get(path).json()
+        assert before["deferred_choices"] and before["stops"]
+        for enabled in (False, True):
+            choices = client.post("/api/modules",json={"module":DEFERRED,"enabled":enabled,"previous":choices}).json()["choices"]
+            current = client.get(path).json()
+            assert current["stops"] == before["stops"]
+            if enabled:
+                assert current["deferred_choices"] == before["deferred_choices"]
+            else:
+                assert current["deferred_choices"] == []
+                assert client.get(path+"?export=deferred").status_code == 403
+                assert client.get(root+"bet-planning/area/1?nearby=1").status_code == 403
+                assert client.get(path+"?export=schedule").is_success
+                for review in (False,True):
+                    response = client.post(path+"/state",json={"action":"adjust", "preview":review,
+                        "confirm":True, "reason":"Rain Delay", "deferred_ids":[before["deferred_choices"][0]["id"]]})
+                    assert response.status_code == 403

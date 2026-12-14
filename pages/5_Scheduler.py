@@ -41,8 +41,9 @@ from src.weather import weather_area_for_team
 
 
 apply_theme()
-from src.utils import legacy_page_available
+from src.utils import legacy_page_available, module_available
 sidebar_nav(__file__)
+deferred_enabled = module_available("Deferred Work Orders")
 ensure_database_or_stop()
 
 DEFERRED_WO_RADIUS_MILES = brand_schedule.DEFERRED_WO_RADIUS_MILES
@@ -685,7 +686,7 @@ def render_adjustment_details(result):
         ("Schedule pushed to", result.get("target_date")),
         ("New projected finish", result.get("projected_finish")),
         ("Brand stops pushed", result.get("pushed_count")),
-        ("Deferred WOs added", result.get("deferred_added")),
+        ("Deferred WOs added", result.get("deferred_added") if deferred_enabled else None),
     ]
     detail_rows = [(label, value) for label, value in detail_rows if value not in (None, "")]
     if detail_rows:
@@ -978,8 +979,9 @@ with tab_build:
             exclude_completed = st.checkbox("Exclude stores marked Completed", value=True, key="be_exclude_completed")
 
         counts = assigned_store_counts(team_id, include_unassigned, exclude_completed, work_type)
-        dwo_available_count_df = safe_query("select count(*) as count from deferred_work_orders where status in ('Available','Assigned')")
-        dwo_available_count = int(dwo_available_count_df.iloc[0]["count"]) if not dwo_available_count_df.empty else 0
+        if deferred_enabled:
+            dwo_available_count_df = safe_query("select count(*) as count from deferred_work_orders where status in ('Available','Assigned')")
+            dwo_available_count = int(dwo_available_count_df.iloc[0]["count"]) if not dwo_available_count_df.empty else 0
         area, weather_error = brand_area_for_team(brand_team_df, team_id)
         existing_conflicts = len(counts["conflicts"])
         missing_coord_count = len(counts["missing_coords"])
@@ -993,7 +995,8 @@ with tab_build:
             status_badge("Existing conflicts", existing_conflicts, "green" if existing_conflicts == 0 else "yellow")
         with v3:
             status_badge("Crew status", "Active", "green")
-            status_badge("Deferred WOs", dwo_available_count, "green" if dwo_available_count else "gray")
+            if deferred_enabled:
+                status_badge("Deferred WOs", dwo_available_count, "green" if dwo_available_count else "gray")
         with v4:
             status_badge("Weather area", area["label"].title() if area else "Not found", "green" if area else "yellow")
             status_badge("Date range", "Valid" if start <= end else "Must fix", "green" if start <= end else "red")
@@ -1021,8 +1024,9 @@ with tab_build:
             st.write(f"Selected route method: {route_label}")
         with st.expander("Holiday / Weekend Rules", expanded=False):
             st.info("Company holidays are always skipped by the scheduling engine. Weekends are only used if selected above.")
-        with st.expander("Deferred Work Order Options", expanded=False):
-            st.caption(f"Deferred WOs are filtered within {DEFERRED_WO_RADIUS_MILES} miles of the selected team's city when possible.")
+        if deferred_enabled:
+            with st.expander("Deferred Work Order Options", expanded=False):
+                st.caption(f"Deferred WOs are filtered within {DEFERRED_WO_RADIUS_MILES} miles of the selected team's city when possible.")
 
         workday_count = len([day for day in pd.date_range(start, end) if day.strftime("%A") in weekdays and not is_company_holiday(day.date())]) if start <= end else 0
         days_needed = (counts["remaining"] + int(stores_per_day) - 1) // int(stores_per_day) if stores_per_day else 0
@@ -1465,7 +1469,7 @@ with tab_manage:
                     "Team Unavailable",
                     "Pause Schedule",
                     "Resume Schedule",
-                    "Deferred Work Orders Completed Instead",
+                    *(["Deferred Work Orders Completed Instead"] if deferred_enabled else []),
                     "Pull Future Work Forward",
                     "Manual Schedule Adjustment",
                     "Other",
@@ -1574,7 +1578,7 @@ with tab_manage:
                     )
 
                     selected_dwo = []
-                    allow_deferred = adjustment_type in {"Rain Delay", "Snow Delay", "Crew Call-Off", "Team Unavailable", "Deferred Work Orders Completed Instead", "Other"}
+                    allow_deferred = deferred_enabled and adjustment_type in {"Rain Delay", "Snow Delay", "Crew Call-Off", "Team Unavailable", "Deferred Work Orders Completed Instead", "Other"}
                     add_deferred = adjustment_type == "Deferred Work Orders Completed Instead"
                     if allow_deferred and adjustment_type != "Deferred Work Orders Completed Instead":
                         add_deferred = st.checkbox(f"Add Deferred WO to date {adjust_date:%m/%d/%Y}", key="be_add_deferred_during_push")
@@ -1602,9 +1606,10 @@ with tab_manage:
                         )
 
                     st.subheader("Manage Step 5 - Preview Revised Schedule")
+                    change_label = "push/deferred WO assignment" if deferred_enabled else "schedule adjustment"
                     st.warning(
                         "Preview only: no schedule records have been changed yet. "
-                        "Use the apply button below this preview to actually save the push/deferred WO assignment."
+                        f"Use the apply button below this preview to actually save the {change_label}."
                     )
                     push_item_ids = selected_day_items if adjustment_type in {"Rain Delay", "Snow Delay", "Deferred Work Orders Completed Instead"} else selected_day_items
                     cascade_preview = preview_cascade_plan(run_items, push_item_ids, effective_target_date, int(capacity), cascade_weekdays)
@@ -1614,11 +1619,12 @@ with tab_manage:
                         moved_count = int((cascade_preview["current_date"] != cascade_preview["new_date"]).sum())
                         affected_count = int((cascade_preview["impact"] == "Affected day").sum())
                         downstream_count = max(cascade_count - affected_count, 0)
-                        p1, p2, p3, p4 = st.columns(4)
+                        p1, p2, p3, *optional = st.columns(4 if deferred_enabled else 3)
                         p1.metric("Selected Stops To Push", affected_count)
                         p2.metric("Later Stops That Will Move", downstream_count)
                         p3.metric("Total Stores Changing Date", moved_count)
-                        p4.metric("Deferred WOs To Add", len(selected_dwo))
+                        if deferred_enabled:
+                            optional[0].metric("Deferred WOs To Add", len(selected_dwo))
                         render_plain_table(cascade_preview.head(250), max_rows=250)
                         if len(cascade_preview) > 250:
                             st.caption(f"Showing first 250 of {len(cascade_preview)} stores that will be reflowed. Export the revised schedule after applying for all rows.")
@@ -1631,12 +1637,12 @@ with tab_manage:
                         f"New estimated completion after revision: {projected_finish or summary['current_finish']}."
                     )
                     st.subheader("Manage Step 6 - Apply Revision")
-                    st.info("This is the save step. Click the enabled apply button below once to write the push/deferred WO assignment to the schedule. The page will show a confirmation message at the top after it saves.")
+                    st.info(f"This is the save step. Click the enabled apply button below once to write the {change_label} to the schedule. The page will show a confirmation message at the top after it saves.")
                     confirm_revision = True
                     deferred_only_assignment = bool(selected_dwo) and not push_item_ids
                     blockers = []
                     if not push_item_ids and adjustment_type in {"Rain Delay", "Snow Delay"} and not deferred_only_assignment:
-                        blockers.append("Select at least one affected Brand Enhancement stop to push, or select at least one Deferred WO to assign to this date.")
+                        blockers.append("Select at least one affected Brand Enhancement stop to push." if not deferred_enabled else "Select at least one affected Brand Enhancement stop to push, or select at least one Deferred WO to assign to this date.")
                     if not push_item_ids and adjustment_type == "Deferred Work Orders Completed Instead":
                         st.info("No Brand Enhancement stops are selected to push. You can still assign Deferred WOs to this date; no normal Brand stops will be moved.")
                     if adjustment_type == "Deferred Work Orders Completed Instead" and not selected_dwo:
@@ -1648,7 +1654,8 @@ with tab_manage:
                         st.error("Cannot submit yet. Fix: " + " ".join(blockers))
                     with st.expander("Why is the submit button disabled?", expanded=bool(blockers)):
                         st.write(f"Affected Brand stops selected: {len(push_item_ids)}")
-                        st.write(f"Deferred WOs selected: {len(selected_dwo)}")
+                        if deferred_enabled:
+                            st.write(f"Deferred WOs selected: {len(selected_dwo)}")
                         st.write(f"Work days selected: {len(cascade_weekdays)}")
                         if selected_dwo and not push_item_ids:
                             st.write("Work days are not required because no Brand Enhancement stops are being pushed.")
@@ -1661,7 +1668,7 @@ with tab_manage:
                         weather_submit_disabled = (not push_item_ids and not selected_dwo) or (bool(push_item_ids) and not cascade_weekdays) or not confirm_revision
                         if push_item_ids and selected_dwo:
                             weather_button_label = "Apply Weather Delay, Push Schedule, And Add Deferred WOs"
-                        elif push_item_ids:
+                        elif push_item_ids or not deferred_enabled:
                             weather_button_label = "Apply Weather Delay And Push Schedule"
                         else:
                             weather_button_label = "Assign Deferred WOs To This Date"
@@ -1723,7 +1730,7 @@ with tab_manage:
                             st.rerun()
                     elif adjustment_type in {"Crew Call-Off", "Team Unavailable", "Other"}:
                         other_submit_disabled = (not selected_day_items and not selected_dwo) or (bool(selected_day_items) and not cascade_weekdays) or not confirm_revision
-                        if st.button("Add Deferred Work if Selected and Push Selected Normal Work", disabled=other_submit_disabled, type="primary"):
+                        if st.button("Add Deferred Work if Selected and Push Selected Normal Work" if deferred_enabled else "Push Selected Normal Work", disabled=other_submit_disabled, type="primary"):
                             count = cascade_schedule_items(selected_day_items, effective_target_date, int(capacity), cascade_weekdays, adjust_team, "Scheduled", note_text, adjustment_type, work_type=work_type, schedule_id=int(run_id)) if selected_day_items else 0
                             added = schedule_deferred_work_orders(selected_dwo, adjust_date, team_id=adjust_team, employee_id=None, notes=note_text, schedule_id=int(run_id)) if selected_dwo else 0
                             result_details = {
@@ -1763,8 +1770,9 @@ with tab_manage:
                 st.download_button("Export Schedule Change Log", data=excel_bytes(change_log), file_name=f"brand_schedule_{run_id}_change_log.xlsx", disabled=change_log.empty)
                 daily_summary = run_items.groupby(["schedule_date", "team_name", "work_type", "status"], dropna=False).size().reset_index(name="Count") if not run_items.empty else pd.DataFrame()
                 st.download_button("Export Daily Work Summary", data=excel_bytes(daily_summary), file_name=f"brand_schedule_{run_id}_daily_summary.xlsx", disabled=daily_summary.empty)
-                deferred_swap = run_items[run_items["work_type"].eq("Deferred Work Order")].copy() if not run_items.empty else pd.DataFrame()
-                st.download_button("Export Deferred WO Swap History", data=excel_bytes(deferred_swap), file_name=f"brand_schedule_{run_id}_deferred_wo_swaps.xlsx", disabled=deferred_swap.empty)
+                if deferred_enabled:
+                    deferred_swap = run_items[run_items["work_type"].eq("Deferred Work Order")].copy() if not run_items.empty else pd.DataFrame()
+                    st.download_button("Export Deferred WO Swap History", data=excel_bytes(deferred_swap), file_name=f"brand_schedule_{run_id}_deferred_wo_swaps.xlsx", disabled=deferred_swap.empty)
                 if not daily_summary.empty:
                     st.caption("Daily Schedule Status View")
                     render_plain_table(daily_summary, max_rows=300)
@@ -1911,14 +1919,15 @@ with tab_export:
             disabled=_be_daily.empty,
             key="be_export_tab_daily",
         )
-        _be_deferred_swap = _be_export_items[_be_export_items["work_type"].eq("Deferred Work Order")].copy() if not _be_export_items.empty else pd.DataFrame()
-        _px4.download_button(
-            "Export Deferred WO Swaps",
-            data=excel_bytes(_be_deferred_swap),
-            file_name=f"brand_schedule_{_be_sel_run}_deferred_wo_swaps.xlsx",
-            disabled=_be_deferred_swap.empty,
-            key="be_export_tab_deferred",
-        )
+        if deferred_enabled:
+            _be_deferred_swap = _be_export_items[_be_export_items["work_type"].eq("Deferred Work Order")].copy() if not _be_export_items.empty else pd.DataFrame()
+            _px4.download_button(
+                "Export Deferred WO Swaps",
+                data=excel_bytes(_be_deferred_swap),
+                file_name=f"brand_schedule_{_be_sel_run}_deferred_wo_swaps.xlsx",
+                disabled=_be_deferred_swap.empty,
+                key="be_export_tab_deferred",
+            )
         if not _be_export_log.empty:
             st.markdown("**Revision History**")
             render_plain_table(_be_export_log, max_rows=300)

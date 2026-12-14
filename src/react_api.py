@@ -2790,6 +2790,9 @@ def apply_bet_published_state(request, data):
         raise ApiError(400, "Confirm the schedule change.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         actor = confirm_workspace_access(request, session, actor, slug)
+        if (data.get("deferred_ids") or data.get("reason") == "Deferred Work Orders Completed Instead"):
+            if not modules.read(session.connection())[modules.DEFERRED]:
+                raise ApiError(403, "Deferred Work Orders is currently disabled by an administrator.")
         try:
             if not preview:
                 track_schedule_changes(session, "Change BET schedule")
@@ -2880,14 +2883,15 @@ def bet_published(request):
                 raise ApiError(404, "Team not found in this BET schedule.")
             stops = stops[stops["team_id"].eq(int(team))]
         history = react_brand_schedule.published_log(query, run, int(team) if team else None)
-        choices = react_brand_schedule.deferred_choices(query) if not export else None
+        choices = (react_brand_schedule.deferred_choices(query)
+                   if not export and request.state.modules[modules.DEFERRED] else None)
     if not export:
         summary = react_brand_schedule.published_summary(stops, selected.iloc[0], history)
         versions = dict(zip(stops["id"].map(str), stops["version"]))
         return safe_json({"stops": workflows.json_records(stops.drop(columns="version")), "versions": versions,
                              "history": workflows.json_records(history),
                              "summary": summary, "daily": workflows.json_records(react_brand_schedule.published_daily(stops)),
-                             "deferred_choices": workflows.json_records(choices)})
+                             "deferred_choices": workflows.json_records(choices) if choices is not None else []})
     stops = stops.drop(columns=["original_schedule_date", "version"])
     if export == "daily":
         frame = react_brand_schedule.published_daily(stops)
