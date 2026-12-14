@@ -272,3 +272,4 @@ test_deferred_availability_in_bet_scheduler,PASSED,
 test_map_technician_team_collision[Brand Enhancement-True],PASSED,FAILED
 test_map_technician_team_collision[Other-True],PASSED,FAILED
 test_map_technician_team_collision[PMT-False],PASSED,FAILED
+test_navigation_keyboard_browser,PASSED,FAILED

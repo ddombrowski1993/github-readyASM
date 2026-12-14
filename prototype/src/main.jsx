@@ -165,13 +165,56 @@ function App() {
   const [restored, setRestored] = useState(null)
   const [expanded, setExpanded] = useState({})
   function toggleGroup(name) {
-    const next = { ...expanded, [name]: collapsed || !expanded[name] }
-    setCollapsed(false)
+    const next = { ...expanded, [name]: (collapsed && !mobile) || !expanded[name] }
+    if (!mobile) setCollapsed(false)
     setExpanded(next)
     remember(session.user.id, 'sidebar', { page, expanded: next })
   }
   const [workspace, setWorkspace] = useState(null)
   const [profile, setProfile] = useState(false)
+  const sidebar = React.useRef(null)
+  const returnFocus = React.useRef(null)
+  React.useLayoutEffect(() => {
+    if (!mobile) {
+      returnFocus.current?.focus()
+      returnFocus.current = null
+      return
+    }
+    const drawer = sidebar.current
+    if (!drawer) return
+    returnFocus.current = document.querySelector('.mobile-menu')
+    drawer.querySelector('.mobile-close').focus()
+    const desktop = window.matchMedia('(min-width: 761px)')
+    function resize() {
+      if (desktop.matches) {
+        returnFocus.current = drawer.querySelector('.workspace-shortcut')
+        setMobile(false)
+      }
+    }
+    desktop.addEventListener('change', resize)
+    return () => desktop.removeEventListener('change', resize)
+  }, [mobile])
+  function drawerKey(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setMobile(false)
+    } else if (event.key === 'Tab') {
+      const controls = [...event.currentTarget.querySelectorAll('button:enabled,a[href]')]
+        .filter(item => item.getClientRects().length)
+      const first = controls[0], last = controls.at(-1)
+      if (event.target === (event.shiftKey ? first : last)) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+      }
+    }
+  }
+  function focusWorkspace() {
+    const select = document.querySelector('.top-workspace select')
+    if (mobile) {
+      returnFocus.current = select
+      setMobile(false)
+    } else select?.focus()
+  }
   const [scheduleLink, setScheduleLink] = useState(null)
   const initialRun = scheduleLink?.workspace === workspace ? scheduleLink.run : ''
   const savedHistory = page === 'Published schedules' && scheduleLink?.workspace === workspace && scheduleLink?.history === true
@@ -216,7 +259,7 @@ function App() {
     if (view && !['import','add'].includes(view)) parameters.set('view', view)
     window.history.replaceState(null, '', '/?' + parameters)
   }, [page, workspace, session, initialRun, savedHistory, carryoverTech, manager, route, view])
-  const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); setProfile(false); setScheduleLink(null); setDrilldown(null) }, [])
+  const expire = useCallback(() => { setUndo(null); setRestored(null); setSession(null); setWorkspace(null); setProfile(false); setMobile(false); setCollapsed(false); setScheduleLink(null); setDrilldown(null) }, [])
   const loadSession = useCallback(async () => {
     const current = await api('session')
     const requested = browserSelection()
@@ -318,13 +361,14 @@ function App() {
   const initials = session.user.name.split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase()
 
   const title = page === 'equipment' ? 'Equipment Reporting' : page === 'dashboard' ? 'Dashboard' : page
-  return <Availability.Provider value={session.modules}><PreferenceOwner.Provider value={session.user.id}><div className={'app' + (collapsed ? ' compact' : '') + (mobile ? ' menu-open' : '')}>
-    {mobile && <button className="mobile-overlay" aria-label="Close navigation" onClick={() => setMobile(false)} />}
-    <aside className="sidebar">
+  return <Availability.Provider value={session.modules}><PreferenceOwner.Provider value={session.user.id}><div className={'app' + (collapsed && !mobile ? ' compact' : '') + (mobile ? ' menu-open' : '')}>
+    {mobile && <div className="mobile-overlay" aria-hidden="true" onClick={() => setMobile(false)} />}
+    <aside className="sidebar" ref={sidebar} id="main-sidebar" role={mobile ? 'dialog' : undefined}
+      aria-modal={mobile || undefined} aria-label="Workspace navigation" onKeyDown={mobile ? drawerKey : undefined}>
       <div className="sidebar-header"><Brand compact={collapsed && !mobile} /><IconButton icon={X} className="icon-button mobile-close" label="Close navigation" onClick={() => setMobile(false)} /></div>
-      <button className="workspace-shortcut" title="Current workspace" onClick={() => document.querySelector('.top-workspace select')?.focus()}><span><Building2 size={17} /></span><div><b>Field Operations</b><small>{workspaceName}</small></div><ChevronDown size={15} /></button>
+      <button className="workspace-shortcut" title="Current workspace" aria-label="Current workspace" onClick={focusWorkspace}><span><Building2 size={17} /></span><div><b>Field Operations</b><small>{workspaceName}</small></div><ChevronDown size={15} /></button>
       <nav aria-label="Main navigation">{enabled('dashboard') && <p className="nav-label">WORKSPACE</p>}{enabled('dashboard') && <button className={'nav-link ' + (page === 'dashboard' ? 'active' : '')} aria-current={page === 'dashboard' ? 'page' : undefined} title="Dashboard" onClick={() => navigate('dashboard')}><LayoutDashboard size={19} /><span>Dashboard</span></button>}
-        {permittedGroups(session).map(group => <div className="nav-group" key={group.name}><button className="group-button" title={group.name} aria-expanded={!!expanded[group.name] && !collapsed} onClick={() => toggleGroup(group.name)}><span>{group.name}</span><ChevronDown size={15} /></button>{expanded[group.name] && group.links
+        {permittedGroups(session).map(group => <div className="nav-group" key={group.name}><button className="group-button" title={group.name} aria-expanded={!!expanded[group.name]} onClick={() => toggleGroup(group.name)}><span>{group.name}</span><ChevronDown size={15} /></button>{expanded[group.name] && group.links
           .filter(([label]) => (!adminPages.has(label) || session.user.role === 'Admin') &&
             (label !== 'Manager tools' || ['Manager', 'Admin'].includes(session.user.role)))
           .map(([label, Icon, id = label]) => modernPages.has(id)
@@ -337,10 +381,15 @@ function App() {
         }}><Undo2 size={19} /><span>Undo last change</span></button>}
       </nav>
       <div className="sidebar-bottom">
-        <button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>Collapse sidebar</span></button></div>
+        <button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span></button></div>
     </aside>
-    <div className="main-area">
-      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" onClick={() => setMobile(true)} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={value => { if (mayLeavePage()) { setUndo(null); setDrilldown(null); setWorkspace(value) } }} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile"><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu">
+    <div className="main-area" inert={mobile ? '' : undefined}>
+      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" aria-controls="main-sidebar" aria-expanded={mobile} onClick={() => { setProfile(false); setMobile(true) }} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspaces} onChange={value => { if (mayLeavePage()) { setUndo(null); setDrilldown(null); setWorkspace(value) } }} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile" onKeyDown={event => {
+        if (profile && event.key === 'Escape') {
+          setProfile(false)
+          event.currentTarget.querySelector('.profile-trigger').focus()
+        }
+      }}><button className="profile-trigger" aria-label="Account menu" aria-expanded={profile} onClick={() => setProfile(!profile)}><span className="avatar mint">{initials}</span><span><b>{session.user.name}</b><small>{session.user.role}</small></span><ChevronDown size={15} /></button>{profile && <div className="profile-menu">
         {enabled('My profile') && <Button icon={Users} onClick={() => {
           setProfile(false)
           setUndo(null)

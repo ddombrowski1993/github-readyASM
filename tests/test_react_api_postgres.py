@@ -13302,3 +13302,8 @@ def test_map_technician_team_collision(api_environment, team_type, active):
         session.flush()
         assert session.execute(text("""select team_type,active from teams where team_name='Second PMT'""")).one() == (team_type, active)
         assert session.execute(text("select assigned_pmt_employee_id,assigned_brand_team_id from stores")).one() == (1,1)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_navigation_keyboard_browser(api_environment, monkeypatch):
+    run_browser_workflow(monkeypatch, "navigation_keyboard.cjs")
