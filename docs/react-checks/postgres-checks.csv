@@ -249,7 +249,7 @@ test_module_controls_persistence_and_access,PASSED,
 test_module_controls_browser,PASSED,FAILED
 test_hybrid_module_controls_browser,PASSED,
 test_team_export_columns_and_revision,PASSED,
-test_team_export_center_browser,PASSED,
+test_team_export_center_browser,PASSED,FAILED
 test_draft_route_sequences,PASSED,FAILED
 test_pmt_sequences_browser,PASSED,FAILED
 test_equipment_combined_cycle_scope,PASSED,

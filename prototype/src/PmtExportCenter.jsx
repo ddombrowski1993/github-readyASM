@@ -60,6 +60,15 @@ function saveFile(blob, name) {
   setTimeout(()=>URL.revokeObjectURL(link.href), 30000)
 }
 
+async function checkVersion(path, version, signal) {
+  const active = await api(path+'?variant=active&version='+encodeURIComponent(version), {signal,cache:'no-store'})
+  if (active?.version !== version || !active.valid || !active.saved) {
+    const error = new Error('Could not verify the selected schedule. Reload the export center before rebuilding.')
+    error.status = 409
+    throw error
+  }
+}
+
 function Actions({workspace, path, run, review, onExpired, reconcile, reload}) {
   const [snapshot, setSnapshot] = useState('')
   const [pdf, setPdf] = useState(null)
@@ -68,6 +77,32 @@ function Actions({workspace, path, run, review, onExpired, reconcile, reload}) {
   const [failure, fail] = useState('')
   const current = useRef(null)
   useEffect(()=>()=>current.current?.abort(),[])
+  useEffect(()=>{
+    if (!pdf || busy || options) return
+    const controller = new AbortController()
+    let checking = false
+    async function revalidate() {
+      if (checking || current.current || document.hidden) return
+      checking = true
+      try {
+        await checkVersion(path,review.version,controller.signal)
+      } catch (error) {
+        if (controller.signal.aborted || current.current) return
+        if (error.status === 401) onExpired()
+        else {
+          setPdf(null)
+          fail(error.message || 'Unable to verify the PDF. Reload the export center and rebuild.')
+        }
+      } finally { checking = false }
+    }
+    window.addEventListener('focus',revalidate)
+    document.addEventListener('visibilitychange',revalidate)
+    return ()=>{
+      controller.abort()
+      window.removeEventListener('focus',revalidate)
+      document.removeEventListener('visibilitychange',revalidate)
+    }
+  },[pdf,busy,options,path,review.version,onExpired])
   const preview = 'workspaces/'+workspace+'/pmt-reconciliation/'+run+'/history?'
   const comparison = useResource(reconcile ? preview+new URLSearchParams({snapshot,format:'preview'}) : null,onExpired)
   async function build(kind, columns) {
@@ -79,9 +114,8 @@ function Actions({workspace, path, run, review, onExpired, reconcile, reload}) {
     if (kind === 'pdf') setPdf(null)
     try {
       const signal = request.signal
-      const checkVersion = () => api(path+'?variant=active&version='+review.version, {signal,cache:'no-store'})
       if (kind === 'download') {
-        await checkVersion()
+        await checkVersion(path,review.version,signal)
         if (!signal.aborted) saveFile(pdf,'pmt-team-'+run+'.pdf')
         return true
       }
@@ -92,12 +126,14 @@ function Actions({workspace, path, run, review, onExpired, reconcile, reload}) {
       if (response.status === 401) { onExpired(); return false }
       if (!response.ok) {
         const body = await response.json().catch(()=>({}))
-        throw new Error(body.error || 'Export failed. Review the selected plan and try again.')
+        const error = new Error(body.error || 'Export failed. Review the selected plan and try again.')
+        error.status = response.status
+        throw error
       }
       const blob = await response.blob()
       const signature = await blob.slice(0,4).text()
       if (kind === 'pdf' ? signature !== '%PDF' : !signature.startsWith('PK')) throw new Error('Invalid export. Reload the schedule and try again.')
-      await checkVersion()
+      await checkVersion(path,review.version,signal)
       if (signal.aborted) return false
       if (kind === 'pdf') setPdf(blob)
       else saveFile(blob,(kind === 'package' ? 'pmt-reconciliation-' : 'pmt-team-')+run+'.xlsx')
@@ -105,7 +141,12 @@ function Actions({workspace, path, run, review, onExpired, reconcile, reload}) {
     } catch(error) {
       if (!request.signal.aborted) {
         if (error.status === 401) onExpired()
-        else { setPdf(null); fail(error.message) }
+        else {
+          // Workbook generation can fail independently. A retained PDF still
+          // needs a fresh, matching schedule check on every download.
+          if (kind === 'download' || [403,404,409].includes(error.status)) setPdf(null)
+          fail(error.message)
+        }
       }
       return false
     } finally {
@@ -134,7 +175,7 @@ function Actions({workspace, path, run, review, onExpired, reconcile, reload}) {
     </div>
     {busy && <p role="status">Preparing export for run #{run}…</p>}
     {failure && !options && <p role="alert">{failure} <Button onClick={reload}>Reload export center</Button></p>}
-    {options && <ExcelOptions columns={review.columns} busy={!!busy} failure={failure} close={()=>configure(false)} download={selection=>build('xlsx',selection)}/>}
+    {options && <ExcelOptions columns={review.columns} busy={!!busy} failure={failure} close={()=>{configure(false);fail('')}} download={selection=>build('xlsx',selection)}/>}
   </>
 }
 

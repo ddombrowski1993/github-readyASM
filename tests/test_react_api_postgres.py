@@ -12444,6 +12444,24 @@ def test_team_export_columns_and_revision(api_environment):
         full = book(list(WORKBOOK_COLUMNS))
         assert full["Full Team"].max_row == 3 and full["Full Team"].max_column == 10
         assert full["January"]._images and full["February"]._images
+        # Even an entirely blank selected column must preserve every stop.
+        aliases = {"Stop Number":"Route Order", "Store/Site Number":"Store Number", "Address":"Store Address"}
+        for name in WORKBOOK_COLUMNS:
+            single = book([name])
+            route_name = aliases.get(name,name)
+            team = list(full["Full Team"].values)
+            routes = list(full["Recommended Routes"].values)
+            source = team if name in team[0] else routes
+            index = source[0].index(name)
+            expected = [row[index] for row in source[1:]]
+            assert ("Recommended Routes" in single.sheetnames) == (route_name in routes[0])
+            for title, values in (("Full Team",expected),("January",expected[:1]),("February",expected[1:])):
+                sheet = single[title]
+                assert list(sheet.values) == [(name,), *((value,) for value in values)], (name,title)
+                assert sheet.auto_filter.ref == f"A1:A{len(values)+1}" and not sheet._images
+            if "Recommended Routes" in single.sheetnames:
+                position = routes[0].index(route_name)
+                assert list(single["Recommended Routes"].values) == [(row[position],) for row in routes]
         for invalid in ("", "bad", ["Month", "Month"]):
             assert client.get(path, params={**params, "column": invalid}).status_code == 400
         assert client.get(path, params={**params, "column": "Month", "employee": 1}).status_code == 400
