@@ -995,7 +995,15 @@ def equipment_report(session, snapshot, filters, params):
             baseline = baseline[baseline[key].eq(filters[key])]
             scoped = scoped[scoped[key].eq(filters[key])]
     choices = {key: _options(scoped, key) for key in ("asm", "rsm", "director")}
-    choices["technicians"] = _options(scoped[scoped["is_person"]], "technician")
+    # Include scheduled people without observations. Prefer the canonical report
+    # label when a schedule alias and a reported name identify the same person.
+    aliases = config.get("aliases") or {}
+    people = {metrics.person_key(name): name for name in _options(scoped[scoped["is_person"]], "technician")}
+    for name in _options(plan, "scheduled_technician"):
+        key = metrics.person_key(name)
+        if key:
+            people.setdefault(aliases.get(key, key), name)
+    choices["technicians"] = sorted(people.values(), key=str.casefold)
     sections = list(dict.fromkeys(section for group in TEMPLATES.values() for section in group))
     options = {"templates": list(TEMPLATES), "sections": [*sections, "All Work Orders"], "rosters": roster.POPULATIONS,
                "sources": sources, "source": source, "choices": choices,
@@ -1013,7 +1021,6 @@ def equipment_report(session, snapshot, filters, params):
     mode = params.get("population", "Partially completed stores only")
     context = [cycle, f"Data as of {snapshot['date']}", scope,
                next(item["label"] for item in sources if item["value"] == source), f"Equipment population: {mode}"]
-    aliases = config.get("aliases") or {}
     if scope in {"Authorized comparison", "Individual store"}:
         scoped, plan = baseline, regional_plan
     progress = equipment_schedule.scheduled_progress(plan, baseline[baseline["store"].isin(plan["store"])], aliases)
@@ -1022,7 +1029,7 @@ def equipment_report(session, snapshot, filters, params):
         if not names or (scope == "Individual technician" and len(names) != 1) or not names.issubset(choices["technicians"]):
             raise ValueError("Choose technicians in the current reporting scope.")
         scoped = scoped[scoped["technician"].isin(names)]
-        keys = {metrics.person_key(name) for name in names}
+        keys = {aliases.get(metrics.person_key(name), metrics.person_key(name)) for name in names}
         progress = progress[progress["scheduled_key"].isin(keys)]
         context.append(", ".join(sorted(names)))
     elif scope in {"ASM", "RSM", "Director"}:
@@ -1031,7 +1038,10 @@ def equipment_report(session, snapshot, filters, params):
         if selected not in choices[key]:
             raise ValueError("Choose an organizational group in the current reporting scope.")
         scoped = scoped[scoped[key].eq(selected)]
-        progress = progress[progress["store"].isin(scoped["store"])]
+        # Use the same schedule membership as Store Progress. A report-only
+        # store list silently erased reference assignments with missing evidence.
+        _, _, dimension_plan = equipment_schedule_scope(session, cycle, regional, {**filters, key: selected}, plan)
+        progress = progress[progress["store"].isin(dimension_plan["store"])]
         context.append(selected)
     elif scope == "Individual store":
         selected = metrics.store_number(params.get("store"))
@@ -1055,6 +1065,16 @@ def equipment_report(session, snapshot, filters, params):
     tables = report_tables(scoped, baseline, progress, cycle, thresholds, config, mode, ranking_frames=ranking_frames)
     for name in ("WO Completion Matrix", "Store Completion Matrix"):
         tables[name] = tables[name].replace({"—":"Not Assigned", "Missing data":"No Reporting Data"})
+    # The individual action template includes Monthly Progress without the
+    # matrices. Carry the same missing-evidence label into those percentage cells.
+    monthly = tables["Monthly Progress"]
+    for column in ("Whole-store WO completion %", "Fully completed stores %"):
+        if column in monthly:
+            values = monthly[column]
+            monthly[column] = values.astype(object).where(values.notna(), "No Reporting Data")
+    stores = tables["Store Progress"]
+    if "completion_status" in stores:
+        stores["completion_status"] = stores["completion_status"].replace({equipment_schedule.MISSING: "No Reporting Data"})
     options["sections"] = list(tables)
     if template in {"ASM Comparison Report", "RSM and Director Comparison Report"}:
         table = tables["Management Comparison"]

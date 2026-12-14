@@ -13726,3 +13726,57 @@ def test_brand_area_drafts_browser(api_environment, monkeypatch):
         assert conn.exec_driver_sql("select area_name,area_type from fp_member.map_areas").all() == [
             ("Fixture North","Brand Enhancement")]
         assert conn.exec_driver_sql("select assigned_pmt_employee_id,assigned_brand_team_id from fp_member.stores").one() == (1,1)
+
+
+def test_equipment_report_schedule_only_technician(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as connection:
+        connection.exec_driver_sql("""
+            insert into fp_member.equipment_reporting_references(kind,cycle,filename,imported_by,rows)
+            values ('schedule','2027 H1','plan.csv','Fixture',
+                    '[{"store":"101","technician":"Field Technician","month":"2027-01-01"},
+                      {"store":"303","technician":"Second PMT","month":"2027-02-01"},
+                      {"store":"404","technician":"Outside Area","month":"2027-02-01"}]'),
+                   ('organization','2027 H1','areas.csv','Fixture',
+                    '[{"store":"303","technician":"Second PMT","asm":"Area Manager","rsm":"Regional Manager"},
+                      {"store":"404","technician":"Outside Area","asm":"Other","rsm":"Other Manager"}]');
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/1/report"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        choices = client.get(path,params={"asm":"Area Manager","source":"reference"}).json()["choices"]
+        assert "Second PMT" in choices["technicians"] and "Outside Area" not in choices["technicians"]
+        for scope, detail, expected in [
+            ("ASM", {"dimension":"Area Manager"}, {"101","303"}),
+            ("RSM", {"dimension":"Regional Manager"}, {"101","303"}),
+            ("Individual technician", {"technician":"Second PMT"}, {"303"}),
+        ]:
+            params = {"template":"Custom Report", "source":"reference", "scope":scope,
+                      "section":["Store Progress","WO Completion Matrix"], **detail}
+            response = client.get(path, params=params)
+            assert response.is_success, response.text
+            body = response.json()
+            assert body["has_data"]
+            stores, matrix = [section["rows"] for section in body["sections"]]
+            assert {row["store"] for row in stores} == expected
+            missing = next(row for row in matrix if row["scheduled_technician"]=="Second PMT")
+            assert missing["Jan 2027"] == "Not Assigned" and missing["Feb 2027"] == "No Reporting Data"
+            download = client.get(path,params={**params,"review":body["review"],"format":"xlsx"})
+            assert download.is_success
+            book = load_workbook(BytesIO(download.content),read_only=True)
+            cells = [value for sheet in book for row in sheet.values for value in row]
+            assert "No Reporting Data" in cells and "Second PMT" in cells and "Outside Area" not in cells
+            book.close()
+        individual = {"template":"Individual Technician Action Report", "source":"reference", "technician":"Second PMT"}
+        preview = client.get(path, params=individual).json()
+        month, = next(section["rows"] for section in preview["sections"] if section["title"]=="Monthly Progress")
+        assert month["Stores with missing reporting data"] == 1
+        assert month["Whole-store WO completion %"] == month["Fully completed stores %"] == "No Reporting Data"
+        download = client.get(path, params={**individual, "review":preview["review"], "format":"xlsx"})
+        book = load_workbook(BytesIO(download.content),read_only=True)
+        assert sum(cell=="No Reporting Data" for row in book["Monthly Progress"].values for cell in row) == 2
+        book.close()

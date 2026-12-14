@@ -282,3 +282,4 @@ test_scenario_duplicate_recipient_labels,PASSED,
 test_individual_report_assignment_scope,PASSED,FAILED
 test_disabled_report_findings_and_employee_exceptions,PASSED,
 test_brand_area_drafts_browser,PASSED,
+test_equipment_report_schedule_only_technician,PASSED,
