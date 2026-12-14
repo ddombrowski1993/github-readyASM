@@ -250,7 +250,7 @@ test_module_controls_browser,PASSED,FAILED
 test_hybrid_module_controls_browser,PASSED,
 test_team_export_columns_and_revision,PASSED,
 test_team_export_center_browser,PASSED,
-test_draft_route_sequences,PASSED,
+test_draft_route_sequences,PASSED,FAILED
 test_pmt_sequences_browser,PASSED,FAILED
 test_equipment_combined_cycle_scope,PASSED,
 test_scenario_publication_and_rollback,PASSED,
@@ -274,3 +274,4 @@ test_map_technician_team_collision[Other-True],PASSED,FAILED
 test_map_technician_team_collision[PMT-False],PASSED,FAILED
 test_navigation_keyboard_browser,PASSED,FAILED
 test_reporting_drafts_browser,PASSED,"ERROR, FAILED"
+test_disabled_module_http_routes,PASSED,FAILED

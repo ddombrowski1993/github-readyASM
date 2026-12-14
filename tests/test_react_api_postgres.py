@@ -13338,3 +13338,73 @@ def test_navigation_keyboard_browser(api_environment, monkeypatch):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_reporting_drafts_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "reporting_drafts.cjs")
+
+
+def test_disabled_module_http_routes(api_environment):
+    """Exercise registered handlers and middleware in the same signed-in admin session."""
+    import json
+    import re
+    from starlette.testclient import TestClient
+    from src import hybrid_modules as modules
+    from src.react_api import create_app
+    from src.react_workflows import OPERATION_REGISTERS
+
+    origin = "https://field-planner.example.test"
+    app = create_app()
+    shared = {"/api/" + name for name in (
+        "health", "login", "register", "recover", "logout", "session", "modules", "{path:path}",
+        "workspaces/{workspace}/stores/coordinates",
+    )}
+    requests = set()
+    for route in app.routes:
+        if route.path in shared:
+            continue
+        path = re.sub(r"\{\w+:int\}", "1", route.path).replace("{workspace}", "3")
+        for method in route.methods - {"HEAD"}:
+            fields = dict(metric="active_stores", view="report", section="today", kind="schedule" if "/related/" in path
+                          else "categories", operation="preview" if "/reports/" in path else
+                          "scenarios" if "/map/" in path else "draft", action="preview")
+            if "/site-visits/" in path:
+                fields["action"] = "list" if method == "GET" else "save"
+            elif "/deferred/schedule/" in path:
+                fields["action"] = "assign"
+            elif "/pmt-manage/" in path:
+                fields["action"] = "review"
+            for directory in ("stores", "employees") if "{directory}" in path else ("",):
+                registers = OPERATION_REGISTERS if path.endswith("/{register}") else ("deferred", "followups")
+                for register in registers if "{register}" in path else ("",):
+                    requests.add((method, path.format(**fields, directory=directory, register=register)))
+    with TestClient(app, base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"admin","password":"test-password"}).is_success
+        assert client.get("/api/admin/accounts").is_success
+        gates = {}
+        requests.update(("POST", "/api/workspaces/3/pmt-planning/" + action)
+                        for action in ("save-route", "discard-route", "priority", "apply-priority"))
+        for method, path in requests:
+            required = modules.required(path, {})
+            assert required, path
+            for gate in required:
+                gates.setdefault(gate, []).append((method,path))
+        failures = []
+        count = 0
+        for gate, cases in [(None, requests), *sorted(gates.items())]:
+            disabled = modules.MODULES if gate is None else {gate}
+            if gate == "Settings":
+                # The manager and settings destinations share the summary.
+                disabled.add(modules.MANAGER)
+            choices = {key:key not in disabled for key in modules.MODULES}
+            with api_environment.begin() as conn:
+                conn.execute(text("""insert into public.app_metadata(metadata_key,metadata_value,updated_at)
+                    values (:key,:choices,now()) on conflict(metadata_key) do update set metadata_value=excluded.metadata_value"""),
+                    {"key":modules.KEY,"choices":json.dumps(choices)})
+            for method, path in sorted(cases):
+                body = {"target":10, "stops":[1]} if path.endswith("/pmt-reconciliation/compare") else {}
+                response = client.request(method,path,**({} if method == "GET" else {"json":body}))
+                count += 1
+                if (response.status_code != 403 or "disabled by an administrator" not in response.text
+                        or (gate and gate not in response.json()["error"])):
+                    failures.append((gate,method,path,response.status_code))
+            assert client.get("/api/modules").is_success
+            assert client.get("/api/session").is_success
+        print("Disabled module requests",count,"distinct",len(requests),"gates",len(gates),"unexpected",failures)
+        assert not failures
