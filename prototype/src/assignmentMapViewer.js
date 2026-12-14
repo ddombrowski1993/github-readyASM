@@ -118,7 +118,9 @@
       ' · ' + bases.length + (bases.length === 1 ? ' base' : ' bases')
     const bounds = pins.getBounds()
     if (!term) bounds.extend(context.getBounds())
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 })
+    // Finish the fit before accepting size changes. An animated fit can
+    // deliver zoomend after the first click and change the starting diameter.
+    if (bounds.isValid()) map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16, animate: false })
   }
   document.getElementById('reset').onclick = () => { search.value = ''; draw() }
   search.oninput = draw
