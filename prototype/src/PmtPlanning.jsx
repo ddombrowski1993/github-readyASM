@@ -309,21 +309,26 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
       else setProblem(error.message)
     } finally {setBusy(false)}
   }
+  const unfinishedRoutes = resumed && savedRoute?.pending
+    ? [savedRoute.pending, ...(savedRoute.other_pending || [])] : []
   function saveOrder(item, unfinished=false) {
     const next = unfinished ? choices : [...choices.filter(choice=>choice.employee_id!==item.employee_id),item]
-    return saveChoices(next, unfinished ? item : null)
+    const outstanding = unfinishedRoutes.filter(route=>route.employee_id!==item.employee_id)
+    if (unfinished) outstanding.unshift(item)
+    return saveChoices(next, outstanding)
   }
-  async function saveChoices(next, pending, version) {
+  async function saveChoices(next, [pending, ...other_pending], version) {
     if (savedRoute && !resumed && !window.confirm('Replace your earlier saved route draft for this workspace?')) return
     setBusy(true); setProblem('')
     try {
       const updated = await post(endpoint+'/save-route',{...draftParameters(),name:effectiveName,edits,
-        ...(pending && {pending}),...(version && {draft_version:version}),route_choices:next,source_version:source,saved_version:savedRoute?.version})
+        ...(pending && {pending,other_pending}),...(version && {draft_version:version}),route_choices:next,source_version:source,saved_version:savedRoute?.version})
       setSavedRoute(updated.saved_route); setResumed(true); setChoices(next)
       setDraft({...updated,source_version:source})
       setTeamPreview(null)
       if (pending) {
-        setNotice('Custom order saved in progress. Finish and apply the sequence before publishing.')
+        setPendingRoute(pending)
+        setNotice('Custom order saved in progress. Finish and apply all saved sequences before publishing.')
         return
       }
       setPendingRoute(null)
@@ -335,7 +340,8 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
   }
   const sequence = !enabled('PMT draft route editing') || temporary || editorOpen || editorDirty ? null : {
     choices:draft?.route_comparisons || [], pending:pendingRoute,
-    persisted:resumed && JSON.stringify(pendingRoute)===JSON.stringify(savedRoute?.pending),
+    unfinishedRoutes,
+    persisted:unfinishedRoutes.some(route=>JSON.stringify(pendingRoute)===JSON.stringify(route)),
     begin:item=>{setReview(null);setPublishConfirmed(false);setPendingRoute(item);setNotice('')},
     save:saveOrder, preview:previewOrder, cancel:()=>resumed && savedRoute?.pending ? invalidate() : setPendingRoute(null), targets:capacity,
   }
@@ -550,7 +556,7 @@ function DraftBuilder({ data, endpoint, onExpired, refresh, temporary, onPublish
         <Button disabled={busy} onClick={previewTeam}>{reversed?'Restore All Original Routes':'Reverse All Routes'}</Button>
         {teamPreview && <TeamRouteReview preview={teamPreview} problem={problem} busy={busy}
           close={()=>{setTeamPreview(null);setProblem('')}}
-          save={()=>saveChoices(teamPreview.next,null,teamPreview.draft_version)}/>}
+          save={()=>saveChoices(teamPreview.next,[],teamPreview.draft_version)}/>}
       </>}
       {!!draft.draft.length && <SchedulePreview sequence={sequence} rows={draft.draft} overflow={draft.unscheduled} technicians={data.technicians} months={draft.months} dateField="schedule_date"
         orderField="sequence_number" technicianField="technician" download={downloadDraft} busy={busy || editorOpen || editorDirty}
@@ -901,7 +907,17 @@ function SchedulePreview({ sequence, rows, overflow = [], technicians = [], date
   const [showBases, setShowBases] = useState(false)
   const owner = row => String(row.employee_id ?? row[technicianField])
   const names = new Map(rows.map(row => [owner(row), row[technicianField]]))
-  const selectedOwner = names.has(technician) ? technician : ''
+  const selectedOwner = sequence?.pending ? String(sequence.pending.employee_id) : names.has(technician) ? technician : ''
+  function chooseOwner(id) {
+    setTechnician(id); setFirst(''); setLast(''); setHidden([]); setHighlight(null)
+    if (!sequence?.pending) return
+    const employee_id = Number(id)
+    const saved = sequence.unfinishedRoutes.find(item=>item.employee_id===employee_id)
+    const stops = rows.filter(row=>owner(row)===id).sort((a,b)=>
+      a.month_start.localeCompare(b.month_start) || a[orderField]-b[orderField])
+    sequence.begin(saved || {employee_id, mode:'custom', stores:stops.map(row=>row.store_id),
+      locked:sequence.choices.find(item=>item.employee_id===employee_id)?.locked || []})
+  }
   const scoped = rows.filter(row => !selectedOwner || owner(row) === selectedOwner)
   if (months) scoped.sort((a,b) => a.month_start.localeCompare(b.month_start) || a[orderField] - b[orderField])
   const monthOf = row => (row.month_start || row[dateField])?.slice(0, 7)
@@ -961,9 +977,15 @@ function SchedulePreview({ sequence, rows, overflow = [], technicians = [], date
   const filters = { map_employee: Number(selectedOwner), map_start: start, map_end: end }
   return <>
     <div className="map-selection">
-      <Select label="Preview technician" disabled={!!sequence?.pending} value={selectedOwner} options={[{ label: 'All technicians', value: '' },
-        ...Array.from(names, ([value, label]) => ({ value, label }))]}
-        onChange={id => { setTechnician(id); setFirst(''); setLast(''); setHidden([]); setHighlight(null) }} />
+      <Select label="Preview technician" disabled={busy || (!!sequence?.pending && !sequence.persisted)}
+        value={selectedOwner} options={[
+          ...(!sequence?.pending ? [{ label: 'All technicians', value: '' }] : []),
+          ...Array.from(names, ([value, name]) => ({ value, label:name +
+            (sequence?.unfinishedRoutes.some(item=>String(item.employee_id)===value) ? ' · In progress' : '') }))]}
+        onChange={chooseOwner} />
+      {sequence?.pending && names.size>1 && <p>{sequence.persisted
+        ? 'Select another technician to work on their custom route. Your current order is saved.'
+        : 'Save or apply your order before switching technicians.'}</p>}
       {months && !sequence?.pending && <>
         <Select label="Route start month" value={start} options={dates} onChange={value => {
           setFirst(value)

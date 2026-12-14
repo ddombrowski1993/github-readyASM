@@ -145,6 +145,28 @@ def stored(session, key):
     return json.loads(value) if value else None
 
 
+def validate_pending(data, rows):
+    """Check all unfinished orders against one freshly generated draft."""
+    others = data.get("other_pending", [])
+    if not isinstance(others, list) or (others and data.get("pending") is None):
+        raise ValueError("Choose a current route for the saved sequences.")
+    if data.get("pending") is None:
+        return
+    pools = {}
+    for row in rows:
+        pools.setdefault(row["employee_id"], set()).add(row["store_id"])
+    for item in [data["pending"], *others]:
+        if (not isinstance(item, dict) or item.get("mode") != "custom"
+                or set(item) - {"employee_id", "mode", "stores", "locked"}):
+            raise ValueError("Select a custom route to save in progress.")
+        employee = item.get("employee_id")
+        if type(employee) is not int or employee not in pools:
+            raise ValueError("Choose each technician once from the generated draft.")
+        pool = pools.pop(employee)
+        require_subset(item.get("stores"), pool)
+        require_subset(item.get("locked", []), pool)
+
+
 def store(session, key, data, discard=False, publishing=False):
     import json
     from sqlalchemy import text
@@ -169,6 +191,8 @@ def store(session, key, data, discard=False, publishing=False):
     result = {"version": uuid4().hex, "inputs": inputs}
     if data.get("pending") is not None:
         result["pending"] = data["pending"]
+        if data.get("other_pending"):
+            result["other_pending"] = data["other_pending"]
     session.execute(text("""
         insert into public.app_metadata(metadata_key, metadata_value, updated_at)
         values (:key, :value, now())

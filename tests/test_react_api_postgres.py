@@ -12553,6 +12553,17 @@ def test_draft_route_sequences(api_environment, monkeypatch):
                     saved_version=pending["version"]).status_code == 409
         assert client.get(base[:-1]).json()["saved_route"] == pending
         params["saved_version"] = pending["version"]
+        another = {"employee_id":2,"mode":"custom","stores":[]}
+        for invalid in (custom, {**another,"stores":[ids[0]]}, {**another,"locked":[ids[1]]},
+                        {**another,"employee_id":999}, {**another,"complete":True}):
+            assert post("save-route",pending=custom,other_pending=[invalid]).status_code == 400
+        assert post("save-route",other_pending=[another]).status_code == 400
+        both = post("save-route",pending=another,other_pending=[custom]).json()["saved_route"]
+        assert client.get(base[:-1]).json()["saved_route"] == both
+        assert both["pending"] == another and both["other_pending"] == [custom]
+        assert post("save-route",pending=custom).status_code == 409
+        params["saved_version"] = both["version"]
+        assert post("publish-new-cycle",confirm=True,signature=unedited["signature"]).status_code == 409
         params["route_choices"] = [{**custom,"stores":filled["stores"]}]
         updated = post("save-route").json()
         saved_route = updated["saved_route"]

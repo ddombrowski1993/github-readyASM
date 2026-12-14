@@ -3256,12 +3256,9 @@ def process_pmt_planning(request, data, upload=None, context=None):
                     raise ApiError(400, "Finish ordering the route before saving.")
                 if temporary is not None:
                     raise ApiError(400, "Save workbook assignments before saving route choices.")
-                if not discard and data.get("pending") is not None:
-                    proposal = data["pending"]
-                    if not isinstance(proposal, dict) or proposal.get("mode") != "custom" or proposal.get("complete"):
-                        raise ApiError(400, "Select a custom route to save in progress.")
-                    react_pmt_planning.draft_preview(session, {**data, "preview_route": proposal})
                 result = {} if discard else preview()
+                if not discard:
+                    react_pmt_routes.validate_pending(data, result["draft"])
                 key = react_pmt_routes.draft_key(actor, request.path_params["workspace"])
                 result["saved_route"] = react_pmt_routes.store(session, key, data, discard)
                 session.commit()
