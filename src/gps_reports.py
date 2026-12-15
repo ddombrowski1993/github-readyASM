@@ -602,7 +602,14 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
         exclude_commute=filters.get("exclude_commute") is True,
         service=service,
     )
+    from src.territory_assignments import employee_role_matches
+
+    def pmt_target(subject):
+        role = people.get(subject, {}).get("role")
+        return service == "PMT" and bool(role) and employee_role_matches(role, "PMT")
+
     results["calendar"] = calendar_rows
+    selected_pmt = pmt_target(employee)
     daily = {r["date"]: r for r in results["gps.daily_activity"]}
     for row in calendar_rows:
         d = daily[row["date"]]
@@ -611,6 +618,10 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
             row["coverage"] = "Partial or uncertain"
         d["coverage"] = row["coverage"]
         d["covered"] = row["coverage"] == "Declared coverage"
+        included = d["travel_percent"] is not None
+        metrics.driving_share(d, rules.get("rules", {}), selected_pmt)
+        d.update(included_travel_minutes=d["travel_minutes"] if included else None,
+                 included_measured_minutes=d["measured_minutes"] if included else None)
         if not d["observed"] and not d["covered"]:
             unavailable_activity(d)
         if row["coverage"] == "Outside coverage":
@@ -626,6 +637,9 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
         for row in results[name]:
             day = daily[row["date"]]
             row["coverage"] = day["coverage"]
+            if name == "gps.travel_store_time":
+                row.update({key: day[key] for key in ("included_travel_minutes", "included_measured_minutes",
+                            "driving_target", "lower_percent", "upper_percent")})
             if row["coverage"] == "Outside coverage":
                 row["state"] = "Outside coverage"
                 unavailable_activity(row)
@@ -641,14 +655,11 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
         if daily[r["date"]]["coverage"] != "Outside coverage"
         and all(not filters.get(k) or r[k] == filters[k] for k in ("rule", "status", "severity"))
     ]
-    from src.territory_assignments import employee_role_matches
     for name in ("gps.history", "gps.overview", "weekly", "comparison"):
         for summary in results[name]:
             period_coverage(summary, calendar_rows, start, individual=name == "comparison")
             subject = summary.get("employee_id") if name == "comparison" else employee
-            role = people.get(subject, {}).get("role")
-            metrics.driving_share(summary, rules.get("rules", {}),
-                                  service == "PMT" and bool(role) and employee_role_matches(role, "PMT"))
+            metrics.driving_share(summary, rules.get("rules", {}), pmt_target(subject))
             date_flags = {
                 r["date"]
                 for r in results["gps.review_flags"]

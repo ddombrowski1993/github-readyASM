@@ -184,12 +184,13 @@ function Report({readOnly=false,day,pendingStop,id,table,config,filters,workspac
   const priority={
     comparison:'employee vehicle travel_percent driving_target travel_ratio_minutes denominator_minutes omitted_travel_days miles unique_stores visits coverage',
     'gps.schedule_comparison':'store_number assignee evidence coverage threshold_minutes minutes qualifying_sessions start end completion order service',
+    weekly:'start end travel_percent travel_ratio_minutes denominator_minutes driving_target omitted_travel_days coverage miles unique_stores visits store_minutes',
     'gps.history':'start end travel_percent driving_change_pp miles miles_change comparison_note coverage driving_target travel_ratio_minutes denominator_minutes unique_stores',
     timeline:tab===5?'number kind start end minutes miles driving_basis included_travel_minutes included_measured_minutes location employee vehicle':'number kind start end minutes miles excluded location address employee vehicle match match_meters',
-    'gps.travel_store_time':'date driving_basis travel_percent travel_minutes measured_minutes store_minutes other_minutes home_minutes idle_minutes unmeasured_gap_minutes coverage',
+    'gps.travel_store_time':'date driving_basis travel_percent included_travel_minutes included_measured_minutes driving_target travel_minutes measured_minutes store_minutes idle_minutes unmeasured_gap_minutes coverage',
     'gps.visit_details':'location address start end minutes employee assignee schedule match match_meters address_status vehicle',
     'gps.store_summary':'location address visits minutes employees distinct_dates repeat_visits first_date last_date address_status',
-    'gps.daily_activity':tab===5?'date weekday driving_basis travel_percent travel_minutes measured_minutes miles store_minutes idle_minutes coverage':'date weekday employee vehicle visits miles store_minutes travel_minutes idle_minutes first_activity last_activity coverage',
+    'gps.daily_activity':tab===5?'date weekday driving_basis travel_percent included_travel_minutes included_measured_minutes driving_target travel_minutes measured_minutes miles store_minutes coverage':'date weekday employee vehicle visits miles store_minutes travel_minutes idle_minutes first_activity last_activity coverage',
     'gps.review_flags':'date finding rule severity status employee vehicle location evidence',
     'gps.other_stops':'location category start end minutes employee vehicle match match_reason',
   }[drivingDays.includes(id)?'gps.travel_store_time':id]?.split(' ')||[]
@@ -340,7 +341,7 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
       </div>
       <p>{summary.upper_percent == null ? 'Choose a PMT technician and configure optional bounds in Imports & Settings.' :
         'PMT target · '+(summary.lower_percent==null?'Up to ':summary.lower_percent+'–')+summary.upper_percent+'%'} Low driving alone does not indicate a performance issue. GPS measures vehicle activity. Paid hours require separate records.</p>
-      <p>Choose included or omitted days to inspect recorded activity. The timeline counts overlapping minutes once, before detail filters.</p>
+      <p>Use included minutes to check the ratio. Recorded travel on omitted days stays visible. The timeline counts overlapping minutes once, before detail filters.</p>
       <Button onClick={()=>go(5,{timeline_kind:'travel',focus:'timeline',sort:'minutes',descending:true})}>Longest trips first</Button>
     </TaskPanel>}
     {tab===5 && breakdown && data.tables[breakdown]?.total>0 && <Report

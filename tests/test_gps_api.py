@@ -1074,6 +1074,7 @@ def test_drive_minutes(api_environment):
     with TestClient(create_app(),base_url=ORIGIN,headers={"Origin":ORIGIN}) as client:
         login(client)
         seed_drive_minutes(client)
+        ok(client.post(GPS+"shared", json={"rules":{"pmt_travel_high":25}}))
         scope = dict(start="2026-11-20",end="2026-11-21",employee_id="1")
         data = report(client,scope,"gps.overview","gps.daily_activity","timeline")
         summary, = data["gps.overview"]
@@ -1088,6 +1089,22 @@ def test_drive_minutes(api_environment):
         assert (included["date"],included["travel_minutes"],included["measured_minutes"]) == ("2026-11-20",60,120)
         assert excluded["date"] == "2026-11-21" and excluded["driving_basis"] == omitted
         assert excluded["travel_percent"] is None and excluded["travel_minutes"] == 60
+        assert included["driving_target"] == "Above" and included["upper_percent"] == 25
+        assert excluded["driving_target"] == summary["driving_target"] == "Insufficient coverage"
+        for rows in (data["gps.daily_activity"], [included, excluded]):
+            assert [(r["included_travel_minutes"], r["included_measured_minutes"], r["driving_target"])
+                    for r in rows] == [(60, 120, "Above"), (None, None, "Insufficient coverage")]
+        for other in (dict(service="BET"), dict(employee_id="")):
+            daily = report(client, {**scope, **other}, "gps.travel_store_time")["gps.travel_store_time"]
+            assert all(r["driving_target"] == "No target" and r["upper_percent"] is None for r in daily)
+        output = client.post(BASE+"section-export", json=dict(sections=["gps.travel_store_time"], filters=scope, format="xlsx"))
+        assert output.is_success
+        header, valid, gap = load_workbook(BytesIO(output.content)).worksheets[1].values
+        assert valid[header.index("Included travel minutes")] == timedelta(minutes=60)
+        assert valid[header.index("Included measured minutes")] == timedelta(minutes=120)
+        assert valid[header.index("Driving target")] == "Above"
+        assert gap[header.index("Driving target")] == "Insufficient coverage"
+        assert gap[header.index("Included travel minutes")] == "Unavailable"
         for fmt in ("xlsx","pdf"):
             response = client.post(BASE+"section-export",json=dict(sections=["gps.travel_store_time"],
                                    filters=dict(scope,variant="omitted_days"),format=fmt))
@@ -1100,6 +1117,7 @@ def test_drive_minutes(api_environment):
                 from pypdf import PdfReader
                 content = " ".join(p.extract_text() for p in PdfReader(BytesIO(response.content)).pages)
                 assert "missing stop duration" in " ".join(content.split())
+                assert "Insufficient coverage" in " ".join(content.split())
         filters = dict(scope,timeline_kind="travel",variant="timeline")
         for fmt in ("xlsx","pdf"):
             response = client.post(BASE+"section-export",json=dict(sections=["gps.daily_activity"],filters=filters,format=fmt))
@@ -1122,6 +1140,7 @@ def test_drive_minutes_browser(api_environment,monkeypatch):
     with TestClient(create_app(),base_url=ORIGIN,headers={"Origin":ORIGIN}) as client:
         login(client)
         seed_drive_minutes(client)
+        ok(client.post(GPS+"shared", json={"rules":{"pmt_travel_high":25}}))
     monkeypatch.setenv("FIELD_PLANNER_DRIVE_MINUTES","1")
     run_browser_workflow(monkeypatch,"gps.cjs")
 

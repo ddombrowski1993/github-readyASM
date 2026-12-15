@@ -41,6 +41,7 @@ DEFINITIONS = {
     "First and last activity are observed boundaries only.",
     "gps.travel_store_time": "Travel % = reported travel ÷ measured travel and stops, excluding unknown durations and days without an "
     "exclusive denominator. Periods use summed valid numerators and denominators. "
+    "Use included minutes for the ratio. Recorded minutes on omitted days do not count. "
     "Idle may overlap and is never added to measured totals.",
     "gps.store_summary": "Visit counts use arrivals. Duration statistics use measured sessions clipped to the period, "
     "including carried-in presence. Minutes sum measured vehicle dwell. Elapsed presence merges overlapping "
@@ -115,7 +116,9 @@ def driving_share(summary, rules, pmt):
         result = "Below"
     else:
         result = "Within"
-    summary.update(omitted_travel_days=omitted, driving_target=result, lower_percent=low, upper_percent=high)
+    if "observed_days" in summary:
+        summary["omitted_travel_days"] = omitted
+    summary.update(driving_target=result, lower_percent=low, upper_percent=high)
 
 
 def _digest(*items):
