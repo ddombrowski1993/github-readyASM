@@ -307,8 +307,64 @@ def test_schedule_assignee_coverage(api_environment):
         assert partial[0]["evidence"] == "Evidence coverage insufficient"
 
 
+def test_mixed_schedule_evidence(api_environment):
+    seed_schedule_coverage(api_environment)
+    key = "gps.schedule_comparison"
+    filters = dict(start="2026-11-01", end="2026-11-30", schedule="1", service="PMT")
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set schedule_mode='Imported existing PMT schedule' where id=1;
+            update schedule_items set schedule_date='2026-11-19' where store_id=1;
+            update schedule_items set schedule_source='Imported · Month only',
+                original_schedule_date='2026-10-01' where store_id=2;
+        """)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        ok(client.post(GPS+"shared",json={"rules":{"qualifying":30}}))
+        result = ok(client.post(GPS+"report",json={"filters":filters,"tables":{key:1,"gps.visit_details":1}}))
+        by_store = {r["store_number"]:r for r in result["tables"][key]["rows"]}
+        dated, monthly = by_store["101"], by_store["102"]
+        assert dated["start"] == dated["end"] == "2026-11-19"
+        assert dated["coverage"] == "1 of 1 day" and dated["evidence"] == "No qualifying evidence"
+        assert result["tables"]["gps.visit_details"]["rows"][0]["schedule"] == "Another date"
+        assert (monthly["start"],monthly["end"],monthly["original_date"]) == ("2026-11-01","2026-11-30","2026-10")
+        assert monthly["coverage"] == "0 of 30 days"
+        alone = report(client,dict(filters,start="2026-11-20",employee_id="1"),key)
+        assert not alone[key]
+        params = dict(sections=[key],filters=dict(filters,revision=result["revision"]),format="xlsx")
+        file = client.post(BASE+"section-export",json=params)
+        assert file.is_success, file.text[:200]
+        header, *rows = load_workbook(BytesIO(file.content)).worksheets[1].values
+        assert {str(r[header.index("Store number")]):r[header.index("Coverage")] for r in rows} == {
+            "101":"1 of 1 day","102":"0 of 30 days"}
+        from pypdf import PdfReader
+        pdf = client.post(BASE+"section-export",json=dict(params,format="pdf"))
+        assert pdf.is_success, pdf.text[:200]
+        content = " ".join(" ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages).split())
+        assert "1 of 1 day" in content and "0 of 30 days" in content
+        assert "Dated visits use the scheduled day" in content
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set schedule_date='2026-11-20' where store_id=1")
+        assert client.post(BASE+"section-export",json=params).status_code == 409
+        matched, = report(client,dict(filters,evidence_filter="matched"),key)[key]
+        assert matched["store_number"] == "101" and matched["completion"] == "Scheduled"
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.schedule_items set schedule_date='2026-11-19' where store_id=1;
+                update fp_member.pmt_schedule_runs set schedule_mode='Monthly store list only' where id=1;
+            """)
+        matched, = report(client,dict(filters,evidence_filter="matched"),key)[key]
+        assert matched["store_number"] == "101" and matched["coverage"] == "30 of 30 days"
+
+
 def test_schedule_coverage_browser(api_environment, monkeypatch):
     seed_schedule_coverage(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.pmt_schedule_runs set schedule_mode='Imported existing PMT schedule' where id=1;
+            update fp_member.schedule_items set schedule_source='Imported · Month only' where store_id=2;
+        """)
     monkeypatch.setenv("FIELD_PLANNER_GPS_SCHEDULE_FIXTURE","1")
     run_browser_workflow(monkeypatch,"gps.cjs")
 

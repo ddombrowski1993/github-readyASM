@@ -12,7 +12,7 @@ from src.attendance import countable_attendance_events
 from src.dashboard_schedule import DEFAULT_DASHBOARD_WORKDAYS, schedule_workdays_from_notes
 from src.gps_import import norm
 from src.models import Employee, Store, StoreAssignment, Team, PMTAssignmentChange
-from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows
+from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows, month_only_visit
 from src.scheduler import is_company_holiday
 
 DAY = timedelta(days=1)
@@ -38,6 +38,7 @@ def schedules(session, enabled):
                 dict(
                     id=str(run["id"]),
                     service="PMT",
+                    schedule_mode=run["schedule_mode"],
                     name=run["run_name"],
                     status=run["status"],
                     start=run["cycle_start"],
@@ -97,7 +98,9 @@ def schedule_items(session, selected, people, teams, stores):
         store = stores.get(row["store_id"])
         if store is None:
             continue
-        month = service == "PMT"
+        # Legacy PMT runs without a saved mode used monthly evidence windows.
+        mode = selected.get("schedule_mode")
+        month = service == "PMT" and (not mode or month_only_visit(mode, row.get("schedule_source")))
         results.append(
             dict(
                 store_id=store.id,
@@ -111,7 +114,7 @@ def schedule_items(session, selected, people, teams, stores):
                 version=f'{version} · stop {row["schedule_item_id"]} · {row.get("updated_at")}',
                 order=row["sequence_number"],
                 completion=row["status"],
-                original_date=str(row.get("original_schedule_date") or ""),
+                original_date=str(row.get("original_schedule_date") or "")[:7 if month else 10],
                 lat=store.latitude,
                 lon=store.longitude,
             )

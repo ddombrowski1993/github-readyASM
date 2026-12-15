@@ -59,7 +59,8 @@ DEFINITIONS = {
     "gps.mileage": "Reported distance is attributed to trip departure date without proration. Average per visit "
     "uses qualifying arrivals. Commute exclusions require direct home and confirmed work endpoints.",
     "gps.schedule_comparison": "Unique scheduled stores with measured qualifying presence in the applicable "
-    "published window divided by unique scheduled stores. Coverage counts declared days in the selected "
+    "published window divided by unique scheduled stores. Dated visits use the scheduled day. Month-only PMT "
+    "visits and PMT schedules without a recorded mode use the full month. Coverage counts declared days in the selected "
     "range for the scheduled technician or team against the full window. Service completion is independent.",
     "gps.missing_dates": "Expected work and expected driving differ. Only a covered day with a known vehicle "
     "and expected driving can trigger a no-activity review. GPS does not establish absence.",
@@ -1208,7 +1209,8 @@ def _evidence(schedules, visits, first, last, zone, rules, today, coverage):
                     status=status,
                     window_days=window_days,
                     covered_days=covered_days,
-                    coverage=f"{covered_days} of {window_days} days" + (" · Unknown visit duration" if incomplete else ""),
+                    coverage=f"{covered_days} of {window_days} {'day' if window_days == 1 else 'days'}"
+                             + (" · Unknown visit duration" if incomplete else ""),
                     qualifying_sessions=len(qualifying) if threshold is not None else None,
                     session_ids=_joined(qualifying),
                     minutes=_stat(measured),
