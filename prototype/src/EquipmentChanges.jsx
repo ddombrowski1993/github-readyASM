@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react'
+import React, { lazy, Suspense, useEffect, useState } from 'react'
 import { Button, SearchBox, Select } from './ui'
 import { Pending, useResource } from './live'
 import { EquipmentDownloads, Grid, Pager } from './workflows'
 import SectionActions from './SectionActions'
+
+const SavedMap = lazy(()=>import('./PmtSavedMap'))
 
 const fraction = (done, total) => total ? done + '/' + total + ' · ' + (100*done/total).toFixed(1) + '%' : 'Unavailable'
 const rate = (done,total) => total ? done/total : null
@@ -10,11 +12,19 @@ const points = value => (value>0?'+':'')+value.toFixed(1)+' pp'
 const dates = source => source.file + ' #' + source.id + ' · As of ' + source.date + ' · Uploaded ' + new Date(source.imported_at).toLocaleString()
 
 function Detail({ path, onExpired, map, initialPage }) {
+  const [showMap, setShowMap] = useState(false)
   const [page, setPage] = useState(initialPage || 1)
   const {data,error} = useResource(path + '&page=' + page, onExpired)
   return !data ? <Pending error={error}/> : <>
     <p>{data.label} · {data.total} order{data.total===1?'':'s'} across {data.stores} identified store{data.stores===1?'':'s'}. Absent means the report did not contain the order.</p>
     {data.stores>0 && map && map(page)}
+    {data.saved_visits && <details onToggle={event=>setShowMap(event.currentTarget.open)}>
+      <summary>Map matching historical visits · {data.saved_visits.length}</summary>
+      <p>Read-only schedule history across all matching orders. Technician names and locations use current directory records.</p>
+      {showMap && <Suspense fallback={<Pending/>}>
+        <SavedMap title="Historical visits at matching stores" rows={data.saved_visits} fitKey={path}/>
+      </Suspense>}
+    </details>}
     <Grid rows={data.rows.map(row=>({...row, earlier_portfolio:row.earlier_portfolio?'Yes':'No',
       later_portfolio:row.later_portfolio?'Yes':'No'}))} id="wo" columns={{store:'Store',wo:'Order',
       ...(data.rows[0]?.exclusion_reason && {exclusion_reason:'Why excluded'}),equipment:'Equipment',release:'Release',
@@ -90,7 +100,7 @@ export default function EquipmentChanges({ initial, data, path, previous, curren
       <Select label="Compare by" options={['Work orders','Stores']} value={measure} onChange={value => {setMeasure(value);setDetail('');setOrder('')}}/>
     </div>
     {perspective === 'Completed by' ? <p>Completed by unknown. These reports record assignments without verified completion credit.</p> : <>
-      {data.visit_plan && <p>{data.visit_plan} · Scheduled visits count all technicians at the later report’s eligible stores. Shared stores may appear on several rows. This schedule reflects its current revision.</p>}
+      {data.visit_plan && <p>{data.visit_plan} · Scheduled visits count all technicians at the later report’s eligible stores. Shared stores may appear on several rows. {data.visit_history?'This saved schedule is read-only. Store numbers use the current directory.':'This schedule reflects its current revision.'}</p>}
       <p>Reported assignments include help from others. Matched change compares the same eligible work. pp means percentage points.
         Newly complete means newly shown complete between reports. Daily rates and peaks require verified timestamps and workdays, which these reports lack.</p>
       <div className="filterbar">
@@ -129,7 +139,7 @@ export default function EquipmentChanges({ initial, data, path, previous, curren
       {parts && rows.length > 0 && <EquipmentDownloads parts={parts} query={query} label="assignment changes"/>}
       {detail && <>
         <h4 ref={detailHeading} tabIndex={-1}>{detail.technician} · {detail.title}</h4>
-        <p>As of {previous.date} → {current.date}. The map shows all orders at matching stores in the selected schedule.</p>
+        <p>As of {previous.date} → {current.date}. {data.visit_history?'The historical map shows saved visits at matching stores.':'The map shows all orders at matching stores in the selected schedule.'}</p>
         {detail.selection.change==='portfolio' && <p>Membership shows which orders counted at each cutoff.
           {stores && ' Store results include other technicians’ orders at the selected stores.'}</p>}
         <Button onClick={()=>setDetail('')}>Close order details</Button>

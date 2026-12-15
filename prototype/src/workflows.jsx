@@ -1635,12 +1635,12 @@ function useReportingSchedule(reset, population) {
   return selection
 }
 
-function useProgressRuns(workspace, snapshot, onExpired) {
+function useProgressRuns(workspace, snapshot, onExpired, includeHistory=false) {
   const {data, error} = useResource(workspace ? 'workspaces/' + workspace + '/published-schedules' : null, onExpired)
   const cycle = snapshot.cycle.replace('-H',' H')
   const period = day => day.slice(0,4) + (Number(day.slice(5,7)) <= 6 ? ' H1' : ' H2')
-  const runs = data?.filter(r => r.status.trim().toLowerCase() === 'published' &&
-    period(r.cycle_start) <= cycle && cycle <= period(r.cycle_end))
+  const runs = data?.filter(r => (includeHistory || r.status.trim().toLowerCase() === 'published') &&
+    r.cycle_start && r.cycle_end && period(r.cycle_start) <= cycle && cycle <= period(r.cycle_end))
   return {runs, error, cycle}
 }
 
@@ -2894,9 +2894,14 @@ function EquipmentSnapshotHistory({ initial, onMap, activation, navigate, prefer
   const [expanded, setExpanded] = useState(false)
   const trend = useResource(expanded && peers.length ? path + '/history?' + params : null, onExpired)
   const [chosenRun,setChosenRun] = useState(initial?.run || '')
-  const {runs,error:runError} = useProgressRuns(navigate && expanded && peer ? path.split('/')[1] : '',snapshot,onExpired)
-  const run = [chosenRun,preferred].find(value=>runs?.some(r=>String(r.id)===value)) || String(runs?.[0]?.id || '')
-  const comparisonPath = path + '/compare/' + peer + '?' + params + (run ? '&visit_run='+run : '')
+  const {runs,error:runError} = useProgressRuns(navigate && expanded && peer ? path.split('/')[1] : '',snapshot,onExpired,true)
+  const published = runs?.filter(r=>r.status.trim().toLowerCase()==='published') || []
+  const saved = runs?.filter(r=>r.status.trim().toLowerCase()!=='published') || []
+  const run = runs?.some(r=>String(r.id)===chosenRun) ? chosenRun :
+    String((published.find(r=>String(r.id)===preferred)||published[0])?.id||'')
+  const historical = saved.some(r=>String(r.id)===run)
+  const comparisonPath = path + '/compare/' + peer + '?' + params + (run ? '&visit_run='+run : '') +
+    (historical ? '&visit_history=1' : '')
   const { data, error } = useResource(expanded && peer && (!navigate || runs || runError) ? comparisonPath : null, onExpired)
   useEffect(() => {
     if (data || error) restored.current = null
@@ -2936,12 +2941,13 @@ function EquipmentSnapshotHistory({ initial, onMap, activation, navigate, prefer
         <Select label="Comparison status" value={status} onChange={setStatus}
           options={[{ value: '', label: 'All statuses' }, ...data.filters.status.filter(Boolean)]} />
       </div>
-      {run && <Select label="Comparison schedule" value={run} onChange={setChosenRun}
-        options={runs.map(r=>({value:String(r.id),label:'#'+r.id+' · '+r.run_name}))} />}
+      {!!runs?.length && <Select label="Comparison schedule" value={run} onChange={setChosenRun}
+        options={[...(!published.length?[{value:'',label:'No published schedule'}]:[]),
+          ...[...published,...saved].map(r=>({value:String(r.id),label:r.status+' · #'+r.id+' · '+r.run_name}))]} />}
       {runError && <p>Scheduled visits unavailable. {runError}</p>}
       <EquipmentChanges key={comparisonPath} onExpired={onExpired} data={data}
         initial={restored.current?.peer === peer && restored.current.run === run ? restored.current.results : undefined}
-        mapLink={run && ((detail, results) => <Button onClick={() => onMap(run, {...Object.fromEntries(params), ...detail},
+        mapLink={run && !historical && ((detail, results) => <Button onClick={() => onMap(run, {...Object.fromEntries(params), ...detail},
           {peer, technician, status, run, results})}>Map matching stores</Button>)}
         path={comparisonPath} previous={peers.find(row => String(row.id) === peer)} current={snapshot} />
       <Grid id="version" rows={data.totals.map(row => ({ ...row, date: row.date.slice(0, 10), completion: percent(row.completion) }))}

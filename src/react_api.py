@@ -3926,24 +3926,33 @@ def equipment_compare_snapshots(request):
             detail = comparison_detail(params)
         visits = None
         plan = ""
+        historical = params.get("visit_history") == "1"
+        if historical and not params.get("visit_run"):
+            raise ApiError(400, "Choose a saved schedule for historical visits.")
         if params.get("visit_run"):
             if not request.state.modules[modules.PUBLISHED]:
                 raise ApiError(403, "Schedule access is unavailable.")
             from collections import Counter
             from src.pmt_evidence import cycle_for
-            from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows
+            from src.pmt_schedule_reader import (get_current_active_pmt_schedule_rows,
+                                                  display_schedule_dates, distinguish_technicians)
 
             cycle = current["cycle"].replace("-H"," H")
+            statuses = {"snapshot", "archived", "historical"} if historical else {"published"}
             run = next((r for r in workflows.published_runs(session)
-                        if str(r["id"]) == params["visit_run"] and r["status"].strip().lower() == "published"
+                        if str(r["id"]) == params["visit_run"] and r["status"].strip().lower() in statuses
+                        and r["cycle_start"] and r["cycle_end"]
                         and cycle_for(r["cycle_start"]) <= cycle <= cycle_for(r["cycle_end"])), None)
             if not run:
-                raise ApiError(404, "Choose a published schedule for the reporting cycle.")
+                raise ApiError(404, "Choose an available schedule for the reporting cycle and revision.")
             stops = get_current_active_pmt_schedule_rows(run["id"], include_completed=True,
-                                                         deduplicate=False, session=session)
-            visits = Counter(workflows.metrics.store_number(r.store_number) for r in stops.itertuples()
-                             if cycle_for(date.fromisoformat(str(r.schedule_date)[:10])) == cycle)
-            plan = f"Published run #{run['id']} · {run['run_name']}"
+                                                         deduplicate=False, session=session, include_snapshot=historical)
+            stops = stops.loc[stops.schedule_date.map(lambda day: cycle_for(date.fromisoformat(str(day)[:10])) == cycle)]
+            numbers = stops.store_number.map(workflows.metrics.store_number)
+            visits = Counter(numbers)
+            plan = f"{run['status']} run #{run['id']} · {run['run_name']}"
+            if historical and detail is not None:
+                stops = distinguish_technicians(display_schedule_dates(stops, run.get("schedule_mode")))
         result = workflows.equipment_snapshot_comparison(session, previous, current, filters,
                                                          detail=detail, visits=visits)
     import pandas as pd
@@ -3953,7 +3962,8 @@ def equipment_compare_snapshots(request):
         raise ApiError(400, "Use a shorter name.")
     context = comparison_context(previous, current, filters, search)
     if plan:
-        context += f" · {plan} · Current visits at later eligible stores, all technicians. Shared stores can appear on several rows."
+        basis = "Saved historical" if historical else "Current"
+        context += f" · {plan} · {basis} visits at later eligible stores, all technicians. Shared stores can appear on several rows."
     if detail is not None:
         context += f" · {detail['key'] or 'Unverified assignment'} · {detail['label']} " + ("stores" if detail["stores"] else "orders")
         section = "Comparable orders" if detail["change"] in ("all","new") else "Reported orders"
@@ -3967,8 +3977,15 @@ def equipment_compare_snapshots(request):
         if not re.fullmatch("[1-9][0-9]{0,6}", page):
             raise ApiError(400, "Choose a valid detail page.")
         start = (int(page)-1)*25
-        result = dict(rows=result[start:start+25], total=len(result), label=detail["label"],
-                      stores=len(comparison_stores(result)))
+        locations = comparison_stores(result)
+        result = dict(rows=result[start:start+25], total=len(result), label=detail["label"], stores=len(locations))
+        if historical:
+            saved = stops.loc[numbers.isin(locations)]
+            fields = ["schedule_item_id", "schedule_date", "sequence_number", "employee_id", "technician",
+                      "store_number", "city", "status"]
+            result["saved_visits"] = workflows.json_records(saved.reindex(columns=[*fields, "latitude", "longitude"]))
+            tables["Saved visits"] = saved.reindex(columns=fields)
+            context += " Saved visits list covers the matching locations in this detail. Names, store numbers and coordinates use current records."
     else:
         rows = [row for row in result["changes"] if search in row["technician"].casefold()]
         result["scope"] = filters
@@ -3983,6 +4000,7 @@ def equipment_compare_snapshots(request):
         if plan:
             stores["scheduled_visits"] = "Scheduled visits"
             result["visit_plan"] = plan
+            result["visit_history"] = historical
         frame = pd.DataFrame(rows)
         for fields, total, done, sample, prefix, newly in (
             (columns, "eligible", "closed", "matched", "", "newly"),

@@ -15178,9 +15178,65 @@ def test_comparison_entry_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "comparison_map.cjs")
 
 
+def seed_comparison_history(engine):
+    seed_change_records(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('Earlier plan','2027-01-01','2027-06-30',6,8,'Snapshot',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,schedule_source,rain_delay,created_at,updated_at)
+            values (1,'2027-01-11',1,1,1,3,'PMT','Completed','PMT Reconciliation Old Schedule Snapshot',false,now(),now()),
+                   (1,'2027-02-01',1,1,2,3,'PMT','Scheduled','Old schedule snapshot · Month only',false,now(),now()),
+                   (1,'2027-04-12',1,1,2,3,'PMT','Cancelled','Old schedule snapshot',false,now(),now())
+        """)
+
+
+def test_comparison_saved_schedule(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+
+    seed_comparison_history(api_environment)
+    path = "/api/workspaces/3/equipment/2/compare/1"
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        saved = dict(visit_run=3, visit_history=1)
+        for invalid in (dict(visit_run=3), dict(saved, visit_run=2), dict(saved, visit_run=1)):
+            assert client.get(path, params=invalid).status_code == 404
+        live = client.get(path, params=dict(visit_run=1)).json()
+        assert live["changes"][0]["scheduled_visits"] == 1 and not live["visit_history"]
+        history = client.get(path, params=saved).json()
+        row, = history["changes"]
+        assert row["scheduled_visits"] == 2 and history["visit_history"]
+        assert row["gain"] == live["changes"][0]["gain"]
+        details = dict(saved, assignment=row["key"], change="new")
+        page = client.get(path, params=details).json()
+        assert len(page["saved_visits"]) == 2
+        assert {(r["employee_id"], r["technician"]) for r in page["saved_visits"]} == {
+            (1, "Field Technician"), (2, "Second PMT")}
+        assert "2027-02" in {r["schedule_date"] for r in page["saved_visits"]}
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set status='Cancelled' where id=1")
+        assert client.get(path, params=dict(visit_run=1)).json()["changes"][0]["scheduled_visits"] == 0
+        assert client.get(path, params=details).json() == page
+        output = client.get(path, params=dict(details, format="xlsx", review=page["parts"]["review"]))
+        book = load_workbook(BytesIO(output.content))
+        assert book["Saved visits"].max_row == 7
+        assert "Snapshot run #3" in book["Saved visits"]["A2"].value
+        pdf = client.get(path, params=dict(details, format="pdf", review=page["parts"]["review"]))
+        content = " ".join(p.extract_text() for p in PdfReader(BytesIO(pdf.content)).pages)
+        content = " ".join(content.split())
+        assert "Earlier plan" in content and "Second PMT" in content, content
+        assert client.get(path, params=dict(saved, format="xlsx", review=live["parts"]["review"])).status_code == 409
+
+
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
 def test_comparison_map_browser(api_environment,monkeypatch):
-    seed_change_records(api_environment)
+    seed_comparison_history(api_environment)
     run_browser_workflow(monkeypatch,"comparison_map.cjs")
 
 
@@ -15198,6 +15254,7 @@ def test_comparison_schedule_permissions(api_environment):
         assert client.post("/api/modules",json=dict(module=modules.PUBLISHED,enabled=False,previous=previous)).is_success
         assert client.get(path,params=dict(visit_run=1)).status_code == 403
         assert client.get(path,params=dict(visit_run=1,format="xlsx")).status_code == 403
+        assert client.get(path,params=dict(visit_run=3,visit_history=1,assignment="field technician")).status_code == 403
         assert "scheduled_visits" not in client.get(path).json()["changes"][0]
 
 
