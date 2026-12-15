@@ -15392,6 +15392,48 @@ def test_equipment_transfer_drill(api_environment):
             assert "WO-open" in content and "WO-complete" not in content
 
 
+def test_comparison_export_interval(api_environment):
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_change_records(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.equipment_reporting_snapshots
+               set as_of='2027-01-15', imported_at='2027-02-02 23:45:00-05' where id=1;
+            update fp_member.equipment_reporting_snapshots
+               set imported_at='2027-02-01 10:00:00+00' where id=2;
+        """)
+    path = "/api/workspaces/3/equipment/2/compare/1"
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json=dict(identifier="member", password="test-password")).is_success
+        filters = dict(technician="Field Technician", visit_run=1)
+        row, = client.get(path, params=filters).json()["changes"]
+        params = dict(filters, assignment=row["key"], change="new", measure="orders")
+        report = client.get(path, params=params).json()
+        params["review"] = report["parts"]["review"]
+        book = load_workbook(BytesIO(client.get(path, params=dict(params, format="xlsx")).content))
+        sheet = book["Comparable orders"]
+        assert sheet["A2"].alignment.wrap_text and sheet.row_dimensions[2].height >= 112
+        heading, values = list(sheet.values)[4:]
+        order = dict(zip(heading, values))
+        assert order["WO Number"] == "WO-open"
+        assert order["Earlier As Of"] == "2027-01-15" and order["Later As Of"] == "2027-01-31"
+        pdf = client.get(path, params=dict(params, format="pdf"))
+        content = " ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+        for summary in (sheet["A2"].value, content):
+            normalized = " ".join(summary.split())
+            for expected in ("PMT 2027-H1", "Full regional snapshot", "Ohio", "16 calendar days",
+                             "example.xlsx #1 as of 2027-01-15", "2027-02-03 04:45:00 UTC",
+                             "new.xlsx #2 as of 2027-01-31", "2027-02-01 10:00:00 UTC",
+                             "technician=Field Technician", "Published run #1", "Gain in percentage points",
+                             "matched eligible count", "daily rates are unknown"):
+                assert expected in normalized
+
+
 def test_equipment_change_records(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -15426,6 +15468,7 @@ def test_equipment_change_records(api_environment):
         assert client.get(path, params={**params,"measure":"stores"}).json()["total"] == 2
         export = {"review":report["parts"]["review"],"format":"xlsx"}
         workbook = load_workbook(BytesIO(client.get(path,params=export).content))
+        assert all("Same-date restatement · 0 calendar days" in sheet["A2"].value for sheet in workbook)
         assert workbook["Work orders"].cell(6,9).value == 50
         assert workbook["Stores"].cell(6,9).value == 100
         orders = list(workbook["Work orders"].values)
@@ -15435,6 +15478,7 @@ def test_equipment_change_records(api_environment):
         assert client.get(path, params={**export,"name":"Other"}).status_code == 409
         pdf = client.get(path,params={**params,"format":"pdf"})
         content = " ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+        assert "Same-date restatement" in content and "0 calendar days" in content
         assert "WO-open" in content and "WO-complete" not in content
 
 
@@ -15499,6 +15543,8 @@ def test_operations_scale(api_environment):
         assert len(work) == 501 and len({r[0] for r in work}) == 501
         assert {r[2] for r in work} == {f"fixture-{i}-2" for i in range(1,502)}
         assert all(r[4:6] == ("Accepted", "Closed Complete") for r in work)
+        assert all(r[-2:] == ("2027-01-31", "2027-02-02") for r in work)
+        assert "2 calendar days" in evidence["A2"].value
 
 
 def test_mixed_month_remaining_route(api_environment, monkeypatch):

@@ -7,7 +7,7 @@ import json
 from math import isfinite
 import os
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import secrets
 from time import monotonic
@@ -3872,6 +3872,31 @@ def comparison_detail(params):
     return dict(key=key, stores=measure=="stores", newly=change=="new", change=change, label=label)
 
 
+def comparison_context(previous, current, filters, search):
+    def source(snapshot):
+        uploaded = snapshot["imported_at"]
+        timestamp = (uploaded.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                     if uploaded.utcoffset() is not None else f"{uploaded} (time zone unknown)")
+        return f"{snapshot['file']} #{snapshot['id']} as of {snapshot['date']} · Uploaded {timestamp}"
+
+    days = (current["date"] - previous["date"]).days
+    interval = ("Same-date restatement · 0 calendar days" if not days else
+                f"{days} calendar day{'s' if days != 1 else ''}")
+    population = ", ".join(f"{key}={value}" for key, value in sorted(filters.items())) or "All records"
+    if search:
+        population += f" · Name contains {search}"
+    return "\n".join((
+        f"PMT {current['cycle']} · {current['scope']} · {current['label']} · {interval}",
+        "Earlier · " + source(previous),
+        "Later · " + source(current),
+        population,
+        "Assigned workload. Gain in percentage points = 100 × (later matched done minus earlier matched done) / matched eligible count. "
+        "Store matching requires unchanged order membership. Excluded = eligible minus matched.",
+        "Raw portfolio change compares each report’s own completion percentage. Transfers can change it without closures.",
+        "Newly complete means open earlier and shown complete later. Completion actor, workdays and daily rates are unknown.",
+    ))
+
+
 def equipment_compare_snapshots(request):
     schema = workspace_schema(request)
     params = request.query_params
@@ -3921,21 +3946,17 @@ def equipment_compare_snapshots(request):
     search = params.get("name", "").strip().casefold()
     if len(search) > 250:
         raise ApiError(400, "Use a shorter name.")
-    context = (f"{current['label']} · PMT {current['cycle']} · "
-               + " to ".join(f"{s['file']} #{s['id']} as of {s['date']} uploaded {s['imported_at']}"
-                             for s in (previous, current))
-               + " · " + (", ".join(f"{key}={value}" for key, value in sorted(filters.items())) or "All records")
-               + (f" · Name contains {search}" if search else "")
-               + " · Gain in percentage points = current minus previous completion for matched eligible work. "
-                 "Raw portfolio change uses each report’s own eligible population. Transfers can change it without closures. "
-                 "Newly complete reflects status changes between reports. Completion actor unknown. "
-                 "Excluded = eligible portfolio minus matched work. Store matching requires unchanged order membership.")
+    context = comparison_context(previous, current, filters, search)
     if plan:
         context += f" · {plan} · Current visits at later eligible stores, all technicians. Shared stores can appear on several rows."
     if detail is not None:
         context += f" · {detail['key'] or 'Unverified assignment'} · {detail['label']} " + ("stores" if detail["stores"] else "orders")
         section = "Comparable orders" if detail["change"] in ("all","new") else "Reported orders"
-        tables = {section: pd.DataFrame(result)}
+        records = pd.DataFrame(result)
+        if not records.empty:
+            records["earlier_as_of"] = previous["date"].isoformat()
+            records["later_as_of"] = current["date"].isoformat()
+        tables = {section: records}
         page = params.get("page", "1")
         if not re.fullmatch("[1-9][0-9]{0,6}", page):
             raise ApiError(400, "Choose a valid detail page.")

@@ -1,6 +1,7 @@
 """Read-only, formatted exports of the reporting engine's selected tables."""
 from datetime import datetime
 from io import BytesIO
+from textwrap import wrap
 import re
 from xml.sax.saxutils import escape
 
@@ -82,7 +83,8 @@ def excel_report(title, context, tables):
             ws.cell(1, 1).font = Font(color="FFFFFF", bold=True, size=16)
             ws.cell(1, 1).fill = PatternFill("solid", fgColor=GREEN)
             ws.row_dimensions[1].height = 25
-            ws.cell(2, 1, context)
+            summary = ws.cell(2, 1, context)
+            summary.data_type = "s"
             ws.cell(3, 1, f"Generated {datetime.now():%Y-%m-%d %H:%M}  |  {name}")
             ws.freeze_panes = "A6"
             ws.auto_filter.ref = f"A5:{get_column_letter(columns)}{max(5, ws.max_row)}"
@@ -117,6 +119,13 @@ def excel_report(title, context, tables):
                     ws.conditional_formatting.add(area, DataBarRule(start_type="num", start_value=0,
                                                                     end_type="num", end_value=1,
                                                                     color=GREEN_BAND, showValue=True))
+            if "\n" in context and columns > 1:
+                end = min(8, columns)
+                ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=end)
+                width = sum(ws.column_dimensions[get_column_letter(i)].width for i in range(1, end + 1))
+                lines = sum(max(1, len(wrap(line, int(width * .85)))) for line in context.splitlines())
+                summary.alignment = Alignment(vertical="top", wrap_text=True)
+                ws.row_dimensions[2].height = min(405, 16 * lines + 4)
             ws.row_dimensions[5].height = 28
             ws.print_title_rows = "1:5"
             ws.sheet_properties.pageSetUpPr.fitToPage = True
@@ -176,7 +185,7 @@ def pdf_report(title, context, tables):
     story = [Table([[Paragraph(escape(title), title_style)]], colWidths=[page.width], rowHeights=[42],
                    style=TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#" + GREEN)),
                                      ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 14)])),
-             Spacer(1, 8), Paragraph(escape(context), styles["Heading4"]),
+             Spacer(1, 8), Paragraph(escape(context).replace("\n", "<br/>"), styles["Heading4"]),
              Paragraph(f"Generated {datetime.now():%B %d, %Y at %I:%M %p}", styles["Normal"]), Spacer(1, 10)]
 
     def paragraph(value, style):
