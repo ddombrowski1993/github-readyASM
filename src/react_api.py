@@ -2567,7 +2567,7 @@ async def departure_review(request):
 
 def departure_response(request, payload):
     from src.react_pmt_guards import lock
-    from src.react_pmt_departure import departure_review, apply_departure
+    from src.react_pmt_departure import departure_review, apply_departure, departure_workbook
     from src.models import PMTScheduleRun
 
     actor, slug, schema = workspace_context(request)
@@ -2585,6 +2585,9 @@ def departure_response(request, payload):
             or any(type(i) is not int or i <= 0 for i in ids) or len(set(ids)) != len(ids)):
         raise ApiError(400, "Choose the departing employee and up to 500 distinct stops.")
     apply = payload.get("confirm") is True
+    export = payload.get("export") is True
+    if apply and export:
+        raise ApiError(400, "Download the preview separately from applying changes.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         if apply:
             actor = confirm_workspace_access(request, session, actor, slug)
@@ -2598,13 +2601,17 @@ def departure_response(request, payload):
             if earlier and apply and carryover:
                 session.execute(text("lock table pmt_schedule_backlog in share row exclusive mode"))
             review = departure_review(session, run, employee, effective, selected, withdraw, earlier,
-                                      carryover=carryover, explain_capacity=not apply and payload.get("explain_capacity") is True)
+                                      carryover=carryover, explain_capacity=not apply and not export and payload.get("explain_capacity") is True)
         except ValueError as exc:
             raise ApiError(409, str(exc)) from None
-        if not apply:
+        if not apply and not export:
             return safe_json(review)
         if not ids or payload.get("signature") != review["signature"]:
             raise ApiError(409, "A current preview is required. Scan again.")
+        if export:
+            return Response(departure_workbook(review, effective),
+                media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                headers={"Content-Disposition": f'attachment; filename="PMT-preview-{run.id}-{effective}.xlsx"'})
         try:
             result = apply_departure(session, run, review, actor["username"], effective)
         except ValueError as exc:

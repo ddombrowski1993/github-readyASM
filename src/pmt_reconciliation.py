@@ -1395,16 +1395,21 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
 
 
 def pmt_reconciliation_compare_workbook_bytes(preview):
+    sheets = {"Compare Old vs New": preview.get("compare", pd.DataFrame()),
+              "Old Schedule": preview.get("old_schedule", pd.DataFrame()),
+              "New Schedule Preview": preview.get("new_schedule", pd.DataFrame()),
+              "Protected Techs": preview.get("protected", pd.DataFrame())}
+    for key, title in (("overflow", "Backlog Changes"), ("overlaps", "Overlapping Stops")):
+        if key in preview and not preview[key].empty:
+            sheets[title] = preview[key]
+    return comparison_workbook(sheets)
+
+
+def comparison_workbook(sheets):
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        pmt_excel_output_rows(preview.get("compare", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Compare Old vs New")
-        pmt_excel_output_rows(preview.get("old_schedule", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Old Schedule")
-        pmt_excel_output_rows(preview.get("new_schedule", pd.DataFrame())).to_excel(writer, index=False, sheet_name="New Schedule Preview")
-        pmt_excel_output_rows(preview.get("protected", pd.DataFrame())).to_excel(writer, index=False, sheet_name="Protected Techs")
-        if "overflow" in preview and not preview["overflow"].empty:
-            pmt_excel_output_rows(preview["overflow"]).to_excel(writer, index=False, sheet_name="Backlog Changes")
-        if "overlaps" in preview and not preview["overlaps"].empty:
-            pmt_excel_output_rows(preview["overlaps"]).to_excel(writer, index=False, sheet_name="Overlapping Stops")
+        for title, frame in sheets.items():
+            pmt_excel_output_rows(frame).to_excel(writer, index=False, sheet_name=title)
         for sheet in writer.sheets.values():
             for row in sheet.iter_rows():
                 for cell in row:

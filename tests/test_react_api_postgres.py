@@ -15680,8 +15680,15 @@ def test_departure_evidence(api_environment):
             assert rows[visit]["state"]=="Missing evidence"
             assert client.post(path,json=dict(scope,selected=[visit])).status_code==409
         preview=client.post(path,json=dict(scope,withdraw=[5])).json()
+        from io import BytesIO
+        from openpyxl import load_workbook
+        export = dict(scope,withdraw=[5],export=True,signature=preview["signature"])
+        book = load_workbook(BytesIO(client.post(path,json=export).content))
+        assert (1,8,"108","fixture-8","Missing","2035-02-02",2) in book["Unverified orders"].values
+        assert all(row[-1] != "fixture-8" for row in book["Open orders"].values)
         with api_environment.begin() as conn:
             conn.exec_driver_sql("update fp_member.equipment_reporting_snapshots set as_of='2035-02-06' where id=3")
+        assert client.post(path,json=export).status_code == 409
         assert client.post(path,json=dict(scope,withdraw=[5],confirm=True,signature=preview["signature"])).status_code==409
 
 
@@ -15750,9 +15757,25 @@ def test_departure_ten_obligations(api_environment):
         assert [row["proposed_stop"] for row in preview["changes"]] == [1,2]
         assert [(r["employee"],r["before"],r["after"]) for r in preview["impact"]]==[(1,8,6),(2,0,2)]
         assert preview["impact"][1]["miles"] is None
+        from io import BytesIO
+        from openpyxl import load_workbook
+        export = dict(move, export=True, signature=preview["signature"])
+        assert client.post(path,json=dict(export,confirm=True)).status_code == 400
+        assert client.post(path,json=dict(export,selected=[9])).status_code == 409
+        workbook = load_workbook(BytesIO(client.post(path,json=export).content))
+        def sheet(name):
+            header, *rows = workbook[name].values
+            return [dict(zip(header,row)) for row in rows]
+        assert [(r["Store"],r["New stop"],r["Action"]) for r in sheet("Compare Old vs New")] == [
+            ("108",1,"Move visit"),("109",2,"Move visit")]
+        assert [(r["Run before"],r["Run after"]) for r in sheet("Monthly impact")] == [(8,6),(0,2)]
+        assert sheet("Monthly impact")[1]["Straight-line miles after"] == "Unavailable"
+        assert len(sheet("All reviewed visits")) == 10
+        assert sum(r["Decision"]=="Missing evidence" for r in sheet("All reviewed visits")) == 1
         with api_environment.begin() as conn:
             conn.exec_driver_sql("update fp_member.stores set latitude=40,longitude=-82+(id-8) where id in (8,9)")
         assert client.post(path,json=dict(move,confirm=True,signature=preview["signature"])).status_code==409
+        assert client.post(path,json=export).status_code == 409
         preview = client.post(path,json=move).json()
         assert 52 < preview["impact"][1]["change"] < 54
         with api_environment.begin() as conn:
@@ -15850,6 +15873,13 @@ def test_departure_receiving_run(api_environment, monkeypatch):
         assert (kept["before"],kept["after"],kept["target"]) == (3,3,4)
         assert (kept["receiving_run"],kept["receiving_visit"],kept["retained_month_only"]) == (3,11,True)
         assert (moved["receiving_run"],moved["receiving_visit"]) == (1,8)
+        from io import BytesIO
+        from openpyxl import load_workbook
+        response = client.post(path,json=dict(body,export=True,signature=preview["signature"]))
+        header, first, second = load_workbook(BytesIO(response.content))["Compare Old vs New"].values
+        receiver = dict(zip(header,first))
+        assert receiver["Receiving date"] == "2035-05 · Month only"
+        assert receiver["Receiving run"] == 3 and receiver["Monthly target"] == 4
         with api_environment.begin() as conn:
             conn.exec_driver_sql("update fp_member.pmt_schedule_runs set notes=null where id=3")
         assert client.post(path,json=dict(body,confirm=True,signature=preview["signature"])).status_code == 409
@@ -15900,6 +15930,14 @@ def test_departure_duplicate_withdrawal(api_environment):
         change, = preview["changes"]
         assert change["action"] == "Withdraw duplicate" and change["survivor"] == 11
         assert change["orders"] == ["fixture-5"]
+        from io import BytesIO
+        from openpyxl import load_workbook
+        response = client.post(path,json=dict(request,export=True,signature=preview["signature"]))
+        header, row = load_workbook(BytesIO(response.content))["Compare Old vs New"].values
+        record = dict(zip(header,row))
+        assert record["Visit"] == 5 and record["Receiving visit"] == 11
+        assert record["Action"] == "Withdraw duplicate" and record["Open orders"] == "fixture-5"
+        assert record["Scheduled"].startswith("2035-04") and record["Receiving date"].startswith("2035-05")
         apply = dict(request, confirm=True, signature=preview["signature"])
         with api_environment.begin() as conn:
             conn.exec_driver_sql("update fp_member.schedule_items set status='Completed' where id=11")

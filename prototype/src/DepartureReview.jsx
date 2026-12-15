@@ -45,9 +45,13 @@ function downloadHandoff(run,effective,changes) {
     r.retained_date ? visitDate(r.retained_date,r.retained_month_only) : visitDate(r.date,r.month_only),r.proposed_stop,r.releases.join(', '),r.orders.join(', '),r.source,evidenceLabel(r),r.receiving_run,r.receiving_visit,r.receiving_status])
   const quote = value => '"'+String(value??'').replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
   const csv = rows.map(row=>row.map(quote).join(',')).join('\r\n')
+  save(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}),'PMT-changes-'+run+'-'+effective+'.csv')
+}
+
+function save(blob,name) {
   const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}))
-  link.download='PMT-changes-'+run+'-'+effective+'.csv'
+  link.href=URL.createObjectURL(blob)
+  link.download=name
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
@@ -147,15 +151,29 @@ export default function DepartureReview({ workspace, run, effective, initial, re
     setOwner('');setMonth('');setPlan('');protect([]);setFilter('');setHide(false);setSearch('')
     setSelected([]); setResult(null); setConfirmed(false); setPage(1); setError('')
   }
-  async function review(ids,apply=false) {
+  async function review(ids,mode='preview') {
+    const apply = mode==='apply'
+    const download = mode==='download'
     if (busy) return
     setBusy(true); setError('')
     try {
       const withdraw = ids.filter(id => result?.rows.find(row => row.id === id)?.survivor)
-      const data = await post(root + '/pmt-reconciliation/' + run + '/departure',{
-        employee:Number(employee), effective, earlier, selected:ids.filter(id => !withdraw.includes(id)), withdraw,
-        ...(apply ? {confirm:true,signature:result.signature} : {explain_capacity:true}),
-      })
+      const path = root + '/pmt-reconciliation/' + run + '/departure'
+      const scope = {employee:Number(employee), effective, earlier, selected:ids.filter(id => !withdraw.includes(id)), withdraw}
+      if (download) {
+        const response = await fetch('/api/'+path,{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({...scope,export:true,signature:result.signature}),
+        })
+        if (response.status===401) {onExpired();return}
+        if (!response.ok) {
+          const body=await response.json().catch(()=>({}))
+          throw new Error(body.error || 'Could not download the comparison.')
+        }
+        save(await response.blob(),'PMT-preview-'+run+'-'+effective+'.xlsx')
+        return
+      }
+      const data = await post(path,{...scope,...(apply ? {confirm:true,signature:result.signature} : {explain_capacity:true})})
       if (data.blocked) {
         setCapacity(data)
         return
@@ -168,7 +186,8 @@ export default function DepartureReview({ workspace, run, effective, initial, re
       }
     } catch (problem) {
       if (problem.status === 401) onExpired()
-      reset(); setError(problem.message)
+      if (!download) reset()
+      setError(problem.message)
     } finally {setBusy(false); setConfirmed(false)}
   }
   const rows = result?.rows || []
@@ -201,7 +220,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
   return <>
     <Button aria-expanded={expanded} disabled={busy} onClick={() => setExpanded(!expanded)}>Reassign remaining work</Button>
     {expanded && <SectionActions title="Reassign remaining work" status={'Run #' + run + ' · Effective ' + effective}
-      help="Use this after updating store ownership. Scan the departing technician’s full run. Select ready visits to move. For confirmed duplicate work, check both visits and their orders before selecting Withdraw duplicate. For example, a partly completed store keeps its date and only open orders appear on its updated route. The revision leaves assignments and other stops unchanged.">
+      help="Use this after updating store ownership. Scan the departing technician’s full run. Select ready visits to move. For confirmed duplicate work, check both visits and their orders before selecting Withdraw duplicate. For example, a partly completed store keeps its date and only open orders appear on its updated route. Use Download visit comparison in the preview to check the proposed changes and unresolved visits. Only Apply selected changes revises the schedule. Assignments and other stops stay unchanged.">
       {staff.data ? <div className="filterbar">
         <Select label="Departing technician" value={employee} disabled={busy}
           options={[{value:'',label:'Choose a technician'},...staff.data.technicians.map(t => ({value:String(t.employee_id),label:t.technician}))]}
@@ -264,6 +283,8 @@ export default function DepartureReview({ workspace, run, effective, initial, re
         {!preview && <Button disabled={busy || !pageRows.some(eligible)} onClick={()=>setSelected([...new Set([...selected,...pageRows.filter(eligible).map(r=>r.id)])])}>Select ready moves on this page</Button>}
         {!preview ? <Button variant={capacity?'secondary':'primary'} disabled={busy || !validRange || !selected.length} onClick={() => review(selected)}>Preview {selected.length} selected visits</Button> : <>
           <h4>Proposed changes · {result.changes.length}</h4>
+          <Button disabled={busy} onClick={()=>review(selected,'download')}>Download visit comparison</Button>
+          <p>The Excel preview includes all reviewed visits across filters and pages. Downloading leaves the published schedule unchanged.</p>
           <FollowUp rows={followUp}/>
           <Grid rows={result.impact.map(r=>({...r,technician:r.technician+' · #'+r.employee,
             prior_miles:r.prior_miles??'Unavailable',miles:r.miles??'Unavailable',change:r.change??'Unavailable'}))}
@@ -281,7 +302,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
           <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)}/>Confirm these remaining visits</label>
           <div className="filterbar">
             <Button disabled={busy} onClick={() => review([])}>Cancel moves</Button>
-            <Button variant="primary" disabled={!confirmed || busy || !validRange} onClick={() => review(selected,true)}>Apply selected changes</Button>
+            <Button variant="primary" disabled={!confirmed || busy || !validRange} onClick={() => review(selected,'apply')}>Apply selected changes</Button>
           </div>
         </>}
       </>}

@@ -443,6 +443,58 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
                 impact=impact, untouched=untouched)
 
 
+def departure_workbook(review, effective):
+    import pandas as pd
+    from src.pmt_reconciliation import comparison_workbook
+
+    def visit(day, monthly):
+        return day[:7] + " · Month only" if monthly else day
+
+    changes = []
+    visits = []
+    orders = []
+    unverified = []
+    for row in review["rows"]:
+        common = {"Preview effective": str(effective), "Run": row["run"], "Visit": row["id"],
+                  "Store": row["store"], "From": row["technician"],
+                  "Scheduled": visit(row["date"], row["month_only"]), "Old stop": row["stop"]}
+        evidence = {"Release": ", ".join(row["releases"]), "Open orders": ", ".join(row["orders"]),
+                    "Coverage": row["coverage"], "Reports": ", ".join(map(str, row["matching_sources"])),
+                    "As of": row["source_date"], "Linked report": (row["linked_report"] or {}).get("id"),
+                    "Final periods": "Unavailable" if row["final_periods"] is None else
+                    ", ".join(row["final_periods"]) or ("Provisional" if row["source"] else None)}
+        visits.append({**common, "Original date": visit(row["original"], row["month_only"]),
+                       "Current owner": row["replacement"], "Decision": row["state"], "Reason": row["reason"],
+                       "Action": row.get("action", "Unchanged"), **evidence})
+        for number in row["orders"]:
+            orders.append({"Run": row["run"], "Visit": row["id"], "Store": row["store"], "Order": number})
+        for order in row["unverified"]:
+            unverified.append({"Run": row["run"], "Visit": row["id"], "Store": row["store"],
+                               "Order": order["wo"], "Status": order["status"],
+                               "Last seen": order["date"], "Report": order["source"]})
+        if row.get("action"):
+            changes.append({**common, "Action": row["action"], "To": row["replacement"],
+                            "Receiving run": row["receiving_run"], "Receiving visit": row["receiving_visit"],
+                            "Receiving date": visit(row["retained_date"], row["retained_month_only"])
+                            if row["survivor"] else common["Scheduled"],
+                            "New stop": row["proposed_stop"], "Receiver before": row["before"],
+                            "Receiver after": row["after"], "Monthly target": row["target"], **evidence})
+
+    impact = pd.DataFrame(review["impact"]).rename(columns={
+        "employee": "Employee ID", "technician": "Technician", "month": "Month",
+        "before": "Run before", "after": "Run after", "all_before": "All PMT before",
+        "all_after": "All PMT after", "target": "Monthly target", "prior_miles": "Straight-line miles before",
+        "miles": "Straight-line miles after", "change": "Change in miles"})
+    return comparison_workbook({
+        "Compare Old vs New": pd.DataFrame(changes),
+        "Monthly impact": impact.astype(object).where(impact.notna(), "Unavailable"),
+        "All reviewed visits": pd.DataFrame(visits),
+        "Open orders": pd.DataFrame(orders, columns=["Run", "Visit", "Store", "Order"]),
+        **({"Unverified orders": pd.DataFrame(unverified)} if unverified else {}),
+        "Untouched technicians": pd.DataFrame({"Technician": review["untouched"]}),
+    })
+
+
 def apply_departure(session, run, review, actor, effective):
     changes = review["changes"]
     ids = [row["id"] for row in changes]
