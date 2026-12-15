@@ -10,6 +10,26 @@ const help = <>Use this view before a field visit. Choose a report and select a 
   For example, a store with 11 of 12 orders complete stays visible with the open order.
   Filters leave the published schedule, credit and original downloads unchanged. Check uncertain evidence before dispatch.</>
 
+function ReassignmentHistory({ visit }) {
+  const moves = visit.reassignments
+  if (!moves?.length) return null
+  const person = (name, id) => (name || 'Unknown') + (id ? ' · PMT #' + id : '')
+  return <details>
+    <summary>Reassignment history · {moves.length}</summary>
+    <p>Visit #{visit.schedule_item_id} in approval order. Moving a visit does not transfer completion credit.</p>
+    <ol>{moves.map((move, index) => <li key={index}>
+      <strong>Effective {move.effective || 'date unavailable'}</strong>
+      <p>{person(move.technician, move.departing)} → {person(move.replacement, move.owner)}</p>
+      <p>Stop {move.stop ?? 'unknown'} → {move.proposed_stop ?? 'unknown'}</p>
+      <p>{move.source ? 'Equipment report #' + move.source + (move.source_date ? ' · As of ' + move.source_date : '')
+        : 'No equipment report recorded'}</p>
+      <p>{move.snapshot_run && move.snapshot_visit
+        ? 'Schedule snapshot #' + move.snapshot_run + ' · Archived visit #' + move.snapshot_visit
+        : 'Archived visit reference unavailable'}</p>
+    </li>)}</ol>
+  </details>
+}
+
 function Visits({ rows, scope, fitKey, mode, source, viewRef }) {
   const prior = viewRef.current.source===source.id ? viewRef.current : null
   const [page, setPage] = useState(prior?.page || 1)
@@ -50,6 +70,7 @@ function Visits({ rows, scope, fitKey, mode, source, viewRef }) {
       </>}
       <p>{[selected.address, selected.city, selected.state].filter(Boolean).join(', ')} · Scheduled for {selected.technician} · Current owner {selected.assigned_technician || 'unknown'}</p>
       {selected.prior_technician && <p>Before reassignment · {selected.prior_technician}</p>}
+      <ReassignmentHistory key={selected.schedule_item_id} visit={selected}/>
       <p>Original month {(selected.original_schedule_date || selected.schedule_date).slice(0,7)} · Released {selected.releases.join(', ') || 'unknown'} · {source.file} · As of {source.date}</p>
       <p>{selected.closed} confirmed complete · {selected.open} open · {selected.unknown} unknown · {selected.cancelled} cancelled</p>
       {selected.reason && <p>{selected.reason}</p>}

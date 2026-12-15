@@ -13,10 +13,30 @@ const assert = require('node:assert/strict')
         contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'
       }))
       const button = name => page.getByRole('button',{name, exact:true})
-      await page.goto('http://127.0.0.1:' + process.argv[2] + '/?page=equipment&workspace=3')
+      const history = process.env.FIELD_PLANNER_REASSIGNMENT_HISTORY
+      const target = history ? 'Published+schedules&workspace=3&run=1&view=remaining&technician=3' : 'equipment&workspace=3'
+      await page.goto('http://127.0.0.1:' + process.argv[2] + '/?page=' + target)
       await page.locator('[name=identifier]').fill('member')
       await page.locator('[name=password]').fill('test-password')
       await button('Sign in').click()
+      if (history) {
+        await button('Store 108 · Stop 1').first().click()
+        const summary = page.getByText('Reassignment history · 2',{exact:true})
+        await summary.focus()
+        await page.keyboard.press('Enter')
+        const moves = page.locator('.task-help details li')
+        await moves.first().getByText('Effective 2035-02-03').waitFor()
+        await moves.first().getByText('Field Technician · PMT #1 → Second PMT · PMT #2').waitFor()
+        await moves.first().getByText('Stop 8 → 1').waitFor()
+        await moves.last().getByText('Effective 2035-03-05').waitFor()
+        await moves.last().getByText('Second PMT · PMT #2 → Third PMT · PMT #3').waitFor()
+        assert.equal(await moves.getByText(/Schedule snapshot #.+Archived visit #/).count(),2)
+        assert.equal(await moves.getByText('Equipment report #2 · As of 2035-02-02').count(),2)
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        assert.deepEqual(errors,[])
+        await page.close()
+        continue
+      }
       await button('Show on schedule map').click()
       const panel = page.locator('.section-actions')
       if (process.env.FIELD_PLANNER_PARTIAL_DISPATCH) {

@@ -2243,7 +2243,7 @@ def schedule_progress(request):
             raise ApiError(409, "Refresh current evidence before preparing a route.")
         rows, unmatched = schedule_evidence(session, run, history, request.state.modules[modules.CARRYOVER])
         from src.pmt_evidence import visit_context
-        visit_context(session,run,rows,date.today())
+        visit_context(session, run, rows, date.today(), show_history=request.state.modules[modules.RECONCILE])
         employees = {str(r["employee_id"]) for r in rows if r["employee_id"]}
         filters = {key: params["report_" + key] for key in (*workflows.ORG_FILTERS, "technician", "status")
                    if params.get("report_" + key)}

@@ -406,11 +406,12 @@ def schedule_evidence(session, run, history, show_review=True):
     return rows, {} if prior_returns else unmatched
 
 
-def visit_context(session, run, rows, today):
+def visit_context(session, run, rows, today, *, show_history=False):
     """Resolve dated and month-only obligations before any display filter is applied."""
 
     future = defaultdict(list)
     origins = {}
+    moves = defaultdict(list)
     if rows:
         # Historical names come only from recorded departure decisions, never from today's roster.
         for audit in session.execute(text("""
@@ -421,8 +422,18 @@ def visit_context(session, run, rows, today):
             try:
                 event = json.loads(audit.description)
                 decision = event["decision"]
-                if event["run"]==run["id"] and decision["id"]==audit.record_id:
-                    origins.setdefault(audit.record_id,decision["technician"])
+                if event["run"] != run["id"] or decision["id"] != audit.record_id:
+                    continue
+                origins.setdefault(audit.record_id, decision["technician"])
+                if show_history:
+                    # Only display recorded scheduling fields. Audit descriptions also contain account data.
+                    fields = ("technician", "departing", "replacement", "owner", "stop", "proposed_stop",
+                              "source", "source_date")
+                    move = {field: decision.get(field) for field in fields}
+                    move.update(effective=event.get("effective"), snapshot_run=event.get("snapshot_run"),
+                                snapshot_visit=event.get("snapshot_visit"))
+                    if all(value is None or type(value) in (str, int) for value in move.values()):
+                        moves[audit.record_id].append(move)
             except (TypeError,ValueError,KeyError):
                 continue
         for visit in session.execute(text(f"""
@@ -444,6 +455,8 @@ def visit_context(session, run, rows, today):
     for row in rows:
         day = row["schedule_date"][:10]
         row["prior_technician"] = origins.get(row["schedule_item_id"])
+        if row["schedule_item_id"] in moves:
+            row["reassignments"] = moves[row["schedule_item_id"]]
         row["due"] = day[:7] <= today.isoformat()[:7] if row["month_only"] else day <= today.isoformat()
         row["earlier"] = day[:7] < today.isoformat()[:7]
         row["next_visit"] = next((v for v in future[row["store_id"]] if v["id"]!=row["schedule_item_id"]

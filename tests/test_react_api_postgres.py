@@ -16825,6 +16825,70 @@ def test_departure_split_capacity_browser(api_environment, monkeypatch):
         assert conn.scalars(text("select employee_id from fp_member.schedule_items where id in (7,8,9) order by id")).all() == [3,2,1]
 
 
+def seed_repeat_reassignment(engine):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_split_departure(engine)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-reconciliation/1/departure"
+    archives = []
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json=dict(identifier="member", password="test-password")).is_success
+        for departing, effective in ((1, "2035-02-03"), (2, "2035-03-05")):
+            if departing == 2:
+                with engine.begin() as conn:
+                    conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=3 where id=8")
+            move = dict(employee=departing, effective=effective, selected=[8])
+            preview = client.post(path, json=move)
+            assert preview.is_success, preview.text
+            saved = client.post(path, json=dict(move, confirm=True, signature=preview.json()["signature"]))
+            assert saved.is_success, saved.text
+            archives.append(saved.json()["snapshot"])
+    with engine.begin() as conn:
+        conn.exec_driver_sql("update fp_member.employees set full_name='Renamed PMT' where id=2")
+    return archives
+
+
+def test_departure_history_access(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src import hybrid_modules as modules
+
+    archives = seed_repeat_reassignment(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/published-schedules/1/progress"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json=dict(identifier="member", password="test-password")).is_success
+        assert client.get(path.replace("/3/", "/4/")).status_code == 403
+
+        def visit():
+            rows = client.get(path).json()["rows"]
+            assert all("reassignments" not in row for row in rows if row["schedule_item_id"] != 8)
+            return next(row for row in rows if row["schedule_item_id"] == 8)
+
+        row = visit()
+        assert (row["prior_technician"], row["technician"]) == ("Field Technician", "Third PMT")
+        assert row["outstanding"][0]["technician"] == "Field Technician"
+        first, second = row["reassignments"]
+        assert first["replacement"] == second["technician"] == "Second PMT"
+        for move, archive in zip((first, second), archives):
+            assert move["snapshot_visit"] == archive["visits"]["8"] and move["snapshot_run"] == archive["run"]
+            assert "actor" not in move and "orders" not in move
+        assert client.post("/api/logout").is_success
+        assert client.post("/api/login", json=dict(identifier="admin", password="test-password")).is_success
+        previous = client.get("/api/modules").json()["choices"]
+        assert client.post("/api/modules", json=dict(module=modules.RECONCILE, enabled=False, previous=previous)).is_success
+        assert "reassignments" not in visit()
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_departure_history_browser(api_environment, monkeypatch):
+    seed_repeat_reassignment(api_environment)
+    monkeypatch.setenv("FIELD_PLANNER_REASSIGNMENT_HISTORY", "1")
+    run_browser_workflow(monkeypatch, "remaining_map.cjs")
+
+
 def test_departure_split_capacity(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
