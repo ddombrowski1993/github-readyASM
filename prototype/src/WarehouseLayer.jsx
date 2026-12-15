@@ -9,8 +9,9 @@ const icon=L.divIcon({className:'warehouse-pin',iconSize:[32,32],iconAnchor:[-8,
   html:'<svg width="32" height="32" viewBox="0 0 32 32" fill="#743898" stroke="white" stroke-width="2"><path d="M2 11L16 2L30 11V30H2Z"/><path d="M8 30V14H24V30M8 19H24M8 24H24"/></svg>'})
 const located=r=>Number.isFinite(r.latitude)&&Number.isFinite(r.longitude)
 const title=r=>'Warehouse '+r.number+' · '+r.name
-const description=r=>[r.address,r.city,r.state,r.zip,r.area,r.phone,r.email,r.hours,...r.links.filter(l=>l.active)
-  .map(l=>[l.id===r.manager?'Manager':'Contact',l.name,l.phone,l.email].filter(Boolean).join(' '))].filter(Boolean).join(' · ')
+const description=r=>[r.address,r.city,r.state,r.zip,r.area,r.services.join(', ') || 'All services',
+  r.start && 'From '+r.start,r.end && 'Through '+r.end,r.phone,r.email,r.hours,...r.links.filter(l=>l.active)
+  .map(l=>[l.roles.join(' / '),l.name,l.phone,l.email].filter(Boolean).join(' '))].filter(Boolean).join(' · ')
 
 export default function WarehouseLayer({mapRef}) {
   const owner=useContext(PreferenceOwner)

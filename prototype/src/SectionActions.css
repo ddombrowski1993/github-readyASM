@@ -14,6 +14,13 @@
 .progress-visit {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px;border-bottom:1px solid var(--track);background:var(--surface)}
 .progress-visit.chosen {background:var(--blue-bg)}
 .progress-visit strong {margin-right:auto}
+.support-summary {display:grid;gap:8px;margin:8px 0 16px}
+.section-actions .support-card {padding:0 12px;margin-top:8px;border:1px solid var(--track);border-radius:10px;box-shadow:none}
+.support-card summary {min-height:44px;padding:12px 0;font-weight:600;cursor:pointer}
+.support-card :is(summary,a):focus-visible {outline:3px solid var(--blue-text);outline-offset:2px}
+.support-card a {display:inline-flex;align-items:center;min-height:44px;max-width:100%;color:var(--blue-text);text-decoration:underline}
+.support-card p {margin-bottom:8px}
+.support-card summary:hover {color:var(--blue-text)}
 @media(pointer:coarse),(max-width:760px) {
   .task-heading .icon-button,.section-actions :is(.button,.icon-button,select) {min-height:44px;min-width:44px}
   .section-actions {padding:12px}

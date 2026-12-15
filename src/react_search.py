@@ -1,4 +1,6 @@
 """Bounded, module-filtered lookups. Never project private addresses or operational notes."""
+from datetime import date
+
 from sqlalchemy import inspect, text
 
 from src import hybrid_modules as modules
@@ -11,7 +13,7 @@ def search(session, workspace, slug, enabled, query):
     results = []
     schema = session.scalar(text("select current_schema()"))
     tables = set(inspect(session.connection()).get_table_names(schema=schema))
-    args = dict(q=query.lower(),slug=slug,prefix=prefix(workspace)+"%")
+    args = dict(today=date.today().isoformat(),q=query.lower(),slug=slug,prefix=prefix(workspace)+"%")
 
     def collect(kind, page, sql):
         # SQL fragments below are fixed projections. All request values use binds.
@@ -44,6 +46,9 @@ def search(session, workspace, slug, enabled, query):
                       from public.app_metadata where metadata_key like :prefix) entries
                 left join employees e on 'e'||e.id=r->>'identity'
                 where r->>'kind'='{kind}' and r->>'active'='true'
+                  and (coalesce(r->>'identity','')='' or e.active)
+                  and coalesce(r->>'start','')<=:today
+                  and coalesce(nullif(r->>'end',''),'9999-12-31')>=:today
             """)
     if enabled[modules.PUBLISHED]:
         collect("PMT schedule",modules.PUBLISHED,"""

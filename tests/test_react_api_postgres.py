@@ -16098,6 +16098,91 @@ def test_equipment_trend_browser(api_environment,monkeypatch):
     run_browser_workflow(monkeypatch, "equipment_trend.cjs")
 
 
+def seed_support_coverage(engine):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from datetime import timedelta
+
+    today = date.today()
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.teams(team_name,team_type,active,created_at,updated_at)
+            values ('East team','PMT',true,now(),now());
+            update fp_member.employees set phone='555-0107' where id=2
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/support"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        def save(status=200, **row):
+            response = client.post(path,json=row)
+            assert response.status_code == status, response.text[:300]
+            return response.json()
+
+        common = dict(kind="RMT",coverage="Primary",services=["PMT"],assignments=["e1"])
+        save(**common,name="Direct primary",end=today.isoformat())
+        save(**dict(common,assignments=["t2"]),name="Regional primary",start=today.isoformat())
+        save(**dict(common,coverage="Backup"),name="Parts backup",phone="555-0109")
+        save(**dict(common,services=["BET"]),name="Brand primary")
+        save(**common,name="Future primary",start=(today+timedelta(days=1)).isoformat())
+        save(409,**common,name="Overlap",start=today.isoformat())
+        alias = save(kind="Contact",identity="e2",role="Supervisor")
+        depot = dict(kind="Warehouse",name="East parts",number="101",manager=alias["id"],assignments=["t2"])
+        save(400,**depot,associates=["e2"])
+        save(**depot)
+        save(kind="Warehouse",name="Old depot",number="102",end=(today-timedelta(days=1)).isoformat(),
+             assignments=["e1"])
+        save(kind="Warehouse",name="Future depot",number="103",start=(today+timedelta(days=1)).isoformat())
+        before = client.get(path).json()["rows"]
+        assert not any(row["warnings"] for row in before)
+        with engine.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set team_id=2 where id=1")
+
+
+def test_support_coverage_changes(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_support_coverage(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/support"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        directory = client.get(path).json()["rows"]
+        assert {r["name"] for r in directory if r["warnings"]} == {"Regional primary","Direct primary"}
+        assert {r["name"] for r in directory if r["availability"]=="Upcoming"} == {"Future depot","Future primary"}
+        technician = client.get(path+"?employee=1").json()
+        assert technician["service"] == "PMT"
+        search = path.replace("/support", "/search")
+        matches = client.get(search,params=dict(q="depot")).json()["rows"]
+        assert not any(r["kind"]=="Warehouse" for r in matches)
+        assert any(r["kind"]=="Contact" for r in client.get(search,params=dict(q="Second PMT")).json()["rows"])
+        assert {r["name"] for r in technician["rows"]} == {"Regional primary","Direct primary","Brand primary","Parts backup","East parts"}
+        assert next(r for r in technician["rows"] if r["name"]=="East parts")["relationship"] == ["Via East team"]
+        depot, = client.get(path+"?employee=2").json()["rows"]
+        assert depot["name"]=="East parts" and depot["relationship"]==["Manager"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set team_id=2 where id=2")
+        mapped, = client.get(path+"?map=1").json()["rows"]
+        manager, = [r for r in mapped["links"] if r["phone"]=="555-0107"]
+        assert mapped["number"] == "101" and manager["roles"] == ["Via East team", "Manager"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.employees set active=false where id=2;
+                update fp_member.teams set active=false where id=2
+            """)
+        assert not any(r["warnings"] for r in client.get(path).json()["rows"])
+        assert "555-0107" not in client.get(path+"?map=1").text
+        assert not client.get(search,params=dict(q="Second PMT")).json()["rows"]
+        assert {r["name"] for r in client.get(path+"?employee=1").json()["rows"]} == {"Direct primary","Brand primary","Parts backup"}
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_support_coverage_browser(api_environment, monkeypatch):
+    seed_support_coverage(api_environment)
+    run_browser_workflow(monkeypatch,"support_coverage.cjs")
+
+
 def test_support_directory(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
