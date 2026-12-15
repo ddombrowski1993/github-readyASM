@@ -52,6 +52,49 @@ const assert = require('node:assert/strict')
     await field('Effective date').fill('2035-02-03')
     await button('Reassign remaining work').tap()
     await field('Departing technician').selectOption('1')
+    if (process.env.FIELD_PLANNER_DEPARTURE_CORRECTION) {
+      async function closeOrder(last) {
+        const csv = ['7-11 ID,Work Order,WO Description,Assigned Tech,ASM,RSM,Director,Functional Status,Month Dispatched']
+        for (let i=1;i<=9;i++) {
+          const status = i<=4 || (i>=8 && i<=last) ? 'Closed Complete' : 'Accepted'
+          csv.push([100+i,'FIXTURE-'+i,'2035 1st half ice maker PM','Field Technician','Ohio','Region','Director',status,'January'].join(','))
+        }
+        const endpoint = new URL('/api/workspaces/3/equipment/import',p.url())
+        const upload = params=>p.request.post(endpoint.href,{
+          headers:{Origin:endpoint.origin,'Content-Type':'application/octet-stream'},
+          params:{name:'correction-'+last+'.csv',...params}, data:csv.join('\n')
+        })
+        const validation = await (await upload({})).json()
+        assert(validation.valid,JSON.stringify(validation))
+        const saved = await (await upload({digest:validation.digest,confirm:'true',sheet:'CSV',
+          cycle:'2035 H1',date:last===8?'2035-02-02':'2035-02-03'})).json()
+        assert(saved.created,JSON.stringify(saved))
+      }
+      await button('Scan remaining work').tap()
+      await button('Ready to schedule · 2').tap()
+      for (const i of [8,9]) {
+        await field('Move visit for store 10'+i).check()
+        if (i===8) await field('Move visit for store 109').check()
+        await button('Preview '+(10-i)+' selected visits').tap()
+        await field('Confirm these remaining visits').check()
+        await closeOrder(i)
+        const rejected = p.waitForResponse(r=>r.url().endsWith('/departure') && r.status()===409)
+        await button(i===8?'Apply selected changes':'Download visit comparison').tap()
+        await rejected
+        const alert = p.getByRole('alert').filter({hasText:'Store 10'+i+' · Completed'})
+        await alert.waitFor()
+        assert(await alert.evaluate(el=>document.activeElement===el))
+        assert.equal(await button('Apply selected changes').count(),0)
+        assert.equal(await button('Download visit comparison').count(),0)
+        await button('Scan remaining work').tap()
+        await button('Completed · '+(i-3)).waitFor()
+        await button('Ready to schedule · '+(9-i)).waitFor()
+        await button('Preview 0 selected visits').waitFor()
+        if (i===8) assert.equal(await field('Move visit for store 109').isChecked(),false)
+        assert.equal(await field('Move visit for store 10'+i).count(),0)
+      }
+      return
+    }
     if (process.env.FIELD_PLANNER_LARGE_DEPARTURE) {
       await button('Scan remaining work').tap()
       await button('All visits · 511').waitFor()

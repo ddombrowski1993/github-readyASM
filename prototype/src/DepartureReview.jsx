@@ -4,6 +4,7 @@ import { post, useResource, Pending } from './live'
 import { Grid, Pager } from './workflows'
 import SectionActions from './SectionActions'
 
+const focusAlert = node => node?.focus()
 const maxVisits = 500
 const visitDate = (day,monthly) => monthly ? day.slice(0,7)+' · Month only' : day
 const columns = {id:'Visit',run:'Run',cycle:'Cycle',store:'Store',technician:'Scheduled PMT',original:'Original date',date:'Scheduled date',replacement:'Current owner',
@@ -171,7 +172,9 @@ export default function DepartureReview({ workspace, run, effective, initial, re
         if (response.status===401) {onExpired();return}
         if (!response.ok) {
           const body=await response.json().catch(()=>({}))
-          throw new Error(body.error || 'Could not download the comparison.')
+          const problem = new Error(body.error || 'Could not download the comparison.')
+          problem.status = response.status
+          throw problem
         }
         save(await response.blob(),'PMT-preview-'+run+'-'+effective+'.xlsx')
         return
@@ -189,7 +192,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
       }
     } catch (problem) {
       if (problem.status === 401) onExpired()
-      if (!download) {
+      if (!download || [403,404,409].includes(problem.status)) {
         setResult(null); setSelected([]); setPage(1)
       }
       setError(problem.message)
@@ -245,7 +248,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
       </div>
       {rows.some(r=>r.month_only) && <p>Month-only visits appear whenever the date range includes part of their month. They have no confirmed visit day.</p>}
       {!validRange && <p role="alert">Choose an end date on or after the start date.</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert" tabIndex={-1} ref={focusAlert}>{error}</p>}
       {result && <>
         <EvidenceCoverage reports={result.coverage} rows={rows}/>
         {result.backlog && <Backlog rows={result.backlog} navigate={navigate}/>}

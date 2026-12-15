@@ -16142,6 +16142,24 @@ def test_departure_large_browser(api_environment, monkeypatch):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_departure_correction_browser(api_environment, monkeypatch):
+    seed_departure(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.equipment_reporting_snapshots
+            set scope_kind='ASM-only report', scope_label='ohio' where id=2;
+            update fp_member.equipment_reporting_work_orders set wo=upper(wo) where snapshot_id=2;
+        """)
+    monkeypatch.setenv("FIELD_PLANNER_DEPARTURE_CORRECTION", "1")
+    run_browser_workflow(monkeypatch, "departure.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.equipment_reporting_snapshots")) == 4
+        assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 0
+        assert conn.scalar(text("select count(*) from fp_member.schedule_items where id<=10 and employee_id=1")) == 10
+        assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='PMT remaining work reassigned'")) == 0
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
 def test_departure_browser(api_environment, monkeypatch):
     seed_departure(api_environment)
     with api_environment.begin() as conn:
