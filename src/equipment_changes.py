@@ -6,6 +6,14 @@ from src.equipment_reporting import CLOSED, ELIGIBLE, OPEN, CANCELLED, person_ke
 from src.equipment_reporting_schedule import release_month
 
 
+ORDER_CHANGES = {
+    "added": "Added", "missing": "Missing", "incoming": "Transferred in", "outgoing": "Transferred out",
+    "reopened": "Reopened", "cancelled": "Cancelled", "unknown": "Unknown status",
+    "uncertain": "Check identity", "closed0": "Earlier completed", "closed1": "Later completed",
+    "open": "Currently open", "unlocated": "Missing store number",
+}
+
+
 def compare_work(before, after, cycle, *, detail=None, selected=None, visits=None):
     """Return order and store cohorts. Scope changes cannot contribute to a matched gain."""
     @lru_cache(maxsize=512)
@@ -15,6 +23,14 @@ def compare_work(before, after, cycle, *, detail=None, selected=None, visits=Non
 
     names = {}
     counts = defaultdict(Counter)
+    requested = detail.get("change") if detail else None
+    affected = set()
+
+    def track(key, field, wo):
+        counts[key][field] += 1
+        if field == requested and key == detail["key"]:
+            affected.add(wo)
+
     stores = defaultdict(lambda: [set(), set()])
     portfolios = defaultdict(lambda: [set(), set()])
     versions = []
@@ -25,18 +41,24 @@ def compare_work(before, after, cycle, *, detail=None, selected=None, visits=Non
             key = person_key(name) if person else ""
             number = store_number(raw)
             release = period(dispatched)
-            orders[wo] = (key, number, release, status, equipment)
+            orders[wo] = (key, number, release, status, equipment, name)
             if status != CANCELLED:
                 stores[number][side].add(wo)
             if selected is not None and wo not in selected[side]:
                 continue
             names[key] = name if key else "Unverified assignment"
             if status in ELIGIBLE:
-                portfolios[key][side].add(number)
+                if number:
+                    portfolios[key][side].add(number)
+                else:
+                    track(key, "unlocated" if side else "unlocated0", wo)
                 counts[key]["eligible" + str(side)] += 1
-                counts[key]["closed" + str(side)] += status == CLOSED
+                if status == CLOSED:
+                    track(key, "closed" + str(side), wo)
+                elif side:
+                    track(key, "open", wo)
             elif side:
-                counts[key]["cancelled" if status == CANCELLED else "unknown"] += 1
+                track(key, "cancelled" if status == CANCELLED else "unknown", wo)
         versions.append(orders)
     prior, current = versions
     matched = set()
@@ -49,16 +71,17 @@ def compare_work(before, after, cycle, *, detail=None, selected=None, visits=Non
         if selected is not None and wo not in selected[0] and wo not in selected[1]:
             continue
         if old is None:
-            counts[new[0]]["added"] += 1
+            track(new[0], "added", wo)
         elif new is None:
-            counts[old[0]]["missing"] += 1
-        elif old[1:3] != new[1:3] or not new[1] or not new[2]:
-            counts[new[0]]["uncertain"] += 1
+            track(old[0], "missing", wo)
+        elif old[1:3] != new[1:3] or not all(new[:3]) or not old[0]:
+            key = new[0] if selected is None or wo in selected[1] else old[0]
+            track(key, "uncertain", wo)
         elif old[0] != new[0]:
             if selected is None or wo in selected[0]:
-                counts[old[0]]["outgoing"] += 1
+                track(old[0], "outgoing", wo)
             if selected is None or wo in selected[1]:
-                counts[new[0]]["incoming"] += 1
+                track(new[0], "incoming", wo)
         elif wo in matched:
             if selected is not None and (wo not in selected[0] or wo not in selected[1]):
                 continue
@@ -68,7 +91,8 @@ def compare_work(before, after, cycle, *, detail=None, selected=None, visits=Non
             stats["before"] += old[3] == CLOSED
             stats["after"] += new[3] == CLOSED
             stats["newly"] += old[3] in OPEN and new[3] == CLOSED
-            stats["reopened"] += old[3] == CLOSED and new[3] in OPEN
+            if old[3] == CLOSED and new[3] in OPEN:
+                track(new[0], "reopened", wo)
 
     full = [set(), set()]
     consistent = set()
@@ -81,33 +105,42 @@ def compare_work(before, after, cycle, *, detail=None, selected=None, visits=Non
     if detail is not None:
         key = detail["key"]
         records = []
-        for wo in sorted(matched if detail["stores"] else visible):
-            old, new = prior[wo], current[wo]
-            if detail["stores"]:
-                if old[1] not in consistent or not all(old[1] in side for side in portfolios[key]):
-                    continue
-            elif old[0] != key:
-                continue
-            if detail["newly"]:
+        if requested in ORDER_CHANGES:
+            candidates = affected
+        elif requested in ("done0", "done1"):
+            side = int(requested[-1])
+            candidates = {wo for number in portfolios[key][side] & full[side] for wo in stores[number][side]}
+        else:
+            candidates = matched if detail["stores"] else visible
+        for wo in sorted(candidates):
+            old, new = prior.get(wo), current.get(wo)
+            if requested in (None, "all", "new"):
                 if detail["stores"]:
-                    if old[1] in full[0] or old[1] not in full[1]:
+                    if old[1] not in consistent or not all(old[1] in side for side in portfolios[key]):
                         continue
-                elif old[3] == CLOSED or new[3] != CLOSED:
+                    if detail["newly"] and (old[1] in full[0] or old[1] not in full[1]):
+                        continue
+                elif old[0] != key or (detail["newly"] and (old[3] == CLOSED or new[3] != CLOSED)):
                     continue
-            records.append(dict(store=old[1], release=old[2], wo=wo, equipment=new[4],
-                                prior=old[3], current=new[3], assignment=old[0], completed_by="Unknown"))
+            reference = old if requested in ("done0", "closed0", "outgoing") else new or old
+            records.append(dict(store=reference[1], release=reference[2], wo=wo, equipment=reference[4],
+                                prior=old[3] if old else "Absent", current=new[3] if new else "Absent",
+                                prior_assignment=old[5] if old else None, current_assignment=new[5] if new else None,
+                                prior_store=old[1] if old else None, current_store=new[1] if new else None,
+                                prior_release=old[2] if old else None, current_release=new[2] if new else None,
+                                assignment=reference[0], completed_by="Unknown"))
         return records
     result = []
     for key in sorted(names):
         stats = counts[key]
         left, right = portfolios[key]
         stable = left & right & consistent
-        row = dict(key=key, technician=names[key], open=stats["eligible1"]-stats["closed1"],
+        row = dict(key=key, technician=names[key], open=stats["open"], unlocated=stats["unlocated"],
                    stores0=len(left), stores1=len(right), done0=len(left & full[0]), done1=len(right & full[1]),
                    comparable_stores=len(stable), stores_before=len(stable & full[0]), stores_after=len(stable & full[1]),
-                   new_stores=len((stable & full[1])-full[0]), orders_per_store=stats["eligible1"]/len(right) if right else None)
+                   new_stores=len((stable & full[1])-full[0]), orders_per_store=stats["eligible1"]/len(right) if right and not stats["unlocated"] else None)
         if visits is not None:
-            row["scheduled_visits"] = sum(visits[number] for number in right) if right and "" not in right else None
+            row["scheduled_visits"] = sum(visits[number] for number in right) if right and not stats["unlocated"] else None
         for field in ("eligible0 eligible1 closed0 closed1 matched before after newly reopened incoming outgoing "
                       "added missing uncertain cancelled unknown").split():
             row[field] = stats[field]

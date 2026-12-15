@@ -14628,6 +14628,48 @@ def test_comparison_schedule_permissions(api_environment):
         assert "scheduled_visits" not in client.get(path).json()["changes"][0]
 
 
+def test_equipment_transfer_drill(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+
+    seed_change_records(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            update fp_member.equipment_reporting_work_orders set technician='Second PMT',technician_key='second pmt'
+            where wo='WO-open' and snapshot_id=2
+        """)
+    path = "/api/workspaces/3/equipment/2/compare/1"
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        first, second = client.get(path).json()["changes"]
+        assert first["outgoing"] == second["incoming"] == 1
+        assert not first["newly"] and not second["newly"]
+        for person, change in [(first,"outgoing"),(second,"incoming")]:
+            params = dict(assignment=person["key"], change=change, measure="orders")
+            report = client.get(path,params=params).json()
+            order, = report["rows"]
+            assert order["prior_assignment"] == "Field Technician" and order["current_assignment"] == "Second PMT"
+            assert order["prior"] == "Accepted" and order["current"] == "Closed Complete"
+            assert order["completed_by"] == "Unknown" and report["stores"] == 1
+            assert client.get(path, params=dict(params,measure="stores")).status_code == 400
+            assert client.get(path.replace("/3/", "/4/"), params=params).status_code == 403
+            progress = "/api/workspaces/3/published-schedules/1/progress"
+            scope = dict(snapshot=2,report_previous=1,report_assignment=person["key"],report_change=change,report_measure="orders")
+            mapped = client.get(progress, params=scope).json()
+            assert [r["store_number"] for r in mapped["rows"]] == ["101"]
+            assert report["label"] in mapped["scope"]
+            params.update(review=report["parts"]["review"])
+            book = client.get(path,params=dict(params,format="xlsx"))
+            sheet = load_workbook(BytesIO(book.content))["Reported orders"]
+            assert "Field Technician" in list(sheet.values)[5] and "Second PMT" in list(sheet.values)[5]
+            pdf = client.get(path,params=dict(params,format="pdf"))
+            content = " ".join(p.extract_text() for p in PdfReader(BytesIO(pdf.content)).pages)
+            assert "WO-open" in content and "WO-complete" not in content
+
+
 def test_equipment_change_records(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -14664,6 +14706,10 @@ def test_equipment_change_records(api_environment):
         workbook = load_workbook(BytesIO(client.get(path,params=export).content))
         assert workbook["Work orders"].cell(6,9).value == 50
         assert workbook["Stores"].cell(6,9).value == 100
+        orders = list(workbook["Work orders"].values)
+        totals = dict(zip(orders[4], orders[5]))
+        assert totals["Earlier Matched %"] == 50 and totals["Later Portfolio %"] == 100
+        assert totals["Earlier Excluded"] == totals["Later Excluded"] == 0
         assert client.get(path, params={**export,"name":"Other"}).status_code == 409
         pdf = client.get(path,params={**params,"format":"pdf"})
         content = " ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
@@ -14722,6 +14768,15 @@ def test_operations_scale(api_environment):
         result = timed("Comparison", base+"equipment/2/compare/1",visit_run=1).json()
         assert result["changes"][0]["scheduled_visits"] == 501
         assert result["changes"][0]["newly"] == 501 and result["changes"][0]["matched"] == 100200
+        params = dict(assignment=result["changes"][0]["key"],change="new",measure="orders",page=21)
+        last = timed("Comparison detail", base+"equipment/2/compare/1",**params).json()
+        assert last["total"] == last["stores"] == 501 and len(last["rows"]) == 1
+        report = timed("Comparison Excel", base+"equipment/2/compare/1",**params,format="xlsx",review=last["parts"]["review"])
+        evidence = load_workbook(BytesIO(report.content), read_only=True)["Comparable orders"]
+        work = list(evidence.iter_rows(min_row=6, values_only=True))
+        assert len(work) == 501 and len({r[0] for r in work}) == 501
+        assert {r[2] for r in work} == {f"fixture-{i}-2" for i in range(1,502)}
+        assert all(r[4:6] == ("Accepted", "Closed Complete") for r in work)
 
 
 def test_filtered_dispatch(api_environment, monkeypatch):

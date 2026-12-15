@@ -8,14 +8,17 @@ const fraction = (done, total) => total ? done + '/' + total + ' · ' + (100*don
 const rate = (done,total) => total ? done/total : null
 const dates = source => source.file + ' #' + source.id + ' · As of ' + source.date + ' · Uploaded ' + new Date(source.imported_at).toLocaleString()
 
-function Detail({ path, onExpired }) {
+function Detail({ path, onExpired, map }) {
   const [page, setPage] = useState(1)
   const {data,error} = useResource(path + '&page=' + page, onExpired)
   return !data ? <Pending error={error}/> : <>
+    <p>{data.label} · {data.total} order{data.total===1?'':'s'} across {data.stores} identified store{data.stores===1?'':'s'}. Absent means the report did not contain the order.</p>
+    {data.stores>0 && map}
     <Grid rows={data.rows} id="wo" columns={{store:'Store',wo:'Order',equipment:'Equipment',release:'Release',
-      prior:'Earlier status',current:'Later status',assignment:'Assignment at both dates',completed_by:'Completed by'}}/>
+      prior:'Earlier status',current:'Later status',prior_assignment:'Earlier assignment',current_assignment:'Later assignment',
+      prior_store:'Earlier store',current_store:'Later store',prior_release:'Earlier release',current_release:'Later release',completed_by:'Completed by'}}/>
     <Pager page={page} total={data.total} setPage={setPage} allowJump />
-    <EquipmentDownloads parts={data.parts} query={path} label="comparable orders"/>
+    {data.total>0 && <EquipmentDownloads parts={data.parts} query={path} label="reported orders"/>}
   </>
 }
 
@@ -27,6 +30,10 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
   const [detail,setDetail] = useState('')
   const [name,setName] = useState('')
   const stores = measure === 'Stores'
+  const counts = {added:'Added',missing:'Missing',incoming:'Transferred in',outgoing:'Transferred out',
+    reopened:'Reopened',cancelled:'Cancelled',unknown:'Unknown',uncertain:'Check identity',unlocated:'Missing store number'}
+  const detailHeading = React.useRef(null)
+  useEffect(()=>{if(detail)detailHeading.current?.focus()},[detail])
   const days = (Date.parse(current.date)-Date.parse(previous.date))/86400000
   const [search,setSearch] = useState('')
   useEffect(() => {
@@ -41,29 +48,40 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
     ...row, previous:stores ? rate(row.done0,row.stores0) : rate(row.closed0,row.eligible0),
     current:stores ? rate(row.done1,row.stores1) : rate(row.closed1,row.eligible1),
     sample:stores ? row.comparable_stores : row.matched,
-    change:stores ? row.stores_gain : row.gain, finished:stores ? row.new_stores : row.newly,
+    change:stores ? row.stores_gain : row.gain,
+    finished:(stores ? row.comparable_stores : row.matched) ? (stores ? row.new_stores : row.newly) : null,
+    excluded0:(stores ? row.stores0-row.comparable_stores : row.eligible0-row.matched),
+    excluded1:(stores ? row.stores1-row.comparable_stores : row.eligible1-row.matched),
   }))
+  const sortKey = order.replace(/^-/,'')
+  const ties = new Map()
   if (order) {
-    const key = order.replace(/^-/,'')
+    for(const row of rows)if(typeof row[sortKey]==='number')ties.set(row[sortKey],(ties.get(row[sortKey])||0)+1)
+    const key = sortKey
     rows.sort((a,b) => {
       if (a[key] == null || b[key] == null) return Number(a[key] == null) - Number(b[key] == null)
       return (order.startsWith('-') ? -1 : 1) * (typeof a[key] === 'string' ? a[key].localeCompare(b[key]) : a[key]-b[key])
     })
   }
-  function drill(row,newly,label) {
-    if (!row.sample) return 'Unavailable'
-    return <Button onClick={() => setDetail({
-      assignment:row.key,measure:stores?'stores':'orders',change:newly?'new':'all',
+  function drill(row,change,label,title,unit='orders') {
+    const selection={assignment:row.key,measure:unit,change}
+    return <Button title={title+' · '+row.technician} onClick={() => setDetail({
+      selection,technician:row.technician,title
     })}>{label}</Button>
   }
+  function count(row,field,title) {
+    return row[field] ? drill(row,field,row[field],title,field.startsWith('done')?'stores':'orders') : 0
+  }
+  const unit = stores?'stores':'orders'
   const help = <>Compare the same eligible orders at both cutoffs. A transfer can raise the raw completion percentage without any new closures.
     Select a gain or count to inspect matching orders. A store comparison requires unchanged order membership. Viewing results leaves both reports unchanged.</>
   return <SectionActions title="Since last report" status={days ? days + ' calendar days' : 'Same-date restatement'} help={help}>
     <p>{current.label} · PMT · {current.cycle} · Upload times in {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
     <p>{dates(previous)}<br/>{dates(current)}</p>
+    <p>{Object.entries(data.scope||{}).map(([key,value])=>key+' · '+value).join(' / ')||'All report records'}</p>
     <div className="filterbar">
       <Select label="Credit perspective" options={['Assigned workload','Completed by']} value={perspective} onChange={setPerspective}/>
-      <Select label="Compare by" options={['Work orders','Stores']} value={measure} onChange={value => {setMeasure(value);setDetail('')}}/>
+      <Select label="Compare by" options={['Work orders','Stores']} value={measure} onChange={value => {setMeasure(value);setDetail('');setOrder('')}}/>
     </div>
     {perspective === 'Completed by' ? <p>Completed by unknown. These reports record assignments without verified completion credit.</p> : <>
       {data.visit_plan && <p>{data.visit_plan} · Scheduled visits count all technicians at the later report’s eligible stores. Shared stores may appear on several rows. This schedule reflects its current revision.</p>}
@@ -71,27 +89,39 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
         Newly complete means newly shown complete between reports. Daily rates and peaks require verified timestamps and workdays, which these reports lack.</p>
       <div className="filterbar">
         <SearchBox placeholder="Find reported assignment…" value={name} onChange={value => {setName(value);setDetail('')}}/>
-        <Button aria-pressed={more} onClick={() => setMore(!more)}>{more ? 'Fewer columns' : 'More columns'}</Button>
+        <Button aria-pressed={more} onClick={() => {setMore(!more);setOrder('')}}>{more ? 'Fewer columns' : 'More columns'}</Button>
       </div>
+      <p>{rows.length} reported assignment{rows.length===1?'':'s'} · {rows.filter(row=>row.sample).length} with comparable {unit}.
+        {more && ' Excluded counts show eligible work outside the matched group at each cutoff. Other change counts refer to orders and can overlap.'}</p>
       <Grid id="key" order={order} onOrder={setOrder} columns={{technician:'Reported assignment',previous:'Previous portfolio',current:'Current portfolio',
         open:'Open orders',sample:'Matched',change:'Change',finished:'Newly complete',...(more && {
-          ...(data.visit_plan && {scheduled_visits:'Scheduled visits'}), orders_per_store:'Orders per store',added:'Added',missing:'Missing',incoming:'Transferred in',outgoing:'Transferred out',
-          reopened:'Reopened',cancelled:'Cancelled',unknown:'Unknown',uncertain:'Check identity',
+          stores1:'Assigned stores',done0:'Earlier completed stores',done1:'Completed stores',
+          eligible1:'Eligible orders',closed0:'Earlier completed orders',closed1:'Completed orders',
+          excluded0:'Excluded earlier '+unit,excluded1:'Excluded later '+unit,
+          ...(data.visit_plan && {scheduled_visits:'Scheduled visits'}), orders_per_store:'Orders per store',...counts,
         })}} rows={rows.map(row => ({...row,
+          technician:<>{row.technician}{ties.get(row[sortKey])>1 && <small> · Tied ({ties.get(row[sortKey])})</small>}</>,
+          open:count(row,'open','Open orders'),
+          ...(more && {
+            done0:count(row,'done0','Earlier completed stores'),done1:count(row,'done1','Completed stores'),
+            closed0:count(row,'closed0','Earlier completed orders'),closed1:count(row,'closed1','Completed orders'),
+            ...Object.fromEntries(Object.entries(counts).map(([field,title])=>[field,count(row,field,title)]))
+          }),
           previous:stores ? fraction(row.done0,row.stores0) : fraction(row.closed0,row.eligible0),
           current:stores ? fraction(row.done1,row.stores1) : fraction(row.closed1,row.eligible1),
           orders_per_store:row.orders_per_store?.toFixed(1),
-          change:row.sample ? drill(row,false,(row.change > 0 ? '+' : '') + row.change.toFixed(1) + ' pp') : 'Unavailable',
-          finished:drill(row,true,row.finished), sample:row.sample ? <>
+          change:row.sample ? drill(row,'all',(row.change > 0 ? '+' : '') + row.change.toFixed(1) + ' pp','Matched '+unit,unit) : 'Unavailable',
+          finished:row.sample ? drill(row,'new',row.finished,'Newly complete '+unit,unit) : 'Unavailable', sample:row.sample ? <>
             {fraction(stores ? row.stores_before : row.before,row.sample)} → {fraction(stores ? row.stores_after : row.after,row.sample)}
           </> : 'No comparable work',
         }))} />
       {parts && rows.length > 0 && <EquipmentDownloads parts={parts} query={query} label="assignment changes"/>}
       {detail && <>
-        <h4>{detail.assignment} · {detail.change==='new'?'Newly complete':'Matched'} {detail.measure}</h4>
+        <h4 ref={detailHeading} tabIndex={-1}>{detail.technician} · {detail.title}</h4>
         <p>As of {previous.date} → {current.date}. The map shows all orders at matching stores in the selected schedule.</p>
-        {mapLink && mapLink({...detail,previous:String(previous.id)})}
-        <Detail key={JSON.stringify(detail)} path={path+'&'+new URLSearchParams(detail)} onExpired={onExpired}/>
+        <Button onClick={()=>setDetail('')}>Close order details</Button>
+        <Detail key={JSON.stringify(detail)} path={path+'&'+new URLSearchParams(detail.selection)} onExpired={onExpired}
+          map={detail.selection.assignment && mapLink && mapLink({...detail.selection,previous:String(previous.id)})}/>
       </>}
       {!detail && !name.trim() && mapLink && mapLink({})}
     </>}

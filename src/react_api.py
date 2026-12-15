@@ -2256,13 +2256,11 @@ def schedule_progress(request):
             if comparison:
                 previous = next((s for s in history[1:] if str(s["id"]) == comparison.get("previous")), None)
                 if (not previous or not selected or not comparison.get("assignment")
-                        or len(comparison["assignment"]) > 250 or comparison.get("measure") not in ("stores","orders")
-                        or comparison.get("change") not in ("new","all")):
+                        or not comparison.get("measure") or not comparison.get("change")):
                     raise ApiError(400,"Select two compatible reports and a comparison row.")
-                detail = dict(key=comparison["assignment"], stores=comparison["measure"]=="stores",
-                              newly=comparison["change"]=="new")
+                detail = comparison_detail(comparison)
                 orders = workflows.equipment_snapshot_comparison(session, previous, history[0], filters, detail=detail)
-                numbers = {order["store"] for order in orders}
+                numbers = {order["store"] for order in orders if order["store"]}
                 filters.update(comparison)
             else:
                 frame, _ = workflows.equipment_reporting_data(session, history[0])
@@ -2274,8 +2272,7 @@ def schedule_progress(request):
             scope += " · All orders at matching stores"
             if comparison:
                 scope += f" · Earlier report #{previous['id']} as of {previous['date']} · {comparison['assignment']}"
-                scope += " · Newly complete " if detail["newly"] else " · Matched "
-                scope += comparison["measure"]
+                scope += f" · {detail['label']} {comparison['measure']}"
             scope += "".join(f" · {k}={v}" for k,v in filters.items() if k not in comparison)
         revision = sha256(json.dumps([run["id"],history[0]["id"],filters,rows],sort_keys=True,default=str).encode()).hexdigest()[:16]
         run = dict(run, revision=revision)
@@ -3832,6 +3829,21 @@ def equipment_sources(request):
     return safe_json(sources)
 
 
+def comparison_detail(params):
+    from src.equipment_changes import ORDER_CHANGES
+
+    key = params["assignment"]
+    measure = params.get("measure", "orders")
+    change = params.get("change", "all")
+    allowed = {"stores": {"done0":"Earlier completed", "done1":"Later completed"}, "orders": ORDER_CHANGES}
+    if len(key) > 250 or measure not in allowed:
+        raise ApiError(400, "Choose a valid assignment and comparison measure.")
+    label = {"new":"Newly complete", "all":"Matched", **allowed[measure]}.get(change)
+    if not label:
+        raise ApiError(400, "Choose a valid comparison count.")
+    return dict(key=key, stores=measure=="stores", newly=change=="new", change=change, label=label)
+
+
 def equipment_compare_snapshots(request):
     schema = workspace_schema(request)
     params = request.query_params
@@ -3853,8 +3865,7 @@ def equipment_compare_snapshots(request):
             raise ApiError(400, "Choose an earlier or same-date snapshot from the same reporting cycle and scope.")
         detail = None
         if "assignment" in params:
-            detail = dict(key=params["assignment"], stores=params.get("measure") == "stores",
-                          newly=params.get("change") == "new")
+            detail = comparison_detail(params)
         visits = None
         plan = ""
         if params.get("visit_run"):
@@ -3888,19 +3899,23 @@ def equipment_compare_snapshots(request):
                + " · " + (", ".join(f"{key}={value}" for key, value in sorted(filters.items())) or "All records")
                + (f" · Name contains {search}" if search else "")
                + " · Gain in percentage points = current minus previous completion for matched eligible work. "
-                 "Newly complete reflects status changes between reports. Assignee is not completion credit.")
+                 "Newly complete reflects status changes between reports. Completion actor unknown. "
+                 "Excluded = eligible portfolio minus matched work. Store matching requires unchanged order membership.")
     if plan:
         context += f" · {plan} · Current visits at later eligible stores, all technicians. Shared stores can appear on several rows."
     if detail is not None:
-        context += " · " + ("New completions" if detail["newly"] else "Matched") + (" · Stores" if detail["stores"] else " · Orders")
-        tables = {"Comparable orders": pd.DataFrame(result)}
+        context += f" · {detail['key'] or 'Unverified assignment'} · {detail['label']} " + ("stores" if detail["stores"] else "orders")
+        section = "Comparable orders" if detail["change"] in ("all","new") else "Reported orders"
+        tables = {section: pd.DataFrame(result)}
         page = params.get("page", "1")
         if not re.fullmatch("[1-9][0-9]{0,6}", page):
             raise ApiError(400, "Choose a valid detail page.")
         start = (int(page)-1)*25
-        result = dict(rows=result[start:start+25], total=len(result))
+        result = dict(rows=result[start:start+25], total=len(result), label=detail["label"],
+                      stores=len({r["store"] for r in result if r["store"]}))
     else:
         rows = [row for row in result["changes"] if search in row["technician"].casefold()]
+        result["scope"] = filters
         result["changes"] = rows
         columns = {"technician":"Reported assignment", "eligible0":"Previous eligible", "closed0":"Previous done",
                    "eligible1":"Current eligible", "closed1":"Current done", "matched":"Matched orders",
@@ -3913,9 +3928,25 @@ def equipment_compare_snapshots(request):
             stores["scheduled_visits"] = "Scheduled visits"
             result["visit_plan"] = plan
         frame = pd.DataFrame(rows)
+        for fields, total, done, sample, prefix, newly in (
+            (columns, "eligible", "closed", "matched", "", "newly"),
+            (stores, "stores", "done", "comparable_stores", "stores_", "new_stores"),
+        ):
+            if frame.empty:
+                break
+            frame.loc[frame[sample].eq(0), newly] = None
+            for side, period, matched in (("0", "Earlier", "before"), ("1", "Later", "after")):
+                for name, numerator, denominator in (("portfolio", done+side, total+side),
+                                                     ("matched", prefix+matched, sample)):
+                    key = prefix + name + side
+                    frame[key] = 100 * frame[numerator] / frame[denominator].replace(0, float("nan"))
+                    fields[key] = period + " " + name + " %"
+                key = prefix + "excluded" + side
+                frame[key] = frame[total+side] - frame[sample]
+                fields[key] = period + " excluded"
         tables = {"Work orders": frame.reindex(columns=list(columns)).rename(columns=columns),
                   "Stores": frame.reindex(columns=list(stores)).rename(columns=stores),
-                  "Scope changes": frame.reindex(columns="technician open orders_per_store added missing uncertain incoming outgoing reopened cancelled unknown".split())}
+                  "Scope changes": frame.reindex(columns="technician open orders_per_store added missing uncertain incoming outgoing reopened cancelled unknown unlocated".split())}
     parts = equipment_parts(title, context, tables)
     if "format" in params:
         if params["format"] not in EQUIPMENT_EXPORT_LIMITS:

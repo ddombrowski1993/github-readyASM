@@ -52,3 +52,42 @@ def test_technician_selection_does_not_hide_another_assignees_open_order():
     row, = compare_work(pd.DataFrame(old), pd.DataFrame(new), "2027 H1", selected=({"A-0"}, {"A-0"}))
     assert row["newly"] == 1 and row["done1"] == row["new_stores"] == 0
     assert row["stores_gain"] == 0
+
+
+def test_scope_change_details_track_reported_people_and_exclude_invalid_store_counts():
+    from src.equipment_reporting import CANCELLED, OTHER
+    earlier = portfolio("A", 8, 2)
+    later = [dict(order) for order in earlier[:-1]] + portfolio("B", 1, 0)
+    later[0].update(reported_technician="B")
+    later[1].update(status=ACCEPTED)
+    later[2].update(dispatched="April")
+    later[3].update(status=CANCELLED)
+    later[4].update(status=OTHER)
+    later[5].update(store="Unknown")
+    later[6].update(status=CLOSED)
+    a = compare(earlier, later)["A"]
+    assert a["eligible1"] == 4 and a["stores1"] == 3 and a["orders_per_store"] is None
+    assert a["matched"] == 2 and a["gain"] == 0 and a["reopened"] == a["newly"] == 1
+    cases = {"outgoing":[0], "reopened":[1], "uncertain":[2,5], "cancelled":[3], "unknown":[4],
+             "unlocated":[5], "closed0":[0,1], "closed1":[6], "missing":[7], "open":[1,2,5]}
+    for field, ids in cases.items():
+        detail = dict(key="a", change=field, stores=False, newly=False)
+        records = compare_work(pd.DataFrame(earlier), pd.DataFrame(later), "2027 H1", detail=detail)
+        assert [r["wo"] for r in records] == [f"A-{i}" for i in ids]
+        assert a[field] == len(records)
+        if field == "missing":
+            assert records[0]["current"] == "Absent"
+        if field == "outgoing":
+            assert records[0]["prior_assignment"] == "A" and records[0]["current_assignment"] == "B"
+            assert records[0]["completed_by"] == "Unknown"
+
+
+def test_store_completion_drill_includes_shared_orders_at_the_selected_cutoff():
+    earlier = portfolio("A",1,1) + portfolio("B",1,1)
+    earlier[1]["store"] = earlier[0]["store"]
+    later = [earlier[0], dict(earlier[1], status=ACCEPTED)]
+    for change, count in (("done0",2), ("done1",0)):
+        detail = dict(key="a", change=change, stores=True, newly=False)
+        records = compare_work(pd.DataFrame(earlier), pd.DataFrame(later), "2027 H1", detail=detail,
+                               selected=({"A-0"}, {"A-0"}))
+        assert len(records) == count
