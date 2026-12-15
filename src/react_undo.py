@@ -7,6 +7,7 @@ from sqlalchemy import event, inspect, text
 
 from src.database import _json_default
 from src.models import AuditLog
+from src.pmt_schedule_reader import PMT_SNAPSHOT_LABEL, snapshot_visit_source
 from src.react_territories import TerritoryConflict
 
 # Dependency order. Exclude accounts, file contents, diagnostics, audit and reporting snapshots.
@@ -162,7 +163,7 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False, a
             if publication or pmt_run is not None:
                 if name in {"pmt_schedule_runs", "schedules"} and obj.status == "Snapshot":
                     continue
-                if name == "schedule_items" and obj.schedule_source == "PMT Reconciliation Old Schedule Snapshot":
+                if name == "schedule_items" and (obj.schedule_source or "").startswith(PMT_SNAPSHOT_LABEL):
                     continue
                 if publication and name == "pmt_schedule_runs":
                     pmt_run = obj.id
@@ -207,7 +208,7 @@ def track_schedule_changes(session, label, *, pmt_run=None, publication=False, a
                     elif name == "schedules":
                         previous[key] = dict(record, status="Snapshot", schedule_type="PMT Reconciliation Snapshot")
                     elif name == "schedule_items":
-                        previous[key] = dict(record, schedule_source="PMT Reconciliation Old Schedule Snapshot")
+                        previous[key] = dict(record, schedule_source=snapshot_visit_source(record.get("schedule_source")))
             ids = sorted(key for key, value in previous.items() if current.get(key) != value)
             if ids:
                 changes[name] = {

@@ -4785,8 +4785,12 @@ def test_pmt_import_existing_schedule(api_environment):
                 join fp_member.pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
                 where r.id=:id order by i.schedule_date
             """), {"id": saved.json()["run_id"]}).all() == [
-                ("Snapshot", "Snapshot", "PMT Reconciliation Old Schedule Snapshot", status, note)
-                for status, note in [("Scheduled", "Visit"), ("Completed", "Finished")]]
+                ("Snapshot", "Snapshot", "PMT Reconciliation Old Schedule Snapshot · Month only", "Scheduled", "Visit"),
+                ("Snapshot", "Snapshot", "PMT Reconciliation Old Schedule Snapshot", "Completed", "Finished")]
+        history = "/api/workspaces/3/published-schedules/" + str(saved.json()["run_id"])
+        assert [row["schedule_date"][:10] for row in client.get(history).json()] == ["2028-01", "2028-02-08"]
+        monthly, = client.get(history, params={"start":"2028-01-20", "end":"2028-01-21"}).json()
+        assert monthly["schedule_date"] == "2028-01"
         assert not upload(options | {"title": "Replacement cycle"}).json()["blocked"]
 
 
@@ -7768,7 +7772,7 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         workbook_response = client.get(historical, params=params)
         assert workbook_response.is_success, workbook_response.text[:300]
         workbook = load_workbook(BytesIO(workbook_response.content), read_only=True)
-        assert list(workbook["Full Team"].values)[1][3] == "101"
+        assert [row[3] for row in list(workbook["Full Team"].values)[1:]] == ["101"]
         assert dict(list(workbook["Schedule Details"].values)[1:])["Run ID"] == snapshots[0]["id"]
         assert client.get(historical, params=params | {"format": "pdf"}).content.startswith(b"%PDF")
         assert client.get(historical, params=params | {"employee": 999}).status_code == 400
@@ -15191,6 +15195,38 @@ def seed_comparison_history(engine):
                    (1,'2027-02-01',1,1,2,3,'PMT','Scheduled','Old schedule snapshot · Month only',false,now(),now()),
                    (1,'2027-04-12',1,1,2,3,'PMT','Cancelled','Old schedule snapshot',false,now(),now())
         """)
+
+
+def test_saved_visit_precision(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.react_workflows import workspace_session
+    from src.pmt_schedule_writes import create_pmt_reconciliation_snapshots
+
+    seed_change_records(api_environment)
+    with workspace_session(api_environment, "fp_member") as session:
+        session.execute(text("update pmt_schedule_runs set schedule_mode='Imported existing PMT schedule' where id=1"))
+        session.execute(text("""
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,schedule_source,rain_delay,created_at,updated_at)
+            values (1,'2027-02-01',1,1,2,1,'PMT','Scheduled','Imported · Month only',false,now(),now()),
+                   (1,'2027-03-01',1,1,2,1,'PMT','Scheduled','Superseded · Month only',false,now(),now()),
+                   (1,'2027-04-12',1,1,2,1,'PMT','Scheduled','Rebuild removed',false,now(),now())
+        """))
+        assert create_pmt_reconciliation_snapshots(session, [1], actor="Fixture") == 1
+        session.commit()
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/published-schedules/3"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        saved = client.get(path).json()
+        assert [row["schedule_date"][:10] for row in saved] == ["2027-01-10", "2027-02"]
+        scoped, = client.get(path, params=dict(start="2027-02-19", end="2027-02-21")).json()
+        assert scoped["schedule_date"] == "2027-02"
+        result = client.get("/api/workspaces/3/equipment/2/compare/1", params=dict(visit_run=3, visit_history=1)).json()
+        assert result["changes"][0]["scheduled_visits"] == 2
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=3")) == 4
 
 
 def test_comparison_saved_schedule(api_environment):

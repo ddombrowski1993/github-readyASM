@@ -9,7 +9,7 @@ from src.models import Employee, PMTScheduleBacklog, PMTScheduleRun, Schedule, S
 from src.pmt_carryover import lock_import_writes, validate_route_store_set
 from src.pmt_planning import add_months, month_start, priority_route_context
 from src.pmt_schedule_reader import (
-    PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, MONTH_ONLY_SUFFIX, revised_visit_source, release_bounds,
+    PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, MONTH_ONLY_SUFFIX, revised_visit_source, snapshot_visit_source, release_bounds,
     clean, current_assignments_from_database, month_label, normalize_schedule_status, PMT_COMPLETED_STATUSES, normalize_pmt_schedule_rows, pmt_active_item_mask, PMT_ACTIVE_STATUSES, PMT_NON_EDITABLE_RUN_STATUSES,
 )
 
@@ -995,7 +995,7 @@ def create_pmt_reconciliation_snapshots(session, selected_ids, reason="", purpos
                 employee_id=item.employee_id,
                 team_id=item.team_id,
                 work_type=item.work_type,
-                schedule_source="PMT Reconciliation Old Schedule Snapshot",
+                schedule_source=snapshot_visit_source(item.schedule_source),
                 pmt_schedule_run_id=snapshot_run.id,
                 cycle_label=item.cycle_label,
                 deferred_work_order_id=item.deferred_work_order_id,

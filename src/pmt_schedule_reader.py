@@ -189,6 +189,17 @@ def normalize_pmt_schedule_rows(df):
 
 PMT_INACTIVE_SOURCES = ("superseded", "overflow removed", "rebuild removed", "out-of-period cleanup")
 PMT_SNAPSHOT_SOURCE = "old schedule snapshot"
+PMT_SNAPSHOT_LABEL = "PMT Reconciliation Old Schedule Snapshot"
+
+
+def snapshot_visit_source(source):
+    """Preserve visit precision and exclusions when archiving a schedule."""
+    label = PMT_SNAPSHOT_LABEL
+    for marker in PMT_INACTIVE_SOURCES:
+        if marker in (source or "").lower():
+            label += " · " + marker
+            break
+    return revised_visit_source(source, label)
 
 
 def pmt_inactive_source(value, include_snapshot=False):

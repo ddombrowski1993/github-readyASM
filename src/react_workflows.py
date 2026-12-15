@@ -92,9 +92,11 @@ SCHEDULE_FIELDS = {
 
 def published_stops(session, run, start=None, end=None):
     from src.pmt_schedule_reader import distinguish_technicians, display_schedule_dates
+    historical = run["status"].strip().lower() in {"snapshot", "archived", "historical"}
+    # Never choose between archived visits by ranking today's assigned owner.
     result = get_current_active_pmt_schedule_rows(
         run["id"], start_date=start, end_date=end, include_completed=True, session=session, month_overlap=True,
-        include_snapshot=run["status"].strip().lower() in {"snapshot", "archived", "historical"},
+        include_snapshot=historical, deduplicate=not historical,
     )
     result = display_schedule_dates(result, run.get("schedule_mode"))
     return distinguish_technicians(result).reindex(columns=[*SCHEDULE_FIELDS, "schedule_item_id", "employee_id", "latitude", "longitude"])
