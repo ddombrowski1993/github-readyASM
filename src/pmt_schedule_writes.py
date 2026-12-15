@@ -9,7 +9,7 @@ from src.models import Employee, PMTScheduleBacklog, PMTScheduleRun, Schedule, S
 from src.pmt_carryover import lock_import_writes, validate_route_store_set
 from src.pmt_planning import add_months, month_start, priority_route_context
 from src.pmt_schedule_reader import (
-    PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE,
+    PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, MONTH_ONLY_SUFFIX, revised_visit_source,
     clean, current_assignments_from_database, month_label, normalize_schedule_status, PMT_COMPLETED_STATUSES, normalize_pmt_schedule_rows, pmt_active_item_mask, PMT_ACTIVE_STATUSES, PMT_NON_EDITABLE_RUN_STATUSES,
 )
 
@@ -591,7 +591,7 @@ def apply_pmt_manage_build_preview(
                 if old_item.original_schedule_date is None:
                     old_item.original_schedule_date = old_item.schedule_date
                 old_item.status = "Superseded"
-                old_item.schedule_source = "PMT Manual Map Route Replacement Superseded"
+                old_item.schedule_source = revised_visit_source(old_item.schedule_source, "PMT Manual Map Route Replacement Superseded")
                 note_parts = [
                     clean(old_item.completion_notes),
                     f"Superseded by manual route replacement for employee_id={int(employee_id)} starting {replacement_start}.",
@@ -649,7 +649,7 @@ def apply_pmt_manage_build_preview(
             keep_item.schedule_date = schedule_date
             keep_item.sequence_number = int(proposed_stop)
             keep_item.status = "Scheduled"
-            keep_item.schedule_source = "PMT Manage Schedule Preview"
+            keep_item.schedule_source = "PMT Manage Schedule Preview" + (MONTH_ONLY_SUFFIX if row.get("month_only") else "")
             keep_item.cycle_label = month_label(month_start(schedule_date))
             keep_item.completion_notes = clean(notes) or keep_item.completion_notes
             session.flush()
@@ -660,7 +660,7 @@ def apply_pmt_manage_build_preview(
                 if item.original_schedule_date is None:
                     item.original_schedule_date = item.schedule_date
                 item.status = "Transferred"
-                item.schedule_source = "PMT Manage Schedule Preview Superseded"
+                item.schedule_source = revised_visit_source(item.schedule_source, "PMT Manage Schedule Preview Superseded")
                 note_parts = [
                     clean(item.completion_notes),
                     f"Superseded by preview schedule item #{keep_item.id} for the selected PMT.",

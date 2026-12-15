@@ -1,3 +1,4 @@
+import { visitDate } from './pmtVisitDate'
 import React, { lazy, Suspense, useState } from 'react'
 import { ArrowDown, ArrowUp, MapPin } from 'lucide-react'
 import { Button, Panel, SearchBox, Select } from './ui'
@@ -54,10 +55,10 @@ function AdditionImpact({ review, plan, employee }) {
   const moving = new Set(review.rows.map(row => row.store_id))
   return <>
     <AdditionMap proposal title="proposed addition map" rows={review.rows.map(row => ({ ...row, id: row.store_id,
-      date: row['Proposed Date'].slice(0, 10), stop: row['Proposed Stop'], source: row['Manual or Auto-Filled'] }))} />
+      date: visitDate(row, 'Proposed Date'), stop: row['Proposed Stop'], source: row['Manual or Auto-Filled'] }))} />
     {[...transferred].map(([id, name]) => {
       const remaining = plan.rows.filter(row => row.editable && row.employee_id === id && !moving.has(row.store_id))
-        .map(row => ({ ...row, id: row.schedule_item_id, date: row.schedule_date, stop: row.sequence_number }))
+        .map(row => ({ ...row, id: row.schedule_item_id, date: visitDate(row), stop: row.sequence_number }))
       return <details key={id} className="help-section">
         <summary>Remaining route for {name} · {remaining.length} {remaining.length === 1 ? 'stop' : 'stops'}</summary>
         {remaining.length ? <AdditionMap rows={remaining} title={'remaining route for ' + name} /> :
@@ -71,7 +72,7 @@ function TransferReview({ pool }) {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const rows = pool.flatMap(store => (store.conflicting_stops || []).map(stop => ({
-    ...stop, technician: stop.technician || 'Unassigned', date: stop.schedule_date.slice(0,10),
+    ...stop, technician: stop.technician || 'Unassigned', date: visitDate(stop),
     store: store.store_number, city: store.city, state: store.state, miles: store.distance_from_home,
     eligibility: store.completed ? 'Completed · excluded' : 'Review transfer',
   })))
@@ -126,7 +127,7 @@ export default function PmtAddStops({ plan, path, onSaved, onExpired, review, se
   const pool = (stores.data || []).map(row => !row.conflicting_stops?.length ? row : {
     ...row,
     scheduled_technician: row.conflicting_stops.map(stop => stop.technician || 'Unassigned').join(', '),
-    scheduled_date: row.conflicting_stops.map(stop => stop.schedule_date.slice(0, 10)).join(', '),
+    scheduled_date: row.conflicting_stops.map(stop => visitDate(stop)).join(', '),
   })
   const available = pool.filter(row => !row.completed && (!row.already_scheduled || (row.conflict ? form.transfer : form.include_active)))
   const indexed = new Map(available.map(row => [row.store_id, row]))
@@ -252,7 +253,7 @@ export default function PmtAddStops({ plan, path, onSaved, onExpired, review, se
       {active && <AdditionImpact review={review} plan={plan} employee={form.employee} />}
       {!!review.current.length && <>
         <h3>Active stops being moved or replaced</h3>
-        <Grid id="id" rows={review.current} columns={{ technician: 'Current PMT', store_number: 'Store', schedule_date: 'Current date', status: 'Status' }} />
+        <Grid id="id" rows={review.current.map(row => ({ ...row, schedule_date: visitDate(row) }))} columns={{ technician: 'Current PMT', store_number: 'Store', schedule_date: 'Current date', status: 'Status' }} />
       </>}
       <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
         Confirm the additions and transfers shown above</label>

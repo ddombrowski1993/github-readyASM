@@ -1,3 +1,4 @@
+import { visitDate } from './pmtVisitDate'
 import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import React, { lazy, Suspense, useRef, useState } from 'react'
@@ -176,7 +177,7 @@ function ChangePreviews({ additions, rebuild, moves, open }) {
     <p>Each preview compares against the saved plan. Saving one change refreshes this plan and clears other previews.</p>
     {additions && <>
       <h3>Additions and transfers · {additions.rows.length} stops</h3>
-      <PreviewGrid id="store_id" rows={additions.rows} columns={{ technician: 'PMT', store_number: 'Store',
+      <PreviewGrid id="store_id" rows={additions.rows.map(row => ({ ...row, 'Proposed Date': visitDate(row, 'Proposed Date') }))} columns={{ technician: 'PMT', store_number: 'Store',
         'Proposed Date': 'Proposed date', 'Proposed Stop': 'Stop', 'Manual or Auto-Filled': 'Source' }} />
       <Button onClick={() => open('add')}>Review additions</Button>
     </>}

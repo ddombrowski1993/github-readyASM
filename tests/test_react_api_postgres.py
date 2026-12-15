@@ -5329,6 +5329,8 @@ def test_pmt_transfer_preview_browser(api_environment, monkeypatch):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
             update fp_member.stores set assigned_pmt_employee_id=2;
+            update fp_member.schedule_items set schedule_source='Imported · Month only' where id=1;
+            update fp_member.pmt_schedule_runs set schedule_mode='Monthly schedule with dates' where id=1;
             insert into fp_member.stores(store_number, latitude, longitude, assigned_pmt_employee_id, active, created_at, updated_at)
             values ('202',40.1,-82.5,1,true,now(),now()),('303',40.3,-82.1,2,true,now(),now()),
                    ('404',40.2,-82.2,2,true,now(),now());
@@ -5378,6 +5380,8 @@ def test_pmt_add_transfer_and_fill(api_environment):
     with api_environment.begin() as conn:
         conn.execute(text("""
             update fp_member.stores set assigned_pmt_employee_id=2;
+            update fp_member.schedule_items set schedule_source='Imported · Month only' where id=1;
+            update fp_member.pmt_schedule_runs set schedule_mode='Monthly schedule with dates' where id=1;
             insert into fp_member.stores (store_number, active, assigned_pmt_employee_id, latitude, longitude, created_at, updated_at)
             values ('202',true,2,42,-82,now(),now()), ('303',true,2,39,-84,now(),now()),
                    ('404',true,1,39,-83,now(),now());
@@ -5419,6 +5423,8 @@ def test_pmt_add_transfer_and_fill(api_environment):
         rows = proposed.json()["rows"]
         assert [r["store_number"] for r in rows] == ["303", "202", "101"]
         assert [r["Proposed Date"][:10] for r in rows] == ["2027-01-04", "2027-02-01", "2027-03-01"]
+        assert [row["month_only"] for row in rows] == [False, False, True]
+        assert proposed.json()["current"][0]["month_only"]
         assert proposed.json()["current"][0]["technician"] == "Field Technician"
         save = params | {"signature": proposed.json()["signature"], "confirm": True}
         assert client.get(base).json() == plan
@@ -5431,6 +5437,7 @@ def test_pmt_add_transfer_and_fill(api_environment):
         assert result.json()["created"] == 3 and result.json()["superseded"] == 1
         assert client.post(endpoint, headers=headers, json=save).status_code == 409
         saved = client.get(base).json()
+        assert [r["store_number"] for r in saved["rows"] if r["month_only"]] == ["101"]
         assert saved["counts"]["active"] == 3 and saved["counts"]["technicians"] == 1
         assert all(row["employee_id"] == 2 and row["editable"] for row in saved["rows"])
         with api_environment.connect() as conn:

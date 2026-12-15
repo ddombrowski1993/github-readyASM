@@ -1,3 +1,4 @@
+import { visitDate } from './pmtVisitDate'
 import React, { useState } from 'react'
 import { ArrowDown, ArrowUp, MapPin, Route, Store, Trash2 } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -86,7 +87,7 @@ function RouteEditor({ employee, stores, plan, layers, initialMonth, routeGuard,
     for (const id of [employee, ...extra]) {
       const rows = active.filter(row => row.employee_id === id)
       previous.push(pathOf(rows))
-      for (const row of rows) visible.set(row.store_id, { ...row, id: row.store_id, color: '#2563eb', reason: row.schedule_date })
+      for (const row of rows) visible.set(row.store_id, { ...row, id: row.store_id, color: '#2563eb', reason: visitDate(row) })
     }
   }
   for (const row of stops) visible.set(row.store_id, { ...row, id: row.store_id, position: positions.get(row.store_id) })
@@ -197,12 +198,12 @@ function RouteEditor({ employee, stores, plan, layers, initialMonth, routeGuard,
       <h3>Proposed dates · {review.rows.length} stops</h3>
       <RouteComparison comparison={review.comparison} />
       {review.end > plan.end && <p role="alert">Saving extends the plan through {review.end}.</p>}
-      <Grid id="store_id" rows={review.rows.map(row => ({ ...row, date: row['Proposed Date'].slice(0, 10) }))}
+      <Grid id="store_id" rows={review.rows.map(row => ({ ...row, date: visitDate(row, 'Proposed Date') }))}
         columns={{ 'Route Order': 'Route order', store_number: 'Store', date: 'Date', 'Proposed Stop': 'Monthly stop',
           'Distance From Previous Stop': 'Straight-line miles' }} />
       <h3>Existing stops to supersede · {review.current.length}</h3>
       <p>This includes unfinished stops beyond the visible map period. Earlier work, completed records and store assignments stay unchanged.</p>
-      {!!review.current.length && <Grid id="id" rows={review.current}
+      {!!review.current.length && <Grid id="id" rows={review.current.map(row => ({ ...row, schedule_date: visitDate(row) }))}
         columns={{ technician: 'PMT', store_number: 'Store', schedule_date: 'Current date', status: 'Status', action: 'Change' }} />}
       <label className="checkbox-row"><input type="checkbox" checked={confirmed} disabled={busy}
         onChange={e => setConfirmed(e.target.checked)} />Replace the listed unfinished stops with this route</label>

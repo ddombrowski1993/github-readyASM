@@ -308,7 +308,7 @@ def candidates(session, run_id, employee, direction, *, review=False):
         # with a different technician from the candidate summary.
         stops = reader.read_query("""
             select i.id, i.store_id, i.employee_id, e.full_name as technician, i.schedule_date,
-                   i.sequence_number, i.status
+                   i.sequence_number, i.status, i.schedule_source
             from schedule_items i left join employees e on e.id=i.employee_id
             where i.pmt_schedule_run_id=:run and i.work_type='PMT'
               and i.status=any(cast(:statuses as text[])) and i.store_id=any(cast(:stores as integer[]))
@@ -318,6 +318,7 @@ def candidates(session, run_id, employee, direction, *, review=False):
               "stores": frame.loc[frame["conflict"], "store_id"].astype(int).tolist()}, session=session)
         conflicts = {}
         for stop in json_records(reader.distinguish_technicians(stops)):
+            stop["month_only"] = reader.month_only_visit(run.schedule_mode, stop.pop("schedule_source"))
             conflicts.setdefault(stop["store_id"], []).append(stop)
         frame["conflicting_stops"] = [conflicts.get(store, []) for store in frame["store_id"]]
     return (frame.sort_values("store_number") if direction == "Store number"
@@ -428,7 +429,7 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
         raise ValueError(" | ".join((check["failures"] + check["warnings"])[:10]))
     # Include all current owners in the review, even if duplicate rows would be hidden by the canonical view.
     impacted = reader.read_query("""
-        select i.id, i.store_id, s.store_number, e.full_name as technician, i.schedule_date, i.status, i.employee_id
+        select i.id, i.store_id, s.store_number, e.full_name as technician, i.schedule_date, i.status, i.employee_id, i.schedule_source
         from schedule_items i left join stores s on s.id=i.store_id left join employees e on e.id=i.employee_id
         where i.pmt_schedule_run_id=:run and i.work_type='PMT'
           and (i.store_id=any(cast(:stores as integer[])) or (:replace and i.employee_id=:employee and i.schedule_date>=:start))
@@ -446,10 +447,13 @@ def add_stops(session, run_id, data, actor, *, save, replace=False):
     proposed_dates = dict(zip(selected, proposal["Proposed Date"]))
     revision = require_clear(session, proposed_dates.items())
     excluded = affected["id"].astype(int).tolist()
-    monthly = reader.month_only_visit(plan["schedule_mode"], None)
-    issues = route_holds(session, plan, employee,
-                         [(number,day,monthly) for number,day in zip(proposal["store_number"],proposal["Proposed Date"])],
-                         set(excluded))
+    mode = plan["schedule_mode"]
+    affected["month_only"] = [reader.month_only_visit(mode, value) for value in affected.pop("schedule_source")]
+    # Never relax a dated stop's checks if another owner has only a month.
+    precision = affected.groupby("store_id")["month_only"].all().to_dict()
+    proposal["month_only"] = [precision.get(key, reader.month_only_visit(mode, None)) for key in selected]
+    placements = list(zip(proposal["store_number"], proposal["Proposed Date"], proposal["month_only"]))
+    issues = route_holds(session, plan, employee, placements, set(excluded))
     if issues:
         raise TerritoryConflict(" | ".join(issues[:10]))
     for item in competing(session,proposed_dates,excluded):
