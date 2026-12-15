@@ -10,10 +10,10 @@ const columns = {id:'Visit',run:'Run',cycle:'Cycle',store:'Store',technician:'Sc
 const states = ['Completed','Already scheduled','Needs reassignment','Possible duplicate','Missing evidence',
   'Conflicting dates','Capacity exceeded','Protected','Deferred','Earlier unfinished','Ready to schedule']
 
-export function downloadHandoff(run,effective,changes) {
-  const rows = [['Published PMT changes','Effective','Visit','Store','Action','From','To','Scheduled','Revised date','Stop','Release','Open at review','Evidence']]
+function downloadHandoff(run,effective,changes) {
+  const rows = [['Published PMT changes','Effective','Visit','Store','Action','From','To','Scheduled','Revised date','Stop','Release','Open at review','Evidence','Receiving run','Receiving visit','Receiving schedule status']]
   for (const r of changes) rows.push([run,effective,r.id,r.store,r.action,r.technician,r.replacement,visitDate(r.date,r.month_only),
-    r.retained_date ? visitDate(r.retained_date,r.retained_month_only) : visitDate(r.date,r.month_only),r.proposed_stop,r.releases.join(', '),r.orders.join(', '),r.source])
+    r.retained_date ? visitDate(r.retained_date,r.retained_month_only) : visitDate(r.date,r.month_only),r.proposed_stop,r.releases.join(', '),r.orders.join(', '),r.source,r.receiving_run,r.receiving_visit,r.receiving_status])
   const quote = value => '"'+String(value??'').replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
   const csv = rows.map(row=>row.map(quote).join(',')).join('\r\n')
   const link=document.createElement('a')
@@ -21,6 +21,24 @@ export function downloadHandoff(run,effective,changes) {
   link.download='PMT-changes-'+run+'-'+effective+'.csv'
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+
+export function DepartureHandoff({ run, effective, changes, navigate }) {
+  const routes = new Map(changes.map(row => [row.receiving_run + '/' + row.owner, row]))
+  return <>
+    <div className="filterbar">
+      {[...routes].map(([key,row]) => {
+        const label = 'Run #' + row.receiving_run + ' · ' + row.replacement + ' · PMT #' + row.owner
+        if (row.receiving_status !== 'published') return <span key={key}>{label} · Review the {row.receiving_status} schedule separately.</span>
+        return <Button key={key} onClick={() => navigate('Published schedules', String(row.receiving_run),
+          {route:{progress:true,employee:String(row.owner)}})}>
+          {routes.size === 1 && String(row.receiving_run) === String(run) ? 'Review updated route' : 'Review updated route · ' + label}
+        </Button>
+      })}
+      <Button onClick={()=>downloadHandoff(run,effective,changes)}>Download changes only</Button>
+    </div>
+    Handoff reflects the confirmed revision. Check the updated route before dispatch.
+  </>
 }
 
 export default function DepartureReview({ workspace, run, effective, initial, reviewRange, navigate, onExpired, refreshed }) {
@@ -59,7 +77,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
         ...(apply && {confirm:true,signature:result.signature}),
       })
       if (apply) {
-        refreshed(data.moved,new Set(result.changes.map(row => row.owner)),data.withdrawn,result.changes,effective)
+        refreshed(data.moved,data.withdrawn,result.changes,effective)
         setResult(null); setSelected([])
       } else {
         setResult(data); setSelected(ids); setPage(1)
@@ -158,7 +176,10 @@ export default function DepartureReview({ workspace, run, effective, initial, re
               prior_miles:'Miles before',miles:'Miles after',change:'Change in miles'}}/>
           <p>Distances connect consecutive stores in this run by straight line, within each day or monthly list. Missing coordinates leave the estimate unavailable. Home trips and road travel are excluded.</p>
           <p>{result.rows.length-result.changes.length} reviewed visits excluded · {result.untouched.length} untouched technicians in this run{result.untouched.length?' · '+result.untouched.join(', '):''}</p>
-          <Grid id="id" rows={result.changes.map(row => ({...row,date:visitDate(row.date,row.month_only),orders:row.orders.join(', '), other:row.other.join(' · ')}))} columns={{action:'Action',id:'Visit',store:'Store',technician:'From',replacement:'To',date:'Original date',orders:'Outstanding orders',other:'Keep existing stop',
+          <Grid id="id" rows={result.changes.map(row => ({...row,date:visitDate(row.date,row.month_only),
+            receiving_date:row.survivor ? visitDate(row.retained_date,row.retained_month_only) : visitDate(row.date,row.month_only),
+            orders:row.orders.join(', '), other:row.other.join(' · ')}))} columns={{action:'Action',id:'Visit',store:'Store',technician:'From',replacement:'To',date:'Scheduled date',
+            receiving_run:'Receiving run',receiving_visit:'Receiving visit',receiving_date:'Receiving date',orders:'Outstanding orders',other:'Keep existing stop',
             stop:'Original stop',proposed_stop:'New stop',before:'Receiver before',after:'Receiver after',target:'Monthly target'}}/>
           {result.changes.some(row => row.survivor) && <p role="alert">Confirm that the retained visits cover every listed order. Withdrawal marks the original visit superseded. Leave split visits and separate returns out of this selection.</p>}
           <p>Applying saves a snapshot and revises this published schedule. Ownership and other visits remain unchanged.</p>

@@ -302,21 +302,35 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
                       survivor=survivor.id if survivor else None, releases=info["releases"],
                       before=capacity[key], target=limit)
         if old.id in withdraw and survivor:
-            record.update(action="Withdraw duplicate", retained_date=survivor.schedule_date.isoformat(), retained_month_only=month_only(survivor),
-                          proposed_stop=survivor.sequence_number, after=capacity[key])
+            record.update(action="Withdraw duplicate", retained_date=survivor.schedule_date.isoformat(),
+                          retained_month_only=month_only(survivor), proposed_stop=survivor.sequence_number,
+                          receiving_run=survivor.run, receiving_visit=survivor.id,
+                          receiving_status=survivor.run_status.strip().lower())
             changes.append(record)
         if old.id in selected and state == "Ready to schedule":
             if not monthly:
                 daily[old.owner,old.schedule_date] += 1
             capacity[key] += 1
             last[key] += 1
-            record.update(action="Move visit", proposed_stop=last[key], after=capacity[key])
+            record.update(action="Move visit", proposed_stop=last[key], after=capacity[key],
+                          receiving_run=run.id, receiving_visit=old.id, receiving_status="published")
             changes.append(record)
         reviewed.append(record)
     if len(changes) != len(selected) + len(withdraw):
         missing = selected.union(withdraw).difference(row["id"] for row in changes)
         reasons = [f"Store {r['store']} · {r['reason'] or r['state']}" for r in reviewed if r["id"] in missing]
         raise ValueError("The selected visits no longer fit or need review. Scan again. " + " | ".join(reasons[:8]))
+    # A retained stop can belong to a different month and published plan.
+    retained_runs = {c["receiving_run"] for c in changes if c["survivor"]}
+    if retained_runs:
+        limits = {r.id: (published_targets(r.notes), r.default_monthly_target) for r in session.execute(text("""
+            select id, notes, default_monthly_target from pmt_schedule_runs where id=any(:ids)
+        """), {"ids": sorted(retained_runs)})}
+        for change in changes:
+            if change["survivor"]:
+                key = change["owner"], change["retained_date"][:7]
+                overrides, default = limits[change["receiving_run"]]
+                change.update(before=initial[key], after=capacity[key], target=overrides.get(str(key[0]), default))
     impact = route_impact(run, by_store, changes, departing, staff, initial, targets) if changes else []
     untouched = sorted(name for person,name in staff.items() if person not in {r["employee"] for r in impact})
     survivors = {c["survivor"] for c in changes}
@@ -331,7 +345,9 @@ def apply_departure(session, run, review, actor, effective):
     changes = review["changes"]
     ids = [row["id"] for row in changes]
     track_schedule_changes(session, "Reassign remaining PMT work", pmt_run=[run.id])
-    create_pmt_reconciliation_snapshots(session, ids, f"Effective {effective}", actor=actor)
+    snapshots = create_pmt_reconciliation_snapshots(session, ids, f"Effective {effective}", actor=actor)
+    if snapshots != 1:
+        raise ValueError("Could not preserve the published schedule. No changes were saved.")
     items = {item.id:item for item in session.scalars(select(ScheduleItem).where(ScheduleItem.id.in_(ids)))}
     withdrawn = 0
     for row in changes:

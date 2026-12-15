@@ -2603,7 +2603,10 @@ def departure_response(request, payload):
             return safe_json(review)
         if not ids or payload.get("signature") != review["signature"]:
             raise ApiError(409, "A current preview is required. Scan again.")
-        result = apply_departure(session, run, review, actor["username"], effective)
+        try:
+            result = apply_departure(session, run, review, actor["username"], effective)
+        except ValueError as exc:
+            raise ApiError(409, str(exc)) from None
         session.commit()
         return safe_json(result)
 

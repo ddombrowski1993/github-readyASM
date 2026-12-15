@@ -15684,6 +15684,67 @@ def test_departure_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "departure.cjs")
 
 
+def seed_departure_receiving_run(engine):
+    seed_departure(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,
+                                          status,schedule_mode,notes,created_at,updated_at)
+            values ('May coverage','2035-05-01','2035-06-30',2,6,'Published','Monthly store list only',
+                    'Original plan' || chr(10) || 'Monthly PMT targets: {"2": 4}',now(),now());
+            update schedule_items set pmt_schedule_run_id=3 where id=11;
+        """)
+
+
+def test_departure_receiving_run(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_departure_receiving_run(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member", password="test-password")).is_success
+        body = dict(employee=1, effective="2035-02-03", selected=[8], withdraw=[5])
+        preview = client.post(path,json=body).json()
+        kept, moved = preview["changes"]
+        assert (kept["before"],kept["after"],kept["target"]) == (3,3,4)
+        assert (kept["receiving_run"],kept["receiving_visit"],kept["retained_month_only"]) == (3,11,True)
+        assert (moved["receiving_run"],moved["receiving_visit"]) == (1,8)
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pmt_schedule_runs set notes=null where id=3")
+        assert client.post(path,json=dict(body,confirm=True,signature=preview["signature"])).status_code == 409
+        preview = client.post(path,json=body).json()
+        assert preview["changes"][0]["target"] == 6
+        with monkeypatch.context() as patch:
+            patch.setattr("src.react_pmt_departure.create_pmt_reconciliation_snapshots", lambda *args, **kwargs: 0)
+            blocked = client.post(path,json=dict(body,confirm=True,signature=preview["signature"]))
+            assert blocked.status_code == 409 and "No changes were saved" in blocked.text
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""
+                select id,employee_id,status from fp_member.schedule_items where id in (5,8) order by id
+            """)).all() == [(5,1,"Scheduled"),(8,1,"Scheduled")]
+            assert not conn.scalar(text("select count(*) from fp_member.audit_log where action_type='PMT duplicate withdrawn'"))
+        saved = client.post(path,json=dict(body,confirm=True,signature=preview["signature"]))
+        assert saved.json() == {"moved":1,"withdrawn":1,"run":1}
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""
+                select id,employee_id,pmt_schedule_run_id,status from fp_member.schedule_items
+                where id in (5,8,11) order by id
+            """)).all() == [(5,1,1,"Superseded"),(8,2,1,"Scheduled"),(11,2,3,"Scheduled")]
+            audit = conn.scalar(text("""select description::jsonb->'decision' from fp_member.audit_log
+                where action_type='PMT duplicate withdrawn' and record_id=5"""))
+            assert audit["receiving_run"] == 3 and audit["receiving_visit"] == 11
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_departure_receiving_run_browser(api_environment, monkeypatch):
+    seed_departure_receiving_run(api_environment)
+    monkeypatch.setenv("FIELD_PLANNER_CROSS_RUN_HANDOFF","1")
+    run_browser_workflow(monkeypatch, "departure.cjs")
+
+
 def test_departure_duplicate_withdrawal(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
