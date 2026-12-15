@@ -3,10 +3,10 @@ import React, { useState } from 'react'
 import { api, Pending, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
 
-export default function EmployeeTeams({ workspace, onExpired, calibration = false }) {
+export default function EmployeeTeams({ initialQuery, workspace, onExpired, calibration = false }) {
   const path = 'workspaces/' + workspace + '/employee-teams'
   const [revision, setRevision] = useState(0)
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialQuery||'')
   const [editing, setEditing] = useState(null)
   const [folded, collapse] = useState(false)
   const dirty = React.useRef(false)

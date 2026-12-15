@@ -269,12 +269,12 @@ function Compare({filters,change}){
   </details>
 }
 
-export default function GpsActivity({workspace,name,onExpired}){
+export default function GpsActivity({workspace,name,onExpired,initial}){
   const base='workspaces/'+workspace+'/gps/'
   const [revision,reload]=useState(0)
   const modules=useContext(Availability)
   const {data:config,error}=useResource(base+'options?rev='+revision,onExpired,true)
-  const [current,set]=useState({tab:0,filters:{service:'PMT'}})
+  const [current,set]=useState({tab:0,filters:{service:'PMT',...(initial?.vehicle?{profile:initial.profile,vehicle:initial.vehicle}:{})}})
   const [stack,save]=useState([])
   const {tab}=current
   if(error||!config)return <Pending error={error}/>
@@ -282,7 +282,7 @@ export default function GpsActivity({workspace,name,onExpired}){
   const profiles=config.profiles
   const profile=profiles[current.filters.profile]?current.filters.profile:Object.keys(profiles)[0]
   const source=profiles[profile]
-  const {start,end}=source?available(source,''):{}
+  const {start,end}=source?available(source,current.filters.start?'':current.filters.vehicle||''):{}
   const latest = end && start && start.slice(0,7)!==end.slice(0,7) ? end.slice(0,7)+'-01' : start
   const filters={...current.filters,profile,start:current.filters.start||latest,end:current.filters.end||end}
   const open=r=>{

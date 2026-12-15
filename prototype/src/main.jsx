@@ -1,3 +1,4 @@
+import FieldSearch from './FieldSearch'
 import { ServiceDrafts } from './ServiceDrafts'
 import {mayLeavePage} from './draftGuard'
 import { Availability, pageKey, label as moduleLabel } from './availability'
@@ -460,7 +461,7 @@ function App() {
         <button className="nav-link" title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}><ChevronsLeft size={19} /><span>{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span></button></div>
     </aside>
     <div className="main-area" inert={mobile ? '' : undefined}>
-      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" aria-controls="main-sidebar" aria-expanded={mobile} onClick={() => { setProfile(false); setMobile(true) }} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions"><div className="top-workspace"><Select label="Workspace" value={workspace} options={workspace ? workspaces : [{label:'Select workspace',value:''},...workspaces]} onChange={switchArea} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile" onKeyDown={event => {
+      <header className="topbar"><div className="breadcrumbs"><IconButton icon={Menu} className="icon-button mobile-menu" label="Open navigation" aria-controls="main-sidebar" aria-expanded={mobile} onClick={() => { setProfile(false); setMobile(true) }} /><span>Workspace</span><span className="slash">/</span><b>{title}</b></div><div className="top-actions">{workspace && !standalone && <FieldSearch key={workspace} workspace={workspace} session={session} navigate={navigate} onExpired={expire}/>}<div className="top-workspace"><Select label="Workspace" value={workspace} options={workspace ? workspaces : [{label:'Select workspace',value:''},...workspaces]} onChange={switchArea} /></div><IconButton icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme} /><div className="profile" onKeyDown={event => {
         if (profile && event.key === 'Escape') {
           setProfile(false)
           event.currentTarget.querySelector('.profile-trigger').focus()
@@ -507,7 +508,7 @@ function App() {
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'GPS Activity & Store Visits' && <Suspense fallback={<p role="status">Loading GPS activity…</p>}>
-          <GpsActivity key={workspace} workspace={workspace} name={workspaceName} onExpired={expire} />
+          <GpsActivity initial={context} key={context?.searchId || workspace} workspace={workspace} name={workspaceName} onExpired={expire} />
         </Suspense>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
           <WorkspaceSettings key={workspace} workspace={workspace} onExpired={expire} navigate={navigate}
@@ -534,7 +535,7 @@ function App() {
             }}
             openArea={id => { if(navigate('dashboard')) setWorkspace(id) }} />
         </Suspense>}
-        {(page === 'Employees' || page === 'Stores') && <LiveDirectory ownWorkspace={String(session.user.id) === String(workspace)} name={workspaceName} navigate={navigate} key={workspace + page} workspace={workspace}
+        {(page === 'Employees' || page === 'Stores') && <LiveDirectory ownWorkspace={String(session.user.id) === String(workspace)} name={workspaceName} navigate={navigate} key={workspace + page + (context?.searchId||'')} workspace={workspace}
           initial={context} rememberView={rememberView} keepDirectory={keepDirectory}
           kind={page.toLowerCase()} role={session.user.role} onExpired={expire} />}
         {page === 'PMT Monthly Scheduler' && <Suspense fallback={<p role="status">Loading scheduler…</p>}>
@@ -564,20 +565,20 @@ function App() {
           <ViewSchedule keepView={keepDirectory} key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
             initial={context} rememberView={rememberView} />
         </Suspense>}
-        {page === 'Published schedules' && <PublishedSchedules key={workspace} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
+        {page === 'Published schedules' && <PublishedSchedules key={context?.searchId || workspace} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
         {page === 'Areas & Maps' && <ServiceDrafts key={workspace}><WorkspaceMap navigate={navigate} workspace={workspace} role={session.user.role}
           initialLayer={context?.layer || context?.view} showCoverage={Boolean(context?.layer)} rememberView={rememberView} onExpired={expire} /></ServiceDrafts>}
-        {page === 'equipment' && <EquipmentReporting navigate={navigate} key={workspace} workspace={workspace} onExpired={expire}
+        {page === 'equipment' && <EquipmentReporting navigate={navigate} key={context?.searchId || workspace} workspace={workspace} onExpired={expire}
           initial={context} rememberView={rememberView} />}
-        {page === 'Work Order Analytics' && <WorkOrderRegister key={workspace} workspace={workspace}
+        {page === 'Work Order Analytics' && <WorkOrderRegister initialQuery={context?.query} key={context?.searchId || workspace} workspace={workspace}
           initial={context?.view} rememberView={rememberView} onExpired={expire} />}
         {page === 'Help' && <Suspense fallback={<p role="status">Loading guide…</p>}>
-          <Help key={page} navigate={navigate} role={session.user.role} playbook={context?.playbook} />
+          <Help key={context?.searchId || page} topic={context?.topic} navigate={navigate} role={session.user.role} playbook={context?.playbook} />
         </Suspense>}
         {page === 'Call-Off & PTO' && <Suspense fallback={<p role="status">Loading attendance…</p>}>
           <Attendance key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />
         </Suspense>}
-        {operations[page] && <OperationsRegister key={workspace + page} workspace={workspace} register={operations[page]}
+        {operations[page] && <OperationsRegister key={workspace + page + (context?.searchId||'')} workspace={workspace} register={operations[page]}
           role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />}
         {page === 'Site Visits' && <Suspense fallback={<div className="panel">Loading site visits…</div>}>
           <SiteVisits key={workspace} workspace={workspace} role={session.user.role} onExpired={expire} initial={context} rememberView={rememberView} />

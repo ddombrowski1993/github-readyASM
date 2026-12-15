@@ -2858,6 +2858,18 @@ def map_edit_transaction(request, data):
         return JSONResponse(result)
 
 
+def field_search(request):
+    from src.react_search import search
+    actor,slug,schema = workspace_context(request)
+    with workflows.workspace_session(request.app.state.engine,schema) as session:
+        try:
+            rows = search(session,request.path_params["workspace"],slug,request.state.modules,
+                          request.query_params.get("q","").strip())
+        except ValueError as exc:
+            raise ApiError(400,str(exc)) from None
+    return safe_json({"rows":rows, "modules":request.state.modules})
+
+
 async def support_directory(request):
     data = None
     if request.method == "POST":
@@ -5366,6 +5378,7 @@ def create_app(frontend=None):
         Route("/api/workspaces/{workspace}/undo", undo_write, methods=["POST"]),
         Route("/api/workspaces/{workspace}/employee-homes", missing_employee_homes),
         Route("/api/workspaces/{workspace}/employee-homes/{record:int}", employee_home_write, methods=["POST"]),
+        Route("/api/workspaces/{workspace}/search", field_search),
         Route("/api/workspaces/{workspace}/support", support_directory, methods=["GET","POST"]),
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile),
         Route("/api/workspaces/{workspace}/employee-profile", employee_profile_write, methods=["POST"]),

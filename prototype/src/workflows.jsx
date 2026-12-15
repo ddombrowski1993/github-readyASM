@@ -57,9 +57,9 @@ export function Pager({ page, total, setPage, size = 25, allowJump = false }) {
   </div></div>
 }
 
-function useSearch() {
-  const [text, setText] = useState('')
-  const [search, setSearch] = useState('')
+function useSearch(initial='') {
+  const [text, setText] = useState(initial)
+  const [search, setSearch] = useState(initial)
   useEffect(() => {
     const timer = setTimeout(() => setSearch(text), 250)
     return () => clearTimeout(timer)
@@ -958,10 +958,10 @@ const orderSections = {
   history:'Upload history',settings:'Duration settings'
 }
 
-export function WorkOrderRegister({ workspace, onExpired, initial, rememberView }) {
+export function WorkOrderRegister({ initialQuery, workspace, onExpired, initial, rememberView }) {
   const [jump,setJump]=useState(null)
   const landing=useRef(Object.hasOwn(orderSections,initial)?initial:'')
-  const [text, setText, query] = useSearch()
+  const [text, setText, query] = useSearch(initialQuery)
   const [page, setPage] = useState(1)
   const [size, setSize] = useState('50')
   const [draft, setDraft] = useState({})
@@ -1866,7 +1866,7 @@ function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExp
   const [openOnly, setOpenOnly] = useState(Boolean(initial?.openOnly))
   const ordersPanel = useRef(null)
   const [dispatch, setDispatch] = useState(initial?.dispatchMonth || '')
-  const focusOrders = useRef(Boolean(initial?.technician || initial?.dispatchMonth))
+  const focusOrders = useRef(Boolean(initial?.order || initial?.technician || initial?.dispatchMonth))
   function resetOrders() {
     setDispatch('')
     setAssignee('')
@@ -1881,7 +1881,7 @@ function EquipmentSnapshot({ referenceRevision, base, snapshot, snapshots, onExp
   const [storeLookup, setStoreLookup] = useState(null)
   const [reportPreset, setReportPreset] = useState(null)
   const reportPanel = useRef(null)
-  const [text, setText, query] = useSearch()
+  const [text, setText, query] = useSearch(initial?.order)
   const [page, setPage] = useState(1)
   const [rank, setRank] = useState('Highest completion')
   const releaseFilters = release ? { release_month: release.month, reported_technician: release.technician } : dispatch ? { dispatch_month: dispatch } : {}

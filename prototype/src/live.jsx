@@ -601,7 +601,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
     {!planning && notice && <p role="status">{notice}</p>}
     {managed && (employees ? <ManagedEmployees onExpired={onExpired} /> : <ManagedStores key={area} owner={area} onOwners={setOwners} onExpired={onExpired} />)}
     {teamsMounted && <div hidden={!showTeams}>
-      <Suspense fallback={<Pending />}><EmployeeTeams workspace={workspace} onExpired={onExpired} /></Suspense>
+      <Suspense fallback={<Pending />}><EmployeeTeams initialQuery={initial?.query} workspace={workspace} onExpired={onExpired} /></Suspense>
     </div>}
     {browsing && <div className="filterbar">
       {!inactiveEmployees && <Button variant="primary" aria-expanded={formVisible && !edit?.id}

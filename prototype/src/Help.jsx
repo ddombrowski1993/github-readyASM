@@ -16,9 +16,9 @@ function Article({section,navigate,close}) {
   </div>
 }
 
-export default function Help({navigate,role,playbook,page,close}) {
+export default function Help({topic,navigate,role,playbook,page,close}) {
   const enabled = useEnabled()
-  const [search,setSearch] = useState('')
+  const [search,setSearch] = useState(topic||'')
   const filter=search.trim().toLowerCase()
   const sections=content.sections.filter(item=>
     (!item.module || (enabled(item.module) && permitted({user:{role}},item.module))) &&

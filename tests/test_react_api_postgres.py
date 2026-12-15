@@ -15189,3 +15189,57 @@ def test_support_directory(api_environment):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
 def test_support_browser(api_environment,monkeypatch):
     run_browser_workflow(monkeypatch,"support.cjs")
+
+
+def test_field_search(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from time import perf_counter
+
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update employees set home_address='Sensitive lane';
+            insert into stores(store_number,active,created_at,updated_at)
+            select (2000+i)::text,true,now(),now() from generate_series(1,501) i;
+            insert into equipment_reporting_work_orders
+            select 1,'Fixture-'||i,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders cross join generate_series(1,100001) i where wo='WO-open'
+        """)
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.get(base+"search?q=101").status_code == 401
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        assert client.get("/api/workspaces/4/search?q=101").status_code == 403
+        assert client.post(base+"support",json=dict(kind="Warehouse",name="Parts",number="101",notes="Sensitive lane")).is_success
+        def search(q):
+            response = client.get(base+"search",params={"q":q})
+            assert response.is_success
+            return response.json()["rows"]
+        assert {r["kind"] for r in search("101") if r["exact"]} == {"Store","Warehouse"}
+        assert not search("Sensitive") and not search("%")
+        assert search("Field Tech")[0]["kind"] == "Employee"
+        assert search("January cycle")[0]["kind"] == "PMT schedule"
+        start=perf_counter()
+        assert search("Fixture-100001")[0]["exact"]
+        assert len(search("Fixture-")) == 6
+        print("100k exact + broad search seconds",round(perf_counter()-start,3))
+        with api_environment.begin() as conn:
+            conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
+                         {"v":'{"Employees":false,"equipment":false}'})
+        assert [r["kind"] for r in search("101") if r["exact"]] == ["Store"]
+        assert not any(r["kind"]=="Warehouse" for r in search("101"))
+        assert not search("Fixture-")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_search_browser(api_environment,monkeypatch):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        assert client.post("/api/workspaces/3/support",json=dict(kind="Warehouse",name="Parts depot",number="101")).is_success
+    run_browser_workflow(monkeypatch,"search.cjs")

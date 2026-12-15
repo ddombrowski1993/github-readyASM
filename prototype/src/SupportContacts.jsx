@@ -11,9 +11,9 @@ function Contact({row}) {
   return <>{row.name}{!row.active && ' · Archived'} {row.phone && <a href={'tel:'+row.phone}>{row.phone}</a>} {row.email && <a href={'mailto:'+row.email}>{row.email}</a>}</>
 }
 
-function Card({row,edit}) {
+function Card({row,edit,selected}) {
   const [copied,notify] = useState('')
-  return <details className="panel">
+  return <details className="panel" open={selected || undefined}>
     <summary>{row.kind} {row.number} · {row.name} · {row.role || row.coverage || row.area}{!row.active && ' · Archived'}</summary>
     <p><Contact row={row}/></p>
     {address(row) && <p>{address(row)} <Button onClick={async()=>{
@@ -123,7 +123,7 @@ export default function SupportContacts({workspace,onExpired,employee,initial}) 
           {Object.keys(kinds).map(key=><Button key={key} onClick={()=>{notify('');edit({kind:key})}}>Add {kinds[key]}</Button>)}
         </div>}
         {employee && !rows.some(r=>r.kind==='RMT'&&r.coverage==='Primary') && <p>No current primary RMT is linked to this employee or team.</p>}
-        {rows.map(r=><Card row={r} key={r.id} edit={!employee && edit}/>)}
+        {[...rows].sort((a,b)=>Number(b.id===initial)-Number(a.id===initial)).map(r=><Card selected={r.id===initial} row={r} key={r.id} edit={!employee && edit}/>)}
         {!rows.length && <p>No matching support contacts.</p>}
       </>}
       {message && <p role="status">{message}</p>}
