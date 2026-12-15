@@ -143,6 +143,8 @@ def revision(session, review, data, actor):
                     employee=owner.id, technician=owner.full_name, team=owner.team, date=day.isoformat(),
                     before=len(month), after=len(month)+int(not target), limit=capacity, stop=sequence,
                     existing=applied["existing"] if correction else target.id if target else None, decision=row["last"], reason=details["reason"])
+    if proposal["existing"]:
+        proposal["retained"] = row["visits"][0].get("retained", [])
     signature = sha256(json.dumps([review["revision"], proposal, [dict(i) for i in month]],
                                   default=str,sort_keys=True).encode()).hexdigest()
     if data.get("confirm") is not True:
@@ -184,7 +186,8 @@ def resolve_closed(session, review, row, target, run, details, data, actor):
     proposal = dict(run=run.id, source_run=review["run"], store=row["store"], target=target.id,
                     date=target.schedule_date.isoformat(), technician=details["applied"]["technician"],
                     stop=target.sequence_number, orders=details["orders"], reason=details["reason"],
-                    correction=row["correction"], snapshot=review["source"]["id"])
+                    correction=row["correction"], snapshot=review["source"]["id"],
+                    retained=[] if withdraw else row["visits"][0].get("retained",[]))
     signature = sha256(json.dumps([review["revision"], proposal, str(target.updated_at), str(run.updated_at)],
                                   sort_keys=True).encode()).hexdigest()
     if data.get("confirm") is not True:
@@ -203,7 +206,8 @@ def resolve_closed(session, review, row, target, run, details, data, actor):
         values (:month,:snapshot,:run,:store,:action,cast(:details as jsonb),:actor)
     """),dict(month=review["period"]+"-01",snapshot=review["source"]["id"],run=review["run"],
               store=row["store_id"],action="Return" if withdraw else "Combine",
-              details=json.dumps(dict(details,resolved=row["correction"])),actor=actor))
+              details=json.dumps(dict(details,resolved=row["correction"],
+                                     applied=dict(details["applied"], retained=proposal["retained"]))),actor=actor))
     session.add(AuditLog(action_type="PMT return corrected",table_name="schedule_items",record_id=target.id,
                          description=json.dumps(dict(actor=actor,**proposal))))
     return dict(saved=True,target=target.id)

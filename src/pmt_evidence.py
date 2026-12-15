@@ -106,16 +106,23 @@ def schedule_evidence(session, run, history, show_review=True):
     evidence, incomplete = release_evidence(session, history)
     records = events(session, history[0])
     finals, labels = action_labels(session, history[0], records)
-    confirmed, decisions = latest_decisions(records)
+    confirmed, decisions = latest_decisions(records, include_detached=True)
     links = {}
     by_id = {r["schedule_item_id"]:r for r in rows}
     # Resolve linked originals in one scoped read. A marker by itself never grants dispatch.
-    remote_ids = [e.details["visit"] for e in decisions.values() if e.run_id != run["id"]
-                  and (e.details.get("applied") or {}).get("run") == run["id"]]
+    remote_ids = []
+    for event in decisions.values():
+        destination = (event.details.get("applied") or {}).get("run")
+        if destination and destination != event.run_id:
+            if destination == run["id"]:
+                remote_ids.append(event.details["visit"])
+            elif event.run_id == run["id"]:
+                remote_ids.append(event.details["target"])
     remote = {}
     if remote_ids:
         remote = {item.id:item for item in session.execute(text("""
-            select i.id, i.store_id, i.employee_id, i.schedule_date::text as schedule_date, r.id as run
+            select i.id, i.store_id, i.employee_id, i.schedule_date::text as schedule_date, r.id as run,
+                   i.schedule_source, i.status
             from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
             where i.id=any(:ids) and i.work_type='PMT' and lower(trim(r.status))='published'
               and lower(trim(i.status)) in ('scheduled','needs rescheduled','rescheduled','rain delay',
@@ -124,29 +131,44 @@ def schedule_evidence(session, run, history, show_review=True):
     for (period,store), event in decisions.items():
         details = event.details
         proposal = details.get("applied")
-        target = by_id.get(details.get("target"))
+        if not proposal or run["id"] not in (event.run_id, proposal["run"]):
+            continue
         local = event.run_id == run["id"]
+        receiving = proposal["run"] == run["id"]
+        target = (by_id if receiving else remote).get(details.get("target"))
         original = (by_id if local else remote).get(details["visit"])
-        if (not proposal or not target or not original or visits[store] != (2 if local else 1)
-                or event.snapshot_id != history[0]["id"] or proposal["run"] != run["id"]
-                or (not local and original["run"] != event.run_id)
+        if (not target or not original or visits[store] != (2 if local and receiving else 1)
+                or event.snapshot_id != history[0]["id"]
+                or not receiving and target["run"] != proposal["run"]
+                or not local and original["run"] != event.run_id
                 or proposal.get("original_employee",original["employee_id"]) != original["employee_id"]
                 or period not in finals or details["final"] != confirmed[period].id
-                or target["schedule_source"] != details["marker"] or target["store_id"] != store
+                or target["schedule_source"] != (details.get("prior_source") if details.get("resolved") else details["marker"])
+                or target["store_id"] != store
                 or original["store_id"] != store or target["employee_id"] != proposal["employee"]
                 or target["schedule_date"][:10] != proposal["date"]
                 or original["schedule_date"][:10] != details["scheduled"]):
             continue
-        links[details["target"]] = details
-        links[details["visit"]] = details
+        if receiving:
+            links[details["target"]] = details
+        if local:
+            links[details["visit"]] = details
     for row in rows:
         number = store_number(row["store_number"])
         orders = sorted(evidence.get(number, {}).values(), key=lambda o: o["wo"]) if number else []
         link = links.get(row["schedule_item_id"])
         targeted = link and row["schedule_item_id"] == link["target"]
         if targeted:
-            orders = [o for o in orders if o["wo"] in link["orders"]]
+            attached = set() if link.get("resolved") else set(link["orders"])
+            retained = set(link["applied"].get("retained", []))
+            # The receiving stop's own release remains distinct from the approved return.
+            # An unrelated open order cannot inherit approval from a different release.
+            receiving = row["schedule_date"][:7]
+            combined = link["applied"]["existing"] and receiving > link["scheduled"][:7]
+            orders = [o for o in orders if o["wo"] in attached or combined and o["release"] == receiving]
             row["covered_visit"] = link["visit"]
+        elif link and link["applied"]["existing"] and link["applied"]["date"][:7] > link["scheduled"][:7]:
+            orders = [o for o in orders if o["release"] != link["applied"]["date"][:7]]
         day = (row["original_schedule_date"] or row["schedule_date"])[:10]
         reason = None
         if not number or directory[number] != 1:
@@ -177,10 +199,15 @@ def schedule_evidence(session, run, history, show_review=True):
             if order["status"] in (CANCELLED, CLOSED):
                 continue
             action = labels.get((row["store_id"], order["release"], order["wo"]))
-            if targeted and action == "Already planned":
+            if action == "Already planned" and not link:
+                event = decisions[order["release"],row["store_id"]]
+                action = "Review correction" if event.details.get("applied") else "Proposed link"
+            if targeted and order["wo"] in attached and action == "Already planned":
                 action = None
-            if order.get("reopened") and not action and not targeted:
+            elif order.get("reopened") and not action:
                 action = "Review correction"
+            elif targeted and not action and order["wo"] not in attached | retained:
+                action = "Review receiving release"
             if action and not show_review:
                 action = "Held for review"
             row["outstanding"].append({**order, "action":action} if action else order)
@@ -257,17 +284,23 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
     import pandas as pd
 
     groups = defaultdict(list)
-    for row in rows:
+    selected = [row for row in rows
+                if (not start or row["schedule_date"][:10] >= start.isoformat())
+                and (not end or row["schedule_date"][:10] <= end.isoformat())
+                and (not employee or str(row["employee_id"]) == employee)]
+    # Show each linked order once when both visits are selected. The original
+    # still shows its coverage when the receiving visit is outside this view.
+    covered = {(r["covered_visit"], item["release"], item["wo"])
+               for r in selected if r.get("covered_visit") for item in r["outstanding"]}
+    for row in selected:
         day = row["schedule_date"][:10]
-        if (start and day < start.isoformat()) or (end and day > end.isoformat()):
-            continue
-        if employee and str(row["employee_id"]) != employee:
-            continue
         if row["progress"] == "Complete":
             continue
         group = ("Review exceptions" if row["reason"] else "No applicable work" if not row["eligible"]
                  else "Confirmed open work")
         for item in row["outstanding"] or [{}]:
+            if (row["schedule_item_id"], item.get("release"), item.get("wo")) in covered:
+                continue
             action = item.get("action")
             section = action if action in ("Deferred", "Already planned", "Approved return") else (
                 "Review exceptions" if action else group)
@@ -277,7 +310,10 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
                                       equipment=item.get("equipment"), outcome=item.get("status"),
                                       reason=action or row["reason"], source=item.get("source", source["id"]),
                                       prior_technician=row.get("prior_technician"), current_owner=row["assigned_technician"],
-                                      next_visit=(row.get("next_visit") or {}).get("date")))
+                                      next_visit=(row.get("next_visit") or {}).get("date"),
+                                      original_visit=row.get("covered_visit"),
+                                      next_technician=(row.get("next_visit") or {}).get("technician"),
+                                      next_run=(row.get("next_visit") or {}).get("run")))
     if not employee:
         for number, orders in unmatched.items():
             for item in sorted(orders.values(), key=lambda o: o["wo"]):

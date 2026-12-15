@@ -31,13 +31,13 @@ def events(session, source):
     """), source).mappings().all()
 
 
-def latest_decisions(records):
+def latest_decisions(records, *, include_detached=False):
     finals, decisions = {}, {}
     for event in records:
         period = event.release_month.isoformat()[:7]
         if event.action == "Final":
             finals[period] = event
-        elif event.details.get("resolved"):
+        elif event.details.get("resolved") and not (include_detached and event.action=="Combine"):
             decisions.pop((period,event.store_id), None)
         else:
             decisions[period, event.store_id] = event
@@ -138,6 +138,12 @@ def review_data(session, run, identifier, month):
                        available=bool(v.active and v.state.strip().lower() == "published" and v.schedule_date > source["date"]
                                       and v.schedule_date >= date.today() and normalize_schedule_status(v.status) in ("scheduled","rescheduled")))
                   for v in candidates]
+        for visit in visits:
+            # A combined stop keeps its own release. Never infer coverage for intervening months.
+            receiving = visit["date"][:7]
+            if receiving > day[:7]:
+                visit["retained"] = sorted(o["wo"] for o in evidence.get(number,{}).values()
+                                           if o["release"] == receiving and o["status"] in OPEN)
         if counts[store] and day > source["date"].isoformat():
             continue  # Shown under the original visit as subsequent coverage.
         category = ("Awaiting evidence" if summary["reason"] else "Excluded" if not summary["eligible"] else

@@ -189,6 +189,7 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
       <p>Source run #{plan.source_run} · Revises published run #{plan.run}</p>
       <p>{correction ? correction+' · Visit #'+row.previous.target : plan.existing ? 'Add to visit #' + plan.existing : 'Add one return'} · {plan.technician} · {plan.monthly?plan.date.slice(0,7):plan.date} · Stop {plan.stop}</p>
       <p>{plan.correction ? 'Resolved orders' : 'Outstanding orders only'} · {plan.orders.join(', ')}</p>
+      {!!plan.retained?.length && <p>Existing release at this stop · {plan.retained.join(', ')}. Holds still apply.</p>}
       {correction && <p>Report #{data.source.id} · {plan.reason}</p>}
       {plan.correction ? <p>{plan.correction==='Withdraw return' ? 'One fewer scheduled visit.' : 'Visit count unchanged.'} A recovery snapshot will be saved.</p> :
         <p>Monthly stops {plan.before} → {plan.after} · Target {plan.limit} · Travel estimate unavailable</p>}

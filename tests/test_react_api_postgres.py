@@ -15239,7 +15239,15 @@ def test_reconfirm_reopened_return(api_environment):
     check_targeted_revision(api_environment,False,cross_run=True,reopen=True)
 
 
-def check_targeted_revision(api_environment, combine, dated=False, cross_run=False, reopen=False):
+def test_combined_release_scope(api_environment):
+    check_targeted_revision(api_environment,True,other_release=True)
+
+
+def test_combined_release_other_run(api_environment):
+    check_targeted_revision(api_environment,True,cross_run=True,other_release=True)
+
+
+def check_targeted_revision(api_environment, combine, dated=False, cross_run=False, reopen=False, other_release=False):
     from starlette.testclient import TestClient
     from src.react_api import create_app
     from openpyxl import load_workbook
@@ -15249,6 +15257,16 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
     with api_environment.begin() as conn:
         conn.execute(text("update fp_member.pmt_schedule_runs set schedule_mode=:mode where id=1"),
                      {"mode":"Monthly schedule with daily stops" if dated else "Monthly store list only"})
+    if other_release:
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                set local search_path=fp_member;
+                insert into equipment_reporting_work_orders
+                select 3,'April-102',store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                    raw_status,status,'Ice Maker',priority,vendor,'April',al,ml,regional_director,zone_vp
+                from equipment_reporting_work_orders where snapshot_id=3 and wo='PM-2-12';
+                update equipment_reporting_snapshots set row_count=row_count+1 where id=3
+            """)
     if combine:
         with api_environment.begin() as conn:
             conn.exec_driver_sql("""
@@ -15331,10 +15349,34 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
             assert not client.get(progress).json()["visits"]
             progress = progress.replace("schedules/1/","schedules/3/")
         result = client.get(progress).json()
-        assert [(r["store"],r["orders"]) for r in result["visits"]] == [("102",1)]
+        assert [(r["store"],r["orders"]) for r in result["visits"]] == [("102",1+int(other_release))]
+        if other_release:
+            assert preview["proposal"]["retained"] == ["April-102"]
+            report = progress.split("&dispatch")[0]+"&checklist=1"
+            parts = client.get(report).json()
+            checklist = load_workbook(BytesIO(client.get(report+"&format=xlsx&review="+parts["parts"]["review"]).content))
+            cells = [v for sheet in checklist for record in sheet.iter_rows(min_row=6,values_only=True) for v in record]
+            assert cells.count("April-102")==cells.count("PM-2-12")==1
+            source_report = report.replace("schedules/3/","schedules/1/")+"&employee=1"
+            original = client.get(source_report).json()
+            assert original["groups"]["Already planned"]==1
+            download = client.get(source_report+"&format=xlsx&review="+original["parts"]["review"])
+            planned = list(load_workbook(BytesIO(download.content))["Already planned"].values)
+            assert "Second PMT" in planned[5] and "PM-2-12" in planned[5]
+            if cross_run:
+                with api_environment.begin() as conn:
+                    conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Archived' where id=3")
+                assert "Already planned" not in client.get(source_report).json()["groups"]
+                with api_environment.begin() as conn:
+                    conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Published' where id=3")
+            location = next(r for r in client.get(progress.split("&dispatch")[0]).json()["rows"]
+                            if r["schedule_item_id"]==saved.json()["target"])
+            assert [p["month"] for p in location["periods"]] == ["2027-01","2027-04"]
         book = load_workbook(BytesIO(client.get(progress+"&format=xlsx&review="+result["parts"]["review"]).content))
         values = list(book["Remaining route"].values)
-        assert len(values) >= 6 and "PM-2-12" in values[5]
+        assert any("PM-2-12" in record for record in values[5:])
+        if other_release:
+            assert sum("April-102" in record for record in values[5:])==1
         with api_environment.connect() as conn:
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=1")) == 6-int(cross_run)
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
@@ -15395,7 +15437,7 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
         assert row["decision"] == ("Scheduled orders" if reopen else "Complete")
         assert state["history"][0]["reason"] == payload["reason"]
         visits = client.get(progress.replace("snapshot=3","snapshot="+source)).json()["visits"]
-        assert [v["orders"] for v in visits] == ([1] if reopen else [])
+        assert [v["orders"] for v in visits] == ([1] if reopen or other_release else [])
         with api_environment.connect() as conn:
             status, marker = conn.execute(text("select status,schedule_source from fp_member.schedule_items where id=:id"),
                                           dict(id=saved.json()["target"])).one()
