@@ -2493,7 +2493,8 @@ def pmt_reconciled_schedule_report(request):
             pmt_manage_run_items(snapshot["id"], query=partial(read_query, session=session)), start, end,
         ) if snapshot else None
     if variant == "preview":
-        changed = prepare_schedule_export_view(new, old_lookup=old_schedule_technician_lookup(old) if snapshot else {})
+        changed = prepare_schedule_export_view(new, mode=run.get("schedule_mode"),
+                                               old_lookup=old_schedule_technician_lookup(old) if snapshot else {})
         changes = changed[changed["Change Type"].ne("Unchanged")] if not changed.empty else changed
         return JSONResponse({
             "new": len(new), "changed": len(changes), "old": len(old) if snapshot else 0,
@@ -2503,13 +2504,14 @@ def pmt_reconciled_schedule_report(request):
         raise ApiError(400, "This schedule has no remaining stops from the current month onward.")
     if variant == "updated":
         return Response(
-            updated_schedule_export(new),
+            updated_schedule_export(new, mode=run.get("schedule_mode")),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f'attachment; filename="pmt_updated_schedule_run_{run_id}.xlsx"'},
         )
     return Response(
         reconciliation_schedule_export_workbook_bytes(
             new, old, run_name=run["run_name"], snapshot_name=snapshot["run_name"] if snapshot else "",
+            mode=run.get("schedule_mode"), snapshot_mode=snapshot.get("schedule_mode") if snapshot else None,
         ),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="pmt-reconciled-schedule-{run_id}.xlsx"'},

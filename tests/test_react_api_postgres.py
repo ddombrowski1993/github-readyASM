@@ -15209,7 +15209,7 @@ def test_saved_visit_precision(api_environment):
         session.execute(text("""
             insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
                 pmt_schedule_run_id,work_type,status,schedule_source,rain_delay,created_at,updated_at)
-            values (1,'2027-02-01',1,1,2,1,'PMT','Scheduled','Imported · Month only',false,now(),now()),
+            values (1,'2027-02-01',1,1,2,1,'PMT','Scheduled','Split visit · Month only',false,now(),now()),
                    (1,'2027-03-01',1,1,2,1,'PMT','Scheduled','Superseded · Month only',false,now(),now()),
                    (1,'2027-04-12',1,1,2,1,'PMT','Scheduled','Rebuild removed',false,now(),now())
         """))
@@ -15225,6 +15225,22 @@ def test_saved_visit_precision(api_environment):
         assert scoped["schedule_date"] == "2027-02"
         result = client.get("/api/workspaces/3/equipment/2/compare/1", params=dict(visit_run=3, visit_history=1)).json()
         assert result["changes"][0]["scheduled_visits"] == 2
+        from openpyxl import load_workbook
+        history = "/api/workspaces/3/pmt-reconciliation/1/history"
+        package = client.get(history, params=dict(snapshot=3))
+        assert package.is_success, package.text[:300]
+        book = load_workbook(BytesIO(package.content))
+        for sheet in ("New Normal Schedule", "Old Schedule Snapshot"):
+            header, *visits = book[sheet].values
+            assert visits[0][header.index("schedule_date")].date() == date(2027, 1, 10)
+            assert visits[1][header.index("schedule_date")] == "2027-02"
+        february = [sheet for sheet in book if "Feb" in sheet.title]
+        assert len(february) == 2
+        for sheet in february:
+            header, visit = sheet.values
+            assert visit[header.index("schedule_date")] == "2027-02"
+        updated = client.get(history, params=dict(format="updated"))
+        assert load_workbook(BytesIO(updated.content))["Report"]["A3"].value == "2027-02"
         with api_environment.connect() as conn:
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=3")) == 4
 

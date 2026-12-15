@@ -14,7 +14,7 @@ from src.pmt_planning import (
 )
 from src.pmt_schedule_exports import canonicalize_pmt_export_draft, pmt_excel_output_rows, safe_sheet_name
 from src.pmt_schedule_reader import (
-    duplicate_visits, visit_scope, release_bounds, revised_visit_source, PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, PMT_NON_EDITABLE_RUN_STATUSES, pmt_inactive_source,
+    display_schedule_dates, duplicate_visits, visit_scope, release_bounds, revised_visit_source, PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, PMT_NON_EDITABLE_RUN_STATUSES, pmt_inactive_source,
     PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, clean, ensure_pmt_schedule_columns, month_label, normalize_schedule_status, to_float,
     pmt_active_item_mask, pmt_canceled_item_mask, pmt_completed_item_mask,
 )
@@ -1495,7 +1495,7 @@ def schedule_export_row_color(change_type):
     return ""
 
 
-def prepare_schedule_export_view(df, is_snapshot=False, old_lookup=None):
+def prepare_schedule_export_view(df, is_snapshot=False, old_lookup=None, *, mode=None):
     if df.empty:
         return df
     view = df.copy()
@@ -1521,12 +1521,13 @@ def prepare_schedule_export_view(df, is_snapshot=False, old_lookup=None):
     ]
     sort_columns = [col for col in ["_month_sort", "New Technician", "Previous Technician", "sequence_number", "store_number"] if col in view.columns]
     view = view.sort_values(sort_columns)
+    view = display_schedule_dates(view, mode)
     return view[[col for col in export_columns if col in view.columns]]
 
 
-def updated_schedule_export(rows):
+def updated_schedule_export(rows, *, mode=None):
     """Keep the original updated-schedule columns and literal text on the Report sheet."""
-    rows = current_month_forward_schedule_rows(rows)
+    rows = display_schedule_dates(current_month_forward_schedule_rows(rows), mode)
     columns = [
         "schedule_date", "sequence_number", "technician", "assigned_technician", "store_number",
         "address", "city", "state", "zip", "status", "cycle_label", "schedule_source", "notes",
@@ -1566,7 +1567,7 @@ def ordered_export_months(df):
     if df.empty or "month" not in df.columns or "schedule_date" not in df.columns:
         return []
     month_order = (
-        df.assign(_month_sort=pd.to_datetime(df["schedule_date"], errors="coerce"))
+        df.assign(_month_sort=pd.to_datetime(df["schedule_date"], format="mixed", errors="coerce"))
         .dropna(subset=["_month_sort"])
         .assign(_month_sort=lambda value: value["_month_sort"].dt.to_period("M").dt.to_timestamp())
         .sort_values("_month_sort")
@@ -1592,13 +1593,14 @@ def old_schedule_technician_lookup(old_run_items):
     )
 
 
-def reconciliation_schedule_export_workbook_bytes(new_run_items, old_run_items=None, run_name="", snapshot_name=""):
+def reconciliation_schedule_export_workbook_bytes(new_run_items, old_run_items=None, run_name="", snapshot_name="",
+                                                   *, mode=None, snapshot_mode=None):
     from openpyxl.styles import Font, PatternFill
 
     old_run_items = old_run_items if old_run_items is not None else pd.DataFrame()
     old_lookup = old_schedule_technician_lookup(old_run_items)
-    current_export = prepare_schedule_export_view(new_run_items, is_snapshot=False, old_lookup=old_lookup)
-    old_export = prepare_schedule_export_view(old_run_items, is_snapshot=True)
+    current_export = prepare_schedule_export_view(new_run_items, is_snapshot=False, old_lookup=old_lookup, mode=mode)
+    old_export = prepare_schedule_export_view(old_run_items, is_snapshot=True, mode=snapshot_mode)
     changed_export = current_export[
         current_export.get("Change Type", pd.Series(dtype=str)).astype(str).ne("Unchanged")
     ].copy() if not current_export.empty else pd.DataFrame()
