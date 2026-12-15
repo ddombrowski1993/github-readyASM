@@ -15579,6 +15579,59 @@ def seed_departure(api_environment):
         """)
 
 
+def seed_departure_evidence(engine):
+    seed_departure(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into equipment_reporting_snapshots
+                (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+            values ('2035 H1','Full regional snapshot','Ohio','2035-02-05','Fixture','updated.xlsx','Data','new',8,'{}','Validated'),
+                   ('2035 H1','Full regional snapshot','West','2035-02-04','Fixture','west.xlsx','Data','west',1,'{}','Validated'),
+                   ('2035 H1','Full regional snapshot','Ohio','2035-01-20','Fixture','older.xlsx','Data','late',1,'{}','Validated');
+            insert into equipment_reporting_work_orders
+            select v,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                   raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders cross join generate_series(3,5) v
+            where snapshot_id=2 and ((v=3 and wo<>'fixture-8') or (v>3 and wo='fixture-9'));
+        """)
+
+
+def test_departure_evidence(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_departure_evidence(api_environment)
+    origin="https://field-planner.example.test"
+    path="/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        scope=dict(employee=1,effective="2035-02-06")
+        scan=client.post(path,json=scope).json()
+        sources=scan["coverage"]
+        assert [(s["id"],s["date"],s["label"],s["prior_count"]) for s in sources] == [
+            (3,"2035-02-05","Ohio",1),(4,"2035-02-04","West",0)]
+        rows={r["id"]:r for r in scan["rows"]}
+        assert rows[8]["unverified"] == [dict(wo="fixture-8",status="Missing",source=2,date="2035-02-02")]
+        assert rows[8]["source"]==3 and rows[8]["source_date"]=="2035-02-05"
+        assert rows[9]["matching_sources"]==[3,4] and not rows[9]["orders"]
+        assert not rows[10]["matching_sources"] and rows[10]["coverage"]=="No matching store"
+        for visit in (8,9,10):
+            assert rows[visit]["state"]=="Missing evidence"
+            assert client.post(path,json=dict(scope,selected=[visit])).status_code==409
+        preview=client.post(path,json=dict(scope,withdraw=[5])).json()
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.equipment_reporting_snapshots set as_of='2035-02-06' where id=3")
+        assert client.post(path,json=dict(scope,withdraw=[5],confirm=True,signature=preview["signature"])).status_code==409
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_departure_evidence_browser(api_environment, monkeypatch):
+    seed_departure_evidence(api_environment)
+    monkeypatch.setenv("FIELD_PLANNER_DEPARTURE_EVIDENCE","1")
+    run_browser_workflow(monkeypatch,"departure.cjs")
+
+
 def test_departure_cross_year(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -17680,4 +17733,5 @@ def test_remaining_ten_stops(api_environment):
         assert client.post(move,json=dict(scope,selected=[5,6])).status_code==409
         preview = client.post(move,json=dict(scope,selected=[7,8,9])).json()
         assert [r["store"] for r in preview["changes"]]==["107","108","109"]
+        assert all(r["final_periods"]==["2035-01"] for r in preview["changes"])
         assert len([r for r in client.get(progress).json()["rows"] if r["employee_id"]==1])==10

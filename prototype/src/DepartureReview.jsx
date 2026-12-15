@@ -6,14 +6,41 @@ import SectionActions from './SectionActions'
 
 const visitDate = (day,monthly) => monthly ? day.slice(0,7)+' · Month only' : day
 const columns = {id:'Visit',run:'Run',cycle:'Cycle',store:'Store',technician:'Scheduled PMT',original:'Original date',date:'Scheduled date',replacement:'Current owner',
-  state:'Decision',open:'Open orders',releases:'Release',orders:'Order numbers',reason:'Reason',other:'Other visits'}
+  state:'Decision',open:'Open orders',releases:'Release',orders:'Order numbers',reason:'Reason',evidence:'Equipment evidence',other:'Other visits'}
 const states = ['Completed','Already scheduled','Needs reassignment','Possible duplicate','Missing evidence',
   'Conflicting dates','Capacity exceeded','Protected','Deferred','Earlier unfinished','Ready to schedule']
 
+function evidenceLabel(row) {
+  const ids = row.matching_sources.map(id=>'#'+id).join(', ')
+  const status = row.final_periods === null ? 'Final status unavailable' :
+    row.final_periods.length ? 'Final for '+row.final_periods.join(', ') : 'Provisional'
+  return [row.coverage!=='Matched' && row.coverage, ids, row.source_date && 'As of '+row.source_date,
+    row.source && status, ...row.unverified.map(o=>o.wo+' · '+o.status+' · Last seen '+o.date+' in report #'+o.source)
+  ].filter(Boolean).join(' · ')
+}
+
+function EvidenceCoverage({ reports, rows }) {
+  const cycles = new Set(reports.map(s=>s.cycle))
+  const unavailable = [...new Set(rows.map(r=>r.cycle))].filter(c=>!cycles.has(c))
+  const matched = rows.filter(r=>r.coverage==='Matched').length
+  return <details>
+    <summary>Equipment evidence · {matched} of {rows.length} reviewed visits matched</summary>
+    <p>Full scan across all filters. Each scope uses its latest validated report by coverage date. Earlier reports can identify missing orders. Report start dates are unavailable.</p>
+    {!!unavailable.length && <p>No validated report for {unavailable.join(', ')}.</p>}
+    {!!reports.length && <Grid id="id" rows={reports.map(s=>({...s,
+      uploaded:s.uploaded ? new Date(s.uploaded).toLocaleString() : 'Unavailable',
+      history:s.prior_count ? s.prior_count+' earlier' : 'No earlier reports',
+      check:s.incomplete ? 'Row count mismatch' : 'Row counts match'
+    }))} columns={{id:'Report',cycle:'Cycle',label:'Area',scope:'Scope',date:'As of',file:'File',uploaded:'Uploaded',
+      count:'Reported rows',history:'History used',check:'Validation'}}/>}
+    <p>Multiple reports for one store need review. A missing order or an unmatched store cannot establish completion.</p>
+  </details>
+}
+
 function downloadHandoff(run,effective,changes) {
-  const rows = [['Published PMT changes','Effective','Visit','Store','Action','From','To','Scheduled','Revised date','Stop','Release','Open at review','Evidence','Receiving run','Receiving visit','Receiving schedule status']]
+  const rows = [['Published PMT changes','Effective','Visit','Store','Action','From','To','Scheduled','Revised date','Stop','Release','Open at review','Evidence','Evidence details','Receiving run','Receiving visit','Receiving schedule status']]
   for (const r of changes) rows.push([run,effective,r.id,r.store,r.action,r.technician,r.replacement,visitDate(r.date,r.month_only),
-    r.retained_date ? visitDate(r.retained_date,r.retained_month_only) : visitDate(r.date,r.month_only),r.proposed_stop,r.releases.join(', '),r.orders.join(', '),r.source,r.receiving_run,r.receiving_visit,r.receiving_status])
+    r.retained_date ? visitDate(r.retained_date,r.retained_month_only) : visitDate(r.date,r.month_only),r.proposed_stop,r.releases.join(', '),r.orders.join(', '),r.source,evidenceLabel(r),r.receiving_run,r.receiving_visit,r.receiving_status])
   const quote = value => '"'+String(value??'').replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
   const csv = rows.map(row=>row.map(quote).join(',')).join('\r\n')
   const link=document.createElement('a')
@@ -59,10 +86,10 @@ function FollowUp({ rows }) {
     </div>
     <Grid id="id" rows={matches.slice((page-1)*25,page*25).map(r=>({...r,
       original:visitDate(r.original,r.month_only),date:visitDate(r.date,r.month_only),
-      replacement:r.replacement || 'Unassigned',orders:r.orders.join(', ') || 'None confirmed',
+      replacement:r.replacement || 'Unassigned',evidence:evidenceLabel(r),orders:r.orders.join(', ') || 'None confirmed',
       releases:r.releases.join(', '),other:r.other.join(' · ')
     }))} columns={{store:'Store',state:'Status',reason:'Reason',technician:'Scheduled PMT',replacement:'Current owner',
-      original:'Original date',date:'Scheduled date',orders:'Open orders',releases:'Release',source:'Report',
+      original:'Original date',date:'Scheduled date',orders:'Open orders',releases:'Release',evidence:'Equipment evidence',
       run:'Run',id:'Visit',other:'Other visits'}}/>
     {matches.length>25 && <Pager total={matches.length} page={page} setPage={setPage} allowJump/>}
   </details>
@@ -191,6 +218,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
       {!validRange && <p role="alert">Choose an end date on or after the start date.</p>}
       {error && <p role="alert">{error}</p>}
       {result && <>
+        <EvidenceCoverage reports={result.coverage} rows={rows}/>
         {result.backlog && <Backlog rows={result.backlog} navigate={navigate}/>}
         <div className="filterbar">
           {['',...states].map(state => <Button key={state} disabled={busy} aria-pressed={filter===state}
@@ -218,7 +246,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
           <Button disabled={busy} onClick={()=>{setFilter('');setRange({});setMonth('');setPlan('');setOwner('');setHide(false);setSearch('');setPage(1)}}>Show all reviewed visits</Button>
         </p>}
         <Grid columns={columns} id="id" rows={pageRows.map(row => ({
-          ...row,date:visitDate(row.date,row.month_only),original:visitDate(row.original,row.month_only),releases:row.releases.join(', '),orders:row.orders.join(', '), other:row.other.join(' · '),
+          ...row,evidence:evidenceLabel(row),date:visitDate(row.date,row.month_only),original:visitDate(row.original,row.month_only),releases:row.releases.join(', '),orders:row.orders.join(', '), other:row.other.join(' · '),
         }))} action={row => eligible(row) || (row.survivor && !protectedIds.includes(row.owner)) ? <label className="checkbox-row"> <input type="checkbox" disabled={busy || preview}
           aria-label={(row.survivor ? 'Withdraw duplicate for store ' : 'Move visit for store ') + row.store} checked={selected.includes(row.id)}
           onChange={event => setSelected(event.target.checked ? [...selected,row.id] : selected.filter(id => id!==row.id))}/>{row.survivor ? 'Withdraw duplicate' : 'Move visit'}</label> : row.earlier ? 'Earlier run · review only' : 'Protected'}/>
@@ -241,10 +269,10 @@ export default function DepartureReview({ workspace, run, effective, initial, re
               prior_miles:'Miles before',miles:'Miles after',change:'Change in miles'}}/>
           <p>Distances connect consecutive stores in this run by straight line, within each day or monthly list. Missing coordinates leave the estimate unavailable. Home trips and road travel are excluded.</p>
           <p>{result.rows.length-result.changes.length} reviewed visits excluded · {result.untouched.length} untouched technicians in this run{result.untouched.length?' · '+result.untouched.join(', '):''}</p>
-          <Grid id="id" rows={result.changes.map(row => ({...row,date:visitDate(row.date,row.month_only),
+          <Grid id="id" rows={result.changes.map(row => ({...row,evidence:evidenceLabel(row),date:visitDate(row.date,row.month_only),
             receiving_date:row.survivor ? visitDate(row.retained_date,row.retained_month_only) : visitDate(row.date,row.month_only),
             orders:row.orders.join(', '), other:row.other.join(' · ')}))} columns={{action:'Action',id:'Visit',store:'Store',technician:'From',replacement:'To',date:'Scheduled date',
-            receiving_run:'Receiving run',receiving_visit:'Receiving visit',receiving_date:'Receiving date',orders:'Outstanding orders',other:'Keep existing stop',
+            receiving_run:'Receiving run',receiving_visit:'Receiving visit',receiving_date:'Receiving date',orders:'Outstanding orders',evidence:'Equipment evidence',other:'Keep existing stop',
             stop:'Original stop',proposed_stop:'New stop',before:'Receiver before',after:'Receiver after',target:'Monthly target'}}/>
           {result.changes.some(row => row.survivor) && <p role="alert">Confirm that the retained visits cover every listed order. Withdrawal marks the original visit superseded. Leave split visits and separate returns out of this selection.</p>}
           <p>Applying saves a snapshot and revises this published schedule. Ownership and other visits remain unchanged.</p>

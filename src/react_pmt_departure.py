@@ -7,7 +7,7 @@ import json
 from sqlalchemy import select, text
 
 from src.models import AuditLog, ScheduleItem
-from src.equipment_reporting import OPEN, store_number
+from src.equipment_reporting import CANCELLED, CLOSED, OPEN, store_number
 from src.pmt_evidence import group_sources, release_evidence, sources, summarize, cycle_for
 from src.pmt_schedule_reader import month_only_visit, pmt_inactive_source, normalize_schedule_status, PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES
 from src.pmt_schedule_writes import create_pmt_reconciliation_snapshots, published_targets
@@ -153,11 +153,17 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
     options = sources(session, {"cycle_start":start, "cycle_end":end})
     from src.pmt_equipment_review import action_labels
-    holds = {}
+    holds, finals = {}, {}
+    dates = {s["id"]:str(s["date"]) for s in options}
+    cycles = {s["cycle"] for s in options}
+    coverage = []
     evidence = defaultdict(list)
     for history in group_sources(options):
         orders, incomplete = release_evidence(session, history)
-        holds[history[0]["id"]] = action_labels(session, history[0])[1]
+        current = history[0]
+        finals[current["id"]], holds[current["id"]] = action_labels(session, current)
+        coverage.append(dict(current, incomplete=incomplete,
+                             prior_count=sum(s["id"] < current["id"] for s in history)))
         for number, items in orders.items():
             evidence[history[0]["cycle"], number].append((history[0]["id"], items, incomplete))
     backlog = (backlog_review(session,departing,start,min(end,effective),by_store,evidence,directory)
@@ -293,10 +299,29 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         else:
             state = "Ready to schedule"
             reason = "Move existing stop" if items else "Future planning · no released orders"
+        unverified = [dict(wo=o["wo"],status=o["status"],source=o["source"],date=dates[o["source"]])
+                      for o in sorted(items.values(),key=lambda o:o["wo"])
+                      if o["status"] not in OPEN and o["status"] not in (CANCELLED,CLOSED)]
+        if not number or directory[number] != 1:
+            basis = "Unreliable store identity"
+            unverified = []
+        elif not sources_here:
+            basis = "No matching store" if cycle in cycles else "No report for cycle"
+        elif len(sources_here) > 1:
+            basis = "Multiple reports"
+        elif incomplete:
+            basis = "Incomplete report history"
+        elif unverified:
+            basis = "Unverified orders"
+        else:
+            basis = "Matched"
+        final_periods = [p for p in info["releases"] if (p,old.run) in finals.get(source,())] if carryover else None
         record = dict(id=old.id, run=old.run, cycle=cycle, original=(old.original_schedule_date or old.schedule_date).isoformat(),
                       earlier=earlier_only, store=old.store_number, technician=old.technician, replacement=old.replacement,
                       owner=old.owner, team=old.team_id, date=old.schedule_date.isoformat(), stop=old.sequence_number,
                       month=month, month_only=monthly, state=state, reason=reason, source=source, open=info["open"] if items else None,
+                      coverage=basis, source_date=dates.get(source), matching_sources=[s[0] for s in sources_here],
+                      final_periods=final_periods, unverified=unverified,
                       orders=sorted(o["wo"] for o in items.values() if o["status"] in OPEN),
                       other=[f"Run #{v.run} · Visit #{v.id} · {v.technician} · {str(v.schedule_date)[:7] if month_only(v) else v.schedule_date} · {v.status}" for v in other],
                       survivor=survivor.id if survivor else None, releases=info["releases"],
@@ -350,10 +375,12 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
     impact = route_impact(run, by_store, changes, departing, staff, initial, targets) if changes else []
     untouched = sorted(name for person,name in staff.items() if person not in {r["employee"] for r in impact})
     survivors = {c["survivor"] for c in changes}
-    signature = sha256(json.dumps([session.scalar(text("select current_schema()")), run.id, departing, effective, earlier, backlog, reviewed, impact, untouched, [s["id"] for s in options],
+    reviewed_cycles = {r["cycle"] for r in reviewed}
+    coverage = [s for s in coverage if s["cycle"] in reviewed_cycles]
+    signature = sha256(json.dumps([session.scalar(text("select current_schema()")), run.id, departing, effective, earlier, backlog, reviewed, coverage, impact, untouched, [s["id"] for s in options],
                                    [(r.id, r.updated_at, r.run_version) for r in stops if r.run == run.id or r.id in survivors]],
                                   default=str,sort_keys=True).encode()).hexdigest()
-    return dict(rows=reviewed, changes=changes, signature=signature,backlog=backlog,
+    return dict(rows=reviewed, changes=changes, signature=signature,backlog=backlog,coverage=coverage,
                 impact=impact, untouched=untouched)
 
 
