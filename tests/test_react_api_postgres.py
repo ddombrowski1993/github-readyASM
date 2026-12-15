@@ -18035,6 +18035,45 @@ def test_staffing_mixed_month_and_service_bookings(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 5
 
 
+def test_scenario_store_changes(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_review(api_environment)
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json=dict(identifier="member", password="test-password")).is_success
+
+        def call(action, plan=None, status=200, **fields):
+            response = client.post("/api/workspaces/3/map/scenarios", json=dict(plan or {}, action=action, **fields))
+            assert response.status_code == status, response.text[:300]
+            return response.json()
+
+        initial = call("create", initial="live", name="Store transfer")
+        move = dict(person=1, direction="gain", stores=[2,3], date="2027-01-05")
+        for override in (dict(stores=[]), dict(stores=[2,2]), dict(stores=[2,99]), dict(person=True), dict(date="")):
+            call("store-change", initial, status=400, **(move | override))
+        call("store-change", initial, status=409, **(move | dict(stores=[2,1])))
+        gained = call("store-change", initial, **move)
+        call("store-change", initial, status=409, **move)
+        report = call("workload", gained)
+        assert report["start"] == "2027-01-05"
+        assert sum(row["gained"] for row in report["rows"] if row["scope"]=="Proposed" and row["kind"]=="Technician") == 2
+        assert {row["id"] for row in call("view", gained)["changes"]} == {2,3}
+        lost = call("store-change", gained, person=1, direction="lose", stores=[3], date="2027-02-10")
+        current = call("view", lost)
+        assert current["staffing"]["date"] == "2027-02-10"
+        assert [row["id"] for row in current["stores"] if row["target"] is None] == [3]
+        assert any("uncovered" in reason for reason in call("review", lost)["blocked"])
+        restored = call("undo-planning", lost)
+        assert call("view", restored)["staffing"]["date"] == "2027-01-05"
+        manual = call("assign", restored, target=2, stores=[2])
+        assert call("view", call("undo-planning", manual))["changes"] == call("view", gained)["changes"]
+        with api_environment.connect() as conn:
+            assert conn.scalars(text("select assigned_pmt_employee_id from fp_member.stores order by id")).all() == [1,2,2,2,2]
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 5
+
+
 def test_staffing_balance(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

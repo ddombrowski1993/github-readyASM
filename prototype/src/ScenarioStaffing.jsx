@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { useEnabled } from './availability'
-import { Button, Select } from './ui'
+import { Button, SearchBox, Select } from './ui'
 import { Grid, Pager } from './workflows'
 import SectionActions from './SectionActions'
 
@@ -49,6 +49,44 @@ function SelectedImpact({preview,selected,layer}) {
   </>
 }
 
+function StoreChanges({stores,recipient,date,run}) {
+  const [direction,setDirection] = useState('gain')
+  const [search,find] = useState('')
+  const [selected,choose] = useState([])
+  const [page,turn] = useState(1)
+  const losing = direction==='lose'
+  const owned = stores.filter(row=>row.target===recipient.id).length
+  const candidates = stores.filter(row=>(row.target===recipient.id)===losing)
+  const matches = candidates.filter(row=>[row.store,row.city,row.address,row.after]
+    .some(value=>String(value||'').toLowerCase().includes(search.trim().toLowerCase())))
+  const picked = new Set(selected)
+  const count = owned + (losing ? -selected.length : selected.length)
+  return <details>
+    <summary>Test gained or lost stores</summary>
+    <p>Use existing stores in this scenario. A gain transfers them to this recipient. A loss leaves them uncovered for redistribution.
+      The effective date applies to the entire staffing plan. Live ownership and published visits stay unchanged.</p>
+    <div className="filterbar">
+      <Select label="Store change" value={direction} onChange={value=>{setDirection(value);choose([]);find('');turn(1)}}
+        options={[{value:'gain',label:'Gain stores'},{value:'lose',label:'Lose stores'}]}/>
+      <SearchBox placeholder="Find stores in this simulation" value={search} onChange={value=>{find(value);turn(1)}}/>
+    </div>
+    <p role="status">{recipient.display_name || recipient.name} · {owned} → {count} {count===1?'store':'stores'} · {selected.length} selected across all pages</p>
+    {matches.length ? <Grid id="id" rows={matches.slice((page-1)*25,page*25)}
+      columns={{store:'Store',city:'City',after:'Current proposal'}}
+      action={row=><label className="checkbox-row"><input type="checkbox" checked={picked.has(row.id)}
+        onChange={()=>choose(picked.has(row.id)?selected.filter(id=>id!==row.id):[...selected,row.id])}/>
+        {losing?'Lose':'Gain'} store {row.store}</label>}/> : <p>No matching stores.</p>}
+    {matches.length>25 && <Pager total={matches.length} page={page} setPage={turn} allowJump/>}
+    {!!selected.length && <p>Selected stores · {candidates.filter(row=>picked.has(row.id)).map(row=>row.store).join(', ')}</p>}
+    <div className="filterbar">
+      <Button disabled={!date || !selected.length} onClick={()=>run({
+        action:'store-change',person:recipient.id,date,direction,stores:selected
+      })}>Save simulated store changes</Button>
+      <Button disabled={!selected.length} onClick={()=>choose([])}>Clear simulated selection</Button>
+    </div>
+  </details>
+}
+
 export default function ScenarioStaffing({data,layer,run}) {
   const enabled = useEnabled()
   const [tool,choose] = useState('')
@@ -62,6 +100,8 @@ export default function ScenarioStaffing({data,layer,run}) {
   const unresolved = preview?.unresolved.reduce((total,r) => total+(r.needed ?? 1),0)
   const recipient = data.recipients.find(r => String(r.id) === person)
   const names = data.recipients.map(r => ({id:r.id,name:r.display_name || r.name}))
+  const limits = names.filter(r => data.staffing.limits[r.id] != null)
+    .map(r => r.name+' · '+data.staffing.limits[r.id]+(data.staffing.limits[r.id]===1?' store':' stores')).join(', ')
   const states = [...new Set(data.stores.map(r => r.state).filter(Boolean))].sort()
   const uncovered = data.stores.filter(r => r.target == null)
   function update(values) {
@@ -79,8 +119,7 @@ export default function ScenarioStaffing({data,layer,run}) {
       <Button aria-pressed={tool==='balance'} onClick={() => choose('balance')}>Balance territories</Button>
       {data.can_undo && <Button onClick={() => run({action:'undo-planning'})}>Undo last planning change</Button>}
     </div>
-    {data.staffing.date && <p>Scenario capacity from {data.staffing.date} · {names.filter(r => data.staffing.limits[r.id] != null)
-      .map(r => r.name+' · '+data.staffing.limits[r.id]+' stores').join(', ')}</p>}
+    {data.staffing.date && <p>Planning effective from {data.staffing.date}{limits && ' · '+limits}</p>}
     {uncovered.length > 0 && <details><summary>Uncovered stores · {uncovered.length}</summary>
       <p>{uncovered.map(r => r.store).join(', ')}</p>
     </details>}
@@ -95,6 +134,9 @@ export default function ScenarioStaffing({data,layer,run}) {
           action:'staffing',person:recipient.id,limit:Number(count),date
         })}>Save staffing simulation</Button>
       </div>
+      {!recipient ? <p>Choose a recipient to test gained or lost stores.</p> : data.staffing.removed.includes(recipient.id)
+        ? <p>Restore capacity before moving stores to this recipient.</p>
+        : <StoreChanges key={person} stores={data.stores} recipient={recipient} date={date} run={run}/>}
     </>}
     {tool==='balance' && <>
       <p>{layer==='pmt' && 'Estimated PMT slots use each month’s share of available weekdays, excluding company holidays, approved leave, days before hire and dates booked for another service. A staffing limit replaces monthly targets and scales with available days in the selected period. Totals round down.'} Travel uses straight-line base distance.</p>

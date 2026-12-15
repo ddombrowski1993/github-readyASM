@@ -129,13 +129,19 @@ def amend(plan, data, stores, roster, layer):
             if value == person:
                 plan["owners"][key] = target
         del plan["people"][person]
-    elif action == "assign":
+    elif action in ("assign", "store-change"):
         ids, target = data.get("stores"), data.get("target")
         if (not isinstance(ids,list) or not ids or any(type(i) is not int or str(i) not in stores for i in ids)
                 or len(set(ids)) != len(ids)):
             raise ValueError("Select distinct active field-service stores.")
         if target is not None and (type(target) not in (int,str) or target not in roster):
             raise ValueError("Choose a recipient from this service layer.")
+        if action == "store-change":
+            for identifier in ids:
+                key = str(identifier)
+                previous = plan["owners"].get(key, state(stores[key], layer)[0])
+                if (previous == data["person"]) != (data["direction"] == "lose"):
+                    raise Conflict("Selected stores no longer match this recipient. Review the proposal again.")
         for identifier in ids:
             key = str(identifier)
             plan["base"].setdefault(key, state(stores[key], layer))
@@ -409,7 +415,7 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
 
 
 def run(session, workspace, actor, data, *, equipment=False, published=False):
-    from src.react_scenario_balance import balance, settings, simulate
+    from src.react_scenario_balance import balance, remember, settings, simulate
     action = field(data, "action", 28, required=True)
     prefix = f"hybrid.territory.{int(workspace)}."
     events = f"hybrid.publication.{int(workspace)}."
@@ -466,6 +472,19 @@ def run(session, workspace, actor, data, *, equipment=False, published=False):
         return balance(session, stores, layer, plan, people(session,layer,plan), data, equipment, published)
     if action == "staffing":
         simulate(plan, people(session,layer,plan), data)
+    elif action == "store-change":
+        roster = people(session, layer, plan)
+        person = data.get("person")
+        if type(person) not in (str, int) or person not in roster or person in settings(plan)["removed"]:
+            raise ValueError("Choose an available scenario recipient.")
+        start = optional_date(data)
+        direction = data.get("direction")
+        if not start or direction not in ("gain", "lose"):
+            raise ValueError("Choose an effective date and whether the recipient gains or loses stores.")
+        remember(plan)
+        target = person if direction == "gain" else None
+        amend(plan, dict(data, target=target), stores, roster, layer)
+        plan["staffing"] = {**settings(plan), "date": start}
     elif action == "accept-balance":
         balance(session, stores, layer, plan, people(session,layer,plan), data, equipment, published)
     elif action == "undo-planning":
@@ -496,7 +515,10 @@ def run(session, workspace, actor, data, *, equipment=False, published=False):
     else:
         if data.get("target") in settings(plan)["removed"] and action in ("assign","resolve"):
             raise ValueError("This recipient is unavailable in the staffing simulation.")
-        plan.pop("undo",None)
+        if action == "assign":
+            remember(plan)
+        else:
+            plan.pop("undo", None)
         amend(plan, data, stores, people(session,layer,plan), layer)
     record.update(version=uuid4().hex, actor=actor, time=now())
     write(session,prefix,record)
