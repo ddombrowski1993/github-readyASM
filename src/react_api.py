@@ -2525,15 +2525,20 @@ async def pmt_reconciliation_export(request):
     return await run_in_threadpool(pmt_reconciliation_response, request, reason=reason)
 
 
-async def pmt_reconciliation_compare(request):
-    require_origin(request)
-    data = await json_payload(request, limit=16 * 1024)
-    selected, target = data.get("stops"), data.get("target")
+def protected_technicians(data):
     protected = data.get("protected", [])
     if (not isinstance(protected, list) or len(protected) > 500
             or any(type(item) is not int or not 1 <= item <= 2147483647 for item in protected)
             or len(set(protected)) != len(protected)):
         raise ApiError(400, "Choose up to 500 distinct technicians to protect.")
+    return sorted(protected)
+
+
+async def pmt_reconciliation_compare(request):
+    require_origin(request)
+    data = await json_payload(request, limit=16 * 1024)
+    selected, target = data.get("stops"), data.get("target")
+    protected = protected_technicians(data)
     if (not isinstance(selected, list) or not 1 <= len(selected) <= 500
             or any(type(item) is not int or not 1 <= item <= 2147483647 for item in selected)
             or len(set(selected)) != len(selected)):
@@ -2552,7 +2557,7 @@ async def pmt_reconciliation_compare(request):
     from src.pmt_planning import RouteConfigurationError
     try:
         return await run_in_threadpool(
-            pmt_reconciliation_response, request, comparison=(selected, target, sorted(protected)), export_signature=signature if export else None,
+            pmt_reconciliation_response, request, comparison=(selected, target, protected), export_signature=signature if export else None,
             transfer=(signature, reason) if apply else None,
         )
     except RouteConfigurationError as error:
@@ -2577,6 +2582,7 @@ def departure_response(request, payload):
         raise ApiError(400, "Choose an effective date.") from None
     employee = payload.get("employee")
     selected = payload.get("selected", [])
+    protected = protected_technicians(payload)
     withdraw = payload.get("withdraw", [])
     if not isinstance(selected, list) or not isinstance(withdraw, list):
         raise ApiError(400, "Choose the stops to move or withdraw.")
@@ -2601,7 +2607,8 @@ def departure_response(request, payload):
             if earlier and apply and carryover:
                 session.execute(text("lock table pmt_schedule_backlog in share row exclusive mode"))
             review = departure_review(session, run, employee, effective, selected, withdraw, earlier,
-                                      carryover=carryover, explain_capacity=not apply and not export and payload.get("explain_capacity") is True)
+                                      protected=protected, carryover=carryover,
+                                      explain_capacity=not apply and not export and payload.get("explain_capacity") is True)
         except ValueError as exc:
             raise ApiError(409, str(exc)) from None
         if not apply and not export:

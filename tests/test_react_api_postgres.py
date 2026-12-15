@@ -15729,6 +15729,49 @@ def test_departure_cross_year(api_environment):
         assert next(r for r in progress["rows"] if r["schedule_item_id"]==8)["open"]==1
 
 
+def test_departure_receiver_protection(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_departure(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        scope = dict(employee=1,effective="2035-02-03")
+        for invalid in (None, "2", [False], [2,2], [0]):
+            assert client.post(path,json=dict(scope,protected=invalid)).status_code == 400
+        for actions in (dict(selected=[8]),dict(withdraw=[5])):
+            blocked = client.post(path,json=dict(scope,**actions,protected=[2],explain_capacity=True))
+            assert blocked.status_code == 409 and "protected" in blocked.json()["error"]
+        # A parallel assignment change can send a selected visit to a protected receiver.
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.employees(id,full_name,role,active,created_at,updated_at)
+                values(81,'Alternate PMT','PMT',true,now(),now());
+                update fp_member.stores set assigned_pmt_employee_id=81 where id in (8,9)
+            """)
+        scan = client.post(path,json=scope).json()
+        assert next(r for r in scan["rows"] if r["id"]==8)["state"] == "Ready to schedule"
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=2 where id=8")
+        assert client.post(path,json=dict(scope,selected=[8],protected=[2])).status_code == 409
+        move = dict(scope,selected=[8],protected=[81])
+        preview = client.post(path,json=move).json()
+        assert [r["store"] for r in preview["rows"] if r["receiver_protected"]] == ["109"]
+        from io import BytesIO
+        from openpyxl import load_workbook
+        exported = client.post(path,json=dict(move,export=True,signature=preview["signature"]))
+        header, *rows = load_workbook(BytesIO(exported.content))["All reviewed visits"].values
+        assert [r[header.index("Store")] for r in rows if r[header.index("Receiver protected")]=="Yes"] == ["109"]
+        for operation in ("export","confirm"):
+            assert client.post(path,json=dict(scope,selected=[8],signature=preview["signature"],
+                                              **{operation:True})).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select employee_id from fp_member.schedule_items where id=8")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
+
+
 def test_departure_ten_obligations(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -15805,6 +15848,26 @@ def test_departure_ten_obligations(api_environment):
                 where pmt_schedule_run_id=1 and id<=10 and employee_id=2 order by id""")).all() == [8,9]
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
             assert conn.scalar(text("select count(*) from fp_member.audit_log where action_type='PMT remaining work reassigned'")) == 2
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_departure_large_browser(api_environment, monkeypatch):
+    seed_departure(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set cycle_end='2035-12-31',months=12,
+                schedule_mode='Monthly store list only',default_monthly_target=600 where id=1;
+            insert into stores(store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+            select (100+i)::text,2,true,now(),now() from generate_series(11,511) i;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            select 1,'2035-07-01',i,i,1,1,'PMT','Scheduled',false,now(),now() from generate_series(11,511) i;
+        """)
+    monkeypatch.setenv("FIELD_PLANNER_LARGE_DEPARTURE","1")
+    run_browser_workflow(monkeypatch,"departure.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 511
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")

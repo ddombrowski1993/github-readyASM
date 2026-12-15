@@ -105,7 +105,8 @@ def backlog_review(session, departing, start, end, by_store, evidence, directory
     return list(groups.values())
 
 
-def departure_review(session, run, departing, effective, selected, withdraw=(), earlier=False, *, carryover=False, explain_capacity=False):
+def departure_review(session, run, departing, effective, selected, withdraw=(), earlier=False, *, protected=(),
+                     carryover=False, explain_capacity=False):
     def month_only(visit):
         return month_only_visit(visit.schedule_mode, visit.schedule_source)
 
@@ -247,6 +248,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         # approval. Only schedule_evidence can verify the link and its orders.
         if len(own) == 2 and own[1].run == old.run and return_marker(own[1]) and not return_marker(old):
             old = own[1]
+        if (old.id in selected or old.id in withdraw) and old.owner in protected:
+            raise ValueError(f"Store {old.store_number} has a protected receiving technician. Scan again.")
         number = store_number(old.store_number)
         evidence_cycle = cycle
         if carryover and old.original_schedule_date and (old.schedule_source or "").startswith("PMT targeted return #"):
@@ -376,7 +379,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         record = dict(id=old.id, run=old.run, cycle=cycle, evidence_cycle=evidence_cycle, original=link.get("date") or (old.original_schedule_date or old.schedule_date).isoformat(),
                       original_visit=link.get("original"), return_visit=link.get("target"),
                       earlier=earlier_only, store=old.store_number, technician=old.technician, replacement=old.replacement,
-                      owner=old.owner, team=old.team_id, date=old.schedule_date.isoformat(), stop=old.sequence_number,
+                      owner=old.owner, receiver_protected=old.owner in protected, team=old.team_id,
+                      date=old.schedule_date.isoformat(), stop=old.sequence_number,
                       month=month, month_only=monthly, state=state, reason=reason, source=source, open=info["open"] if items or linked else None,
                       linked_report=linked.get("linked_report") if linked else None,
                       coverage=basis, source_date=dates.get(source), matching_sources=[s[0] for s in sources_here],
@@ -436,7 +440,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
     survivors = {c["survivor"] for c in changes}
     reviewed_cycles = {r["evidence_cycle"] for r in reviewed}
     coverage = [s for s in coverage if s["cycle"] in reviewed_cycles]
-    signature = sha256(json.dumps([session.scalar(text("select current_schema()")), run.id, departing, effective, earlier, backlog, reviewed, coverage, impact, untouched, [s["id"] for s in options],
+    signature = sha256(json.dumps([session.scalar(text("select current_schema()")), run.id, departing, effective, earlier, protected, backlog, reviewed, coverage, impact, untouched, [s["id"] for s in options],
                                    [(r.id, r.updated_at, r.run_version) for r in stops if r.run == run.id or r.id in survivors]],
                                   default=str,sort_keys=True).encode()).hexdigest()
     return dict(rows=reviewed, changes=changes, signature=signature,backlog=backlog,coverage=coverage,
@@ -464,7 +468,8 @@ def departure_workbook(review, effective):
                     "Final periods": "Unavailable" if row["final_periods"] is None else
                     ", ".join(row["final_periods"]) or ("Provisional" if row["source"] else None)}
         visits.append({**common, "Original date": visit(row["original"], row["month_only"]),
-                       "Current owner": row["replacement"], "Decision": row["state"], "Reason": row["reason"],
+                       "Current owner": row["replacement"], "Receiver protected": "Yes" if row["receiver_protected"] else "No",
+                       "Decision": row["state"], "Reason": row["reason"],
                        "Action": row.get("action", "Unchanged"), **evidence})
         for number in row["orders"]:
             orders.append({"Run": row["run"], "Visit": row["id"], "Store": row["store"], "Order": number})

@@ -4,6 +4,7 @@ import { post, useResource, Pending } from './live'
 import { Grid, Pager } from './workflows'
 import SectionActions from './SectionActions'
 
+const maxVisits = 500
 const visitDate = (day,monthly) => monthly ? day.slice(0,7)+' · Month only' : day
 const columns = {id:'Visit',run:'Run',cycle:'Cycle',store:'Store',technician:'Scheduled PMT',original:'Original date',date:'Scheduled date',replacement:'Current owner',
   state:'Decision',open:'Open orders',releases:'Release',orders:'Order numbers',reason:'Reason',evidence:'Equipment evidence',other:'Other visits'}
@@ -148,7 +149,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
   const staff = useResource(expanded ? root + '/pmt-history/' + run : null,onExpired)
   const preview = result?.changes.length > 0
   function reset() {
-    setOwner('');setMonth('');setPlan('');protect([]);setFilter('');setHide(false);setSearch('')
+    setOwner('');setMonth('');setPlan('');setFilter('');setHide(false);setSearch('')
     setSelected([]); setResult(null); setConfirmed(false); setPage(1); setError('')
   }
   async function review(ids,mode='preview') {
@@ -157,9 +158,11 @@ export default function DepartureReview({ workspace, run, effective, initial, re
     if (busy) return
     setBusy(true); setError('')
     try {
-      const withdraw = ids.filter(id => result?.rows.find(row => row.id === id)?.survivor)
+      const duplicates = new Set(result?.rows.filter(row=>row.survivor).map(row=>row.id))
+      const withdraw = ids.filter(id => duplicates.has(id))
       const path = root + '/pmt-reconciliation/' + run + '/departure'
-      const scope = {employee:Number(employee), effective, earlier, selected:ids.filter(id => !withdraw.includes(id)), withdraw}
+      const scope = {employee:Number(employee), effective, earlier, protected:protectedIds,
+        selected:ids.filter(id => !duplicates.has(id)), withdraw}
       if (download) {
         const response = await fetch('/api/'+path,{
           method:'POST',headers:{'Content-Type':'application/json'},
@@ -186,7 +189,9 @@ export default function DepartureReview({ workspace, run, effective, initial, re
       }
     } catch (problem) {
       if (problem.status === 401) onExpired()
-      if (!download) reset()
+      if (!download) {
+        setResult(null); setSelected([]); setPage(1)
+      }
       setError(problem.message)
     } finally {setBusy(false); setConfirmed(false)}
   }
@@ -216,6 +221,9 @@ export default function DepartureReview({ workspace, run, effective, initial, re
   const people = [...new Map(rows.filter(r=>r.owner).map(r=>[r.owner,r.replacement]))]
   const pageRows = shown.slice((page-1)*25,page*25)
   const eligible = row => row.state==='Ready to schedule' && !protectedIds.includes(row.owner)
+  const selectedIds = new Set(selected)
+  const pageMoves = pageRows.filter(row=>eligible(row) && !selectedIds.has(row.id))
+  const remaining = maxVisits - selected.length
   const options = (name,values) => [{value:'',label:'All '+name},...[...new Set(values)].sort().map(v=>({value:v,label:v}))]
   return <>
     <Button aria-expanded={expanded} disabled={busy} onClick={() => setExpanded(!expanded)}>Reassign remaining work</Button>
@@ -224,7 +232,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
       {staff.data ? <div className="filterbar">
         <Select label="Departing technician" value={employee} disabled={busy}
           options={[{value:'',label:'Choose a technician'},...staff.data.technicians.map(t => ({value:String(t.employee_id),label:t.technician}))]}
-          onChange={id => {reset();setEmployee(id)}}/>
+          onChange={id => {reset();protect([]);setEmployee(id)}}/>
         <label className="checkbox-row"><input type="checkbox" disabled={busy} checked={earlier}
           onChange={e => {reset();setEarlier(e.target.checked)}}/>Check earlier months</label>
         <Button variant={selected.length ? 'secondary':'primary'} disabled={busy || !employee || !validRange} onClick={() => review([])}>Scan remaining work</Button>
@@ -257,19 +265,28 @@ export default function DepartureReview({ workspace, run, effective, initial, re
           <Button onClick={() => {setHide(!hide);setPage(1)}}>{hide ? 'Show excluded' : 'Hide work already covered'} · {covered.size}</Button>
         </div>
         {!preview && <details><summary>Protect receiving technicians · {protectedIds.length}</summary>
+          <p>Protecting someone removes their moves and duplicate withdrawals from this selection, including other pages.</p>
+          {protectedIds.length>=500 && <p role="status">500 receiving technicians protected. Clear a protection before adding another.</p>}
+          {protectedIds.length>0 && <Button disabled={busy} onClick={()=>protect([])}>Clear receiving protections</Button>}
           {people.map(([id,name])=><label className="checkbox-row" key={id}><input type="checkbox" checked={protectedIds.includes(id)}
-            disabled={busy} onChange={e=>{
+            disabled={busy || (!protectedIds.includes(id) && protectedIds.length>=500)} onChange={e=>{
               protect(e.target.checked?[...protectedIds,id]:protectedIds.filter(v=>v!==id))
-              setSelected(selected.filter(v=>!rows.some(r=>r.id===v && r.owner===id)))
-            }}/>{name}</label>)}</details>}
+              const affected = new Set(rows.filter(r=>r.owner===id).map(r=>r.id))
+              setSelected(selected.filter(v=>!affected.has(v)))
+            }}/>{name} · #{id}</label>)}</details>}
         <p>{shown.length} shown · {selected.length} selected across all pages. Filters leave the full cycle checks in place.</p>
+        {!preview && selected.length>0 && <div className="filterbar">
+          <Button disabled={busy} onClick={()=>setSelected([])}>Clear all selected visits</Button>
+          {remaining===0 ? <span role="status">500 visits selected. Deselect a visit to choose another or preview this batch.</span> :
+            pageMoves.length>remaining && <span role="status">Choose up to {remaining} more individually. The whole page would exceed 500 visits.</span>}
+        </div>}
         {hiddenSelected>0 && <p role="status">{hiddenSelected} selected {hiddenSelected===1?'visit':'visits'} outside these filters · Included in preview.
           <Button disabled={busy} onClick={()=>{setFilter('');setRange({});setMonth('');setPlan('');setOwner('');setHide(false);setSearch('');setPage(1)}}>Show all reviewed visits</Button>
         </p>}
         <Grid columns={columns} id="id" rows={pageRows.map(row => ({
           ...row,evidence:evidenceLabel(row),date:visitDate(row.date,row.month_only),original:visitDate(row.original,row.month_only),releases:row.releases.join(', '),orders:row.orders.join(', '), other:row.other.join(' · '),
-        }))} action={row => eligible(row) || (row.survivor && !protectedIds.includes(row.owner)) ? <label className="checkbox-row"> <input type="checkbox" disabled={busy || preview}
-          aria-label={(row.survivor ? 'Withdraw duplicate for store ' : 'Move visit for store ') + row.store} checked={selected.includes(row.id)}
+        }))} action={row => eligible(row) || (row.survivor && !protectedIds.includes(row.owner)) ? <label className="checkbox-row"> <input type="checkbox" disabled={busy || preview || (!remaining && !selectedIds.has(row.id))}
+          aria-label={(row.survivor ? 'Withdraw duplicate for store ' : 'Move visit for store ') + row.store} checked={selectedIds.has(row.id)}
           onChange={event => setSelected(event.target.checked ? [...selected,row.id] : selected.filter(id => id!==row.id))}/>{row.survivor ? 'Withdraw duplicate' : 'Move visit'}</label> : row.earlier ? 'Earlier run · review only' : 'Protected'}/>
         {shown.length > 25 && <Pager total={shown.length} page={page} setPage={setPage} allowJump/>}
         {capacity && <section aria-label="Capacity review">
@@ -280,7 +297,8 @@ export default function DepartureReview({ workspace, run, effective, initial, re
           {!!capacity.fits.length && <Button variant="primary" disabled={busy || !validRange}
             onClick={()=>review(capacity.fits.map(r=>r.id))}>Preview only the {capacity.fits.length} that fit</Button>}
         </section>}
-        {!preview && <Button disabled={busy || !pageRows.some(eligible)} onClick={()=>setSelected([...new Set([...selected,...pageRows.filter(eligible).map(r=>r.id)])])}>Select ready moves on this page</Button>}
+        {!preview && <Button disabled={busy || !pageMoves.length || pageMoves.length>remaining}
+          onClick={()=>setSelected([...selected,...pageMoves.map(r=>r.id)])}>Select ready moves on this page</Button>}
         {!preview ? <Button variant={capacity?'secondary':'primary'} disabled={busy || !validRange || !selected.length} onClick={() => review(selected)}>Preview {selected.length} selected visits</Button> : <>
           <h4>Proposed changes · {result.changes.length}</h4>
           <Button disabled={busy} onClick={()=>review(selected,'download')}>Download visit comparison</Button>
