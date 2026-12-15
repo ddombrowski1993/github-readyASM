@@ -3866,7 +3866,8 @@ def comparison_detail(params):
     allowed = {"stores": {"done0":"Earlier completed", "done1":"Later completed"}, "orders": ORDER_CHANGES}
     if len(key) > 250 or measure not in allowed:
         raise ApiError(400, "Choose a valid assignment and comparison measure.")
-    label = {"new":"Newly complete", "all":"Matched", "portfolio":"Portfolio", **allowed[measure]}.get(change)
+    label = {"new":"Newly complete", "all":"Matched", "portfolio":"Portfolio",
+             "excluded0":"Excluded earlier", "excluded1":"Excluded later", **allowed[measure]}.get(change)
     if not label:
         raise ApiError(400, "Choose a valid comparison count.")
     return dict(key=key, stores=measure=="stores", newly=change=="new", change=change, label=label)
@@ -3954,8 +3955,9 @@ def equipment_compare_snapshots(request):
         section = "Comparable orders" if detail["change"] in ("all","new") else "Reported orders"
         records = pd.DataFrame(result)
         if not records.empty:
-            records["earlier_as_of"] = previous["date"].isoformat()
-            records["later_as_of"] = current["date"].isoformat()
+            position = records.columns.get_loc("completed_by") + 1
+            records.insert(position, "earlier_as_of", previous["date"].isoformat())
+            records.insert(position + 1, "later_as_of", current["date"].isoformat())
         tables = {section: records}
         page = params.get("page", "1")
         if not re.fullmatch("[1-9][0-9]{0,6}", page):

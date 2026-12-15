@@ -46,12 +46,51 @@ def test_missing_and_reopened_work_and_release_changes():
     assert result["new_stores"] == 0 and result["stores_gain"] == -50
 
 
+def test_exclusions_reconcile_both_cutoffs_and_explain_missing_work():
+    from src.equipment_reporting import CANCELLED
+
+    old = portfolio("A", 8, 0)
+    new = [dict(order) for order in old[:-1]] + [dict(old[0], wo="A-8")]
+    new[1].update(dispatched="April")
+    new[2].update(dispatched="")
+    new[3].update(store="900")
+    new[4].update(reported_technician="B")
+    new[5].update(status=CANCELLED)
+    selected = ({row["wo"] for row in old}, {row["wo"] for row in new} - {"A-6"})
+    frames = pd.DataFrame(old), pd.DataFrame(new), "2027 H1"
+    row = compare_work(*frames, selected=selected)[0]
+    for stores in (False, True):
+        for side in ("0", "1"):
+            detail = dict(key="a", change="excluded" + side, stores=stores)
+            records = compare_work(*frames, detail=detail, selected=selected)
+            if stores:
+                assert len({r["store"] for r in records}) == row["stores"+side] - row["comparable_stores"]
+            else:
+                assert len(records) == row["eligible"+side] - row["matched"]
+                reasons = {r["wo"]: r["exclusion_reason"] for r in records}
+                assert reasons["A-1"] == "Release changed"
+                assert reasons["A-2"] == "Missing assignment, store or release"
+                assert reasons["A-3"] == "Store changed"
+                if side == "0":
+                    assert reasons["A-4"] == "Assignment transferred"
+                    assert reasons["A-5"] == "Ineligible status at other cutoff"
+                    assert reasons["A-6"] == "Outside selected filters at other cutoff"
+                    assert reasons["A-7"] == "Absent from later report"
+                else:
+                    assert reasons["A-8"] == "Absent from earlier report"
+
+
 def test_changed_membership_prevents_store_gain():
     old = portfolio("A", 2, 0)
     old[1]["store"] = old[0]["store"]
     new = portfolio("A", 1, 1)
     row = compare(old, new)["A"]
     assert row["gain"] == 100 and row["stores_gain"] is None and row["new_stores"] == 0
+    for side, count in ((0, 2), (1, 1)):
+        records = compare_work(pd.DataFrame(old), pd.DataFrame(new), "2027 H1",
+                               detail=dict(key="a", change=f"excluded{side}", stores=True))
+        assert len(records) == count
+        assert all(r["exclusion_reason"] == "Store order membership changed" for r in records)
 
 
 def test_technician_selection_does_not_hide_another_assignees_open_order():

@@ -105,7 +105,17 @@ def compare_work(before, after, cycle, *, detail=None, selected=None, visits=Non
     if detail is not None:
         key = detail["key"]
         records = []
-        if requested == "portfolio":
+        excluded = requested in ("excluded0", "excluded1")
+        if excluded:
+            side = int(requested[-1])
+            if detail["stores"]:
+                stable = portfolios[key][0] & portfolios[key][1] & consistent
+                candidates = {wo for number in portfolios[key][side] - stable for wo in stores[number][side]}
+            else:
+                candidates = {wo for wo, item in versions[side].items()
+                              if item[0] == key and item[3] in ELIGIBLE and wo not in visible
+                              and (selected is None or wo in selected[side])}
+        elif requested == "portfolio":
             # Store completion uses all contributing orders at the selected stores,
             # including work reported for other people.
             membership = []
@@ -134,7 +144,7 @@ def compare_work(before, after, cycle, *, detail=None, selected=None, visits=Non
                         continue
                 elif old[0] != key or (detail["newly"] and (old[3] == CLOSED or new[3] != CLOSED)):
                     continue
-            earlier = requested in ("done0", "closed0", "outgoing") or (
+            earlier = requested in ("done0", "closed0", "outgoing", "excluded0") or (
                 requested == "portfolio" and wo not in membership[1])
             reference = old if earlier else new or old
             records.append(dict(store=reference[1], release=reference[2], wo=wo, equipment=reference[4],
@@ -143,6 +153,30 @@ def compare_work(before, after, cycle, *, detail=None, selected=None, visits=Non
                                 prior_store=old[1] if old else None, current_store=new[1] if new else None,
                                 prior_release=old[2] if old else None, current_release=new[2] if new else None,
                                 assignment=reference[0], completed_by="Unknown"))
+            if excluded:
+                if detail["stores"]:
+                    number = reference[1]
+                    if stores[number][0] != stores[number][1]:
+                        reason = "Store order membership changed"
+                    elif number not in consistent:
+                        reason = "Store has unmatched assignments, releases or statuses"
+                    else:
+                        reason = "Store outside selected portfolio at other cutoff"
+                elif not old or not new:
+                    reason = "Absent from earlier report" if not old else "Absent from later report"
+                elif not all(old[:3]) or not all(new[:3]):
+                    reason = "Missing assignment, store or release"
+                elif old[1] != new[1]:
+                    reason = "Store changed"
+                elif old[2] != new[2]:
+                    reason = "Release changed"
+                elif old[0] != new[0]:
+                    reason = "Assignment transferred"
+                elif wo not in matched:
+                    reason = "Ineligible status at other cutoff"
+                else:
+                    reason = "Outside selected filters at other cutoff"
+                records[-1]["exclusion_reason"] = reason
             if requested == "portfolio":
                 records[-1].update(earlier_portfolio=wo in membership[0], later_portfolio=wo in membership[1])
         return records

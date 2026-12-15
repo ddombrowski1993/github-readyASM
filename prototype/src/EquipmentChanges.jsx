@@ -16,7 +16,8 @@ function Detail({ path, onExpired, map, initialPage }) {
     <p>{data.label} · {data.total} order{data.total===1?'':'s'} across {data.stores} identified store{data.stores===1?'':'s'}. Absent means the report did not contain the order.</p>
     {data.stores>0 && map && map(page)}
     <Grid rows={data.rows.map(row=>({...row, earlier_portfolio:row.earlier_portfolio?'Yes':'No',
-      later_portfolio:row.later_portfolio?'Yes':'No'}))} id="wo" columns={{store:'Store',wo:'Order',equipment:'Equipment',release:'Release',
+      later_portfolio:row.later_portfolio?'Yes':'No'}))} id="wo" columns={{store:'Store',wo:'Order',
+      ...(data.rows[0]?.exclusion_reason && {exclusion_reason:'Why excluded'}),equipment:'Equipment',release:'Release',
       ...(data.label==='Portfolio' && {earlier_portfolio:'In earlier portfolio',later_portfolio:'In later portfolio'}),
       prior:'Earlier status',current:'Later status',prior_assignment:'Earlier assignment',current_assignment:'Later assignment',
       prior_store:'Earlier store',current_store:'Later store',prior_release:'Earlier release',current_release:'Later release',completed_by:'Completed by'}}/>
@@ -97,7 +98,7 @@ export default function EquipmentChanges({ initial, data, path, previous, curren
         <Button aria-pressed={more} onClick={() => {setMore(!more);setOrder('')}}>{more ? 'Fewer columns' : 'More columns'}</Button>
       </div>
       <p>{rows.length} reported assignment{rows.length===1?'':'s'} · {rows.filter(row=>row.sample).length} with comparable {unit}.
-        {more && ' Raw portfolio change compares each report’s own percentage. Transfers can raise it without new completions. Excluded counts show eligible work outside the matched group at each cutoff. Other change counts refer to orders and can overlap.'}</p>
+        {more && ' Raw portfolio change compares each report’s own percentage. Transfers can raise it without new completions. Select an excluded count to see why eligible work fell outside the matched group at that cutoff. Other change counts refer to orders and can overlap.'}</p>
       <Grid id="key" order={order} onOrder={setOrder} columns={{technician:'Reported assignment',previous:'Previous portfolio',current:'Current portfolio',
         open:'Open orders',sample:'Matched',change:'Matched change',finished:'Newly complete',...(more && {
           raw:'Raw portfolio change',stores1:'Assigned stores',done0:'Earlier completed stores',done1:'Completed stores',
@@ -108,6 +109,8 @@ export default function EquipmentChanges({ initial, data, path, previous, curren
           technician:<>{row.technician}{ties.get(row[sortKey])>1 && <small> · Tied ({ties.get(row[sortKey])})</small>}</>,
           open:count(row,'open','Open orders'),
           ...(more && {
+            excluded0:row.excluded0 ? drill(row,'excluded0',row.excluded0,'Excluded earlier '+unit,unit) : 0,
+            excluded1:row.excluded1 ? drill(row,'excluded1',row.excluded1,'Excluded later '+unit,unit) : 0,
             raw:row.raw==null?'Unavailable':drill(row,'portfolio',points(row.raw),'Raw portfolio change',unit),
             done0:count(row,'done0','Earlier completed stores'),done1:count(row,'done1','Completed stores'),
             closed0:count(row,'closed0','Earlier completed orders'),closed1:count(row,'closed1','Completed orders'),
@@ -117,9 +120,11 @@ export default function EquipmentChanges({ initial, data, path, previous, curren
           current:stores ? fraction(row.done1,row.stores1) : fraction(row.closed1,row.eligible1),
           orders_per_store:row.orders_per_store?.toFixed(1),
           change:row.sample ? drill(row,'all',points(row.change),'Matched '+unit,unit) : 'Unavailable',
-          finished:row.sample ? drill(row,'new',row.finished,'Newly complete '+unit,unit) : 'Unavailable', sample:row.sample ? <>
-            {fraction(stores ? row.stores_before : row.before,row.sample)} → {fraction(stores ? row.stores_after : row.after,row.sample)}
-          </> : 'No comparable work',
+          finished:row.sample ? drill(row,'new',row.finished,'Newly complete '+unit,unit) : 'Unavailable',
+          sample:<>
+            {row.sample ? <>{fraction(stores ? row.stores_before : row.before,row.sample)} → {fraction(stores ? row.stores_after : row.after,row.sample)}</> : 'No comparable work'}
+            {(row.excluded0 > 0 || row.excluded1 > 0) && <small> · Excluded {row.excluded0} earlier, {row.excluded1} later{!more && ' · See More columns'}</small>}
+          </>,
         }))} />
       {parts && rows.length > 0 && <EquipmentDownloads parts={parts} query={query} label="assignment changes"/>}
       {detail && <>

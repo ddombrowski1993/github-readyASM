@@ -90,7 +90,7 @@ def excel_report(title, context, tables):
             ws.auto_filter.ref = f"A5:{get_column_letter(columns)}{max(5, ws.max_row)}"
             for position, column in enumerate(frame.columns, 1):
                 letter = get_column_letter(position)
-                ws.column_dimensions[letter].width = 66 if column == "description" else min(32, max(15, len(label(column)) + 3))
+                ws.column_dimensions[letter].width = 66 if column in {"description", "exclusion_reason"} else min(32, max(15, len(label(column)) + 3))
                 header = ws.cell(5, position)
                 header.font = Font(color="FFFFFF", bold=True)
                 header.fill = PatternFill("solid", fgColor=GREEN)

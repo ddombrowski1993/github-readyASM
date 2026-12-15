@@ -15298,6 +15298,7 @@ def test_equipment_validated_versions(api_environment):
 
 
 def test_portfolio_store_correction(api_environment):
+    from pypdf import PdfReader
     from starlette.testclient import TestClient
     from src.react_api import create_app
     from openpyxl import load_workbook
@@ -15331,6 +15332,27 @@ def test_portfolio_store_correction(api_environment):
         progress = client.get("/api/workspaces/3/published-schedules/1/progress",params=scope).json()
         assert {r["store_number"] for r in progress["rows"]} == {"101","102"}
         assert all(r["progress"]=="Check evidence" for r in progress["rows"])
+        for change, store in (("excluded0", "101"), ("excluded1", "102")):
+            for measure, reason in (("stores", "Store order membership changed"), ("orders", "Store changed")):
+                filters = dict(params, measure=measure, change=change)
+                detail = client.get(path, params=filters).json()
+                assert detail["total"] == 2 and detail["stores"] == 1
+                assert all(o["store"] == store and o["exclusion_reason"] == reason for o in detail["rows"])
+                mapped = client.get("/api/workspaces/3/published-schedules/1/progress",
+                                    params=dict(scope, report_change=change, report_measure=measure)).json()
+                assert [r["store_number"] for r in mapped["rows"]] == [store]
+                export = dict(filters, format="xlsx", review=detail["parts"]["review"])
+                book = load_workbook(BytesIO(client.get(path, params=export).content))
+                header, *orders = list(book["Reported orders"].values)[4:]
+                assert len(orders) == 2
+                for order in orders:
+                    record = dict(zip(header, order))
+                    assert record["Exclusion Reason"] == reason and record["Store"] == store
+                    assert record["Earlier As Of"] == record["Later As Of"] == "2027-01-31"
+                pdf = client.get(path, params=dict(export, format="pdf"))
+                content = " ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+                assert " ".join(content.split()).count(reason) == 2
+                assert "WO-open" in content and "WO-complete" in content
 
 
 def test_equipment_transfer_drill(api_environment):
