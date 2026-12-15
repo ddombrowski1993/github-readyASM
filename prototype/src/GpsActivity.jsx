@@ -187,7 +187,7 @@ function Report({id,table,config,filters,workspace,base,refresh,change,go,page,t
         <table><thead><tr><th>Details</th>{fields.map(k=><th key={k}>{evidence?column(k):<button onClick={()=>change({sort:k,focus:id,descending:filters.sort!==k||!filters.descending})}>
           {column(k)} {filters.focus===id&&filters.sort===k?(filters.descending?'↓':'↑'):'↕'}</button>}</th>)}</tr></thead>
           <tbody>{rows.map((r,i)=><tr key={i}><td>
-            <Button disabled={r.coverage==='Outside coverage'} onClick={()=>open(r)}>{id==='gps.history'?'Month':id==='weekly'?'Week':r.date&&!visits&&id!=='timeline'?'Day':'View'}</Button>
+            <Button data-gps-row={id+'-'+i} disabled={r.coverage==='Outside coverage'} onClick={()=>open(r)}>{id==='gps.history'?'Month':id==='weekly'?'Week':r.date&&!visits&&id!=='timeline'?'Day':'View'}</Button>
             {config.management && (id==='gps.review_flags'||id==='by_subject'&&r.employee_id!=null) &&
               <Button onClick={()=>edit(r)}>{id==='gps.review_flags'?'Review':'Hours'}</Button>}
           </td>{fields.map(k=><td key={k} className={colors[r[k]]||''}>{show(k,r[k])}</td>)}</tr>)}</tbody>
@@ -200,8 +200,14 @@ function Report({id,table,config,filters,workspace,base,refresh,change,go,page,t
   </Panel>
 }
 
-function Reports({restore,workspace,base,config,filters,go,change,tab,revision,refresh,onExpired}){
-  const [pages,paginate]=useState({})
+function Reports({restore,workspace,base,config,filters,go:forward,change,tab,revision,refresh,onExpired}){
+  const [pages,paginate]=useState(restore.pages || {})
+  const restored=React.useRef(false)
+  function go(target,patch,identify){
+    const active=document.activeElement
+    forward(target,patch,identify,{pages,row:active?.dataset.gpsRow,
+      left:active?.closest('.gps-scroll')?.scrollLeft})
+  }
   const [state,update]=useState({})
   const [retry,repeat]=useState(0)
   const ids=sections[tab].filter(id=>(config.titles[id]||config.extras[id])&&(id!=='periods'||filters.compare_start)&&(id!=='areas'||filters.compare_areas))
@@ -216,7 +222,17 @@ function Reports({restore,workspace,base,config,filters,go,change,tab,revision,r
     return ()=>controller.abort()
   },[base,request,version,onExpired])
   useEffect(()=>{
-    if(restore!=null && state.version===version && state.data) window.scrollTo({top:restore})
+    if(restored.current || restore.scroll==null || state.version!==version || !state.data)return
+    restored.current=true
+    const row=restore.row && document.querySelector('[data-gps-row="'+CSS.escape(restore.row)+'"]')
+    if(row){
+      const fold=row.closest('details.gps-more')
+      if(fold)fold.open=true
+      row.focus({preventScroll:true})
+      const container=row.closest('.gps-scroll')
+      if(container)container.scrollLeft=restore.left||0
+    }
+    window.scrollTo({top:restore.scroll,behavior:'instant'})
   },[restore,state.version,version])
   if(version!==state.version)return <Pending/>
   if(state.error)return <><Pending error={state.error}/><Button onClick={()=>repeat(retry+1)}>Retry</Button></>
@@ -290,8 +306,8 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
     window.scrollTo({top:0});save([]);set({tab:0,filters:{service:filters.service,profile:r.profile_id,start:dates[0],end:dates.at(-1)}})
   }
   function change(patch){set({tab,filters:{...filters,...patch}})}
-  function go(target,patch={},identify){
-    save(old=>[...old,{tab,filters,scroll:window.scrollY}])
+  function go(target,patch={},identify,context={}){
+    save(old=>[...old,{tab,filters,scroll:window.scrollY,...context}])
     const local=['employee_id','vehicle','store'].some(k=>patch[k])
     set({tab:target,identify,filters:{...filters,...clean,...patch,...(local?{compare_areas:false}:{})}})
     window.scrollTo({top:0})
@@ -368,7 +384,7 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
       {pick('severity','Severity',[{value:'',label:'Any severity'},'Review suggested','Outside configured range'])}
     </div>}
     {tab===8?<GpsSettings identify={current.identify} {...{base,workspace,config,open,onExpired,revision}} onSaved={refresh}/>:
-      periods?<Reports restore={current.scroll} key={JSON.stringify([tab,filters,modules])} {...{base,workspace,config,filters,tab,onExpired,refresh,revision,change,go}}/>:
+      periods?<Reports restore={current} key={JSON.stringify([tab,filters,modules])} {...{base,workspace,config,filters,tab,onExpired,refresh,revision,change,go}}/>:
       null}
   </div>
 }
