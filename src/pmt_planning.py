@@ -541,8 +541,8 @@ def workdays(value, avoid_weekends, avoid_holidays, employee_id, avoid_pto, *, q
         current += timedelta(days=1)
 
 
-def limited_workdays(mode, month, employee_id, *, query):
-    """Return the per-day capacity and eligible dates only for the opt-in daily mode."""
+def daily_settings(mode):
+    """Read the limit and exclusions without loading an employee calendar."""
     if not mode or not mode.startswith(DAILY_LIMIT + " · "):
         return None
     try:
@@ -552,6 +552,15 @@ def limited_workdays(mode, month, employee_id, *, query):
             raise ValueError
     except (ValueError, IndexError):
         raise RouteConfigurationError("Review the daily stop limit and calendar settings.") from None
+    return limit, exclusions
+
+
+def limited_workdays(mode, month, employee_id, *, query):
+    """Return the per-day capacity and eligible dates only for the opt-in daily mode."""
+    settings = daily_settings(mode)
+    if not settings:
+        return None
+    limit, exclusions = settings
     dates = list(workdays(month, "weekends" in exclusions, "holidays" in exclusions, employee_id,
                           "PTO" in exclusions, query=query))
     return limit, dates

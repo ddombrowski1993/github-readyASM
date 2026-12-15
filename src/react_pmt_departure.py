@@ -132,7 +132,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         order by i.schedule_date, i.sequence_number, i.id
     """), {"start": start, "end": end}).mappings().all()
     by_store = defaultdict(list)
-    capacity, last, daily = Counter(), Counter(), Counter()
+    from src.react_pmt_guards import DailyStops
+    capacity, last, daily = Counter(), Counter(), DailyStops()
     staff = {}
     for row in stops:
         if (pmt_inactive_source(row.schedule_source)
@@ -143,10 +144,10 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
             staff[row.employee_id] = row.technician
         by_store[row.store_id, cycle_for(row.schedule_date)].append(row)
         key = row.employee_id, row.schedule_date.strftime("%Y-%m")
-        if (row.run_status or "").lower() != "draft":
+        if "draft" not in ((row.run_status or "").strip().lower(), (row.schedule_status or "").strip().lower()):
             capacity[key] += 1
             if not month_only(row):
-                daily[row.employee_id,row.schedule_date] += 1
+                daily.add(row.employee_id, row.schedule_date, row.schedule_mode)
             if row.run == run.id:
                 last[key] = max(last[key], row.sequence_number or 0)
     if departing not in staff:
@@ -208,13 +209,9 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
             return issue
         day = visit.schedule_date
         settings = calendar(visit.schedule_mode,day.replace(day=1),person)
-        if settings:
-            limit,workdays = settings
-            if day not in workdays:
-                return "Date excluded by the published calendar"
-            if daily[person,day] + additional > limit:
-                return f"Daily limit of {limit} exceeded on {day}"
-        return ""
+        if settings and day not in settings[1]:
+            return "Date excluded by the published calendar"
+        return daily.conflict(person, day, visit.schedule_mode, additional)
 
     @lru_cache(maxsize=None)
     def linked_visits(run_id, mode, source):
@@ -397,7 +394,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
             changes.append(record)
         if old.id in selected and state == "Ready to schedule":
             if not monthly:
-                daily[old.owner,old.schedule_date] += 1
+                daily.add(old.owner, old.schedule_date, old.schedule_mode)
             capacity[key] += 1
             last[key] += 1
             record.update(action="Move visit", proposed_stop=last[key], after=capacity[key],

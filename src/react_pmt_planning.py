@@ -176,6 +176,18 @@ def export_draft(draft, overflow, data, variant):
     return report_bytes(exports.pmt_excel_output_rows(frame), DRAFT_EXPORTS[variant], "PMT draft")
 
 
+def schedule_mode(data):
+    mode = data.get("mode")
+    if mode == planning.DAILY_LIMIT:
+        limit = data.get("daily_limit")
+        if type(limit) is not int or not 1 <= limit <= 60:
+            raise ValueError("Choose a daily limit of 1 to 60 stores.")
+        exclusions = [name for name in ("weekends", "holidays", "PTO") if data.get("avoid_" + name.lower(), True) is True]
+        calendar = "Skip " + ", ".join(exclusions) if exclusions else "All dates"
+        mode = f"{planning.DAILY_LIMIT} · {limit} per day · {calendar}"
+    return mode
+
+
 def draft_preview(session, data, *, actor=None, review=False, export_format=None, temporary=None):
     if actor is not None:
         from src.react_pmt_guards import lock
@@ -189,13 +201,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
         raise ValueError("Select an ordered range of up to 12 months and a target from 1 to 60.")
     if mode not in MODES or direction not in DIRECTIONS or not isinstance(releases, list) or not releases:
         raise ValueError("Select technicians, a route direction, and a schedule mode.")
-    if mode == planning.DAILY_LIMIT:
-        limit = data.get("daily_limit")
-        if type(limit) is not int or not 1 <= limit <= 60:
-            raise ValueError("Choose a daily limit of 1 to 60 stores.")
-        exclusions = [name for name in ("weekends", "holidays", "PTO") if data.get("avoid_" + name.lower(), True) is True]
-        calendar = "Skip " + ", ".join(exclusions) if exclusions else "All dates"
-        mode = f"{planning.DAILY_LIMIT} · {limit} per day · {calendar}"
+    mode = schedule_mode(data)
     if any(not isinstance(row, dict) or type(row.get("id")) is not int for row in releases):
         raise ValueError("Select valid technicians for this draft.")
     identifiers = {row["id"] for row in releases}
@@ -406,7 +412,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     skipped = {(r["employee_id"],r["store_id"]) for r in payload["overlaps"]
                if r["action"] == "Keep and skip duplicate" or (action=="new-cycle" and not r["can_archive"])}
     pending = draft.loc[[(r.employee_id,r.store_id) not in skipped for r in draft.itertuples()]]
-    revision, holds = publication_holds(session,pending,replaced,monthly=mode=="Monthly store list only")
+    revision, holds = publication_holds(session,pending,replaced,monthly=mode=="Monthly store list only",mode=mode)
     if holds and not payload["blocked"]:
         payload["blocked"] = " | ".join(holds[:10])
     if comparisons:

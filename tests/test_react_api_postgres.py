@@ -17239,6 +17239,55 @@ def test_departure_split_capacity(api_environment):
             assert conn.scalars(text("select employee_id from fp_member.schedule_items where id in (7,8,9) order by id")).all() == [3,1,2]
 
 
+def test_retained_daily_limit(api_environment):
+    from datetime import date
+    import pandas as pd
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.react_pmt_guards import publication_holds, route_holds
+    from src.react_workflows import workspace_session
+
+    seed_departure_receiving_run(api_environment)
+    day = date(2035, 5, 1)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update schedule_items set schedule_date='2035-05-01' where id=8;
+            update schedule_items set schedule_date='2035-05-02' where id in (12,13);
+            update pmt_schedule_runs set schedule_mode='Monthly schedule with dates' where id=1;
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        scope = dict(employee=1,effective="2035-02-03",selected=[8])
+        preview = client.post(path,json=scope).json()
+        assert preview["changes"][0]["owner"] == 2
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.pmt_schedule_runs
+                set schedule_mode='Workdays with a stop limit · 1 per day · All dates' where id=3
+            """)
+        conflict = client.post(path,json=dict(scope,confirm=True,signature=preview["signature"]))
+        assert conflict.status_code == 409
+        rescanned = client.post(path,json=dict(scope,explain_capacity=True)).json()
+        assert "blocked" in rescanned and "Daily limit of 1" in rescanned["blocked"][0]["reason"]
+        blocked = rescanned["blocked"]
+        assert [row["id"] for row in blocked] == [8]
+        with workspace_session(api_environment,"fp_member") as session:
+            assert session.scalar(text("select employee_id from schedule_items where id=8")) == 1
+            assert not session.scalar(text("select count(*) from pmt_schedule_runs where status='Snapshot'"))
+            assert route_holds(session,None,2,[(8,day,False)],[])
+            assert not route_holds(session,None,2,[(8,day,True)],[])
+            assert not route_holds(session,None,2,[(8,day,False)],[11])
+            frame = pd.DataFrame([dict(store_id=8,store_number="108",employee_id=2,schedule_date=day)])
+            assert any("Daily limit of 1" in msg for msg in publication_holds(session,frame,[8])[1])
+            assert not publication_holds(session,frame,[8],monthly=True)[1]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set schedule_source='Imported · Month only' where id=11")
+        assert client.post(path,json=scope).is_success
+
+
 def test_departure_daily_limit(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -17389,6 +17438,67 @@ def test_targeted_revision(api_environment):
 
 def test_combined_revision(api_environment):
     check_targeted_revision(api_environment, True)
+
+
+def test_daily_limit_import_and_return(api_environment):
+    from openpyxl import Workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_review(api_environment)
+    install_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set schedule_mode='Monthly schedule with dates' where id=1;
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,
+                                          status,schedule_mode,created_at,updated_at)
+            values ('Other run','2027-04-01','2027-06-30',3,8,'Published',
+                    'Workdays with a stop limit · 1 per day · All dates',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-04-06',1,5,2,3,'PMT','Scheduled',false,now(),now());
+            insert into stores(store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('106',2,true,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-carryover/1/equipment/3"
+    path = base+"?month=2027-01"
+    revision = base+"/revision?month=2027-01"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        def upload(day):
+            book = Workbook()
+            book.active.append(["Assigned PMT", "Site Number", "Month", "Date", "Route Order", "Status"])
+            book.active.append(["Second PMT", "106", "2027-04-01", day, 1, "Scheduled"])
+            buffer = BytesIO()
+            book.save(buffer)
+            result = client.post("/api/workspaces/3/pmt-schedule-import?name=route.xlsx",
+                                 headers={"Content-Type":"application/octet-stream"}, content=buffer.getvalue()).json()
+            assert result["ready"] == 1
+            return result["blocked"]
+
+        assert any("Daily limit of 1" in issue for issue in upload("2027-04-06"))
+        assert not upload("")
+        assert not upload("2027-04-07")
+        for action in ("Final","Return"):
+            assert client.post(path,json=dict(action=action,confirm=True,revision=client.get(path).json()["revision"],
+                                               reason="Cappuccino repair",store=2)).is_success
+        def propose():
+            scope = dict(revision=client.get(path).json()["revision"],month="2027-04",date="2027-04-06",store=2)
+            return client.post(revision,json=scope)
+
+        blocked = propose()
+        assert blocked.status_code == 409 and "Daily limit of 1" in blocked.text
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.schedule_items set schedule_source='Imported · Month only' where pmt_schedule_run_id=3;
+                update fp_member.pmt_schedule_runs set schedule_mode='Workdays with a stop limit · 1 per day · All dates'
+                where id=1;
+            """)
+        response = propose()
+        assert response.is_success, response.text
+        assert response.json()["proposal"]["date"] == "2027-04-06"
 
 
 def test_dated_return(api_environment):

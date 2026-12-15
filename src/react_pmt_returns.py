@@ -104,7 +104,7 @@ def revision(session, review, data, actor):
         raise TerritoryConflict("Review a competing saved route draft.")
     visits = session.execute(text(f"""
         select i.id, i.store_id, i.employee_id, i.sequence_number, i.pmt_schedule_run_id as run,
-               i.schedule_date, i.status, i.schedule_source, r.status as state
+               i.schedule_date, i.status, i.schedule_source, r.status as state, r.schedule_mode
         from {PMT_CURRENT_ITEMS_SQL} i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
         where i.work_type='PMT' and (i.store_id=:store or i.employee_id=:owner)
           and i.schedule_date between :start and :end
@@ -134,9 +134,13 @@ def revision(session, review, data, actor):
         dates = calendar[1] if calendar else workdays(first,True,True,owner.id,True,query=query)
         if day not in dates:
             raise TerritoryConflict("Choose an available PMT workday without another service assignment.")
-        daily = sum(i.schedule_date==day for i in month)
-        if calendar and daily + int(not target) > calendar[0]:
-            raise TerritoryConflict("The return exceeds the daily stop limit.")
+        from src.react_pmt_guards import DailyStops
+        daily = DailyStops()
+        for item in month:
+            if item.schedule_date == day and not month_only_visit(item.schedule_mode, item.schedule_source):
+                daily.add(owner.id, day, item.schedule_mode)
+        if issue := daily.conflict(owner.id, day, run.schedule_mode, int(not target)):
+            raise TerritoryConflict(issue)
         if not target and any(i.run==run.id and i.schedule_date>day for i in month):
             raise TerritoryConflict("Choose a date after the last planned stop to preserve route order.")
     if correction:

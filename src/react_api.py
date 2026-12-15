@@ -3680,7 +3680,8 @@ def process_pmt_planning(request, data, upload=None, context=None):
                     if saved and saved.get("draft_version") == result["draft_version"]:
                         session.info["publishing_draft"] = key
                     _, result["conflicts"] = publication_holds(
-                        session, pd.DataFrame(result["draft"]), monthly=data.get("mode") == "Monthly store list only")
+                        session, pd.DataFrame(result["draft"]), monthly=data.get("mode") == "Monthly store list only",
+                        mode=react_pmt_planning.schedule_mode(data))
                 return JSONResponse(result)
             if operation in ("save-route", "discard-route"):
                 from src import react_pmt_routes

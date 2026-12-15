@@ -84,10 +84,30 @@ def protected_visit(source, deferred):
                                 for tag in ("locked", "targeted return", "combined", "split")))
 
 
+class DailyStops:
+    """A dated addition must fit every retained daily limit for that technician and day."""
+    def __init__(self):
+        self.counts = Counter()
+        self.modes = defaultdict(set)
+
+    def add(self, person, day, mode):
+        self.counts[person, day] += 1
+        self.modes[person, day].add(mode)
+
+    def conflict(self, person, day, mode, additional=0):
+        from src.pmt_planning import daily_settings
+        modes = self.modes.get((person, day), set()) | {mode}
+        limits = [settings[0] for value in modes if (settings := daily_settings(value))]
+        if limits and self.counts[person, day] + additional > min(limits):
+            return f"Daily limit of {min(limits)} exceeded on {day}."
+        return ""
+
+
 def placement_issues(session, placements, replaced, *, effective=None):
     """Validate the complete proposed set, excluding old visits from retained daily loads."""
     from src import pmt_planning as planning, pmt_schedule_reader as reader
-    from src.models import PMTScheduleRun
+    from src.models import PMTScheduleRun, Schedule
+    from sqlalchemy import func
 
     if not placements:
         return
@@ -95,27 +115,33 @@ def placement_issues(session, placements, replaced, *, effective=None):
     last = max(day for _,_,day,_,_ in placements)
     end = last.replace(day=monthrange(last.year,last.month)[1])
     available = availability_check(session,start,end,effective=effective)
-    daily = Counter((person,day) for _,person,day,_,monthly in placements if not monthly)
-    limited = {person for _,person,_,mode,monthly in placements
-               if not monthly and (mode or "").startswith(planning.DAILY_LIMIT + " · ")}
-    if limited:
-        query = pmt_new_cycle_conflicts(sorted(limited),start,end).add_columns(PMTScheduleRun.schedule_mode)
+    daily = DailyStops()
+    for _, person, day, mode, monthly in placements:
+        if not monthly:
+            daily.add(person, day, mode)
+    if daily.counts:
+        people = {person for person, _ in daily.counts}
+        query = pmt_new_cycle_conflicts(sorted(people),start,end).add_columns(PMTScheduleRun.schedule_mode)
+        retired = reader.PMT_NON_EDITABLE_RUN_STATUSES | {"draft"}
+        query = query.where(func.lower(func.trim(func.coalesce(Schedule.status, ""))).not_in(retired),
+                            func.lower(func.trim(func.coalesce(PMTScheduleRun.status, ""))) != "draft")
+        excluded = set(replaced)
         for row in session.execute(query).mappings():
-            if row["item_id"] not in replaced and not reader.month_only_visit(row["schedule_mode"],row["schedule_source"]):
-                daily[row["employee_id"],row["schedule_date"]] += 1
+            key = row["employee_id"], row["schedule_date"]
+            if key in daily.counts and row["item_id"] not in excluded and not reader.month_only_visit(
+                    row["schedule_mode"], row["schedule_source"]):
+                daily.add(*key, row["schedule_mode"])
     calendar = lru_cache(maxsize=None)(partial(planning.limited_workdays,query=partial(reader.read_query,session=session)))
     for key,person,day,mode,monthly in placements:
         issue = available(person,day,monthly)
         if issue:
             yield key, issue
-        elif not monthly and person in limited:
+        elif not monthly:
             settings = calendar(mode,day.replace(day=1),person)
-            if settings:
-                limit, dates = settings
-                if day not in dates:
-                    yield key, f"{day} is excluded by the published calendar."
-                elif daily[person,day] > limit:
-                    yield key, f"Daily limit of {limit} exceeded on {day}."
+            if settings and day not in settings[1]:
+                yield key, f"{day} is excluded by the published calendar."
+            elif issue := daily.conflict(person, day, mode):
+                yield key, issue
 
 
 def route_holds(session, mode, employee, proposed, replaced):
@@ -260,23 +286,20 @@ def require_clear(session, placements):
     return revision
 
 
-def publication_holds(session, frame, replaced=(), *, monthly=False):
+def publication_holds(session, frame, replaced=(), *, monthly=False, mode=None):
     if frame.empty:
         return guard(session, [])
-    start = date.fromisoformat(str(frame.schedule_date.min())[:10]).replace(day=1)
-    end = date.fromisoformat(str(frame.schedule_date.max())[:10])
-    available = availability_check(session, start, end.replace(day=monthrange(end.year,end.month)[1]))
+    placements = []
     cycles = defaultdict(dict)
     issues = []
     for row in frame.itertuples():
         day = date.fromisoformat(str(row.schedule_date)[:10])
-        issue = available(int(row.employee_id), day, monthly or getattr(row, "month_only", False))
-        if issue:
-            issues.append(f"Store {row.store_number} · {issue}")
+        placements.append((row.store_number, int(row.employee_id), day, mode, monthly or getattr(row, "month_only", False)))
         group = cycles[cycle_for(day)]
         if row.store_id in group:
             issues.append(f"Review multiple proposed visits for store {row.store_number} in {cycle_for(day)}.")
         group[int(row.store_id)] = day
+    issues.extend(f"Store {store} · {issue}" for store, issue in placement_issues(session, placements, replaced))
     for group in cycles.values():
         for row in competing(session,group,replaced):
             issues.append(f"Store {row['store_number']} · {row['schedule_date']} · {row['saved_schedule']} already has work.")
