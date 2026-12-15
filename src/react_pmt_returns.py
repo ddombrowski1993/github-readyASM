@@ -6,7 +6,7 @@ import json
 from sqlalchemy import text
 
 from src.models import AuditLog, PMTScheduleRun, ScheduleItem
-from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status
+from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status, month_only_visit
 from src.pmt_schedule_writes import create_pmt_reconciliation_snapshots, published_targets
 from src.react_territories import TerritoryConflict
 from src.react_undo import track_schedule_changes
@@ -47,7 +47,8 @@ def revision(session, review, data, actor):
     run = session.get(PMTScheduleRun,destination)
     if not run or run.status.strip().lower() != "published":
         raise TerritoryConflict("Choose a current published destination schedule.")
-    monthly = run.schedule_mode == "Monthly store list only"
+    source = details.get("prior_source") if correction else target.schedule_source if target else None
+    monthly = month_only_visit(run.schedule_mode, source)
     if correction or row["decision"] == "Add to existing visit":
         if (not target or len(row["visits"]) != 1 or not row["visits"][0]["available"]
                 or row["visits"][0]["id"] != target.id or target.store_id != store):
@@ -77,10 +78,13 @@ def revision(session, review, data, actor):
                    or not correction and (target.rescheduled_from_item_id or any(word in (target.schedule_source or "").lower()
                        for word in ("locked","return","split","carryover","combined")))):
         raise TerritoryConflict("Check target ownership, prior links and visit protections.")
-    from src.react_pmt_guards import bounds, draft_coverage, cycle_for
+    from src.react_pmt_guards import availability_check, bounds, draft_coverage, cycle_for
     carry_forward = day > review["release_end"]
     start = bounds(original.schedule_date)[0]
     end = bounds(day)[1]
+    issue = availability_check(session, start, end)(owner.id, day, monthly)
+    if issue:
+        raise TerritoryConflict(issue)
     if carry_forward:
         destination_info = next(d for d in review["destinations"] if d["id"] == run.id)
         if (day > destination_info["end"] or target and not correction
@@ -96,7 +100,7 @@ def revision(session, review, data, actor):
         where i.work_type='PMT' and (i.store_id=:store or i.employee_id=:owner)
           and i.schedule_date between :start and :end
           and lower(trim(coalesce(r.status,''))) not in
-            ('deleted','historical','archived','superseded','snapshot','voided','canceled','cancelled')
+            ('deleted','historical','archived','superseded','snapshot','void','voided','canceled','cancelled')
         order by i.id
     """), dict(store=store,owner=owner.id,start=start,end=end)).mappings()
     month = []
@@ -115,12 +119,11 @@ def revision(session, review, data, actor):
         from functools import partial
         from src.pmt_planning import limited_workdays, workdays
         from src.pmt_schedule_reader import read_query
-        from src.react_pmt_guards import other_service_days
         query = partial(read_query,session=session)
         first = day.replace(day=1)
         calendar = limited_workdays(run.schedule_mode,first,owner.id,query=query)
         dates = calendar[1] if calendar else workdays(first,True,True,owner.id,True,query=query)
-        if day not in dates or (owner.id,day) in other_service_days(session,day,day):
+        if day not in dates:
             raise TerritoryConflict("Choose an available PMT workday without another service assignment.")
         daily = sum(i.schedule_date==day for i in month)
         if calendar and daily + int(not target) > calendar[0]:

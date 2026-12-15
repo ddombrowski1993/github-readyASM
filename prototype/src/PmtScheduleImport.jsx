@@ -105,7 +105,7 @@ export default function PmtScheduleImport({ workspace, onExpired, onSaved, hando
         </>}
         {ready && <>
           <h3>Schedule preview · first {review.rows.length} stops</h3>
-          <Grid rows={review.rows.map(row => ({ ...row, date: row.schedule_date.slice(0, 10) }))}
+          <Grid rows={review.rows.map(row => ({ ...row, date: row.month_only ? 'Month only' : row.schedule_date.slice(0, 10) }))}
             columns={{ technician: 'Technician', month: 'Month', date: 'Date', sequence_number: 'Stop', store_number: 'Store',
               city: 'City', state: 'State', status: 'Status', notes: 'Notes' }} />
           {review.blocked.length ? <div role="alert"><h3>Resolve these issues before import</h3>

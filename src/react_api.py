@@ -2565,7 +2565,7 @@ async def departure_review(request):
 
 
 def departure_response(request, payload):
-    from src.pmt_carryover import lock_import_writes
+    from src.react_pmt_guards import lock
     from src.react_pmt_departure import departure_review, apply_departure
     from src.models import PMTScheduleRun
 
@@ -2587,9 +2587,7 @@ def departure_response(request, payload):
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         if apply:
             actor = confirm_workspace_access(request, session, actor, slug)
-            lock_import_writes(session)
-            session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_import'))"))
-            session.execute(text("lock table schedule_items, pmt_schedule_runs, employees, stores, calloff_pto in share row exclusive mode"))
+            lock(session)
         run = session.get(PMTScheduleRun, request.path_params["run"])
         if not run or run.status.strip().lower() != "published":
             raise ApiError(404, "Choose a published schedule.")
@@ -3652,7 +3650,8 @@ def process_pmt_planning(request, data, upload=None, context=None):
                     saved = react_pmt_routes.stored(session, key)
                     if saved and saved.get("draft_version") == result["draft_version"]:
                         session.info["publishing_draft"] = key
-                    _, result["conflicts"] = publication_holds(session, pd.DataFrame(result["draft"]))
+                    _, result["conflicts"] = publication_holds(
+                        session, pd.DataFrame(result["draft"]), monthly=data.get("mode") == "Monthly store list only")
                 return JSONResponse(result)
             if operation in ("save-route", "discard-route"):
                 from src import react_pmt_routes

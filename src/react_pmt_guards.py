@@ -1,4 +1,5 @@
 """Cycle-wide checks shared by React PMT writers. A draft never proves service."""
+from calendar import monthrange
 from collections import defaultdict
 from datetime import date
 from hashlib import sha256
@@ -17,7 +18,7 @@ def lock(session):
     from src.pmt_carryover import lock_import_writes
     lock_import_writes(session)
     session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_import'))"))
-    session.execute(text("lock table schedule_items, pmt_schedule_runs, stores, employees, calloff_pto in share row exclusive mode"))
+    session.execute(text("lock table schedule_items, pmt_schedule_runs, stores, employees, calloff_pto, schedules in share row exclusive mode"))
 
 
 def other_service_days(session, start, end):
@@ -32,6 +33,48 @@ def other_service_days(session, start, end):
           and lower(trim(coalesce(i.status,''))) not in
             ('deleted','void','voided','archived','skipped','superseded','cancelled','canceled','transferred')
     """),dict(start=start,end=end)).all())
+
+
+def availability_check(session, start, end, *, effective=None, hold_pending_dates=False):
+    """Check dated work and month-only work without inventing a visit day."""
+    from src.territory_assignments import employee_role_matches
+
+    people = {r.id: r for r in session.execute(text("select id,active,role,hire_date from employees"))}
+    occupied = other_service_days(session, start, end)
+    leave = defaultdict(list)
+    for person, first, last, status in session.execute(text("""
+        select employee_id,event_date,coalesce(end_date,event_date),lower(trim(coalesce(status,''))) from calloff_pto
+        where lower(trim(coalesce(status,''))) not in ('denied','cancelled','canceled')
+          and event_date <= :end and coalesce(end_date,event_date) >= :start
+        order by event_date
+    """), dict(start=start,end=end)):
+        leave[person].append((first,last,status))
+
+    def check(person, day, monthly):
+        employee = people.get(person)
+        if not employee or not employee.active or not employee_role_matches(employee.role,"PMT"):
+            return "Choose an active PMT technician"
+        first = day.replace(day=1) if monthly else day
+        last = day.replace(day=monthrange(day.year,day.month)[1]) if monthly else day
+        if monthly and effective:
+            first = max(first, effective)
+        first = max(first, employee.hire_date or first)
+        if first > last:
+            return "Visit precedes technician start date"
+        if not monthly and (person,day) in occupied:
+            return "Another service is scheduled on this date"
+        for left,right,status in leave[person]:
+            if status != "approved" and (monthly or not hold_pending_dates):
+                continue
+            if left > first:
+                break
+            if right >= last:
+                return "Technician unavailable for this period"
+            if right >= first:
+                first = date.fromordinal(right.toordinal()+1)
+        return ""
+
+    return check
 
 
 def bounds(day):
@@ -157,11 +200,19 @@ def require_clear(session, placements):
     return revision
 
 
-def publication_holds(session, frame, replaced=()):
+def publication_holds(session, frame, replaced=(), *, monthly=False):
+    if frame.empty:
+        return guard(session, [])
+    start = date.fromisoformat(str(frame.schedule_date.min())[:10]).replace(day=1)
+    end = date.fromisoformat(str(frame.schedule_date.max())[:10])
+    available = availability_check(session, start, end.replace(day=monthrange(end.year,end.month)[1]))
     cycles = defaultdict(dict)
     issues = []
     for row in frame.itertuples():
         day = date.fromisoformat(str(row.schedule_date)[:10])
+        issue = available(int(row.employee_id), day, monthly or getattr(row, "month_only", False))
+        if issue:
+            issues.append(f"Store {row.store_number} · {issue}")
         group = cycles[cycle_for(day)]
         if row.store_id in group:
             issues.append(f"Review multiple proposed visits for store {row.store_number} in {cycle_for(day)}.")

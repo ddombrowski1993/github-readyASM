@@ -6,6 +6,13 @@ from src.database import safe_query
 from src.scheduler import haversine_miles
 
 
+MONTH_ONLY_SUFFIX = " · Month only"
+
+
+def month_only_visit(mode, source):
+    return mode == "Monthly store list only" or (source or "").endswith(MONTH_ONLY_SUFFIX)
+
+
 def clean(value):
     return str(value or "").strip()
 

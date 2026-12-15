@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from src.models import AuditLog, ScheduleItem
 from src.equipment_reporting import OPEN, store_number
 from src.pmt_evidence import group_sources, release_evidence, sources, summarize, cycle_for
-from src.pmt_schedule_reader import pmt_inactive_source, normalize_schedule_status, PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES
+from src.pmt_schedule_reader import month_only_visit, pmt_inactive_source, normalize_schedule_status, PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES
 from src.pmt_schedule_writes import create_pmt_reconciliation_snapshots, published_targets
 from src.react_undo import track_schedule_changes
 from src.territory_assignments import employee_role_matches
@@ -20,7 +20,6 @@ def route_impact(run, groups, changes, departing, staff, initial, targets):
     from src.pmt_carryover import coordinates_available
     from src.scheduler import haversine_miles
 
-    monthly = run.schedule_mode == "Monthly store list only"
     changed = {row["id"]:row for row in changes}
     before, after = defaultdict(list), defaultdict(list)
     touched = set()
@@ -30,7 +29,7 @@ def route_impact(run, groups, changes, departing, staff, initial, targets):
                 continue
             month = item.schedule_date.strftime("%Y-%m")
             key = item.employee_id,month
-            day = month if monthly else item.schedule_date.isoformat()
+            day = month if month_only_visit(item.schedule_mode, item.schedule_source) else item.schedule_date.isoformat()
             stop = (day,item.sequence_number or 0,item.id,item)
             before[key].append(stop)
             row = changed.get(item.id)
@@ -107,6 +106,9 @@ def backlog_review(session, departing, start, end, by_store, evidence, directory
 
 
 def departure_review(session, run, departing, effective, selected, withdraw=(), earlier=False, *, carryover=False):
+    def month_only(visit):
+        return month_only_visit(visit.schedule_mode, visit.schedule_source)
+
     year = run.cycle_start.year
     start, end = date(year, 1, 1), date(run.cycle_end.year, 12, 31)
     if earlier and run.cycle_start.month <= 6:
@@ -125,7 +127,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         left join employees a on a.id=s.assigned_pmt_employee_id
         where i.work_type='PMT' and i.schedule_date between :start and :end
         and lower(trim(coalesce(r.status,''))) not in
-        ('archived','historical','snapshot','deleted','superseded','voided','canceled','cancelled')
+        ('archived','historical','snapshot','deleted','superseded','void','voided','canceled','cancelled')
         order by i.schedule_date, i.sequence_number, i.id
     """), {"start": start, "end": end}).mappings().all()
     by_store = defaultdict(list)
@@ -142,7 +144,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         key = row.employee_id, row.schedule_date.strftime("%Y-%m")
         if (row.run_status or "").lower() != "draft":
             capacity[key] += 1
-            if row.schedule_mode != "Monthly store list only":
+            if not month_only(row):
                 daily[row.employee_id,row.schedule_date] += 1
             if row.run == run.id:
                 last[key] = max(last[key], row.sequence_number or 0)
@@ -161,17 +163,10 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
     backlog = (backlog_review(session,departing,start,min(end,effective),by_store,evidence,directory)
                if earlier and carryover else None)
     targets = published_targets(run.notes)
-    unavailable = defaultdict(list)
-    for employee, first, final in session.execute(text("""
-        select employee_id, event_date, coalesce(end_date,event_date) from calloff_pto
-        where lower(trim(coalesce(status,''))) not in ('denied','cancelled','canceled')
-          and event_date <= :end and coalesce(end_date,event_date) >= :start
-    """), {"start":start,"end":end}):
-        unavailable[employee].append((first,final))
     cutoff = max(date.today(), effective)
 
     def future(visit):
-        if visit.schedule_mode == "Monthly store list only":
+        if month_only(visit):
             return visit.schedule_date.replace(day=1) >= cutoff.replace(day=1)
         return visit.schedule_date >= cutoff
 
@@ -188,8 +183,9 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
     calendar = lru_cache(maxsize=None)(partial(limited_workdays,query=partial(read_query,session=session)))
 
     def date_conflict(visit,person,additional):
-        if not person or visit.schedule_mode == "Monthly store list only":
-            return ""
+        issue = available(person, visit.schedule_date, month_only(visit))
+        if issue or month_only(visit):
+            return issue
         day = visit.schedule_date
         settings = calendar(visit.schedule_mode,day.replace(day=1),person)
         if settings:
@@ -203,8 +199,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
     initial = capacity.copy()
     selected = set(selected)
     withdraw = set(withdraw)
-    from src.react_pmt_guards import draft_coverage, other_service_days
-    occupied = other_service_days(session,start,end)
+    from src.react_pmt_guards import draft_coverage, availability_check
+    available = availability_check(session,start,end,effective=cutoff,hold_pending_dates=True)
     drafts = draft_coverage(session)
     reviewed, changes = [], []
     for (store, cycle), visits in by_store.items():
@@ -224,7 +220,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         month = old.schedule_date.strftime("%Y-%m")
         key = old.owner, month
         limit = targets.get(str(old.owner), run.default_monthly_target or old.target or 10)
-        monthly = old.schedule_mode == "Monthly store list only"
+        monthly = month_only(old)
         past = not future(old)
         survivor = None
         reason = ""
@@ -264,10 +260,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
                      and old.store_active and (old.service_type or "Standard") == "Standard"
                      and employee_role_matches(old.role, "PMT")
                      and not date_conflict(v,v.employee_id,0)
-                     and all(period <= v.schedule_date.strftime("%Y-%m") for period in info["releases"])
-                     and (v.schedule_mode == "Monthly store list only" or (v.employee_id,v.schedule_date) not in occupied)
-                     and (v.schedule_mode == "Monthly store list only" or not any(
-                         first <= v.schedule_date <= final for first, final in unavailable[v.employee_id]))]
+                     and all(period <= v.schedule_date.strftime("%Y-%m") for period in info["releases"])]
             covered = (len(valid) == len(other) == 1 and info["open"] and not info["reason"]
                        and len(info["releases"]) == 1 and ordinary(old))
             state = "Already scheduled" if covered else "Possible duplicate"
@@ -288,9 +281,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
               or old.owner == departing or not employee_role_matches(old.role,"PMT")):
             state = "Needs reassignment"
             reason = "Choose an active PMT owner in Areas & Assignments"
-        elif (any(period > month for period in info["releases"]) or
-              (not monthly and (old.owner,old.schedule_date) in occupied) or
-              (not monthly and any(first <= old.schedule_date <= final for first,final in unavailable[old.owner]))):
+        elif any(period > month for period in info["releases"]):
             state = "Conflicting dates"
             reason = "Check status, release and availability"
         elif issue := date_conflict(old,old.owner,1):
@@ -305,13 +296,13 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         record = dict(id=old.id, run=old.run, cycle=cycle, original=(old.original_schedule_date or old.schedule_date).isoformat(),
                       earlier=earlier_only, store=old.store_number, technician=old.technician, replacement=old.replacement,
                       owner=old.owner, team=old.team_id, date=old.schedule_date.isoformat(), stop=old.sequence_number,
-                      month=month, state=state, reason=reason, source=source, open=info["open"] if items else None,
+                      month=month, month_only=monthly, state=state, reason=reason, source=source, open=info["open"] if items else None,
                       orders=sorted(o["wo"] for o in items.values() if o["status"] in OPEN),
-                      other=[f"Run #{v.run} · Visit #{v.id} · {v.technician} · {v.schedule_date} · {v.status}" for v in other],
+                      other=[f"Run #{v.run} · Visit #{v.id} · {v.technician} · {str(v.schedule_date)[:7] if month_only(v) else v.schedule_date} · {v.status}" for v in other],
                       survivor=survivor.id if survivor else None, releases=info["releases"],
                       before=capacity[key], target=limit)
         if old.id in withdraw and survivor:
-            record.update(action="Withdraw duplicate", retained_date=survivor.schedule_date.isoformat(),
+            record.update(action="Withdraw duplicate", retained_date=survivor.schedule_date.isoformat(), retained_month_only=month_only(survivor),
                           proposed_stop=survivor.sequence_number, after=capacity[key])
             changes.append(record)
         if old.id in selected and state == "Ready to schedule":

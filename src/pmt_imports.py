@@ -8,7 +8,7 @@ from sqlalchemy import func, insert, select
 
 from src.imports import normalize_columns
 from src.models import Employee, MapArea, PMTScheduleRun, Schedule, ScheduleItem, Store, Team
-from src.pmt_schedule_reader import clean, month_label, to_float
+from src.pmt_schedule_reader import MONTH_ONLY_SUFFIX, clean, month_label, to_float
 from src.pmt_planning import month_start
 from src.pmt_schedule_writes import scalar_date, scalar_int
 
@@ -275,7 +275,8 @@ def normalize_existing_pmt_schedule_upload(raw_df, mapping, *, employees, query,
                 break
         schedule_date = scalar_date(source_row.get(mapping.get("schedule_date", ""), ""))
         schedule_month = scalar_date(source_row.get(mapping.get("schedule_month", ""), ""))
-        if schedule_date is None and schedule_month is not None:
+        month_only = schedule_date is None and schedule_month is not None
+        if month_only:
             schedule_month_start = month_start(schedule_month)
             if employee:
                 cache_key = (int(employee["id"]), schedule_month_start)
@@ -308,6 +309,7 @@ def normalize_existing_pmt_schedule_upload(raw_df, mapping, *, employees, query,
                 "latitude": store.get("latitude"),
                 "longitude": store.get("longitude"),
                 "schedule_date": schedule_date,
+                "month_only": month_only,
                 "month_start": month_start(schedule_date),
                 "month": month_label(month_start(schedule_date)),
                 "sequence_number": sequence_number,
@@ -381,7 +383,7 @@ def import_existing_pmt_schedule(normalized, run_name, *, session_scope, log_act
                     "employee_id": int(row["employee_id"]),
                     "work_type": "PMT",
                     "status": clean(row.get("status", "")) or "Scheduled",
-                    "schedule_source": "Imported Existing PMT Schedule",
+                    "schedule_source": "Imported Existing PMT Schedule" + (MONTH_ONLY_SUFFIX if row.get("month_only") else ""),
                     "pmt_schedule_run_id": run.id,
                     "cycle_label": cycle_label,
                     "completion_notes": clean(row.get("notes", "")),

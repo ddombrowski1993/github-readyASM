@@ -4,6 +4,7 @@ import { post, useResource, Pending } from './live'
 import { Grid, Pager } from './workflows'
 import SectionActions from './SectionActions'
 
+const visitDate = (day,monthly) => monthly ? day.slice(0,7)+' · Month only' : day
 const columns = {id:'Visit',run:'Run',cycle:'Cycle',store:'Store',technician:'Scheduled PMT',original:'Original date',date:'Scheduled date',replacement:'Current owner',
   state:'Decision',open:'Open orders',releases:'Release',orders:'Order numbers',reason:'Reason',other:'Other visits'}
 const states = ['Completed','Already scheduled','Needs reassignment','Possible duplicate','Missing evidence',
@@ -11,8 +12,8 @@ const states = ['Completed','Already scheduled','Needs reassignment','Possible d
 
 export function downloadHandoff(run,effective,changes) {
   const rows = [['Published PMT changes','Effective','Visit','Store','Action','From','To','Scheduled','Revised date','Stop','Release','Open at review','Evidence']]
-  for (const r of changes) rows.push([run,effective,r.id,r.store,r.action,r.technician,r.replacement,r.date,
-    r.retained_date || r.date,r.proposed_stop,r.releases.join(', '),r.orders.join(', '),r.source])
+  for (const r of changes) rows.push([run,effective,r.id,r.store,r.action,r.technician,r.replacement,visitDate(r.date,r.month_only),
+    r.retained_date ? visitDate(r.retained_date,r.retained_month_only) : visitDate(r.date,r.month_only),r.proposed_stop,r.releases.join(', '),r.orders.join(', '),r.source])
   const quote = value => '"'+String(value??'').replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
   const csv = rows.map(row=>row.map(quote).join(',')).join('\r\n')
   const link=document.createElement('a')
@@ -77,7 +78,12 @@ export default function DepartureReview({ workspace, run, effective, initial, re
     if (month==='after') return original > cutoff
     return !month || month === original
   }
-  const scoped = rows.filter(row => (!range.start || row.date>=range.start) && (!range.end || row.date<=range.end)
+  function inRange(row) {
+    const precision = row.month_only ? 7 : 10
+    const when = row.date.slice(0,precision)
+    return (!range.start || when>=range.start.slice(0,precision)) && (!range.end || when<=range.end.slice(0,precision))
+  }
+  const scoped = rows.filter(row => inRange(row)
     && inMonth(row) && (!owner || String(row.owner)===owner)
     && (!plan || String(row.run)===plan) && String(row.store).includes(search.trim()))
   const filtered = scoped.filter(row => !filter || filter === row.state)
@@ -107,6 +113,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
         <label className="select-control">Visits through<input type="date" value={range.end||''} onChange={e=>{setRange({...range,end:e.target.value});setPage(1)}}/></label>
         <Button onClick={()=>{setRange({});setPage(1)}}>Show all visit dates</Button>
       </div>
+      {rows.some(r=>r.month_only) && <p>Month-only visits appear whenever the date range includes part of their month. They have no confirmed visit day.</p>}
       {!validRange && <p role="alert">Choose an end date on or after the start date.</p>}
       {error && <p role="alert">{error}</p>}
       {result && <>
@@ -137,7 +144,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
           <Button disabled={busy} onClick={()=>{setFilter('');setRange({});setMonth('');setPlan('');setOwner('');setHide(false);setSearch('');setPage(1)}}>Show all reviewed visits</Button>
         </p>}
         <Grid columns={columns} id="id" rows={pageRows.map(row => ({
-          ...row,releases:row.releases.join(', '),orders:row.orders.join(', '), other:row.other.join(' · '),
+          ...row,date:visitDate(row.date,row.month_only),original:visitDate(row.original,row.month_only),releases:row.releases.join(', '),orders:row.orders.join(', '), other:row.other.join(' · '),
         }))} action={row => eligible(row) || (row.survivor && !protectedIds.includes(row.owner)) ? <label className="checkbox-row"> <input type="checkbox" disabled={busy || preview}
           aria-label={(row.survivor ? 'Withdraw duplicate for store ' : 'Move visit for store ') + row.store} checked={selected.includes(row.id)}
           onChange={event => setSelected(event.target.checked ? [...selected,row.id] : selected.filter(id => id!==row.id))}/>{row.survivor ? 'Withdraw duplicate' : 'Move visit'}</label> : row.earlier ? 'Earlier run · review only' : 'Protected'}/>
@@ -151,7 +158,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
               prior_miles:'Miles before',miles:'Miles after',change:'Change in miles'}}/>
           <p>Distances connect consecutive stores in this run by straight line, within each day or monthly list. Missing coordinates leave the estimate unavailable. Home trips and road travel are excluded.</p>
           <p>{result.rows.length-result.changes.length} reviewed visits excluded · {result.untouched.length} untouched technicians in this run{result.untouched.length?' · '+result.untouched.join(', '):''}</p>
-          <Grid id="id" rows={result.changes.map(row => ({...row,orders:row.orders.join(', '), other:row.other.join(' · ')}))} columns={{action:'Action',id:'Visit',store:'Store',technician:'From',replacement:'To',date:'Original date',orders:'Outstanding orders',other:'Keep existing stop',
+          <Grid id="id" rows={result.changes.map(row => ({...row,date:visitDate(row.date,row.month_only),orders:row.orders.join(', '), other:row.other.join(' · ')}))} columns={{action:'Action',id:'Visit',store:'Store',technician:'From',replacement:'To',date:'Original date',orders:'Outstanding orders',other:'Keep existing stop',
             stop:'Original stop',proposed_stop:'New stop',before:'Receiver before',after:'Receiver after',target:'Monthly target'}}/>
           {result.changes.some(row => row.survivor) && <p role="alert">Confirm that the retained visits cover every listed order. Withdrawal marks the original visit superseded. Leave split visits and separate returns out of this selection.</p>}
           <p>Applying saves a snapshot and revises this published schedule. Ownership and other visits remain unchanged.</p>

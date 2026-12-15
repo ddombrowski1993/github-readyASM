@@ -147,7 +147,7 @@ def finish(session, schema, actor, payload, options, result, normalized, store_i
                                   sort_keys=True).encode()).hexdigest()
     if options.get("confirm") is not True:
         return {**result, "signature": signature, "rows": json_records(normalized.head(100)[[
-            "technician", "month", "schedule_date", "sequence_number", "store_number", "city", "state", "status", "notes",
+            "technician", "month", "month_only", "schedule_date", "sequence_number", "store_number", "city", "state", "status", "notes",
         ]])}
     if blocks or options.get("signature") != signature:
         raise TerritoryConflict("Schedule details or conflicts changed. Preview the file again.")

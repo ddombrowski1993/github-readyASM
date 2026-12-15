@@ -4723,6 +4723,7 @@ def test_pmt_import_existing_schedule(api_environment):
         assert data["ready"] == 2 and data["technicians"] == 2 and data["stores"] == 1
         assert len(data["problems"]) == 4 and not data["blocked"]
         assert [row["schedule_date"][:10] for row in data["rows"]] == ["2028-01-03", "2028-02-08"]
+        assert [row["month_only"] for row in data["rows"]] == [True,False]
         assert [row["sequence_number"] for row in data["rows"]] == [1, 1]
         assert data["mapping"]["store_number"] == "Site Number"
         save = options | {"mapping": data["mapping"], "signature": data["signature"], "confirm": True}
@@ -4730,6 +4731,17 @@ def test_pmt_import_existing_schedule(api_environment):
         save["acceptWarnings"] = True
         assert upload(save, path=url.replace("/3/", "/4/")).status_code == 403
         assert upload(save | {"title": "Changed"}).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set hire_date='2028-02-01' where id=1")
+        assert upload(save).status_code == 409
+        assert "start date" in upload(options).json()["blocked"][0]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set hire_date='2028-01-15' where id=1")
+        assert not upload(options).json()["blocked"]
+        explicit = b"Assigned PMT,Site Number,Date,Status\nField Technician,101,2028-01-03,Scheduled\n"
+        assert "start date" in upload(name="dated.csv",payload=explicit).json()["blocked"][0]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set hire_date=null where id=1")
         assert upload(save | {"mapping": data["mapping"] | {"notes": ""}}).status_code == 409
         with api_environment.begin() as conn:
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
@@ -4744,6 +4756,8 @@ def test_pmt_import_existing_schedule(api_environment):
         detail = client.get("/api/workspaces/3/pmt-manage/" + str(saved.json()["run_id"])).json()
         assert detail["name"] == "Prior cycle"
         with api_environment.connect() as conn:
+            assert conn.scalar(text("select schedule_source from fp_member.schedule_items where pmt_schedule_run_id=:run and employee_id=1"),
+                               {"run":saved.json()["run_id"]}).endswith(" · Month only")
             assert conn.execute(text("""
                 select employee_id,store_id,status,completion_notes from fp_member.schedule_items
                 where pmt_schedule_run_id=:id order by schedule_date
@@ -6838,6 +6852,12 @@ def test_pmt_draft_ownership(api_environment, monkeypatch):
         action = "publish-new-cycle"
         options = {"confirm": True, "signature": review["signature"]}
         assert plan(action, **options).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set hire_date='2031-04-01' where id=2")
+        assert "start date" in plan().json()["conflicts"][0]
+        assert plan(action, **options, confirm_assignments=True).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.employees set hire_date=null where id=2")
         assert state() == ((1, 1, 1), 0)
         with api_environment.begin() as conn:
             conn.exec_driver_sql("update fp_member.stores set updated_at=now() where id=1")
@@ -15082,6 +15102,7 @@ def test_departure_browser(api_environment, monkeypatch):
     seed_departure(api_environment)
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
+            update fp_member.pmt_schedule_runs set schedule_mode='Monthly store list only' where id=1;
             insert into fp_member.pmt_schedule_backlog(employee_id,store_id,cycle_start,status,reason,created_at,updated_at)
             values (1,8,'2034-11-01','Not Scheduled','No room',now(),now()),
                    (1,8,'2034-12-01','Overdue','Recheck',now(),now())
@@ -15404,6 +15425,56 @@ def test_rebuild_evidence_guards(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 5
 
 
+def test_departure_receiver_availability(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_departure(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-reconciliation/1/departure"
+    def change(sql):
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("set local search_path=fp_member; " + sql)
+
+    change("""
+        update pmt_schedule_runs set schedule_mode='Monthly schedule with dates' where id=1;
+        update schedule_items set schedule_date='2035-04-02' where id in (8,9);
+        update pmt_schedule_runs set status='Void' where id=2;
+        insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+            pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+        values (1,'2035-04-02',1,8,2,2,'PMT','Scheduled',false,now(),now());
+    """)
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        scope = dict(employee=1,effective="2035-02-03")
+        move = dict(scope,selected=[8])
+        preview = client.post(path,json=move).json()
+        apply = dict(move,confirm=True,signature=preview["signature"])
+        change("update employees set hire_date='2035-06-01' where id=2")
+        stale = client.post(path,json=apply)
+        assert stale.status_code==409 and "start date" in stale.text
+        assert client.post(path,json=dict(scope,withdraw=[5])).status_code==409
+        change("""
+            update employees set hire_date='2035-04-15' where id=2;
+            update schedule_items set schedule_source='Imported Existing PMT Schedule · Month only' where id=8;
+            insert into calloff_pto(employee_id,event_date,end_date,event_type,status,notes,created_at,updated_at)
+            values (2,'2035-04-15','2035-04-19','PTO','Approved','Private details',now(),now()),
+                   (2,'2035-04-20','2035-04-30','PTO','Denied','Private details',now(),now());
+        """)
+        preview = client.post(path,json=move)
+        assert preview.is_success and "Private details" not in preview.text
+        assert client.post(path,json=dict(scope,selected=[9])).status_code==409
+        change("update calloff_pto set status='Approved' where status='Denied'")
+        blocked = client.post(path,json=dict(apply,signature=preview.json()["signature"]))
+        assert blocked.status_code==409 and "unavailable" in blocked.text and "Private details" not in blocked.text
+        change("update employees set hire_date=null where id=2")
+        assert client.post(path,json=move).is_success
+        assert client.post(path,json=dict(move,effective="2035-04-15")).status_code==409
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select employee_id from fp_member.schedule_items where id=8")) == 1
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
+
+
 def test_departure_daily_limit(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -15642,6 +15713,11 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
                 """)
             assert client.post(revision,json=scope).status_code == 409
             scope["date"] = "2027-04-06"
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("update fp_member.employees set hire_date='2027-04-07' where id=2")
+            assert client.post(revision,json=scope).status_code == 409
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("update fp_member.employees set hire_date='2027-04-06' where id=2")
         preview = client.post(revision,json=scope).json()
         assert preview.get("proposal",{}).get("orders") == ["PM-2-12"], preview
         approval = dict(scope,confirm=True,signature=preview["signature"])

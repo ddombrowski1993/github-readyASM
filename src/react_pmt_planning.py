@@ -394,7 +394,7 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     skipped = {(r["employee_id"],r["store_id"]) for r in payload["overlaps"]
                if r["action"] == "Keep and skip duplicate" or (action=="new-cycle" and not r["can_archive"])}
     pending = draft.loc[[(r.employee_id,r.store_id) not in skipped for r in draft.itertuples()]]
-    revision, holds = publication_holds(session,pending,replaced)
+    revision, holds = publication_holds(session,pending,replaced,monthly=mode=="Monthly store list only")
     if holds and not payload["blocked"]:
         payload["blocked"] = " | ".join(holds[:10])
     if comparisons:
