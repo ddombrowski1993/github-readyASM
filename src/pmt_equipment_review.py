@@ -11,7 +11,7 @@ from sqlalchemy import text
 from src.equipment_reporting import OPEN, store_number
 from src.models import AuditLog
 from src.pmt_evidence import cycle_for, group_sources, release_evidence, sources, summarize
-from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status
+from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status, pmt_inactive_source
 from src.react_territories import TerritoryConflict
 
 
@@ -106,7 +106,7 @@ def review_data(session, run, identifier, month):
           and lower(trim(r.status)) in ('published','imported','current','active','draft')
         order by i.schedule_date, i.id
     """), {"first":month}).mappings():
-        if normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES | {"voided","void"}:
+        if not pmt_inactive_source(visit.schedule_source) and normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES:
             if cycle_for(visit.schedule_date) == source["cycle"] or visit.id in linked_targets:
                 future[visit.store_id].append(visit)
                 targets[visit.id] = visit

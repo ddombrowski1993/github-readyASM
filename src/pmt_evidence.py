@@ -9,7 +9,10 @@ from sqlalchemy import inspect, select, text
 from src.equipment_reporting import CANCELLED, CLOSED, OPEN, store_number
 from src.equipment_reporting_models import EquipmentSnapshot, EquipmentWorkOrder
 from src.equipment_reporting_schedule import release_month
-from src.pmt_schedule_reader import distinguish_technicians, get_current_active_pmt_schedule_rows
+from src.pmt_schedule_reader import (
+    PMT_ACTIVE_STATUSES, PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, distinguish_technicians,
+    get_current_active_pmt_schedule_rows, normalize_schedule_status, pmt_inactive_source,
+)
 
 
 def cycle_for(day):
@@ -167,9 +170,10 @@ def schedule_evidence(session, run, history, show_review=True):
                    i.schedule_source, i.status
             from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
             where i.id=any(:ids) and i.work_type='PMT' and lower(trim(r.status))='published'
-              and lower(trim(i.status)) in ('scheduled','needs rescheduled','rescheduled','rain delay',
-                                             'not completed','completed','complete')
-        """),{"ids":remote_ids}).mappings()}
+              and i.schedule_date between r.cycle_start and r.cycle_end
+        """),{"ids":remote_ids}).mappings()
+                  if not pmt_inactive_source(item.schedule_source)
+                  and normalize_schedule_status(item.status) in PMT_ACTIVE_STATUSES | PMT_COMPLETED_STATUSES}
     for (period,store), event in decisions.items():
         details = event.details
         proposal = details.get("applied")
@@ -284,7 +288,6 @@ def schedule_evidence(session, run, history, show_review=True):
 
 def visit_context(session, run, rows, today):
     """Resolve dated and month-only obligations before any display filter is applied."""
-    from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status
 
     monthly = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"),
                              {"run":run["id"]}) == "Monthly store list only"
@@ -305,7 +308,7 @@ def visit_context(session, run, rows, today):
             except (TypeError,ValueError,KeyError):
                 continue
         for visit in session.execute(text("""
-            select i.id,i.store_id,i.schedule_date,i.status,r.id as run,r.schedule_mode,e.full_name
+            select i.id,i.store_id,i.schedule_date,i.status,i.schedule_source,r.id as run,r.schedule_mode,e.full_name
             from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
             left join employees e on e.id=i.employee_id
             where i.work_type='PMT' and lower(trim(r.status)) in ('published','imported','active','current')
@@ -314,7 +317,8 @@ def visit_context(session, run, rows, today):
             order by i.schedule_date,i.id
         """),dict(ids=list({r["store_id"] for r in rows if r["store_id"]}),start=today.replace(day=1))):
             unit = visit.schedule_mode=="Monthly store list only"
-            if (normalize_schedule_status(visit.status) in PMT_CANCELED_STATUSES | {"complete","completed"}
+            if (pmt_inactive_source(visit.schedule_source)
+                    or normalize_schedule_status(visit.status) not in PMT_ACTIVE_STATUSES
                     or not unit and visit.schedule_date < today):
                 continue
             future[visit.store_id].append(dict(id=visit.id,run=visit.run,technician=visit.full_name,
@@ -409,7 +413,6 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
 def dispatch_review(session, run, source, rows, start, end, employee, today):
     """Filter only actionable PMT visits. No optimization, schedule writes or inferred completion."""
     import pandas as pd
-    from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status
 
     mode = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"), {"run": run["id"]})
     monthly = mode == "Monthly store list only"
@@ -429,13 +432,13 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
     drafts = draft_coverage(session)
     competing = defaultdict(list)
     for visit in session.execute(text("""
-        select i.id, i.store_id, i.status, i.schedule_date, r.id as run, r.status as state
+        select i.id, i.store_id, i.status, i.schedule_source, i.schedule_date, r.id as run, r.status as state
         from schedule_items i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
         where i.work_type='PMT' and i.schedule_date between :first and :last
         and lower(trim(coalesce(r.status,''))) not in ('deleted','archived','historical','snapshot','superseded','void','voided','cancelled','canceled')
     """), {"first": date(year, 1 if first_half else 7, 1),
             "last": last}):
-        if normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES:
+        if not pmt_inactive_source(visit.schedule_source) and normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES:
             competing[visit.store_id].append(visit)
     absent = set(session.scalars(text("""
         select distinct i.id from schedule_items i join calloff_pto c on c.employee_id=i.employee_id

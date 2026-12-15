@@ -14,6 +14,7 @@ from src.pmt_planning import (
 )
 from src.pmt_schedule_exports import canonicalize_pmt_export_draft, pmt_excel_output_rows, safe_sheet_name
 from src.pmt_schedule_reader import (
+    PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, PMT_NON_EDITABLE_RUN_STATUSES, pmt_inactive_source,
     PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, clean, ensure_pmt_schedule_columns, month_label, normalize_schedule_status, to_float,
     pmt_active_item_mask, pmt_canceled_item_mask, pmt_completed_item_mask,
 )
@@ -428,16 +429,19 @@ def reconciliation_store_number(value):
 
 def scan(effective_date, run_id=None, ignore_effective_date=False, *, query, workspace):
     scan_start_date = date(1900, 1, 1) if ignore_effective_date else month_start(effective_date)
-    terminal_statuses = ["completed", "complete", "cancelled", "canceled", "skipped", "deleted", "transferred", "superseded", "archived"]
-    params = {
-        "effective_date": effective_date,
-        "scan_start_date": scan_start_date,
-    }
-    # Snapshot items deliberately retain their original status. They are never open work.
-    run_filter_sql = """
-        and coalesce(lower(trim(r.status)), '') not in ('draft','snapshot','archived','historical')
-        and coalesce(lower(trim(sch.status)), '') not in ('snapshot','archived','historical')
+    terminal_statuses = sorted(PMT_COMPLETED_STATUSES | PMT_CANCELED_STATUSES)
+    # Snapshot rows can retain their original status. Use identical exclusions for both counts and rows.
+    markers = {f"retired_{i}": f"%{value}%" for i, value in enumerate((*PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE))}
+    filters = " ".join(f"and lower(coalesce(si.schedule_source, '')) not like :{key}" for key in markers)
+    filters += """
+        and coalesce(nullif(lower(trim(si.status)), ''), 'scheduled') <> all(:terminal)
+        and coalesce(lower(trim(r.status)), '') <> all(:inactive)
+        and coalesce(lower(trim(sch.status)), '') <> all(:inactive)
     """
+    shared = dict(markers, scan_start_date=scan_start_date, terminal=terminal_statuses,
+                  inactive=sorted(PMT_NON_EDITABLE_RUN_STATUSES | {"draft"}))
+    params = dict(shared, effective_date=effective_date)
+    run_filter_sql = ""
     if run_id:
         run_filter_sql = "and si.pmt_schedule_run_id = :run_id"
         params["run_id"] = int(run_id)
@@ -467,9 +471,7 @@ def scan(effective_date, run_id=None, ignore_effective_date=False, *, query, wor
         left join employees ae on ae.id = s.assigned_pmt_employee_id
         where upper(coalesce(si.work_type, '')) like '%PMT%'
           and si.schedule_date >= :scan_start_date
-          and coalesce(nullif(lower(trim(si.status)), ''), 'scheduled') not in ('completed','complete','cancelled','canceled','skipped','deleted','transferred','superseded','archived')
-          and (r.id is null or coalesce(lower(trim(r.status)), '') <> 'deleted')
-          and (sch.id is null or coalesce(lower(trim(sch.status)), '') <> 'deleted')
+          {filters}
           {run_filter_sql}
         order by si.schedule_date, scheduled_technician, si.sequence_number, s.store_number
         """,
@@ -593,7 +595,7 @@ def scan(effective_date, run_id=None, ignore_effective_date=False, *, query, wor
         assigned_not_scheduled["work_timing"] = "Assigned store gap"
 
     active_pmts = query(
-        """
+        f"""
         select e.id as employee_id, e.full_name as technician,
                coalesce(assigned.assigned_stores, 0) as assigned_stores,
                coalesce(scheduled.future_schedule_items, 0) as future_schedule_items
@@ -611,16 +613,14 @@ def scan(effective_date, run_id=None, ignore_effective_date=False, *, query, wor
             left join schedules sch on sch.id=si.schedule_id
             where upper(coalesce(si.work_type, '')) like '%PMT%'
               and si.schedule_date >= :scan_start_date
-              and coalesce(nullif(lower(trim(si.status)), ''), 'scheduled') not in ('completed','complete','cancelled','canceled','skipped','deleted','transferred','superseded','archived')
-              and coalesce(lower(trim(r.status)), '') not in ('draft','deleted','snapshot','archived','historical')
-              and coalesce(lower(trim(sch.status)), '') not in ('deleted','snapshot','archived','historical')
+              {filters}
               and si.employee_id is not null
             group by si.employee_id
         ) scheduled on scheduled.employee_id = e.id
         where e.active = true and e.role = 'PMT'
         order by e.full_name
         """,
-        {"scan_start_date": scan_start_date},
+        shared,
         use_cache=False,
     )
     affected_ids = set()
@@ -1014,7 +1014,8 @@ def is_active_pmt_schedule_item(item):
     if "PMT" not in clean(getattr(item, "work_type", "")).upper():
         return False
     terminal_statuses = PMT_COMPLETED_STATUSES | PMT_CANCELED_STATUSES
-    return normalize_schedule_status(getattr(item, "status", "")) not in terminal_statuses
+    return (not pmt_inactive_source(getattr(item, "schedule_source", ""))
+            and normalize_schedule_status(getattr(item, "status", "")) not in terminal_statuses)
 
 
 def apply_transfers(session, schedule_item_ids, effective_date, reason="", monthly_target=10, *, actor, query, workday):

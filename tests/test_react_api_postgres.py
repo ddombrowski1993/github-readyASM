@@ -7176,6 +7176,12 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
     origin = "https://field-planner.example.test"
     headers = {"Origin": origin}
     endpoint = "/api/workspaces/3/pmt-planning"
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,schedule_source,rain_delay,created_at,updated_at)
+            values (1,'2027-01-18',2,2,1,1,'PMT','Scheduled','PMT Manual Map Route Replacement Superseded',false,now(),now())
+        """)
     proposal = {"start": "2027-01", "end": "2027-02", "default_target": 2,
                 "mode": "Monthly schedule with daily stops", "direction": "North to South",
                 "technicians": [{"id": 1}], "name": "Reviewed test cycle"}
@@ -7201,6 +7207,7 @@ def test_publish_new_pmt_cycle_preserves_overlapping_schedule_history(api_enviro
         assert response.is_success, response.text
         reviewed = response.json()
         assert reviewed["issues"] == []
+        assert len(reviewed["overlaps"]) == 1
         assert reviewed["overlaps"][0]["store_number"] == "101"
         assert reviewed["overlaps"][0]["can_archive"] is True
         publish = proposal | {"confirm": True, "signature": reviewed["signature"]}
@@ -14487,7 +14494,11 @@ def test_progress_periods(api_environment,monkeypatch):
         assert client.get(path,params=params).is_success
         assert client.get(path,params=dict(params,timing="bogus")).status_code==400
         with api_environment.begin() as conn:
-            conn.exec_driver_sql("update fp_member.schedule_items set status='Voided' where pmt_schedule_run_id=3")
+            conn.exec_driver_sql("update fp_member.schedule_items set schedule_source='Superseded by edit' where pmt_schedule_run_id=3")
+        assert client.get(path,params=params).status_code==409
+        assert client.get(path).json()["rows"][0]["next_visit"] is None
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set schedule_source=null,status='Voided' where pmt_schedule_run_id=3")
         assert client.get(path,params=params).status_code==409
         assert client.get(path).json()["rows"][0]["next_visit"] is None
 
@@ -14767,6 +14778,10 @@ def test_filtered_dispatch(api_environment, monkeypatch):
         assert client.get(path + "&employee=1").json()["visits"] == []
         assert client.get(path + "&format=xlsx&review=" + review).status_code == 409
         with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set schedule_source='Overflow removed' where pmt_schedule_run_id=2")
+        assert len(client.get(path).json()["visits"])==1
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set schedule_source=null where pmt_schedule_run_id=2")
             conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Voided' where id=2")
         assert len(client.get(path).json()["visits"])==1
         with api_environment.begin() as conn:
@@ -14849,6 +14864,12 @@ def test_departure_ten_obligations(api_environment):
     from collections import Counter
 
     seed_departure(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,schedule_source,rain_delay,created_at,updated_at)
+            values (1,'2035-04-12',8,8,2,1,'PMT','Scheduled','Rebuild removed',false,now(),now())
+        """)
     origin = "https://field-planner.example.test"
     path = "/api/workspaces/3/pmt-reconciliation/1/departure"
     with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
@@ -15043,11 +15064,21 @@ def test_final_review(api_environment):
         assert client.get(path).json()["warnings"]
         install_review(api_environment)
         install_review(api_environment)
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    pmt_schedule_run_id,work_type,status,schedule_source,rain_delay,created_at,updated_at)
+                values (1,'2027-04-01',1,2,2,1,'PMT','Scheduled','Old Schedule Snapshot',false,now(),now())
+            """)
+            schedule = text("select * from fp_member.schedule_items order by id")
+            original = conn.execute(schedule).all()
+            assert len(original) == 6
         review = client.get(path).json()
         assert not review["warnings"]
         a,b,c,d,e = sorted(review["rows"],key=lambda r:r["store"])
         assert a["completion"] == 1 and a["decision"] == "Complete"
         assert b["completion"] == pytest.approx(11/12) and len(b["orders"]) == 1
+        assert b["visits"] == []
         assert c["completion"] == 0 and c["open"] == 12
         assert d["closed"] == 11 and d["unknown"] == 1 and d["completion"] is None
         assert e["reason"] == "No Reporting Data" and e["completion"] is None
@@ -15115,7 +15146,7 @@ def test_final_review(api_environment):
         assert held(3)[0]["action"] == "Deferred"
         assert client.post(path,json=decision).status_code == 409
         with api_environment.begin() as conn:
-            assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 5
+            assert conn.execute(schedule).all() == original
             conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
                          {"v":'{"Carryover & Backlog":false}'})
         assert client.get(path).status_code == 403

@@ -9,6 +9,7 @@ from src.models import Employee, PMTScheduleBacklog, PMTScheduleRun, Schedule, S
 from src.pmt_carryover import lock_import_writes, validate_route_store_set
 from src.pmt_planning import add_months, month_start, priority_route_context
 from src.pmt_schedule_reader import (
+    PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE,
     clean, current_assignments_from_database, month_label, normalize_schedule_status, PMT_COMPLETED_STATUSES, normalize_pmt_schedule_rows, pmt_active_item_mask, PMT_ACTIVE_STATUSES, PMT_NON_EDITABLE_RUN_STATUSES,
 )
 
@@ -842,7 +843,11 @@ def live_pmt_schedule_item():
     historical_run_ids = select(PMTScheduleRun.id).where(
         func.lower(func.trim(PMTScheduleRun.status)).in_(list(PMT_NON_EDITABLE_RUN_STATUSES))
     )
-    return ScheduleItem.pmt_schedule_run_id.is_(None) | ScheduleItem.pmt_schedule_run_id.not_in(historical_run_ids)
+    source = func.lower(func.coalesce(ScheduleItem.schedule_source, ""))
+    live = ScheduleItem.pmt_schedule_run_id.is_(None) | ScheduleItem.pmt_schedule_run_id.not_in(historical_run_ids)
+    for marker in (*PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE):
+        live = live & ~source.contains(marker)
+    return live
 
 
 def pmt_cycle_overlap_scope(employee_ids, start_month, cycle_end, store_ids=()):

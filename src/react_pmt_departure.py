@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from src.models import AuditLog, ScheduleItem
 from src.equipment_reporting import OPEN, store_number
 from src.pmt_evidence import group_sources, release_evidence, sources, summarize, cycle_for
-from src.pmt_schedule_reader import normalize_schedule_status, PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES
+from src.pmt_schedule_reader import pmt_inactive_source, normalize_schedule_status, PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES
 from src.pmt_schedule_writes import create_pmt_reconciliation_snapshots, published_targets
 from src.react_undo import track_schedule_changes
 from src.territory_assignments import employee_role_matches
@@ -132,7 +132,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
     capacity, last, daily = Counter(), Counter(), Counter()
     staff = {}
     for row in stops:
-        if (normalize_schedule_status(row.status) in PMT_CANCELED_STATUSES | {"void","voided"}
+        if (pmt_inactive_source(row.schedule_source)
+                or normalize_schedule_status(row.status) in PMT_CANCELED_STATUSES | {"void","voided"}
                 or normalize_schedule_status(row.schedule_status) in PMT_CANCELED_STATUSES | {"snapshot","historical","voided"}):
             continue
         if row.run == run.id and row.employee_id:

@@ -127,17 +127,20 @@ def normalize_pmt_schedule_rows(df):
     return ensure_pmt_schedule_columns(df)
 
 
+PMT_INACTIVE_SOURCES = ("superseded", "overflow removed", "rebuild removed", "out-of-period cleanup")
+PMT_SNAPSHOT_SOURCE = "old schedule snapshot"
+
+
+def pmt_inactive_source(value, include_snapshot=False):
+    source = str(value).lower()
+    return ((not include_snapshot and PMT_SNAPSHOT_SOURCE in source)
+            or any(marker in source for marker in PMT_INACTIVE_SOURCES))
+
+
 def pmt_inactive_source_mask(df, include_snapshot=False):
     if df.empty or "schedule_source" not in df.columns:
         return pd.Series(False, index=df.index)
-    source = df["schedule_source"].fillna("").astype(str).str.lower()
-    return (
-        source.str.contains("superseded", regex=False)
-        | (source.str.contains("old schedule snapshot", regex=False) & (not include_snapshot))
-        | source.str.contains("overflow removed", regex=False)
-        | source.str.contains("rebuild removed", regex=False)
-        | source.str.contains("out-of-period cleanup", regex=False)
-    )
+    return df["schedule_source"].map(lambda value: pmt_inactive_source(value, include_snapshot))
 
 
 def canonicalize_current_pmt_rows(df, include_completed=False, deduplicate=True, include_snapshot=False):
