@@ -38,13 +38,27 @@ const columnNames={travel_percent:'Driving share',travel_ratio_minutes:'Included
 const primary='date weekday start end number employee vehicle store_number location address address_status match match_meters assignee schedule kind minutes miles idle_minutes travel_minutes store_minutes span_minutes travel_percent visits repeat_visits main_store concentration_percent assignment schedule status rule finding severity evidence coverage state'.split(' ')
 const dayStats=['miles','travel_percent','store_minutes','concentration_percent','average_minutes','median_minutes','idle_minutes','schedule_percent','span_minutes','visits','assigned_visits','other_technician_visits','scheduled_visits','outside_schedule','repeat_visits','short_visits','supply_stops','review_days']
 const colors={'Within configured range':'green','Review suggested':'orange','Outside configured range':'red','Insufficient data or not applicable':'gray'}
-const show=(k,v)=>v==null||v===''?'Unavailable':typeof v==='boolean'?v?'Yes':'No':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:2})+(k.endsWith('_percent')?'%':''):String(v)
-const detailFilters=['location_type','match_quality','duration_band']
+// Keep the report's wall clock and offset, even when the viewer is in a different time zone.
+function localTime(value) {
+  const parts = typeof value==='string' && value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?([+-]\d{2}:\d{2})$/)
+  if(!parts)return value
+  const [,day,hour,minute,seconds,offset]=parts
+  const date=new Date(day+'T00:00:00Z').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'})
+  return date+' · '+(Number(hour)%12||12)+':'+minute+(seconds==='00'?'':':'+seconds)+(Number(hour)<12?' AM':' PM')+' UTC'+offset
+}
+const show=(k,v)=>v==null||v===''?'Unavailable':typeof v==='boolean'?v?'Yes':'No':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:2})+(k.endsWith('_percent')?'%':''):String(['start','end','first_activity','last_activity'].includes(k)?localTime(v):v)
+const detailFilters=['store','location_type','match_quality','duration_band']
 const clean={timeline_kind:'',session_id:'',event_id:'',sort:'',focus:''}
 
-function MapPanel({points,route}){
-  const all=points.map((row,i)=>({...row,id:i+1,latitude:row.lat,longitude:row.lon,store_number:row.store_number||row.location||'Stop'}))
+// An overnight event can have a separate interval on each local day.
+const sameStop = (a,b) => !!a && !!b && a.event_id===b.event_id && a.date===b.date
+
+function MapPanel({points,route,detail,onStop}){
+  const all=points.map((row,i)=>({...row,id:i+1,latitude:row.lat,longitude:row.lon,
+    markerLabel:route?'Stop '+row.number+' · '+(row.store_number?'Store '+row.store_number:row.location||'Unknown location')+' · '+row.date:null,
+    store_number:row.store_number||row.location||'Stop'}))
   const stores=all.filter(located)
+  const selected=route && stores.find(row=>sameStop(row,detail))
   if(!stores.length)return <p>No authorized coordinates available. Use the records below.</p>
   const previous=new Map(), routes=[]
   if(route)for(const r of all){
@@ -55,11 +69,16 @@ function MapPanel({points,route}){
     previous.set(key,point)
   }
   return <>
-    <p>{route?'Arrows connect consecutive recorded stops for each vehicle and day. They do not trace a road route.':'Schedule evidence by store. Green indicates qualifying evidence, gray indicates other states.'}</p>
+    <p>{route?'Select a stop to open its timeline record. Arrows show the order of visible stops for each vehicle and day. They do not trace a road route.':'Schedule evidence by store. Green indicates qualifying evidence, gray indicates other states.'}</p>
+    {route && <Select label="Find a mapped stop" value={selected?String(selected.id):''}
+      options={[{value:'',label:'Choose a stop'},...stores.map(row=>({value:String(row.id),label:row.markerLabel}))]}
+      onChange={value=>{if(value)onStop(all[Number(value)-1])}}/>}
     <GeographicMap title={route?'Recorded stop order':'Scheduled stores'} stores={stores} routes={routes}
+      selectOnMarker={route} stopPopup={route} selected={selected?[selected.id]:[]}
+      onStore={route?pointId=>onStop(all[pointId-1]):undefined}
       routeColors={routes.map(()=> '#0b826b')} fitKey={JSON.stringify(stores.map(r=>[r.lat,r.lon]))}
       numberFor={r=>r.number||r.id} colorFor={r=>route||r.status==='Qualifying evidence'?'#087c62':'#566783'}
-      describe={r=>[r.location,r.address,r.vehicle,r.start,r.end,r.minutes==null?'Duration unavailable':show('minutes',r.minutes)+' minutes',r.inbound_miles!=null?show('miles',r.inbound_miles)+' incoming miles':null,r.schedule,r.status]} />
+      describe={r=>[r.location,r.address,r.vehicle,localTime(r.start),localTime(r.end),r.minutes==null?'Duration unavailable':show('minutes',r.minutes)+' minutes',r.inbound_miles!=null?show('miles',r.inbound_miles)+' incoming miles':null,r.schedule,r.status]} />
   </>
 }
 
@@ -109,6 +128,7 @@ function Editor({row,base,filters,refresh,close,review}){
 }
 
 function VisitEvidence({filters,base,workspace,config,go,change,refresh}) {
+  const pendingStop=React.useRef(null)
   const [page,setPage]=useState(1)
   const [state,set]=useState({})
   const request=JSON.stringify({filters,tables:{timeline:page}})
@@ -120,12 +140,38 @@ function VisitEvidence({filters,base,workspace,config,go,change,refresh}) {
     return ()=>controller.abort()
   },[base,request])
   if(request!==state.request||state.error)return <Pending error={state.error}/>
-  return <Report id="timeline" table={state.table} page={setPage} evidence {...{workspace,base,config,filters,go,change,refresh}}/>
+  return <Report pendingStop={pendingStop} id="timeline" table={state.table} page={setPage} evidence {...{workspace,base,config,filters,go,change,refresh}}/>
 }
 
-function Report({readOnly=false,id,table,config,filters,workspace,base,refresh,change,go,page,tab,evidence}){
+function Report({readOnly=false,pendingStop,id,table,config,filters,workspace,base,refresh,change,go,page,tab,evidence}){
   const {rows,total,limit}=table
   const [detail,set]=useState(null)
+  const [missingStop,missing]=useState(false)
+  function selectStop(point){
+    if(point.page!==table.page){
+      pendingStop.current=point
+      page(point.page)
+      return
+    }
+    const record=rows.find(row=>sameStop(row,point))
+    missing(!record)
+    set(record || null)
+  }
+  useEffect(()=>{
+    if(id!=='timeline'||!pendingStop.current)return
+    const point=pendingStop.current
+    pendingStop.current=null
+    const record=rows.find(row=>sameStop(row,point))
+    if(record)set(record)
+    else missing(true)
+  },[id,rows,pendingStop])
+  const selectedRow=React.useRef(null)
+  useEffect(()=>{
+    const row=selectedRow.current
+    if(!row)return
+    const box=row.closest('.gps-scroll')
+    box.scrollTop+=row.getBoundingClientRect().top-box.getBoundingClientRect().top-box.clientHeight/2
+  },[detail])
   const editorRef=React.useRef(null)
   const [editor,edit]=useState(null)
   useEffect(()=>{if(detail||editor)editorRef.current?.scrollIntoView({block:'center'})},[detail,editor])
@@ -150,7 +196,7 @@ function Report({readOnly=false,id,table,config,filters,workspace,base,refresh,c
   function open(r){
     if(id==='comparison')return go(1,{employee_id:r.employee_id||'',vehicle:r.employee_id?filters.vehicle||'':r.vehicle||''})
     if(['weekly','gps.history','periods'].includes(id))return go(tab===5?5:0,{start:r.start,end:r.end,compare_start:'',compare_end:''})
-    if(id==='timeline'||visits)return set(r)
+    if(id==='timeline'||visits){missing(false);return set(r)}
     if(r.store_number && id!=='store_subjects')return go(2,{store:r.store_number})
     if(id==='store_subjects')return go(2,{store:r.store_number,employee_id:r.employee_id||'',vehicle:r.vehicle||''})
     if(r.date && r.coverage!=='Outside coverage')return go(1,{start:r.date,end:r.date,employee_id:r.employee_id||filters.employee_id||'',vehicle:!r.employee_id&&r.vehicle?r.vehicle:filters.vehicle||''})
@@ -166,16 +212,18 @@ function Report({readOnly=false,id,table,config,filters,workspace,base,refresh,c
       onChange={timeline_kind=>change({timeline_kind})} options={[{value:'',label:'All activity'},
         {value:'travel',label:'Travel'},{value:'stop',label:'Stops'},{value:'idle',label:'Idle'}]} />}
     {id==='timeline' && filters.timeline_kind && <p>Only {filters.timeline_kind} intervals are shown here. Daily totals include all activity. Excluded intervals do not contribute to driving share.</p>}
-    {table.points?.length>0 && <MapPanel points={table.points} route={id==='timeline'}/>}
+    {table.points?.length>0 && <MapPanel points={table.points} route={id==='timeline'} detail={detail} onStop={selectStop}/>}
+    {missingStop && <p role="status">The timeline changed. Select the stop again on the updated map.</p>}
     {chart && rows.length>0 && <Trend rows={rows} open={open} kind={id}/>}
     <div ref={editorRef}/>
     {editor && <Editor {...{base,filters,refresh}} review={id==='gps.review_flags'} row={editor} close={()=>edit(null)}/>}
     {detail && <div className="gps-editor"><h3>Supporting record</h3>
       {detail.location && <><h3>{detail.location}</h3>
         {detail.address && <p>{detail.address} · {detail.address_status}</p>}
-        {detail.kind==='travel'?<Facts values={{Departure:detail.start,Arrival:detail.end,'Travel minutes':detail.minutes,Miles:detail.miles}}/>:
+        {detail.kind==='travel'?<Facts values={{Departure:localTime(detail.start),Arrival:localTime(detail.end),'Travel minutes':detail.minutes,Miles:detail.miles}}/>:
         <Facts values={{['Assigned '+filters.service]:detail.assignee,'Visiting technician':detail.employee,
-          Arrival:detail.start,Departure:detail.end,'Minutes at location':detail.minutes,Schedule:detail.schedule,
+          'Location type':detail.category && label(detail.category),'Store number':detail.store_number,
+          Arrival:localTime(detail.start),Departure:localTime(detail.end),'Minutes at location':detail.minutes,Schedule:detail.schedule,
           Match:detail.match,Reason:detail.match_reason,'Distance to store (m)':detail.match_meters}}/>}
         {!readOnly&&config.management&&['unclassified','unresolved'].includes(detail.category)&&detail.location!=='Unidentified location'&&
           <Button onClick={()=>go(8,{},detail.location)}>Identify this location</Button>}</>}
@@ -191,7 +239,7 @@ function Report({readOnly=false,id,table,config,filters,workspace,base,refresh,c
       <div tabIndex="0" role="region" aria-label={title+' records'} className="gps-scroll">
         <table><thead><tr><th>Details</th>{fields.map(k=><th key={k}>{evidence?column(k):<button onClick={()=>change({sort:k,focus:id,descending:filters.sort!==k||!filters.descending})}>
           {column(k)} {filters.focus===id&&filters.sort===k?(filters.descending?'↓':'↑'):'↕'}</button>}</th>)}</tr></thead>
-          <tbody>{rows.map((r,i)=><tr key={i}><td>
+          <tbody>{rows.map((r,i)=><tr key={i} ref={detail===r?selectedRow:null} aria-current={detail===r?'true':undefined}><td>
             <Button data-gps-row={id+'-'+i} disabled={r.coverage==='Outside coverage'} onClick={()=>open(r)}>{id==='gps.history'?'Month':id==='weekly'?'Week':r.date&&!visits&&id!=='timeline'?'Day':'View'}</Button>
             {config.management && (id==='gps.review_flags'||id==='by_subject'&&r.employee_id!=null) &&
               <Button onClick={()=>edit(r)}>{id==='gps.review_flags'?'Review':'Hours'}</Button>}
@@ -206,6 +254,7 @@ function Report({readOnly=false,id,table,config,filters,workspace,base,refresh,c
 }
 
 function Reports({restore,workspace,base,config,filters,go:forward,change,tab,revision,refresh,onExpired}){
+  const pendingStop=React.useRef(null)
   const [pages,paginate]=useState(restore.pages || {})
   const restored=React.useRef(false)
   function go(target,patch,identify){
@@ -272,7 +321,7 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
       {Object.entries(config.titles).map(([id,title])=><div className="gps-download" key={id}><b>{title}</b><SectionActions {...{id,title,workspace}} filters={scoped}/></div>)}
     </Panel>}
     {ids.map(id=>{
-      const panel=<Report key={id+':'+(pages[id]||1)} {...{workspace,base,config,go,change,tab,refresh,id}} filters={scoped}
+      const panel=<Report pendingStop={pendingStop} key={id+':'+(pages[id]||1)} {...{workspace,base,config,go,change,tab,refresh,id}} filters={scoped}
       table={data.tables[id]} page={n=>paginate({...pages,[id]:n})}/>
       return tab===0 && ['gps.coverage','calendar','gps.repeat_visits','gps.review_flags'].includes(id)?
         <details className="gps-more" key={id}><summary>{config.titles[id]||config.extras[id]} · {data.tables[id].total} records</summary>{panel}</details>:panel
@@ -314,6 +363,7 @@ export function TechnicianTravel({workspace,employee,first,last,cutoff,onExpired
 }
 
 function TravelReports({base,workspace,config,onExpired,initial}){
+  const pendingStop=React.useRef(null)
   const [view,set]=useState({id:'gps.history',filters:initial,page:1})
   const [history,save]=useState([])
   const [state,update]=useState({})
@@ -334,13 +384,13 @@ function TravelReports({base,workspace,config,onExpired,initial}){
   return <>
     {!!history.length && <Button onClick={()=>{set(history.at(-1));save(history.slice(0,-1))}}>
       {id==='timeline'?'Back to GPS days':'Back to GPS months'}</Button>}
-    {data?<Report readOnly key={request} {...{workspace,config,base,id,go}} table={data.tables[id]}
+    {data?<Report pendingStop={pendingStop} readOnly key={request} {...{workspace,config,base,id,go}} table={data.tables[id]}
       filters={{...filters,revision:data.revision}} page={page=>set({...view,page})}
       change={patch=>set({...view,filters:{...filters,...patch},page:1})}/>:<Pending error={state.request===request && state.error}/>}
   </>
 }
 
-export default function GpsActivity({workspace,name,onExpired,initial}){
+export default function GpsActivity({workspace,name,onExpired,initial,areas,switchArea}){
   const base='workspaces/'+workspace+'/gps/'
   const [revision,reload]=useState(0)
   const modules=useContext(Availability)
@@ -375,7 +425,7 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
   const pick=(key,title,options,reset={})=><Select label={title} options={options} value={filters[key]||''}
     onChange={value=>change({...reset,...(['employee_id','team_id','vehicle','schedule'].includes(key)?{compare_areas:false}:{}),[key]:value})}/>
   const periods=source && filters.start && filters.end
-  const active=[...detailFilters,'employee_id','team_id','vehicle','store','timeline_kind','assignment','schedule','evidence_filter','rule','status','severity','compare_start','compare_areas','exclude_commute'].filter(k=>filters[k])
+  const active=[...detailFilters,'employee_id','team_id','vehicle','timeline_kind','assignment','schedule','evidence_filter','rule','status','severity','compare_start','compare_areas','exclude_commute'].filter(k=>filters[k])
   return <div className="gps">
     <div className="gps-title"><div><h1>GPS Activity &amp; Store Visits</h1><small>{name} · {tabs[tab]}</small></div>
       {tab!==8 && <div className="gps-flex" role="group" aria-label="GPS actions">
@@ -405,6 +455,7 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
       <GpsPeriod {...{base,onExpired,revision}} key={[filters.start,filters.end,profile,filters.vehicle].join('/')} profile={source} filters={filters}
         apply={range=>change({...range,...clean,timeline_kind:filters.timeline_kind,compare_start:'',compare_end:''})}/>
       <div className="gps-form">
+        {areas.length>1 && <Select label="Area (changes workspace)" value={workspace} options={areas} onChange={switchArea}/>}
         {Object.keys(profiles).length>1 && <Select label="Comparable source profile" value={profile}
           options={Object.entries(profiles).map(([value,p])=>({value,label:p.timezone+' · Imports '+p.imports.join(', ')}))}
           onChange={v=>{const b=available(profiles[v],'');change({profile:v,start:b.start,end:b.end,vehicle:''})}}/>}
@@ -415,6 +466,7 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
       </div>
       <details open={tab===2||tab===4||!!filters.schedule||!!filters.compare_areas||!!filters.exclude_commute||filters.preference==='personal'}>
         <summary>More filters and schedule comparison</summary><div className="gps-form">
+        <label>Store number<input type="search" value={filters.store||''} onChange={e=>change({store:e.target.value,compare_areas:false})}/></label>
         {pick('location_type','Location type',[{value:'',label:'All locations'},...config.categories.map(value=>({value,label:label(value)}))])}
         {pick('match_quality','Match quality',[{value:'',label:'All matches'},'Confirmed','Inferred','Ambiguous','Unmatched'])}
         {pick('duration_band','Duration in minutes',[{value:'',label:'Any duration'},'Under 15','15 to under 60','60 or more','Unknown'])}
@@ -423,7 +475,7 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
           .map(s=>[s.id,s.name+' · #'+s.id+' · '+s.status])),'No comparison'),{evidence_filter:''})}
         {pick('preference','Review thresholds',[{value:'shared',label:'Shared management rules'},{value:'personal',label:'My analysis'}])}
         {config.management && modules['Manager tools'] && <label><input type="checkbox" checked={!!filters.compare_areas}
-          onChange={e=>change(e.target.checked?{compare_areas:true,store:'',team_id:'',employee_id:'',vehicle:'',schedule:''}:{compare_areas:false})}/>
+          onChange={e=>change(e.target.checked?{compare_areas:true,store:'',team_id:'',employee_id:'',vehicle:'',schedule:'',evidence_filter:''}:{compare_areas:false})}/>
           Compare all managed areas (clears local selections)</label>}
         <label><input type="checkbox" checked={!!filters.exclude_commute} onChange={e=>change({exclude_commute:e.target.checked})}/> Exclude identifiable home commutes</label>
       </div>
@@ -432,13 +484,12 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
     {(periods||tab===8)&&<div className="gps-guide"><b>{tabs[tab]}</b> {guides[tab]}</div>}
     {detailFilters.some(k=>filters[k]) && <p>Filters apply to visit details and timeline intervals, including the map and detail downloads. Daily totals and coverage include all activity.
       {![1,2,3].includes(tab) && <Button onClick={()=>go(1)}>Show matching intervals</Button>}</p>}
-    {[...detailFilters,'store','timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start'].some(k=>filters[k]) && <div className="gps-flex">
-      {[...detailFilters,'store','timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start','compare_end'].filter(k=>filters[k]).map(k=><Button key={k}
+    {[...detailFilters,'timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start'].some(k=>filters[k]) && <div className="gps-flex">
+      {[...detailFilters,'timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start','compare_end'].filter(k=>filters[k]).map(k=><Button key={k}
         onClick={()=>change(k.startsWith('compare_')?{compare_start:'',compare_end:''}:{[k]:''})}>{label(k)} · {filters[k]} ×</Button>)}
     </div>}
     {stack.length>0 && <Button icon={ArrowLeft} onClick={()=>{set(stack.at(-1));save(stack.slice(0,-1))}}>Back to {tabs[stack.at(-1).tab]}</Button>}
     {tab===2 && <div className="gps-form">
-      <label>Store number<input type="search" value={filters.store||''} onChange={e=>change({store:e.target.value,compare_areas:false})}/></label>
       {pick('assignment','Assignment',[{value:'',label:'All relationships'},'Own','Assigned team','Other technician','Unassigned','Unresolved'])}
     </div>}
     {tab===6 && <div className="gps-form">

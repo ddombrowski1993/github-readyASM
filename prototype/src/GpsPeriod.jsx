@@ -60,7 +60,7 @@ export default function GpsPeriod({profile,filters,apply,base,onExpired,revision
   const [attempt,retry]=useState(0)
   const {employee_id,team_id,vehicle}=filters
   const request=JSON.stringify({filters:{profile:filters.profile,employee_id,team_id,vehicle,
-    location_type:filters.location_type,match_quality:filters.match_quality,duration_band:filters.duration_band,timeline_kind:filters.timeline_kind,
+    store:filters.store,location_type:filters.location_type,match_quality:filters.match_quality,duration_band:filters.duration_band,timeline_kind:filters.timeline_kind,
     start:first,end:shift(month(first,1),-1)}})
   const version=[base,request,revision,attempt].join('|')
   useEffect(()=>{

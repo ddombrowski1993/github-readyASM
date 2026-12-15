@@ -303,11 +303,13 @@ def period_coverage(summary, calendar_rows, start, *, individual=False):
         unavailable_activity(summary)
 
 
-DETAIL_FILTERS = ("location_type", "match_quality", "duration_band")
+DETAIL_FILTERS = ("store", "location_type", "match_quality", "duration_band")
 DETAIL_TABLES = ("gps.visit_details", "gps.other_stops", "gps.short_visits", "gps.other_assignments", "timeline")
 
 
 def detail_matches(filters, row, minutes):
+    if filters.get("store") and (row.get("category") == "home" or str(filters["store"]) != str(row.get("store_number") or "")):
+        return False
     if filters.get("location_type") and filters["location_type"] != row.get("category"):
         return False
     if filters.get("match_quality") and filters["match_quality"] != row.get("match"):
@@ -648,6 +650,8 @@ def visible_rows(results, key, filters, manager, employee=False):
     if key == "gps.management_notes" and employee:
         raise ValueError("Remove management notes from the employee package.")
     rows = results[key]
+    if key == "gps.schedule_comparison" and filters.get("store"):
+        rows = [r for r in rows if str(r.get("store_number") or "") == str(filters["store"])]
     if key == "gps.schedule_comparison" and filters.get("evidence_filter"):
         status = {"unmatched":"No qualifying evidence", "missing":"Evidence coverage insufficient",
                   "matched":"Qualifying evidence", "pending":"Pending scheduled work"}[filters["evidence_filter"]]
@@ -663,7 +667,7 @@ def visible_rows(results, key, filters, manager, employee=False):
         rows = [
             r
             for r in rows
-            if (not filters.get("store") or r.get("store_number") == filters["store"])
+            if (not filters.get("store") or str(r.get("store_number") or "") == str(filters["store"]))
             and (not filters.get("assignment") or filters["assignment"] in (r.get("assignment") or ""))
         ]
     if key in ("gps.visit_details", "gps.other_stops", "timeline") and filters.get("session_id"):
@@ -764,7 +768,8 @@ def screen(session, actor, body, enabled):
                         "event_id",
                     )
                 }
-                for r in rows
+                | ({"page": index // limit + 1} if key == "timeline" else {})
+                for index, r in enumerate(rows)
                 if r.get("kind", "stop") == "stop"
             ]
             if key == "timeline":
@@ -830,10 +835,12 @@ def export_sections(session, actor, filters, ids, audience, modules):
         rows = visible_rows(results, key, filters, manager, employee)
         if key == "timeline" and filters.get("timeline_kind"):
             definition += " · Activity type: " + filters["timeline_kind"] + ". Daily totals retain all activity."
+        if key in ("gps.schedule_comparison", "gps.repeat_visits", "gps.store_summary", "store_subjects") and filters.get("store"):
+            definition += " · Store " + str(filters["store"])
         if key in DETAIL_TABLES:
             for field in DETAIL_FILTERS:
                 if filters.get(field):
-                    definition += " · " + field.replace("_", " ").title() + " " + filters[field]
+                    definition += " · " + field.replace("_", " ").title() + " " + str(filters[field])
                     if field == "duration_band":
                         definition += " minutes"
         table = export_table(title, rows, metadata, definition)

@@ -35,7 +35,7 @@ function insidePolygon([x, y], polygon) {
 function markerPopup(row, describe, onStore, selected) {
   const body = document.createElement('div')
   const title = document.createElement('strong')
-  title.textContent = 'Store ' + row.store_number
+  title.textContent = row.markerLabel || 'Store ' + row.store_number
   body.append(title)
   for (const line of describe(row)) {
     if (!line) continue
@@ -309,14 +309,21 @@ export default function GeographicMap({
       }
       const marker = L.marker([row.latitude, row.longitude], {
         icon: L.divIcon({ className: 'field-map-marker', html: button, iconSize: [size, size] }),
-        zIndexOffset: stop ? 500 : 0,
-        title: 'Store ' + row.store_number, alt: 'Store ' + row.store_number, riseOnHover: true,
+        zIndexOffset: highlighted ? 1500 : stop ? 500 : 0,
+        title: row.markerLabel || 'Store ' + row.store_number, alt: row.markerLabel || 'Store ' + row.store_number, riseOnHover: true,
       })
       if (drawing) {
         marker.on('click', () => setVertices(points => points && points.length < (lineActive ? 500 : pair ? 2 : 100) ?
           [...points, [row.longitude, row.latitude]] : points))
       } else if (selectOnMarker && onStore) {
         marker.on('click', () => chooseMarker(row))
+          .on('keydown', event => {
+            const key = event.originalEvent
+            if ((key.key === 'Enter' || key.key === ' ') && !key.repeat) {
+              L.DomEvent.stop(key)
+              chooseMarker(row)
+            }
+          })
           .bindTooltip(markerPopup(row, describe, null, highlighted), { direction: 'top' })
       } else {
         marker.bindPopup(markerPopup(row, describe, onStore, highlighted))
@@ -445,14 +452,14 @@ export default function GeographicMap({
       <Button type="button" onClick={() => tiles.current?.redraw()}>Retry street map</Button>
     </div>}
     {showMarkers && overlaps.length > 0 && <details className="map-overlaps">
-      <summary>Stores sharing coordinates ({overlaps.length} locations)</summary>
+      <summary>{stores.some(row=>row.markerLabel)?'Stops':'Stores'} sharing coordinates ({overlaps.length} locations)</summary>
       {overlaps.map(rows => <div key={[rows[0].latitude,rows[0].longitude].join(',')} className="filterbar">
         {rows.map(row => <Button key={row.id} type="button" aria-pressed={selected.includes(row.id)}
           onClick={() => {
             mapRef.current?.panTo([row.latitude,row.longitude])
             if (!drawing && selectOnMarker && onStore) chooseMarker(row)
             else L.popup().setLatLng([row.latitude,row.longitude]).setContent(markerPopup(row,describe,drawing ? null : onStore,selected.includes(row.id))).openOn(mapRef.current)
-          }}>Store {row.store_number}{numberFor?.(row) ? ' · Stop ' + numberFor(row) : ''}</Button>)}
+          }}>{row.markerLabel || 'Store ' + row.store_number}{!row.markerLabel && numberFor?.(row) ? ' · Stop ' + numberFor(row) : ''}</Button>)}
       </div>)}
     </details>}
     <div className={'leaflet-viewport' + (light ? ' light-streets' : '')} aria-label={title} role="region" ref={container} />

@@ -514,7 +514,7 @@ function App() {
         </div>
         {startupError && <p role="alert" className="panel">{startupError}</p>}
         {page === 'GPS Activity & Store Visits' && <Suspense fallback={<p role="status">Loading GPS activity…</p>}>
-          <GpsActivity initial={context} key={context?.searchId || workspace} workspace={workspace} name={workspaceName} onExpired={expire} />
+          <GpsActivity areas={workspaces} switchArea={switchArea} initial={context} key={context?.searchId || workspace} workspace={workspace} name={workspaceName} onExpired={expire} />
         </Suspense>}
         {page === 'Settings' && <Suspense fallback={<p role="status">Loading settings…</p>}>
           <WorkspaceSettings key={workspace} workspace={workspace} onExpired={expire} navigate={navigate}

@@ -101,6 +101,18 @@ def test_periods_access_and_files(api_environment):
         assert filtered["gps.daily_activity"] == detail["gps.daily_activity"]
         calendar = ok(client.post(GPS+"calendar", json=dict(filters=scoped)))
         assert calendar[0]["matching_intervals"] == 1
+        store = dict(day, store="101")
+        activity = report(client, store, "timeline", "gps.daily_activity")
+        assert [(r["kind"],r["store_number"]) for r in activity["timeline"]] == [("travel","101"),("stop","101")]
+        assert activity["gps.daily_activity"] == detail["gps.daily_activity"]
+        assert ok(client.post(GPS+"calendar", json=dict(filters=store)))[0]["matching_intervals"] == 2
+        absent = dict(day, store="999")
+        assert not report(client, absent, "timeline")["timeline"]
+        assert ok(client.post(GPS+"calendar", json=dict(filters=absent)))[0]["matching_intervals"] == 0
+        workbook = client.post(BASE+"section-export", json=dict(
+            format="xlsx", sections=["gps.daily_activity"], filters=dict(store, variant="timeline")))
+        sheet = list(load_workbook(BytesIO(workbook.content))["Activity timeline"].values)
+        assert [str(row[sheet[0].index("Store number")]) for row in sheet[1:]] == ["101","101"]
         shorter = dict(scoped, duration_band="15 to under 60")
         calendar = ok(client.post(GPS+"calendar", json=dict(filters=shorter)))
         assert calendar[0]["matching_intervals"] == 0 and calendar[0]["activity"]
@@ -273,6 +285,11 @@ def test_selected_schedule_and_audience(api_environment):
             matches = report(client,dict(filters,evidence_filter=mode),"gps.schedule_comparison")
             assert len(matches["gps.schedule_comparison"]) == count
         assert rows["gps.schedule_comparison"][0]["completion"] == "Scheduled"
+        for number, count in (("101",1),("999",0)):
+            response = ok(client.post(GPS+"report",json={"filters":dict(filters,store=number),
+                          "tables":{"gps.schedule_comparison":1}}))
+            schedule = response["tables"]["gps.schedule_comparison"]
+            assert schedule["total"] == len(schedule["points"]) == count
         assert rows["gps.visit_details"][0]["assignment"] == "Own"
         assert rows["gps.other_stops"] == []
         assert "Private residence" not in str(rows)
@@ -511,6 +528,9 @@ def test_gps_map_and_timeline_pagination(api_environment, monkeypatch):
         view = screen["tables"]["timeline"]
         assert len(view["rows"]) == 40 and view["rows"][0]["number"] == 60
         assert [p["number"] for p in view["points"]] == list(range(1, 61))
+        # Map order stays chronological but jumps follow the sorted table.
+        assert [p["page"] for p in view["points"]] == [2]*20 + [1]*40
+        assert view["points"][-1]["event_id"] == view["rows"][0]["event_id"]
         response = client.post(BASE + "section-export", json=dict(
             format="xlsx", sections=["gps.daily_activity"],
             filters=dict(filters, variant="timeline", revision=screen["revision"])

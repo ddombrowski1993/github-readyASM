@@ -50,6 +50,8 @@
 .gps-scroll th {position:sticky;top:0;background:#edf3f7;z-index:2}
 .gps-scroll th button {font-weight:650;padding:0}
 .gps-scroll td:first-child {position:sticky;left:0;background:white;min-width:88px}
+.gps-scroll tr[aria-current="true"] td {box-shadow:inset 0 2px #0b826b,inset 0 -2px #0b826b}
+.gps-scroll tr[aria-current="true"] td:first-child {background:#d9f5ec;color:#134d40}
 .gps-scroll td.green {color:#02624c;background:#e2f7ed}
 .gps-scroll td.orange {color:#784500;background:#fff0d3}
 .gps-scroll td.red {color:#9b2517;background:#ffedeb}
