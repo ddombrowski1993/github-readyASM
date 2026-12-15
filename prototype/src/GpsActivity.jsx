@@ -190,7 +190,7 @@ function Report({readOnly=false,day,pendingStop,id,table,config,filters,workspac
     'gps.travel_store_time':'date driving_basis travel_percent included_travel_minutes included_measured_minutes driving_target travel_minutes measured_minutes store_minutes idle_minutes unmeasured_gap_minutes coverage',
     'gps.visit_details':'location address start end minutes employee assignee schedule match match_meters address_status vehicle',
     'gps.store_summary':'location address visits minutes employees distinct_dates repeat_visits first_date last_date address_status',
-    'gps.daily_activity':tab===5?'date weekday driving_basis travel_percent included_travel_minutes included_measured_minutes driving_target travel_minutes measured_minutes miles store_minutes coverage':'date weekday employee vehicle visits miles store_minutes travel_minutes idle_minutes first_activity last_activity coverage',
+    'gps.daily_activity':tab===5?'date weekday driving_basis travel_percent included_travel_minutes included_measured_minutes driving_target travel_minutes measured_minutes miles store_minutes coverage':'date weekday state coverage employee vehicle visits miles store_minutes travel_minutes idle_minutes first_activity last_activity',
     'gps.review_flags':'date finding rule severity status employee vehicle location evidence',
     'gps.other_stops':'location category start end minutes employee vehicle match match_reason',
   }[drivingDays.includes(id)?'gps.travel_store_time':id]?.split(' ')||[]

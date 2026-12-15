@@ -371,6 +371,17 @@ def test_team_vehicle_loan_coverage(api_environment):
         assert sorted(str(r[header.index("Start")])[:10] for r in records) == ["2026-11-19", "2026-11-22"]
 
 
+def second_vehicle(client):
+    ok(client.post(GPS+"mapping", json={"kind":"vehicle", "value":"005", "employee_id":1,
+                                       "from":"2026-11-19", "to":"2026-11-20"}))
+
+
+def second_vehicle_report(client):
+    other = TRIP.replace("004,Field Technician", "005,Field Technician").replace("11/20", "11/21")
+    upload(client, "Second.csv", (HEAD+other).encode(),
+           **{"from":"2026-11-19", "to":"2026-11-21", "vehicles":"005", "coverage":"complete"})
+
+
 def test_schedule_assignee_coverage(api_environment):
     seed_schedule_coverage(api_environment)
     key = "gps.schedule_comparison"
@@ -402,6 +413,13 @@ def test_schedule_assignee_coverage(api_environment):
         partial = report(client,dict(filters,start="2026-11-20",employee_id="1"),key)[key]
         assert partial[0]["coverage"] == "11 of 30 days"
         assert partial[0]["evidence"] == "Evidence coverage insufficient"
+        second_vehicle(client)
+        driver = dict(filters, employee_id="1")
+        missing, = report(client, driver, key)[key]
+        assert (missing["coverage"], missing["evidence"]) == ("28 of 30 days", "Evidence coverage insufficient")
+        second_vehicle_report(client)
+        restored, = report(client, driver, key)[key]
+        assert (restored["coverage"], restored["evidence"]) == ("30 of 30 days", "No qualifying evidence")
 
 
 def test_mixed_schedule_evidence(api_environment):
@@ -462,6 +480,10 @@ def test_schedule_coverage_browser(api_environment, monkeypatch):
             update fp_member.pmt_schedule_runs set schedule_mode='Imported existing PMT schedule' where id=1;
             update fp_member.schedule_items set schedule_source='Imported · Month only' where store_id=2;
         """)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        second_vehicle(client)
+        second_vehicle_report(client)
     monkeypatch.setenv("FIELD_PLANNER_GPS_SCHEDULE_FIXTURE","1")
     run_browser_workflow(monkeypatch,"gps.cjs")
 
@@ -706,6 +728,54 @@ def test_annual_source_and_three_month_overlap(api_environment):
         book = load_workbook(BytesIO(response.content))
         month = list(book.worksheets[1].values)
         assert [r[month[0].index("Miles")] for r in month[1:]] == [10, 10, 10]
+
+
+def test_multiple_vehicle_coverage(api_environment):
+    migrate(api_environment)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        first, second = "2026-11-19", "2026-11-20"
+        scope = dict(employee_id=1, start=first, end=second)
+        for truck in ("004", "005"):
+            ok(client.post(GPS+"mapping", json=dict(kind="vehicle", value=truck, employee_id=1, **{"from":first})))
+        upload(client, "First.csv", (HEAD+TRIP).encode(),
+               **{"from":first, "to":second, "vehicles":"004", "coverage":"complete"})
+
+        def check(**filters):
+            selection = dict(scope, **filters)
+            rows = report(client, selection, "calendar", "gps.coverage", "gps.daily_activity",
+                          "by_subject", "gps.review_flags", "gps.overview")
+            assert ok(client.post(GPS+"calendar", json=dict(filters=selection))) == rows["calendar"]
+            return rows
+
+        partial = check()
+        assert [r["coverage"] for r in partial["calendar"]] == ["Partial or uncertain"] * 2
+        assert partial["gps.daily_activity"][0]["visits"] is None
+        assert not any(r["rule"] == "no_activity" for r in partial["gps.review_flags"])
+        assert len(check(end=first)["gps.coverage"]) == 2
+        # A second declaration covers both dates, with its only trip outside the selection.
+        second_vehicle_report(client)
+        complete = check()
+        assert [r["coverage"] for r in complete["calendar"]] == ["Declared coverage"] * 2
+        assert complete["gps.overview"][0]["covered_days"] == 2
+        assert complete["gps.daily_activity"][0]["visits"] == 0
+        assert len(complete["by_subject"]) == 2
+        assert complete["by_subject"][0]["vehicle"] == "004 · 005"
+        assert [r["date"] for r in complete["gps.review_flags"] if r["rule"] == "no_activity"] == [first]
+        assert len(check(end=first)["gps.coverage"]) == 3
+        filtered = check(vehicle="005")
+        assert not any(r["rule"] == "no_activity" for r in filtered["gps.review_flags"])
+        assert filtered["gps.daily_activity"][1]["state"] == "No activity recorded for selected vehicle"
+        assert len(filtered["gps.coverage"]) == 2
+        output = client.post(BASE+"section-export", json=dict(sections=["gps.coverage"], filters=scope, format="xlsx"))
+        assert output.is_success
+        header, summary, *sources = load_workbook(BytesIO(output.content)).worksheets[1].values
+        assert summary[header.index("Covered days")] == 2
+        assert {r[header.index("Scope")] for r in sources} == {"Import #1", "Import #2"}
+        ok(client.post(GPS+"mapping", json=dict(kind="driver", value="Field Technician", employee_id=2)))
+        conflict = check()
+        assert [r["coverage"] for r in conflict["calendar"]] == ["Declared coverage", "Partial or uncertain"]
+        assert [r["date"] for r in conflict["gps.review_flags"] if r["rule"] == "no_activity"] == [first]
 
 
 def test_scoped_calendar_and_vehicle_attribution(api_environment):

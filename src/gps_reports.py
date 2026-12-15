@@ -372,22 +372,30 @@ def detail_matches(filters, row, minutes):
 def scope_calendar(rows, days, zone, start, end, all_events, events, subject, filters):
     """Use the same filtered observations and dated ownership in every calendar view."""
     drivers = {}
+    other_vehicles = set()
+    selected = norm(filters.get("vehicle"))
     for day, active in metrics.events_by_day(all_events, start, end, zone).items():
         for e in active:
-            drivers.setdefault((str(day), norm(e["vehicle"])), set()).add(e.get("employee_id"))
+            truck = norm(e["vehicle"])
+            drivers.setdefault((str(day), truck), set()).add(e.get("employee_id"))
+            if selected and selected != truck and e.get("employee_id"):
+                other_vehicles.add((str(day), e["employee_id"]))
     people = {}
     for person in days:
         key = person["date"]
-        truck = norm(person["vehicle"])
         if person.get("team_vehicle"):
+            truck = norm(person["vehicle"])
             # Confirmed drivers already have their own rows. Keep the truck's
             # coverage for team schedules without creating a second driver.
             users = drivers.get((key, truck), set())
             person["coverage_only"] = bool(users) and None not in users
-        elif truck and drivers.get((key, truck), set()) - {person["employee_id"]}:
+        elif any(drivers.get((key, norm(v)), set()) - {person["employee_id"]}
+                 for v in person["assigned_vehicles"]):
             # A different or unidentified driver used the assigned truck. That
             # evidence cannot establish that the assigned driver was inactive.
             person.update(covered=None, other_driver=True)
+        elif (key, person["employee_id"]) in other_vehicles:
+            person["limited_vehicle"] = True
         people.setdefault(key, []).append(person)
     by_day = metrics.events_by_day(events, start, end, zone)
     observed = {str(d) for d in by_day}
@@ -418,8 +426,8 @@ def scoped_imports(batches, events, days, left, right, vehicle, subject):
     assigned = {}
     if subject:
         for row in days:
-            if row["vehicle"]:
-                assigned.setdefault(norm(row["vehicle"]), set()).add(row["date"])
+            for truck in row.get("assigned_vehicles", [row["vehicle"]]):
+                assigned.setdefault(norm(truck), set()).add(row["date"])
     else:
         assigned[norm(vehicle)] = {str(left.date()+DAY*i) for i in range((right.date()-left.date()).days)}
 

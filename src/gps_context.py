@@ -226,10 +226,10 @@ def work_calendar(session, enabled, start, end, people, mappings, imports, dutie
         assignments = defaultdict(list)
         coverage[key] = covered_vehicles(windows, day)
         for truck, mapping in latest.items():
-            if vehicle and truck != norm(vehicle):
-                continue
             if mapping.get("employee_id"):
                 assignments[mapping["employee_id"]].append(mapping["value"])
+            elif vehicle and truck != norm(vehicle):
+                continue
             elif not employee and mapping.get("team_id") and (not team or team == mapping["team_id"]):
                 # A shared truck establishes vehicle coverage, never individual attendance.
                 days.append(dict(date=key, employee_id=None, team_id=mapping["team_id"],
@@ -261,11 +261,12 @@ def work_calendar(session, enabled, start, end, people, mappings, imports, dutie
             duty = duties.get((identifier, key))
             if duty:
                 notes.append(duty)
-            assigned = ownership[key][identifier]
+            trucks = ownership[key][identifier]
+            assigned = sorted(v for v in trucks if not vehicle or norm(v) == norm(vehicle))
             if vehicle and not assigned:
                 continue
-            truck = assigned[0] if len(assigned) == 1 else None
-            covered = bool(truck and norm(truck) in coverage[key])
+            # One calendar row per person, even when several vehicles cover the day.
+            covered = bool(assigned) and all(norm(v) in coverage[key] for v in assigned)
             days.append(
                 dict(
                     date=key,
@@ -276,7 +277,9 @@ def work_calendar(session, enabled, start, end, people, mappings, imports, dutie
                     driving=False if duty else expected,
                     attendance=" · ".join(notes),
                     covered=True if covered else None,
-                    vehicle=truck,
+                    vehicle=" · ".join(assigned) or None,
+                    assigned_vehicles=assigned,
+                    limited_vehicle=len(assigned) < len(trucks),
                 )
             )
     return days

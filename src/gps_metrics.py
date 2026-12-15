@@ -76,7 +76,8 @@ DEFINITIONS = {
     "Mileage is context. Lower driving share alone does not indicate better performance. "
     "Shared vehicle evidence cannot prove crew attendance.",
     "gps.coverage": "Only declared vehicle and day coverage establishes coverage. Observed dates alone cannot "
-    "establish the reporting window. Missing measurements remain unavailable.",
+    "establish the reporting window. Technician coverage requires every assigned vehicle in scope. "
+    "An inactive vehicle alone cannot establish technician inactivity. Missing measurements remain unavailable.",
 }
 
 
@@ -795,6 +796,8 @@ def _status(day, observed):
         return "Vehicle assignment unresolved"
     if day.get("covered") is not True:
         return "Report coverage unavailable"
+    if day.get("limited_vehicle"):
+        return "No activity recorded for selected vehicle"
     if day.get("driving") is True and day.get("expected") is True:
         return "No GPS activity — review"
     return "Expected driving unknown"
