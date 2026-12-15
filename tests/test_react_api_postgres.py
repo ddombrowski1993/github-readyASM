@@ -5803,6 +5803,52 @@ def test_pmt_edit_calendar_guards(api_environment):
             assert conn.scalar(text("select schedule_date from fp_member.schedule_items where id=1")) == date(2027,1,10)
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires React and Playwright")
+def test_pmt_month_editor_browser(api_environment, monkeypatch):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update pmt_schedule_runs set cycle_end='2027-12-31', months=12,
+                schedule_mode='Monthly schedule with dates' where id=1;
+            update schedule_items set schedule_source='Imported · Month only' where id=1;
+            insert into stores(store_number,active,assigned_pmt_employee_id,created_at,updated_at)
+            values ('202',true,1,now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-12',2,2,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-02-01',1,2,1,null,'Calibration','Scheduled',false,now(),now())
+        """)
+    with monkeypatch.context() as browser_env:
+        run_browser_workflow(browser_env, "pmt_month_editor.cjs")
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-manage/1"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        plan = client.get(base).json()
+        assert [(row["store_number"],row["month_only"]) for row in plan["rows"]] == [("202",False),("101",True)]
+        def review(item, day):
+            return client.post(base + "/review", json=dict(version=plan["version"],
+                edits=[dict(id=item,date=day,status="Rescheduled",sequence=1)]))
+        assert review(2,"2027-02").status_code == 400
+        assert review(1,"2027-07").status_code == 409
+        assert review(2,"2027-07-02").status_code == 409
+        assert review(1,"2027-02-22").json()["rows"][0]["after"].startswith("2027-02 ·")
+        book = load_workbook(BytesIO(client.get(base + "?records=xlsx").content),read_only=True)
+        header,*rows = book["Report"].values
+        assert {r[4]:str(r[0])[:10] for r in rows} == {"101":"2027-02","202":"2027-01-12"}
+        book.close()
+        info = client.get(base,params={"overview":"1","employee":"1"}).json()
+        assert {r["store_number"]:r["schedule_date"][:10] for r in info["details"]["visible"]} == {
+            "101":"2027-02","202":"2027-01-12"}
+    with api_environment.connect() as conn:
+        assert conn.execute(text("""select original_schedule_date,schedule_date from fp_member.schedule_items
+            where id=1""")).one() == (date(2027,1,10),date(2027,2,1))
+
+
 def test_pmt_published_manual_review_and_removal(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

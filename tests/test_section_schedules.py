@@ -160,17 +160,18 @@ def test_pmt_nested(logged, api_environment):
             UPDATE fp_member.pmt_schedule_runs
             SET notes=E'Published\\nMonthly PMT targets: {"1": 7, "2": 12}' WHERE id=1
         """)
+        connection.exec_driver_sql("update fp_member.schedule_items set schedule_source='Imported · Month only' where id=1")
     plan = logged.get(BASE + "pmt-manage/1").json()
     p = dict(run=1, version=plan["version"])
     rows = download(logged, "pmtplan", p)
-    assert "101" in rows["records"][1]
+    assert "101" in rows["records"][1] and "2027-01" in rows["records"][1]
     target = rows["health"][0].index("published_target")
     assert {row[target] for row in rows["health"][1:]} == {7, 12}
     download(logged, "pmtplan", dict(p, version="stale"), ["records"], expected=400)
     rows = download(
         logged, "pmtoverview", dict(run=1, employee="1", month="", status="Active", detail="visible", search="101")
     )
-    assert "101" in rows["visible"][1]
+    assert "101" in rows["visible"][1] and "2027-01" in rows["visible"][1]
     download(logged, "pmtcheck", dict(run=1, employee="1", month=""))
     review = logged.post(BASE + "pmt-planning/rotation", json={"run": 1}).json()
     rotation = dict(run=1, version=review["signature"])

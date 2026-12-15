@@ -197,7 +197,7 @@ function ChangePreviews({ additions, rebuild, moves, open }) {
   </details>
 }
 
-function Plan({ plan, layers, receivers, navigate, initialRoute, remember, routeGuard, editGuard, ...actions }) {
+function Plan({ plan: savedPlan, layers, receivers, navigate, initialRoute, remember, routeGuard, editGuard, ...actions }) {
   const conflictPanel = useRef(null)
   const [tool, switchTool] = useState('')
   function setTool(next) {
@@ -218,6 +218,8 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, route
     }
   }, [pendingMoves, editGuard])
   const [rebuildId, setRebuildId] = useState('')
+  const plan = React.useMemo(() => ({ ...savedPlan, rows: savedPlan.rows.map(row =>
+    row.month_only ? { ...row, schedule_date: visitDate(row) } : row) }), [savedPlan])
   const { counts, rows } = plan
   const people = new Map(rows.filter(row => row.employee_id != null).map(row => [String(row.employee_id), row.technician]))
   for(const person of plan.people) if(!people.has(String(person.employee_id))) people.set(String(person.employee_id),person.technician_name)
@@ -242,7 +244,7 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, route
       <Stat label="Assigned without active stops" value={counts.missing} detail="Includes assigned stores already completed" icon={ClipboardList} tone="orange" />
       <Stat label="Manual completions" value={counts.manual} detail={counts.other_completed + ' other completed statuses'} icon={CheckCircle} tone="green" />
     </div>
-    {counts.active !== counts.stores && <p role="alert">Active stops and unique stores differ. Review duplicate or unlinked stops before exporting or rebuilding.</p>}
+    {counts.active !== counts.stores && <p role="alert">Some stores have multiple visits or a visit has no store. Check the release cycles, returns and schedule conflicts before rebuilding.</p>}
     {counts.active < counts.assigned / 2 && <p role="alert">This plan has {counts.active} active {counts.active === 1 ? 'stop' : 'stops'} against {counts.assigned} assigned stores. If you expected the full team, check the selected schedule.</p>}
     <details><summary>Selected schedule summary · #{plan.id}</summary>
       <div className="import-counts">{Object.entries({
@@ -251,7 +253,7 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, route
         'Saved technicians': counts.saved.technicians, 'Saved stores': counts.saved.stores,
         'Saved unscheduled': counts.saved.unscheduled,
       }).map(([label,value]) => <span key={label}><b>{value ?? 'Unavailable'}</b>{label}</span>)}</div>
-      <p>Current rows use the selected cycle and one qualifying stop per store. Saved counts reflect the run record. Manual completions require a completed status and a “Completed on” note.</p>
+      <p>Current rows keep recurring visits in different release cycles and separate targeted returns. Saved counts reflect the run record. Manual completions require a completed status and a “Completed on” note.</p>
       <Grid columns={{status:'Status',current:'Current rows',raw:'All saved rows'}} id="status"
         rows={Object.entries(plan.cleanup.breakdown).sort((a,b) => b[1]-a[1]).map(([status,raw]) =>
           ({status,raw,current:counts.breakdown[status] ?? 0}))} />
@@ -549,7 +551,9 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved, setMoves, allMonths
       const sequence = (positions.get(period) || 0) + 1
       positions.set(period, sequence)
       proposed[key(row)] = { ...values(row), sequence,
-        ...(allMonths && row === source && destination !== origin && { date: values(target).date }) }
+        ...(allMonths && row === source && destination !== origin && {
+          date: source.month_only ? destination : target.month_only ? '' : values(target).date,
+        }) }
     }
     stage(proposed)
     setPage(Math.floor(at / 25) + 1)
@@ -579,7 +583,7 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved, setMoves, allMonths
         <Button disabled={busy || (allMonths && ordered.some(row => !values(row).date || values(row).remove))} onClick={move}>Preview move</Button>
       </>}
     </div>
-    {allMonths && <p className="thresholds">Moving between months uses the destination stop’s date and renumbers both months. Review dates and stop numbers before saving.</p>}
+    {allMonths && <p className="thresholds">Moving between months renumbers both months. If the destination has no day, choose a date for any dated visit you move.</p>}
     {show && <Suspense fallback={<Pending />}>
       <p>Dashed lines show proposed stop order within {allMonths ? 'each month' : month(rows[0])}. They do not show driving directions.
         {' '}Removed, cancelled and skipped stops are excluded.</p>
@@ -590,12 +594,14 @@ function RouteEditor({ rows, plan, path, onExpired, onSaved, setMoves, allMonths
     <Completions rows={rows} allMonths={allMonths} busy={busy} edited={!!Object.keys(edits).length} submit={submit}
       reset={() => { setReview(null); setConfirmed(false); setProblem('') }} />
     <p className="thresholds">Review changes before saving. Removing a stop leaves its store assignment intact. Reloading or switching plans, technicians or months discards pending edits.</p>
-    <Grid id="id" columns={{ store: 'Store', date: 'Date', sequence: 'Stop', status: 'Status', notes: 'Notes', remove: 'Remove' }}
+    {rows.some(row => row.month_only) && <p>Month-only visits have no booked day. Editing the month keeps that flexibility.</p>}
+    <Grid id="id" columns={{ store: 'Store', date: 'Date or month', sequence: 'Stop', status: 'Status', notes: 'Notes', remove: 'Remove' }}
       rows={ordered.slice((page - 1) * 25, page * 25).map(row => {
         const item = values(row)
         const label = ' for store ' + row.store_number + (allMonths ? ' on ' + row.schedule_date : '')
         return { id: key(row), store: <><strong>{row.store_number}</strong> · {[row.city, row.state].filter(Boolean).join(', ')}</>,
-          date: <input type="date" aria-label={'Published date' + label} min={plan.start} max={plan.end}
+          date: <input type={row.month_only ? 'month' : 'date'} aria-label={(row.month_only ? 'Published month' : 'Published date') + label}
+            min={row.month_only ? plan.start.slice(0, 7) : plan.start} max={row.month_only ? plan.end.slice(0, 7) : plan.end}
             value={item.date} disabled={busy || item.remove} onChange={e => edit(row, { date: e.target.value })} />,
           sequence: <input type="number" min="1" style={{width: '5rem'}} aria-label={'Published stop' + label}
             value={item.sequence} disabled={busy || item.remove} onChange={e => edit(row, { sequence: Number(e.target.value) })} />,

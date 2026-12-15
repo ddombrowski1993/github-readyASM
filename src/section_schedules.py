@@ -599,6 +599,9 @@ def _plans(session, group, p, keys, add):
     plan = react_pmt_manage.route(session, run)
     if plan["version"] != p["version"]:
         raise ValueError("The published plan changed. Refresh before exporting.")
+    for row in plan["rows"]:
+        if row["month_only"]:
+            row["schedule_date"] = row["schedule_date"][:7]
     if "health" in keys:
         team = react_pmt_manage.health(session, run, {})
         order = {

@@ -101,8 +101,13 @@ def plan_export(session, run_id):
     if not run or writes.normalize_run_status(run.status) != "published":
         raise TerritoryConflict("Choose a published plan.")
     frame = reader.get_current_active_pmt_schedule_rows(run_id, include_completed=True, session=session)
-    view = canonicalize_pmt_export_draft(reader.distinguish_technicians(frame)).reindex(columns=PLAN_COLUMNS)
-    output = pmt_excel_output_rows(view)
+    view = canonicalize_pmt_export_draft(reader.distinguish_technicians(frame))
+    if not view.empty:
+        view["schedule_date"] = [
+            day.isoformat()[:7] if reader.month_only_visit(run.schedule_mode, source) else day
+            for day, source in zip(view["schedule_date"], view["schedule_source"].fillna(""))
+        ]
+    output = pmt_excel_output_rows(view.reindex(columns=PLAN_COLUMNS))
     for key in output.select_dtypes(include=["object", "string"]):
         output[key] = output[key].map(lambda v: "'" + v if isinstance(v, str) and v.startswith("=") else v)
     return output
@@ -196,7 +201,13 @@ def overview(session, run_id, params):
               "scheduled_date", "distance_from_home", "notes", "latitude", "longitude"]
 
     def records(frame):
-        return json_records(frame[[key for key in fields if key in frame]])
+        result = json_records(frame[[key for key in fields if key in frame]])
+        for row in result:
+            if reader.month_only_visit(run.schedule_mode, row.get("schedule_source")):
+                for field in ("schedule_date", "scheduled_date"):
+                    if row.get(field):
+                        row[field] = row[field][:7]
+        return result
 
     details = {key: records(rec[key]) for key in ("assigned_not_scheduled", "scheduled_no_longer_assigned",
                "assigned_scheduled_elsewhere", "tech_completed", "tech_canceled")}
@@ -812,12 +823,16 @@ def change(session, run_id, data, actor, *, save):
         raise TerritoryConflict("Stops or assignments changed. Refresh the plan and review the changes again.")
     available = {row["schedule_item_id"]: row for row in current["rows"] if row["editable"]}
     updates, removals, preview = [], [], []
+    workday = lru_cache(maxsize=None)(partial(planning.first_workday, require_in_month=True,
+                                             query=partial(reader.read_query, session=session)))
     for edit in edits:
         item = available.get(edit["id"])
         if not item:
             raise TerritoryConflict("Only active stops still assigned to the scheduled PMT can be changed.")
+        previous = date.fromisoformat(item["schedule_date"])
+        precision = 7 if item["month_only"] else 10
         change_row = {"id": edit["id"], "store": item["store_number"], "technician": item["technician"],
-                      "before": f"{item['schedule_date']} · #{item['sequence_number']} · {item['status']}"}
+                      "before": f"{item['schedule_date'][:precision]} · #{item['sequence_number']} · {item['status']}"}
         if "completed_on" in edit:
             try:
                 completed_on = date.fromisoformat(edit["completed_on"])
@@ -832,12 +847,26 @@ def change(session, run_id, data, actor, *, save):
             removals.append(edit["id"])
             preview.append({**change_row, "after": "Remove from schedule", "notes": item["notes"]})
             continue
+        value = edit.get("date")
         try:
-            scheduled = date.fromisoformat(edit.get("date"))
+            if item["month_only"] and isinstance(value, str) and len(value) == 7:
+                value += "-01"
+            scheduled = date.fromisoformat(value)
         except (TypeError, ValueError):
-            raise ValueError("Choose a valid date for every stop.") from None
+            raise ValueError("Choose a valid month or date for every stop.") from None
+        if item["month_only"]:
+            # Retain the stored anchor for unchanged months, including completion in place.
+            month = planning.month_start(scheduled)
+            if month == planning.month_start(previous):
+                scheduled = previous
+            else:
+                if not current["start"][:7] <= value[:7] <= current["end"][:7]:
+                    raise ValueError("Select a month within this schedule period.")
+                scheduled = workday(max(month, date.fromisoformat(current["start"])), employee_id=item["employee_id"])
         if not current["start"] <= scheduled.isoformat() <= current["end"]:
             raise ValueError("Select a date within this schedule period.")
+        if reader.release_bounds(scheduled) != reader.release_bounds(previous):
+            raise TerritoryConflict("Keep the visit in its original release cycle. Review outstanding orders before adding a return.")
         sequence, status, notes = edit.get("sequence"), edit.get("status"), edit.get("notes", "")
         if type(sequence) is not int or not 1 <= sequence <= 2147483647 or status not in STATUSES:
             raise ValueError("Select a supported PMT status and positive stop number.")
@@ -850,7 +879,7 @@ def change(session, run_id, data, actor, *, save):
             continue
         updates.append({"schedule_item_id": edit["id"], "schedule_date": scheduled, "sequence_number": sequence,
                         "status": status, "notes": notes})
-        preview.append({**change_row, "after": f"{scheduled} · #{sequence} · {status}", "notes": notes})
+        preview.append({**change_row, "after": f"{scheduled.isoformat()[:precision]} · #{sequence} · {status}", "notes": notes})
     if not preview:
         raise ValueError("Make a change before reviewing this plan.")
     if len({available[edit["id"]]["employee_id"] for edit in edits}) != 1:
@@ -870,7 +899,7 @@ def change(session, run_id, data, actor, *, save):
         raise TerritoryConflict(" | ".join(issues[:10]))
     revision = require_clear(session,[(available[u["schedule_item_id"]]["store_id"],u["schedule_date"])
         for u in updates if u["status"] in ("Scheduled","Rescheduled")])
-    signature = _version([revision, current["version"], preview])
+    signature = _version([revision, current["version"], preview, [u["schedule_date"].isoformat() for u in updates]])
     if not save:
         return {"rows": preview, "signature": signature}
     if data.get("confirm") is not True or data.get("signature") != signature:
