@@ -7549,6 +7549,20 @@ def test_pmt_month_range_and_draft_downloads(api_environment):
 
         assert client.post("/api/login", headers=headers, json={"identifier": "member", "password": "test-password"}).is_success
         preview = post("draft", params).json()
+        flexible = params | {"mode": "Monthly store list only"}
+        flexible["draft_version"] = post("draft", flexible).json()["draft_version"]
+        for action in ("draft-full", "draft-raw"):
+            records = workbook(action, flexible)
+            assert sorted(row["schedule_date"] for row in records) == ["2027-01", "2027-01", "2027-02"]
+            assert all(row["month_start"] == row["schedule_date"] for row in records)
+        assert post("draft-pdf", flexible).content.startswith(b"%PDF")
+        book = load_workbook(BytesIO(post("draft-xlsx", flexible).content))
+        assert all("2027-01-04" not in str(value) for sheet in book for row in sheet.values for value in row)
+        route = post("draft-route-csv", flexible)
+        assert [r["schedule_date"] for r in csv.DictReader(route.content.decode("utf-8-sig").splitlines())] == [
+            "2027-01", "2027-02"]
+        html = post("draft-map", flexible).text
+        assert "2027-01" in html and "2027-02" in html and "2027-01-" not in html and "2027-02-" not in html
         monthly = [row for row in preview["months"] if row["employee_id"] == 1]
         assert [row["within"] for row in monthly] == [0, 0]
         assert [row["direction"] for row in monthly] == ["North to South"] * 2
@@ -7645,6 +7659,13 @@ def test_pmt_append_and_replace_with_individual_routes(api_environment):
         assert [row["store_number"] for row in draft["draft"] if row["employee_id"] == 2] == ["404", "303"]
         review = post("publish-review", params).json()
         assert [row["action"] for row in review["overlaps"]] == ["Keep and skip duplicate"]
+        assert review["overlaps"][0]["month_only"] is False
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set schedule_source='Imported · Month only' where id=1"))
+        flexible = post("publish-review", params).json()
+        assert flexible["overlaps"][0]["month_only"] is True
+        assert flexible["signature"] != review["signature"]
+        review = flexible
         save = params | {"signature": review["signature"], "confirm": True}
         assert post("publish-new-cycle", save).status_code == 400
         assert post("publish-replace-unfinished", save | {"publication": "replace-unfinished"}).status_code == 409

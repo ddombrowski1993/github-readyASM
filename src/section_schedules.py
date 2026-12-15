@@ -365,6 +365,9 @@ def _draft(session, group, p, keys, choices, add, temporary=None):
             raise ValueError("Apply or discard the pending route first.")
         draft = react_pmt_planning.draft_preview(session, recipe, temporary=temporary)
         version = draft["draft_version"]
+        if recipe.get("mode") == "Monthly store list only":
+            for row in draft["draft"]:
+                row["month_start"] = row["schedule_date"] = row["month_start"][:7]
     else:
         draft = (bet if group == "betdraft" else calibration).prepare(session, recipe)
         version = draft["signature"]

@@ -12,7 +12,7 @@ from src import pmt_planning as planning, pmt_schedule_writes as writes
 from src.react_undo import track_schedule_changes
 from src.models import AuditLog, Employee, PMTScheduleRun, Store, Team
 from src.pmt_carryover import carryover_records, lock_import_writes, priority_store_ids, validate_route_store_set
-from src.pmt_schedule_reader import current_assignments_from_database, distinguish_technicians, read_query
+from src.pmt_schedule_reader import current_assignments_from_database, distinguish_technicians, month_only_visit, read_query
 from src.react_territories import TerritoryConflict, assignment_changes
 from src.react_workflows import json_records
 from src.scheduler import TERRITORY_DIRECTIONS
@@ -78,7 +78,7 @@ def publication_review(session, draft, current, targets, start, end, action, *, 
     """Show exactly which saved stops participate in the selected legacy publish mode."""
     employees = draft["employee_id"].unique().tolist()
     stores = draft["store_id"].unique().tolist() if action == "new-cycle" else []
-    query = writes.pmt_new_cycle_conflicts(employees, start, end, stores)
+    query = writes.pmt_new_cycle_conflicts(employees, start, end, stores).add_columns(PMTScheduleRun.schedule_mode)
     if lock:
         from src.models import ScheduleItem
         query = query.with_for_update(of=ScheduleItem)
@@ -109,14 +109,24 @@ def publication_review(session, draft, current, targets, start, end, action, *, 
             saved.loc[supersede, "action"] = "Supersede"
             saved = saved.loc[duplicates | supersede | (completed & replace)].drop(columns="month_start")
     result["overlaps"] = json_records(saved)
+    for row in result["overlaps"]:
+        row["month_only"] = month_only_visit(row.pop("schedule_mode"), row["schedule_source"])
     return result
+
+
+def draft_display_rows(rows, mode):
+    """Format only the report copy after schedule checks and version validation."""
+    if mode != "Monthly store list only" or rows.empty:
+        return rows
+    months = pd.to_datetime(rows["month_start"]).dt.strftime("%Y-%m")
+    return rows.assign(schedule_date=months, month_start=months)
 
 
 def export_draft(draft, overflow, data, variant):
     from src import pmt_schedule_exports as exports
     from src.schedule_views import draft_map, report_bytes
 
-    draft = distinguish_technicians(draft)
+    draft = draft_display_rows(distinguish_technicians(draft), data.get("mode"))
     overflow = distinguish_technicians(overflow)
     if variant == "unscheduled":
         if overflow.empty:

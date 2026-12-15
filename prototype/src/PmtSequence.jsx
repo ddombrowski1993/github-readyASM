@@ -23,7 +23,7 @@ function Comparison({result}) {
   </>
 }
 
-export function TeamRouteReview({preview, busy, problem, save, close}) {
+export function TeamRouteReview({monthly, preview, busy, problem, save, close}) {
   const dialog = React.useRef(null)
   const [confirmed, confirm] = useState(false)
   useEffect(()=>{
@@ -43,7 +43,7 @@ export function TeamRouteReview({preview, busy, problem, save, close}) {
       <details><summary>Proposed monthly order · {result.stores.length} stores</summary>
         <ol>{result.stores.map(id=>{
           const row=rows.get(id)
-          return <li key={id}>{row.schedule_date.slice(0,10)} · Store {row.store_number}</li>
+          return <li key={id}>{row.schedule_date.slice(0,monthly ? 7 : 10)} · Store {row.store_number}</li>
         })}</ol>
       </details>
     </section>)}
@@ -57,7 +57,7 @@ export function TeamRouteReview({preview, busy, problem, save, close}) {
   </dialog>
 }
 
-export default function PmtSequence({rows, owner, choice, target, pending, persisted, begin, preview, save, cancel, busy}) {
+export default function PmtSequence({monthly, rows, owner, choice, target, pending, persisted, begin, preview, save, cancel, busy}) {
   const id = Number(owner)
   const [previous, undo] = useState([])
   const [future, redo] = useState([])
@@ -153,7 +153,7 @@ export default function PmtSequence({rows, owner, choice, target, pending, persi
           numberFor={row=>order.has(row.id)?order.get(row.id)+1:null} selectOnMarker stopPopup onStore={pick}
           describe={row=>{
             const i=order.get(row.id), slot=rows[i]
-            return [base.name,slot ? 'Stop '+(i+1)+' · '+slot.month+' · '+slot.schedule_date.slice(0,10) : 'Remaining',
+            return [base.name,slot ? 'Stop '+(i+1)+' · '+slot.month+(monthly ? '' : ' · '+slot.schedule_date.slice(0,10)) : 'Remaining',
               i===0 && 'First stop', i===ids.length-1 && !remaining.length && 'Final stop',
               row.address || row.store_address,row.city || row.store_city,row.state || row.store_state,row.status,(row.imported_carryover || row.front_of_line_carryover) && 'Carryover'].filter(Boolean)
           }}/>
@@ -173,7 +173,7 @@ export default function PmtSequence({rows, owner, choice, target, pending, persi
             }}>
             {custom && <GripVertical size={16}/>}
             <Button aria-pressed={highlight===key} onClick={()=>pick(key)}>{i+1}. Store {row.store_number} · {row.city} {row.state}</Button>
-            <span>{slot.month} · {slot.schedule_date.slice(0,10)} · {i===0?'Start':miles(result?.rows[i]?.cycle_leg)}</span>
+            <span>{slot.month}{!monthly && ' · '+slot.schedule_date.slice(0,10)} · {i===0?'Start':miles(result?.rows[i]?.cycle_leg)}</span>
             {custom && <>
               <Button aria-label={'Move '+row.store_number+' up'} icon={ArrowUp} disabled={!i} onClick={()=>move(i,i-1)}/>
               <Button aria-label={'Move '+row.store_number+' down'} icon={ArrowDown} disabled={i===ids.length-1} onClick={()=>move(i,i+1)}/>

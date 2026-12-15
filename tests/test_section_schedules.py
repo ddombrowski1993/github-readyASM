@@ -150,6 +150,14 @@ def test_draft_versions(logged, api_environment, group, endpoint, recipe):
     rows = download(logged, group, p)
     name = "draft" if endpoint == "pmt" else "rows"
     assert len(rows[name]) == len(draft[name]) + 1
+    if endpoint == "pmt":
+        monthly = dict(recipe, mode="Monthly store list only")
+        fresh = logged.post(BASE + "pmt-planning/draft", json=monthly).json()
+        result = download(logged, group, dict(recipe=monthly, version=fresh["draft_version"]), [name])
+        header, *stops = result[name]
+        assert stops
+        assert all(stop[header.index("schedule_date")] == stop[header.index("month_start")] == "2027-01"
+                   for stop in stops)
     assert "home_latitude" not in str(rows)
     download(logged, group, dict(p, version="stale"), [name], expected=400)
 

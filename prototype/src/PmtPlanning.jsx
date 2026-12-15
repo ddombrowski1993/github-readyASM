@@ -201,6 +201,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
   const [start, setStart] = useState(currentMonth)
   const [end, setEnd] = useState(currentMonth)
   const [mode, setMode] = useState(data.modes[0])
+  const monthly = mode === 'Monthly store list only'
   const [dailyLimit, setDailyLimit] = useState(1)
   const [direction, setDirection] = useState(data.directions[0])
   const [directions, setDirections] = useState({})
@@ -611,7 +612,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
       </>}
       {sequence && !pendingRoute && scheduledIds.length>1 && <>
         <Button disabled={busy} onClick={previewTeam}>{reversed?'Restore All Original Routes':'Reverse All Routes'}</Button>
-        {teamPreview && <TeamRouteReview preview={teamPreview} problem={problem} busy={busy}
+        {teamPreview && <TeamRouteReview monthly={monthly} preview={teamPreview} problem={problem} busy={busy}
           close={()=>{setTeamPreview(null);setProblem('')}}
           save={()=>saveChoices(teamPreview.next,[],teamPreview.draft_version)}/>}
       </>}
@@ -631,7 +632,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
         }}/>}
       {changedStore && <p role="alert">{changedStore}. The preview still shows the previous store data. Generate a new draft to include the change. Review your route choices again before publishing.</p>}
       {reports.heading('months')}
-      {!!draft.draft.length && <SchedulePreview sequence={sequence}
+      {!!draft.draft.length && <SchedulePreview monthly={monthly} sequence={sequence}
         fixLocation={!temporary && enabled('Stores') && !pendingRoute && !editorOpen ? setCorrection : null} rows={draft.draft} overflow={draft.unscheduled} technicians={data.technicians} months={draft.months} dateField="schedule_date"
         orderField="sequence_number" technicianField="technician" download={downloadDraft} busy={busy || editorOpen || editorDirty}
         useRange={(first, last) => { setStart(first); setEnd(last); setRunName(''); invalidate() }} />}
@@ -647,7 +648,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
       }} />}
       {!!protectedIds.size && <p>Reversed, custom and locked routes are protected from manual edits and transfers. Choose a technician and restore their original route before changing their dates or assignments. Clear any position locks in Custom Route.</p>}
       {!!manualRows.length && <Button disabled={busy} onClick={() => { setEditorOpen(!editorOpen); setReview(null); setPublishConfirmed(false) }}>
-        {editorOpen ? 'Close draft editor' : 'Edit draft dates and stop order'}
+        {editorOpen ? 'Close draft editor' : monthly ? 'Edit draft months and stop order' : 'Edit draft dates and stop order'}
       </Button>}
       {!editorOpen && canTransfer && manualTargets.length > 1 && !!manualRows.length &&
         <Button disabled={busy} onClick={() => { setEditorOpen(true); setReview(null); setPublishConfirmed(false) }}>Reassign draft stops</Button>}
@@ -665,7 +666,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
       {!!draft.unscheduled.length && <Button disabled={busy || editorOpen || editorDirty} onClick={() => downloadDraft('unscheduled')}>Unscheduled stores Excel</Button>}
       {reports.center}
       <Button disabled={busy} onClick={()=>{if (!editorDirty || window.confirm('Discard pending stop edits and clear this preview?')) invalidate()}}>Clear draft</Button>
-      {(editorOpen || editorDirty) && <div hidden={!editorOpen}><DraftEditor rows={manualRows} busy={busy} apply={applyEdits} start={start} months={months} targets={manualTargets}
+      {(editorOpen || editorDirty) && <div hidden={!editorOpen}><DraftEditor monthly={monthly} rows={manualRows} busy={busy} apply={applyEdits} start={start} months={months} targets={manualTargets}
         allowTransfer={canTransfer && manualTargets.length > 1} prior={edits} setDirty={setEditorDirty}
         discard={()=>{setEditorDirty(false);setEditorOpen(false)}} /></div>}
       {temporary?.changed && <p className="help-notice">To publish changed assignments, save them in Import PMT assignments and rebuild from the saved roster first.</p>}
@@ -685,8 +686,8 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
           This draft records {review.draft.filter(row => row.status === 'Completed').length} completed stops. Confirm only if these visits took place.
         </p>}
         {!!review.overlaps.length && <Grid id="item_id" columns={{ saved_schedule: 'Saved schedule', run_id: 'Run ID', store_number: 'Store',
-          technician: 'Technician', schedule_date: 'Scheduled date', status: 'Current status', action: 'On publish' }}
-          rows={review.overlaps.map(row => ({ ...row, schedule_date: row.schedule_date.slice(0, 10) }))} />}
+          technician: 'Technician', schedule_date: 'Date or month', status: 'Current status', action: 'On publish' }}
+          rows={review.overlaps.map(row => ({ ...row, schedule_date: visitDate(row) }))} />}
         {review.blocked && <p role="alert">{review.blocked}</p>}
         {!review.blocked && !review.issues.length && <>
           {!!review.owner_changes.length && <label className="checkbox-row"><input type="checkbox" checked={confirmOwners}
@@ -701,7 +702,7 @@ function DraftBuilder({ workspace, area, data, endpoint, resumeRequested, onExpi
   </Panel>
 }
 
-function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer, prior, setDirty, discard }) {
+function DraftEditor({ monthly, rows, busy, apply, start, months, targets, allowTransfer, prior, setDirty, discard }) {
   const [details, setDetails] = useState(false)
   const [destination, setDestination] = useState(null)
   function dropTarget(event, source) {
@@ -781,7 +782,9 @@ function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer,
     modified.forEach(row => edits.set(row.store_id, row))
     apply([...edits.values()])
   }}>
-    <p className="thresholds">Drag store numbers within a route or use the arrows. Moving to a different month appends the stop and keeps the day when possible. Review manual dates for time off and holidays. Drive time appears in draft exports only.</p>
+    <p className="thresholds">Drag store numbers within a route or use the arrows. {monthly
+      ? 'Moving to a different month adds the stop at the end. No day is booked.'
+      : 'Moving to a different month appends the stop and keeps the day when possible. Review manual dates for time off and holidays.'} Drive time appears in draft exports only.</p>
     {allowTransfer && <p>Choose another included technician to propose a PMT transfer. It stays in this draft until separately confirmed at new-cycle publication.</p>}
     {over.map((text, i) => <p role="alert" key={i}>{text}. Move another stop before applying.</p>)}
     <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0, margin: 0 }}>
@@ -797,11 +800,11 @@ function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer,
     {details && <p className="thresholds">Locations and distances reflect the last applied draft. Apply your edits to recalculate the route.</p>}
     <p aria-live="polite">{matched.length} matching stops · {modified.length} changed across all pages. Applying includes hidden edits.</p>
     {!!invalid.length && <p role="alert">Check planned dates and unique stop positions for stores {invalid.map(row => row.store_number).join(', ')}.</p>}
-    <Grid id="store_id" columns={{ technician: 'Technician', store: 'Store', month: 'Planned month', date: 'Scheduled date',
+    <Grid id="store_id" columns={{ technician: 'Technician', store: 'Store', month: 'Planned month', ...(!monthly && { date: 'Scheduled date' }),
       position: 'Stop order', status: 'Status', notes: 'Notes', estimate: 'Estimated drive time',
       ...(details ? { address: 'Address', city: 'City', state: 'State', zip: 'ZIP', distance_from_home: 'Miles from home',
         miles_from_previous_stop: 'Miles from previous stop', latitude: 'Latitude', longitude: 'Longitude',
-        home_latitude: 'Home latitude', home_longitude: 'Home longitude', work_type: 'Service', month_start: 'Month start',
+        home_latitude: 'Home latitude', home_longitude: 'Home longitude', work_type: 'Service', ...(!monthly && { month_start: 'Month start' }),
         employee_id: 'Technician ID', store_id: 'Store ID' } : {}) }}
       rows={matched.slice((currentPage - 1) * 25, currentPage * 25).map(row => {
         const index = row.index
@@ -826,7 +829,7 @@ function DraftEditor({ rows, busy, apply, start, months, targets, allowTransfer,
           }}><GripVertical size={16} />{row.store_number}</span>,
         month: <select aria-label={'Planned month for store ' + row.store_number} value={row.planned_month}
           onChange={event => move(index, event.target.value)}>{periods.map(value => <option key={value}>{value}</option>)}</select>,
-        date: <input required type="date" aria-label={'Date for store ' + row.store_number} value={changes[index].schedule_date}
+        date: !monthly && <input required type="date" aria-label={'Date for store ' + row.store_number} value={changes[index].schedule_date}
           onChange={event => update(index, 'schedule_date', event.target.value)} />,
         position: <div className="inline-edit" style={{ flexWrap: 'nowrap', padding: 0 }}><input style={{ width: '5rem' }} required type="number" min="1" max={sizes.get(group(row))}
           aria-label={'Stop order for store ' + row.store_number} value={changes[index].sequence_number}
@@ -972,7 +975,7 @@ function PriorityRoute({ data, endpoint, onExpired, refresh }) {
   </Panel>
 }
 
-function SchedulePreview({ sequence, fixLocation, rows, overflow = [], technicians = [], dateField, orderField, technicianField, months, download, useRange, busy }) {
+function SchedulePreview({ monthly, sequence, fixLocation, rows, overflow = [], technicians = [], dateField, orderField, technicianField, months, download, useRange, busy }) {
   const [show, setShow] = useState(false)
   const [technician, setTechnician] = useState(() => String(sequence?.pending?.employee_id ?? ''))
   const [first, setFirst] = useState('')
@@ -1007,11 +1010,11 @@ function SchedulePreview({ sequence, fixLocation, rows, overflow = [], technicia
     positions.set(key, (positions.get(key) || 0) + 1)
     return { ...row, routeOrder: positions.get(key) }
   })
-  const monthly = (months || []).filter(row => (!selectedOwner || owner(row) === selectedOwner) && inRange(row.month))
-  const within = monthly.reduce((sum, row) => sum + row.within, 0)
+  const monthRows = (months || []).filter(row => (!selectedOwner || owner(row) === selectedOwner) && inRange(row.month))
+  const within = monthRows.reduce((sum, row) => sum + row.within, 0)
   const previous = new Set()
   let full = within
-  for (const row of monthly) {
+  for (const row of monthRows) {
     if (previous.has(row.employee_id)) full += row.bridge
     previous.add(row.employee_id)
   }
@@ -1072,7 +1075,7 @@ function SchedulePreview({ sequence, fixLocation, rows, overflow = [], technicia
       </>}
       {!sequence?.pending && <Button icon={MapPin} onClick={() => setShow(!show)}>{show ? 'Hide draft map' : 'Show draft map'}</Button>}
     </div>
-    {sequence && selectedOwner && <PmtSequence key={selectedOwner} rows={scoped} owner={selectedOwner} {...sequence} busy={busy}
+    {sequence && selectedOwner && <PmtSequence monthly={monthly} key={selectedOwner} rows={scoped} owner={selectedOwner} {...sequence} busy={busy}
       target={sequence.targets.find(row=>String(row.employee_id)===selectedOwner)?.monthly_target}
       choice={sequence.choices.find(row=>String(row.employee_id)===selectedOwner)}/>}
     {sequence && !selectedOwner && <p>Choose a technician to review the full cycle, reverse the route or set a custom order.</p>}
@@ -1081,7 +1084,7 @@ function SchedulePreview({ sequence, fixLocation, rows, overflow = [], technicia
       <p>{visible.length} stops · {previous.size} technicians · {within.toFixed(1)} miles within months · {full.toFixed(1)} full route miles</p>
       <details><summary>Monthly routes and store order</summary>
         <Grid columns={{ month: 'Month', technician: 'Technician', direction: 'Route method', stops: 'Stops', within: 'Miles within month', stores: 'Store order' }}
-          rows={monthly.map(row => ({ ...row, within: row.within.toFixed(1) }))} />
+          rows={monthRows.map(row => ({ ...row, within: row.within.toFixed(1) }))} />
       </details>
       <div className="filterbar" role="group" aria-label="Month summary">
         <b>Review one month</b>
@@ -1090,7 +1093,7 @@ function SchedulePreview({ sequence, fixLocation, rows, overflow = [], technicia
         <Button onClick={() => { setFirst(''); setLast('') }}>Full range</Button>
       </div>
       {start === end && <Grid columns={{ technician: 'Technician', stops: 'Stores this month', stores: 'Store order' }}
-        rows={monthly} id="employee_id" />}
+        rows={monthRows} id="employee_id" />}
       {selectedOwner ? <div className="download-row">
         <Button disabled={busy} onClick={() => download('map', filters)}>Route map HTML</Button>
         <Button disabled={busy} onClick={() => download('route-csv', filters)}>Selected route CSV</Button>
@@ -1121,11 +1124,11 @@ function SchedulePreview({ sequence, fixLocation, rows, overflow = [], technicia
         haloFor={row => !months && row.Priority && '#c2410c'}
         describe={row => [row[technicianField], row.overflow ? 'Released · Unscheduled' : 'Route stop ' + row.routeOrder,
           row.routeOrder===1 && 'First stop', !row.overflow && row.routeOrder===positions.get(owner(row)) && 'Final stop',
-          months && !row.overflow && row.month + ' · Monthly stop ' + row[orderField], visitDate(row, dateField),
+          months && !row.overflow && row.month + ' · Monthly stop ' + row[orderField], monthly ? monthOf(row) : visitDate(row, dateField),
           row.address || row.store_address, row.city || row.store_city, row.state || row.store_state, row.status,
           (row.imported_carryover || row.front_of_line_carryover) && 'Carryover', !months && row.Reason].filter(Boolean)} />
     </Suspense>}
-    {months ? <DraftStops highlight={highlight} select={select} key={[selectedOwner, start, end].join(':')} rows={visible} /> :
+    {months ? <DraftStops monthly={monthly} highlight={highlight} select={select} key={[selectedOwner, start, end].join(':')} rows={visible} /> :
       <Grid id="store_id" rows={visible.map(row => ({ ...row, [dateField]: visitDate(row, dateField),
         priorityLabel: row.Priority ? 'Priority' : 'Normal' }))}
         columns={{ routeOrder: 'Overall stop', store_number: 'Store', priorityLabel: 'Priority', Reason: 'Reason',
@@ -1134,7 +1137,7 @@ function SchedulePreview({ sequence, fixLocation, rows, overflow = [], technicia
   </>
 }
 
-function DraftStops({ rows, highlight, select }) {
+function DraftStops({ monthly, rows, highlight, select }) {
   const [search, setSearch] = useState('')
   const [full, setFull] = useState(false)
   const [page, setPage] = useState(1)
@@ -1160,12 +1163,12 @@ function DraftStops({ rows, highlight, select }) {
       schedule_date: row.schedule_date?.slice(0, 10),
       month_start: row.month_start?.slice(0, 10), miles_from_previous_stop: row.miles_from_previous_stop?.toFixed(1),
     }))} columns={{ technician: 'Technician', routeOrder: 'Route stop', sequence_number: 'Monthly stop',
-      store_number: 'Store', month: 'Month', schedule_date: 'Date', address: 'Address', city: 'City', state: 'State',
+      store_number: 'Store', month: 'Month', ...(!monthly && { schedule_date: 'Date' }), address: 'Address', city: 'City', state: 'State',
       distance_from_home: 'Miles from home', miles_from_previous_stop: 'Miles from previous stop',
       estimated_drive_time: 'Estimated drive time', status: 'Status', notes: 'Notes',
       ...(full ? { route_direction: 'Route method', work_type: 'Service', zip: 'ZIP', latitude: 'Latitude',
         longitude: 'Longitude', home_latitude: 'Home latitude', home_longitude: 'Home longitude',
-        month_start: 'Month start', employee_id: 'Employee ID', store_id: 'Store ID' } : {}) }} />
+        ...(!monthly && { month_start: 'Month start' }), employee_id: 'Employee ID', store_id: 'Store ID' } : {}) }} />
     <Pager page={current} setPage={setPage} total={matches.length} allowJump />
   </>
 }
