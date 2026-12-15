@@ -90,7 +90,9 @@ def review_data(session, run, identifier, month):
     stops = get_current_active_pmt_schedule_rows(run["id"], include_completed=True, deduplicate=False, session=session)
     fields = ["schedule_source","store_id","store_number","schedule_item_id","technician","schedule_date","assigned_technician","status","original_schedule_date"]
     schedule = json_records(stops.reindex(columns=fields))
-    directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
+    directory = defaultdict(list)
+    for identity, raw in session.execute(text("select id, store_number from stores")):
+        directory[store_number(raw)].append(identity)
     counts = Counter(r["store_id"] for r in schedule if r["schedule_date"][:10] <= source["date"].isoformat())
     targets = {}
     linked_targets = {d.details.get("target") for d in decisions.values() if d.details.get("applied")}
@@ -115,7 +117,7 @@ def review_data(session, run, identifier, month):
     for stop in schedule:
         store = stop["store_id"]
         number = store_number(stop["store_number"])
-        reliable = bool(number and directory[number] == 1)
+        reliable = bool(number and len(directory[number]) == 1)
         if reliable:
             matched.add(number)
         items = [o for o in evidence.get(number, {}).values() if o["release"] in (period, None)] if reliable else []
@@ -191,9 +193,30 @@ def review_data(session, run, identifier, month):
                          previous=prior.details if prior else None, actor=prior.actor if prior else None,
                          due=bool(due and due <= date.today().isoformat() and not stale),
                          last=prior.id if prior else None))
-    unmatched = [dict(store=number,wo=item["wo"],equipment=item["equipment"],status=item["status"])
-                 for number,entries in evidence.items() if number not in matched
-                 for item in entries.values() if item["release"] in (period,None)]
+    from src.react_pmt_guards import bounds
+    first, last = bounds(month)
+    known = set(session.scalars(text("""
+        select distinct store_id from schedule_items where work_type='PMT'
+          and schedule_date between :first and :last
+    """),dict(first=first,last=last)))
+    unmatched = []
+    released = {}
+    for number, entries in evidence.items():
+        store_id = directory[number][0] if number and len(directory[number]) == 1 else None
+        existing = future.get(store_id, [])
+        scheduled = [visit for visit in existing if visit.state.strip().lower() != "draft"]
+        category = ("Unmapped or conflicting store" if not store_id else
+                    "Scheduled in another run" if scheduled else
+                    "Did not fit" if store_id in backlog else
+                    "Check schedule history" if store_id in known else "Never scheduled")
+        for item in entries.values():
+            if item["release"] == period:
+                released[item["wo"]] = item
+            if number not in matched and item["release"] in (period,None):
+                unmatched.append(dict(store=number,wo=item["wo"],equipment=item["equipment"],status=item["status"],
+                                      category=category,run=scheduled[0].run if scheduled else None,
+                                      date=scheduled[0].schedule_date.isoformat() if scheduled else None))
+    totals = summarize(list(released.values()), "Incomplete snapshot" if incomplete else None)
     unmatched.sort(key=lambda r:(r["store"],r["wo"]))
     unknown = sum(not o["release"] for values in evidence.values() for o in values.values())
     matched_dates = any(o["release"] == period for values in evidence.values() for o in values.values())
@@ -222,7 +245,7 @@ def review_data(session, run, identifier, month):
     return dict(source=source, release_end=release_end, destinations=destinations, monthly=mode=="Monthly store list only", cycle_end=run["cycle_end"], run=run["id"], period=period, revision=revision, final=is_final,
                 final_id=final.id if final else None, current=current, warnings=warnings,
                 duplicates=validation.get("identical_duplicates",0), unknown_release=unknown,
-                rows=rows, history=history, unmatched=unmatched,
+                rows=rows, history=history, unmatched=unmatched, totals=totals,
                 backlog=len(backlog), missing=sum(r["reason"]=="No Reporting Data" for r in rows))
 
 
@@ -294,5 +317,6 @@ def export_review(review):
     return context, {
         "Remaining orders": pd.DataFrame(rows, columns="store original technician owner decision wo equipment reason responsible review_date actor destination target".split()),
         "Decision history": pd.DataFrame(review["history"], columns="recorded actor action snapshot run store orders reason responsible review_date target destination".split()),
-        "Unmatched": pd.DataFrame(review["unmatched"], columns=["store", "wo", "equipment", "status"]),
+        "Unmatched": pd.DataFrame(review["unmatched"], columns=["store", "wo", "equipment", "status","category","run","date"]),
+        "Release totals": pd.DataFrame([{k:review["totals"][k] for k in ("closed","eligible","open","cancelled","unknown","completion")}]),
     }

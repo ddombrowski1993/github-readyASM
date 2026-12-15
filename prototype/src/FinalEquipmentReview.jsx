@@ -78,6 +78,8 @@ function Review({ navigate, path, onExpired }) {
   return <>
     <h4>{data.final ? 'Final' : 'Provisional'} · {source.scope} · {source.label}</h4>
     <p>{source.file} through {source.date} · Uploaded {source.uploaded}. Coverage start unavailable.</p>
+    <p>Release totals · {data.totals.closed} of {data.totals.eligible} eligible orders complete · {data.totals.open} open · {data.totals.unknown} unknown · {data.totals.cancelled} canceled · {data.totals.completion==null ? 'Percentage unavailable' : (100*data.totals.completion).toFixed(1)+'%'}</p>
+    <p>Counts include all distinct orders in the selected release, including stores outside this run. Unknown release dates are separate.</p>
     <p>{rows.length} visits · {data.missing} without reporting · {data.unknown_release} unknown releases · {data.duplicates} duplicate rows · {data.backlog} in schedule backlog</p>
     {warnings.map(w => <p key={w} role="alert">{w}</p>)}
     {!data.final && !warnings.length && <Button disabled={busy} onClick={() => {
@@ -89,8 +91,10 @@ function Review({ navigate, path, onExpired }) {
       recorded:'Recorded',actor:'Reviewer',action:'Decision',snapshot:'Snapshot',run:'Run',store:'Store',orders:'Orders',
       reason:'Reason',responsible:'Responsible',review_date:'Review date',target:'Target visit',destination:'Receiving run'
     }} /></details>}
-    {!!data.unmatched.length && <details><summary>{data.unmatched.length} orders unmatched to schedule</summary><ReviewTable rows={data.unmatched} columns={{
-      store:'Store',wo:'Work order',equipment:'Equipment',status:'Outcome'
+    {!!data.unmatched.length && <details><summary>{data.unmatched.length} orders unmatched to schedule</summary>
+      <p>Never scheduled means no PMT visit appears in the available cycle history. Review these orders separately from scheduled returns.</p>
+      <ReviewTable rows={data.unmatched} columns={{
+      store:'Store',wo:'Work order',equipment:'Equipment',status:'Outcome',category:'Schedule coverage',run:'Other run',date:'Visit date'
     }} /></details>}
     <label>Find store <input value={search} onChange={e => { setSearch(e.target.value); setPage(1) }} /></label>
     <Pager page={page} setPage={setPage} total={filtered.length} />

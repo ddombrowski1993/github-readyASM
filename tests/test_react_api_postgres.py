@@ -14942,6 +14942,51 @@ def seed_review(engine):
         """)
 
 
+def test_unmatched_release_categories(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+
+    seed_review(api_environment)
+    install_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into stores(store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+            select (100+i)::text,2,true,now(),now() from generate_series(6,9) i;
+            insert into pmt_schedule_backlog(pmt_schedule_run_id,employee_id,store_id,cycle_start,status,reason,created_at,updated_at)
+            values (1,2,7,'2027-01-01','Not Scheduled','No room',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-04-01',1,8,2,2,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-04-01',2,9,2,2,'PMT','Superseded',false,now(),now());
+            update pmt_schedule_runs set status='Published' where id=2;
+            insert into equipment_reporting_work_orders
+            select 3,'NEW-'||i,(100+i)::text,(100+i)::text,description,technician,technician_key,is_person,asm,asm_key,
+                   rsm,director,raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders cross join generate_series(6,10) i where snapshot_id=3 and wo='PM-2-12';
+            update equipment_reporting_snapshots set row_count=row_count+5 where id=3
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-carryover/1/equipment/3?month=2027-01"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        report = client.get(path).json()
+        assert [r["category"] for r in report["unmatched"]] == [
+            "Never scheduled","Did not fit","Scheduled in another run","Check schedule history","Unmapped or conflicting store"]
+        assert report["unmatched"][2]["run"]==2
+        totals=report["totals"]
+        assert (totals["closed"],totals["open"],totals["unknown"],totals["completion"]) == (34,18,1,None)
+        book=load_workbook(BytesIO(client.get(path+"&format=xlsx&review="+report["parts"]["review"]).content))
+        assert book["Release totals"].cell(6,1).value==34
+        assert book["Unmatched"].cell(7,5).value=="Did not fit"
+        assert client.post(path,json=dict(action="Final",revision=report["revision"],confirm=True)).is_success
+        report=client.get(path).json()
+        for store in (6,7,8,9,10):
+            assert client.post(path,json=dict(action="Return",store=store,reason="Test",
+                                              revision=report["revision"],confirm=True)).status_code==400
+
+
 def test_final_review(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
