@@ -6,6 +6,7 @@ import SectionActions from './SectionActions'
 
 const fraction = (done, total) => total ? done + '/' + total + ' · ' + (100*done/total).toFixed(1) + '%' : 'Unavailable'
 const rate = (done,total) => total ? done/total : null
+const points = value => (value>0?'+':'')+value.toFixed(1)+' pp'
 const dates = source => source.file + ' #' + source.id + ' · As of ' + source.date + ' · Uploaded ' + new Date(source.imported_at).toLocaleString()
 
 function Detail({ path, onExpired, map }) {
@@ -14,7 +15,9 @@ function Detail({ path, onExpired, map }) {
   return !data ? <Pending error={error}/> : <>
     <p>{data.label} · {data.total} order{data.total===1?'':'s'} across {data.stores} identified store{data.stores===1?'':'s'}. Absent means the report did not contain the order.</p>
     {data.stores>0 && map}
-    <Grid rows={data.rows} id="wo" columns={{store:'Store',wo:'Order',equipment:'Equipment',release:'Release',
+    <Grid rows={data.rows.map(row=>({...row, earlier_portfolio:row.earlier_portfolio?'Yes':'No',
+      later_portfolio:row.later_portfolio?'Yes':'No'}))} id="wo" columns={{store:'Store',wo:'Order',equipment:'Equipment',release:'Release',
+      ...(data.label==='Portfolio' && {earlier_portfolio:'In earlier portfolio',later_portfolio:'In later portfolio'}),
       prior:'Earlier status',current:'Later status',prior_assignment:'Earlier assignment',current_assignment:'Later assignment',
       prior_store:'Earlier store',current_store:'Later store',prior_release:'Earlier release',current_release:'Later release',completed_by:'Completed by'}}/>
     <Pager page={page} total={data.total} setPage={setPage} allowJump />
@@ -49,6 +52,7 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
     current:stores ? rate(row.done1,row.stores1) : rate(row.closed1,row.eligible1),
     sample:stores ? row.comparable_stores : row.matched,
     change:stores ? row.stores_gain : row.gain,
+    raw:stores ? row.stores_portfolio_change : row.portfolio_change,
     finished:(stores ? row.comparable_stores : row.matched) ? (stores ? row.new_stores : row.newly) : null,
     excluded0:(stores ? row.stores0-row.comparable_stores : row.eligible0-row.matched),
     excluded1:(stores ? row.stores1-row.comparable_stores : row.eligible1-row.matched),
@@ -85,17 +89,17 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
     </div>
     {perspective === 'Completed by' ? <p>Completed by unknown. These reports record assignments without verified completion credit.</p> : <>
       {data.visit_plan && <p>{data.visit_plan} · Scheduled visits count all technicians at the later report’s eligible stores. Shared stores may appear on several rows. This schedule reflects its current revision.</p>}
-      <p>Reported assignments include help from others. Change uses matched work only. pp means percentage points.
+      <p>Reported assignments include help from others. Matched change compares the same eligible work. pp means percentage points.
         Newly complete means newly shown complete between reports. Daily rates and peaks require verified timestamps and workdays, which these reports lack.</p>
       <div className="filterbar">
         <SearchBox placeholder="Find reported assignment…" value={name} onChange={value => {setName(value);setDetail('')}}/>
         <Button aria-pressed={more} onClick={() => {setMore(!more);setOrder('')}}>{more ? 'Fewer columns' : 'More columns'}</Button>
       </div>
       <p>{rows.length} reported assignment{rows.length===1?'':'s'} · {rows.filter(row=>row.sample).length} with comparable {unit}.
-        {more && ' Excluded counts show eligible work outside the matched group at each cutoff. Other change counts refer to orders and can overlap.'}</p>
+        {more && ' Raw portfolio change compares each report’s own percentage. Transfers can raise it without new completions. Excluded counts show eligible work outside the matched group at each cutoff. Other change counts refer to orders and can overlap.'}</p>
       <Grid id="key" order={order} onOrder={setOrder} columns={{technician:'Reported assignment',previous:'Previous portfolio',current:'Current portfolio',
-        open:'Open orders',sample:'Matched',change:'Change',finished:'Newly complete',...(more && {
-          stores1:'Assigned stores',done0:'Earlier completed stores',done1:'Completed stores',
+        open:'Open orders',sample:'Matched',change:'Matched change',finished:'Newly complete',...(more && {
+          raw:'Raw portfolio change',stores1:'Assigned stores',done0:'Earlier completed stores',done1:'Completed stores',
           eligible1:'Eligible orders',closed0:'Earlier completed orders',closed1:'Completed orders',
           excluded0:'Excluded earlier '+unit,excluded1:'Excluded later '+unit,
           ...(data.visit_plan && {scheduled_visits:'Scheduled visits'}), orders_per_store:'Orders per store',...counts,
@@ -103,6 +107,7 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
           technician:<>{row.technician}{ties.get(row[sortKey])>1 && <small> · Tied ({ties.get(row[sortKey])})</small>}</>,
           open:count(row,'open','Open orders'),
           ...(more && {
+            raw:row.raw==null?'Unavailable':drill(row,'portfolio',points(row.raw),'Raw portfolio change',unit),
             done0:count(row,'done0','Earlier completed stores'),done1:count(row,'done1','Completed stores'),
             closed0:count(row,'closed0','Earlier completed orders'),closed1:count(row,'closed1','Completed orders'),
             ...Object.fromEntries(Object.entries(counts).map(([field,title])=>[field,count(row,field,title)]))
@@ -110,7 +115,7 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
           previous:stores ? fraction(row.done0,row.stores0) : fraction(row.closed0,row.eligible0),
           current:stores ? fraction(row.done1,row.stores1) : fraction(row.closed1,row.eligible1),
           orders_per_store:row.orders_per_store?.toFixed(1),
-          change:row.sample ? drill(row,'all',(row.change > 0 ? '+' : '') + row.change.toFixed(1) + ' pp','Matched '+unit,unit) : 'Unavailable',
+          change:row.sample ? drill(row,'all',points(row.change),'Matched '+unit,unit) : 'Unavailable',
           finished:row.sample ? drill(row,'new',row.finished,'Newly complete '+unit,unit) : 'Unavailable', sample:row.sample ? <>
             {fraction(stores ? row.stores_before : row.before,row.sample)} → {fraction(stores ? row.stores_after : row.after,row.sample)}
           </> : 'No comparable work',
@@ -119,6 +124,8 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
       {detail && <>
         <h4 ref={detailHeading} tabIndex={-1}>{detail.technician} · {detail.title}</h4>
         <p>As of {previous.date} → {current.date}. The map shows all orders at matching stores in the selected schedule.</p>
+        {detail.selection.change==='portfolio' && <p>Membership shows which orders counted at each cutoff.
+          {stores && ' Store results include other technicians’ orders at the selected stores.'}</p>}
         <Button onClick={()=>setDetail('')}>Close order details</Button>
         <Detail key={JSON.stringify(detail)} path={path+'&'+new URLSearchParams(detail.selection)} onExpired={onExpired}
           map={detail.selection.assignment && mapLink && mapLink({...detail.selection,previous:String(previous.id)})}/>

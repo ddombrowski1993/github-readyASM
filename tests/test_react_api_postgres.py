@@ -15272,6 +15272,42 @@ def test_equipment_validated_versions(api_environment):
         assert [r["id"] for r in client.get(path+"/2/history").json()] == [2]
 
 
+def test_portfolio_store_correction(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+
+    seed_change_records(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update equipment_reporting_work_orders set store='102',store_raw='102' where snapshot_id=2;
+            insert into stores(store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+            values ('102',1,true,now(),now()), ('103',1,true,now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            select 1,'2027-01-10',i,i,1,1,'PMT','Scheduled',false,now(),now() from generate_series(2,3) i
+        """)
+    path = "/api/workspaces/3/equipment/2/compare/1"
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        row, = client.get(path).json()["changes"]
+        assert row["matched"] == row["comparable_stores"] == 0 and row["uncertain"] == 2
+        assert row["stores_portfolio_change"] == 100 and row["stores_gain"] is None
+        params = dict(assignment=row["key"],measure="stores",change="portfolio")
+        report = client.get(path,params=params).json()
+        assert report["stores"] == report["total"] == 2
+        book = client.get(path,params=dict(params,format="xlsx",review=report["parts"]["review"]))
+        sheet = list(load_workbook(BytesIO(book.content))["Reported orders"].values)
+        assert sheet[4][-2:] == ("In Earlier Portfolio","In Later Portfolio")
+        assert all(record[-2:] == (True, True) for record in sheet[5:])
+        scope = dict(snapshot=2,report_previous=1,**{"report_"+k:v for k,v in params.items()})
+        progress = client.get("/api/workspaces/3/published-schedules/1/progress",params=scope).json()
+        assert {r["store_number"] for r in progress["rows"]} == {"101","102"}
+        assert all(r["progress"]=="Check evidence" for r in progress["rows"])
+
+
 def test_equipment_transfer_drill(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -15290,6 +15326,23 @@ def test_equipment_transfer_drill(api_environment):
         assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
         first, second = client.get(path).json()["changes"]
         assert first["outgoing"] == second["incoming"] == 1
+        assert first["portfolio_change"] == 50 and first["gain"] == 0
+        assert first["stores_portfolio_change"] == 100 and first["stores_gain"] is None
+        assert second["portfolio_change"] is None
+        scope = dict(name="Field Technician")
+        report = client.get(path,params=scope).json()
+        export = dict(scope,review=report["parts"]["review"])
+        book = load_workbook(BytesIO(client.get(path,params=dict(export,format="xlsx")).content))
+        for sheet, expected in (("Work orders",50),("Stores",100)):
+            header, record = list(book[sheet].values)[4:]
+            assert dict(zip(header,record))["Raw Portfolio Change (pp)"]==expected
+        pdf = client.get(path,params=dict(export,format="pdf"))
+        content = " ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+        assert "Raw portfolio" in content and "Field Technician" in content and "Second PMT" not in content
+        params = dict(assignment=first["key"],change="portfolio",measure="orders")
+        earlier, transferred = client.get(path,params=params).json()["rows"]
+        assert earlier["earlier_portfolio"] and earlier["later_portfolio"]
+        assert transferred["earlier_portfolio"] and not transferred["later_portfolio"]
         assert not first["newly"] and not second["newly"]
         for person, change in [(first,"outgoing"),(second,"incoming")]:
             params = dict(assignment=person["key"], change=change, measure="orders")

@@ -2261,7 +2261,7 @@ def schedule_progress(request):
                     raise ApiError(400,"Select two compatible reports and a comparison row.")
                 detail = comparison_detail(comparison)
                 orders = workflows.equipment_snapshot_comparison(session, previous, history[0], filters, detail=detail)
-                numbers = {order["store"] for order in orders if order["store"]}
+                numbers = comparison_stores(orders)
                 filters.update(comparison)
             else:
                 frame, _ = workflows.equipment_reporting_data(session, history[0])
@@ -3850,6 +3850,13 @@ def equipment_sources(request):
     return safe_json(sources)
 
 
+def comparison_stores(orders):
+    # A corrected store number can put the same order at two locations across cutoffs.
+    numbers = {o["store"] for o in orders if o["store"]}
+    numbers.update(o["prior_store"] for o in orders if o.get("earlier_portfolio") and o["prior_store"])
+    return numbers
+
+
 def comparison_detail(params):
     from src.equipment_changes import ORDER_CHANGES
 
@@ -3859,7 +3866,7 @@ def comparison_detail(params):
     allowed = {"stores": {"done0":"Earlier completed", "done1":"Later completed"}, "orders": ORDER_CHANGES}
     if len(key) > 250 or measure not in allowed:
         raise ApiError(400, "Choose a valid assignment and comparison measure.")
-    label = {"new":"Newly complete", "all":"Matched", **allowed[measure]}.get(change)
+    label = {"new":"Newly complete", "all":"Matched", "portfolio":"Portfolio", **allowed[measure]}.get(change)
     if not label:
         raise ApiError(400, "Choose a valid comparison count.")
     return dict(key=key, stores=measure=="stores", newly=change=="new", change=change, label=label)
@@ -3920,6 +3927,7 @@ def equipment_compare_snapshots(request):
                + " · " + (", ".join(f"{key}={value}" for key, value in sorted(filters.items())) or "All records")
                + (f" · Name contains {search}" if search else "")
                + " · Gain in percentage points = current minus previous completion for matched eligible work. "
+                 "Raw portfolio change uses each report’s own eligible population. Transfers can change it without closures. "
                  "Newly complete reflects status changes between reports. Completion actor unknown. "
                  "Excluded = eligible portfolio minus matched work. Store matching requires unchanged order membership.")
     if plan:
@@ -3933,7 +3941,7 @@ def equipment_compare_snapshots(request):
             raise ApiError(400, "Choose a valid detail page.")
         start = (int(page)-1)*25
         result = dict(rows=result[start:start+25], total=len(result), label=detail["label"],
-                      stores=len({r["store"] for r in result if r["store"]}))
+                      stores=len(comparison_stores(result)))
     else:
         rows = [row for row in result["changes"] if search in row["technician"].casefold()]
         result["scope"] = filters
@@ -3965,6 +3973,7 @@ def equipment_compare_snapshots(request):
                 key = prefix + "excluded" + side
                 frame[key] = frame[total+side] - frame[sample]
                 fields[key] = period + " excluded"
+            fields[prefix+"portfolio_change"] = "raw_portfolio_change"
         tables = {"Work orders": frame.reindex(columns=list(columns)).rename(columns=columns),
                   "Stores": frame.reindex(columns=list(stores)).rename(columns=stores),
                   "Scope changes": frame.reindex(columns="technician open orders_per_store added missing uncertain incoming outgoing reopened cancelled unknown unlocated".split())}

@@ -105,7 +105,19 @@ def compare_work(before, after, cycle, *, detail=None, selected=None, visits=Non
     if detail is not None:
         key = detail["key"]
         records = []
-        if requested in ORDER_CHANGES:
+        if requested == "portfolio":
+            # Store completion uses all contributing orders at the selected stores,
+            # including work reported for other people.
+            membership = []
+            for side, orders in enumerate(versions):
+                if detail["stores"]:
+                    members = {wo for number in portfolios[key][side] for wo in stores[number][side]}
+                else:
+                    members = {wo for wo, item in orders.items() if item[0] == key and item[3] in ELIGIBLE
+                               and (selected is None or wo in selected[side])}
+                membership.append(members)
+            candidates = membership[0] | membership[1]
+        elif requested in ORDER_CHANGES:
             candidates = affected
         elif requested in ("done0", "done1"):
             side = int(requested[-1])
@@ -122,13 +134,17 @@ def compare_work(before, after, cycle, *, detail=None, selected=None, visits=Non
                         continue
                 elif old[0] != key or (detail["newly"] and (old[3] == CLOSED or new[3] != CLOSED)):
                     continue
-            reference = old if requested in ("done0", "closed0", "outgoing") else new or old
+            earlier = requested in ("done0", "closed0", "outgoing") or (
+                requested == "portfolio" and wo not in membership[1])
+            reference = old if earlier else new or old
             records.append(dict(store=reference[1], release=reference[2], wo=wo, equipment=reference[4],
                                 prior=old[3] if old else "Absent", current=new[3] if new else "Absent",
                                 prior_assignment=old[5] if old else None, current_assignment=new[5] if new else None,
                                 prior_store=old[1] if old else None, current_store=new[1] if new else None,
                                 prior_release=old[2] if old else None, current_release=new[2] if new else None,
                                 assignment=reference[0], completed_by="Unknown"))
+            if requested == "portfolio":
+                records[-1].update(earlier_portfolio=wo in membership[0], later_portfolio=wo in membership[1])
         return records
     result = []
     for key in sorted(names):
@@ -147,5 +163,10 @@ def compare_work(before, after, cycle, *, detail=None, selected=None, visits=Non
         for prefix, denominator in (("", stats["matched"]), ("stores_", len(stable))):
             row[prefix + "gain"] = (100 * (row[prefix+"after"]-row[prefix+"before"]) / denominator
                                      if denominator else None)
+        for prefix, total, done in (("", "eligible", "closed"), ("stores_", "stores", "done")):
+            first, last = row[total+"0"], row[total+"1"]
+            row[prefix+"portfolio_change"] = (
+                100 * (row[done+"1"] * first - row[done+"0"] * last) / (first * last)
+                if first and last else None)
         result.append(row)
     return result

@@ -24,6 +24,15 @@ def test_comparable_progress_and_transferred_portfolio():
     assert rows["C"]["matched"] == 80 and rows["C"]["closed1"] == 50
     assert rows["C"]["outgoing"] == rows["D"]["incoming"] == 20
     assert rows["D"]["gain"] is None and rows["D"]["newly"] == 0
+    assert rows["C"]["portfolio_change"] == rows["C"]["stores_portfolio_change"] == 12.5
+    assert rows["D"]["portfolio_change"] is None and rows["D"]["stores_portfolio_change"] is None
+    for stores in (True,False):
+        detail = dict(key="c",change="portfolio",stores=stores,newly=False)
+        orders = compare_work(pd.DataFrame(old),pd.DataFrame(new),"2027 H1",detail=detail)
+        assert len(orders) == 100
+        assert sum(o["earlier_portfolio"] for o in orders)==100
+        assert sum(o["later_portfolio"] for o in orders)==80
+        assert all(o["current_assignment"]=="D" for o in orders if not o["later_portfolio"])
 
 
 def test_missing_and_reopened_work_and_release_changes():
@@ -52,6 +61,11 @@ def test_technician_selection_does_not_hide_another_assignees_open_order():
     row, = compare_work(pd.DataFrame(old), pd.DataFrame(new), "2027 H1", selected=({"A-0"}, {"A-0"}))
     assert row["newly"] == 1 and row["done1"] == row["new_stores"] == 0
     assert row["stores_gain"] == 0
+    for stores, expected in ((True,2),(False,1)):
+        detail = dict(key="a",change="portfolio",stores=stores,newly=False)
+        orders = compare_work(pd.DataFrame(old),pd.DataFrame(new),"2027 H1",detail=detail,
+                              selected=({"A-0"},{"A-0"}))
+        assert len(orders)==expected and all(r["earlier_portfolio"] and r["later_portfolio"] for r in orders)
 
 
 def test_scope_change_details_track_reported_people_and_exclude_invalid_store_counts():
