@@ -119,10 +119,16 @@ export default function DepartureReview({ workspace, run, effective, initial, na
         {!preview && <Button disabled={busy || !pageRows.some(eligible)} onClick={()=>setSelected([...new Set([...selected,...pageRows.filter(eligible).map(r=>r.id)])])}>Select ready moves on this page</Button>}
         {!preview ? <Button variant="primary" disabled={busy || !selected.length} onClick={() => review(selected)}>Preview {selected.length} selected visits</Button> : <>
           <h4>Proposed changes · {result.changes.length}</h4>
+          <Grid rows={result.impact.map(r=>({...r,technician:r.technician+' · #'+r.employee,
+            prior_miles:r.prior_miles??'Unavailable',miles:r.miles??'Unavailable',change:r.change??'Unavailable'}))}
+            columns={{technician:'Technician',month:'Month',before:'Run before',after:'Run after',all_before:'All PMT before',all_after:'All PMT after',target:'Monthly target',
+              prior_miles:'Miles before',miles:'Miles after',change:'Change in miles'}}/>
+          <p>Distances connect consecutive stores in this run by straight line, within each day or monthly list. Missing coordinates leave the estimate unavailable. Home trips and road travel are excluded.</p>
+          <p>{result.rows.length-result.changes.length} reviewed visits excluded · {result.untouched.length} untouched technicians in this run{result.untouched.length?' · '+result.untouched.join(', '):''}</p>
           <Grid id="id" rows={result.changes.map(row => ({...row,orders:row.orders.join(', '), other:row.other.join(' · ')}))} columns={{action:'Action',id:'Visit',store:'Store',technician:'From',replacement:'To',date:'Original date',orders:'Outstanding orders',other:'Keep existing stop',
             stop:'Original stop',proposed_stop:'New stop',before:'Receiver before',after:'Receiver after',target:'Monthly target'}}/>
           {result.changes.some(row => row.survivor) && <p role="alert">Confirm that the retained visits cover every listed order. Withdrawal marks the original visit superseded. Leave split visits and separate returns out of this selection.</p>}
-          <p>Applying saves a snapshot and revises this published schedule. Ownership and other visits remain unchanged. Travel estimate unavailable.</p>
+          <p>Applying saves a snapshot and revises this published schedule. Ownership and other visits remain unchanged.</p>
           <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)}/>Confirm these remaining visits</label>
           <div className="filterbar">
             <Button disabled={busy} onClick={() => review([])}>Cancel moves</Button>

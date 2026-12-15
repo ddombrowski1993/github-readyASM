@@ -14722,6 +14722,13 @@ def test_departure_ten_obligations(api_environment):
         move = dict(scope,selected=[8,9])
         preview = client.post(path,json=move).json()
         assert [row["proposed_stop"] for row in preview["changes"]] == [1,2]
+        assert [(r["employee"],r["before"],r["after"]) for r in preview["impact"]]==[(1,8,6),(2,0,2)]
+        assert preview["impact"][1]["miles"] is None
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.stores set latitude=40,longitude=-82+(id-8) where id in (8,9)")
+        assert client.post(path,json=dict(move,confirm=True,signature=preview["signature"])).status_code==409
+        preview = client.post(path,json=move).json()
+        assert 52 < preview["impact"][1]["change"] < 54
         with api_environment.begin() as conn:
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
             conn.exec_driver_sql("""
@@ -14978,6 +14985,33 @@ def test_rebuild_evidence_guards(api_environment):
         assert client.post(compare,json={**payload,"apply":True}).status_code == 409
         with api_environment.connect() as conn:
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 5
+
+
+def test_departure_daily_limit(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_departure(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set schedule_mode='Workdays with a stop limit · 1 per day · weekends, holidays, PTO'
+            where id=1;
+            update schedule_items set schedule_date='2035-04-02' where store_id in (8,9)
+        """)
+    origin="https://field-planner.example.test"
+    path="/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        scope=dict(employee=1,effective="2035-02-03")
+        both=client.post(path,json=dict(scope,selected=[8,9]))
+        assert both.status_code==409 and "Daily limit of 1" in both.text
+        preview=client.post(path,json=dict(scope,selected=[8])).json()
+        assert next(r for r in preview["rows"] if r["id"]==9)["state"]=="Capacity exceeded"
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set schedule_date='2035-04-01' where store_id=8")
+        invalid=client.post(path,json=dict(scope,selected=[8],confirm=True,signature=preview["signature"]))
+        assert invalid.status_code==409 and "excluded by the published calendar" in invalid.text
 
 
 def test_departure_backlog(api_environment):

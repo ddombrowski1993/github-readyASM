@@ -15,6 +15,61 @@ from src.react_undo import track_schedule_changes
 from src.territory_assignments import employee_role_matches
 
 
+def route_impact(run, groups, changes, departing, staff, initial, targets):
+    """Compare the actual retained and proposed stop orders, never inferred road travel."""
+    from src.pmt_carryover import coordinates_available
+    from src.scheduler import haversine_miles
+
+    monthly = run.schedule_mode == "Monthly store list only"
+    changed = {row["id"]:row for row in changes}
+    before, after = defaultdict(list), defaultdict(list)
+    touched = set()
+    for visits in groups.values():
+        for item in visits:
+            if item.run != run.id:
+                continue
+            month = item.schedule_date.strftime("%Y-%m")
+            key = item.employee_id,month
+            day = month if monthly else item.schedule_date.isoformat()
+            stop = (day,item.sequence_number or 0,item.id,item)
+            before[key].append(stop)
+            row = changed.get(item.id)
+            if not row:
+                after[key].append(stop)
+                continue
+            touched.add((departing,month))
+            if row["action"] == "Move visit":
+                receiver = row["owner"],month
+                staff[row["owner"]] = row["replacement"]
+                touched.add(receiver)
+                after[receiver].append((day,row["proposed_stop"],item.id,item))
+
+    def distance(stops):
+        ordered = sorted(stops)
+        total = 0
+        for left,right in zip(ordered,ordered[1:]):
+            if left[0] != right[0]:
+                continue
+            a,b = left[3],right[3]
+            if not coordinates_available(a) or not coordinates_available(b):
+                return None
+            total += haversine_miles(a.latitude,a.longitude,b.latitude,b.longitude)
+        return round(total,1)
+
+    result = []
+    for person,month in sorted(touched):
+        key = person,month
+        old,new = before[key],after[key]
+        delta = len(new)-len(old)
+        prior,miles = distance(old),distance(new)
+        result.append(dict(employee=person,technician=staff[person],month=month,
+                           before=len(old),after=len(new),all_before=initial[key],all_after=initial[key]+delta,
+                           target=targets.get(str(person),run.default_monthly_target),
+                           prior_miles=prior,miles=miles,
+                           change=round(miles-prior,1) if None not in (prior,miles) else None))
+    return result
+
+
 def backlog_review(session, departing, start, end, by_store, evidence, directory):
     """Keep unresolved backlog references separate from scheduled visits and dispatch totals."""
     from src.pmt_schedule_writes import PMT_BACKLOG_OPEN_STATUSES
@@ -59,7 +114,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
     stops = session.execute(text("""
         select i.id, i.employee_id, i.store_id, i.schedule_date, i.original_schedule_date, i.sequence_number, i.status,
                i.pmt_schedule_run_id as run, r.status as run_status, r.run_name, r.schedule_mode,
-               s.store_number, s.active as store_active, s.service_type, s.assigned_pmt_employee_id as owner,
+               s.store_number, s.latitude, s.longitude, s.active as store_active, s.service_type, s.assigned_pmt_employee_id as owner,
                s.assigned_pmt_team_id as team_id, e.full_name as technician, e.active, a.full_name as replacement,
                a.active as receiver_active, a.role, a.monthly_pmt_store_target as target,
                i.updated_at, i.planned_start_time, i.planned_end_time, i.deferred_work_order_id,
@@ -74,7 +129,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         order by i.schedule_date, i.sequence_number, i.id
     """), {"start": start, "end": end}).mappings().all()
     by_store = defaultdict(list)
-    capacity, last = Counter(), Counter()
+    capacity, last, daily = Counter(), Counter(), Counter()
     staff = {}
     for row in stops:
         if (normalize_schedule_status(row.status) in PMT_CANCELED_STATUSES | {"void","voided"}
@@ -86,6 +141,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         key = row.employee_id, row.schedule_date.strftime("%Y-%m")
         if (row.run_status or "").lower() != "draft":
             capacity[key] += 1
+            if row.schedule_mode != "Monthly store list only":
+                daily[row.employee_id,row.schedule_date] += 1
             if row.run == run.id:
                 last[key] = max(last[key], row.sequence_number or 0)
     if departing not in staff:
@@ -125,6 +182,26 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
                 and not visit.deferred_work_order_id and not visit.completion_notes
                 and not any(word in source for word in ("return", "split", "locked", "carryover")))
 
+    from functools import lru_cache, partial
+    from src.pmt_planning import limited_workdays
+    from src.pmt_schedule_reader import read_query
+
+    calendar = lru_cache(maxsize=None)(partial(limited_workdays,query=partial(read_query,session=session)))
+
+    def date_conflict(visit,person,additional):
+        if not person or visit.schedule_mode == "Monthly store list only":
+            return ""
+        day = visit.schedule_date
+        settings = calendar(visit.schedule_mode,day.replace(day=1),person)
+        if settings:
+            limit,workdays = settings
+            if day not in workdays:
+                return "Date excluded by the published calendar"
+            if daily[person,day] + additional > limit:
+                return f"Daily limit of {limit} exceeded on {day}"
+        return ""
+
+    initial = capacity.copy()
     selected = set(selected)
     withdraw = set(withdraw)
     from src.react_pmt_guards import draft_coverage, other_service_days
@@ -180,6 +257,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
                      and v.cycle_start <= v.schedule_date <= v.cycle_end and future(v) and ordinary(v)
                      and old.store_active and (old.service_type or "Standard") == "Standard"
                      and employee_role_matches(old.role, "PMT")
+                     and not date_conflict(v,v.employee_id,0)
                      and all(period <= v.schedule_date.strftime("%Y-%m") for period in info["releases"])
                      and (v.schedule_mode == "Monthly store list only" or (v.employee_id,v.schedule_date) not in occupied)
                      and (v.schedule_mode == "Monthly store list only" or not any(
@@ -210,6 +288,9 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
               (not monthly and any(first <= old.schedule_date <= final for first,final in unavailable[old.owner]))):
             state = "Conflicting dates"
             reason = "Check status, release and availability"
+        elif issue := date_conflict(old,old.owner,1):
+            state = "Capacity exceeded" if issue.startswith("Daily limit") else "Conflicting dates"
+            reason = issue
         elif capacity[key] >= limit:
             state = "Capacity exceeded"
             reason = f"Monthly target {limit} reached"
@@ -229,18 +310,25 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
                           proposed_stop=survivor.sequence_number, after=capacity[key])
             changes.append(record)
         if old.id in selected and state == "Ready to schedule":
+            if not monthly:
+                daily[old.owner,old.schedule_date] += 1
             capacity[key] += 1
             last[key] += 1
             record.update(action="Move visit", proposed_stop=last[key], after=capacity[key])
             changes.append(record)
         reviewed.append(record)
     if len(changes) != len(selected) + len(withdraw):
-        raise ValueError("The selected visits no longer fit or need review. Scan again.")
+        missing = selected.union(withdraw).difference(row["id"] for row in changes)
+        reasons = [f"Store {r['store']} · {r['reason'] or r['state']}" for r in reviewed if r["id"] in missing]
+        raise ValueError("The selected visits no longer fit or need review. Scan again. " + " | ".join(reasons[:8]))
+    impact = route_impact(run, by_store, changes, departing, staff, initial, targets) if changes else []
+    untouched = sorted(name for person,name in staff.items() if person not in {r["employee"] for r in impact})
     survivors = {c["survivor"] for c in changes}
-    signature = sha256(json.dumps([session.scalar(text("select current_schema()")), run.id, departing, effective, earlier, backlog, reviewed, [s["id"] for s in options],
+    signature = sha256(json.dumps([session.scalar(text("select current_schema()")), run.id, departing, effective, earlier, backlog, reviewed, impact, untouched, [s["id"] for s in options],
                                    [(r.id, r.updated_at, r.run_version) for r in stops if r.run == run.id or r.id in survivors]],
                                   default=str,sort_keys=True).encode()).hexdigest()
-    return dict(rows=reviewed, changes=changes, signature=signature,backlog=backlog)
+    return dict(rows=reviewed, changes=changes, signature=signature,backlog=backlog,
+                impact=impact, untouched=untouched)
 
 
 def apply_departure(session, run, review, actor, effective):
