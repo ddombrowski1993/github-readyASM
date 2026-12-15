@@ -230,6 +230,7 @@ function Review({review, submit, close}) {
   const rollback=Boolean(review.event)
   return <section className="scenario-review" aria-label="Assignment review">
     <h3>{rollback?'Rollback':'Publication'} review · {review.name} · {layers[review.layer]}</h3>
+    {review.effective && <p>Planning effective date · {review.effective}. Publishing updates live assignments immediately.</p>}
     <Comparison data={review}/>
     <p>{review.schedules.length} visible schedule records reference these stores. All saved schedules will be preserved.</p>
     {!!review.schedules.length && <details><summary>Related schedule records</summary>
@@ -332,7 +333,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
       await load(next)
       notify(result.event?<>Live assignments updated. Existing schedules were preserved.
         {result.event.layer==='pmt' && enabled('Schedule reconciliation') &&
-          <ScheduleHandoff options={result.repair_options} effective={result.event.rollback_of?'':data?.staffing.date || data?.date} openPage={openPage}/>}
+          <ScheduleHandoff options={result.repair_options} effective={result.event.effective} openPage={openPage}/>}
       </>:
         result.deleted?'Archived scenario deleted. Publication records retained.':'Scenario saved. Live assignments are unchanged.')
       return result
@@ -403,10 +404,21 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
           {catalog.history.length>0 && <details><summary>Assignment publications and rollback history</summary>
             <Grid rows={catalog.history.map(row=>({...row,kind:row.rollback_of?'Rollback':'Publication'}))}
               columns={{name:'Scenario',layer:'Layer',kind:'Action',actor:'By',time:'Time'}} id="id"
-              action={row=><><Button onClick={()=>run({action:'history',event:row.id})}>View changes</Button>
+              action={row=><><Button onClick={()=>run({action:'history',event:row.id,include_handoff:enabled('Schedule reconciliation')})}>View changes</Button>
                 {!row.rollback_of && !catalog.history.some(h=>h.rollback_of===row.id) &&
                 <Button onClick={()=>run({action:'rollback-review',event:row.id})}>Preview rollback</Button>}</>}/>
-            {event && <><h3>{event.name} · {event.time}</h3><Grid rows={event.changes} id="id" columns={changeColumns}/></>}
+            {event && <section aria-label="Recorded assignment changes">
+              <h3>{event.name} · {event.time}</h3>
+              {event.effective && <p>Planning effective date · {event.effective}</p>}
+              <Grid rows={event.changes} id="id" columns={changeColumns}/>
+              {event.current_review && enabled('Schedule reconciliation') && <>
+                <p>Current published PMT visits are checked against assignments that still match this record.
+                  {event.current_review.skipped>0 && ' Stores skipped because ownership or eligibility changed · '+event.current_review.skipped}</p>
+                {event.current_review.options.length
+                  ? <ScheduleHandoff key={event.id+JSON.stringify(event.current_review.options)} options={event.current_review.options} effective={event.effective||''} openPage={openPage}/>
+                  : <p>No outstanding PMT assignment conflicts found for the checked stores.</p>}
+              </>}
+            </section>}
           </details>}
         </>}
       </fieldset>

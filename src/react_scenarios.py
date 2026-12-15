@@ -271,12 +271,16 @@ def compare(session, stores, layer, plan, other=None):
                 recipients=[dict(info,id=key) for key,info in roster.items()])
 
 
-def repair_options(session, changes, choices, *, visits=None):
+def allows_repair(choices):
     from src import hybrid_modules as modules
+    return all(choices[key] for key in ("View Schedule", modules.PMT, modules.RECONCILE, modules.PUBLISHED))
+
+
+def repair_options(session, changes, choices, *, visits=None):
     from math import isnan
     from src.pmt_schedule_reader import published_pmt_impacts
 
-    if not all(choices[key] for key in ("View Schedule", modules.PMT, modules.RECONCILE, modules.PUBLISHED)):
+    if not allows_repair(choices):
         return []
     owners = {item["id"]:item["target"] for item in changes}
     result = {}
@@ -296,6 +300,23 @@ def repair_options(session, changes, choices, *, visits=None):
         entry = result.setdefault(key, dict(run=row["run"], name=row["run_name"], employee=person, visits=0))
         entry["visits"] += 1
     return list(result.values())
+
+
+def current_handoff(session, events, event):
+    """Recheck current coverage without storing schedule data in publication history."""
+    from src import hybrid_modules as modules
+
+    if event["layer"] != "pmt":
+        return None
+    choices = modules.read(session.connection())
+    if not allows_repair(choices):
+        return None
+    if any(row["rollback_of"] == event["id"] for row in catalog(session, events)):
+        return None
+    stores = inventory(session)
+    current = [{"id": int(key), "target": pair[0]} for key, pair in event["after"].items()
+               if key in stores and state(stores[key], "pmt") == pair]
+    return dict(skipped=len(event["after"]) - len(current), options=repair_options(session, current, choices))
 
 
 def impacts(session, changes):
@@ -392,11 +413,12 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
                  and (r["work_type"]!="PMT" or choices[modules.PUBLISHED])]
     before = {str(item["id"]):state(stores[str(item["id"])], layer) for item in changes}
     handoff = repair_options(session, changes, choices) if layer == "pmt" else []
-    signature = digest([record["id"], record["version"], layer, (rollback or {}).get("id"),
+    effective = "" if rollback else plan.get("staffing", {}).get("date") or record.get("date", "")
+    signature = digest([record["id"], record["version"], layer, (rollback or {}).get("id"), effective,
                         before, report, blocked, schedules, handoff])
     if not applying:
         return {**report, "signature":signature, "blocked":blocked, "schedules":schedules,
-                "name":record["name"], "layer":layer}
+                "name":record["name"], "layer":layer, "effective":effective}
     if data.get("confirm") is not True:
         raise ValueError("Confirm the reviewed service layer and store changes.")
     if data.get("signature") != signature or blocked:
@@ -417,7 +439,7 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
     session.flush()
     after = {key:state(stores[key],layer) for key in before}
     event = dict(id=batch, name=record["name"], scenario=record["id"], version=record["version"], actor=actor,
-                 layer=layer, time=now(), before=before, after=after, rollback_of=(rollback or {}).get("id"),
+                 layer=layer, time=now(), effective=effective, before=before, after=after, rollback_of=(rollback or {}).get("id"),
                  changes=[{key:item[key] for key in ("id","store","before","after")} for item in changes])
     write(session, events, event)
     session.add(AuditLog(action_type=reason, table_name="stores",
@@ -436,7 +458,10 @@ def run(session, workspace, actor, data, *, equipment=False, published=False):
     if action == "list":
         return {"scenarios":catalog(session, prefix), "history":catalog(session, events)}
     if action == "history":
-        return read(session, events, data.get("event"))
+        event = read(session, events, data.get("event"))
+        if data.get("include_handoff") is True:
+            event["current_review"] = current_handoff(session, events, event)
+        return event
     layer = field(data,"layer") or "pmt"
     if layer not in LAYERS:
         raise ValueError("Choose a service layer.")

@@ -13588,12 +13588,16 @@ def test_scenario_publication_and_rollback(api_environment, monkeypatch):
         event = published.pop("event")
         assert published.pop("repair_options")==[dict(run=1,name="January cycle",employee=1,visits=1)]
         assert "repair_options" not in call("history",event=event["id"])
+        def current_review():
+            return call("history", event=event["id"], include_handoff=True)["current_review"]
+        assert current_review()["skipped"] == 0
         assert [s[0] for s in state()] == [2,1,None]
         assert [s[2:] for s in state()] == [s[2:] for s in initial]
         assert call("history",event=event["id"])["before"] == event["before"]
         rollback = call("rollback-review",event=event["id"])
         with api_environment.begin() as c:
             c.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=1 where id=1")
+        assert current_review() == dict(skipped=1, options=[])
         call("rollback",event=event["id"],confirm=True,signature=rollback["signature"],status=409)
         assert call("rollback-review",event=event["id"])["blocked"]
         with api_environment.begin() as c:
@@ -13601,6 +13605,7 @@ def test_scenario_publication_and_rollback(api_environment, monkeypatch):
         fresh = call("rollback-review",event=event["id"])
         call("rollback",event=event["id"],confirm=True,signature=fresh["signature"])
         assert state() == before
+        assert current_review() is None
         call("rollback-review",event=event["id"],status=409)
         assert len(call("list")["history"]) == 2
         archived = call("archive",published)
@@ -17937,8 +17942,8 @@ def test_scenario_schedule_handoff(api_environment):
             response = client.post("/api/workspaces/3/map/scenarios",json={**(plan or {}),**fields,"action":action})
             assert response.status_code == status,response.text[:300]
             return response.json()
-        plan = call("create", initial="live", name="Two cycles")
-        plan = call("assign", plan, stores=[1], target=2)
+        plan = call("create", initial="live", name="Two cycles", date="2027-01-01")
+        plan = call("store-change", plan, stores=[1], direction="gain", person=2, date="2027-01-05")
         january = call("workload", plan, date="2027-01-01")
         assert [r["run"] for r in january["repair_options"]] == [1]
         assert [r["run"] for r in call("workload", plan, date="2027-07-01")["repair_options"]] == [3]
@@ -17961,9 +17966,18 @@ def test_scenario_schedule_handoff(api_environment):
             conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Published' where id=3")
         result = call("publish", plan, signature=call("review",plan)["signature"], confirm=True)
         assert [(r["run"],r["employee"],r["visits"]) for r in result["repair_options"]] == [(1,1,1),(3,1,1)]
+        assert result["event"]["effective"] == review["effective"] == "2027-01-05"
+        def history():
+            return call("history", event=result["event"]["id"], include_handoff=True)
+        assert history()["current_review"] == dict(skipped=0, options=result["repair_options"])
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Archived' where id=3")
+        assert history()["current_review"]["options"] == result["repair_options"][:1]
+        assert call("history", event=result["event"]["id"]) == result["event"]
         with api_environment.begin() as conn:
             conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
                          {"v":'{"Schedule reconciliation":false}'})
+        assert history()["current_review"] is None
         plan = call("create", initial="live", name="Restricted")
         plan = call("assign", plan, stores=[1], target=None)
         assert call("workload", plan, date="2027-01-01")["repair_options"] == []
