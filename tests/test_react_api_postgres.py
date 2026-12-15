@@ -15149,6 +15149,25 @@ def seed_change_records(api_environment):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_comparison_entry_browser(api_environment, monkeypatch):
+    seed_change_records(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path = fp_member;
+            insert into equipment_reporting_snapshots
+                (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+            values ('2027-H1','Full regional snapshot','Indiana','2027-01-30','Fixture','other.xlsx','Data','other',2,'{}','Validated'),
+                   ('2027-H1','Full regional snapshot','Ohio','2027-01-15','Fixture','late.xlsx','Data','late',2,'{}','Validated');
+            insert into equipment_reporting_work_orders
+            select version,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                   raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders cross join (values (3),(4)) snapshots(version) where snapshot_id=1;
+        """)
+    monkeypatch.setenv("FIELD_PLANNER_COMPARISON_ENTRY", "1")
+    run_browser_workflow(monkeypatch, "comparison_map.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
 def test_comparison_map_browser(api_environment,monkeypatch):
     seed_change_records(api_environment)
     run_browser_workflow(monkeypatch,"comparison_map.cjs")

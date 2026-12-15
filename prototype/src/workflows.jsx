@@ -1854,11 +1854,11 @@ function useSectionLoad(activation, loaded = false) {
 function EquipmentSnapshot({ workspace, navigate, imported, referenceRevision, base, snapshot, snapshots, onExpired, initial, rememberView }) {
   const [jump, setJump] = useState(null)
   const landing = useRef(Object.hasOwn(equipmentSections,initial?.view) ? initial.view : '')
-  function visit(section) {
+  function visit(section, comparisonTech) {
     const target = document.getElementById('equipment-' + section)
     if (!target) return
     if (target.tagName === 'DETAILS') target.open = true
-    setJump({ section })
+    setJump({ section, comparisonTech, filters, overviewTech })
     const heading = target.querySelector('summary') || target
     heading.focus({ preventScroll: true })
     heading.scrollIntoView({ block: 'center' })
@@ -2011,7 +2011,7 @@ function EquipmentSnapshot({ workspace, navigate, imported, referenceRevision, b
       onScope={scope => selectScope({ ...scope, equipment: filters.equipment, status: filters.status })} />
     <details id="equipment-team" className="panel"><summary>Equipment team and technician analysis</summary>
       <EquipmentTeam workspace={workspace} cutoff={snapshot.date} activation={jump?.section === 'team' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/team'} filters={scheduleFilters}
-        thresholds={data.thresholds} onExpired={onExpired} onStore={lookup}
+        onCompare={name => visit('history', name)} thresholds={data.thresholds} onExpired={onExpired} onStore={lookup}
         onReport={(technician, source) => {
           setReportPreset(previous => ({ technician, source, revision: (previous?.revision ?? 0) + 1 }))
           reportPanel.current.open = true
@@ -2047,7 +2047,8 @@ function EquipmentSnapshot({ workspace, navigate, imported, referenceRevision, b
         filters={scheduleFilters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired}
         onStore={lookup} />
     </details>
-    <EquipmentSnapshotHistory navigate={navigate} preferred={selectedRun?.value} key={JSON.stringify([filters, overviewTech])} initialTech={overviewTech} path={base + '/' + snapshot.id} snapshot={snapshot}
+    <EquipmentSnapshotHistory activation={jump?.section === 'history' && jump.filters === filters && jump.overviewTech === overviewTech ? jump : null}
+      navigate={navigate} preferred={selectedRun?.value} key={JSON.stringify([filters, overviewTech])} initialTech={overviewTech} path={base + '/' + snapshot.id} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
     <details id="equipment-reports" className="panel" ref={reportPanel}><summary>Generate equipment reports</summary>
       <EquipmentReports activation={jump?.section === 'reports' ? jump : null} key={JSON.stringify([filters, overviewTech, referenceRevision, reportPreset?.revision])} path={base + '/' + snapshot.id + '/report'}
@@ -2164,7 +2165,7 @@ const monthlyFields = {
   completion: 'Work-order completion', store_completion: 'Store completion',
 }
 
-function EquipmentTeam({ workspace, cutoff, activation, path, filters, thresholds, onExpired, onStore, onReport }) {
+function EquipmentTeam({ onCompare, workspace, cutoff, activation, path, filters, thresholds, onExpired, onStore, onReport }) {
   const [opened, setOpened] = useSectionLoad(activation)
   const [settings, setSettings] = useState({ population: '', view: 'All', rank: 'Highest completion',
     technician: '', mode: 'All', store: '' })
@@ -2284,6 +2285,7 @@ function EquipmentTeam({ workspace, cutoff, activation, path, filters, threshold
         </form>}
       </div>
       {data.detail && <>
+        <Button onClick={() => onCompare(settings.technician)}>Since last report</Button>
         <Button aria-expanded={trend} onClick={()=>showTrend(!trend)}>Trend</Button>
         {trend && <Suspense fallback={<Pending/>}><EquipmentTrend workspace={workspace} key={settings.technician+settings.population}
           path={path} name={settings.technician} population={settings.population} filters={filters} cutoff={cutoff} onExpired={onExpired}/></Suspense>}
@@ -2866,12 +2868,18 @@ function EquipmentReports({ activation, path, filters, referenceRevision, onExpi
   </>
 }
 
-function EquipmentSnapshotHistory({ navigate, preferred, path, snapshot, snapshots, filters, onExpired, initialTech }) {
+function EquipmentSnapshotHistory({ activation, navigate, preferred, path, snapshot, snapshots, filters, onExpired, initialTech }) {
   const [technician, setTechnician] = useState(initialTech)
   const [status, setStatus] = useState(filters.status || '')
   const compatible = snapshots.filter(row => ['cycle', 'scope', 'label'].every(key => row[key] === snapshot[key]))
   const peers = compatible.filter(row => row.date < snapshot.date || (row.date === snapshot.date && row.id < snapshot.id))
   const [peer, setPeer] = useState(String(peers[0]?.id || ''))
+  useEffect(() => {
+    if (!activation?.comparisonTech) return
+    setTechnician(activation.comparisonTech)
+    setStatus(filters.status || '')
+    setPeer(String(peers[0]?.id || ''))
+  }, [activation])
   const params = new URLSearchParams({ ...filters, ...(technician && { technician }), ...(status && { status }) })
   if (!status) params.delete('status')
   const [expanded, setExpanded] = useState(false)
@@ -2905,7 +2913,10 @@ function EquipmentSnapshotHistory({ navigate, preferred, path, snapshot, snapsho
         file: 'Workbook', imported_by: 'Imported by', imported_at: 'Imported at' }} />
     {peers.length ? <Select label="Comparison snapshot" value={peer}
       options={[{ value: '', label: 'Choose a snapshot' }, ...peers.map(row => ({ value: String(row.id), label: `${row.date} · #${row.id}` }))]}
-      onChange={setPeer} /> : <p>No earlier snapshot is available for this cycle and scope.</p>}
+      onChange={setPeer} /> : <p>This is the baseline for this cycle and scope. {compatible.length > 1
+        ? 'Choose a later Snapshot above to compare it with this baseline.'
+        : 'A second report with the same cycle and dataset scope is needed to measure change.'}</p>}
+    {compatible.length < snapshots.length && <p>Reports from other cycles or scopes are excluded. Switch Reporting cycle or Dataset scope above to review those reports.</p>}
     {expanded && peer && (data ? <>
       <div className="filterbar">
         <Select label="Comparison technician" value={technician} onChange={setTechnician}
