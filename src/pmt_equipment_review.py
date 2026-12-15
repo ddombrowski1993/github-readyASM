@@ -77,7 +77,8 @@ def review_data(session, run, identifier, month):
     history = [dict(recorded=r.recorded_at.isoformat(), actor=r.actor, action=r.action, snapshot=r.snapshot_id,
                     run=r.run_id, store=r.details.get("store"), orders=", ".join(r.details.get("orders", [])),
                     reason=r.details.get("reason"), responsible=r.details.get("responsible"),
-                    review_date=r.details.get("review_date"), target=r.details.get("target"))
+                    review_date=r.details.get("review_date"), target=r.details.get("target"),
+                    destination=(r.details.get("applied") or {}).get("run"))
                for r in reversed(records) if r.release_month == month]
     final = finals.get(period)
     current = index == 0
@@ -89,10 +90,11 @@ def review_data(session, run, identifier, month):
     schedule = json_records(stops.reindex(columns=fields))
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
     counts = Counter(r["store_id"] for r in schedule if r["schedule_date"][:10] <= source["date"].isoformat())
-    targets = {r["schedule_item_id"]:r for r in schedule}
+    targets = {}
     future = defaultdict(list)
     for visit in session.execute(text("""
-        select i.id, i.store_id, i.status, i.schedule_date, e.full_name, e.active, r.id as run, r.status as state
+        select i.id, i.store_id, i.status, i.schedule_date, i.employee_id, i.schedule_source,
+               e.full_name, e.active, r.id as run, r.status as state
         from schedule_items i join pmt_schedule_runs r on i.pmt_schedule_run_id=r.id
         left join employees e on e.id=i.employee_id
         where i.work_type='PMT' and i.schedule_date>=:first
@@ -100,7 +102,9 @@ def review_data(session, run, identifier, month):
         order by i.schedule_date, i.id
     """), {"first":month}).mappings():
         if normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES | {"voided","void"}:
-            future[visit.store_id].append(visit)
+            if cycle_for(visit.schedule_date) == source["cycle"]:
+                future[visit.store_id].append(visit)
+                targets[visit.id] = visit
     backlog = set(session.scalars(text("""
         select store_id from pmt_schedule_backlog where pmt_schedule_run_id=:run and status='Not Scheduled'
     """), {"run":run["id"]}))
@@ -129,7 +133,7 @@ def review_data(session, run, identifier, month):
         outstanding = sorted((o for o in items if o["status"] in OPEN), key=lambda o:o["wo"])
         candidates = [v for v in future[store] if v.id != stop["schedule_item_id"] and v.schedule_date.isoformat() >= day]
         visits = [dict(id=v.id, date=v.schedule_date.isoformat(), run=v.run, technician=v.full_name, status=v.status,
-                       available=bool(v.active and v.state.lower() != "draft" and v.schedule_date > source["date"]
+                       available=bool(v.active and v.state.strip().lower() == "published" and v.schedule_date > source["date"]
                                       and v.schedule_date >= date.today() and normalize_schedule_status(v.status) in ("scheduled","rescheduled")))
                   for v in candidates]
         if counts[store] and day > source["date"].isoformat():
@@ -142,9 +146,11 @@ def review_data(session, run, identifier, month):
         orders = [o["wo"] for o in outstanding]
         applied = prior.details.get("applied") if prior else None
         target = targets.get(prior.details.get("target")) if applied else None
-        linked = bool(target and target["schedule_source"] == prior.details["marker"]
-                      and target["schedule_date"][:10] == applied["date"] and target["store_id"] == store
-                      and len(visits) == 1 and visits[0]["id"] == target["schedule_item_id"])
+        linked = bool(target and target.schedule_source == prior.details["marker"]
+                      and target.schedule_date.isoformat() == applied["date"] and target.store_id == store
+                      and target.run == applied["run"] and target.state.strip().lower()=="published"
+                      and target.employee_id == applied["employee"]
+                      and len(visits) == 1 and visits[0]["id"] == target.id)
         stale = bool(prior and (not current or not is_final or prior.details["final"] != final.id
                      or prior.details["orders"] != orders or prior.details["visit"] != stop["schedule_item_id"]
                      or prior.details.get("scheduled") != day or prior.details.get("owner") != stop["assigned_technician"]
@@ -182,7 +188,13 @@ def review_data(session, run, identifier, month):
     revision = sha256(json.dumps([run,source,period,rows,history,unmatched,sorted(backlog),sorted(v.id for v in finals.values()),group[0]["id"]],
                                  default=str,sort_keys=True).encode()).hexdigest()
     mode = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"),{"run":run["id"]})
-    return dict(source=source, monthly=mode=="Monthly store list only", cycle_end=run["cycle_end"], run=run["id"], period=period, revision=revision, final=is_final,
+    destinations = [dict(id=r.id,name=r.run_name,monthly=r.schedule_mode=="Monthly store list only",
+                         start=r.cycle_start,end=r.cycle_end) for r in session.execute(text("""
+        select id,run_name,schedule_mode,cycle_start,cycle_end from pmt_schedule_runs
+        where lower(trim(status))='published' and cycle_end>:cutoff and cycle_start<=:last
+        order by cycle_start,id
+    """),dict(cutoff=source["date"],last=date(month.year,6,30) if month.month<=6 else date(month.year,12,31)))]
+    return dict(source=source, destinations=destinations, monthly=mode=="Monthly store list only", cycle_end=run["cycle_end"], run=run["id"], period=period, revision=revision, final=is_final,
                 final_id=final.id if final else None, current=current, warnings=warnings,
                 duplicates=validation.get("identical_duplicates",0), unknown_release=unknown,
                 rows=rows, history=history, unmatched=unmatched,
@@ -250,9 +262,10 @@ def export_review(review):
             rows.append(dict(store=r["store"], original=r["original"], technician=r["technician"], owner=r["owner"],
                              decision=r["decision"], wo=order.get("wo"), equipment=order.get("equipment"),
                              reason=prior.get("reason") or r["reason"], responsible=prior.get("responsible"),
-                             review_date=prior.get("review_date"), actor=r["actor"]))
+                             review_date=prior.get("review_date"), actor=r["actor"],
+                             destination=(prior.get("applied") or {}).get("run"), target=prior.get("target")))
     return context, {
-        "Remaining orders": pd.DataFrame(rows, columns="store original technician owner decision wo equipment reason responsible review_date actor".split()),
-        "Decision history": pd.DataFrame(review["history"], columns="recorded actor action snapshot run store orders reason responsible review_date target".split()),
+        "Remaining orders": pd.DataFrame(rows, columns="store original technician owner decision wo equipment reason responsible review_date actor destination target".split()),
+        "Decision history": pd.DataFrame(review["history"], columns="recorded actor action snapshot run store orders reason responsible review_date target destination".split()),
         "Unmatched": pd.DataFrame(review["unmatched"], columns=["store", "wo", "equipment", "status"]),
     }

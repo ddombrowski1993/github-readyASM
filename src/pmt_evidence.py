@@ -108,13 +108,28 @@ def schedule_evidence(session, run, history, show_review=True):
     confirmed, decisions = latest_decisions(records)
     links = {}
     by_id = {r["schedule_item_id"]:r for r in rows}
+    # Resolve linked originals in one scoped read. A marker by itself never grants dispatch.
+    remote_ids = [e.details["visit"] for e in decisions.values() if e.run_id != run["id"]
+                  and (e.details.get("applied") or {}).get("run") == run["id"]]
+    remote = {}
+    if remote_ids:
+        remote = {item.id:item for item in session.execute(text("""
+            select i.id, i.store_id, i.employee_id, i.schedule_date::text as schedule_date, r.id as run
+            from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+            where i.id=any(:ids) and i.work_type='PMT' and lower(trim(r.status))='published'
+              and lower(trim(i.status)) in ('scheduled','needs rescheduled','rescheduled','rain delay',
+                                             'not completed','completed','complete')
+        """),{"ids":remote_ids}).mappings()}
     for (period,store), event in decisions.items():
         details = event.details
         proposal = details.get("applied")
         target = by_id.get(details.get("target"))
-        original = by_id.get(details["visit"])
-        if (not proposal or not target or not original or visits[store] != 2
-                or event.snapshot_id != history[0]["id"] or event.run_id != run["id"]
+        local = event.run_id == run["id"]
+        original = (by_id if local else remote).get(details["visit"])
+        if (not proposal or not target or not original or visits[store] != (2 if local else 1)
+                or event.snapshot_id != history[0]["id"] or proposal["run"] != run["id"]
+                or (not local and original["run"] != event.run_id)
+                or proposal.get("original_employee",original["employee_id"]) != original["employee_id"]
                 or period not in finals or details["final"] != confirmed[period].id
                 or target["schedule_source"] != details["marker"] or target["store_id"] != store
                 or original["store_id"] != store or target["employee_id"] != proposal["employee"]

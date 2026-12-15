@@ -14926,7 +14926,18 @@ def test_final_review_browser(api_environment, monkeypatch):
     seed_review(api_environment)
     install_review(api_environment)
     with api_environment.begin() as conn:
-        conn.exec_driver_sql("update fp_member.pmt_schedule_runs set schedule_mode='Monthly store list only' where id=1")
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set schedule_mode='Monthly store list only',cycle_end='2027-03-31',months=3 where id=1;
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,
+                                          status,schedule_mode,created_at,updated_at)
+            values ('Spring coverage','2027-04-01','2027-06-30',3,5,'Published','Monthly store list only',now(),now());
+            insert into schedules(schedule_name,start_date,end_date,status,created_at,updated_at)
+            values ('Spring','2027-04-01','2027-06-30','Published',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values ((select max(id) from schedules),'2027-04-01',1,5,2,3,'PMT','Scheduled',false,now(),now())
+        """)
     run_browser_workflow(monkeypatch, "final_review.cjs")
 
 
@@ -15013,7 +15024,15 @@ def test_dated_return(api_environment):
     check_targeted_revision(api_environment,False,dated=True)
 
 
-def check_targeted_revision(api_environment, combine, dated=False):
+def test_cross_run_new_return(api_environment):
+    check_targeted_revision(api_environment, False, cross_run=True)
+
+
+def test_cross_run_combined_revision(api_environment):
+    check_targeted_revision(api_environment, True, cross_run=True)
+
+
+def check_targeted_revision(api_environment, combine, dated=False, cross_run=False):
     from starlette.testclient import TestClient
     from src.react_api import create_app
     from openpyxl import load_workbook
@@ -15030,6 +15049,25 @@ def check_targeted_revision(api_environment, combine, dated=False):
                     pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
                 values (1,'2027-04-01',1,2,2,1,'PMT','Scheduled',false,now(),now())
             """)
+    if cross_run:
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                set local search_path=fp_member;
+                insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,
+                                              status,schedule_mode,created_at,updated_at)
+                values ('April coverage','2027-04-01','2027-06-30',3,5,'Published','Monthly store list only',now(),now());
+                insert into schedules(schedule_name,start_date,end_date,status,created_at,updated_at)
+                values ('Route B','2027-04-01','2027-06-30','Published',now(),now());
+                update schedule_items set pmt_schedule_run_id=3, schedule_id=(select max(id) from schedules)
+                where schedule_date='2027-04-01';
+                update pmt_schedule_runs set cycle_end='2027-03-31', months=3 where id=1
+            """)
+            if not combine:
+                conn.exec_driver_sql("""
+                    insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                        pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+                    values ((select max(id) from schedules),'2027-04-01',1,5,2,3,'PMT','Scheduled',false,now(),now())
+                """)
     origin = "https://field-planner.example.test"
     base = "/api/workspaces/3/pmt-carryover/1/equipment/3"
     path = base+"?month=2027-01"
@@ -15043,6 +15081,10 @@ def check_targeted_revision(api_environment, combine, dated=False):
                 assert client.post(path,json=dict(payload,action="Return")).status_code == 409
             assert client.post(path,json=payload).is_success
         scope = dict(revision=client.get(path).json()["revision"],month="2027-04",store=2)
+        if cross_run and not combine:
+            assert client.post(revision,json=scope).status_code==409
+            assert client.post(revision,json=dict(scope,destination=999)).status_code==409
+            scope["destination"]=3
         if dated:
             assert client.post(revision,json=dict(scope,date="2027-04-03")).status_code == 409
             scope["date"] = "2027-04-05"
@@ -15058,7 +15100,7 @@ def check_targeted_revision(api_environment, combine, dated=False):
         assert preview.get("proposal",{}).get("orders") == ["PM-2-12"], preview
         approval = dict(scope,confirm=True,signature=preview["signature"])
         with api_environment.begin() as conn:
-            assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 5+int(combine)+int(dated)
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 5+int(combine or cross_run)+int(dated)
             conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=1 where id=2")
         assert client.post(revision,json=approval).status_code == 409
         with api_environment.begin() as conn:
@@ -15076,14 +15118,29 @@ def check_targeted_revision(api_environment, combine, dated=False):
         assert client.post(revision,json=approval).status_code == 409
         assert next(row for row in client.get(path).json()["rows"] if row["store_id"]==2)["decision"] == "Scheduled orders"
         progress = "/api/workspaces/3/published-schedules/1/progress?snapshot=3&dispatch=1"
+        if cross_run:
+            assert preview["proposal"]["run"]==3 and preview["proposal"]["source_run"]==1
+            assert preview["proposal"]["limit"]==5
+            assert not client.get(progress).json()["visits"]
+            progress = progress.replace("schedules/1/","schedules/3/")
         result = client.get(progress).json()
         assert [(r["store"],r["orders"]) for r in result["visits"]] == [("102",1)]
         book = load_workbook(BytesIO(client.get(progress+"&format=xlsx&review="+result["parts"]["review"]).content))
         values = list(book["Remaining route"].values)
         assert len(values) >= 6 and "PM-2-12" in values[5]
         with api_environment.connect() as conn:
-            assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=1")) == 6
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=1")) == 6-int(cross_run)
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+            if cross_run:
+                assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=4"))==1
+                assert conn.scalar(text("""select schedule_name from fp_member.schedules s join fp_member.schedule_items i
+                    on i.schedule_id=s.id where i.store_id=2 and i.pmt_schedule_run_id=3"""))=="Route B"
+        if cross_run:
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Archived' where id=1")
+            assert not client.get(progress).json()["visits"]
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Published' where id=1")
         with api_environment.begin() as conn:
             conn.exec_driver_sql("""
                 set local search_path=fp_member;

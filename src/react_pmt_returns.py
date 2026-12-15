@@ -21,17 +21,24 @@ def revision(session, review, data, actor):
             or row["decision"] not in ("Approved carryover", "Add to existing visit")
             or row["category"] != "Scheduled but unfinished" or not row["orders"]):
         raise TerritoryConflict("Refresh the final report and approve current outstanding orders first.")
-    run = session.get(PMTScheduleRun, review["run"])
-    monthly = run.schedule_mode == "Monthly store list only"
+    source_run = session.get(PMTScheduleRun, review["run"])
     details = row["previous"]
     original = session.get(ScheduleItem, row["visit"])
     if (not original or original.deferred_work_order_id or any(label in (original.schedule_source or "").lower()
             for label in ("locked", "return", "combined", "split"))):
         raise TerritoryConflict("Check the original visit and its protections.")
     target = session.get(ScheduleItem, details["target"]) if details.get("target") else None
+    destination = target.pmt_schedule_run_id if target else data.get("destination",source_run.id)
+    if type(destination) is not int or destination not in {r["id"] for r in review["destinations"]}:
+        raise TerritoryConflict("Choose a published destination covering the return period.")
+    run = session.get(PMTScheduleRun,destination)
+    if not run or run.status.strip().lower() != "published":
+        raise TerritoryConflict("Choose a current published destination schedule.")
+    monthly = run.schedule_mode == "Monthly store list only"
     if row["decision"] == "Add to existing visit":
-        if not target or not row["visits"][0]["available"] or target.pmt_schedule_run_id != run.id:
-            raise TerritoryConflict("Choose an eligible existing visit in this published run.")
+        if (not target or len(row["visits"]) != 1 or not row["visits"][0]["available"]
+                or row["visits"][0]["id"] != target.id or target.store_id != store):
+            raise TerritoryConflict("Choose an eligible existing visit in a published schedule.")
         day = target.schedule_date
     else:
         if row["visits"]:
@@ -101,7 +108,21 @@ def revision(session, review, data, actor):
             raise TerritoryConflict("Choose a date after the last planned stop to preserve route order.")
     sequence = target.sequence_number if target else 1 + max(
         (i.sequence_number or 0 for i in month if i.run == run.id), default=0)
-    proposal = dict(run=run.id, original=original.id, store=row["store"], orders=row["orders"],
+    anchor = target or original
+    if not target and run.id != source_run.id:
+        anchors = session.execute(text("""
+            select min(i.id), i.schedule_id
+            from schedule_items i join schedules s on s.id=i.schedule_id
+            where i.work_type='PMT' and i.pmt_schedule_run_id=:run
+              and lower(trim(s.status))='published' and :day between s.start_date and s.end_date
+              and lower(trim(i.status)) in ('scheduled','completed','rescheduled')
+            group by i.schedule_id
+        """),dict(run=run.id,day=day)).all()
+        if len(anchors)!=1:
+            raise TerritoryConflict("Choose a destination with one active published schedule for this date.")
+        anchor = session.get(ScheduleItem,anchors[0][0])
+    proposal = dict(run=run.id, schedule=anchor.schedule_id, mode=run.schedule_mode, source_run=source_run.id, monthly=monthly, original=original.id,
+                    original_employee=original.employee_id, store=row["store"], orders=row["orders"],
                     employee=owner.id, technician=owner.full_name, team=owner.team, date=day.isoformat(),
                     before=len(month), after=len(month)+int(not target), limit=capacity, stop=sequence,
                     existing=target.id if target else None, decision=row["last"], reason=details["reason"])
@@ -112,15 +133,18 @@ def revision(session, review, data, actor):
     if data.get("signature") != signature:
         raise TerritoryConflict("The proposed revision changed. Preview it again.")
     track_schedule_changes(session, "Revise PMT outstanding orders", pmt_run=[run.id])
-    create_pmt_reconciliation_snapshots(session, [original.id], details["reason"], purpose="PMT return", actor=actor)
+    count = create_pmt_reconciliation_snapshots(session, [anchor.id],
+                                                details["reason"], purpose="PMT return", actor=actor)
+    if count != 1:
+        raise TerritoryConflict("Could not preserve the destination schedule. Refresh the review.")
     action = "Combine" if target else "Return"
     marker = f"PMT {'combined' if target else 'targeted return'} #{row['last']}"
     if target:
         target.schedule_source = marker
     else:
-        target = ScheduleItem(schedule_id=original.schedule_id, schedule_date=day, sequence_number=sequence,
+        target = ScheduleItem(schedule_id=anchor.schedule_id, schedule_date=day, sequence_number=sequence,
             store_id=store, employee_id=owner.id, team_id=owner.team, work_type="PMT", schedule_source=marker,
-            pmt_schedule_run_id=run.id, cycle_label=original.cycle_label, status="Scheduled",
+            pmt_schedule_run_id=run.id, cycle_label=anchor.cycle_label, status="Scheduled",
             original_schedule_date=original.schedule_date, rescheduled_from_item_id=original.id)
         session.add(target)
     session.flush()
@@ -128,7 +152,7 @@ def revision(session, review, data, actor):
     session.execute(text("""
         insert into pmt_equipment_review(release_month,snapshot_id,run_id,store_id,action,details,actor)
         values (:month,:snapshot,:run,:store,:action,cast(:details as jsonb),:actor)
-    """), dict(month=review["period"]+"-01", snapshot=review["source"]["id"],run=run.id, store=store,
+    """), dict(month=review["period"]+"-01", snapshot=review["source"]["id"],run=source_run.id, store=store,
                action=action,details=json.dumps(applied),actor=actor))
     session.add(AuditLog(action_type="PMT outstanding orders linked", table_name="schedule_items",record_id=target.id,
                          description=json.dumps(dict(actor=actor, **proposal))))
