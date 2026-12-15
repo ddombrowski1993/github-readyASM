@@ -1,5 +1,6 @@
 """One authorized GPS dataset for screen pages, drill-downs and downloads."""
 
+from calendar import monthrange
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 from sqlalchemy import text
@@ -311,6 +312,43 @@ def period_coverage(summary, calendar_rows, start, *, individual=False):
         unavailable_activity(summary)
 
 
+def monthly_changes(rows):
+    """Compare chronological months before any table sorting or pagination."""
+    prior = None
+    for row in rows:
+        first, last = date.fromisoformat(row["start"]), date.fromisoformat(row["end"])
+        row.update(driving_change_pp=None, miles_change=None)
+        if row["coverage"] == "Outside coverage":
+            row["comparison_note"] = "Coverage gap"
+        elif first.day != 1 or last.day != monthrange(last.year, last.month)[1]:
+            row["comparison_note"] = "Partial month"
+        elif row["coverage"] != "Declared coverage":
+            row["comparison_note"] = "Incomplete coverage"
+        else:
+            share = row["travel_percent"]
+            if any(row.get(k) for k in ("omitted_travel_days", "overlap_conflict", "incomplete_travel",
+                                        "incomplete_store", "incomplete_other", "incomplete_home")):
+                share = None
+            miles = None if row["incomplete_miles"] else row["miles"]
+            if prior is None or first - prior[0] != timedelta(days=1):
+                row["comparison_note"] = "No comparable prior month"
+            else:
+                missing = []
+                if share is not None and prior[1] is not None:
+                    row["driving_change_pp"] = round(share - prior[1], 2)
+                else:
+                    missing.append("driving share")
+                if miles is not None and prior[2] is not None:
+                    row["miles_change"] = round(miles - prior[2], 2)
+                else:
+                    missing.append("mileage")
+                row["comparison_note"] = ("Insufficient measurements for " + " and ".join(missing)
+                                          if missing else "Compared with prior month")
+            prior = last, share, miles
+            continue
+        prior = None
+
+
 DETAIL_FILTERS = ("store", "location_type", "match_quality", "duration_band")
 DETAIL_TABLES = ("gps.visit_details", "gps.other_stops", "gps.short_visits", "gps.other_assignments", "timeline")
 
@@ -572,6 +610,9 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
                 )
             }
             summary["review_days"] = len(date_flags)
+    # A one-month query can reuse the overview row in several tables.
+    results["gps.history"] = [dict(row) for row in results["gps.history"]]
+    monthly_changes(results["gps.history"])
     overall = results["gps.overview"][0]
     results["gps.coverage"][0].update(
         {k: overall[k] for k in ("covered_days", "uncertain_days", "outside_days", "coverage")}

@@ -67,7 +67,10 @@ DEFINITIONS = {
     "gps.management_notes": "Review decisions are separate from activity measurements. Changed evidence needs "
     "renewed review.",
     "gps.history": "Monthly results use the selected service, source profile and rules. Compare like coverage, "
-    "working days, assignments and duties. Shared vehicle evidence cannot prove crew attendance.",
+    "working days, assignments and duties. Changes subtract the previous full month with declared coverage. "
+    "Driving changes are percentage points. Missing measurements suppress only the affected change. "
+    "Mileage is context. Lower driving share alone does not indicate better performance. "
+    "Shared vehicle evidence cannot prove crew attendance.",
     "gps.coverage": "Only declared vehicle and day coverage establishes coverage. Observed dates alone cannot "
     "establish the reporting window. Missing measurements remain unavailable.",
 }

@@ -473,6 +473,58 @@ def test_scoped_comparisons_and_variants(api_environment):
         )
 
 
+def test_monthly_change_measurement_gaps():
+    from src.gps_reports import monthly_changes
+
+    def month(number, **values):
+        return dict({"start": f"2026-{number:02}-01", "end": f"2026-{number:02}-30" if number in (4,6) else f"2026-{number:02}-31",
+                     "coverage":"Declared coverage", "travel_percent":20, "miles":10, "incomplete_miles":0}, **values)
+
+    rows = [month(3), month(4, incomplete_store=1), month(5), month(6, incomplete_miles=1),
+            month(7, coverage="Outside coverage"), month(8), month(10)]
+    monthly_changes(rows)
+    assert [(r["driving_change_pp"], r["miles_change"]) for r in rows] == [
+        (None,None), (None,0), (None,0), (0,None), (None,None), (None,None), (None,None)]
+    assert rows[1]["comparison_note"] == "Insufficient measurements for driving share"
+    assert rows[3]["comparison_note"] == "Insufficient measurements for mileage"
+    assert rows[4]["comparison_note"] == "Coverage gap"
+
+
+def test_monthly_gps_changes(api_environment):
+    migrate(api_environment)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        december = TRIP.replace("11/20/2026", "12/20/2026").replace(
+            "9:00 AM,3600,3600,1h,900,10,", "10:00 AM,3600,7200,2h,900,17,")
+        upload(client, "months.csv", (HEAD + TRIP + december).encode(),
+               **{"from":"2026-11-01","to":"2026-12-31","coverage":"complete","vehicles":"004"})
+        ok(client.post(GPS+"mapping",json={"kind":"vehicle","value":"004","employee_id":1,"from":"2026-11-01"}))
+        scope = dict(FILTERS,employee_id="1")
+        key = "gps.history"
+        nov, dec = report(client, scope, key)[key]
+        assert nov["travel_percent"] == 50 and nov["driving_change_pp"] is None
+        assert dec["driving_change_pp"] == -16.67 and dec["miles_change"] == 7
+        assert dec["comparison_note"] == "Compared with prior month"
+        partial = report(client, dict(scope,start="2026-11-10"), key)[key]
+        assert partial[0]["comparison_note"] == "Partial month"
+        assert partial[1]["driving_change_pp"] is None and partial[1]["miles_change"] is None
+        only = report(client, dict(scope,end="2026-11-30"), key, "gps.overview")
+        assert "comparison_note" not in only["gps.overview"][0]
+        reverse = dict(scope,sort="start",focus=key,descending=True)
+        assert report(client,reverse,key)[key][0] == dec
+        file = client.post(BASE+"section-export",json=dict(format="xlsx",sections=[key],filters=reverse))
+        assert file.is_success, file.text[:300]
+        header, latest, baseline = load_workbook(BytesIO(file.content)).worksheets[1].values
+        assert latest[header.index("Driving change pp")] == -16.67
+        assert latest[header.index("Miles change")] == 7
+        assert baseline[header.index("Driving change pp")] == "Unavailable"
+        from pypdf import PdfReader
+        pdf = client.post(BASE+"section-export",json=dict(format="pdf",sections=[key],filters=scope))
+        assert pdf.is_success, pdf.text[:300]
+        content = " ".join(p.extract_text() for p in PdfReader(BytesIO(pdf.content)).pages)
+        assert "-16.67" in content and "percentage points" in content
+
+
 def test_annual_source_and_three_month_overlap(api_environment):
     """One annual source, one overlapping file and another year use a shared calendar."""
     migrate(api_environment)
@@ -493,6 +545,7 @@ def test_annual_source_and_three_month_overlap(api_environment):
         dates = dict(start="2026-11-01", end="2027-01-31")
         data = report(client, dates, "gps.history", "gps.overview")
         assert [r["miles"] for r in data["gps.history"]] == [10, 10, 10]
+        assert all(r["miles_change"] is None and r["driving_change_pp"] is None for r in data["gps.history"])
         assert data["gps.overview"][0]["visits"] == 3
         response = client.post(BASE + "section-export", json=dict(
             sections=["gps.history"], filters=dates, format="xlsx"))
