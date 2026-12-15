@@ -177,6 +177,28 @@ def base_distance(recipient, store):
     return None
 
 
+def team_changes(session, rows):
+    """Group current employees by roster team. Ignore transfers within a team."""
+    membership = {person:(team,name) for person,team,name in session.execute(
+        select(Employee.id,Team.id,Team.team_name).outerjoin(Team,Employee.team_id==Team.id))}
+    def group(person):
+        if person is None:
+            return "Unassigned"
+        if isinstance(person,str):
+            return "Planning profiles"
+        team,name = membership.get(person,(None,None))
+        return f"{name} · #{team}" if team else "No team on roster"
+    counts = defaultdict(lambda:dict(before=0,after=0,gained=0,lost=0))
+    for row in rows:
+        old,new = group(row["source"]),group(row["target"])
+        counts[old]["before"] += 1
+        counts[new]["after"] += 1
+        if old != new:
+            counts[old]["lost"] += 1
+            counts[new]["gained"] += 1
+    return [dict(name=name,**counts[name]) for name in sorted(counts)]
+
+
 def compare(session, stores, layer, plan, other=None):
     roster = people(session, layer, plan)
     previous = people(session, layer, other) if other else roster
@@ -220,6 +242,7 @@ def compare(session, stores, layer, plan, other=None):
                                  prior_target=previous.get(key, {}).get("target"), target=roster.get(key, {}).get("target"),
                                  **values))
     return dict(stores=rows, changes=changes, conflicts=conflicts, distribution=distribution,
+                teams=team_changes(session,rows) if layer!="bet" else [],
                 recipients=[dict(info,id=key) for key,info in roster.items()])
 
 

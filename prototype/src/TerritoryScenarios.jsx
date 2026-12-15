@@ -154,6 +154,10 @@ function Comparison({data}) {
       ...(data.distribution.some(row=>row.target || row.prior_target) && {targets:'Monthly target · before → proposed'}),
       prior_miles:'Before · miles',miles:'Proposed · miles'}}/>
     <p>Distance sums straight-line trips from each available base to assigned stores with coordinates. The count shows coverage. Returns and road routes are excluded.</p>
+    {!!data.teams?.length && <details><summary>Compare by team</summary>
+      <p>Both columns use current employee team membership. Moves within a team keep the same team total.</p>
+      <Grid rows={data.teams} columns={{name:'Roster team',before:'Before',after:'Proposed',gained:'Gained',lost:'Lost'}}/>
+    </details>}
     <details><summary>Changed stores and recipients</summary>
       <Grid rows={data.changes} columns={data.event ? {...changeColumns,
         restore_link:data.layer==='bet'?'Employee to restore':'Team to restore'} : changeColumns} id="id"/>

@@ -58,3 +58,5 @@ Baseline in /tmp/fp-ops on disposable PostgreSQL 16. Vite built in 12.05 s with 
 **Controls** · Following 253f224, browser checks passed for imports, repairs, scenario planning and phone handoff. Local scale rerun with 501 stores and 200,402 orders measured 1.410 s map, 1.362 s checklist, 1.570 s Excel, 5.967 s comparison and 0.341 s for two 100k searches.
 
 **GPS Back** · After 74cfbdb, tested day → Back with technician, scroll and keyboard focus restored. Sixty-stop pagination, weighted PMT driving target and 22 metric and comparison unit tests passed.
+
+**Teams** · After f2b2752, roster aggregates reconciled five removed assignments. Five PostgreSQL scenario cases and two Chromium workflows passed, including publication, rollback, duplicate names and layer isolation.

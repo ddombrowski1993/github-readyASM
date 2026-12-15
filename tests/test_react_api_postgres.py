@@ -15091,7 +15091,11 @@ def test_staffing_balance(api_environment):
             return response.json()
         current = call("create",initial="live",name="Staffing")
         current = call("staffing",current,date="2027-03-01",person=1,limit=0)
-        assert len(call("view",current)["changes"]) == 5
+        comparison = call("view",current)
+        assert len(comparison["changes"]) == 5
+        assert sum(r["before"] for r in comparison["teams"]) == 5
+        assert sum(r["lost"] for r in comparison["teams"]) == 5
+        assert next(r for r in comparison["teams"] if r["name"]=="Unassigned")["gained"] == 5
         assert call("review",current)["blocked"]
         assert not call("balance",current,objective="coverage",people=[2])["moves"]
         assert len(call("balance",current,objective="coverage",stores=[1,2])["moves"]) == 3
