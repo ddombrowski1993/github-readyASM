@@ -198,7 +198,7 @@ function Report({readOnly=false,day,pendingStop,id,table,config,filters,workspac
   const fields=expanded?allFields:allFields.filter(k=>!['lat','lon','source','version','source_quality','mapping_version','event_ids'].includes(k)&&!k.endsWith('_id')).slice(0,12)
   const visits=['visit_details','other_stops','other_assignments','short_visits'].includes(key)
   function open(r,trigger){
-    if(id==='comparison')return go(1,{employee_id:r.employee_id||'',vehicle:r.employee_id?filters.vehicle||'':r.vehicle||''})
+    if(id==='comparison')return go(1,{employee_id:r.employee_id||'',vehicle:r.employee_id?filters.vehicle||'':r.vehicle||''},undefined,trigger)
     if(['weekly','gps.history','periods'].includes(id))return go(tab===5?5:0,{start:r.start,end:r.end,compare_start:'',compare_end:''})
     if(id==='timeline'||visits){missing(false);return set(r)}
     if(r.store_number && id!=='store_subjects')return go(2,{store:r.store_number})
@@ -458,6 +458,9 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
   }
   const pick=(key,title,options,reset={})=><Select label={title} options={options} value={filters[key]||''}
     onChange={value=>change({...reset,...(['employee_id','team_id','vehicle','schedule'].includes(key)?{compare_areas:false}:{}),[key]:value})}/>
+  const onTeam = r=>!filters.team_id || String(r.team_id)===String(filters.team_id)
+  const selectedDriver = r=>String(r.id)===String(filters.employee_id)
+  const guest = config.employees.some(r=>selectedDriver(r) && !onTeam(r))
   const periods=source && filters.start && filters.end
   const active=[...detailFilters,'employee_id','team_id','vehicle','timeline_kind','assignment','schedule','evidence_filter','rule','status','severity','compare_start','compare_areas','exclude_commute'].filter(k=>filters[k])
   return <div className="gps">
@@ -493,11 +496,13 @@ export default function GpsActivity({workspace,name,onExpired,initial,areas,swit
         {Object.keys(profiles).length>1 && <Select label="Comparable source profile" value={profile}
           options={Object.entries(profiles).map(([value,p])=>({value,label:p.timezone+' · Imports '+p.imports.join(', ')}))}
           onChange={v=>{const b=available(profiles[v],'');change({profile:v,start:b.start,end:b.end,vehicle:''})}}/>}
-        {pick('employee_id','Technician',choices(Object.fromEntries(config.employees.filter(r=>!filters.team_id||String(r.team_id)===filters.team_id)
-          .map(r=>[r.id,r.name+(r.active?'':' · Inactive')])),'All technicians'))}
+        {pick('employee_id','Technician',choices(Object.fromEntries(config.employees.filter(r=>onTeam(r)||selectedDriver(r))
+          .map(r=>[r.id,r.name+(r.active?'':' · Inactive')+(onTeam(r)?'':' · Visiting driver')])),'All technicians'))}
         {pick('team_id','Team',choices(config.teams,'All teams'),{employee_id:''})}
         {pick('vehicle','Vehicle',[{value:'',label:'All vehicles'},...source.vehicles])}
       </div>
+      {guest && <p role="status">This driver is outside the current team roster. Only activity attributed to both selections is shown.
+        Team vehicle coverage cannot establish individual coverage.</p>}
       <details open={tab===2||tab===4||!!filters.schedule||!!filters.compare_areas||!!filters.exclude_commute||filters.preference==='personal'}>
         <summary>More filters and schedule comparison</summary><div className="gps-form">
         <label>Store number<input type="search" value={filters.store||''} onChange={e=>change({store:e.target.value,compare_areas:false})}/></label>

@@ -297,6 +297,33 @@ def test_team_vehicle_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "gps.cjs")
 
 
+def test_team_guest_driver(api_environment):
+    seed_team_loan(api_environment)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        # Same driver and truck, one trip during the team loan and one after its end.
+        upload(client, "Returned.csv", (HEAD + TRIP.replace("11/20", "11/22")).encode())
+        dates = dict(start="2026-11-19", end="2026-11-22", service="BET")
+        team = dict(dates, team_id=1)
+        driver, = [r for r in report(client, team, "comparison")["comparison"] if r["employee_id"]]
+        assert driver["employee_id"] == 1 and driver["miles"] == 10
+        assert report(client, dict(dates, employee_id=1), "gps.overview")["gps.overview"][0]["miles"] == 20
+        both = dict(team, employee_id=driver["employee_id"])
+        view = report(client, both, "calendar", "gps.overview", "timeline", "gps.review_flags")
+        assert view["gps.overview"][0]["miles"] == driver["miles"]
+        assert {r["date"] for r in view["timeline"]} == {"2026-11-20"}
+        assert not any(r["rule"] == "no_activity" for r in view["gps.review_flags"])
+        assert all(r["coverage"] == "Partial or uncertain" for r in view["calendar"])
+        assert ok(client.post(GPS+"calendar", json=dict(filters=both))) == view["calendar"]
+        output = client.post(BASE+"section-export", json=dict(sections=["gps.daily_activity"],
+                             filters=dict(both, variant="timeline"), format="xlsx"))
+        assert output.is_success
+        header, *rows = load_workbook(BytesIO(output.content))["Activity timeline"].values
+        assert len(rows) == 2
+        assert {r[header.index("Date")].strftime("%Y-%m-%d") for r in rows} == {"2026-11-20"}
+        assert sum(r[header.index("Miles")] for r in rows if r[header.index("Kind")] == "travel") == 10
+
+
 def test_team_vehicle_loan_coverage(api_environment):
     seed_team_loan(api_environment)
     with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:

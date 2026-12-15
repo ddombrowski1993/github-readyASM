@@ -491,8 +491,9 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
     employee = _select(filters, "employee_id", people)
     team = _select(filters, "team_id", teams)
     service = filters.get("service", "PMT")
-    if employee and team and people[employee]["team_id"] != team:
-        raise ValueError("Choose an employee on this team or clear the team filter.")
+    # A confirmed driver can use a vehicle loaned to a different team. Intersect
+    # event attribution below, but never import the driver's home-team calendar.
+    guest = employee and team and people[employee]["team_id"] != team
     population = {
         k: r for k, r in people.items() if (not employee or k == employee) and (not team or r["team_id"] == team)
     }
@@ -717,6 +718,8 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
         "Idle may overlap travel or stops. Vehicle evidence cannot establish work hours or service completion. "
         "Expected days use saved workdays or the dashboard weekday default. Team membership uses current records unless mapped."
     )
+    if guest:
+        warning += " Driver outside the current team roster. Only activity attributed to both selections is shown. Team vehicle coverage cannot establish individual coverage."
     if profile["distance"] == "unknown":
         warning += " Distance units unknown. Mileage unavailable."
     if not all(b["profile"]["from"] and b["profile"]["to"] for b in batches):
