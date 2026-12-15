@@ -16336,12 +16336,17 @@ def test_departure_receiver_protection(api_environment):
         assert client.post(path,json=dict(scope,selected=[8],protected=[2])).status_code == 409
         move = dict(scope,selected=[8],protected=[81])
         preview = client.post(path,json=move).json()
-        assert [r["store"] for r in preview["rows"] if r["receiver_protected"]] == ["109"]
+        protected, = [r for r in preview["rows"] if r["receiver_protected"]]
+        assert (protected["store"],protected["state"]) == ("109","Protected")
+        assert "Receiving technician protected" in protected["reason"]
         from io import BytesIO
         from openpyxl import load_workbook
         exported = client.post(path,json=dict(move,export=True,signature=preview["signature"]))
         header, *rows = load_workbook(BytesIO(exported.content))["All reviewed visits"].values
-        assert [r[header.index("Store")] for r in rows if r[header.index("Receiver protected")]=="Yes"] == ["109"]
+        protected_row, = [r for r in rows if r[header.index("Receiver protected")]=="Yes"]
+        assert protected_row[header.index("Store")] == "109"
+        assert protected_row[header.index("Decision")] == "Protected"
+        assert protected_row[header.index("Reason")] == protected["reason"]
         for operation in ("export","confirm"):
             assert client.post(path,json=dict(scope,selected=[8],signature=preview["signature"],
                                               **{operation:True})).status_code == 409

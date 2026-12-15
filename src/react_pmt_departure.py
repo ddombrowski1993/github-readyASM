@@ -421,6 +421,10 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
             if issue or load >= row["target"]:
                 row.update(state="Capacity exceeded", before=load,
                            reason=issue or f"Monthly target {row['target']} reached")
+    for row in reviewed:
+        if row["receiver_protected"] and row["state"] == "Ready to schedule":
+            row.update(state="Protected", ready_reason=row["reason"],
+                       reason="Receiving technician protected in this review · " + row["reason"])
     # A retained stop can belong to a different month and published plan.
     retained_runs = {c["receiving_run"] for c in changes if c["survivor"]}
     if retained_runs:

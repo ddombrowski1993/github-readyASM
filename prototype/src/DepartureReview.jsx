@@ -60,7 +60,16 @@ function save(blob,name) {
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
 
-function followUpRows(rows, protectedIds) {
+function receivingDecision(row, protectedIds) {
+  // Protections can be changed locally between scans. Preserve other safety decisions.
+  if (row.state !== 'Ready to schedule' && !row.ready_reason) return row
+  const reason = row.ready_reason || row.reason
+  return protectedIds.has(row.owner)
+    ? {...row, state:'Protected', reason:'Receiving technician protected in this review · '+reason}
+    : {...row, state:'Ready to schedule', reason}
+}
+
+function followUpRows(rows) {
   return rows.filter(row => !row.action && row.state !== 'Completed' &&
     (row.state !== 'Already scheduled' || row.survivor)).map(row => {
     let state = row.state
@@ -70,8 +79,7 @@ function followUpRows(rows, protectedIds) {
       reason = 'Verify coverage before withdrawing the departing technician’s stop.'
     } else if (state === 'Ready to schedule') {
       state = row.open == null ? 'Future planning' : 'Move not selected'
-      const next = protectedIds.includes(row.owner) ? 'Receiving technician protected in this review' :
-        'The store has a different owner. The published visit still needs reassignment.'
+      const next = 'The store has a different owner. The published visit still needs reassignment.'
       reason = row.open == null ? row.reason + ' · ' + next : next
     }
     return {...row,state,reason}
@@ -152,6 +160,9 @@ export default function DepartureReview({ workspace, run, effective, initial, re
   const root = 'workspaces/' + workspace
   const staff = useResource(expanded ? root + '/pmt-history/' + run : null,onExpired)
   const preview = result?.changes.length > 0
+  function changeProtection(ids) {
+    protect(ids); setPage(1); setCapacity(null)
+  }
   function reset() {
     setOwner('');setMonth('');setPlan('');setFilter('');setHide(false);setSearch('')
     setSelected([]); setResult(null); setConfirmed(false); setPage(1); setError('')
@@ -203,8 +214,9 @@ export default function DepartureReview({ workspace, run, effective, initial, re
       setError(problem.message)
     } finally {setBusy(false); setConfirmed(false)}
   }
-  const rows = result?.rows || []
-  const followUp = preview ? followUpRows(rows, protectedIds) : []
+  const protectedOwners = new Set(protectedIds)
+  const rows = (result?.rows || []).map(row=>receivingDecision(row, protectedOwners))
+  const followUp = preview ? followUpRows(rows) : []
   const cutoff = effective.slice(0,7)
   function inMonth(row) {
     const original = row.original.slice(0,7)
@@ -228,7 +240,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
   const hiddenSelected = selected.filter(id=>!visibleIds.has(id)).length
   const people = [...new Map(rows.filter(r=>r.owner).map(r=>[r.owner,r.replacement]))]
   const pageRows = shown.slice((page-1)*25,page*25)
-  const eligible = row => row.state==='Ready to schedule' && !protectedIds.includes(row.owner)
+  const eligible = row => row.state==='Ready to schedule'
   const selectedIds = new Set(selected)
   const pageMoves = pageRows.filter(row=>eligible(row) && !selectedIds.has(row.id))
   const remaining = maxVisits - selected.length
@@ -275,10 +287,10 @@ export default function DepartureReview({ workspace, run, effective, initial, re
         {!preview && <details><summary>Protect receiving technicians · {protectedIds.length}</summary>
           <p>Protecting someone removes their moves and duplicate withdrawals from this selection, including other pages.</p>
           {protectedIds.length>=500 && <p role="status">500 receiving technicians protected. Clear a protection before adding another.</p>}
-          {protectedIds.length>0 && <Button disabled={busy} onClick={()=>protect([])}>Clear receiving protections</Button>}
+          {protectedIds.length>0 && <Button disabled={busy} onClick={()=>changeProtection([])}>Clear receiving protections</Button>}
           {people.map(([id,name])=><label className="checkbox-row" key={id}><input type="checkbox" checked={protectedIds.includes(id)}
             disabled={busy || (!protectedIds.includes(id) && protectedIds.length>=500)} onChange={e=>{
-              protect(e.target.checked?[...protectedIds,id]:protectedIds.filter(v=>v!==id))
+              changeProtection(e.target.checked?[...protectedIds,id]:protectedIds.filter(v=>v!==id))
               const affected = new Set(rows.filter(r=>r.owner===id).map(r=>r.id))
               setSelected(selected.filter(v=>!affected.has(v)))
             }}/>{name} · #{id}</label>)}</details>}
