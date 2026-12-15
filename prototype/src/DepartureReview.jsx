@@ -7,7 +7,20 @@ import SectionActions from './SectionActions'
 const columns = {id:'Visit',run:'Run',cycle:'Cycle',store:'Store',technician:'Scheduled PMT',original:'Original date',date:'Scheduled date',replacement:'Current owner',
   state:'Decision',open:'Open orders',releases:'Release',orders:'Order numbers',reason:'Reason',other:'Other visits'}
 const states = ['Completed','Already scheduled','Needs reassignment','Possible duplicate','Missing evidence',
-  'Conflicting dates','Capacity exceeded','Earlier unfinished','Ready to schedule']
+  'Conflicting dates','Capacity exceeded','Deferred','Earlier unfinished','Ready to schedule']
+
+export function downloadHandoff(run,effective,changes) {
+  const rows = [['Published PMT changes','Effective','Visit','Store','Action','From','To','Scheduled','Revised date','Stop','Release','Open at review','Evidence']]
+  for (const r of changes) rows.push([run,effective,r.id,r.store,r.action,r.technician,r.replacement,r.date,
+    r.retained_date || r.date,r.proposed_stop,r.releases.join(', '),r.orders.join(', '),r.source])
+  const quote = value => '"'+String(value??'').replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
+  const csv = rows.map(row=>row.map(quote).join(',')).join('\r\n')
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}))
+  link.download='PMT-changes-'+run+'-'+effective+'.csv'
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
 
 export default function DepartureReview({ workspace, run, effective, initial, navigate, onExpired, refreshed }) {
   const [expanded,setExpanded] = useState(!!initial)
@@ -20,12 +33,17 @@ export default function DepartureReview({ workspace, run, effective, initial, na
   const [confirmed,setConfirmed] = useState(false)
   const [filter,setFilter] = useState('')
   const [search,setSearch] = useState('')
+  const [owner,setOwner] = useState('')
+  const [month,setMonth] = useState('')
+  const [plan,setPlan] = useState('')
+  const [protectedIds,protect] = useState([])
   const [hide,setHide] = useState(false)
   const [page,setPage] = useState(1)
   const root = 'workspaces/' + workspace
   const staff = useResource(expanded ? root + '/pmt-history/' + run : null,onExpired)
   const preview = result?.changes.length > 0
   function reset() {
+    setOwner('');setMonth('');setPlan('');protect([]);setFilter('');setHide(false);setSearch('')
     setSelected([]); setResult(null); setConfirmed(false); setPage(1); setError('')
   }
   async function review(ids,apply=false) {
@@ -38,7 +56,7 @@ export default function DepartureReview({ workspace, run, effective, initial, na
         ...(apply && {confirm:true,signature:result.signature}),
       })
       if (apply) {
-        refreshed(data.moved,new Set(result.changes.map(row => row.owner)),data.withdrawn)
+        refreshed(data.moved,new Set(result.changes.map(row => row.owner)),data.withdrawn,result.changes,effective)
         setResult(null); setSelected([])
       } else {
         setResult(data); setSelected(ids); setPage(1)
@@ -51,7 +69,12 @@ export default function DepartureReview({ workspace, run, effective, initial, na
   const rows = result?.rows || []
   const covered = rows.filter(r => ['Completed','Already scheduled'].includes(r.state))
   const shown = rows.filter(row => (!filter || filter === row.state) && (!hide || !covered.includes(row))
+    && (!owner || String(row.owner)===owner) && (!month || row.original.startsWith(month)) && (!plan || String(row.run)===plan)
     && String(row.store).includes(search.trim()))
+  const people = [...new Map(rows.filter(r=>r.owner).map(r=>[r.owner,r.replacement]))]
+  const pageRows = shown.slice((page-1)*25,page*25)
+  const eligible = row => row.state==='Ready to schedule' && !protectedIds.includes(row.owner)
+  const options = (name,values) => [{value:'',label:'All '+name},...[...new Set(values)].sort().map(v=>({value:v,label:v}))]
   return <>
     <Button aria-expanded={expanded} disabled={busy} onClick={() => setExpanded(!expanded)}>Reassign remaining work</Button>
     {expanded && <SectionActions title="Reassign remaining work" status={'Run #' + run + ' · Effective ' + effective}
@@ -72,15 +95,27 @@ export default function DepartureReview({ workspace, run, effective, initial, na
             onClick={() => {setFilter(state);setHide(false);setPage(1)}}>{state || 'All visits'} · {state ? rows.filter(row => row.state === state).length : rows.length}</Button>)}
         </div>
         <div className="filterbar">
+          <Select label="Current PMT owner" value={owner} onChange={v=>{setOwner(v);setPage(1)}}
+            options={[{value:'',label:'All owners'},...people.map(([id,name])=>({value:String(id),label:name}))]}/>
+          <Select label="Original month" value={month} onChange={v=>{setMonth(v);setPage(1)}} options={options('months',rows.map(r=>r.original.slice(0,7)))}/>
+          <Select label="Matching run" value={plan} onChange={v=>{setPlan(v);setPage(1)}} options={options('runs',rows.map(r=>String(r.run)))}/>
           <SearchBox placeholder="Find store number…" value={search} onChange={value => {setSearch(value);setPage(1)}}/>
           <Button onClick={() => {setHide(!hide);setPage(1)}}>{hide ? 'Show excluded' : 'Hide work already covered'} · {covered.length}</Button>
         </div>
-        <Grid columns={columns} id="id" rows={shown.slice((page-1)*25,page*25).map(row => ({
+        {!preview && <details><summary>Protect receiving technicians · {protectedIds.length}</summary>
+          {people.map(([id,name])=><label className="checkbox-row" key={id}><input type="checkbox" checked={protectedIds.includes(id)}
+            disabled={busy} onChange={e=>{
+              protect(e.target.checked?[...protectedIds,id]:protectedIds.filter(v=>v!==id))
+              setSelected(selected.filter(v=>!rows.some(r=>r.id===v && r.owner===id)))
+            }}/>{name}</label>)}</details>}
+        <p>{shown.length} shown · {selected.length} selected across all pages. Filters leave the full cycle checks in place.</p>
+        <Grid columns={columns} id="id" rows={pageRows.map(row => ({
           ...row,releases:row.releases.join(', '),orders:row.orders.join(', '), other:row.other.join(' · '),
-        }))} action={row => row.state === 'Ready to schedule' || row.survivor ? <label className="checkbox-row"> <input type="checkbox" disabled={busy || preview}
+        }))} action={row => eligible(row) || (row.survivor && !protectedIds.includes(row.owner)) ? <label className="checkbox-row"> <input type="checkbox" disabled={busy || preview}
           aria-label={(row.survivor ? 'Withdraw duplicate for store ' : 'Move visit for store ') + row.store} checked={selected.includes(row.id)}
           onChange={event => setSelected(event.target.checked ? [...selected,row.id] : selected.filter(id => id!==row.id))}/>{row.survivor ? 'Withdraw duplicate' : 'Move visit'}</label> : row.earlier ? 'Earlier run · review only' : 'Protected'}/>
         {shown.length > 25 && <Pager total={shown.length} page={page} setPage={setPage} allowJump/>}
+        {!preview && <Button disabled={busy || !pageRows.some(eligible)} onClick={()=>setSelected([...new Set([...selected,...pageRows.filter(eligible).map(r=>r.id)])])}>Select ready moves on this page</Button>}
         {!preview ? <Button variant="primary" disabled={busy || !selected.length} onClick={() => review(selected)}>Preview {selected.length} selected visits</Button> : <>
           <h4>Proposed changes · {result.changes.length}</h4>
           <Grid id="id" rows={result.changes.map(row => ({...row,orders:row.orders.join(', '), other:row.other.join(' · ')}))} columns={{action:'Action',id:'Visit',store:'Store',technician:'From',replacement:'To',date:'Original date',orders:'Outstanding orders',other:'Keep existing stop',

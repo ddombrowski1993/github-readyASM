@@ -52,3 +52,5 @@ Baseline in /tmp/fp-ops on disposable PostgreSQL 16. Vite built in 12.05 s with 
 **Cycle checks** · After 0a98d6e, verified stale draft exclusion, cross-month conflicts, imports, manual review, legacy drafts, preserved publication history and reconciliation. Older saved drafts can only identify stores listed in their saved choices.
 
 **Facilities** · Following 23abc02, directory browser and GPS mapping tests checked manager confirmation, member denial and remapping to home. No live address sent.
+
+**Handoff** · After abab822, verified six remaining of ten, five open and three eligible after deferral and separate published coverage. Mobile test inspected two moves and three withdrawals in the confirmed CSV. Filter and protect current owners after single or split redistribution.

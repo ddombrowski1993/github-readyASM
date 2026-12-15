@@ -1,4 +1,4 @@
-import DepartureReview from './DepartureReview'
+import DepartureReview, {downloadHandoff} from './DepartureReview'
 import SectionActions from './SectionActions'
 import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
@@ -299,10 +299,11 @@ export default function PmtReconciliation({ workspace, effective, departing, ini
       {run && data && enabled('equipment') && enabled('Published schedules') && <DepartureReview
         key={run + ':' + data.diagnostics.effective_date} workspace={workspace} run={run} initial={departing}
         effective={data.diagnostics.effective_date} navigate={navigate} onExpired={onExpired}
-        refreshed={(count,owners,withdrawn) => {
+        refreshed={(count,owners,withdrawn,changes,day) => {
           resetComparison()
           setResult(<>{count} visits moved · {withdrawn} duplicates withdrawn. <Button onClick={() => navigate('Published schedules',run,
-            {route:{progress:true,employee:owners.size === 1 ? String([...owners][0]) : ''}})}>Review updated route</Button></>)
+            {route:{progress:true,employee:owners.size === 1 ? String([...owners][0]) : ''}})}>Review updated route</Button>
+            <Button onClick={()=>downloadHandoff(run,day,changes)}>Download changes only</Button> Handoff reflects the confirmed revision. Check the updated route before dispatch.</>)
           setRevision(value => value+1)
         }}/>}
       {data && <ScanSummary data={data} />}

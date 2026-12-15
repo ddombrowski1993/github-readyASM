@@ -118,6 +118,9 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
             reason = "Unreliable store identity"
         elif info["progress"] == "Complete" or normalize_schedule_status(old.status) in PMT_COMPLETED_STATUSES:
             state = "Completed"
+        elif any(holds.get(source, {}).get((store,o["release"],o["wo"])) == "Deferred"
+                 for o in items.values() if o["status"] in OPEN):
+            state, reason = "Deferred", "Review deferred orders before moving this visit"
         elif any(o.get("reopened") or (old.store_id, o["release"], o["wo"]) in holds.get(source, {})
                  for o in items.values() if o["status"] in OPEN):
             state = "Missing evidence"
@@ -149,7 +152,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         elif past:
             state = "Earlier unfinished" if info["open"] and not info["reason"] else "Missing evidence"
             reason = "Review return decision" if state == "Earlier unfinished" else "Past visit without reliable outcome"
-        elif not sources_here and old.schedule_date <= max(effective, date.today()):
+        elif not sources_here and (old.schedule_date <= cutoff or any(
+                s['cycle']==cycle and s['date'] >= old.schedule_date for s in options)):
             state = "Missing evidence"
             reason = "Check release coverage"
         elif sources_here and (info["reason"] or not info["open"]):

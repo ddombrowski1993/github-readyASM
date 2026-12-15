@@ -15304,3 +15304,54 @@ def test_support_base(api_environment):
         assert client.post(path,json=dict(depot,confirm_base=True)).status_code == 409
         login("member")
         assert "base_id" not in client.get(path).text
+
+
+def test_remaining_ten_stops(api_environment):
+    from collections import Counter
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_departure(api_environment)
+    install_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update schedule_items set schedule_date='2035-01-10' where employee_id=1;
+            update schedule_items set status='Superseded' where employee_id=2 and store_id<>6;
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('Other current route','2035-01-01','2035-06-30',6,10,'Published',now(),now());
+            update schedule_items set pmt_schedule_run_id=3 where employee_id=2 and store_id=6;
+            update stores set latitude=40,longitude=-82 where id<>10;
+            update equipment_reporting_snapshots set row_count=12 where id=2;
+            insert into equipment_reporting_work_orders
+            select 2,'done-'||i,(100+i)::text,(100+i)::text,'PM','Field Technician','field technician',
+                true,'Ohio','ohio','Region','Director','Closed Complete','Closed Complete','Pump','','','January','','','',''
+            from generate_series(5,7) i
+        """)
+    root = "/api/workspaces/3/"
+    review = root+"pmt-carryover/1/equipment/2?month=2035-01"
+    move = root+"pmt-reconciliation/1/departure"
+    progress = root+"published-schedules/1/progress"
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        for action in ("Final","Deferred"):
+            decision = dict(action=action,confirm=True,revision=client.get(review).json()["revision"])
+            if action=="Deferred":
+                decision.update(store=5,reason="Awaiting parts",responsible="Manager",review_date="2035-03-01")
+            saved = client.post(review,json=decision)
+            assert saved.is_success,saved.text[:240]
+        rows = [r for r in client.get(progress).json()["rows"] if r["employee_id"]==1]
+        assert Counter(r["progress"] for r in rows)=={
+            "Complete":4,"Partly complete":3,"No completions":2,"Check evidence":1}
+        remaining = [r for r in rows if r["progress"]!="Complete"]
+        assert len(remaining)==6 and sum(r["open"]>0 for r in remaining)==5
+        assert sum(r["latitude"] is None for r in remaining)==1
+        scope = dict(employee=1,effective="2035-01-05")
+        scan = client.post(move,json=scope).json()
+        assert Counter(r["state"] for r in scan["rows"])=={
+            "Completed":4,"Already scheduled":1,"Ready to schedule":3,"Deferred":1,"Missing evidence":1}
+        assert client.post(move,json=dict(scope,selected=[5,6])).status_code==409
+        preview = client.post(move,json=dict(scope,selected=[7,8,9])).json()
+        assert [r["store"] for r in preview["changes"]]==["107","108","109"]
+        assert len([r for r in client.get(progress).json()["rows"] if r["employee_id"]==1])==10
