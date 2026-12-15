@@ -2618,7 +2618,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
         RECONCILIATION_COLOR_RULES, reconciliation_row_color_name,
         pmt_reconciliation_compare_workbook_bytes, pmt_reconciliation_package_bytes, scan,
     )
-    from src.pmt_carryover import lock_import_writes
+    from src.react_pmt_guards import lock
     from src.pmt_schedule_reader import read_query
 
     actor, slug, schema = workspace_context(request)
@@ -2637,9 +2637,7 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
         if comparison is not None and not can_preview:
             raise ApiError(503, "Reconciliation preview needs PostgreSQL temporary table access. No changes saved.")
         if transfer:
-            lock_import_writes(session)
-            session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_import'))"))
-            session.execute(text("lock table schedule_items, pmt_schedule_runs, employees, stores, calloff_pto in share row exclusive mode"))
+            lock(session)
             session.execute(text("""
                 select si.id from schedule_items si join stores s on s.id = si.store_id
                 where si.id = any(:stops) order by si.id for update of si, s
@@ -2687,10 +2685,11 @@ def pmt_reconciliation_response(request, *, reason=None, comparison=None, transf
                        for row in display["compare"]):
                     raise ApiError(409, "This rebuild affects a protected technician. Review the selected transfers.")
             reviewed = eligible.loc[eligible["schedule_item_id"].isin(selected)]
-            from src.react_pmt_projection import evidence_conflicts
+            from src.react_pmt_projection import calendar_conflicts, evidence_conflicts
             affected = set(reviewed["pmt_schedule_run_id"])
             versions, holds = evidence_conflicts(session, [run for run in runs if run["id"] in affected],
                 display["compare"], request.state.modules["equipment"] and request.state.modules[modules.CARRYOVER])
+            holds.extend(calendar_conflicts(session, display["compare"], start))
             display["overlaps"].extend(holds)
             if holds:
                 import pandas as pd

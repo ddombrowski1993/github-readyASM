@@ -14,7 +14,7 @@ from src.pmt_planning import (
 )
 from src.pmt_schedule_exports import canonicalize_pmt_export_draft, pmt_excel_output_rows, safe_sheet_name
 from src.pmt_schedule_reader import (
-    PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, PMT_NON_EDITABLE_RUN_STATUSES, pmt_inactive_source,
+    revised_visit_source, PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, PMT_NON_EDITABLE_RUN_STATUSES, pmt_inactive_source,
     PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, clean, ensure_pmt_schedule_columns, month_label, normalize_schedule_status, to_float,
     pmt_active_item_mask, pmt_canceled_item_mask, pmt_completed_item_mask,
 )
@@ -377,7 +377,7 @@ def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes="", *, session_
                 if keep_item.original_schedule_date is None:
                     keep_item.original_schedule_date = keep_item.schedule_date
                 keep_item.employee_id = assigned_employee_id
-                keep_item.schedule_source = "PMT Territory Transfer"
+                keep_item.schedule_source = revised_visit_source(keep_item.schedule_source, "PMT Territory Transfer")
                 moved += 1
                 touched_months.add((old_employee_id, month_start(keep_item.schedule_date)))
             touched_months.add((keep_item.employee_id, month_start(keep_item.schedule_date)))
@@ -1088,7 +1088,7 @@ def apply_transfers(session, schedule_item_ids, effective_date, reason="", month
         item.team_id = int(team.id) if team else None
         item.schedule_date = target_schedule_date
         item.cycle_label = month_label(month_start(target_schedule_date))
-        item.schedule_source = "PMT Assignment Reconciliation"
+        item.schedule_source = revised_visit_source(item.schedule_source, "PMT Assignment Reconciliation")
         note_parts = [
             clean(item.completion_notes),
             f"Transferred from employee_id={old_employee_id} to employee_id={assigned_employee_id} after PMT assignment reconciliation effective {effective_date}.",
@@ -1300,7 +1300,7 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
             keep_item.schedule_date = schedule_date
             keep_item.sequence_number = int(sequence_number)
             keep_item.status = "Scheduled"
-            keep_item.schedule_source = "PMT Assignment Reconciliation Rebuild"
+            keep_item.schedule_source = revised_visit_source(keep_item.schedule_source, "PMT Assignment Reconciliation Rebuild")
             keep_item.cycle_label = month_label(current_month)
             keep_item.completion_notes = " | ".join([part for part in [clean(keep_item.completion_notes), clean(reason)] if part])
             updated += 1

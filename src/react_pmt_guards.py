@@ -1,6 +1,7 @@
 """Cycle-wide checks shared by React PMT writers. A draft never proves service."""
 from calendar import monthrange
-from collections import defaultdict
+from collections import Counter, defaultdict
+from functools import lru_cache, partial
 from datetime import date
 from hashlib import sha256
 import json
@@ -75,6 +76,45 @@ def availability_check(session, start, end, *, effective=None, hold_pending_date
         return ""
 
     return check
+
+
+def protected_visit(source, deferred):
+    return bool(deferred or any(tag in (source or "").lower()
+                                for tag in ("locked", "targeted return", "combined", "split")))
+
+
+def placement_issues(session, placements, replaced, *, effective=None):
+    """Validate the complete proposed set, excluding old visits from retained daily loads."""
+    from src import pmt_planning as planning, pmt_schedule_reader as reader
+    from src.models import PMTScheduleRun
+
+    if not placements:
+        return
+    start = min(day for _,_,day,_,_ in placements).replace(day=1)
+    last = max(day for _,_,day,_,_ in placements)
+    end = last.replace(day=monthrange(last.year,last.month)[1])
+    available = availability_check(session,start,end,effective=effective)
+    daily = Counter((person,day) for _,person,day,_,monthly in placements if not monthly)
+    limited = {person for _,person,_,mode,monthly in placements
+               if not monthly and (mode or "").startswith(planning.DAILY_LIMIT + " · ")}
+    if limited:
+        query = pmt_new_cycle_conflicts(sorted(limited),start,end).add_columns(PMTScheduleRun.schedule_mode)
+        for row in session.execute(query).mappings():
+            if row["item_id"] not in replaced and not reader.month_only_visit(row["schedule_mode"],row["schedule_source"]):
+                daily[row["employee_id"],row["schedule_date"]] += 1
+    calendar = lru_cache(maxsize=None)(partial(planning.limited_workdays,query=partial(reader.read_query,session=session)))
+    for key,person,day,mode,monthly in placements:
+        issue = available(person,day,monthly)
+        if issue:
+            yield key, issue
+        elif not monthly and person in limited:
+            settings = calendar(mode,day.replace(day=1),person)
+            if settings:
+                limit, dates = settings
+                if day not in dates:
+                    yield key, f"{day} is excluded by the published calendar."
+                elif daily[person,day] > limit:
+                    yield key, f"Daily limit of {limit} exceeded on {day}."
 
 
 def bounds(day):

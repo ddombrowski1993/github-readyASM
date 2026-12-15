@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 from src.database import _quote_identifier
 from src.pmt_planning import first_workday
 from src.pmt_reconciliation import apply_transfers
-from src.pmt_schedule_reader import month_label, read_query, PMT_COMPLETED_STATUSES, PMT_CANCELED_STATUSES
+from src.react_pmt_guards import placement_issues, protected_visit
+from src.pmt_schedule_reader import month_only_visit, month_label, read_query, PMT_COMPLETED_STATUSES, PMT_CANCELED_STATUSES
 from src.pmt_schedule_writes import pmt_new_cycle_conflicts
 
 
@@ -48,14 +49,23 @@ def active_routes(session, runs):
     rows = session.execute(text("""
         select i.id, i.pmt_schedule_run_id as run_id, r.run_name as schedule_name,
                i.employee_id, e.full_name as technician, i.store_id, s.store_number, s.city, s.state,
-               i.schedule_date, i.sequence_number, i.status
+               i.schedule_date, i.sequence_number, i.status, i.schedule_source, i.deferred_work_order_id, r.schedule_mode
         from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
         left join employees e on e.id=i.employee_id left join stores s on s.id=i.store_id
         where i.pmt_schedule_run_id=any(:runs) and upper(i.work_type) like '%PMT%'
         order by i.pmt_schedule_run_id, i.schedule_date, i.employee_id, i.sequence_number, i.store_id, i.id
     """), {"runs": runs}).mappings()
     closed = PMT_COMPLETED_STATUSES | PMT_CANCELED_STATUSES
-    return {row.id: dict(row) for row in rows if (row.status or "").strip().lower() not in closed}
+    active = {}
+    for row in rows:
+        if (row.status or "").strip().lower() in closed:
+            continue
+        item = dict(row)
+        source = item.pop("schedule_source")
+        item["protected_visit"] = protected_visit(source, item.pop("deferred_work_order_id"))
+        item["month_only"] = month_only_visit(row.schedule_mode, source)
+        active[row.id] = item
+    return active
 
 
 def backlog(session, runs):
@@ -128,7 +138,9 @@ def projection(session, scan, selected, effective, target, actor, reason=""):
         if left != right:
             changed_owners.update((left.get("employee_id"), right.get("employee_id")))
         summary = {key: row[key] for key in ("store_number", "city", "state", "schedule_name", "run_id", "store_id")}
-        summary.update(change_status=change, status=left.get("status"), new_status=right.get("status"),
+        summary.update(protected_visit=left.get("protected_visit",False), old_month_only=left.get("month_only"),
+                       new_month_only=right.get("month_only"),
+                       schedule_mode=row["schedule_mode"], change_status=change, status=left.get("status"), new_status=right.get("status"),
                        selected=item in selected, schedule_item_id=left.get("id"),
                        conflict_type=conflicts.at[item, "conflict_type"] if item in conflicts.index else "")
         for prefix, entry, schedule in (("old", left, old), ("new", right, new)):
@@ -141,7 +153,7 @@ def projection(session, scan, selected, effective, target, actor, reason=""):
                                                     "city", "state", "status", "schedule_name", "run_id")}
                 if prefix == "new":
                     data["proposed_change"] = change
-                schedule.append({"month": month, **data})
+                schedule.append({"month": month, "month_only": entry["month_only"], **data})
         changes.append(summary)
     protected = scan["protected"]
     if not protected.empty:
@@ -151,6 +163,25 @@ def projection(session, scan, selected, effective, target, actor, reason=""):
     return counts, {"compare": pd.DataFrame(changes), "old_schedule": agenda(old), "new_schedule": agenda(new),
                     "protected": protected, "overflow": pd.DataFrame(overflow),
                     "overlaps": pd.DataFrame(overlaps(session, before, after))}
+
+
+def calendar_conflicts(session, changes, effective):
+    """Check proposed stops against the real workspace after the PMT-only simulation."""
+    changed = [r for r in changes if r["change_status"] != "No change"]
+    replaced = {r["schedule_item_id"] for r in changed if r["schedule_item_id"] is not None}
+    proposed = [(r, r["new_employee_id"], date.fromisoformat(r["new_schedule_date"][:10]),
+                 r["schedule_mode"], r["new_month_only"]) for r in changed if r["new_schedule_date"]]
+
+    def conflict(row, side, reason):
+        return dict(store_number=row["store_number"], technician=row[side+"_technician"],
+                    schedule_date=row[side+"_schedule_date"][:10], status=reason,
+                    saved_schedule=row["schedule_name"], run_id=row["run_id"])
+
+    for row in changed:
+        if row["protected_visit"]:
+            yield conflict(row,"old","Locked visit or linked work · review separately")
+    for row, issue in placement_issues(session, proposed, replaced, effective=effective):
+        yield conflict(row,"new",issue)
 
 
 def evidence_conflicts(session, runs, changes, visible):

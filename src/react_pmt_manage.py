@@ -1,6 +1,4 @@
 """Scoped review and manual changes for published PMT routes."""
-from calendar import monthrange
-from collections import Counter
 from contextlib import nullcontext
 from datetime import date
 from functools import lru_cache, partial
@@ -12,7 +10,7 @@ from sqlalchemy import select
 
 from src import pmt_planning as planning, pmt_schedule_reader as reader, pmt_schedule_writes as writes
 from src.models import AuditLog, Employee, PMTScheduleRun, ScheduleItem, Store
-from src.react_pmt_guards import lock as lock_import_writes, availability_check, require_clear, competing, guard
+from src.react_pmt_guards import lock as lock_import_writes, placement_issues, protected_visit, require_clear, competing, guard
 from src.pmt_reconciliation import (
     PMT_ACTIVE_STATUS_VALUES, health_technicians, pmt_export_alignment_diagnostic, pmt_manage_run_items,
     pmt_schedule_conflicts, resolve_pmt_conflicts_keep_assigned, schedule_health, schedule_month_counts,
@@ -359,36 +357,10 @@ def route_holds(session, plan, employee, proposed, replaced):
         protected = session.execute(select(ScheduleItem.id, ScheduleItem.schedule_source,
             ScheduleItem.deferred_work_order_id).where(ScheduleItem.id.in_(replaced)))
         for visit in protected:
-            source = (visit.schedule_source or "").lower()
-            if visit.deferred_work_order_id or any(tag in source for tag in ("locked", "targeted return", "combined", "split")):
+            if protected_visit(visit.schedule_source, visit.deferred_work_order_id):
                 issues.append(f"Visit #{visit.id} is locked or linked to specific work. Review it separately.")
-    if not proposed:
-        return issues
-    start = min(day for _,day,_ in proposed).replace(day=1)
-    last = max(day for _,day,_ in proposed)
-    end = last.replace(day=monthrange(last.year,last.month)[1])
-    available = availability_check(session,start,end)
-    mode = plan["schedule_mode"]
-    daily = Counter()
-    for store, day, monthly in proposed:
-        issue = available(employee,day,monthly)
-        if issue:
-            issues.append(f"Store {store} · {issue}")
-        if not monthly:
-            daily[day] += 1
-    if daily and (mode or "").startswith(planning.DAILY_LIMIT + " · "):
-        retained = Counter()
-        query = writes.pmt_new_cycle_conflicts([employee],start,end).add_columns(PMTScheduleRun.schedule_mode)
-        for row in session.execute(query).mappings():
-            if row["item_id"] not in replaced and not reader.month_only_visit(row["schedule_mode"],row["schedule_source"]):
-                retained[row["schedule_date"]] += 1
-        calendar = lru_cache(maxsize=None)(partial(planning.limited_workdays,query=partial(reader.read_query,session=session)))
-        for day,count in daily.items():
-            limit, dates = calendar(mode,day.replace(day=1),employee)
-            if day not in dates:
-                issues.append(f"{day} is excluded by the published calendar.")
-            elif count + retained[day] > limit:
-                issues.append(f"Daily limit of {limit} exceeded on {day}.")
+    placements = [(store,employee,day,plan["schedule_mode"],monthly) for store,day,monthly in proposed]
+    issues.extend(f"Store {store} · {issue}" for store,issue in placement_issues(session,placements,replaced))
     return issues
 
 
@@ -570,9 +542,10 @@ def rebuild(session, run_id, data, actor, *, save):
         if any(not run.cycle_start <= day <= run.cycle_end for day in dates.values()):
             raise TerritoryConflict("A proposed date falls outside the plan. Review the monthly target.")
         revision, conflicts = guard(session,dates.items())
-        monthly = reader.month_only_visit(run.schedule_mode, None)
-        conflicts.extend(route_holds(session, plan, employee,
-            [(stores[store]["store_number"],day,monthly) for store,day in dates.items()], impacted))
+        proposed = [(stores[store]["store_number"],day,
+                     reader.month_only_visit(run.schedule_mode, item.schedule_source if item else None))
+                    for store,day,_,_,item in placements]
+        conflicts.extend(route_holds(session, plan, employee, proposed, impacted))
         for item in competing(session,dates,impacted):
             conflicts.append(f"Store {item['store_number']} · {item['schedule_date']} · {item['saved_schedule']}")
         rows = []

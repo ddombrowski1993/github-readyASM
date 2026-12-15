@@ -13,6 +13,11 @@ def month_only_visit(mode, source):
     return mode == "Monthly store list only" or (source or "").endswith(MONTH_ONLY_SUFFIX)
 
 
+def revised_visit_source(source, label):
+    """Keep the original date precision when a route writer replaces its source label."""
+    return label + MONTH_ONLY_SUFFIX if (source or "").endswith(MONTH_ONLY_SUFFIX) else label
+
+
 def clean(value):
     return str(value or "").strip()
 

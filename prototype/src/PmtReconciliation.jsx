@@ -56,11 +56,13 @@ function ScanSummary({ data }) {
   </>
 }
 
+const visitDate = (day,monthOnly) => monthOnly ? day.slice(0,7)+' · Month only' : day?.slice(0,10)
+
 function MonthReview({ label, rows, proposed = false }) {
   const groups = new Map()
   for (const row of rows) {
     if (!groups.has(row.month)) groups.set(row.month, [])
-    groups.get(row.month).push({ ...row, schedule_date: row.schedule_date?.slice(0, 10) })
+    groups.get(row.month).push({ ...row, schedule_date: visitDate(row.schedule_date,row.month_only) })
   }
   return <details>
     <summary>{label} · {rows.length} stops</summary>
@@ -375,7 +377,7 @@ export default function PmtReconciliation({ workspace, effective, departing, rev
             {enabled('PMT Monthly Scheduler') && <Button disabled={busy} onClick={() => navigate('PMT Monthly Scheduler', run)}>Review published schedule</Button>}
           </>}
           <Grid rows={comparison.compare.map(row => ({
-            ...row, old_schedule_date: row.old_schedule_date?.slice(0, 10), new_schedule_date: row.new_schedule_date?.slice(0, 10),
+            ...row, old_schedule_date: visitDate(row.old_schedule_date,row.old_month_only), new_schedule_date: visitDate(row.new_schedule_date,row.new_month_only),
             source: row.selected ? 'Selected' : row.change_status === 'No change' ? 'Unchanged' : 'Also affected',
           }))} columns={{ store_number: 'Store', source: 'Scope', change_status: 'Change', old_technician: 'Current technician',
             new_technician: 'Proposed technician', old_schedule_date: 'Current date', new_schedule_date: 'Proposed date',

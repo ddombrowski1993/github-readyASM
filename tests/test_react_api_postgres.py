@@ -6354,6 +6354,69 @@ def run_browser_workflow(monkeypatch, filename, *, timeout=300):
             thread.join(timeout=10)
 
 
+def test_pmt_repair_calendar_conflicts(api_environment):
+    from openpyxl import load_workbook
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    def change(sql, **values):
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("set local search_path=fp_member")
+            conn.execute(text(sql),values)
+
+    change("""
+        update pmt_schedule_runs set cycle_start='2035-01-01',cycle_end='2035-06-30',
+            schedule_mode='Monthly schedule with dates' where id=1;
+        update schedule_items set schedule_date='2035-01-10' where id=1;
+        update stores set assigned_pmt_employee_id=2;
+        insert into stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
+        values ('202',40.2,-82.4,1,true,now(),now());
+        insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+            pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+        values (1,'2035-01-18',2,2,1,1,'PMT','Scheduled',false,now(),now())
+    """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-reconciliation/compare?run=1&date=2035-01-01&all-dates=true"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        def compare(**options):
+            return client.post(path,json=dict(stops=[1],target=4,**options))
+
+        original = compare().json()
+        assert not original["overlaps"]
+        indirect = next(r for r in original["compare"] if r["store_number"]=="202")
+        assert not indirect["selected"] and indirect["old_schedule_date"] != indirect["new_schedule_date"]
+        change("""
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                work_type,status,rain_delay,created_at,updated_at)
+            values (1,:day,1,1,1,'Calibration','Scheduled',false,now(),now())
+        """,day=indirect["new_schedule_date"][:10])
+        assert compare(apply=True,signature=original["signature"]).status_code == 409
+        assert compare(export=True,signature=original["signature"]).status_code == 409
+        blocked = compare().json()
+        issue, = blocked["overlaps"]
+        assert issue["store_number"]=="202" and "Another service" in issue["status"]
+        assert compare(apply=True,signature=blocked["signature"]).status_code == 409
+        book = load_workbook(BytesIO(compare(export=True,signature=blocked["signature"]).content))
+        assert any(issue["status"] in row and "202" in row for row in book["Overlapping Stops"].values)
+        change("update pmt_schedule_runs set schedule_mode='Monthly store list only' where id=1")
+        monthly = compare().json()
+        assert not monthly["overlaps"]
+        change("update employees set hire_date='2035-02-01' where id=2")
+        assert compare(apply=True,signature=monthly["signature"]).status_code == 409
+        assert any("start date" in r["status"] for r in compare().json()["overlaps"])
+        change("update employees set hire_date=null where id=2")
+        change("""update schedule_items set schedule_source='Locked date',schedule_date=:day,
+                  sequence_number=1 where id=2""",day=indirect["new_schedule_date"][:10])
+        locked = compare().json()
+        assert any(r["store_number"]=="202" and "Locked" in r["status"] for r in locked["overlaps"])
+        assert compare(apply=True,signature=locked["signature"]).status_code == 409
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
+            assert conn.scalar(text("select employee_id from fp_member.schedule_items where id=1")) == 1
+            assert conn.scalar(text("select schedule_source from fp_member.schedule_items where id=2")) == "Locked date"
+
+
 def test_pmt_transfer_preserves_other_cycles(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -6423,7 +6486,8 @@ def test_reconciliation_browser(api_environment, monkeypatch, tmp_path):
                 pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
             values (1,'2026-12-15',1,1,1,1,'PMT','Completed',false,now(),now()),
                    (1,'2027-07-12',1,1,1,1,'PMT','Scheduled',false,now(),now()),
-                   (1,'2027-01-20',2,3,1,1,'PMT','Scheduled',false,now(),now())
+                   (1,'2027-01-20',2,3,1,1,'PMT','Scheduled',false,now(),now());
+            update fp_member.schedule_items set schedule_source='Imported Existing PMT Schedule · Month only' where store_id=3;
         """)
     monkeypatch.setenv("FIELD_PLANNER_RECON_FIXTURE", str(tmp_path))
     run_browser_workflow(monkeypatch, "reconciliation.cjs")
@@ -6440,6 +6504,7 @@ def test_reconciliation_browser(api_environment, monkeypatch, tmp_path):
         assert conn.scalar(text("""select employee_id from fp_member.schedule_items
             where store_id=3 and pmt_schedule_run_id=1 and status='Scheduled'""")) == 2
         assert conn.scalar(text("select status from fp_member.schedule_items where id=2")) == "Completed"
+        assert conn.scalar(text("select schedule_source from fp_member.schedule_items where id=4")).endswith(" · Month only")
 
 
 def test_pmt_large_transfer_review(api_environment):
