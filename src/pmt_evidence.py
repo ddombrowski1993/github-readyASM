@@ -612,9 +612,10 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
         group = (row["employee_id"],day.year,day.month)
         sequences[group] += 1
         base.update(remaining_stop=sequences[group], address=", ".join(filter(None,[row["address"],row["city"],row["state"]])))
-        if held:
-            excluded.append({**base, "reason":f"{len(held)} orders held · {hold_reason}"})
-        visits.append({**base,"orders":len(actionable)})
+        # A partial hold excludes orders, never the entire receiving visit.
+        visits.append({**base, "orders":len(actionable),
+                       "included":[dict(wo=o["wo"], equipment=o["equipment"]) for o in actionable],
+                       "held":[dict(wo=o["wo"], equipment=o["equipment"], reason=o["action"]) for o in held]})
         for order in actionable:
             record = {**base, "release":order["release"], "wo":order["wo"], "equipment":order["equipment"]}
             if earliest < first:

@@ -15529,6 +15529,78 @@ def test_progress_parent_schedule_status(api_environment, monkeypatch):
         assert client.get(path+"?dispatch=1").status_code == 404
 
 
+def seed_partial_dispatch(engine):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update schedule_items set schedule_date='2027-04-05';
+            update equipment_reporting_work_orders set dispatched='January';
+            insert into equipment_reporting_snapshots
+                (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+            select cycle,scope_kind,scope_label,'2027-02-15',imported_by,'reopened.xlsx',worksheet,'reopened',row_count,validation,status
+            from equipment_reporting_snapshots where id=1;
+            insert into equipment_reporting_work_orders
+            select 2,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                'Accepted','Accepted',equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders where snapshot_id=1;
+        """)
+
+
+def test_partial_dispatch(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+
+    seed_partial_dispatch(api_environment)
+    path = "/api/workspaces/3/published-schedules/1/progress"
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        review = client.get(path,params=dict(dispatch=1)).json()
+        assert review["excluded"] == []
+        visit, = review["visits"]
+        assert visit["visit"] == 1 and visit["orders"] == 1
+        assert visit["held"] == [dict(wo="WO-complete",equipment="Bean-to-Cup",reason="Review correction")]
+        assert visit["included"] == [dict(wo="WO-open",equipment="Bean-to-Cup")]
+        assert client.get(path,params=dict(checklist=1)).json()["groups"] == {
+            "Review exceptions":1, "Confirmed open work":1}
+        params = dict(dispatch=1,review=review["parts"]["review"])
+        for fmt in ("xlsx","pdf","html"):
+            response = client.get(path,params=dict(params,format=fmt))
+            assert response.is_success
+            if fmt == "xlsx":
+                content = str(list(load_workbook(BytesIO(response.content)).active.values))
+            elif fmt == "pdf":
+                content = " ".join(p.extract_text() for p in PdfReader(BytesIO(response.content)).pages)
+            else:
+                content = response.text
+            assert "WO-open" in content and "WO-complete" not in content
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.equipment_reporting_work_orders set status='Closed Complete' where snapshot_id=1")
+        blocked = client.get(path,params=dict(dispatch=1)).json()
+        assert not blocked["visits"] and len(blocked["excluded"]) == 1
+        assert blocked["excluded"][0]["reason"] == "Review correction"
+        assert client.get(path,params=dict(params,format="xlsx")).status_code == 409
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_partial_dispatch_browser(api_environment, monkeypatch):
+    seed_partial_dispatch(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into equipment_reporting_work_orders
+            select 2,'Filter-'||i,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                raw_status,status,'Water filter',priority,vendor,dispatched,al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders cross join generate_series(1,25) i
+            where snapshot_id=2 and wo='WO-open';
+            update equipment_reporting_snapshots set row_count=27 where id=2;
+        """)
+    monkeypatch.setenv("FIELD_PLANNER_PARTIAL_DISPATCH","1")
+    run_browser_workflow(monkeypatch,"remaining_map.cjs")
+
+
 def test_filtered_dispatch(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src import react_api
@@ -16222,6 +16294,45 @@ def test_final_review_month_cutoff_and_annual_recurrence(api_environment):
             conn.exec_driver_sql("update fp_member.equipment_reporting_snapshots set as_of='2027-02-28' where id=3")
         monthly, = [r for r in client.get(path).json()["rows"] if r["store_id"] == 2]
         assert monthly["category"] == "Scheduled but unfinished"
+
+
+def test_deferred_order_at_included_visit(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+
+    seed_review(api_environment)
+    install_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update schedule_items set schedule_date='2027-02-10' where store_id=2;
+            update stores set assigned_pmt_employee_id=1 where id=2;
+            update equipment_reporting_snapshots set as_of='2027-02-28',row_count=row_count+1 where id=3;
+            insert into equipment_reporting_work_orders
+            select 3,'Feb-102',store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                raw_status,status,'Ice Maker',priority,vendor,'February',al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders where snapshot_id=3 and wo='PM-2-12';
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-carryover/1/equipment/3?month=2027-01"
+    progress = "/api/workspaces/3/published-schedules/1/progress?snapshot=3"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        for action in ("Final","Deferred"):
+            payload = dict(action=action,confirm=True,revision=client.get(path).json()["revision"],store=2,
+                           reason="Repair pending",responsible="Manager",review_date="2030-01-01")
+            response = client.post(path,json=payload)
+            assert response.is_success, response.text
+        route = client.get(progress+"&dispatch=1").json()
+        visit, = route["visits"]
+        assert visit["store"] == "102" and visit["orders"] == 1
+        assert visit["held"] == [dict(wo="PM-2-12",equipment="Cappuccino",reason="Deferred")]
+        assert all(v["store"] != "102" for v in route["excluded"])
+        report = client.get(progress+"&dispatch=1&format=xlsx&review="+route["parts"]["review"])
+        cells = list(load_workbook(BytesIO(report.content)).active.values)
+        assert "Feb-102" in str(cells) and "PM-2-12" not in str(cells)
+        assert client.get(progress+"&checklist=1").json()["groups"]["Deferred"] == 1
 
 
 def test_final_review(api_environment):

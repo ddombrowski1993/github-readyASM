@@ -68,20 +68,40 @@ function Visits({ rows, scope, fitKey, mode, source }) {
   </>
 }
 
+function RouteOrders({ orders }) {
+  const [page,setPage] = useState(1)
+  const label = order => [order.wo,order.equipment].filter(Boolean).join(' · ')
+  if (orders.length===1) return label(orders[0])
+  return <details>
+    <summary>{orders.length} orders</summary>
+    {orders.slice((page-1)*25,page*25).map(order=><div key={order.wo}>{label(order)}</div>)}
+    {orders.length>25 && <Pager page={page} setPage={setPage} total={orders.length} allowJump/>}
+  </details>
+}
+
 function Dispatch({ query, onExpired, stale }) {
   const [preview,setPreview] = useState(0)
   const {data,error} = useResource(preview ? query + '&preview=' + preview : null,onExpired)
   const columns = {store:'Store',technician:'Technician',scheduled:'Scheduled',original_stop:'Original stop'}
+  const held = data?.visits.flatMap(visit=>visit.held.map(order=>({
+    id:JSON.stringify([visit.visit,order.wo]),store:visit.store,scheduled:visit.scheduled,...order
+  }))) || []
   return <>
     <Button variant="primary" disabled={stale} onClick={() => setPreview(preview+1)}>{preview ? 'Refresh route preview' : 'Download updated route'}</Button>
     {preview > 0 && (data ? <SectionActions title="Updated route preview"
       help="Check included visits and exclusions before downloading. This filtered copy retains planned dates and order. It never publishes a change or sends a message. A past visit with one open order needs a return decision.">
       <p>{data.context}</p>
-      <h4>{data.excluded.length} excluded visits</h4>
+      <h4>{data.excluded.length} excluded {data.excluded.length===1?'visit':'visits'}</h4>
       {!!data.excluded.length && <Grid id="visit" rows={data.excluded} columns={{...columns,reason:'Reason'}}/>}
       {data.visits.length ? <>
-        <h4>{data.visits.length} included visits</h4>
-        <Grid id="visit" rows={data.visits} columns={{...columns,remaining_stop:'Remaining stop',orders:'Open orders'}}/>
+        {!!held.length && <section aria-label="Orders held at included visits">
+          <h4>{held.length} {held.length===1?'order':'orders'} held at included visits</h4>
+          <p>These orders need review and stay out of the downloaded route.</p>
+          <Grid id="id" rows={held} columns={{store:'Store',scheduled:'Scheduled',wo:'Order',equipment:'Equipment',reason:'Reason'}}/>
+        </section>}
+        <h4>{data.visits.length} included {data.visits.length===1?'visit':'visits'}</h4>
+        <Grid id="visit" rows={data.visits.map(visit=>({...visit,work:<RouteOrders orders={visit.included}/>}))}
+          columns={{...columns,remaining_stop:'Remaining stop',work:'Orders on route'}}/>
         {!stale && <><EquipmentDownloads parts={data.parts} query={query} label="updated route" />
         <a className="button secondary" href={'/api/' + query + '&format=html&review=' + data.parts.review}>Download updated route HTML</a></>}
       </> : <p>No confirmed actionable visits. Check exclusions and the original schedule before dispatch.</p>}

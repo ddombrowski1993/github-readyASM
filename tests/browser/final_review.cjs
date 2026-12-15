@@ -77,7 +77,7 @@ const assert = require('node:assert/strict')
       await p.getByText('2 distinct open work orders',{exact:true}).waitFor()
       assert.equal(await field('Equipment evidence').inputValue(),'5')
       await button('Download updated route').tap()
-      await p.getByText('1 included visits',{exact:true}).waitFor()
+      await p.getByText('1 included visit',{exact:true}).waitFor()
       return
     }
     await field('Review decision').selectOption('Deferred')
@@ -125,6 +125,6 @@ const assert = require('node:assert/strict')
     assert.equal(await field('Equipment evidence').inputValue(),'3')
     assert.equal(await field('Technician').inputValue(),'2')
     await button('Download updated route').click()
-    await p.getByText('1 included visits',{exact:true}).waitFor()
+    await p.getByText('1 included visit',{exact:true}).waitFor()
   } finally { await browser.close() }
 })().catch(error=>{console.error(error);process.exitCode=1})
