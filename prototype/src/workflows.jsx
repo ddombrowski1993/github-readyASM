@@ -1638,7 +1638,7 @@ function useProgressRuns(workspace, snapshot, onExpired) {
   const cycle = snapshot.cycle.replace('-H',' H')
   const period = day => day.slice(0,4) + (Number(day.slice(5,7)) <= 6 ? ' H1' : ' H2')
   const runs = data?.filter(r => r.status.trim().toLowerCase() === 'published' &&
-    [period(r.cycle_start), period(r.cycle_end)].includes(cycle))
+    period(r.cycle_start) <= cycle && cycle <= period(r.cycle_end))
   return {runs, error, cycle}
 }
 

@@ -148,9 +148,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
     if departing not in staff:
         raise ValueError("Choose a technician with visits in this run.")
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
-    options = sources(session, {"cycle_start":date(year,1,1), "cycle_end":end})
-    if start.year < year:
-        options.extend(sources(session, {"cycle_start":start, "cycle_end":start}))
+    options = sources(session, {"cycle_start":start, "cycle_end":end})
     from src.pmt_equipment_review import action_labels
     holds = {}
     evidence = defaultdict(list)
@@ -180,7 +178,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         source = (visit.schedule_source or "").lower()
         return (normalize_schedule_status(visit.status) in ("scheduled", "rescheduled")
                 and not visit.deferred_work_order_id and not visit.completion_notes
-                and not any(word in source for word in ("return", "split", "locked", "carryover")))
+                and not any(word in source for word in ("return", "combined", "split", "locked", "carryover")))
 
     from functools import lru_cache, partial
     from src.pmt_planning import limited_workdays
@@ -232,8 +230,15 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         if not number or directory[number] != 1 or not old.cycle_start <= old.schedule_date <= old.cycle_end:
             state = "Missing evidence"
             reason = "Unreliable store identity"
-        elif info["progress"] == "Complete" or normalize_schedule_status(old.status) in PMT_COMPLETED_STATUSES:
+        elif info["progress"] == "Complete":
             state = "Completed"
+        elif normalize_schedule_status(old.status) in PMT_COMPLETED_STATUSES:
+            state = "Protected"
+            reason = ("Visit marked complete but orders remain open" if info["open"] else
+                      "Visit marked complete without confirmed order coverage")
+        elif not ordinary(old):
+            state = "Protected"
+            reason = "Review the visit status, locks and existing order links"
         elif any(holds.get(source, {}).get((store,o["release"],o["wo"])) == "Deferred"
                  for o in items.values() if o["status"] in OPEN):
             state, reason = (("Deferred", "Review deferred orders before moving this visit")
@@ -282,8 +287,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
               or old.owner == departing or not employee_role_matches(old.role,"PMT")):
             state = "Needs reassignment"
             reason = "Choose an active PMT owner in Areas & Assignments"
-        elif (not ordinary(old) or
-              any(period > month for period in info["releases"]) or
+        elif (any(period > month for period in info["releases"]) or
               (not monthly and (old.owner,old.schedule_date) in occupied) or
               (not monthly and any(first <= old.schedule_date <= final for first,final in unavailable[old.owner]))):
             state = "Conflicting dates"

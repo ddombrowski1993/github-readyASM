@@ -14800,6 +14800,36 @@ def seed_departure(api_environment):
         """)
 
 
+def test_departure_cross_year(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_departure(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set cycle_start='2035-04-01',cycle_end='2036-03-31',months=12 where id=1;
+            update schedule_items set schedule_date=schedule_date+interval '6 months';
+            update equipment_reporting_snapshots set cycle='2035 H2',as_of='2035-08-02' where id=2;
+            update equipment_reporting_work_orders set dispatched='July' where snapshot_id=2;
+            update schedule_items set status='Completed' where id=8;
+            update schedule_items set schedule_source='Locked' where id=9
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        scope = dict(employee=1,effective="2035-08-03")
+        rows = {r["id"]:r for r in client.post(path,json=scope).json()["rows"]}
+        assert rows[1]["state"] == "Completed" and rows[1]["source"] == 2
+        assert rows[8]["state"] == rows[9]["state"] == "Protected"
+        assert rows[8]["orders"]==["fixture-8"] and "open" in rows[8]["reason"]
+        assert client.post(path,json=dict(scope,selected=[8,9])).status_code==409
+        progress = client.get("/api/workspaces/3/published-schedules/1/progress?snapshot=2").json()
+        assert progress["source"]["cycle"] == "2035 H2"
+        assert next(r for r in progress["rows"] if r["schedule_item_id"]==8)["open"]==1
+
+
 def test_departure_ten_obligations(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

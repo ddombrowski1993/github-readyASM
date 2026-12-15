@@ -7,7 +7,7 @@ import SectionActions from './SectionActions'
 const columns = {id:'Visit',run:'Run',cycle:'Cycle',store:'Store',technician:'Scheduled PMT',original:'Original date',date:'Scheduled date',replacement:'Current owner',
   state:'Decision',open:'Open orders',releases:'Release',orders:'Order numbers',reason:'Reason',other:'Other visits'}
 const states = ['Completed','Already scheduled','Needs reassignment','Possible duplicate','Missing evidence',
-  'Conflicting dates','Capacity exceeded','Deferred','Earlier unfinished','Ready to schedule']
+  'Conflicting dates','Capacity exceeded','Protected','Deferred','Earlier unfinished','Ready to schedule']
 
 export function downloadHandoff(run,effective,changes) {
   const rows = [['Published PMT changes','Effective','Visit','Store','Action','From','To','Scheduled','Revised date','Stop','Release','Open at review','Evidence']]

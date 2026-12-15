@@ -3868,7 +3868,7 @@ def equipment_compare_snapshots(request):
             cycle = current["cycle"].replace("-H"," H")
             run = next((r for r in workflows.published_runs(session)
                         if str(r["id"]) == params["visit_run"] and r["status"].strip().lower() == "published"
-                        and cycle in {cycle_for(r["cycle_start"]),cycle_for(r["cycle_end"])}), None)
+                        and cycle_for(r["cycle_start"]) <= cycle <= cycle_for(r["cycle_end"])), None)
             if not run:
                 raise ApiError(404, "Choose a published schedule for the reporting cycle.")
             stops = get_current_active_pmt_schedule_rows(run["id"], include_completed=True,

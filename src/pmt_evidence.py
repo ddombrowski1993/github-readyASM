@@ -19,7 +19,11 @@ def cycle_for(day):
 def sources(session, run):
     if not inspect(session.connection()).has_table(EquipmentSnapshot.__tablename__):
         return []
-    cycles = {cycle_for(run["cycle_start"]), cycle_for(run["cycle_end"])}
+    # A year starting in spring or fall intersects three half-year releases.
+    start, end = run["cycle_start"], run["cycle_end"]
+    cycles = {cycle_for(start)}
+    cycles.update(cycle_for(date(year,month,1)) for year in range(start.year,end.year+1)
+                  for month in (1,7) if start < date(year,month,1) <= end)
     snapshots = session.scalars(select(EquipmentSnapshot).where(
         EquipmentSnapshot.status == "Validated",
         EquipmentSnapshot.cycle.in_(cycles | {cycle.replace(" H", "-H") for cycle in cycles}),
@@ -45,7 +49,7 @@ def prior_return_sources(session, run):
     series = defaultdict(set)
     for link in links:
         cycle = cycle_for(link.release_month)
-        if cycle not in (cycle_for(run["cycle_start"]),cycle_for(run["cycle_end"])):
+        if cycle < cycle_for(run["cycle_start"]):
             series[cycle,link.scope_kind,link.scope_label].add(link.id)
     if not series:
         return []
