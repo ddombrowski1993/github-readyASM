@@ -15054,6 +15054,25 @@ def test_final_review_browser(api_environment, monkeypatch):
             values ((select max(id) from schedules),'2027-04-01',1,5,2,3,'PMT','Scheduled',false,now(),now())
         """)
     run_browser_workflow(monkeypatch, "final_review.cjs")
+    seed_closed_correction(api_environment)
+    run_browser_workflow(monkeypatch, "return_correction.cjs")
+
+
+def seed_closed_correction(api_environment):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into equipment_reporting_snapshots
+                (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+            select cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,'corrected',row_count,validation,status
+            from equipment_reporting_snapshots where id=3;
+            insert into equipment_reporting_work_orders
+            select 4,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                raw_status,case when wo='PM-2-12' then 'Closed Complete' else status end,equipment,priority,vendor,
+                dispatched,al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders where snapshot_id=3;
+        """)
+
 
 
 def test_rebuild_evidence_guards(api_environment):
@@ -15216,7 +15235,11 @@ def test_cross_run_combined_revision(api_environment):
     check_targeted_revision(api_environment, True, cross_run=True)
 
 
-def check_targeted_revision(api_environment, combine, dated=False, cross_run=False):
+def test_reconfirm_reopened_return(api_environment):
+    check_targeted_revision(api_environment,False,cross_run=True,reopen=True)
+
+
+def check_targeted_revision(api_environment, combine, dated=False, cross_run=False, reopen=False):
     from starlette.testclient import TestClient
     from src.react_api import create_app
     from openpyxl import load_workbook
@@ -15325,23 +15348,61 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
             assert not client.get(progress).json()["visits"]
             with api_environment.begin() as conn:
                 conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Published' where id=1")
-        with api_environment.begin() as conn:
-            conn.exec_driver_sql("""
-                set local search_path=fp_member;
-                insert into equipment_reporting_snapshots
-                    (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
-                select cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,'corrected',row_count,validation,status
-                from equipment_reporting_snapshots where id=3;
-                insert into equipment_reporting_work_orders
-                select 4,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
-                    raw_status,case when wo='PM-2-12' then 'Closed Complete' else status end,equipment,priority,vendor,
-                    dispatched,al,ml,regional_director,zone_vp
-                from equipment_reporting_work_orders where snapshot_id=3;
-            """)
+        seed_closed_correction(api_environment)
         corrected = client.get(path.replace("equipment/3","equipment/4")).json()
         assert next(r for r in corrected["rows"] if r["store_id"] == 2)["decision"] == "Review correction"
         assert not client.get(progress.replace("snapshot=3","snapshot=4")).json()["visits"]
         assert client.get(progress+"&format=xlsx&review="+result["parts"]["review"]).status_code == 409
+        if reopen:
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("""
+                    set local search_path=fp_member;
+                    insert into equipment_reporting_snapshots
+                        (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+                    select cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,'reopen',row_count,validation,status
+                    from equipment_reporting_snapshots where id=3;
+                    insert into equipment_reporting_work_orders
+                    select 5,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                        raw_status,status,equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+                    from equipment_reporting_work_orders where snapshot_id=3;
+                """)
+        source = "5" if reopen else "4"
+        current = path.replace("equipment/3","equipment/"+source)
+        correct = revision.replace("equipment/3","equipment/"+source)
+        state = client.get(current).json()
+        assert client.post(current,json=dict(action="Final",confirm=True,revision=state["revision"])).is_success
+        state = client.get(current).json()
+        row = next(r for r in state["rows"] if r["store_id"]==2)
+        assert row["correction"] == ("Reconfirm orders" if reopen else "Remove order link" if combine else "Withdraw return")
+        payload = dict(store=2,correction=row["correction"],revision=state["revision"],reason="Verified correction")
+        check = client.post(correct,json=payload)
+        assert check.is_success, check.text
+        confirmed = dict(payload,confirm=True,signature=check.json()["signature"])
+        assert client.post(correct,json=dict(confirmed,reason="Changed")).status_code == 409
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set completion_notes='Completed' where id=:id"),
+                         dict(id=saved.json()["target"]))
+        assert client.post(correct,json=confirmed).status_code == 409
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set completion_notes=null where id=:id"),
+                         dict(id=saved.json()["target"]))
+        confirmed["signature"] = client.post(correct,json=payload).json()["signature"]
+        response = client.post(correct,json=confirmed)
+        assert response.is_success, response.text
+        assert client.post(correct,json=confirmed).status_code == 409
+        state = client.get(current).json()
+        row = next(r for r in state["rows"] if r["store_id"]==2)
+        assert row["decision"] == ("Scheduled orders" if reopen else "Complete")
+        assert state["history"][0]["reason"] == payload["reason"]
+        visits = client.get(progress.replace("snapshot=3","snapshot="+source)).json()["visits"]
+        assert [v["orders"] for v in visits] == ([1] if reopen else [])
+        with api_environment.connect() as conn:
+            status, marker = conn.execute(text("select status,schedule_source from fp_member.schedule_items where id=:id"),
+                                          dict(id=saved.json()["target"])).one()
+            assert status == ("Scheduled" if reopen or combine else "Superseded")
+            if combine:
+                assert marker is None
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
 
 
 def test_staffing_balance(api_environment):

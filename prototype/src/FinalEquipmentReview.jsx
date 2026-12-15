@@ -103,9 +103,12 @@ function Review({ path, onExpired }) {
       {r.outstanding.map(o => <p key={o.wo}>{o.wo} · {o.equipment} · {o.status} · Report #{o.source} as of {source.date}</p>)}
       {!!r.unknown_orders.length && <p>Check evidence for {r.unknown_orders.join(', ')}</p>}
       {r.previous && <p>Last review by {r.actor} · {r.previous.reason} {r.previous.responsible} {r.previous.review_date}</p>}
+      {r.stale && r.previous?.applied && !r.correction && <p role="alert">
+        Check the linked visit before dispatch. {data.final ? 'Verify the outstanding orders, visit status, dates and protections.' : 'Confirm the corrected final source to review next steps.'}
+      </p>}
       {r.previous?.applied && <p>Run #{r.previous.applied.run} · Linked visit #{r.previous.target} · {r.previous.applied.technician} · {r.previous.applied.date} · {r.previous.applied.orders.join(', ')}</p>}
       {data.final && !warnings.length && enabled('Schedule reconciliation') && enabled('PMT Monthly Scheduler') &&
-        ['Approved carryover','Add to existing visit'].includes(r.decision) &&
+        (r.correction || ['Approved carryover','Add to existing visit'].includes(r.decision)) &&
         <Revision row={r} path={path} data={data} busy={busy} setBusy={setBusy} onSaved={id => {
           setMessage('Published schedule revised · Visit #' + id)
           refresh(n => n+1)
@@ -148,13 +151,15 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
   const [preview,setPreview] = useState(null)
   const [confirmed,setConfirmed] = useState(false)
   const [error,setError] = useState('')
-  const combine = row.decision === 'Add to existing visit'
+  const [reason,setReason] = useState('')
+  const correction = row.correction
+  const combine = correction || row.decision === 'Add to existing visit'
   async function revise(confirm) {
     setBusy(true)
     setError('')
     try {
       const result = await post(path.replace('?', '/revision?'), {
-        store:row.store_id, ...(!combine && {destination:Number(destination),...(monthly ? {month} : {date:month})}), revision:data.revision, confirm, signature:preview?.signature,
+        store:row.store_id, ...(correction && {correction,reason}), ...(!combine && {destination:Number(destination),...(monthly ? {month} : {date:month})}), revision:data.revision, confirm, signature:preview?.signature,
       })
       if (result.saved) onSaved(result.target)
       else setPreview(result)
@@ -164,8 +169,14 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
     } finally { setBusy(false); setConfirmed(false) }
   }
   const plan = preview?.proposal
-  return <SectionActions title={combine?'Review existing visit':!route?'Choose a return schedule':monthly?'Revise monthly schedule':'Revise dated schedule'}
+  return <SectionActions title={correction || (combine?'Review existing visit':!route?'Choose a return schedule':monthly?'Revise monthly schedule':'Revise dated schedule')}
     help="Preview the approved orders against current ownership, capacity and other visits. For example, one open order can join an existing stop in another published run in this cycle. Check the receiving run before applying. Only that run gets a recovery snapshot and route update. Earlier visits and territory assignments stay unchanged.">
+    {correction && <>
+      <p>{correction==='Withdraw return' ? 'All linked orders are closed or excluded. Withdraw only the dedicated return. Its original visit and history stay intact.' :
+        correction==='Remove order link' ? 'Remove only the completed or excluded orders from this visit. The existing stop keeps its original purpose.' :
+        'Recheck these orders on the linked visit. This keeps the existing date and technician without adding another stop.'}</p>
+      <label>Correction reason <input value={reason} onChange={e=>setReason(e.target.value)} disabled={busy || !!plan} maxLength={1000}/></label>
+    </>}
     {!combine && <Select label="Return schedule" disabled={busy || !!plan} value={destination}
       options={[{value:'',label:'Choose published schedule'},...data.destinations.map(d=>({
         value:String(d.id),label:'#'+d.id+' · '+d.name+' · '+d.start+' to '+d.end
@@ -174,11 +185,13 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
     {!combine && route && <label>{monthly?'Return month':'Return date'} <input type={monthly?'month':'date'} max={monthly?route.end.slice(0,7):route.end}
       value={month} disabled={busy || !!plan} onChange={e => setMonth(e.target.value)} /></label>}
     {error && <p role="alert">{error}</p>}
-    {!plan ? <Button disabled={busy || (!combine && !month)} onClick={() => revise(false)}>Preview schedule revision</Button> : <>
+    {!plan ? <Button disabled={busy || (!combine && !month) || (correction && !reason.trim())} onClick={() => revise(false)}>Preview schedule revision</Button> : <>
       <p>Source run #{plan.source_run} · Revises published run #{plan.run}</p>
-      <p>{plan.existing ? 'Add to visit #' + plan.existing : 'Add one return'} · {plan.technician} · {plan.monthly?plan.date.slice(0,7):plan.date} · Stop {plan.stop}</p>
-      <p>Outstanding orders only · {plan.orders.join(', ')}</p>
-      <p>Monthly stops {plan.before} → {plan.after} · Target {plan.limit} · Travel estimate unavailable</p>
+      <p>{correction ? correction+' · Visit #'+row.previous.target : plan.existing ? 'Add to visit #' + plan.existing : 'Add one return'} · {plan.technician} · {plan.monthly?plan.date.slice(0,7):plan.date} · Stop {plan.stop}</p>
+      <p>{plan.correction ? 'Resolved orders' : 'Outstanding orders only'} · {plan.orders.join(', ')}</p>
+      {correction && <p>Report #{data.source.id} · {plan.reason}</p>}
+      {plan.correction ? <p>{plan.correction==='Withdraw return' ? 'One fewer scheduled visit.' : 'Visit count unchanged.'} A recovery snapshot will be saved.</p> :
+        <p>Monthly stops {plan.before} → {plan.after} · Target {plan.limit} · Travel estimate unavailable</p>}
       <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />Confirm this published schedule revision</label>
       <div className="filterbar">
         <Button disabled={busy} onClick={() => {setPreview(null);setConfirmed(false)}}>Cancel revision</Button>

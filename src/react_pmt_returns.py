@@ -16,10 +16,11 @@ from src.territory_assignments import employee_role_matches
 def revision(session, review, data, actor):
     store = data.get("store")
     row = next((r for r in review["rows"] if r["store_id"] == store), None)
+    correction = data.get("correction")
     if (type(store) is not int or not row or review["warnings"] or not review["final"]
-            or review["revision"] != data.get("revision") or row["stale"]
-            or row["decision"] not in ("Approved carryover", "Add to existing visit")
-            or row["category"] != "Scheduled but unfinished" or not row["orders"]):
+            or review["revision"] != data.get("revision") or correction != row["correction"]
+            or not correction and (row["stale"] or row["decision"] not in ("Approved carryover", "Add to existing visit")
+                                   or row["category"] != "Scheduled but unfinished" or not row["orders"])):
         raise TerritoryConflict("Refresh the final report and approve current outstanding orders first.")
     source_run = session.get(PMTScheduleRun, review["run"])
     details = row["previous"]
@@ -28,6 +29,18 @@ def revision(session, review, data, actor):
             for label in ("locked", "return", "combined", "split"))):
         raise TerritoryConflict("Check the original visit and its protections.")
     target = session.get(ScheduleItem, details["target"]) if details.get("target") else None
+    if correction:
+        reason = data.get("reason")
+        if not isinstance(reason,str) or not 1 <= len(reason.strip()) <= 1000:
+            raise ValueError("Enter the reason for this correction.")
+        applied = details["applied"]
+        if (not target or target.completion_notes or target.deferred_work_order_id or target.rain_delay
+                or target.schedule_id != applied["schedule"] or target.sequence_number != applied["stop"]
+                or target.team_id != applied["team"] or original.employee_id != applied["original_employee"]
+                or target.rescheduled_from_item_id != (None if applied["existing"] else original.id)
+                or target.schedule_source != details["marker"]):
+            raise TerritoryConflict("Check the revised visit and its protections.")
+        details = dict(details, final=review["final_id"], reason=reason.strip(), prior_review=row["last"])
     destination = target.pmt_schedule_run_id if target else data.get("destination",source_run.id)
     if type(destination) is not int or destination not in {r["id"] for r in review["destinations"]}:
         raise TerritoryConflict("Choose a published destination covering the return period.")
@@ -35,7 +48,7 @@ def revision(session, review, data, actor):
     if not run or run.status.strip().lower() != "published":
         raise TerritoryConflict("Choose a current published destination schedule.")
     monthly = run.schedule_mode == "Monthly store list only"
-    if row["decision"] == "Add to existing visit":
+    if correction or row["decision"] == "Add to existing visit":
         if (not target or len(row["visits"]) != 1 or not row["visits"][0]["available"]
                 or row["visits"][0]["id"] != target.id or target.store_id != store):
             raise TerritoryConflict("Choose an eligible existing visit in a published schedule.")
@@ -51,6 +64,8 @@ def revision(session, review, data, actor):
     unit = (lambda d:d.replace(day=1)) if monthly else (lambda d:d)
     if (unit(day) <= unit(cutoff) or unit(day) < unit(date.today()) or not run.cycle_start <= day <= run.cycle_end):
         raise TerritoryConflict("Use a remaining period of this run after the report cutoff.")
+    if correction in ("Withdraw return","Remove order link"):
+        return resolve_closed(session, review, row, target, run, details, data, actor)
     owner = session.execute(text("""
         select e.id, e.full_name, e.role, s.assigned_pmt_team_id as team, e.monthly_pmt_store_target as capacity
         from stores s join employees e on e.id=s.assigned_pmt_employee_id
@@ -59,8 +74,8 @@ def revision(session, review, data, actor):
     if not owner or not employee_role_matches(owner.role, "PMT"):
         raise TerritoryConflict("Assign an eligible active PMT before revising the route.")
     if target and (target.employee_id != owner.id or target.deferred_work_order_id or target.completion_notes
-                   or target.rescheduled_from_item_id or any(word in (target.schedule_source or "").lower()
-                       for word in ("locked","return","split","carryover","combined"))):
+                   or not correction and (target.rescheduled_from_item_id or any(word in (target.schedule_source or "").lower()
+                       for word in ("locked","return","split","carryover","combined")))):
         raise TerritoryConflict("Check target ownership, prior links and visit protections.")
     from src.react_pmt_guards import bounds, draft_coverage, cycle_for
     if cycle_for(day) != cycle_for(original.schedule_date):
@@ -106,6 +121,8 @@ def revision(session, review, data, actor):
             raise TerritoryConflict("The return exceeds the daily stop limit.")
         if not target and any(i.run==run.id and i.schedule_date>day for i in month):
             raise TerritoryConflict("Choose a date after the last planned stop to preserve route order.")
+    if correction:
+        details.update(orders=row["orders"], owner=row["owner"], technician=row["technician"])
     sequence = target.sequence_number if target else 1 + max(
         (i.sequence_number or 0 for i in month if i.run == run.id), default=0)
     anchor = target or original
@@ -125,7 +142,7 @@ def revision(session, review, data, actor):
                     original_employee=original.employee_id, store=row["store"], orders=row["orders"],
                     employee=owner.id, technician=owner.full_name, team=owner.team, date=day.isoformat(),
                     before=len(month), after=len(month)+int(not target), limit=capacity, stop=sequence,
-                    existing=target.id if target else None, decision=row["last"], reason=details["reason"])
+                    existing=applied["existing"] if correction else target.id if target else None, decision=row["last"], reason=details["reason"])
     signature = sha256(json.dumps([review["revision"], proposal, [dict(i) for i in month]],
                                   default=str,sort_keys=True).encode()).hexdigest()
     if data.get("confirm") is not True:
@@ -137,8 +154,10 @@ def revision(session, review, data, actor):
                                                 details["reason"], purpose="PMT return", actor=actor)
     if count != 1:
         raise TerritoryConflict("Could not preserve the destination schedule. Refresh the review.")
-    action = "Combine" if target else "Return"
-    marker = f"PMT {'combined' if target else 'targeted return'} #{row['last']}"
+    action = "Combine" if proposal["existing"] else "Return"
+    marker = f"PMT {'combined' if proposal['existing'] else 'targeted return'} #{row['last']}"
+    if target and not correction:
+        details = dict(details, prior_source=target.schedule_source)
     if target:
         target.schedule_source = marker
     else:
@@ -157,3 +176,34 @@ def revision(session, review, data, actor):
     session.add(AuditLog(action_type="PMT outstanding orders linked", table_name="schedule_items",record_id=target.id,
                          description=json.dumps(dict(actor=actor, **proposal))))
     return dict(saved=True, target=target.id)
+
+
+def resolve_closed(session, review, row, target, run, details, data, actor):
+    """Retire only the reviewed link. An existing visit retains its original purpose."""
+    withdraw = row["correction"] == "Withdraw return"
+    proposal = dict(run=run.id, source_run=review["run"], store=row["store"], target=target.id,
+                    date=target.schedule_date.isoformat(), technician=details["applied"]["technician"],
+                    stop=target.sequence_number, orders=details["orders"], reason=details["reason"],
+                    correction=row["correction"], snapshot=review["source"]["id"])
+    signature = sha256(json.dumps([review["revision"], proposal, str(target.updated_at), str(run.updated_at)],
+                                  sort_keys=True).encode()).hexdigest()
+    if data.get("confirm") is not True:
+        return dict(proposal=proposal, signature=signature)
+    if data.get("signature") != signature:
+        raise TerritoryConflict("The correction changed. Preview it again.")
+    track_schedule_changes(session, "Resolve corrected PMT orders", pmt_run=[run.id])
+    if create_pmt_reconciliation_snapshots(session,[target.id],details["reason"],purpose="PMT correction",actor=actor) != 1:
+        raise TerritoryConflict("Could not preserve the destination schedule.")
+    if withdraw:
+        target.status = "Superseded"
+    else:
+        target.schedule_source = details["prior_source"]
+    session.execute(text("""
+        insert into pmt_equipment_review(release_month,snapshot_id,run_id,store_id,action,details,actor)
+        values (:month,:snapshot,:run,:store,:action,cast(:details as jsonb),:actor)
+    """),dict(month=review["period"]+"-01",snapshot=review["source"]["id"],run=review["run"],
+              store=row["store_id"],action="Return" if withdraw else "Combine",
+              details=json.dumps(dict(details,resolved=row["correction"])),actor=actor))
+    session.add(AuditLog(action_type="PMT return corrected",table_name="schedule_items",record_id=target.id,
+                         description=json.dumps(dict(actor=actor,**proposal))))
+    return dict(saved=True,target=target.id)

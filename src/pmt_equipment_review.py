@@ -37,6 +37,8 @@ def latest_decisions(records):
         period = event.release_month.isoformat()[:7]
         if event.action == "Final":
             finals[period] = event
+        elif event.details.get("resolved"):
+            decisions.pop((period,event.store_id), None)
         else:
             decisions[period, event.store_id] = event
     return finals, decisions
@@ -74,7 +76,7 @@ def review_data(session, run, identifier, month):
     evidence, incomplete = release_evidence(session, group[index:])
     records = events(session, source)
     finals, decisions = latest_decisions(records)
-    history = [dict(recorded=r.recorded_at.isoformat(), actor=r.actor, action=r.action, snapshot=r.snapshot_id,
+    history = [dict(recorded=r.recorded_at.isoformat(), actor=r.actor, action=r.details.get("resolved") or r.action, snapshot=r.snapshot_id,
                     run=r.run_id, store=r.details.get("store"), orders=", ".join(r.details.get("orders", [])),
                     reason=r.details.get("reason"), responsible=r.details.get("responsible"),
                     review_date=r.details.get("review_date"), target=r.details.get("target"),
@@ -158,13 +160,24 @@ def review_data(session, run, identifier, month):
                      or (not linked if applied else prior.details.get("visits") != visits)))
         decision = ("Review correction" if stale else "Scheduled orders" if linked else {"Deferred":"Deferred","Investigate":"Awaiting evidence",
                     "Return":"Approved carryover","Combine":"Add to existing visit"}.get(action,category))
+        correction = None
+        if (stale and linked and prior.run_id == run["id"] and prior.details["visit"] == stop["schedule_item_id"]
+                and prior.details["scheduled"] == day and is_final and visits[0]["available"]
+                and not summary["reason"] and set(prior.details["orders"]) <= {o["wo"] for o in items}):
+            if not orders and category in ("Complete", "Excluded"):
+                if not applied["existing"]:
+                    correction = "Withdraw return"
+                elif "prior_source" in prior.details:
+                    correction = "Remove order link"
+            elif orders and set(orders).issubset(prior.details["orders"]):
+                correction = "Reconfirm orders"
         due = prior.details.get("review_date") if prior else None
         rows.append(dict(**summary, store_id=store, store=stop["store_number"], technician=stop["technician"],
                          owner=stop["assigned_technician"], visit=stop["schedule_item_id"], scheduled=day,
                          original=original, released=len(items), orders=orders, outstanding=outstanding,
                          unknown_orders=[o["wo"] for o in items if o["status"] in ("Missing","Other","Check identity")],
                          reopened=sum(bool(o.get("reopened")) for o in outstanding),
-                         category=category, decision=decision, visits=visits, stale=stale,
+                         category=category, decision=decision, visits=visits, stale=stale, correction=correction,
                          previous=prior.details if prior else None, actor=prior.actor if prior else None,
                          due=bool(due and due <= date.today().isoformat() and not stale),
                          last=prior.id if prior else None))
