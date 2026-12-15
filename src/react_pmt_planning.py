@@ -668,7 +668,7 @@ def save_targets(session, data, actor):
 
 def priority_preview(session, data, actor=None):
     from src.pmt_schedule_reader import month_only_visit
-    from src.react_pmt_guards import guard as evidence_guard, lock, route_holds
+    from src.react_pmt_guards import bounds, guard as evidence_guard, lock, route_holds
 
     if actor is not None:
         lock(session)
@@ -707,6 +707,8 @@ def priority_preview(session, data, actor=None):
     precision = dict(zip(current["store_id"], current["month_only"]))
     revision = ""
     if not route.empty:
+        if max(route["Proposed Date"]) > bounds(start)[1]:
+            issues.append("This route extends into a different release cycle. Review the start month or monthly target.")
         route["month_only"] = [precision.get(key, month_only_visit(mode, None)) for key in route["store_id"]]
         revision, holds = evidence_guard(session, zip(route["store_id"], route["Proposed Date"]))
         issues.extend(holds)
@@ -748,9 +750,9 @@ def priority_preview(session, data, actor=None):
 
     def apply_in_workspace(*args, before_write, **kwargs):
         def guard(active_session, prepared):
-
-            before_write(active_session, prepared)
+            reviewed = before_write(active_session, prepared)
             track_schedule_changes(active_session, "Apply PMT priority route", pmt_run=int(run.id))
+            return reviewed
         return writes.apply_pmt_manage_build_preview(
             *args, before_write=guard, session_scope=existing_transaction, log_action=audit, first_workday=workday, **kwargs,
         )

@@ -964,7 +964,7 @@ function PriorityRoute({ data, endpoint, onExpired, refresh }) {
       {!!preview.overflow.length && <Grid id="store_id" rows={preview.overflow} columns={{ store_number: 'Store', store_city: 'City', Reason: 'Overflow reason' }} />}
       {!!preview.route.length && !preview.issues.length && <div className="inline-edit">
         <label className="checkbox-row"><input type="checkbox" checked={confirm} onChange={event => setConfirm(event.target.checked)} />
-          Confirm replacing this technician’s upcoming route with the reviewed stop order</label>
+          Confirm replacing this technician’s listed visits in this release cycle with the reviewed stop order</label>
         <Button variant="primary" onClick={apply} disabled={busy || !confirm}>Apply priority route to {preview.status === 'Published' ? 'published' : 'active'} schedule</Button>
       </div>}
       </>}

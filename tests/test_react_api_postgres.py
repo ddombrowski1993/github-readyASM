@@ -6866,9 +6866,12 @@ def test_priority_route_browser(api_environment, monkeypatch, tmp_path):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
             set local search_path to fp_member;
-            update pmt_schedule_runs set cycle_start='2035-01-01',cycle_end='2035-06-30' where id=1;
+            update pmt_schedule_runs set cycle_start='2035-01-01',cycle_end='2035-12-31',months=12 where id=1;
             update pmt_schedule_runs set status='Archived' where id=2;
             update schedule_items set schedule_date='2035-01-02' where id=1;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2035-07-09',7,1,1,1,'PMT','Scheduled',false,now(),now());
             update employees set monthly_pmt_store_target=2 where id=1;
             update pmt_carryover_stores set source_start='2024-01-01', source_end='2024-06-30';
             insert into stores(store_number,latitude,longitude,assigned_pmt_employee_id,active,created_at,updated_at)
@@ -6893,7 +6896,7 @@ def test_priority_route_browser(api_environment, monkeypatch, tmp_path):
             from fp_member.schedule_items i join fp_member.stores s on i.store_id=s.id
             where i.pmt_schedule_run_id=1 and i.status='Scheduled' order by i.schedule_date, i.sequence_number
         """)).all()
-        assert rows == [("101",1,1),("45202",1,2),("404",2,1),("303",2,2)]
+        assert rows == [("101",1,1),("45202",1,2),("404",2,1),("303",2,2),("101",7,7)]
         assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_backlog where store_id=5")) == 1
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -6926,7 +6929,7 @@ def test_priority_route_browser(api_environment, monkeypatch, tmp_path):
         assert evidence == {"101":"2024-05-03","45202":None}
     with api_environment.connect() as conn:
         assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_backlog")) == 0
-        assert conn.execute(text("select store_id,status from fp_member.schedule_items where pmt_schedule_run_id=1")).all() == [(1,"Scheduled")]
+        assert conn.execute(text("select store_id,status from fp_member.schedule_items where pmt_schedule_run_id=1")).all() == [(1,"Scheduled"), (1,"Scheduled")]
 
 
 def test_prior_cycle_review_formats_and_paging(api_environment):

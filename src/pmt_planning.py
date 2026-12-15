@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from src.models import ScheduleItem
 from src.pmt_carryover import REASON as CANCELLED_WO_REASON, carryover_records, coordinates_available, priority_store_ids, validate_route_store_set
 from src.pmt_schedule_reader import (
-    PMT_COMPLETED_STATUSES, current_assignments_from_database, current_pmt_run, editable_pmt_runs,
+    PMT_COMPLETED_STATUSES, release_bounds, current_assignments_from_database, current_pmt_run, editable_pmt_runs,
     get_current_active_pmt_schedule_rows, month_label, to_float,
 )
 from src.scheduler import TERRITORY_DIRECTIONS, haversine_miles, is_company_holiday, order_territory_stores
@@ -442,12 +442,14 @@ def priority_route_context(session, employee_id, start, today):
         raise ValueError("This technician has no currently assigned stores.")
     assigned = set(territory["store_id"].astype(int))
     priority = priority_store_ids(carryover_records(session, open_only=True, before=start)) & assigned
-    current = get_current_active_pmt_schedule_rows(run.id, start_date=today, session=session, deduplicate=False)
+    first, last = release_bounds(start)
+    window = dict(start_date=max(today, first), end_date=last, session=session, deduplicate=False)
+    current = get_current_active_pmt_schedule_rows(run.id, **window)
     relevant = current[(current["employee_id"] == employee_id) | current["store_id"].isin(assigned)]
     for other_run_id in editable_pmt_runs(session, end_on_or_after=today)["id"]:
         if int(other_run_id) == int(run.id):
             continue
-        other = get_current_active_pmt_schedule_rows(other_run_id, start_date=today, session=session, deduplicate=False)
+        other = get_current_active_pmt_schedule_rows(other_run_id, **window)
         if ((other["employee_id"] == employee_id) | other["store_id"].isin(assigned)).any():
             raise ValueError(f"Future stops also exist in PMT run #{other_run_id}. Reconcile those stops before applying this route.")
     if relevant["store_id"].duplicated().any():
@@ -472,7 +474,7 @@ def priority_route_context(session, employee_id, start, today):
                 ScheduleItem.pmt_schedule_run_id == int(run.id),
                 ScheduleItem.work_type == "PMT",
                 func.lower(func.trim(ScheduleItem.status)).in_(PMT_COMPLETED_STATUSES),
-                ScheduleItem.schedule_date.between(run_start, run_end),
+                ScheduleItem.schedule_date.between(max(run_start, first), min(run_end, last)),
             )
         )) & assigned
     # Open carryover remains eligible after a schedule completion until its evidence is reviewed.

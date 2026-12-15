@@ -9,7 +9,7 @@ from src.models import Employee, PMTScheduleBacklog, PMTScheduleRun, Schedule, S
 from src.pmt_carryover import lock_import_writes, validate_route_store_set
 from src.pmt_planning import add_months, month_start, priority_route_context
 from src.pmt_schedule_reader import (
-    PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, MONTH_ONLY_SUFFIX, revised_visit_source,
+    PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, MONTH_ONLY_SUFFIX, revised_visit_source, release_bounds,
     clean, current_assignments_from_database, month_label, normalize_schedule_status, PMT_COMPLETED_STATUSES, normalize_pmt_schedule_rows, pmt_active_item_mask, PMT_ACTIVE_STATUSES, PMT_NON_EDITABLE_RUN_STATUSES,
 )
 
@@ -458,6 +458,11 @@ def save_priority_route_overflow(session, run, employee_id, start, planned, over
             PMTScheduleBacklog.status.in_(("Not Scheduled", "Scheduled")),
         )
     ).all()
+    first, last = release_bounds(start)
+    outside = [row for row in entries if not first <= row.cycle_start <= last]
+    if any(row.store_id in overflow_ids for row in outside):
+        raise ValueError("An overflow store has backlog in another release cycle. Review the existing backlog first.")
+    entries = [row for row in entries if first <= row.cycle_start <= last]
     open_rows = {row.store_id: row for row in entries if row.status == "Not Scheduled"}
     scheduled_rows = {row.store_id: row for row in entries if row.status == "Scheduled"}
     reason = "PMT priority route overflow: store missing usable coordinates"
@@ -473,7 +478,7 @@ def save_priority_route_overflow(session, run, employee_id, start, planned, over
             row = PMTScheduleBacklog(pmt_schedule_run_id=int(run.id), employee_id=employee_id, store_id=store_id)
             session.add(row)
         row.cycle_start = start
-        row.cycle_end = max(run.cycle_end, start)
+        row.cycle_end = min(last, max(run.cycle_end, start))
         row.status = "Not Scheduled"
         row.reason = reason
     session.flush()
@@ -554,7 +559,8 @@ def apply_pmt_manage_build_preview(
     now = datetime.utcnow()
     with session_scope("Apply PMT manage schedule preview") as session:
         if before_write is not None:
-            before_write(session, preview_df)
+            # Priority routes resolve the exact reviewed IDs under the write lock.
+            reviewed = before_write(session, preview_df)
         editable, block_message = pmt_run_edit_check(session, run_id)
         if not editable:
             return {
@@ -818,7 +824,7 @@ def apply_priority_route(run_id, employee_id, preview, overflow_ids, start, targ
         today = date.today()
         if start < today:
             raise ValueError("The route start month is in the past. Build a fresh preview.")
-        _, territory, priority, handled, live_target, _, live_signature = priority_route_context(
+        _, territory, priority, handled, live_target, current, live_signature = priority_route_context(
             session, employee_id, start, today
         )
         if live_signature != signature or live_target != target:
@@ -827,6 +833,9 @@ def apply_priority_route(run_id, employee_id, preview, overflow_ids, start, targ
         validate_route_store_set(territory["store_id"], prepared["store_id"], overflow_ids, handled, priority)
         if int(run_id) != live_signature[0] or month_start(prepared["Proposed Date"].min().date()) != start:
             raise ValueError("The proposal does not match the active run and selected starting month.")
+        if prepared["Proposed Date"].max().date() > release_bounds(start)[1]:
+            raise ValueError("Review the monthly target. This route extends into a different release cycle.")
+        return set(current["schedule_item_id"].astype(int))
 
     def save_overflow(session, prepared):
         if overflow_ids or session.scalar(select(PMTScheduleBacklog.id).where(
