@@ -93,6 +93,7 @@ def review_data(session, run, identifier, month):
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
     counts = Counter(r["store_id"] for r in schedule if r["schedule_date"][:10] <= source["date"].isoformat())
     targets = {}
+    linked_targets = {d.details.get("target") for d in decisions.values() if d.details.get("applied")}
     future = defaultdict(list)
     for visit in session.execute(text("""
         select i.id, i.store_id, i.status, i.schedule_date, i.employee_id, i.schedule_source,
@@ -104,7 +105,7 @@ def review_data(session, run, identifier, month):
         order by i.schedule_date, i.id
     """), {"first":month}).mappings():
         if normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES | {"voided","void"}:
-            if cycle_for(visit.schedule_date) == source["cycle"]:
+            if cycle_for(visit.schedule_date) == source["cycle"] or visit.id in linked_targets:
                 future[visit.store_id].append(visit)
                 targets[visit.id] = visit
     backlog = set(session.scalars(text("""
@@ -207,13 +208,15 @@ def review_data(session, run, identifier, month):
     revision = sha256(json.dumps([run,source,period,rows,history,unmatched,sorted(backlog),sorted(v.id for v in finals.values()),group[0]["id"]],
                                  default=str,sort_keys=True).encode()).hexdigest()
     mode = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"),{"run":run["id"]})
+    release_end = date(month.year,6,30) if month.month<=6 else date(month.year,12,31)
+    next_end = date(month.year,12,31) if month.month<=6 else date(month.year+1,6,30)
     destinations = [dict(id=r.id,name=r.run_name,monthly=r.schedule_mode=="Monthly store list only",
-                         start=r.cycle_start,end=r.cycle_end) for r in session.execute(text("""
+                         start=r.cycle_start,end=min(r.cycle_end,next_end)) for r in session.execute(text("""
         select id,run_name,schedule_mode,cycle_start,cycle_end from pmt_schedule_runs
         where lower(trim(status))='published' and cycle_end>:cutoff and cycle_start<=:last
         order by cycle_start,id
-    """),dict(cutoff=source["date"],last=date(month.year,6,30) if month.month<=6 else date(month.year,12,31)))]
-    return dict(source=source, destinations=destinations, monthly=mode=="Monthly store list only", cycle_end=run["cycle_end"], run=run["id"], period=period, revision=revision, final=is_final,
+    """),dict(cutoff=source["date"],last=next_end))]
+    return dict(source=source, release_end=release_end, destinations=destinations, monthly=mode=="Monthly store list only", cycle_end=run["cycle_end"], run=run["id"], period=period, revision=revision, final=is_final,
                 final_id=final.id if final else None, current=current, warnings=warnings,
                 duplicates=validation.get("identical_duplicates",0), unknown_release=unknown,
                 rows=rows, history=history, unmatched=unmatched,

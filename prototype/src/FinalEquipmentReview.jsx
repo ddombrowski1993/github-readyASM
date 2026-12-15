@@ -7,17 +7,17 @@ import SectionActions from './SectionActions'
 
 const help = <>At month end, choose the original release month and the published schedule. Check the report cutoff and scope before confirming the final source. For example, defer a repair until parts arrive and assign a review date. Decisions hold orders for review. They never add a stop or change the published schedule.</>
 
-export default function FinalEquipmentReview({ workspace, snapshot, onExpired }) {
+export default function FinalEquipmentReview({ navigate, workspace, snapshot, onExpired }) {
   const [open,setOpen] = useState(false)
   return <>
     <Button onClick={() => setOpen(!open)}>{open ? 'Close unfinished stores' : snapshot ? 'Review unfinished stores' : 'Use final equipment report'}</Button>
     {open && <SectionActions title="Unfinished stores" help={help}>
-      <Choose base={'workspaces/' + workspace} snapshot={snapshot} onExpired={onExpired} />
+      <Choose navigate={navigate} base={'workspaces/' + workspace} snapshot={snapshot} onExpired={onExpired} />
     </SectionActions>}
   </>
 }
 
-function Choose({ base, snapshot, onExpired }) {
+function Choose({ navigate, base, snapshot, onExpired }) {
   const reports = useResource(base + '/equipment', onExpired)
   const schedules = useResource(base + '/published-schedules', onExpired)
   const [id,setId] = useState(String(snapshot?.id || ''))
@@ -43,7 +43,7 @@ function Choose({ base, snapshot, onExpired }) {
         value:String(r.id),label:'#' + r.id + ' · ' + r.run_name
       }))} value={selected} onChange={setRun} />}
     </div>
-    {selected ? <Review key={path} path={path} onExpired={onExpired} /> : <p>No published schedule for this cycle.</p>}
+    {selected ? <Review navigate={navigate} key={path} path={path} onExpired={onExpired} /> : <p>No published schedule for this cycle.</p>}
   </>
 }
 
@@ -55,7 +55,7 @@ function ReviewTable({ rows, columns }) {
   </>
 }
 
-function Review({ path, onExpired }) {
+function Review({ navigate, path, onExpired }) {
   const enabled = useEnabled()
   const [rev,refresh] = useState(0)
   const {data,error} = useResource(path + '&rev=' + rev,onExpired)
@@ -107,6 +107,12 @@ function Review({ path, onExpired }) {
         Check the linked visit before dispatch. {data.final ? 'Verify the outstanding orders, visit status, dates and protections.' : 'Confirm the corrected final source to review next steps.'}
       </p>}
       {r.previous?.applied && <p>Run #{r.previous.applied.run} · Linked visit #{r.previous.target} · {r.previous.applied.technician} · {r.previous.applied.date} · {r.previous.applied.orders.join(', ')}</p>}
+      {r.decision==='Scheduled orders' && navigate && enabled('Published schedules') &&
+        <Button onClick={()=>navigate('Published schedules',String(r.previous.applied.run),{route:{
+          progress:true,employee:String(r.previous.applied.employee),snapshot:String(source.id),
+          start:r.previous.applied.monthly ? r.previous.applied.date.slice(0,7)+'-01' : r.previous.applied.date,
+          end:r.previous.applied.monthly ? new Date(Date.UTC(Number(r.previous.applied.date.slice(0,4)),Number(r.previous.applied.date.slice(5,7)),0)).toISOString().slice(0,10) : r.previous.applied.date
+        }})}>Review receiving route</Button>}
       {data.final && !warnings.length && enabled('Schedule reconciliation') && enabled('PMT Monthly Scheduler') &&
         (r.correction || ['Approved carryover','Add to existing visit'].includes(r.decision)) &&
         <Revision row={r} path={path} data={data} busy={busy} setBusy={setBusy} onSaved={id => {
@@ -148,6 +154,7 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
   const [destination,choose] = useState(String(data.destinations.find(d=>d.id===data.run)?.id || ''))
   const route=data.destinations.find(d=>String(d.id)===destination)
   const monthly=route?.monthly
+  const carryForward = !!month && month.slice(0,7)>data.release_end.slice(0,7)
   const [preview,setPreview] = useState(null)
   const [confirmed,setConfirmed] = useState(false)
   const [error,setError] = useState('')
@@ -159,7 +166,7 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
     setError('')
     try {
       const result = await post(path.replace('?', '/revision?'), {
-        store:row.store_id, ...(correction && {correction,reason}), ...(!combine && {destination:Number(destination),...(monthly ? {month} : {date:month})}), revision:data.revision, confirm, signature:preview?.signature,
+        store:row.store_id, ...(correction && {correction,reason}), ...(!combine && {destination:Number(destination),carry_forward:carryForward,...(monthly ? {month} : {date:month})}), revision:data.revision, confirm, signature:preview?.signature,
       })
       if (result.saved) onSaved(result.target)
       else setPreview(result)
@@ -170,7 +177,7 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
   }
   const plan = preview?.proposal
   return <SectionActions title={correction || (combine?'Review existing visit':!route?'Choose a return schedule':monthly?'Revise monthly schedule':'Revise dated schedule')}
-    help="Preview the approved orders against current ownership, capacity and other visits. For example, one open order can join an existing stop in another published run in this cycle. Check the receiving run before applying. Only that run gets a recovery snapshot and route update. Earlier visits and territory assignments stay unchanged.">
+    help="Preview the approved orders against current ownership, capacity and other visits. For example, one open order can join an existing stop in this cycle or receive a separate return in the following cycle. Check the receiving run before applying. Only that run gets a recovery snapshot and route update. Earlier visits and territory assignments stay unchanged.">
     {correction && <>
       <p>{correction==='Withdraw return' ? 'All linked orders are closed or excluded. Withdraw only the dedicated return. Its original visit and history stay intact.' :
         correction==='Remove order link' ? 'Remove only the completed or excluded orders from this visit. The existing stop keeps its original purpose.' :
@@ -181,9 +188,10 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
       options={[{value:'',label:'Choose published schedule'},...data.destinations.map(d=>({
         value:String(d.id),label:'#'+d.id+' · '+d.name+' · '+d.start+' to '+d.end
       }))]} onChange={id=>{choose(id);setMonth('');setError('')}}/>}
-    {!combine && !data.destinations.length && <p>No published schedule covers a later date in this release cycle.</p>}
+    {!combine && !data.destinations.length && <p>No published schedule covers a later date in this or the next release cycle.</p>}
     {!combine && route && <label>{monthly?'Return month':'Return date'} <input type={monthly?'month':'date'} max={monthly?route.end.slice(0,7):route.end}
       value={month} disabled={busy || !!plan} onChange={e => setMonth(e.target.value)} /></label>}
+    {carryForward && <p role="alert">Next cycle · Only the approved {data.period} orders will carry forward. Check the original report separately for this return. Any competing visit blocks the revision.</p>}
     {error && <p role="alert">{error}</p>}
     {!plan ? <Button disabled={busy || (!combine && !month) || (correction && !reason.trim())} onClick={() => revise(false)}>Preview schedule revision</Button> : <>
       <p>Source run #{plan.source_run} · Revises published run #{plan.run}</p>

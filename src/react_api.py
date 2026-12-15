@@ -2223,6 +2223,9 @@ def schedule_progress(request):
         if not run:
             raise ApiError(404, "Published schedule not found.")
         options = sources(session, run)
+        if request.state.modules[modules.CARRYOVER]:
+            from src.pmt_evidence import prior_return_sources
+            options += prior_return_sources(session,run)
         groups = group_sources(options)
         selected = params.get("snapshot")
         history = groups[0] if len(groups) == 1 else []
@@ -2246,7 +2249,7 @@ def schedule_progress(request):
                    if params.get("report_" + key)}
         if any(len(value) > 250 for value in filters.values()):
             raise ApiError(400, "Invalid reporting filter.")
-        scope = ""
+        scope = " · Prior-cycle returns only" if history[0].get("prior_returns") else ""
         comparison = {key: params["report_" + key] for key in ("previous","assignment","measure","change")
                       if "report_" + key in params}
         if filters or comparison:
@@ -2269,7 +2272,7 @@ def schedule_progress(request):
                 numbers = set(frame["store"].map(workflows.metrics.store_number)) - {None, ""}
             rows = [r for r in rows if workflows.metrics.store_number(r["store_number"]) in numbers]
             unmatched = {key: orders for key, orders in unmatched.items() if key in numbers}
-            scope = " · All orders at matching stores"
+            scope += " · All orders at matching stores"
             if comparison:
                 scope += f" · Earlier report #{previous['id']} as of {previous['date']} · {comparison['assignment']}"
                 scope += " · Newly complete " if detail["newly"] else " · Matched "

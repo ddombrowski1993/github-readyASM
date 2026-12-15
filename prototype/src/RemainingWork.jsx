@@ -106,13 +106,14 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
         <Button onClick={() => navigate('equipment')}>Open Equipment Reporting</Button></> : <>
         <div className="filterbar">
           <Select label="Equipment evidence" value={snapshot} onChange={value=>{if(report.previous) clearReport(); setSnapshot(value)}} options={[
-            {value:'',label:'Current evidence'},...data.sources.map(s => ({value:String(s.id),label:s.label+' · '+s.date+' · '+s.file+' #'+s.id}))]} />
+            {value:'',label:'Current evidence'},...data.sources.map(s => ({value:String(s.id),label:(s.prior_returns?'Prior returns · ':'')+s.label+' · '+s.cycle+' · '+s.date+' · '+s.file+' #'+s.id}))]} />
           <Select label="Visits to show" value={mode} onChange={setMode} options={['Remaining work','Full schedule','Completed']} />
           <Select label="Visit timing" value={timing} onChange={setTiming} options={[
             {value:'',label:'All selected dates'},{value:'due',label:'Due or overdue'},{value:'earlier',label:'Earlier months'}]}/>
           <Button onClick={() => setRefresh(refresh+1)}>Refresh evidence</Button>
         </div>
         {!source ? <p>Choose a report to keep separate cycles and reporting areas distinct.</p> : <>
+          {source.prior_returns && <p role="status">Prior-cycle returns only · This report covers linked orders from {source.cycle}. Select the receiving cycle’s report separately for its regular visits.</p>}
           <p>{source.label} · {source.cycle} · As of {source.date} · Uploaded {new Date(source.uploaded).toLocaleString()} · {snapshot ? 'Pinned' : 'Current'} · {source.file} #{source.id}</p>
           <p>Review {data.revision} · {finalPeriods.length?'Final release months · '+finalPeriods.join(', ')+' · Other months provisional':'No final release confirmed in this view'}</p>
           {mode === 'Remaining work' && rows.length > 0 && rows.every(row => row.progress === 'Complete') &&

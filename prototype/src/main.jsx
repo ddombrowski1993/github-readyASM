@@ -551,7 +551,7 @@ function App() {
         {page === 'Schedule reconciliation' && <Suspense fallback={<p role="status">Loading reconciliation…</p>}>
           <PmtReconciliation effective={context?.effective} departing={context?.departing} key={workspace} workspace={workspace} navigate={navigate} initialRun={initialRun} rememberRun={rememberRun} onExpired={expire} />
         </Suspense>}
-        {page === 'Carryover & Backlog' && <PmtCarryover key={workspace} workspace={workspace} onExpired={expire}
+        {page === 'Carryover & Backlog' && <PmtCarryover navigate={navigate} key={workspace} workspace={workspace} onExpired={expire}
           initialTechnician={context?.technician} initialScope={context?.scope} rememberTechnician={rememberTechnician} />}
         {page === 'Report generation' && <Suspense fallback={<p role="status">Loading report generation…</p>}>
           <Reports key={workspace} availability={JSON.stringify(session.modules)} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}

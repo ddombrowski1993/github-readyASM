@@ -78,10 +78,16 @@ def revision(session, review, data, actor):
                        for word in ("locked","return","split","carryover","combined")))):
         raise TerritoryConflict("Check target ownership, prior links and visit protections.")
     from src.react_pmt_guards import bounds, draft_coverage, cycle_for
-    if cycle_for(day) != cycle_for(original.schedule_date):
-        raise TerritoryConflict("Review the outstanding orders in their original release cycle.")
-    start,end = bounds(day)
-    if (store,cycle_for(day)) in draft_coverage(session):
+    carry_forward = day > review["release_end"]
+    start = bounds(original.schedule_date)[0]
+    end = bounds(day)[1]
+    if carry_forward:
+        destination_info = next(d for d in review["destinations"] if d["id"] == run.id)
+        if (day > destination_info["end"] or target and not correction
+                or not correction and data.get("carry_forward") is not True):
+            raise TerritoryConflict("Explicitly review the separate return in the following release cycle.")
+    drafts = draft_coverage(session)
+    if (store,cycle_for(day)) in drafts or (store,cycle_for(original.schedule_date)) in drafts:
         raise TerritoryConflict("Review a competing saved route draft.")
     visits = session.execute(text("""
         select i.id, i.store_id, i.employee_id, i.sequence_number, i.pmt_schedule_run_id as run,
@@ -143,6 +149,8 @@ def revision(session, review, data, actor):
                     employee=owner.id, technician=owner.full_name, team=owner.team, date=day.isoformat(),
                     before=len(month), after=len(month)+int(not target), limit=capacity, stop=sequence,
                     existing=applied["existing"] if correction else target.id if target else None, decision=row["last"], reason=details["reason"])
+    if carry_forward:
+        proposal["prior_release"] = review["period"]
     if proposal["existing"]:
         proposal["retained"] = row["visits"][0].get("retained", [])
     signature = sha256(json.dumps([review["revision"], proposal, [dict(i) for i in month]],

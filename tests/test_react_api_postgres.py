@@ -15038,6 +15038,15 @@ def test_final_review(api_environment):
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
 def test_final_review_browser(api_environment, monkeypatch):
+    run_return_review_browser(api_environment, monkeypatch, later=False)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_next_cycle_return_browser(api_environment, monkeypatch):
+    run_return_review_browser(api_environment, monkeypatch, later=True)
+
+
+def run_return_review_browser(api_environment, monkeypatch, *, later):
     seed_review(api_environment)
     install_review(api_environment)
     with api_environment.begin() as conn:
@@ -15053,6 +15062,13 @@ def test_final_review_browser(api_environment, monkeypatch):
                 pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
             values ((select max(id) from schedules),'2027-04-01',1,5,2,3,'PMT','Scheduled',false,now(),now())
         """)
+        if later:
+            conn.exec_driver_sql("""
+                update pmt_schedule_runs set cycle_start='2027-07-01',cycle_end='2027-12-31',months=6 where id=3;
+                update schedules set start_date='2027-07-01',end_date='2027-12-31' where schedule_name='Spring';
+                update schedule_items set schedule_date='2027-07-01' where pmt_schedule_run_id=3
+            """)
+            monkeypatch.setenv("FIELD_PLANNER_NEXT_CYCLE","1")
     run_browser_workflow(monkeypatch, "final_review.cjs")
     seed_closed_correction(api_environment)
     run_browser_workflow(monkeypatch, "return_correction.cjs")
@@ -15239,6 +15255,10 @@ def test_reconfirm_reopened_return(api_environment):
     check_targeted_revision(api_environment,False,cross_run=True,reopen=True)
 
 
+def test_next_cycle_return(api_environment):
+    check_targeted_revision(api_environment,False,cross_run=True,next_cycle=True)
+
+
 def test_combined_release_scope(api_environment):
     check_targeted_revision(api_environment,True,other_release=True)
 
@@ -15247,7 +15267,7 @@ def test_combined_release_other_run(api_environment):
     check_targeted_revision(api_environment,True,cross_run=True,other_release=True)
 
 
-def check_targeted_revision(api_environment, combine, dated=False, cross_run=False, reopen=False, other_release=False):
+def check_targeted_revision(api_environment, combine, dated=False, cross_run=False, reopen=False, other_release=False, next_cycle=False):
     from starlette.testclient import TestClient
     from src.react_api import create_app
     from openpyxl import load_workbook
@@ -15293,6 +15313,14 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
                         pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
                     values ((select max(id) from schedules),'2027-04-01',1,5,2,3,'PMT','Scheduled',false,now(),now())
                 """)
+    if next_cycle:
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                set local search_path=fp_member;
+                update pmt_schedule_runs set cycle_start='2027-07-01',cycle_end='2027-12-31',months=6 where id=3;
+                update schedules set start_date='2027-07-01',end_date='2027-12-31' where schedule_name='Route B';
+                update schedule_items set schedule_date='2027-07-01' where pmt_schedule_run_id=3;
+            """)
     origin = "https://field-planner.example.test"
     base = "/api/workspaces/3/pmt-carryover/1/equipment/3"
     path = base+"?month=2027-01"
@@ -15310,6 +15338,15 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
             assert client.post(revision,json=scope).status_code==409
             assert client.post(revision,json=dict(scope,destination=999)).status_code==409
             scope["destination"]=3
+        if next_cycle:
+            scope["month"]="2027-07"
+            assert client.post(revision,json=scope).status_code == 409
+            scope["carry_forward"]=True
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("update fp_member.schedule_items set store_id=2 where pmt_schedule_run_id=3")
+            assert client.post(revision,json=scope).status_code == 409
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("update fp_member.schedule_items set store_id=5 where pmt_schedule_run_id=3")
         if dated:
             assert client.post(revision,json=dict(scope,date="2027-04-03")).status_code == 409
             scope["date"] = "2027-04-05"
@@ -15348,6 +15385,18 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
             assert preview["proposal"]["limit"]==5
             assert not client.get(progress).json()["visits"]
             progress = progress.replace("schedules/1/","schedules/3/")
+        if next_cycle:
+            assert preview["proposal"]["prior_release"]=="2027-01"
+            evidence = client.get(progress.split("&dispatch")[0]).json()
+            assert [r["store_number"] for r in evidence["rows"]]==["102"]
+            assert evidence["source"]["prior_returns"] == [saved.json()["target"]]
+            assert client.get(progress.replace("snapshot=3","snapshot=1")).status_code == 404
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("update fp_member.schedule_items set store_id=2 where pmt_schedule_run_id=3 and store_id=5")
+            assert not client.get(progress).json()["visits"]
+            with api_environment.begin() as conn:
+                conn.execute(text("update fp_member.schedule_items set store_id=5 where pmt_schedule_run_id=3 and id<>:id"),
+                             dict(id=saved.json()["target"]))
         result = client.get(progress).json()
         assert [(r["store"],r["orders"]) for r in result["visits"]] == [("102",1+int(other_release))]
         if other_release:
@@ -15436,8 +15485,11 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
         row = next(r for r in state["rows"] if r["store_id"]==2)
         assert row["decision"] == ("Scheduled orders" if reopen else "Complete")
         assert state["history"][0]["reason"] == payload["reason"]
-        visits = client.get(progress.replace("snapshot=3","snapshot="+source)).json()["visits"]
-        assert [v["orders"] for v in visits] == ([1] if reopen or other_release else [])
+        dispatch = client.get(progress.replace("snapshot=3","snapshot="+source))
+        if next_cycle:
+            assert dispatch.status_code==404
+        else:
+            assert [v["orders"] for v in dispatch.json()["visits"]] == ([1] if reopen or other_release else [])
         with api_environment.connect() as conn:
             status, marker = conn.execute(text("select status,schedule_source from fp_member.schedule_items where id=:id"),
                                           dict(id=saved.json()["target"])).one()

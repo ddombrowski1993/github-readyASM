@@ -1706,7 +1706,7 @@ export function EquipmentReporting({ workspace, onExpired, initial, rememberView
         }}>Compare with previous report</Button> : <p>First report in this series establishes a baseline.</p>}
       </div>}
       {enabled('Published schedules') && enabled('Carryover & Backlog') && <Suspense fallback={<Pending />}>
-        <FinalEquipmentReview key={'review-' + snapshot.id} workspace={workspace} onExpired={onExpired} snapshot={snapshot} />
+        <FinalEquipmentReview navigate={navigate} key={'review-' + snapshot.id} workspace={workspace} onExpired={onExpired} snapshot={snapshot} />
       </Suspense>}
       <EquipmentReferenceImport key={snapshot.id} path={base + '/' + snapshot.id + '/reference'} cycle={snapshot.cycle}
         importing={importing} setPending={setReferencePending} setBusy={setReferenceBusy} busy={referenceBusy}
@@ -4043,7 +4043,7 @@ function CarryoverMap({ data, fitKey }) {
 
 const BacklogRotation = lazy(() => import('./PmtRotation'))
 
-export function PmtCarryover({ workspace, onExpired, initialTechnician = '', initialScope = 'all', rememberTechnician }) {
+export function PmtCarryover({ navigate, workspace, onExpired, initialTechnician = '', initialScope = 'all', rememberTechnician }) {
   const enabled = useEnabled()
   const [opened, setOpened] = useState(false)
   const [planning, setPlanning] = useState(false)
@@ -4068,7 +4068,7 @@ export function PmtCarryover({ workspace, onExpired, initialTechnician = '', ini
   return <>
     <h1>Carryover &amp; Backlog</h1>
     {enabled('Published schedules') && enabled('equipment') && <Suspense fallback={<Pending />}>
-      <FinalEquipmentReview workspace={workspace} onExpired={onExpired} />
+      <FinalEquipmentReview navigate={navigate} workspace={workspace} onExpired={onExpired} />
     </Suspense>}
     {enabled('PMT Monthly Scheduler') && <details className="help-section" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
       <summary>Manage schedule backlog and rotation gaps</summary>

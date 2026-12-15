@@ -28,6 +28,37 @@ def sources(session, run):
                  date=s.as_of, uploaded=s.imported_at, file=s.filename, count=s.row_count) for s in snapshots]
 
 
+def prior_return_sources(session, run):
+    """Offer the original report series only for specifically linked prior-cycle returns."""
+    from src.pmt_equipment_review import installed
+    if not installed(session):
+        return []
+    links = session.execute(text("""
+        select i.id, d.release_month, s.scope_kind, s.scope_label
+        from schedule_items i join pmt_equipment_review d
+          on d.details->>'target'=i.id::text and d.details->>'marker'=i.schedule_source
+        join equipment_reporting_snapshots s on s.id=d.snapshot_id
+        where i.pmt_schedule_run_id=:run and i.work_type='PMT'
+          and d.details->'applied'->>'prior_release' is not null
+          and lower(trim(i.status)) in ('scheduled','rescheduled','needs rescheduled','rain delay','not completed')
+    """),dict(run=run["id"]))
+    series = defaultdict(set)
+    for link in links:
+        cycle = cycle_for(link.release_month)
+        if cycle not in (cycle_for(run["cycle_start"]),cycle_for(run["cycle_end"])):
+            series[cycle,link.scope_kind,link.scope_label].add(link.id)
+    if not series:
+        return []
+    first = run["cycle_start"]
+    previous = date(first.year-1,12,31) if first.month <= 6 else date(first.year,6,30)
+    result = []
+    for source in sources(session,dict(cycle_start=previous,cycle_end=previous)):
+        ids = series.get((source["cycle"],source["scope"],source["label"]))
+        if ids:
+            result.append(dict(source,prior_returns=sorted(ids)))
+    return result
+
+
 def group_sources(options):
     groups = defaultdict(list)
     for source in options:
@@ -101,6 +132,9 @@ def schedule_evidence(session, run, history, show_review=True):
                                                 deduplicate=False, session=session)
     columns = "schedule_source schedule_item_id schedule_date sequence_number store_id store_number address city state status employee_id technician assigned_pmt_employee_id assigned_technician latitude longitude original_schedule_date".split()
     rows = json_records(distinguish_technicians(frame).reindex(columns=columns))
+    prior_returns = set(history[0].get("prior_returns",[]))
+    if prior_returns:
+        rows = [row for row in rows if row["schedule_item_id"] in prior_returns]
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
     visits = Counter(row["store_id"] for row in rows)
     evidence, incomplete = release_evidence(session, history)
@@ -217,7 +251,7 @@ def schedule_evidence(session, run, history, show_review=True):
             row["actions"].append("Needs reassignment")
     linked = {store_number(row["store_number"]) for row in rows}
     unmatched = {key: evidence[key] for key in sorted(evidence) if key not in linked or directory[key] != 1}
-    return rows, unmatched
+    return rows, {} if prior_returns else unmatched
 
 
 def visit_context(session, run, rows, today):
@@ -345,7 +379,10 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
     eligible = {(store, tech) for store, tech, role in assignments if employee_role_matches(role, "PMT")}
     year = int(source["cycle"][:4])
     first_half = source["cycle"].endswith("1")
-    from src.react_pmt_guards import draft_coverage,other_service_days
+    from src.react_pmt_guards import bounds,draft_coverage,other_service_days
+    cutoff = date(year, 6, 30) if first_half else date(year, 12, 31)
+    latest = max((date.fromisoformat(r["schedule_date"][:10]) for r in rows if r.get("covered_visit")), default=cutoff)
+    last = max(cutoff, bounds(latest)[1])
     occupied = set() if monthly else other_service_days(session,run["cycle_start"],run["cycle_end"])
     drafts = draft_coverage(session)
     competing = defaultdict(list)
@@ -355,7 +392,7 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
         where i.work_type='PMT' and i.schedule_date between :first and :last
         and lower(trim(coalesce(r.status,''))) not in ('deleted','archived','historical','snapshot','superseded','void','voided','cancelled','canceled')
     """), {"first": date(year, 1 if first_half else 7, 1),
-            "last": date(year, 6, 30) if first_half else date(year, 12, 31)}):
+            "last": last}):
         if normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES:
             competing[visit.store_id].append(visit)
     absent = set(session.scalars(text("""
@@ -374,7 +411,8 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
         if (start and day < start) or (end and day > end) or (employee and str(row["employee_id"]) != employee):
             continue
         visit = row["schedule_item_id"]
-        others = [item for item in competing[row["store_id"]] if item.id != visit and item.id != row.get("covered_visit")]
+        others = [item for item in competing[row["store_id"]] if item.id != visit and item.id != row.get("covered_visit")
+                  and (day > cutoff or item.schedule_date <= cutoff)]
         reason = row["reason"]
         held = [o for o in row["outstanding"] if o.get("action")]
         actionable = [o for o in row["outstanding"] if o["status"] in OPEN and not o.get("action")]
@@ -387,7 +425,7 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
             reason = "Visit requires review or return decision"
         if not reason and (day.replace(day=1) < today.replace(day=1) if monthly else day < today):
             reason = "Past visit needs a return decision"
-        if not reason and (row["store_id"],cycle_for(day)) in drafts:
+        if not reason and ((row["store_id"],cycle_for(day)) in drafts or (row["store_id"],source["cycle"]) in drafts):
             reason = "Review a competing saved route draft"
         if not reason and others:
             reason = "Check competing PMT visit " + ", ".join(f"#{item.id} ({item.state or 'unlinked'})" for item in others)
