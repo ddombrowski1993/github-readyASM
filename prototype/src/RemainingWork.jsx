@@ -33,15 +33,19 @@ function Visits({ rows, scope, fitKey, mode, source }) {
     {selected && <div className="task-help" aria-live="polite">
       <strong>Store {selected.store_number} · {selected.progress}</strong>
       <p>{[selected.address, selected.city, selected.state].filter(Boolean).join(', ')} · Scheduled for {selected.technician} · Current owner {selected.assigned_technician || 'unknown'}</p>
+      {selected.prior_technician && <p>Before reassignment · {selected.prior_technician}</p>}
       <p>Original month {(selected.original_schedule_date || selected.schedule_date).slice(0,7)} · Released {selected.releases.join(', ') || 'unknown'} · {source.file} · As of {source.date}</p>
       <p>{selected.closed} confirmed complete · {selected.open} open · {selected.unknown} unknown · {selected.cancelled} cancelled</p>
       {selected.reason && <p>{selected.reason}</p>}
+      {selected.periods.map(p=><p key={p.month}>{p.month} · {p.progress} · {p.closed} confirmed complete · {p.open} open · {p.unknown} unknown</p>)}
+      {selected.next_visit && <p>Next scheduled visit · {selected.next_visit.date} · {selected.next_visit.technician || 'Unassigned'} · Run #{selected.next_visit.run} · Verify which orders it covers.</p>}
       {selected.outstanding.map(order => <p key={order.wo}>{order.wo} · {order.equipment} · {order.status} · {order.technician} · {order.release || 'Unknown release'} · {selected.final_periods.includes(order.release) ? 'Final' : 'Provisional'} {order.action}</p>)}
     </div>}
     {visible.slice(25*(current-1),25*current).map(row =>
       <div className={'progress-visit' + (selected === row ? ' chosen' : '')} key={row.schedule_item_id}>
         <Button aria-pressed={selected === row} onClick={() => select(row.schedule_item_id)}>Store {row.store_number} · Stop {row.sequence_number}</Button>
         <strong>{badges[row.progress]} {row.progress}</strong>
+        {row.actions.length>0 && <span>{row.actions.join(' · ')}</span>}
         <span>{row.technician} · {row.schedule_date.slice(0,10)}</span>
         <span>{row.completion == null ? row.reason || 'No eligible orders' : row.closed + '/' + row.eligible + ' orders complete'}</span>
       </div>)}
@@ -86,10 +90,12 @@ function Checklist({ query, onExpired }) {
 
 export default function RemainingWork({ run, path, range, employee, onExpired, navigate, snapshot, setSnapshot }) {
   const [mode, setMode] = useState('Remaining work')
+  const [timing,setTiming]=useState('')
   const [refresh, setRefresh] = useState(0)
   const { data, error } = useResource(path + '/progress?' + new URLSearchParams({snapshot,refresh}), onExpired)
   const source = data?.source
-  const rows = data?.rows.filter(row => (!employee || String(row.employee_id) === employee) &&
+  const finalPeriods=[...new Set(data?.rows.flatMap(r=>r.final_periods)||[])].sort()
+  const rows = data?.rows.filter(row => (!timing || row[timing]) && (!employee || String(row.employee_id) === employee) &&
     (!range.start || row.schedule_date.slice(0,10) >= range.start) && (!range.end || row.schedule_date.slice(0,10) <= range.end))
   return <SectionActions title="Equipment progress" status={'PMT · Run #' + run.id} help={help}>
     {!data ? <><Pending error={error} />{error && <Button onClick={() => {setSnapshot('');setRefresh(refresh+1)}}>Reload current evidence</Button>}</> :
@@ -99,18 +105,21 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
           <Select label="Equipment evidence" value={snapshot} onChange={setSnapshot} options={[
             {value:'',label:'Current evidence'},...data.sources.map(s => ({value:String(s.id),label:s.label+' · '+s.date+' · '+s.file+' #'+s.id}))]} />
           <Select label="Visits to show" value={mode} onChange={setMode} options={['Remaining work','Full schedule','Completed']} />
+          <Select label="Visit timing" value={timing} onChange={setTiming} options={[
+            {value:'',label:'All selected dates'},{value:'due',label:'Due or overdue'},{value:'earlier',label:'Earlier months'}]}/>
           <Button onClick={() => setRefresh(refresh+1)}>Refresh evidence</Button>
         </div>
         {!source ? <p>Choose a report to keep separate cycles and reporting areas distinct.</p> : <>
           <p>{source.label} · {source.cycle} · As of {source.date} · Uploaded {new Date(source.uploaded).toLocaleString()} · {snapshot ? 'Pinned' : 'Current'} · {source.file} #{source.id}</p>
+          <p>Review {data.revision} · {finalPeriods.length?'Final release months · '+finalPeriods.join(', ')+' · Other months provisional':'No final release confirmed in this view'}</p>
           {mode === 'Remaining work' && rows.length > 0 && rows.every(row => row.progress === 'Complete') &&
             <Button onClick={() => setMode('Completed')}>View completed</Button>}
           <div className="remaining-actions">
           {data.current ? <Dispatch key={source.id + ':' + refresh} onExpired={onExpired}
-            query={path + '/progress?' + new URLSearchParams({snapshot:String(source.id), ...range, employee, dispatch:1})} />
+            query={path + '/progress?' + new URLSearchParams({snapshot, ...range, employee, timing, revision:data.revision, dispatch:1})} />
             : <p>Historical evidence is for review only. Choose current evidence to download a route.</p>}
           <Checklist key={source.id + ':' + refresh} onExpired={onExpired}
-            query={path + '/progress?' + new URLSearchParams({snapshot:String(source.id), ...range, employee, checklist:1})} />
+            query={path + '/progress?' + new URLSearchParams({snapshot, ...range, employee, timing, revision:data.revision, checklist:1})} />
           </div>
           <Visits key={source.id} rows={rows} source={source} scope={data.rows} mode={mode} fitKey={run.id} />
         </>}

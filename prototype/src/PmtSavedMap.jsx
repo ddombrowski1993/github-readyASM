@@ -23,6 +23,10 @@ export default function PmtSavedMap({ title, rows, scope = rows, fitKey, badges,
       numberFor={row => badges ? badges[row.progress] + (row.stop ?? '') : row.stop} routeColors={routeColors} colorFor={row => row.color}
       describe={row => [row.technician, row.schedule_date.slice(0, 10), 'Stop ' + row.stop, row.status,
         row.progress, row.progress && (row.reason || (row.closed + '/' + row.eligible + ' complete')),
+        row.prior_technician && 'Before reassignment · '+row.prior_technician,
+        row.progress && 'Current owner · '+(row.assigned_technician||'Unknown'),
+        ...(row.periods || []).map(p=>p.month+' · '+p.progress+' · '+p.open+' open'),
+        ...(row.actions || []),row.next_visit && 'Next visit · '+row.next_visit.date+' · Run #'+row.next_visit.run,
         ...(row.outstanding || []).map(order => order.wo + ' · ' + order.equipment), row.address, row.city].filter(Boolean)} />}
   </>
 }

@@ -14426,6 +14426,46 @@ def test_asm_transfer_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, 'asm_transfers.cjs')
 
 
+def test_progress_periods(api_environment,monkeypatch):
+    from starlette.testclient import TestClient
+    from src import react_api
+
+    class Clock(date):
+        @classmethod
+        def today(cls):
+            return date(2027,3,1)
+
+    monkeypatch.setattr(react_api,"date",Clock)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update equipment_reporting_work_orders set dispatched=case when wo='WO-open' then 'April' else 'January' end;
+            update equipment_reporting_snapshots set as_of='2027-04-01';
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('April','2027-04-01','2027-06-30',3,5,'Published',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-04-10',1,1,2,3,'PMT','Scheduled',false,now(),now())
+        """)
+    origin="https://field-planner.example.test"
+    path="/api/workspaces/3/published-schedules/1/progress"
+    with TestClient(react_api.create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        view=client.get(path).json()
+        row,=view["rows"]
+        assert row["earlier"] and row["due"] and row["next_visit"]["run"]==3
+        assert [(p["month"],p["progress"]) for p in row["periods"]]==[
+            ("2027-01","Complete"),("2027-04","No completions")]
+        assert row["progress"]=="Partly complete"
+        params=dict(timing="earlier",checklist=1,revision=view["revision"])
+        assert client.get(path,params=params).is_success
+        assert client.get(path,params=dict(params,timing="bogus")).status_code==400
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set status='Voided' where pmt_schedule_run_id=3")
+        assert client.get(path,params=params).status_code==409
+        assert client.get(path).json()["rows"][0]["next_visit"] is None
+
+
 def test_pmt_release_evidence(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
@@ -14747,6 +14787,10 @@ def test_departure_ten_obligations(api_environment):
             conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=2 where id=8")
         with ThreadPoolExecutor(max_workers=2) as pool:
             assert sorted(pool.map(lambda _:client.post(path,json=apply).status_code,range(2))) == [200,409]
+        rows = client.get("/api/workspaces/3/published-schedules/1/progress").json()["rows"]
+        inherited = next(r for r in rows if r["schedule_item_id"]==8)
+        assert inherited["technician"]=="Second PMT" and inherited["prior_technician"]=="Field Technician"
+        assert inherited["outstanding"][0]["technician"]=="Field Technician"
         with api_environment.connect() as conn:
             assert conn.scalars(text("""select id from fp_member.schedule_items
                 where pmt_schedule_run_id=1 and id<=10 and employee_id=2 order by id""")).all() == [8,9]

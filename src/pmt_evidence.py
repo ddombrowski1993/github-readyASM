@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from datetime import date
 from functools import lru_cache
+import json
 
 from sqlalchemy import inspect, select, text
 
@@ -98,7 +99,7 @@ def schedule_evidence(session, run, history, show_review=True):
 
     frame = get_current_active_pmt_schedule_rows(run["id"], include_completed=True,
                                                 deduplicate=False, session=session)
-    columns = "schedule_source schedule_item_id schedule_date sequence_number store_id store_number address city state status employee_id technician assigned_technician latitude longitude original_schedule_date".split()
+    columns = "schedule_source schedule_item_id schedule_date sequence_number store_id store_number address city state status employee_id technician assigned_pmt_employee_id assigned_technician latitude longitude original_schedule_date".split()
     rows = json_records(distinguish_technicians(frame).reindex(columns=columns))
     directory = Counter(store_number(n) for n in session.scalars(text("select store_number from stores")))
     visits = Counter(row["store_id"] for row in rows)
@@ -162,6 +163,14 @@ def schedule_evidence(session, run, history, show_review=True):
             reason = "Multiple visits need an explicit order link"
         row.pop("schedule_source", None)
         row.update(summarize(orders, reason))
+        periods = defaultdict(list)
+        for order in orders:
+            periods[order["release"] or "Unknown"].append(order)
+        row["periods"] = []
+        for month,group in sorted(periods.items()):
+            totals = summarize(group,reason)
+            row["periods"].append(dict(month=month,progress=totals["progress"],closed=totals["closed"],
+                                       eligible=totals["eligible"],open=totals["open"],unknown=totals["unknown"]))
         row["outstanding"] = []
         row["final_periods"] = sorted(finals.intersection(row["releases"])) if show_review else []
         for order in orders:
@@ -175,9 +184,59 @@ def schedule_evidence(session, run, history, show_review=True):
             if action and not show_review:
                 action = "Held for review"
             row["outstanding"].append({**order, "action":action} if action else order)
+        owner = row.pop("assigned_pmt_employee_id")
+        row["actions"] = sorted({o["action"] for o in row["outstanding"] if o.get("action")})
+        if row["open"] and (not owner or owner != row["employee_id"]):
+            row["actions"].append("Needs reassignment")
     linked = {store_number(row["store_number"]) for row in rows}
     unmatched = {key: evidence[key] for key in sorted(evidence) if key not in linked or directory[key] != 1}
     return rows, unmatched
+
+
+def visit_context(session, run, rows, today):
+    """Resolve dated and month-only obligations before any display filter is applied."""
+    from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status
+
+    monthly = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"),
+                             {"run":run["id"]}) == "Monthly store list only"
+    future = defaultdict(list)
+    origins = {}
+    if rows:
+        # Historical names come only from recorded departure decisions, never from today's roster.
+        for audit in session.execute(text("""
+            select record_id,description from audit_log
+            where action_type='PMT remaining work reassigned' and table_name='schedule_items'
+              and record_id=any(:ids) order by id
+        """),dict(ids=[r["schedule_item_id"] for r in rows])):
+            try:
+                event = json.loads(audit.description)
+                decision = event["decision"]
+                if event["run"]==run["id"] and decision["id"]==audit.record_id:
+                    origins.setdefault(audit.record_id,decision["technician"])
+            except (TypeError,ValueError,KeyError):
+                continue
+        for visit in session.execute(text("""
+            select i.id,i.store_id,i.schedule_date,i.status,r.id as run,r.schedule_mode,e.full_name
+            from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+            left join employees e on e.id=i.employee_id
+            where i.work_type='PMT' and lower(trim(r.status)) in ('published','imported','active','current')
+              and i.store_id=any(:ids) and i.schedule_date>=:start
+              and i.schedule_date between r.cycle_start and r.cycle_end
+            order by i.schedule_date,i.id
+        """),dict(ids=list({r["store_id"] for r in rows if r["store_id"]}),start=today.replace(day=1))):
+            unit = visit.schedule_mode=="Monthly store list only"
+            if (normalize_schedule_status(visit.status) in PMT_CANCELED_STATUSES | {"complete","completed"}
+                    or not unit and visit.schedule_date < today):
+                continue
+            future[visit.store_id].append(dict(id=visit.id,run=visit.run,technician=visit.full_name,
+                date=visit.schedule_date.isoformat()[:7 if unit else 10]))
+    for row in rows:
+        day = row["schedule_date"][:10]
+        row["prior_technician"] = origins.get(row["schedule_item_id"])
+        row["due"] = day[:7] <= today.isoformat()[:7] if monthly else day <= today.isoformat()
+        row["earlier"] = day[:7] < today.isoformat()[:7]
+        row["next_visit"] = next((v for v in future[row["store_id"]] if v["id"]!=row["schedule_item_id"]
+                                  and v["date"]>=day[:len(v["date"])]),None)
 
 
 def import_progress(session, snapshot_id):
@@ -216,7 +275,9 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
                                       date=day, stop=row["sequence_number"], visit=row["schedule_item_id"],
                                       progress=row["progress"], release=item.get("release"), wo=item.get("wo"),
                                       equipment=item.get("equipment"), outcome=item.get("status"),
-                                      reason=action or row["reason"], source=item.get("source", source["id"])))
+                                      reason=action or row["reason"], source=item.get("source", source["id"]),
+                                      prior_technician=row.get("prior_technician"), current_owner=row["assigned_technician"],
+                                      next_visit=(row.get("next_visit") or {}).get("date")))
     if not employee:
         for number, orders in unmatched.items():
             for item in sorted(orders.values(), key=lambda o: o["wo"]):
@@ -224,7 +285,7 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
                     groups["Unmatched to run"].append(dict(store=number, assignee=item["technician"],
                         release=item["release"], wo=item["wo"], equipment=item["equipment"],
                         outcome=item["status"], source=item["source"]))
-    context = (f"PMT #{run['id']} · {run['run_name']} · {source['cycle']} · {source['label']} · "
+    context = (f"PMT #{run['id']} · {run['run_name']} · Review {run['revision']} · {source['cycle']} · {source['label']} · "
                f"As of {source['date']} · {source['file']} #{source['id']} uploaded {source['uploaded'].isoformat(timespec='seconds')} · "
                f"Visits {start or run['cycle_start']} to {end or run['cycle_end']} · "
                + (f"Technician #{employee} · Unmatched records available in team report" if employee else
@@ -315,7 +376,7 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
         visits.append({**base,"orders":len(actionable)})
         for order in actionable:
             records.append({**base, "release":order["release"], "wo":order["wo"], "equipment":order["equipment"]})
-    context = (f"PMT #{run['id']} · {run['run_name']} · {source['label']} · {source['cycle']} · "
+    context = (f"PMT #{run['id']} · {run['run_name']} · Review {run['revision']} · {source['label']} · {source['cycle']} · "
                f"As of {source['date']} · {source['file']} #{source['id']} · "
                f"{start or run['cycle_start']} to {end or run['cycle_end']} · "
                f"{len(visits)} visits · {len(records)} orders · Original order preserved. Travel has not been recalculated.")

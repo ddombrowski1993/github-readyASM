@@ -2239,8 +2239,14 @@ def schedule_progress(request):
         if "dispatch" in params and not current:
             raise ApiError(409, "Refresh current evidence before preparing a route.")
         rows, unmatched = schedule_evidence(session, run, history, request.state.modules[modules.CARRYOVER])
+        from src.pmt_evidence import visit_context
+        visit_context(session,run,rows,date.today())
+        revision = sha256(json.dumps([run["id"],history[0]["id"],rows],sort_keys=True,default=str).encode()).hexdigest()[:16]
+        run = dict(run, revision=revision)
         if not any(key in params for key in ("format", "checklist", "dispatch")):
-            return safe_json(dict(sources=options, source=history[0], rows=rows, current=current))
+            return safe_json(dict(sources=options, source=history[0], rows=rows, current=current, revision=revision))
+        if params.get("revision") and params["revision"]!=revision:
+            raise ApiError(409,"The schedule or evidence changed. Refresh evidence before reviewing downloads.")
         try:
             start, end = workflows.date_range(params.get("start"), params.get("end"))
         except ValueError:
@@ -2248,6 +2254,11 @@ def schedule_progress(request):
         employee = params.get("employee")
         if employee and not any(str(r["employee_id"]) == employee and r["employee_id"] for r in rows):
             raise ApiError(400, "Choose a scheduled technician.")
+        timing = params.get("timing","")
+        if timing not in ("","due","earlier"):
+            raise ApiError(400,"Choose a valid visit period.")
+        if timing:
+            rows = [r for r in rows if r[timing]]
         if "dispatch" in params:
             context, tables, visits, excluded = dispatch_review(
                 session, run, history[0], rows, start, end, employee, date.today())

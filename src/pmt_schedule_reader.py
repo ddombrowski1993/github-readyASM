@@ -210,7 +210,7 @@ def get_current_active_pmt_schedule_rows(
         optional_filter_sql = f"\n          {optional_filter_sql}"
     run_status_filter = (
         "in ('snapshot','archived','historical')" if include_snapshot
-        else "not in ('deleted','snapshot','archived','historical')"
+        else "not in ('deleted','snapshot','archived','historical','superseded','void','voided','cancelled','canceled')"
     )
     df = read_query(
         f"""
@@ -233,11 +233,11 @@ def get_current_active_pmt_schedule_rows(
           and (
               (
                   :include_completed = true
-                  and coalesce(nullif(lower(trim(si.status)), ''), 'scheduled') not in ('cancelled','canceled','skipped','deleted','transferred','superseded','archived')
+                  and coalesce(nullif(lower(trim(si.status)), ''), 'scheduled') not in ('void','voided','cancelled','canceled','skipped','deleted','transferred','superseded','archived')
               )
               or (
                   :include_completed = false
-                  and coalesce(nullif(lower(trim(si.status)), ''), 'scheduled') not in ('completed','complete','cancelled','canceled','skipped','deleted','transferred','superseded','archived')
+                  and coalesce(nullif(lower(trim(si.status)), ''), 'scheduled') not in ('void','voided','completed','complete','cancelled','canceled','skipped','deleted','transferred','superseded','archived')
               )
           )
           and (r.cycle_start is null or date(si.schedule_date) >= date(r.cycle_start))
