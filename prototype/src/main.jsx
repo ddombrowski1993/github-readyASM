@@ -265,6 +265,7 @@ function App() {
     const parameters = new URLSearchParams({ page, workspace })
     if ((planPages.has(page) || servicePages.has(page)) && initialRun) parameters.set('run', initialRun)
     if (page === 'Published schedules' && route?.progress) {
+      if (route.progressView) viewHistory.current.set(entry,{page,workspace,run:initialRun,progressView:route.progressView})
       parameters.set('view','remaining')
       if (route.snapshot) parameters.set('snapshot',route.snapshot)
     }
@@ -367,6 +368,9 @@ function App() {
     if (allowed && requested.page==='PMT Monthly Scheduler' && ['download','resume'].includes(requested.view))
       setDrilldown({workspace:requested.workspace,view:requested.view})
     if (allowed && (planPages.has(requested.page) || servicePages.has(requested.page)) && /^[1-9]\d{0,9}$/.test(requested.run) && Number(requested.run) <= 2147483647) {
+      const saved = viewHistory.current.get(historyIndex.current)
+      const progressView = saved?.workspace===requested.workspace && saved.page===requested.page && saved.run===requested.run
+        ? saved.progressView : undefined
       setScheduleLink({workspace: requested.workspace, run: requested.run, history: requested.history,
         route: requested.page==='PMT Monthly Scheduler' && /^[1-9]\d{0,9}$/.test(requested.technician)
           && Number(requested.technician)<=2147483647 ? {
@@ -376,7 +380,7 @@ function App() {
           employee: /^[1-9]\d{0,8}$/.test(requested.technician) ? requested.technician : '',
           ...(requested.history ? {month: /^\d{4}-(0[1-9]|1[0-2])$/.test(requested.month) ? requested.month : ''}
             : {start: scheduleDate(requested.start), end: scheduleDate(requested.end),
-               progress: requested.view === 'remaining', report:requested.report, snapshot: /^[1-9][0-9]{0,9}$/.test(requested.snapshot) ? requested.snapshot : ''}),
+               progress: requested.view === 'remaining', progressView, report:requested.report, snapshot: /^[1-9][0-9]{0,9}$/.test(requested.snapshot) ? requested.snapshot : ''}),
         } : undefined})
     }
     setSession(current)
@@ -571,7 +575,7 @@ function App() {
           <ViewSchedule keepView={keepDirectory} key={workspace} workspace={workspace} role={session.user.role} navigate={navigate} onExpired={expire}
             initial={context} rememberView={rememberView} />
         </Suspense>}
-        {page === 'Published schedules' && <PublishedSchedules key={context?.searchId || workspace} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
+        {page === 'Published schedules' && <PublishedSchedules key={workspace+':'+entry} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
         {page === 'Areas & Maps' && <ServiceDrafts key={workspace}><WorkspaceMap navigate={navigate} workspace={workspace} role={session.user.role}
           initialLayer={context?.layer || context?.view} showCoverage={Boolean(context?.layer)} rememberView={rememberView} onExpired={expire} /></ServiceDrafts>}
         {page === 'equipment' && <EquipmentReporting navigate={navigate} key={context?.searchId || workspace} workspace={workspace} onExpired={expire}

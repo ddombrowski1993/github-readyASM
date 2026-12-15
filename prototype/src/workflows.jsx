@@ -837,13 +837,14 @@ function PublishedRoutes({ workspace, initialRun, selected, setSelected, route, 
 
 function ScheduleRun({ workspace, run, base, route, rememberRun, navigate, onExpired }) {
   const enabled=useEnabled()
+  const progressView = useRef(route?.progressView?.current || {})
   const [progress, setProgress] = useState(!!route?.progress && enabled('equipment'))
   const [snapshot, setSnapshot] = useState(route?.snapshot || '')
   const [report, setReport] = useState(route?.report || {})
   const [range, setRange] = useState({ start: route?.start || run.cycle_start, end: route?.end || run.cycle_end })
   const [technician, setTechnician] = useState(route?.employee || '')
   useEffect(() => {
-    rememberRun(run.id, false, { employee: technician, progress, snapshot, report,
+    rememberRun(run.id, false, { employee: technician, progress, progressView, snapshot, report,
       start: range.start === run.cycle_start ? '' : range.start,
       end: range.end === run.cycle_end ? '' : range.end })
   }, [run.id, run.cycle_start, run.cycle_end, range, technician, progress, snapshot, report, rememberRun])
@@ -910,7 +911,7 @@ function ScheduleRun({ workspace, run, base, route, rememberRun, navigate, onExp
         href={'/api/' + path + '?' + new URLSearchParams({ ...range, format, variant: 'route-report', employee: technician })}>
         <Download size={16} />{format === 'xlsx' ? 'Route workbook' : 'Route report PDF'}</a>)}</div>}
       {progress && published && enabled('equipment') ? <Suspense fallback={<Pending />}>
-        <RemainingWork run={run} path={path} range={range} employee={technician} snapshot={snapshot}
+        <RemainingWork viewRef={progressView} run={run} path={path} range={range} employee={technician} snapshot={snapshot}
           report={report} clearReport={() => setReport({})} setSnapshot={setSnapshot} navigate={navigate} onExpired={onExpired} />
       </Suspense> : <>
       {showMap && <Suspense fallback={<Pending />}>

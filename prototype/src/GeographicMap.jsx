@@ -60,7 +60,7 @@ function validColor(value) {
 
 export default function GeographicMap({
   warehouses = false, stores, targetFor, areas = [], routes = [], routeColors, describe, colorFor = () => '#2563eb', haloFor, title,
-  onSelection, selected = [], fitKey, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
+  onSelection, selected = [], fitKey, viewRef, onStore, onGeometry, geometrySeed, selectOnMarker = false, stopPopup = false, showMarkers = true,
   onLine, numberFor, bubbles, onBubble, bases = [], clusterStores = false, focusStores = false, clickTolerance,
 }) {
   const validBases = bases.filter(located)
@@ -334,12 +334,25 @@ export default function GeographicMap({
       const bounds = storeBounds()
       if (!focusStores) bounds.extend(layers.areas.getBounds())
       if (bounds.isValid()) {
+        const saved = !home.current && viewRef?.current.viewport
         home.current ??= bounds
-        fit(bounds)
+        if (saved) map.setView(saved.center,saved.zoom,{animate:false})
+        else fit(bounds)
       }
       activeFit.current = fitKey
     }
-  }, [bubbles, onBubble, routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
+  }, [viewRef, bubbles, onBubble, routeColors, diameter, targetFor, stores, areas, routes, describe, colorFor, haloFor, selected, fitKey, onStore, selectOnMarker, stopPopup, showMarkers, lineActive, numberFor, bases, clusterStores, zoom, focusStores, drawing, pair])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !viewRef) return
+    function rememberViewport() {
+      const {lat,lng}=map.getCenter()
+      viewRef.current.viewport={center:[lat,lng],zoom:map.getZoom()}
+    }
+    map.on('moveend',rememberViewport)
+    return ()=>{map.off('moveend',rememberViewport)}
+  },[viewRef])
 
   useEffect(() => {
     const map = mapRef.current

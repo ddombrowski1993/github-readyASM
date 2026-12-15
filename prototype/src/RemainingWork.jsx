@@ -10,9 +10,13 @@ const help = <>Use this view before a field visit. Choose a report and select a 
   For example, a store with 11 of 12 orders complete stays visible with the open order.
   Filters leave the published schedule, credit and original downloads unchanged. Check uncertain evidence before dispatch.</>
 
-function Visits({ rows, scope, fitKey, mode, source }) {
-  const [page, setPage] = useState(1)
-  const [id, setId] = useState(null)
+function Visits({ rows, scope, fitKey, mode, source, viewRef }) {
+  const prior = viewRef.current.source===source.id ? viewRef.current : null
+  const [page, setPage] = useState(prior?.page || 1)
+  const [id, setId] = useState(prior?.id ?? null)
+  useEffect(()=>{
+    Object.assign(viewRef.current,{source:source.id,page,id})
+  },[source.id,page,id,viewRef])
   const orderKey = (row, order) => row.store_id + '/' + order.wo
   const represented = new Set(rows.flatMap(row => row.outstanding.map(o => orderKey(row, o))))
   const visible = rows.filter(row => mode === 'Full schedule' || (mode === 'Completed') === (row.progress === 'Complete')
@@ -35,7 +39,7 @@ function Visits({ rows, scope, fitKey, mode, source }) {
     <p>{open.size} distinct open work order{open.size===1?'':'s'}</p>
     {outside.size>0 && <p role="status">↗ {outside.size} other {outside.size===1?'order':'orders'} at these stores outside the selected visits. Review separately. These orders are excluded from this route.</p>}
     <p>{Object.entries(badges).map(([key, badge]) => badge + ' ' + key).join('   ·   ')}</p>
-    <PmtSavedMap title="PMT equipment progress" rows={visible} scope={scope} fitKey={fitKey}
+    <PmtSavedMap viewRef={viewRef} title="PMT equipment progress" rows={visible} scope={scope} fitKey={fitKey}
       badges={badges} selected={selected ? [id] : []} onStore={select} />
     {selected && <div className="task-help" aria-live="polite">
       <strong>Store {selected.store_number} · {selected.store_progress || selected.progress}</strong>
@@ -123,9 +127,12 @@ function Checklist({ query, onExpired, stale }) {
   </>
 }
 
-export default function RemainingWork({ run, path, range, employee, onExpired, navigate, snapshot, setSnapshot, report, clearReport }) {
-  const [mode, setMode] = useState(report.previous?'Full schedule':'Remaining work')
-  const [timing,setTiming]=useState('')
+export default function RemainingWork({ viewRef, run, path, range, employee, onExpired, navigate, snapshot, setSnapshot, report, clearReport }) {
+  const [mode, setMode] = useState(viewRef.current.mode || (report.previous?'Full schedule':'Remaining work'))
+  const [timing,setTiming]=useState(viewRef.current.timing || '')
+  useEffect(()=>{
+    Object.assign(viewRef.current,{mode,timing})
+  },[viewRef,mode,timing])
   const [refresh, setRefresh] = useState(0)
   const filters = Object.fromEntries(Object.entries(report).map(([key,value])=>['report_'+key,value]))
   const { data, error } = useResource(path + '/progress?' + new URLSearchParams({snapshot,refresh,...filters}), onExpired)
@@ -202,7 +209,7 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
           <Checklist stale={stale} key={source.id + ':' + refresh} onExpired={onExpired}
             query={path + '/progress?' + new URLSearchParams({snapshot, ...filters, ...range, employee, timing, revision:data.revision, checklist:1})} />
           </div>
-          <Visits key={source.id} rows={rows} source={source} scope={data.rows} mode={mode} fitKey={run.id} />
+          <Visits viewRef={viewRef} key={source.id} rows={rows} source={source} scope={data.rows} mode={mode} fitKey={run.id} />
         </>}
         </div>
       </>}
