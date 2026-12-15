@@ -87,9 +87,10 @@ export default function DepartureReview({ workspace, run, effective, initial, na
           onChange={e => {reset();setEarlier(e.target.checked)}}/>Check earlier months</label>
         <Button variant={selected.length ? 'secondary':'primary'} disabled={busy || !employee} onClick={() => review([])}>Scan remaining work</Button>
       </div> : <Pending error={staff.error}/>}
-      {earlier && <p>Includes earlier published and imported PMT visits this year and the previous half-year cycle. Earlier runs are read-only here. Archived revisions and backlog are outside this scan.</p>}
+      {earlier && <p>Includes earlier published and imported PMT visits this year and the previous half-year cycle. Earlier runs are read-only here. Archived revisions are excluded.</p>}
       {error && <p role="alert">{error}</p>}
       {result && <>
+        {result.backlog && <Backlog rows={result.backlog} navigate={navigate}/>}
         <div className="filterbar">
           {['',...states].map(state => <Button key={state} disabled={busy} aria-pressed={filter===state}
             onClick={() => {setFilter(state);setHide(false);setPage(1)}}>{state || 'All visits'} · {state ? rows.filter(row => row.state === state).length : rows.length}</Button>)}
@@ -131,4 +132,26 @@ export default function DepartureReview({ workspace, run, effective, initial, na
       </>}
     </SectionActions>}
   </>
+}
+
+function Backlog({rows,navigate}) {
+  const [page,setPage]=useState(1)
+  const [query,find]=useState('')
+  const matches=rows.filter(r=>String(r.store).includes(query.trim()))
+  return <details>
+    <summary>Review open backlog · {rows.length} store and cycle groups</summary>
+    <p>Includes open records through the effective date for this technician and their scheduled stores.
+      Each group lists its original records. Reported orders and visits are possible matches.
+      This list adds no visits to the move count.</p>
+    <SearchBox placeholder="Find backlog store…" value={query} onChange={v=>{find(v);setPage(1)}}/>
+    {matches.slice((page-1)*25,page*25).map(r=><details key={r.id}>
+      <summary>Store {r.store} · {r.cycle} · {r.progress} · {r.references.length} records</summary>
+      <p>Current owner · {r.owner || 'Unassigned'}</p>
+      <p>Reported open orders · {r.orders.join(', ') || 'None confirmed'}</p>
+      <p>Scheduled visits · {r.visits.join(' / ') || 'None found in scan'}</p>
+      <Grid id="id" rows={r.references} columns={{id:'Backlog ID',month:'Original month',run:'Run',technician:'Backlog PMT',status:'Status',reason:'Reason'}}/>
+    </details>)}
+    {matches.length>25 && <Pager total={matches.length} page={page} setPage={setPage}/>}
+    <Button onClick={()=>navigate('Carryover & Backlog')}>Open Carryover &amp; Backlog</Button>
+  </details>
 }

@@ -15,7 +15,43 @@ from src.react_undo import track_schedule_changes
 from src.territory_assignments import employee_role_matches
 
 
-def departure_review(session, run, departing, effective, selected, withdraw=(), earlier=False):
+def backlog_review(session, departing, start, end, by_store, evidence, directory):
+    """Keep unresolved backlog references separate from scheduled visits and dispatch totals."""
+    from src.pmt_schedule_writes import PMT_BACKLOG_OPEN_STATUSES
+    related = {store for (store,_),group in by_store.items()
+               if any(v.employee_id==departing for v in group)}
+    groups = {}
+    for b in session.execute(text("""
+        select b.id, b.store_id, b.cycle_start, b.pmt_schedule_run_id as run, b.status, b.reason,
+               s.store_number, a.full_name as owner, e.full_name as technician
+        from pmt_schedule_backlog b
+        left join pmt_schedule_runs r on r.id=b.pmt_schedule_run_id
+        left join stores s on s.id=b.store_id
+        left join employees a on a.id=s.assigned_pmt_employee_id
+        left join employees e on e.id=b.employee_id
+        where b.cycle_start between :first and :last and b.status=any(:statuses)
+          and (b.employee_id=:employee or b.store_id=any(cast(:related as integer[])))
+          and (b.pmt_schedule_run_id is null or lower(trim(r.status)) in ('published','current','active','imported'))
+        order by b.cycle_start,b.id
+    """),dict(first=start,last=end,employee=departing,related=list(related),statuses=PMT_BACKLOG_OPEN_STATUSES)).mappings():
+        cycle = cycle_for(b.cycle_start)
+        key = b.store_id,cycle
+        if key not in groups:
+            number = store_number(b.store_number)
+            matches = evidence.get((cycle,number),[]) if number and directory[number]==1 else []
+            items = list(matches[0][1].values()) if len(matches)==1 and not matches[0][2] else []
+            visits = by_store.get(key,[])
+            groups[key] = dict(id=b.id,store=b.store_number,cycle=cycle,owner=b.owner,
+                               progress=summarize(items)["progress"],
+                               orders=sorted(o["wo"] for o in items if o["status"] in OPEN),
+                               visits=[f"#{v.id} · {v.schedule_date} · {v.technician}" for v in visits],
+                               references=[])
+        groups[key]["references"].append(dict(id=b.id,month=b.cycle_start.strftime("%Y-%m"),
+                                               run=b.run,technician=b.technician,status=b.status,reason=b.reason))
+    return list(groups.values())
+
+
+def departure_review(session, run, departing, effective, selected, withdraw=(), earlier=False, *, carryover=False):
     year = run.cycle_start.year
     start, end = date(year, 1, 1), date(run.cycle_end.year, 12, 31)
     if earlier and run.cycle_start.month <= 6:
@@ -66,6 +102,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         holds[history[0]["id"]] = action_labels(session, history[0])[1]
         for number, items in orders.items():
             evidence[history[0]["cycle"], number].append((history[0]["id"], items, incomplete))
+    backlog = (backlog_review(session,departing,start,min(end,effective),by_store,evidence,directory)
+               if earlier and carryover else None)
     targets = published_targets(run.notes)
     unavailable = defaultdict(list)
     for employee, first, final in session.execute(text("""
@@ -121,7 +159,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
             state = "Completed"
         elif any(holds.get(source, {}).get((store,o["release"],o["wo"])) == "Deferred"
                  for o in items.values() if o["status"] in OPEN):
-            state, reason = "Deferred", "Review deferred orders before moving this visit"
+            state, reason = (("Deferred", "Review deferred orders before moving this visit")
+                             if carryover else ("Missing evidence","Hold for review"))
         elif any(o.get("reopened") or (old.store_id, o["release"], o["wo"]) in holds.get(source, {})
                  for o in items.values() if o["status"] in OPEN):
             state = "Missing evidence"
@@ -198,10 +237,10 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
     if len(changes) != len(selected) + len(withdraw):
         raise ValueError("The selected visits no longer fit or need review. Scan again.")
     survivors = {c["survivor"] for c in changes}
-    signature = sha256(json.dumps([session.scalar(text("select current_schema()")), run.id, departing, effective, earlier, reviewed, [s["id"] for s in options],
+    signature = sha256(json.dumps([session.scalar(text("select current_schema()")), run.id, departing, effective, earlier, backlog, reviewed, [s["id"] for s in options],
                                    [(r.id, r.updated_at, r.run_version) for r in stops if r.run == run.id or r.id in survivors]],
                                   default=str,sort_keys=True).encode()).hexdigest()
-    return dict(rows=reviewed, changes=changes, signature=signature)
+    return dict(rows=reviewed, changes=changes, signature=signature,backlog=backlog)
 
 
 def apply_departure(session, run, review, actor, effective):

@@ -14750,6 +14750,12 @@ def test_departure_ten_obligations(api_environment):
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
 def test_departure_browser(api_environment, monkeypatch):
     seed_departure(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            insert into fp_member.pmt_schedule_backlog(employee_id,store_id,cycle_start,status,reason,created_at,updated_at)
+            values (1,8,'2034-11-01','Not Scheduled','No room',now(),now()),
+                   (1,8,'2034-12-01','Overdue','Recheck',now(),now())
+        """)
     run_browser_workflow(monkeypatch, "departure.cjs")
 
 
@@ -14972,6 +14978,44 @@ def test_rebuild_evidence_guards(api_environment):
         assert client.post(compare,json={**payload,"apply":True}).status_code == 409
         with api_environment.connect() as conn:
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 5
+
+
+def test_departure_backlog(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_departure(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into pmt_schedule_backlog(employee_id,store_id,cycle_start,status,reason,created_at,updated_at)
+            values (1,8,'2034-11-01','Not Scheduled','No room',now(),now()),
+                   (1,8,'2034-12-01','Overdue','Recheck',now(),now()),
+                   (2,8,'2035-01-01','Not Completed','Reassigned',now(),now()),
+                   (1,8,'2035-01-01','Scheduled','Resolved',now(),now()),
+                   (1,8,'2035-06-01','Overdue','Future period',now(),now())
+        """)
+    origin="https://field-planner.example.test"
+    path="/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        scope=dict(employee=1,effective="2035-02-03",selected=[8])
+        assert client.post(path,json=scope).json()["backlog"] is None
+        scope["earlier"]=True
+        preview=client.post(path,json=scope).json()
+        old,current=preview["backlog"]
+        assert [r["month"] for r in old["references"]]==["2034-11","2034-12"]
+        assert not old["orders"] and not old["visits"]
+        assert current["orders"]==["fixture-8"] and len(current["references"])==len(current["visits"])==1
+        assert len(preview["rows"])==10 and len(preview["changes"])==1
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pmt_schedule_backlog set status='Scheduled' where status='Overdue'")
+        assert client.post(path,json=dict(scope,confirm=True,signature=preview["signature"])).status_code==409
+        with api_environment.begin() as conn:
+            conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
+                         {"v":'{"Carryover & Backlog":false}'})
+        hidden=client.post(path,json=scope)
+        assert hidden.json()["backlog"] is None and "No room" not in hidden.text
 
 
 def test_departure_previous_cycle(api_environment):
