@@ -86,6 +86,8 @@ def revision(session, review, data, actor):
     if issue:
         raise TerritoryConflict(issue)
     if carry_forward:
+        if row["next_cycle_visits"] and not correction:
+            raise TerritoryConflict("Review the next cycle visits before scheduling another return.")
         destination_info = next(d for d in review["destinations"] if d["id"] == run.id)
         if (day > destination_info["end"] or target and not correction
                 or not correction and data.get("carry_forward") is not True):

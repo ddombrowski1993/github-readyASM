@@ -22,6 +22,12 @@ const assert = require('node:assert/strict')
     await p.getByText(/^Final · Full regional snapshot · East/).waitFor()
     await p.locator('summary').filter({hasText:'Store 102 · Scheduled but unfinished'}).tap()
     await p.getByText(/Original 2027-01 · Scheduled 2027-01 · Owner/).filter({visible:true}).waitFor()
+    const conflict = !!process.env.FIELD_PLANNER_NEXT_CONFLICT
+    if (conflict) {
+      await p.getByText(/Next release cycle · These visits do not confirm/).filter({visible:true}).waitFor()
+      await p.getByText(/Published run #3 · Visit #.*2027-07 · Second PMT/).filter({visible:true}).waitFor()
+      assert.equal(await field('Review decision').locator('option[value="Combine"]').count(),0)
+    }
     await field('Review decision').selectOption('Deferred')
     await field('Reason').fill('Repair pending')
     await field('Responsible person').fill('Manager')
@@ -43,6 +49,16 @@ const assert = require('node:assert/strict')
     await field('Return schedule').selectOption('3')
     const later = !!process.env.FIELD_PLANNER_NEXT_CYCLE
     await field('Return month').fill(later?'2027-07':'2027-04')
+    if (conflict) {
+      await p.getByText(/Another visit or draft blocks/).waitFor()
+      assert(await button('Preview schedule revision').isDisabled())
+      await field('Return schedule').selectOption('1')
+      await field('Return month').fill('2027-03')
+      assert(await button('Preview schedule revision').isEnabled())
+      await button('Preview schedule revision').click()
+      await p.getByText('Source run #1 · Revises published run #1').waitFor()
+      return
+    }
     if (later) await p.getByText(/Next cycle · Only the approved/).waitFor()
     await button('Preview schedule revision').click()
     await p.getByText('Outstanding orders only · PM-2-12').waitFor()

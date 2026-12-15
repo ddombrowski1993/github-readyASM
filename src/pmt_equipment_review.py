@@ -111,7 +111,10 @@ def review_data(session, run, identifier, month):
     counts = Counter(r["store_id"] for r in schedule if r["covered"])
     targets = {}
     linked_targets = {d.details.get("target") for d in decisions.values() if d.details.get("applied")}
+    release_end = date(month.year,6,30) if month.month<=6 else date(month.year,12,31)
+    next_end = date(month.year,12,31) if month.month<=6 else date(month.year+1,6,30)
     future = defaultdict(list)
+    next_cycle = defaultdict(list)
     for visit in session.execute(text("""
         select i.id, i.store_id, i.status, i.schedule_date, i.employee_id, i.schedule_source,
                e.full_name, e.active, r.id as run, r.status as state, r.schedule_mode
@@ -125,6 +128,10 @@ def review_data(session, run, identifier, month):
             if cycle_for(visit.schedule_date) == source["cycle"] or visit.id in linked_targets:
                 future[visit.store_id].append(visit)
                 targets[visit.id] = visit
+            elif release_end < visit.schedule_date <= next_end:
+                # A recurrence can block another stop without covering the older orders.
+                next_cycle[visit.store_id].append(dict(id=visit.id, run=visit.run, date=visit_date(visit),
+                    technician=visit.full_name, status=visit.status, state=visit.state.strip()))
     backlog = set(session.scalars(text("""
         select store_id from pmt_schedule_backlog where pmt_schedule_run_id=:run and status='Not Scheduled'
     """), {"run":run["id"]}))
@@ -214,7 +221,7 @@ def review_data(session, run, identifier, month):
         due = prior.details.get("review_date") if prior else None
         rows.append(dict(**summary, store_id=store, store=stop["store_number"], technician=stop["technician"],
                          owner=stop["assigned_technician"], visit=stop["schedule_item_id"], scheduled=day,
-                         original=original, monthly=stop["monthly"],
+                         original=original, monthly=stop["monthly"], next_cycle_visits=next_cycle[store],
                          released=len(items), orders=orders, outstanding=outstanding,
                          unknown_orders=[o["wo"] for o in items if o["status"] in ("Missing","Other","Check identity")],
                          reopened=sum(bool(o.get("reopened")) for o in outstanding),
@@ -262,8 +269,6 @@ def review_data(session, run, identifier, month):
         warnings.append("Source validation needs review.")
     revision = sha256(json.dumps([run,source,period,rows,history,unmatched,sorted(backlog),sorted(v.id for v in finals.values()),group[0]["id"]],
                                  default=str,sort_keys=True).encode()).hexdigest()
-    release_end = date(month.year,6,30) if month.month<=6 else date(month.year,12,31)
-    next_end = date(month.year,12,31) if month.month<=6 else date(month.year+1,6,30)
     destinations = [dict(id=r.id,name=r.run_name,monthly=r.schedule_mode=="Monthly store list only",
                          start=r.cycle_start,end=min(r.cycle_end,next_end)) for r in session.execute(text("""
         select id,run_name,schedule_mode,cycle_start,cycle_end from pmt_schedule_runs
@@ -342,9 +347,15 @@ def export_review(review):
                              reason=prior.get("reason") or r["reason"], responsible=prior.get("responsible"),
                              review_date=prior.get("review_date"), actor=r["actor"],
                              destination=(prior.get("applied") or {}).get("run"), target=prior.get("target")))
-    return context, {
+    tables = {
         "Remaining orders": pd.DataFrame(rows, columns="store original technician owner decision wo equipment reason responsible review_date actor destination target".split()),
         "Decision history": pd.DataFrame(review["history"], columns="recorded actor action snapshot run store orders reason responsible review_date target destination".split()),
         "Unmatched": pd.DataFrame(review["unmatched"], columns=["store", "wo", "equipment", "status","category","run","date"]),
         "Release totals": pd.DataFrame([{k:review["totals"][k] for k in ("closed","eligible","open","cancelled","unknown","completion")}]),
     }
+    upcoming = [dict(store=r["store"], **visit) for r in review["rows"] if r["decision"] != "Complete"
+                for visit in r["next_cycle_visits"]]
+    if upcoming:
+        tables["Next cycle visits"] = pd.DataFrame(upcoming).drop_duplicates().rename(
+            columns={"id":"visit", "state":"run status", "status":"visit status"})
+    return context, tables

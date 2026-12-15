@@ -15895,6 +15895,24 @@ def test_final_review_month_cutoff_and_annual_recurrence(api_environment):
         state = client.get(path).json()
         monthly, = [r for r in state["rows"] if r["store_id"] == 2]
         assert monthly["category"] == "Future visit" and monthly["orders"] == ["PM-2-12"]
+        assert [v["date"] for v in monthly["next_cycle_visits"]] == ["2027-07-02"]
+        assert not monthly["visits"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                set local search_path=fp_member;
+                insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-07-03',2,2,2,1,'PMT','Canceled',false,now(),now()),
+                       (1,'2027-07-04',3,2,2,1,'PMT','Superseded',false,now(),now()),
+                       (1,'2027-07-05',4,2,2,1,'Calibration','Scheduled',false,now(),now()),
+                       (1,'2027-07-06',5,2,2,2,'PMT','Scheduled',false,now(),now()),
+                       (1,'2028-01-01',6,2,2,1,'PMT','Scheduled',false,now(),now())
+            """)
+        state = client.get(path).json()
+        recurring = next(r for r in state["rows"] if r["store_id"] == 2)
+        assert [(v["state"],v["date"]) for v in recurring["next_cycle_visits"]] == [
+            ("Published","2027-07-02"), ("Draft","2027-07-06")]
+        assert recurring["orders"] == ["PM-2-12"] and not recurring["visits"]
         dated, = [r for r in state["rows"] if r["store_id"] == 3]
         assert dated["category"] == "Scheduled but unfinished"
         other, = dated["visits"]
@@ -16028,7 +16046,12 @@ def test_next_cycle_return_browser(api_environment, monkeypatch):
     run_return_review_browser(api_environment, monkeypatch, later=True)
 
 
-def run_return_review_browser(api_environment, monkeypatch, *, later):
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_next_cycle_conflict_browser(api_environment, monkeypatch):
+    run_return_review_browser(api_environment, monkeypatch, later=True, conflict=True)
+
+
+def run_return_review_browser(api_environment, monkeypatch, *, later, conflict=False):
     seed_review(api_environment)
     install_review(api_environment)
     with api_environment.begin() as conn:
@@ -16051,7 +16074,12 @@ def run_return_review_browser(api_environment, monkeypatch, *, later):
                 update schedule_items set schedule_date='2027-07-01' where pmt_schedule_run_id=3
             """)
             monkeypatch.setenv("FIELD_PLANNER_NEXT_CYCLE","1")
+        if conflict:
+            conn.exec_driver_sql("update schedule_items set store_id=2 where pmt_schedule_run_id=3")
+            monkeypatch.setenv("FIELD_PLANNER_NEXT_CONFLICT","1")
     run_browser_workflow(monkeypatch, "final_review.cjs")
+    if conflict:
+        return
     seed_closed_correction(api_environment)
     run_browser_workflow(monkeypatch, "return_correction.cjs")
 
@@ -16468,7 +16496,19 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
             scope["carry_forward"]=True
             with api_environment.begin() as conn:
                 conn.exec_driver_sql("update fp_member.schedule_items set store_id=2 where pmt_schedule_run_id=3")
+            conflict = client.get(path).json()
+            held = next(r for r in conflict["rows"] if r["store_id"] == 2)
+            assert held["decision"] == "Approved carryover" and not held["visits"]
+            upcoming, = held["next_cycle_visits"]
+            assert (upcoming["run"], upcoming["date"], upcoming["technician"], upcoming["state"]) == (
+                3, "2027-07", "Second PMT", "Published")
+            assert conflict["revision"] != scope["revision"]
+            download = client.get(path+"&format=xlsx&review="+conflict["parts"]["review"])
+            assert download.is_success
+            sheet = load_workbook(BytesIO(download.content))["Next cycle visits"]
+            assert list(sheet.values)[5][:5] == ("102", upcoming["id"], 3, "2027-07", "Second PMT")
             assert client.post(revision,json=scope).status_code == 409
+            assert client.post(revision,json=dict(scope,revision=conflict["revision"])).status_code == 409
             with api_environment.begin() as conn:
                 conn.exec_driver_sql("update fp_member.schedule_items set store_id=5 where pmt_schedule_run_id=3")
         if dated:

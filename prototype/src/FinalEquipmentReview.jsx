@@ -103,7 +103,11 @@ function Review({ navigate, path, onExpired }) {
       <p>{r.technician} · Original {r.monthly ? r.original.slice(0,7) : r.original} · Scheduled {r.monthly ? r.scheduled.slice(0,7) : r.scheduled} · Owner {r.owner || 'unassigned'}</p>
       <p>{r.released} released · {r.cancelled} canceled · {r.reopened} reopened · {r.reason || r.category}</p>
       {r.visits.map(v => <p key={v.id}>Run #{v.run} · Visit #{v.id} · {v.date} · {v.technician} · {v.status}</p>)}
-      <p>{!r.visits.length && 'No later visit found. '}Extra travel estimate unavailable.</p>
+      {!!r.next_cycle_visits.length && <>
+        <p>Next release cycle · These visits do not confirm coverage of {data.period} orders. Drafts are for review only.</p>
+        {r.next_cycle_visits.map(v => <p key={v.id}>{v.state} run #{v.run} · Visit #{v.id} · {v.date} · {v.technician || 'Unassigned'} · {v.status}</p>)}
+      </>}
+      <p>{!r.visits.length && !r.next_cycle_visits.length && 'No later PMT visit found through the next release cycle. '}Extra travel estimate unavailable.</p>
       {r.outstanding.map(o => <p key={o.wo}>{o.wo} · {o.equipment} · {o.status} · Report #{o.source} as of {source.date}</p>)}
       {!!r.unknown_orders.length && <p>Check evidence for {r.unknown_orders.join(', ')}</p>}
       {r.previous && <p>Last review by {r.actor} · {r.previous.reason} {r.previous.responsible} {r.previous.review_date}</p>}
@@ -160,6 +164,7 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
   const route=data.destinations.find(d=>String(d.id)===destination)
   const monthly=route?.monthly
   const carryForward = !!month && month.slice(0,7)>data.release_end.slice(0,7)
+  const blocked = carryForward && row.next_cycle_visits.length > 0
   const [preview,setPreview] = useState(null)
   const [confirmed,setConfirmed] = useState(false)
   const [error,setError] = useState('')
@@ -196,9 +201,10 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
     {!combine && !data.destinations.length && <p>No published schedule covers a later date in this or the next release cycle.</p>}
     {!combine && route && <label>{monthly?'Return month':'Return date'} <input type={monthly?'month':'date'} max={monthly?route.end.slice(0,7):route.end}
       value={month} disabled={busy || !!plan} onChange={e => setMonth(e.target.value)} /></label>}
-    {carryForward && <p role="alert">Next cycle · Only the approved {data.period} orders will carry forward. Check the original report separately for this return. Any competing visit blocks the revision.</p>}
+    {blocked && <p role="alert">Another visit or draft blocks a separate return next cycle. Review the visits above or choose an eligible date in this cycle.</p>}
+    {carryForward && !blocked && <p role="alert">Next cycle · Only the approved {data.period} orders will carry forward. Check the original report separately for this return. Any competing visit blocks the revision.</p>}
     {error && <p role="alert">{error}</p>}
-    {!plan ? <Button disabled={busy || (!combine && !month) || (correction && !reason.trim())} onClick={() => revise(false)}>Preview schedule revision</Button> : <>
+    {!plan ? <Button disabled={busy || blocked || (!combine && !month) || (correction && !reason.trim())} onClick={() => revise(false)}>Preview schedule revision</Button> : <>
       <p>Source run #{plan.source_run} · Revises published run #{plan.run}</p>
       <p>{correction ? correction+' · Visit #'+row.previous.target : plan.existing ? 'Add to visit #' + plan.existing : 'Add one return'} · {plan.technician} · {plan.monthly?plan.date.slice(0,7):plan.date} · Stop {plan.stop}</p>
       <p>{plan.correction ? 'Resolved orders' : 'Outstanding orders only'} · {plan.orders.join(', ')}</p>
