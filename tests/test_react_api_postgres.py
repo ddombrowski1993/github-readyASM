@@ -5638,6 +5638,93 @@ def test_pmt_outside_period_and_plan_cleanup(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where work_type='Calibration'")) == 1
 
 
+def test_pmt_manual_dispatch_rechecks_cycle_and_drafts(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    def seed(sql):
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("set local search_path=fp_member; " + sql)
+
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-manage/1"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        version = client.get(base).json()["version"]
+        def request_edit(status, day="2027-01-11", order=1, signature=None):
+            body = dict(version=version, edits=[dict(id=1,date=day,status=status,sequence=order)])
+            if signature:
+                body.update(signature=signature, confirm=True)
+            return client.post(base + ("/save" if signature else "/review"), json=body)
+
+        review = request_edit("Rain Delay")
+        assert review.is_success, review.text
+        seed("""
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-04-05',1,1,2,'PMT','Scheduled',false,now(),now())
+        """)
+        stale = request_edit("Rain Delay", signature=review.json()["signature"])
+        assert stale.status_code == 409 and "2027-04" in stale.text
+        for status in ("Needs Rescheduled","Rescheduled","Not Completed","Rain Delay","Scheduled"):
+            conflict = request_edit(status)
+            assert conflict.status_code == 409 and "Store 101" in conflict.text
+        assert request_edit("Rescheduled","2027-01-10").status_code == 409
+        assert request_edit("Rain Delay","2027-01-10",2).status_code == 409
+        assert request_edit("Completed","2027-01-10").is_success
+        seed("update schedule_items set status='Completed' where employee_id=2")
+        assert request_edit("Scheduled").status_code == 409
+        seed("update schedule_items set status='Cancelled' where employee_id=2")
+        review = request_edit("Not Completed")
+        assert review.is_success, review.text
+        seed("""
+            insert into public.app_metadata(metadata_key,metadata_value,updated_at)
+            values ('hybrid.pmt.route.2.3','{"coverage":[[1,"2027 H1"]]}',now())
+        """)
+        stale = request_edit("Not Completed", signature=review.json()["signature"])
+        assert stale.status_code == 409 and "competing saved route draft" in stale.text
+        for status in ("Rain Delay","Not Completed","Needs Rescheduled"):
+            assert request_edit(status).status_code == 409
+            assert request_edit(status,"2027-01-10").is_success
+        assert client.get(base).json()["version"] == version
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs")) == 2
+
+
+def test_pmt_manual_recurring_moves_keep_distinct_cycles(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update pmt_schedule_runs set cycle_end='2027-12-31', months=12 where id=1;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-07-06',1,1,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-02-01',1,1,2,null,'Brand Enhancement','Scheduled',false,now(),now())
+        """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-manage/1"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        body = dict(version=client.get(base).json()["version"], edits=[
+            dict(id=1,date="2027-02-01",sequence=1,status="Rescheduled"),
+            dict(id=2,date="2027-08-02",sequence=1,status="Rescheduled")])
+        review = client.post(base + "/review", json=body)
+        assert review.is_success, review.text
+        body.update(confirm=True,signature=review.json()["signature"])
+        saved = client.post(base + "/save", json=body)
+        assert saved.is_success, saved.text
+        assert saved.json() == {"updated":2,"removed":0,"snapshots":1}
+        assert [r["schedule_date"] for r in client.get(base).json()["rows"]] == ["2027-02-01","2027-08-02"]
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""
+                select original_schedule_date, schedule_date from fp_member.schedule_items
+                where pmt_schedule_run_id=1 order by id
+            """)).all() == [(date(2027,1,10),date(2027,2,1)), (date(2027,7,6),date(2027,8,2))]
+
+
 def test_pmt_cross_month_moves_check_final_coverage(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

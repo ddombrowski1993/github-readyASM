@@ -884,7 +884,7 @@ def change(session, run_id, data, actor, *, save):
         raise ValueError("Make a change before reviewing this plan.")
     if len({available[edit["id"]]["employee_id"] for edit in edits}) != 1:
         raise ValueError("Edit one technician’s route at a time.")
-    _validate_changes(session, current, updates, removals)
+    placements = _validate_changes(session, current, updates, removals)
     proposed = []
     replaced = set(removals)
     for update in updates:
@@ -897,8 +897,7 @@ def change(session, run_id, data, actor, *, save):
     issues = route_holds(session, current["schedule_mode"], available[edits[0]["id"]]["employee_id"], proposed, replaced)
     if issues:
         raise TerritoryConflict(" | ".join(issues[:10]))
-    revision = require_clear(session,[(available[u["schedule_item_id"]]["store_id"],u["schedule_date"])
-        for u in updates if u["status"] in ("Scheduled","Rescheduled")])
+    revision = require_clear(session, placements)
     signature = _version([revision, current["version"], preview, [u["schedule_date"].isoformat() for u in updates]])
     if not save:
         return {"rows": preview, "signature": signature}
@@ -925,7 +924,8 @@ def change(session, run_id, data, actor, *, save):
 
 def _validate_changes(session, current, updates, removals):
     changes = {row["schedule_item_id"]: row for row in updates}
-    positions, moved = {}, {}
+    positions, cycles = {}, {}
+    withdrawn = set(removals)
     for row in current["rows"]:
         identifier = row["schedule_item_id"]
         if identifier in removals or not row["editable"]:
@@ -935,19 +935,26 @@ def _validate_changes(session, current, updates, removals):
         order = row["sequence_number"]
         if edit:
             if edit["status"] in ("Cancelled", "Skipped"):
+                withdrawn.add(identifier)
                 continue
-            next_month = edit["schedule_date"].isoformat()[:7]
-            if month != next_month:
-                if row["store_id"] in moved:
-                    raise TerritoryConflict("Review multiple changes to the same store separately.")
-                moved[row["store_id"]] = (edit["schedule_date"],identifier)
-            month, order = next_month, edit["sequence_number"]
+            day = edit["schedule_date"]
+            moved = day.isoformat() != row["schedule_date"] or order != edit["sequence_number"]
+            # Recording an outcome in place does not dispatch a new visit.
+            if moved or edit["status"] in ("Scheduled", "Rescheduled"):
+                cycle = cycles.setdefault(reader.release_bounds(day), {})
+                if row["store_id"] in cycle:
+                    raise TerritoryConflict("Review multiple changes to the same store in one release cycle separately.")
+                cycle[row["store_id"]] = (day, identifier)
+            month, order = day.isoformat()[:7], edit["sequence_number"]
         key = (row["employee_id"], month, order)
         if key in positions and (identifier in changes or positions[key] in changes):
             raise ValueError(f"Two stops share position {order} in {month}. Review the route order.")
         positions[key] = identifier
-    if moved:
-        dates = {store:pair[0] for store,pair in moved.items()}
-        others = competing(session, dates, [*removals,*(pair[1] for pair in moved.values())])
+    placements = []
+    for cycle in cycles.values():
+        dates = {store: day for store, (day, _) in cycle.items()}
+        placements.extend(dates.items())
+        others = competing(session, dates, withdrawn | {identifier for _, identifier in cycle.values()})
         for item in sorted(others,key=lambda r:r["schedule_date"].strftime("%Y-%m") != dates[r["store_id"]].strftime("%Y-%m")):
             raise TerritoryConflict(f"Store {item['store_number']} already has PMT work in {item['schedule_date']:%Y-%m} on {item['saved_schedule']}.")
+    return placements
