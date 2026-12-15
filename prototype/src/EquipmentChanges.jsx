@@ -9,12 +9,12 @@ const rate = (done,total) => total ? done/total : null
 const points = value => (value>0?'+':'')+value.toFixed(1)+' pp'
 const dates = source => source.file + ' #' + source.id + ' · As of ' + source.date + ' · Uploaded ' + new Date(source.imported_at).toLocaleString()
 
-function Detail({ path, onExpired, map }) {
-  const [page, setPage] = useState(1)
+function Detail({ path, onExpired, map, initialPage }) {
+  const [page, setPage] = useState(initialPage || 1)
   const {data,error} = useResource(path + '&page=' + page, onExpired)
   return !data ? <Pending error={error}/> : <>
     <p>{data.label} · {data.total} order{data.total===1?'':'s'} across {data.stores} identified store{data.stores===1?'':'s'}. Absent means the report did not contain the order.</p>
-    {data.stores>0 && map}
+    {data.stores>0 && map && map(page)}
     <Grid rows={data.rows.map(row=>({...row, earlier_portfolio:row.earlier_portfolio?'Yes':'No',
       later_portfolio:row.later_portfolio?'Yes':'No'}))} id="wo" columns={{store:'Store',wo:'Order',equipment:'Equipment',release:'Release',
       ...(data.label==='Portfolio' && {earlier_portfolio:'In earlier portfolio',later_portfolio:'In later portfolio'}),
@@ -25,20 +25,21 @@ function Detail({ path, onExpired, map }) {
   </>
 }
 
-export default function EquipmentChanges({ data, path, previous, current, onExpired, mapLink }) {
-  const [measure,setMeasure] = useState('Work orders')
-  const [more,setMore] = useState(false)
+export default function EquipmentChanges({ initial, data, path, previous, current, onExpired, mapLink }) {
+  const [measure,setMeasure] = useState(initial?.measure || 'Work orders')
+  const [more,setMore] = useState(initial?.more || false)
   const [perspective,setPerspective] = useState('Assigned workload')
-  const [order,setOrder] = useState('')
-  const [detail,setDetail] = useState('')
-  const [name,setName] = useState('')
+  const [order,setOrder] = useState(initial?.order || '')
+  const [detail,setDetail] = useState(initial?.detail || '')
+  const [name,setName] = useState(initial?.name || '')
+  const results = {measure, more, order, name}
   const stores = measure === 'Stores'
   const counts = {added:'Added',missing:'Missing',incoming:'Transferred in',outgoing:'Transferred out',
     reopened:'Reopened',cancelled:'Cancelled',unknown:'Unknown',uncertain:'Check identity',unlocated:'Missing store number'}
   const detailHeading = React.useRef(null)
   useEffect(()=>{if(detail)detailHeading.current?.focus()},[detail])
   const days = (Date.parse(current.date)-Date.parse(previous.date))/86400000
-  const [search,setSearch] = useState('')
+  const [search,setSearch] = useState(initial?.name?.trim() || '')
   useEffect(() => {
     const timer = setTimeout(() => setSearch(name.trim()),300)
     return () => clearTimeout(timer)
@@ -128,9 +129,11 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
           {stores && ' Store results include other technicians’ orders at the selected stores.'}</p>}
         <Button onClick={()=>setDetail('')}>Close order details</Button>
         <Detail key={JSON.stringify(detail)} path={path+'&'+new URLSearchParams(detail.selection)} onExpired={onExpired}
-          map={detail.selection.assignment && mapLink && mapLink({...detail.selection,previous:String(previous.id)})}/>
+          initialPage={detail.page}
+          map={detail.selection.assignment && mapLink && (page => mapLink({...detail.selection,previous:String(previous.id)},
+            {...results, detail:{...detail, page}}))}/>
       </>}
-      {!detail && !name.trim() && mapLink && mapLink({})}
+      {!detail && !name.trim() && mapLink && mapLink({}, results)}
     </>}
   </SectionActions>
 }

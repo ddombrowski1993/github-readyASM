@@ -171,6 +171,8 @@ function App() {
   const viewHistory = React.useRef(new Map())
   const keepDirectory = useCallback(value=>viewHistory.current.set(entry,value),[entry])
   function newEntry() {
+    // A new departure from reporting supersedes the previous map drill-down.
+    if (page === 'equipment') viewHistory.current.delete(historyIndex.current)
     for (const id of viewHistory.current.keys()) {
       if (id>historyIndex.current || id<historyIndex.current-50) viewHistory.current.delete(id)
     }
@@ -308,7 +310,11 @@ function App() {
     if (allowed && requested.page==='equipment' && /^[1-9]\d{0,9}$/.test(requested.snapshot)
         && Number(requested.snapshot)<=2147483647) {
       const {technician, ...filters} = requested.report
-      setDrilldown({workspace:requested.workspace, snapshot:requested.snapshot, view:requested.view, filters, overviewTech:technician})
+      const saved = viewHistory.current.get(historyIndex.current)
+      const comparison = saved?.workspace === requested.workspace && saved.page === requested.page &&
+        saved.snapshot === requested.snapshot ? saved.comparison : undefined
+      setDrilldown({workspace:requested.workspace, snapshot:requested.snapshot, view:comparison ? 'history' : requested.view,
+        filters, overviewTech:technician, comparison})
     }
     if (allowed && requested.page === 'Areas & Maps' && ['pmt','bet','calibration','overview'].includes(requested.view)) {
       setDrilldown({workspace: requested.workspace, view: requested.view})
@@ -578,7 +584,7 @@ function App() {
         {page === 'Published schedules' && <PublishedSchedules key={workspace+':'+entry} workspace={workspace} initialRun={initialRun} initialHistory={savedHistory} route={route} rememberRun={rememberRun} navigate={navigate} onExpired={expire} />}
         {page === 'Areas & Maps' && <ServiceDrafts key={workspace}><WorkspaceMap navigate={navigate} workspace={workspace} role={session.user.role}
           initialLayer={context?.layer || context?.view} showCoverage={Boolean(context?.layer)} rememberView={rememberView} onExpired={expire} /></ServiceDrafts>}
-        {page === 'equipment' && <EquipmentReporting navigate={navigate} key={context?.searchId || workspace} workspace={workspace} onExpired={expire}
+        {page === 'equipment' && <EquipmentReporting keepView={keepDirectory} navigate={navigate} key={context?.searchId || workspace} workspace={workspace} onExpired={expire}
           initial={context} rememberView={rememberView} />}
         {page === 'Work Order Analytics' && <WorkOrderRegister initialQuery={context?.query} key={context?.searchId || workspace} workspace={workspace}
           initial={context?.view} rememberView={rememberView} onExpired={expire} />}

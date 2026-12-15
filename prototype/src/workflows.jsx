@@ -1657,7 +1657,7 @@ function ScheduleProgressLink({ workspace, snapshot, navigate, onExpired, import
   </div>
 }
 
-export function EquipmentReporting({ workspace, onExpired, initial, rememberView, navigate }) {
+export function EquipmentReporting({ keepView, workspace, onExpired, initial, rememberView, navigate }) {
   const enabled = useEnabled()
   const [receipt, setReceipt] = useState(null)
   const [byCycle, setByCycle] = useState({})
@@ -1715,7 +1715,7 @@ export function EquipmentReporting({ workspace, onExpired, initial, rememberView
         onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
       <ReportingSchedule.Provider value={[byCycle[snapshot.cycle] || '', value =>
         setByCycle(previous => ({ ...previous, [snapshot.cycle]: value }))]}>
-        <EquipmentSnapshot workspace={workspace} navigate={enabled('Published schedules') ? navigate : null} imported={receipt?.id === snapshot.id} referenceRevision={referenceRevision} key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data}
+        <EquipmentSnapshot keepView={keepView} workspace={workspace} navigate={enabled('Published schedules') ? navigate : null} imported={receipt?.id === snapshot.id} referenceRevision={referenceRevision} key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data}
           onExpired={onExpired} initial={preset} rememberView={rememberView} />
       </ReportingSchedule.Provider>
     </> : selected && data.length ? <>
@@ -1851,8 +1851,9 @@ function useSectionLoad(activation, loaded = false) {
   return state
 }
 
-function EquipmentSnapshot({ workspace, navigate, imported, referenceRevision, base, snapshot, snapshots, onExpired, initial, rememberView }) {
+function EquipmentSnapshot({ keepView, workspace, navigate, imported, referenceRevision, base, snapshot, snapshots, onExpired, initial, rememberView }) {
   const [jump, setJump] = useState(null)
+  const comparison = useRef(initial?.comparison)
   const landing = useRef(Object.hasOwn(equipmentSections,initial?.view) ? initial.view : '')
   function visit(section, comparisonTech) {
     const target = document.getElementById('equipment-' + section)
@@ -1913,6 +1914,7 @@ function EquipmentSnapshot({ workspace, navigate, imported, referenceRevision, b
     if (!data || pending || error || !landing.current) return
     const section = landing.current
     landing.current = ''
+    comparison.current = null
     if (section!=='overview') visit(section)
   },[data,pending,error])
   useEffect(() => {
@@ -2047,7 +2049,12 @@ function EquipmentSnapshot({ workspace, navigate, imported, referenceRevision, b
         filters={scheduleFilters} referenceRevision={referenceRevision} thresholds={data.thresholds} onExpired={onExpired}
         onStore={lookup} />
     </details>
-    <EquipmentSnapshotHistory activation={jump?.section === 'history' && jump.filters === filters && jump.overviewTech === overviewTech ? jump : null}
+    <EquipmentSnapshotHistory initial={comparison.current}
+      onMap={(run, report, selection) => {
+        if (navigate('Published schedules', run, {route:{progress:true, snapshot:String(snapshot.id), report}}))
+          keepView?.({workspace, page:'equipment', snapshot:String(snapshot.id), comparison:selection})
+      }}
+      activation={jump?.section === 'history' && jump.filters === filters && jump.overviewTech === overviewTech ? jump : null}
       navigate={navigate} preferred={selectedRun?.value} key={JSON.stringify([filters, overviewTech])} initialTech={overviewTech} path={base + '/' + snapshot.id} snapshot={snapshot}
       snapshots={snapshots} filters={filters} onExpired={onExpired} />
     <details id="equipment-reports" className="panel" ref={reportPanel}><summary>Generate equipment reports</summary>
@@ -2868,12 +2875,14 @@ function EquipmentReports({ activation, path, filters, referenceRevision, onExpi
   </>
 }
 
-function EquipmentSnapshotHistory({ activation, navigate, preferred, path, snapshot, snapshots, filters, onExpired, initialTech }) {
-  const [technician, setTechnician] = useState(initialTech)
-  const [status, setStatus] = useState(filters.status || '')
+function EquipmentSnapshotHistory({ initial, onMap, activation, navigate, preferred, path, snapshot, snapshots, filters, onExpired, initialTech }) {
+  const restored = useRef(initial)
+  const [technician, setTechnician] = useState(initial?.technician ?? initialTech)
+  const [status, setStatus] = useState(initial?.status ?? filters.status ?? '')
   const compatible = snapshots.filter(row => ['cycle', 'scope', 'label'].every(key => row[key] === snapshot[key]))
   const peers = compatible.filter(row => row.date < snapshot.date || (row.date === snapshot.date && row.id < snapshot.id))
-  const [peer, setPeer] = useState(String(peers[0]?.id || ''))
+  const [peer, setPeer] = useState(() => peers.some(row => String(row.id) === initial?.peer)
+    ? initial.peer : String(peers[0]?.id || ''))
   useEffect(() => {
     if (!activation?.comparisonTech) return
     setTechnician(activation.comparisonTech)
@@ -2884,11 +2893,14 @@ function EquipmentSnapshotHistory({ activation, navigate, preferred, path, snaps
   if (!status) params.delete('status')
   const [expanded, setExpanded] = useState(false)
   const trend = useResource(expanded && peers.length ? path + '/history?' + params : null, onExpired)
-  const [chosenRun,setChosenRun] = useState('')
+  const [chosenRun,setChosenRun] = useState(initial?.run || '')
   const {runs,error:runError} = useProgressRuns(navigate && expanded && peer ? path.split('/')[1] : '',snapshot,onExpired)
   const run = [chosenRun,preferred].find(value=>runs?.some(r=>String(r.id)===value)) || String(runs?.[0]?.id || '')
   const comparisonPath = path + '/compare/' + peer + '?' + params + (run ? '&visit_run='+run : '')
   const { data, error } = useResource(expanded && peer && (!navigate || runs || runError) ? comparisonPath : null, onExpired)
+  useEffect(() => {
+    if (data || error) restored.current = null
+  }, [data, error])
   const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%'
   return <details id="equipment-history" className="panel" onToggle={event => setExpanded(event.currentTarget.open)}><summary>Snapshot history and comparison</summary>
     <ViewActions name="history" view="history" params={{...exportFilters(params),peer}}/>
@@ -2928,9 +2940,9 @@ function EquipmentSnapshotHistory({ activation, navigate, preferred, path, snaps
         options={runs.map(r=>({value:String(r.id),label:'#'+r.id+' · '+r.run_name}))} />}
       {runError && <p>Scheduled visits unavailable. {runError}</p>}
       <EquipmentChanges key={comparisonPath} onExpired={onExpired} data={data}
-        mapLink={run && (detail=><Button onClick={()=>navigate('Published schedules',run,{route:{
-          progress:true,snapshot:String(snapshot.id),report:{...Object.fromEntries(params),...detail}
-        }})}>Map matching stores</Button>)}
+        initial={restored.current?.peer === peer && restored.current.run === run ? restored.current.results : undefined}
+        mapLink={run && ((detail, results) => <Button onClick={() => onMap(run, {...Object.fromEntries(params), ...detail},
+          {peer, technician, status, run, results})}>Map matching stores</Button>)}
         path={comparisonPath} previous={peers.find(row => String(row.id) === peer)} current={snapshot} />
       <Grid id="version" rows={data.totals.map(row => ({ ...row, date: row.date.slice(0, 10), completion: percent(row.completion) }))}
         columns={{ version: 'Snapshot', date: 'Data as of', total: 'Work orders', eligible: 'Eligible', closed: 'Completed', open: 'Open',
