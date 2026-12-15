@@ -378,7 +378,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
             final_periods = linked["final_periods"]
         record = dict(id=old.id, run=old.run, cycle=cycle, evidence_cycle=evidence_cycle, original=link.get("date") or (old.original_schedule_date or old.schedule_date).isoformat(),
                       original_visit=link.get("original"), return_visit=link.get("target"),
-                      earlier=earlier_only, store=old.store_number, technician=old.technician, replacement=old.replacement,
+                      earlier=earlier_only, store=old.store_number, technician=old.technician, departing=old.employee_id, replacement=old.replacement,
                       owner=old.owner, receiver_protected=old.owner in protected, team=old.team_id,
                       date=old.schedule_date.isoformat(), stop=old.sequence_number,
                       month=month, month_only=monthly, state=state, reason=reason, source=source, open=info["open"] if items or linked else None,
@@ -504,9 +504,13 @@ def apply_departure(session, run, review, actor, effective):
     changes = review["changes"]
     ids = [row["id"] for row in changes]
     track_schedule_changes(session, "Reassign remaining PMT work", pmt_run=[run.id])
-    snapshots = create_pmt_reconciliation_snapshots(session, ids, f"Effective {effective}", actor=actor)
-    if snapshots != 1:
+    copies = {}
+    snapshots = create_pmt_reconciliation_snapshots(session, ids, f"Effective {effective}", actor=actor,
+                                                     selected_copies=copies)
+    session.flush()
+    if snapshots != 1 or set(copies) != set(ids):
         raise ValueError("Could not preserve the published schedule. No changes were saved.")
+    snapshot = {"run": copies[ids[0]].pmt_schedule_run_id, "visits": {key: item.id for key, item in copies.items()}}
     items = {item.id:item for item in session.scalars(select(ScheduleItem).where(ScheduleItem.id.in_(ids)))}
     withdrawn = 0
     for row in changes:
@@ -521,6 +525,7 @@ def apply_departure(session, run, review, actor, effective):
             item.sequence_number = row["proposed_stop"]
             action = "PMT remaining work reassigned"
         session.add(AuditLog(action_type=action, table_name="schedule_items", record_id=item.id,
-            description=json.dumps(dict(actor=actor, effective=str(effective), run=run.id, decision=row))))
+            description=json.dumps(dict(actor=actor, effective=str(effective), run=run.id, decision=row,
+                                        snapshot_run=snapshot["run"], snapshot_visit=snapshot["visits"][item.id]))))
     session.flush()
-    return {"moved": len(ids) - withdrawn, "withdrawn": withdrawn, "run": run.id}
+    return {"moved": len(ids) - withdrawn, "withdrawn": withdrawn, "run": run.id, "snapshot": snapshot}

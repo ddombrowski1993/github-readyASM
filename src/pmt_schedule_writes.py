@@ -928,14 +928,17 @@ def pmt_cycle_coverage(preview, assignments, monthly_targets=None):
     return counts.reset_index(), issues[["technician", "store_number", "store_id", "problem"]]
 
 
-def create_pmt_reconciliation_snapshots(session, selected_ids, reason="", purpose="reconciliation", *, actor):
-    if not selected_ids:
+def create_pmt_reconciliation_snapshots(session, selected_ids, reason="", purpose="reconciliation", *,
+                                        actor, selected_copies=None):
+    """Optionally retain the exact archived objects for linking decisions after flush."""
+    selection = {int(value) for value in selected_ids} if selected_ids else set()
+    if not selection:
         return 0
     source_run_ids = {
         int(run_id)
         for run_id in session.scalars(
             select(ScheduleItem.pmt_schedule_run_id).where(
-                ScheduleItem.id.in_([int(value) for value in selected_ids]),
+                ScheduleItem.id.in_(selection),
                 ScheduleItem.pmt_schedule_run_id.is_not(None),
             )
         ).all()
@@ -984,29 +987,30 @@ def create_pmt_reconciliation_snapshots(session, selected_ids, reason="", purpos
         session.add(snapshot_schedule)
         session.flush()
         for item in source_items:
-            session.add(
-                ScheduleItem(
-                    schedule_id=snapshot_schedule.id,
-                    schedule_date=item.schedule_date,
-                    sequence_number=item.sequence_number,
-                    store_id=item.store_id,
-                    employee_id=item.employee_id,
-                    team_id=item.team_id,
-                    work_type=item.work_type,
-                    schedule_source="PMT Reconciliation Old Schedule Snapshot",
-                    pmt_schedule_run_id=snapshot_run.id,
-                    cycle_label=item.cycle_label,
-                    deferred_work_order_id=item.deferred_work_order_id,
-                    planned_start_time=item.planned_start_time,
-                    planned_end_time=item.planned_end_time,
-                    status=item.status,
-                    original_schedule_date=item.original_schedule_date,
-                    rescheduled_from_item_id=item.rescheduled_from_item_id,
-                    rain_delay=item.rain_delay,
-                    weather_notes=item.weather_notes,
-                    completion_notes=item.completion_notes,
-                )
+            copy = ScheduleItem(
+                schedule_id=snapshot_schedule.id,
+                schedule_date=item.schedule_date,
+                sequence_number=item.sequence_number,
+                store_id=item.store_id,
+                employee_id=item.employee_id,
+                team_id=item.team_id,
+                work_type=item.work_type,
+                schedule_source="PMT Reconciliation Old Schedule Snapshot",
+                pmt_schedule_run_id=snapshot_run.id,
+                cycle_label=item.cycle_label,
+                deferred_work_order_id=item.deferred_work_order_id,
+                planned_start_time=item.planned_start_time,
+                planned_end_time=item.planned_end_time,
+                status=item.status,
+                original_schedule_date=item.original_schedule_date,
+                rescheduled_from_item_id=item.rescheduled_from_item_id,
+                rain_delay=item.rain_delay,
+                weather_notes=item.weather_notes,
+                completion_notes=item.completion_notes,
             )
+            session.add(copy)
+            if selected_copies is not None and item.id in selection:
+                selected_copies[item.id] = copy
         snapshots_created += 1
     return snapshots_created
 

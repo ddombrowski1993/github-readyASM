@@ -42,9 +42,11 @@ function EvidenceCoverage({ reports, rows }) {
 }
 
 function downloadHandoff(run,effective,changes) {
-  const rows = [['Published PMT changes','Effective','Visit','Store','Action','From','To','Scheduled','Revised date','Stop','Release','Open at review','Evidence','Evidence details','Receiving run','Receiving visit','Receiving schedule status']]
+  const rows = [['Published PMT changes','Effective','Visit','Store','Action','From','To','Scheduled','Revised date','Stop','Release','Open at review','Evidence','Evidence details','Receiving run','Receiving visit','Receiving schedule status',
+    'Original date','Old stop','From PMT ID','To PMT ID','Snapshot run','Snapshot visit']]
   for (const r of changes) rows.push([run,effective,r.id,r.store,r.action,r.technician,r.replacement,visitDate(r.date,r.month_only),
-    r.retained_date ? visitDate(r.retained_date,r.retained_month_only) : visitDate(r.date,r.month_only),r.proposed_stop,r.releases.join(', '),r.orders.join(', '),r.source,evidenceLabel(r),r.receiving_run,r.receiving_visit,r.receiving_status])
+    r.retained_date ? visitDate(r.retained_date,r.retained_month_only) : visitDate(r.date,r.month_only),r.proposed_stop,r.releases.join(', '),r.orders.join(', '),r.source,evidenceLabel(r),r.receiving_run,r.receiving_visit,r.receiving_status,
+    visitDate(r.original,r.month_only),r.stop,r.departing,r.owner,r.snapshotRun,r.snapshotVisit])
   const quote = value => '"'+String(value??'').replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
   const csv = rows.map(row=>row.map(quote).join(',')).join('\r\n')
   save(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}),'PMT-changes-'+run+'-'+effective+'.csv')
@@ -118,6 +120,7 @@ export function DepartureHandoff({ run, effective, changes, followUp, navigate }
       <Button onClick={()=>downloadHandoff(run,effective,changes)}>Download changes only</Button>
     </div>
     <FollowUp rows={followUp}/>
+    {changes[0]?.snapshotRun && <p>Before these changes · Schedule snapshot #{changes[0].snapshotRun}. The changes file lists each archived visit.</p>}
     Handoff reflects the confirmed revision. Check the updated route before dispatch.
   </>
 }
@@ -185,7 +188,9 @@ export default function DepartureReview({ workspace, run, effective, initial, re
         return
       }
       if (apply) {
-        refreshed(data.moved,data.withdrawn,result.changes,effective,followUp)
+        const changes = result.changes.map(row => ({...row,
+          snapshotRun:data.snapshot?.run, snapshotVisit:data.snapshot?.visits[row.id]}))
+        refreshed(data.moved,data.withdrawn,changes,effective,followUp)
         setResult(null); setSelected([])
       } else {
         setResult(data); setSelected(ids); setPage(1)

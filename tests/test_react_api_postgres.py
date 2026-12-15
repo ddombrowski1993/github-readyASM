@@ -16238,16 +16238,28 @@ def test_departure_receiving_run(api_environment, monkeypatch):
         preview = client.post(path,json=body).json()
         assert preview["changes"][0]["target"] == 6
         with monkeypatch.context() as patch:
-            patch.setattr("src.react_pmt_departure.create_pmt_reconciliation_snapshots", lambda *args, **kwargs: 0)
-            blocked = client.post(path,json=dict(body,confirm=True,signature=preview["signature"]))
-            assert blocked.status_code == 409 and "No changes were saved" in blocked.text
+            from src.pmt_schedule_writes import create_pmt_reconciliation_snapshots
+
+            def incomplete_archive(*args, **kwargs):
+                count = create_pmt_reconciliation_snapshots(*args, **kwargs)
+                kwargs["selected_copies"].pop(8)
+                return count
+
+            for failure in (lambda *args, **kwargs: 0, incomplete_archive):
+                patch.setattr("src.react_pmt_departure.create_pmt_reconciliation_snapshots", failure)
+                blocked = client.post(path,json=dict(body,confirm=True,signature=preview["signature"]))
+                assert blocked.status_code == 409 and "No changes were saved" in blocked.text
         with api_environment.connect() as conn:
+            assert not conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'"))
             assert conn.execute(text("""
                 select id,employee_id,status from fp_member.schedule_items where id in (5,8) order by id
             """)).all() == [(5,1,"Scheduled"),(8,1,"Scheduled")]
             assert not conn.scalar(text("select count(*) from fp_member.audit_log where action_type='PMT duplicate withdrawn'"))
         saved = client.post(path,json=dict(body,confirm=True,signature=preview["signature"]))
-        assert saved.json() == {"moved":1,"withdrawn":1,"run":1}
+        result = saved.json()
+        archive = result.pop("snapshot")
+        assert result == {"moved":1,"withdrawn":1,"run":1}
+        assert set(archive["visits"]) == {"5", "8"}
         with api_environment.connect() as conn:
             assert conn.execute(text("""
                 select id,employee_id,pmt_schedule_run_id,status from fp_member.schedule_items
@@ -16256,13 +16268,46 @@ def test_departure_receiving_run(api_environment, monkeypatch):
             audit = conn.scalar(text("""select description::jsonb->'decision' from fp_member.audit_log
                 where action_type='PMT duplicate withdrawn' and record_id=5"""))
             assert audit["receiving_run"] == 3 and audit["receiving_visit"] == 11
+            for original, archived in archive["visits"].items():
+                assert conn.execute(text("""
+                    select i.store_id, i.employee_id, i.sequence_number, i.status, r.status
+                    from fp_member.schedule_items i join fp_member.pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+                    where i.id=:visit and r.id=:run
+                """), dict(visit=archived, run=archive["run"])).one() == (
+                    int(original), 1, int(original), "Scheduled", "Snapshot")
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
-def test_departure_receiving_run_browser(api_environment, monkeypatch):
+def test_departure_receiving_run_browser(api_environment, monkeypatch, tmp_path):
+    import csv
+
     seed_departure_receiving_run(api_environment)
-    monkeypatch.setenv("FIELD_PLANNER_CROSS_RUN_HANDOFF","1")
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update fp_member.schedule_items set original_schedule_date='2035-03-03' where id=8")
+    handoff = tmp_path / "changes.csv"
+    monkeypatch.setenv("FIELD_PLANNER_CROSS_RUN_HANDOFF", str(handoff))
     run_browser_workflow(monkeypatch, "departure.cjs")
+    with handoff.open(encoding="utf-8-sig", newline="") as stream:
+        records = list(csv.DictReader(stream))
+    assert [row["Visit"] for row in records] == ["5", "8"]
+    assert records[1]["Original date"].startswith("2035-03") and records[1]["Scheduled"].startswith("2035-04")
+    with api_environment.connect() as conn:
+        for row in records:
+            event = conn.scalar(text("""
+                select description::jsonb from fp_member.audit_log
+                where record_id=:visit and action_type in ('PMT duplicate withdrawn','PMT remaining work reassigned')
+            """), dict(visit=int(row["Visit"])))
+            assert event["actor"] == "member" and event["effective"] == row["Effective"] == "2035-02-03"
+            assert event["snapshot_run"] == int(row["Snapshot run"])
+            assert event["snapshot_visit"] == int(row["Snapshot visit"])
+            decision = event["decision"]
+            assert decision["departing"] == int(row["From PMT ID"]) == 1
+            assert decision["owner"] == int(row["To PMT ID"]) == 2
+            assert decision["stop"] == int(row["Old stop"]) == int(row["Visit"])
+            assert decision["proposed_stop"] == int(row["Stop"])
+            assert decision["source"] == int(row["Evidence"]) == 2
+            assert decision["releases"] == [row["Release"]] == ["2035-01"]
+            assert decision["orders"] == [row["Open at review"]] == ["fixture-" + row["Visit"]]
 
 
 def test_departure_duplicate_withdrawal(api_environment):
@@ -16300,7 +16345,10 @@ def test_departure_duplicate_withdrawal(api_environment):
         assert client.post(path,json=dict(scope,withdraw=[6])).status_code == 409
         preview = client.post(path,json=request).json()
         result = client.post(path,json=dict(apply,signature=preview["signature"]))
-        assert result.json() == {"moved":0,"withdrawn":1,"run":1}
+        outcome = result.json()
+        archive = outcome.pop("snapshot")
+        assert outcome == {"moved":0,"withdrawn":1,"run":1}
+        assert set(archive["visits"]) == {"5"}
         assert client.post(path,json=apply).status_code == 409
         with api_environment.connect() as conn:
             assert conn.execute(text("""select id,status from fp_member.schedule_items where store_id=5
