@@ -69,6 +69,17 @@ def history(session, snapshots, selected, params):
         start = finish - int(length) + 1
     else:
         raise ValueError("Choose 3, 6 or 12 months or a custom range.")
+    targets = {}
+    for key, value in params.items():
+        if key.startswith("goal_"):
+            period = key[5:]
+            if not value.isascii() or not value.isdecimal() or len(value) > 6:
+                raise ValueError("Use a whole store target from 0 to 999999.")
+            first = date.fromisoformat(period + "-01")
+            if first.strftime("%Y-%m") != period:
+                raise ValueError("Choose a valid target month.")
+            if start <= month_index(first) <= finish:
+                targets[period] = int(value)
     monthly = {}
     for source in snapshots:
         day = source["date"]
@@ -96,6 +107,8 @@ def history(session, snapshots, selected, params):
         row = dict(month=month_label(index),coverage="Gap",snapshot=None,file=None,as_of=None,orders=None,
                    eligible=None,closed=None,open=None,unknown=None,stores=None,complete_stores=None,check_stores=None,
                    completion=None,change_pp=None,added=None,removed=None,note="No matching report")
+        if targets:
+            row.update(entered_store_target=targets.get(row["month"]), stores_vs_target=None)
         rows.append(row)
         if not source:
             previous = None
@@ -126,6 +139,8 @@ def history(session, snapshots, selected, params):
                    check_stores=sum(state=="Check evidence" for state in states.values()),
                    completion=round(rate,2) if rate is not None else None,note="No comparable prior month")
         cycle = source["cycle"].replace("-H"," H")
+        if row.get("entered_store_target") is not None and coverage == "Month end" and not uncertain:
+            row["stores_vs_target"] = row["complete_stores"] - row["entered_store_target"]
         if previous and cycle == previous[0]:
             prior = previous[1]
             row.update(added=len(eligible-prior.keys()),removed=len(prior.keys()-eligible))
@@ -139,6 +154,8 @@ def history(session, snapshots, selected, params):
                 row.update(change_pp=round(rate-previous[2],2),note="Same eligible orders")
         previous = cycle, identities, rate if coverage == "Month end" else None, uncertain
     context += " · Order % = closed / eligible. Complete stores require all eligible orders across assignees."
+    if targets:
+        context += " · Stores vs target = confirmed complete at month end minus user-entered target. Gaps and partial evidence excluded."
     employee = next(iter(employees)) if len(employees) == 1 else None
     observations = pd.DataFrame(rows)
     # The equipment Excel and PDF renderers format completion as a fraction.

@@ -15821,6 +15821,14 @@ def test_equipment_monthly_trend(api_environment):
         pages = PdfReader(BytesIO(client.get(path,params=dict(export,format="pdf")).content)).pages
         pdf_text = " ".join(p.extract_text() for p in pages)
         assert "50.0%" in pdf_text and "100.0%" in pdf_text and "5000.0%" not in pdf_text
+        targets = {**scope, "goal_2027-01":"1", "goal_2027-02":"1", "goal_2027-03":"2", "goal_2027-04":"2"}
+        compared = client.get(path,params=targets).json()
+        assert [r["stores_vs_target"] for r in compared["rows"]] == [-1,0,None,None]
+        assert client.get(path,params={**targets,"goal_2027-02":"-1"}).status_code == 400
+        assert client.get(path,params={**export,**targets}).status_code == 409
+        result = client.get(path,params=dict(targets,format="xlsx",review=compared["parts"]["review"]))
+        sheet = load_workbook(BytesIO(result.content))["Monthly observations"]
+        assert [sheet.cell(i,sheet.max_column).value for i in range(6,10)] == [-1,0,None,None]
         assert client.get(path,params=dict(export,technician="Unknown")).status_code == 409
         detail = dict(scope,detail_month="2027-02",detail_snapshot=2)
         assert client.get(path,params=dict(detail,detail_snapshot=3)).status_code==400
