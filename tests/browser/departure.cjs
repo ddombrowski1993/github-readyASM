@@ -15,6 +15,53 @@ const assert = require('node:assert/strict')
     await p.locator('[name=identifier]').fill('member')
     await p.locator('[name=password]').fill('test-password')
     await button('Sign in').click()
+    if (process.env.FIELD_PLANNER_SCHEDULE_REFRESH) {
+      const root = 'http://127.0.0.1:'+process.argv[2]
+      await p.getByRole('button',{name:'Reassign remaining work',exact:true}).waitFor()
+      await p.goto(root+'/?page=Published+schedules&workspace=3&run=1&view=remaining')
+      await button('Download updated route').tap()
+      const link = p.getByRole('link',{name:'Download updated route Excel',exact:true})
+      await link.waitFor()
+      await p.getByText('1 included visit',{exact:true}).waitFor()
+      const previous = new URL(await link.getAttribute('href'),root)
+      const move = async data => {
+        const response = await p.request.post(root+'/api/workspaces/3/pmt-reconciliation/1/departure',{
+          headers:{Origin:root},data:{employee:1,effective:'2035-02-03',selected:[8],...data}
+        })
+        assert(response.ok(),await response.text())
+        return response.json()
+      }
+      const preview = await move({})
+      await move({confirm:true,signature:preview.signature})
+      await p.evaluate(()=>window.dispatchEvent(new Event('focus')))
+      await p.getByText(/Downloads are paused/).waitFor()
+      await p.getByText('1 included visit',{exact:true}).waitFor()
+      assert.equal(await link.count(),0)
+      assert.equal((await p.request.get(previous.href)).status(),409)
+      await button('Refresh this review').tap()
+      await button('Download updated route').tap()
+      await p.getByText('2 included visits',{exact:true}).waitFor()
+      await p.reload()
+      await button('Download updated route').waitFor()
+      const withdrawal = {selected:[],withdraw:[5]}
+      const duplicate = await move(withdrawal)
+      await move({...withdrawal,confirm:true,signature:duplicate.signature})
+      const refreshed = p.waitForResponse(r=>r.url().includes('/progress?') &&
+        new URL(r.url()).searchParams.get('refresh')==='1')
+      await p.evaluate(()=>window.dispatchEvent(new Event('focus')))
+      const latest = await (await refreshed).json()
+      assert(!latest.rows.some(row=>row.schedule_item_id===5))
+      assert(latest.rows.some(row=>row.schedule_item_id===11))
+      assert.equal(await button('Refresh this review').count(),0)
+      const route = p.waitForResponse(r=>r.url().includes('/progress?') && r.url().includes('dispatch=1'))
+      await button('Download updated route').tap()
+      const included = (await (await route).json()).visits.map(row=>row.visit)
+      assert.deepEqual(included.sort((a,b)=>a-b),[8,9,11])
+      await p.getByText('3 included visits',{exact:true}).waitFor()
+      assert.equal(await field('Equipment evidence').inputValue(),'')
+      assert.notEqual(new URL(await link.getAttribute('href'),root).href,previous.href)
+      return
+    }
     await button('Reassign remaining work').waitFor()
     if (process.env.FIELD_PLANNER_OWN_RETURN) {
       await field('Effective date').fill('2027-03-01')

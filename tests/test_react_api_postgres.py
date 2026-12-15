@@ -15776,6 +15776,9 @@ def test_filtered_dispatch(api_environment, monkeypatch):
         assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
         preview = client.get(path).json()
         included, = preview["visits"]
+        versions = path.split("?")[0] + "?versions=1"
+        initial = client.get(versions).json()
+        assert client.get(path.split("?")[0]).json()["schedule_version"] == initial["schedule_version"]
         assert included["orders"] == 1 and included["remaining_stop"] == 1 and included["original_stop"] == 9
         assert preview["excluded"][0]["reason"] == "No reporting data"
         review = preview["parts"]["review"]
@@ -15798,10 +15801,13 @@ def test_filtered_dispatch(api_environment, monkeypatch):
                     pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
                 values (1,'2027-04-10',1,1,2,2,'PMT','Scheduled',false,now(),now());
             """)
+        competing = client.get(versions).json()
+        assert initial["ids"] == competing["ids"] and initial["schedule_version"] != competing["schedule_version"]
         assert client.get(path + "&employee=1").json()["visits"] == []
         assert client.get(path + "&format=xlsx&review=" + review).status_code == 409
         with api_environment.begin() as conn:
             conn.exec_driver_sql("update fp_member.schedule_items set schedule_source='Overflow removed' where pmt_schedule_run_id=2")
+        assert client.get(versions).json()["schedule_version"] != competing["schedule_version"]
         assert len(client.get(path).json()["visits"])==1
         with api_environment.begin() as conn:
             conn.exec_driver_sql("update fp_member.schedule_items set schedule_source=null where pmt_schedule_run_id=2")
@@ -16139,6 +16145,15 @@ def test_departure_large_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch,"departure.cjs")
     with api_environment.connect() as conn:
         assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 511
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_schedule_refresh_browser(api_environment, monkeypatch):
+    seed_departure(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=1 where id=9")
+    monkeypatch.setenv("FIELD_PLANNER_SCHEDULE_REFRESH", "1")
+    run_browser_workflow(monkeypatch, "departure.cjs")
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
@@ -17324,7 +17339,8 @@ def check_combined_cycles(api_environment, *, outcome):
             conn.exec_driver_sql("update fp_member.schedule_items set status='Canceled' where pmt_schedule_run_id=2")
         assert client.get(dispatch).json()["visits"]
         versions = route.split("?")[0]+"?versions=1"
-        assert client.get(versions).json() == {"ids":[5],"linked":[3]}
+        assert client.get(versions).json() == {"ids":[5],"linked":[3],
+                                              "schedule_version":client.get(route).json()["schedule_version"]}
         if outcome == "gap":
             for snapshot, month, status in ((6, None, "Missing"), (7, "August", "Check identity")):
                 with api_environment.begin() as conn:
@@ -17418,7 +17434,8 @@ def check_combined_cycles(api_environment, *, outcome):
                         update fp_member.equipment_reporting_work_orders set status='Work In Progress',
                             raw_status='Work In Progress' where snapshot_id=4 and wo='PM-2-12'
                     """)
-        assert client.get(versions).json() == {"ids":[5],"linked":[4]}
+        assert client.get(versions).json() == {"ids":[5],"linked":[4],
+                                              "schedule_version":client.get(route).json()["schedule_version"]}
         assert client.get(download).status_code == 409
         held = client.get(dispatch).json()
         assert not held["visits"]
@@ -18485,6 +18502,7 @@ def test_remaining_ten_stops(api_environment):
     origin = "https://field-planner.example.test"
     with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
         assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        version = client.get(progress+"?versions=1").json()["schedule_version"]
         for action in ("Final","Deferred"):
             decision = dict(action=action,confirm=True,revision=client.get(review).json()["revision"])
             if action=="Deferred":
@@ -18492,7 +18510,9 @@ def test_remaining_ten_stops(api_environment):
             saved = client.post(review,json=decision)
             assert saved.is_success,saved.text[:240]
         view = client.get(progress).json()
-        assert client.get(progress+"?versions=1").json() == {"ids":[s["id"] for s in view["sources"]]}
+        assert view["schedule_version"] != version
+        assert client.get(progress+"?versions=1").json() == {
+            "ids":[s["id"] for s in view["sources"]], "schedule_version":view["schedule_version"]}
         rows = [r for r in view["rows"] if r["employee_id"]==1]
         assert Counter(r["progress"] for r in rows)=={
             "Complete":4,"Partly complete":3,"No completions":2,"Check evidence":1}

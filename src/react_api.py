@@ -2219,13 +2219,17 @@ def schedule_progress(request):
                     if r["id"] == request.path_params["run"] and r["status"].strip().lower() == "published"), None)
         if not run:
             raise ApiError(404, "Published schedule not found.")
+        from src.pmt_evidence import progress_version
+        version = None
+        if not any(key in params for key in ("format", "checklist", "dispatch")):
+            version = progress_version(session, run, request.state.modules[modules.CARRYOVER])
         options = sources(session, run)
         if request.state.modules[modules.CARRYOVER]:
             from src.pmt_evidence import prior_return_sources
             options += prior_return_sources(session,run,options)
         if params.get("versions") == "1" and len(params) == 1:
             linked = sorted({s["linked_snapshot"] for s in options if s.get("linked_snapshot")})
-            return safe_json(dict(ids=[source["id"] for source in options], **({"linked":linked} if linked else {})))
+            return safe_json(dict(ids=[source["id"] for source in options], schedule_version=version, **({"linked":linked} if linked else {})))
         groups = group_sources(options)
         selected = params.get("snapshot")
         history = groups[0] if len(groups) == 1 else []
@@ -2237,7 +2241,7 @@ def schedule_progress(request):
         if not history:
             if any(key in params for key in ("format", "checklist", "dispatch")):
                 raise ApiError(409, "Choose a compatible report before reviewing remaining work.")
-            return safe_json(dict(sources=options, source=None, rows=[]))
+            return safe_json(dict(sources=options, source=None, rows=[], schedule_version=version))
         current = any(group[0]["id"] == history[0]["id"] for group in groups)
         if "dispatch" in params and not current:
             raise ApiError(409, "Refresh current evidence before preparing a route.")
@@ -2278,7 +2282,7 @@ def schedule_progress(request):
         revision = sha256(json.dumps([run["id"],history[0]["id"],filters,rows],sort_keys=True,default=str).encode()).hexdigest()[:16]
         run = dict(run, revision=revision)
         if not any(key in params for key in ("format", "checklist", "dispatch")):
-            return safe_json(dict(sources=options, source=history[0], rows=rows, current=current, revision=revision, scope=scope))
+            return safe_json(dict(sources=options, source=history[0], rows=rows, current=current, revision=revision, scope=scope, schedule_version=version))
         if params.get("revision") and params["revision"]!=revision:
             raise ApiError(409,"The schedule or evidence changed. Refresh evidence before reviewing downloads.")
         try:

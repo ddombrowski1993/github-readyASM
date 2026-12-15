@@ -173,7 +173,8 @@ export default function RemainingWork({ viewRef, run, path, range, employee, onE
       checking = true
       try {
         const result = await api(path+'/progress?versions=1',{signal,cache:'no-store'})
-        if (signal.aborted || (result.ids.join(',') === versions && (result.linked || []).join(',') === linked)) return
+        if (signal.aborted || (result.schedule_version === data.schedule_version &&
+          result.ids.join(',') === versions && (result.linked || []).join(',') === linked)) return
         if (snapshot || reviewing.current) setOutdated(data)
         else setRefresh(n=>n+1)
       } catch (error) {
@@ -201,7 +202,7 @@ export default function RemainingWork({ viewRef, run, path, range, employee, onE
   return <SectionActions title="Equipment progress" status={'PMT · Run #' + run.id} help={help}>
     {Object.keys(report).length>0 && <p>Report scope{data?.scope} <Button onClick={clearReport}>Show all stores</Button></p>}
     {stale && <div role="alert">
-      Evidence changed or could not be verified. Downloads are paused. Refresh to replace this review.
+      Schedule or evidence changed or could not be verified. Downloads are paused. Refresh to replace this review.
       {snapshot && ' Refresh keeps your pinned report.'}
       <Button onClick={()=>setRefresh(n=>n+1)}>Refresh this review</Button>
     </div>}

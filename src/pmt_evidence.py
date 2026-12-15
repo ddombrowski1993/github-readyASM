@@ -406,6 +406,45 @@ def schedule_evidence(session, run, history, show_review=True):
     return rows, {} if prior_returns else unmatched
 
 
+def progress_version(session, run, show_review):
+    """Detect schedule edits without loading order history on every focus or timer tick."""
+    from src.pmt_equipment_review import installed
+
+    decisions = ""
+    if show_review and installed(session):
+        decisions = """
+            union all
+            select 'review', d.id, d.xmin::text from pmt_equipment_review d
+            where d.run_id=:run or d.store_id in (select store_id from visits)
+        """
+    # Include other PMT visits at the same stores, since those can cover or conflict
+    # with this route. Hash row versions so same-count edits and removals both register.
+    return session.scalar(text(f"""
+        with visits as (
+            select store_id, employee_id from schedule_items where pmt_schedule_run_id=:run
+        ), changes(kind, id, version) as (
+            select 'run', id, xmin::text from pmt_schedule_runs where id=:run
+            union all
+            select 'visit', i.id, concat_ws('/', i.xmin, r.xmin, s.xmin)
+            from schedule_items i
+            left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+            left join schedules s on s.id=i.schedule_id
+            where i.pmt_schedule_run_id=:run or (
+                i.work_type='PMT' and i.store_id in (select store_id from visits)
+                and lower(trim(coalesce(r.status,''))) not in ('snapshot','archived','historical'))
+            union all
+            select 'store', s.id, concat_ws('/', s.xmin, e.xmin)
+            from stores s left join employees e on e.id=s.assigned_pmt_employee_id
+            where s.id in (select store_id from visits)
+            union all
+            select 'technician', id, xmin::text from employees where id in (select employee_id from visits)
+            {decisions}
+        )
+        select md5(string_agg(concat_ws('/', kind, id, version), ',' order by kind, id))
+        from changes
+    """), {"run": run["id"]})
+
+
 def visit_context(session, run, rows, today, *, show_history=False):
     """Resolve dated and month-only obligations before any display filter is applied."""
 
