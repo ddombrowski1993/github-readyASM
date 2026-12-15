@@ -38,6 +38,8 @@ TITLES = {
 EXTRAS = {
     "timeline": "Activity timeline",
     "by_subject": "Daily activity by subject",
+    "included_days": "Days included in driving share",
+    "omitted_days": "Days omitted from driving share",
     "weekly": "Weekly comparison",
     "comparison": "Technician and vehicle comparison",
     "periods": "Selected periods",
@@ -45,6 +47,7 @@ EXTRAS = {
 }
 SUPPORT = {
     "gps.daily_activity": ["timeline", "by_subject"],
+    "gps.travel_store_time": ["included_days", "omitted_days"],
     "gps.history": ["weekly", "periods"],
     "gps.overview": ["comparison"],
     "gps.coverage": ["calendar"],
@@ -705,7 +708,14 @@ def visible_rows(results, key, filters, manager, employee=False):
         raise ApiError(403, "Management notes require management access.")
     if key == "gps.management_notes" and employee:
         raise ValueError("Remove management notes from the employee package.")
-    rows = results[key]
+    if key in ("included_days", "omitted_days"):
+        # Partition the same observed dates as the overview, before sorting or paging.
+        # These are on-demand views, not extra copies in the full daily download.
+        days = {r["date"] for r in results["gps.daily_activity"]
+                if r["observed"] and (r["travel_percent"] is not None) == (key == "included_days")}
+        rows = [r for r in results["gps.travel_store_time"] if r["date"] in days]
+    else:
+        rows = results[key]
     if key == "gps.schedule_comparison" and filters.get("store"):
         rows = [r for r in rows if str(r.get("store_number") or "") == str(filters["store"])]
     if key == "gps.schedule_comparison" and filters.get("evidence_filter"):
@@ -888,6 +898,8 @@ def export_sections(session, actor, filters, ids, audience, modules):
 
     def table(key, title, definition):
         rows = visible_rows(results, key, filters, manager, employee)
+        if key == "omitted_days":
+            definition += " Recorded minutes on these observed dates do not enter the period driving share."
         if key == "timeline" and filters.get("timeline_kind"):
             definition += " · Activity type: " + filters["timeline_kind"] + ". Daily totals retain all activity."
         if key in ("gps.schedule_comparison", "gps.repeat_visits", "gps.store_summary", "store_subjects") and filters.get("store"):

@@ -963,6 +963,32 @@ def seed_drive_minutes(client):
     ok(client.post(GPS+"mapping",json=dict(kind="vehicle",value="004",employee_id=1,**{"from":"2026-11-01"})))
 
 
+def test_drive_day_pages(api_environment):
+    from datetime import date, timedelta
+    migrate(api_environment)
+    with TestClient(create_app(),base_url=ORIGIN,headers={"Origin":ORIGIN}) as client:
+        login(client)
+        start = date(2026,11,3)
+        dates = [start+timedelta(days=n) for n in range(42)]
+        gap = TRIP.replace("9:00 AM,3600,3600,1h",",3600,,")
+        records = [(TRIP if day == dates[1] else gap).replace("11/20/2026",day.strftime("%m/%d/%Y")) for day in dates]
+        upload(client,"omissions.csv",(HEAD+"".join(records)).encode(),
+               **{"from":str(start),"to":str(dates[-1]),"vehicles":"004","coverage":"complete"})
+        scope = dict(start=str(start),end=str(dates[-1]),vehicle="004",sort="date",focus="omitted_days",descending=True)
+        tables = ok(client.post(GPS+"report",json=dict(filters=scope,tables={
+            "omitted_days":2,"included_days":1,"gps.overview":1})))["tables"]
+        overview, = tables["gps.overview"]["rows"]
+        assert tables["omitted_days"]["total"] == overview["omitted_travel_days"] == 41
+        assert tables["included_days"]["total"] == overview["travel_percent_days"] == 1
+        assert [r["date"] for r in tables["omitted_days"]["rows"]] == [str(start)]
+        assert [r["date"] for r in tables["included_days"]["rows"]] == [str(dates[1])]
+        output = client.post(BASE+"section-export",json=dict(sections=["gps.travel_store_time"],
+                              filters=dict(scope,variant="omitted_days"),format="xlsx"))
+        assert output.is_success
+        header,*rows = load_workbook(BytesIO(output.content))["Days omitted from driving share"].values
+        assert [row[header.index("Date")].date() for row in rows] == [d for d in reversed(dates) if d != dates[1]]
+
+
 def test_drive_minutes(api_environment):
     from datetime import timedelta
     migrate(api_environment)
@@ -977,6 +1003,24 @@ def test_drive_minutes(api_environment):
         assert data["gps.daily_activity"][1]["driving_basis"] == omitted
         assert [(r["included_travel_minutes"],r["included_measured_minutes"]) for r in data["timeline"]] == [
             (60,60),(None,60),(None,None),(None,None)]
+        split = report(client,dict(scope,start="2026-11-19",end="2026-11-22"),"included_days","omitted_days")
+        included, = split["included_days"]
+        excluded, = split["omitted_days"]
+        assert (included["date"],included["travel_minutes"],included["measured_minutes"]) == ("2026-11-20",60,120)
+        assert excluded["date"] == "2026-11-21" and excluded["driving_basis"] == omitted
+        assert excluded["travel_percent"] is None and excluded["travel_minutes"] == 60
+        for fmt in ("xlsx","pdf"):
+            response = client.post(BASE+"section-export",json=dict(sections=["gps.travel_store_time"],
+                                   filters=dict(scope,variant="omitted_days"),format=fmt))
+            assert response.is_success
+            if fmt == "xlsx":
+                header, only = load_workbook(BytesIO(response.content))["Days omitted from driving share"].values
+                assert only[header.index("Driving basis")] == omitted
+                assert only[header.index("Date")].strftime("%Y-%m-%d") == "2026-11-21"
+            else:
+                from pypdf import PdfReader
+                content = " ".join(p.extract_text() for p in PdfReader(BytesIO(response.content)).pages)
+                assert "missing stop duration" in " ".join(content.split())
         filters = dict(scope,timeline_kind="travel",variant="timeline")
         for fmt in ("xlsx","pdf"):
             response = client.post(BASE+"section-export",json=dict(sections=["gps.daily_activity"],filters=filters,format=fmt))

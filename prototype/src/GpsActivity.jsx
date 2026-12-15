@@ -22,6 +22,7 @@ const guides=[
   'Download individual reports or combine sections into one file.',
   'Add reports, review store matches and manage corrections.'
 ]
+const drivingDays=['included_days','omitted_days']
 const overview=['comparison','gps.overview','gps.history','periods','weekly','areas','gps.daily_activity','gps.repeat_visits','gps.review_flags','gps.coverage','calendar']
 const sections=[overview,['gps.daily_activity','timeline','gps.start_finish','gps.concentration','gps.visit_details','gps.other_stops','gps.travel_store_time','gps.schedule_comparison','gps.review_flags','gps.missing_dates','by_subject'],
   ['gps.store_summary','store_subjects','gps.visit_details','gps.repeat_visits','gps.concentration','gps.short_visits','gps.other_assignments'],
@@ -143,7 +144,7 @@ function VisitEvidence({filters,base,workspace,config,go,change,refresh}) {
   return <Report pendingStop={pendingStop} id="timeline" table={state.table} page={setPage} evidence {...{workspace,base,config,filters,go,change,refresh}}/>
 }
 
-function Report({readOnly=false,pendingStop,id,table,config,filters,workspace,base,refresh,change,go,page,tab,evidence}){
+function Report({readOnly=false,day,pendingStop,id,table,config,filters,workspace,base,refresh,change,go,page,tab,evidence}){
   const {rows,total,limit}=table
   const [detail,set]=useState(null)
   const [missingStop,missing]=useState(false)
@@ -191,17 +192,17 @@ function Report({readOnly=false,pendingStop,id,table,config,filters,workspace,ba
     'gps.daily_activity':tab===5?'date weekday driving_basis travel_percent travel_minutes measured_minutes miles store_minutes idle_minutes coverage':'date weekday employee vehicle visits miles store_minutes travel_minutes idle_minutes first_activity last_activity coverage',
     'gps.review_flags':'date finding rule severity status employee vehicle location evidence',
     'gps.other_stops':'location category start end minutes employee vehicle match match_reason',
-  }[id]?.split(' ')||[]
+  }[drivingDays.includes(id)?'gps.travel_store_time':id]?.split(' ')||[]
   const allFields=[...new Set([...[...priority,...primary].filter(k=>cols.has(k)),...cols])]
   const fields=expanded?allFields:allFields.filter(k=>!['lat','lon','source','version','source_quality','mapping_version','event_ids'].includes(k)&&!k.endsWith('_id')).slice(0,12)
   const visits=['visit_details','other_stops','other_assignments','short_visits'].includes(key)
-  function open(r){
+  function open(r,trigger){
     if(id==='comparison')return go(1,{employee_id:r.employee_id||'',vehicle:r.employee_id?filters.vehicle||'':r.vehicle||''})
     if(['weekly','gps.history','periods'].includes(id))return go(tab===5?5:0,{start:r.start,end:r.end,compare_start:'',compare_end:''})
     if(id==='timeline'||visits){missing(false);return set(r)}
     if(r.store_number && id!=='store_subjects')return go(2,{store:r.store_number})
     if(id==='store_subjects')return go(2,{store:r.store_number,employee_id:r.employee_id||'',vehicle:r.vehicle||''})
-    if(r.date && r.coverage!=='Outside coverage')return go(1,{start:r.date,end:r.date,employee_id:r.employee_id||filters.employee_id||'',vehicle:!r.employee_id&&r.vehicle?r.vehicle:filters.vehicle||''})
+    if(r.date && r.coverage!=='Outside coverage')return go(1,{start:r.date,end:r.date,employee_id:r.employee_id||filters.employee_id||'',vehicle:!r.employee_id&&r.vehicle?r.vehicle:filters.vehicle||''},undefined,trigger)
     set(r)
   }
   const parent=Object.keys(config.support).find(k=>config.support[k].includes(id))
@@ -210,6 +211,7 @@ function Report({readOnly=false,pendingStop,id,table,config,filters,workspace,ba
   const chart=['gps.history','gps.daily_activity','weekly','comparison','gps.repeat_visits'].includes(id)
   return <Panel title={title} subtitle={total+' records'} action={exportable?<SectionActions workspace={workspace} id={parent||id} filters={parent?{...filters,variant:id}:filters} title={title}/>:null}>
     {definition && <details><summary>How this is calculated</summary><p>{definition}</p></details>}
+    {id==='timeline' && day?.observed && day.travel_percent==null && <p role="status">{day.driving_basis}</p>}
     {id==='timeline' && !evidence && <Select label="Timeline activity" value={filters.timeline_kind || ''}
       onChange={timeline_kind=>change({timeline_kind})} options={[{value:'',label:'All activity'},
         {value:'travel',label:'Travel'},{value:'stop',label:'Stops'},{value:'idle',label:'Idle'}]} />}
@@ -244,7 +246,7 @@ function Report({readOnly=false,pendingStop,id,table,config,filters,workspace,ba
         <table><thead><tr><th>Details</th>{fields.map(k=><th key={k}>{evidence?column(k):<button onClick={()=>change({sort:k,focus:id,descending:filters.sort!==k||!filters.descending})}>
           {column(k)} {filters.focus===id&&filters.sort===k?(filters.descending?'↓':'↑'):'↕'}</button>}</th>)}</tr></thead>
           <tbody>{rows.map((r,i)=><tr key={i} ref={detail===r?selectedRow:null} aria-current={detail===r?'true':undefined}><td>
-            <Button data-gps-row={id+'-'+i} disabled={r.coverage==='Outside coverage'} onClick={()=>open(r)}>{id==='gps.history'?'Month':id==='weekly'?'Week':r.date&&!visits&&id!=='timeline'?'Day':'View'}</Button>
+            <Button data-gps-row={id+'-'+i} disabled={r.coverage==='Outside coverage'} onClick={event=>open(r,event.currentTarget)}>{id==='gps.history'?'Month':id==='weekly'?'Week':r.date&&!visits&&id!=='timeline'?'Day':'View'}</Button>
             {config.management && (id==='gps.review_flags'||id==='by_subject'&&r.employee_id!=null) &&
               <Button onClick={()=>edit(r)}>{id==='gps.review_flags'?'Review':'Hours'}</Button>}
           </td>{fields.map(k=><td key={k} className={colors[r[k]]||''}>{show(k,r[k])}</td>)}</tr>)}</tbody>
@@ -261,16 +263,18 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
   const pendingStop=React.useRef(null)
   const [pages,paginate]=useState(restore.pages || {})
   const restored=React.useRef(false)
-  function go(target,patch,identify){
-    const active=document.activeElement
-    forward(target,patch,identify,{pages,row:active?.dataset.gpsRow,
-      left:active?.closest('.gps-scroll')?.scrollLeft})
+  const [breakdown,showDays]=useState(restore.breakdown ?? (drivingDays.includes(filters.focus)?filters.focus:''))
+  function go(target,patch,identify,active=document.activeElement){
+    const container=active?.closest('.gps-scroll')
+    forward(target,patch,identify,{pages,breakdown,row:active?.dataset.gpsRow,
+      left:container?.scrollLeft,top:container?.scrollTop})
   }
   const [state,update]=useState({})
   const [retry,repeat]=useState(0)
   const ids=sections[tab].filter(id=>(config.titles[id]||config.extras[id])&&(id!=='periods'||filters.compare_start)&&(id!=='areas'||filters.compare_areas))
   if(tab===2 && filters.schedule && config.titles["gps.schedule_comparison"]) ids.unshift('gps.schedule_comparison')
-  const request=JSON.stringify({filters,tables:Object.fromEntries(ids.map(id=>[id,pages[id]||1]))})
+  const requested=tab===5?[...ids,...drivingDays]:ids
+  const request=JSON.stringify({filters,tables:Object.fromEntries(requested.map(id=>[id,pages[id]||1]))})
   const version=request+':'+revision+':'+retry
   useEffect(()=>{
     const controller=new AbortController()
@@ -288,7 +292,7 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
       if(fold)fold.open=true
       row.focus({preventScroll:true})
       const container=row.closest('.gps-scroll')
-      if(container)container.scrollLeft=restore.left||0
+      if(container){container.scrollLeft=restore.left||0;container.scrollTop=restore.top||0}
     }
     window.scrollTo({top:restore.scroll,behavior:'instant'})
   },[restore,state.version,version])
@@ -313,12 +317,20 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
     {summary && tab===5 && <TaskPanel title="Drive time" status={summary.driving_target}
       help="Use this to investigate travel patterns. Choose a technician, then open a month, week or day. Driving share divides reported travel by measured travel plus stops on eligible days. For example, 90 of 300 measured minutes is 30%. Unknown times and conflicting overlaps can limit coverage. Filters leave imports and schedules unchanged.">
       <p>{show('travel_ratio_minutes',summary.travel_ratio_minutes)} travel minutes ÷ {show('denominator_minutes',summary.denominator_minutes)} valid minutes · {show('travel_percent',summary.travel_percent)}</p>
-      <p>{summary.travel_percent_days} days included · {summary.omitted_travel_days} observed days omitted · {summary.outside_days} outside coverage · {summary.uncertain_days} uncertain</p>
+      <div className="gps-flex">
+        {drivingDays.map(id=><Button key={id} aria-pressed={breakdown===id} variant={breakdown===id?'primary':'secondary'}
+          disabled={!data.tables[id].total} onClick={()=>showDays(breakdown===id?'':id)}>
+          {id==='included_days'?'Included days':'Omitted days'} · {data.tables[id].total}</Button>)}
+        <span>{summary.outside_days} outside coverage · {summary.uncertain_days} uncertain</span>
+      </div>
       <p>{summary.upper_percent == null ? 'Choose a PMT technician and configure optional bounds in Imports & Settings.' :
         'PMT target · '+(summary.lower_percent==null?'Up to ':summary.lower_percent+'–')+summary.upper_percent+'%'} Low driving alone does not indicate a performance issue. GPS measures vehicle activity. Paid hours require separate records.</p>
-      <p>Daily Activity explains omitted days. The timeline shows each interval’s contribution before detail filters. Overlapping minutes count once.</p>
+      <p>Choose included or omitted days to inspect recorded activity. The timeline counts overlapping minutes once, before detail filters.</p>
       <Button onClick={()=>go(5,{timeline_kind:'travel',focus:'timeline',sort:'minutes',descending:true})}>Longest trips first</Button>
     </TaskPanel>}
+    {tab===5 && breakdown && data.tables[breakdown]?.total>0 && <Report
+      key={breakdown} id={breakdown} table={data.tables[breakdown]} filters={scoped}
+      page={n=>paginate({...pages,[breakdown]:n})} {...{pendingStop,workspace,base,config,go,change,tab,refresh}}/>}
     {summary && <details className="gps-more"><summary>More totals · workdays, travel time, assignments and schedules</summary><div className="gps-cards">{cards.map(([title,metrics])=><section key={title}><h3>{title}</h3>
       {Object.entries(metrics).map(([k,target])=><button key={k} onClick={()=>go(target)}>
         {label(k)} <b>{show(k,summary[k])}</b><ArrowRight size={14}/></button>)}</section>)}</div></details>}
@@ -327,6 +339,7 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
     </Panel>}
     {ids.map(id=>{
       const panel=<Report pendingStop={pendingStop} key={id+':'+(pages[id]||1)} {...{workspace,base,config,go,change,tab,refresh,id}} filters={scoped}
+      day={filters.start===filters.end?data.tables['gps.daily_activity']?.rows[0]:null}
       table={data.tables[id]} page={n=>paginate({...pages,[id]:n})}/>
       return tab===0 && ['gps.coverage','calendar','gps.repeat_visits','gps.review_flags'].includes(id)?
         <details className="gps-more" key={id}><summary>{config.titles[id]||config.extras[id]} · {data.tables[id].total} records</summary>{panel}</details>:panel
