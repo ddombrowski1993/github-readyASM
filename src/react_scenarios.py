@@ -251,6 +251,51 @@ def compare(session, stores, layer, plan, other=None):
                 recipients=[dict(info,id=key) for key,info in roster.items()])
 
 
+def published_pmt_impacts(session, *, stores=None, period=None):
+    """Use the schedule reader's active visit rules for both comparison and handoff."""
+    from src.pmt_schedule_reader import pmt_active_item_mask, pmt_inactive_source_mask, read_query
+
+    clauses, params = [], {}
+    if stores is not None:
+        if not stores:
+            return []
+        clauses.append("i.store_id = any(:stores)")
+        params["stores"] = sorted(stores)
+    if period:
+        clauses.append("i.schedule_date between :start and :end")
+        params["start"], params["end"] = period
+    rows = read_query("""
+        select i.store_id, i.status, i.schedule_source, r.id as run, r.run_name, i.employee_id
+        from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+        where i.work_type='PMT' and lower(trim(r.status))='published'
+    """ + "".join(" and " + clause for clause in clauses) + " order by r.id, i.id", params, session=session)
+    return rows[pmt_active_item_mask(rows) & ~pmt_inactive_source_mask(rows)].to_dict("records")
+
+
+def repair_options(session, changes, choices):
+    from src import hybrid_modules as modules
+    from math import isnan
+
+    if not all(choices[key] for key in ("View Schedule", modules.PMT, modules.RECONCILE, modules.PUBLISHED)):
+        return []
+    owners = {item["id"]:item["target"] for item in changes}
+    result = {}
+    for row in published_pmt_impacts(session, stores=owners):
+        person = row["employee_id"]
+        if person is None or isnan(person):
+            person = None
+        else:
+            person = int(person)
+        if person == owners[row["store_id"]]:
+            continue
+        if not choices["equipment"] or not choices["Employees"]:
+            person = None
+        key = row["run"], person
+        entry = result.setdefault(key, dict(run=row["run"], name=row["run_name"], employee=person, visits=0))
+        entry["visits"] += 1
+    return list(result.values())
+
+
 def impacts(session, changes):
     ids = {row["id"] for row in changes}
     if not ids:
@@ -332,8 +377,9 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
                  and choices.get(modules.WORK_MODULES.get(r["work_type"]),True)
                  and (r["work_type"]!="PMT" or choices[modules.PUBLISHED])]
     before = {str(item["id"]):state(stores[str(item["id"])], layer) for item in changes}
+    handoff = repair_options(session, changes, choices) if layer == "pmt" else []
     signature = digest([record["id"], record["version"], layer, (rollback or {}).get("id"),
-                        before, report, blocked, schedules])
+                        before, report, blocked, schedules, handoff])
     if not applying:
         return {**report, "signature":signature, "blocked":blocked, "schedules":schedules,
                 "name":record["name"], "layer":layer}
@@ -365,7 +411,7 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
     if not rollback:
         plan["base"] = baseline(stores, layer)
         plan["owners"] = {key:value[0] for key,value in plan["base"].items()}
-    return {"event":event}
+    return {"event":event, "repair_options":handoff}
 
 
 def run(session, workspace, actor, data, *, equipment=False, published=False):
@@ -383,7 +429,7 @@ def run(session, workspace, actor, data, *, equipment=False, published=False):
     if action not in ("view","export","workload","review","rollback-review"):
         session.execute(text("select pg_advisory_xact_lock(hashtext(:key))"), {"key":prefix})
     if action in ("publish","rollback"):
-        session.execute(text("lock table employees, teams, stores, map_areas, schedule_items, calloff_pto in share row exclusive mode"))
+        session.execute(text("lock table employees, teams, stores, map_areas, schedule_items, pmt_schedule_runs, calloff_pto in share row exclusive mode"))
     stores = inventory(session)
     if action in ("rollback-review","rollback"):
         event = read(session, events, data.get("event"))

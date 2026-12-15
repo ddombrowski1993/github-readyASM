@@ -13032,6 +13032,8 @@ def test_scenario_publication_and_rollback(api_environment, monkeypatch):
             assert calls and state() == before and not call("list")["history"]
         published = call("publish",current,signature=review["signature"],confirm=True)
         event = published.pop("event")
+        assert published.pop("repair_options")==[dict(run=1,name="January cycle",employee=1,visits=1)]
+        assert "repair_options" not in call("history",event=event["id"])
         assert [s[0] for s in state()] == [2,1,None]
         assert [s[2:] for s in state()] == [s[2:] for s in initial]
         assert call("history",event=event["id"])["before"] == event["before"]
@@ -15587,6 +15589,47 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
             if combine:
                 assert marker is None
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 2
+
+
+def test_scenario_schedule_handoff(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('July cycle','2027-07-01','2027-12-31',6,8,'Published',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,schedule_source,rain_delay,created_at,updated_at)
+            values (1,'2027-01-15',2,1,1,1,'PMT','Scheduled','Superseded stop',false,now(),now()),
+                   (1,'2027-01-17',3,1,1,1,'PMT','Completed',null,false,now(),now()),
+                   (1,'2027-01-18',4,1,1,2,'PMT','Scheduled',null,false,now(),now()),
+                   (1,'2027-07-01',1,1,1,3,'PMT','Rain Delay',null,false,now(),now())
+        """)
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
+        def call(action, plan=None, status=200, **fields):
+            response = client.post("/api/workspaces/3/map/scenarios",json={**(plan or {}),**fields,"action":action})
+            assert response.status_code == status,response.text[:300]
+            return response.json()
+        plan = call("create", initial="live", name="Two cycles")
+        plan = call("assign", plan, stores=[1], target=2)
+        review = call("review", plan)
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Archived' where id=3")
+        call("publish", plan, signature=review["signature"], confirm=True, status=409)
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Published' where id=3")
+        result = call("publish", plan, signature=call("review",plan)["signature"], confirm=True)
+        assert [(r["run"],r["employee"],r["visits"]) for r in result["repair_options"]] == [(1,1,1),(3,1,1)]
+        with api_environment.begin() as conn:
+            conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
+                         {"v":'{"Schedule reconciliation":false}'})
+        plan = call("create", initial="live", name="Restricted")
+        plan = call("assign", plan, stores=[1], target=None)
+        assert call("publish", plan, signature=call("review",plan)["signature"], confirm=True)["repair_options"] == []
 
 
 def test_staffing_balance(api_environment):

@@ -117,11 +117,8 @@ def pmt_capacity(session, config, roster, start, end):
 def future_visits(session, layer, published, start, end):
     scheduled = None
     if layer == "pmt" and published:
-        scheduled = Counter(session.scalars(text("""
-            select i.store_id from schedule_items i join pmt_schedule_runs r on i.pmt_schedule_run_id=r.id
-            where i.work_type='PMT' and lower(trim(r.status))='published'
-              and lower(trim(i.status)) in ('scheduled','rescheduled') and i.schedule_date between :start and :end
-        """), dict(start=start,end=end)))
+        from src.react_scenarios import published_pmt_impacts
+        scheduled = Counter(r["store_id"] for r in published_pmt_impacts(session, period=(start,end)))
     return scheduled
 
 

@@ -247,6 +247,18 @@ export default function TerritoryScenarios({path, live, onExpired, refresh, init
   return <ScenarioWorkspace {...{path, live, onExpired, refresh, initialLayer, locked, openPage}}>{children}</ScenarioWorkspace>
 }
 
+function ScheduleHandoff({options, effective, openPage}) {
+  const [selected, choose] = useState(options.length===1?'0':'')
+  const match=options[selected]
+  return <div className="filterbar">
+    {options.length>0 && <Select label="Affected PMT schedule" value={selected} onChange={choose}
+      options={[{value:'',label:'All saved schedules'},...options.map((row,i)=>({value:String(i),
+        label:'#'+row.run+' · '+row.name+(row.employee?' · Technician #'+row.employee:'')+' · '+row.visits+' affected'}))]}/>}
+    <Button onClick={()=>openPage('Schedule reconciliation',match?String(match.run):'',
+      {departing:match?.employee?String(match.employee):'',effective})}>Review Schedule Changes</Button>
+  </div>
+}
+
 function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked, openPage, children}) {
   const enabled = useEnabled()
   const [catalog, list]=useState({scenarios:[],history:[]})
@@ -308,11 +320,9 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
       const items=await call({action:'list'})
       list(items)
       await load(next)
-      const removed = data?.staffing.removed || []
-      const departing = removed.length===1 && typeof removed[0]==='number' ? String(removed[0]) : ''
       notify(result.event?<>Live assignments updated. Existing schedules were preserved.
-        {result.event.layer==='pmt' && enabled('Schedule reconciliation') && <Button onClick={() =>
-          openPage('Schedule reconciliation','',{departing,effective:data?.staffing.date || data?.date})}>Review Schedule Changes</Button>}
+        {result.event.layer==='pmt' && enabled('Schedule reconciliation') &&
+          <ScheduleHandoff options={result.repair_options} effective={result.event.rollback_of?'':data?.staffing.date || data?.date} openPage={openPage}/>}
       </>:
         result.deleted?'Archived scenario deleted. Publication records retained.':'Scenario saved. Live assignments are unchanged.')
       return result
@@ -351,7 +361,7 @@ function ScenarioWorkspace({path, live, onExpired, refresh, initialLayer, locked
         {error && <p role="alert">{error} <Button onClick={()=>mayDiscard() && request(async()=>{
           list(await call({action:'list'}));await load('')
         })}>Reload live assignments</Button></p>}
-        {message && <p role="status">{message}</p>}
+        {message && <div role="status">{message}</div>}
         {busy && <p role="status">Checking workspace assignments…</p>}
         {review ? <Review review={review} submit={run} close={()=>inspect(null)}/> : <>
           {(id==='new'||editing) && <Metadata data={data} create={id==='new'} busy={busy} submit={run} cancel={()=>data?toggleDetails():navigate('')}/>}
