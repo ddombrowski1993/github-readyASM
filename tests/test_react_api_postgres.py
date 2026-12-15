@@ -15265,3 +15265,42 @@ def test_search_browser(api_environment,monkeypatch):
         assert client.post("/api/login",json={"identifier":"member","password":"test-password"}).is_success
         assert client.post("/api/workspaces/3/support",json=dict(kind="Warehouse",name="Parts depot",number="101")).is_success
     run_browser_workflow(monkeypatch,"search.cjs")
+
+
+def test_support_base(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.gps_storage import mapping
+    from sqlalchemy.orm import Session
+
+    with api_environment.begin() as conn:
+        conn.execute(text(Path("database_migrations/gps.sql").read_text()))
+
+    def assign(category):
+        with Session(api_environment) as session, session.begin():
+            session.execute(text("set local search_path to fp_member"))
+            mapping(session,2,dict(kind="location",category=category,base=True,
+                    value="Private source",label="Parts depot" if category=="warehouse" else "Private home"))
+
+    assign("warehouse")
+    path = "/api/workspaces/3/support"
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        def login(name):
+            assert client.post("/api/login",json=dict(identifier=name,password="test-password")).is_success
+        login("member")
+        depot = dict(kind="Warehouse",name="Parts",number="101",base_id=1)
+        assert client.post(path,json=dict(depot,confirm_base=True)).status_code == 400
+        login("manager")
+        directory = client.get(path)
+        assert directory.json()["bases"] == {"1":"Parts depot"} and "Private source" not in directory.text
+        assert client.post(path,json=depot).status_code == 409
+        identity = client.post(path,json=dict(depot,confirm_base=True)).json()
+        assert client.get(path).json()["rows"][0]["base_label"] == "Parts depot"
+        assign("home")
+        changed = client.get(path)
+        assert "Review expired" in changed.text and "Private" not in changed.text and not changed.json()["bases"]
+        assert client.post(path,json=dict(depot,**identity,base_id=None,confirm_base=True)).is_success
+        assert client.post(path,json=dict(depot,confirm_base=True)).status_code == 409
+        login("member")
+        assert "base_id" not in client.get(path).text

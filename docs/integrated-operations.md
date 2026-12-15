@@ -50,3 +50,5 @@ Baseline in /tmp/fp-ops on disposable PostgreSQL 16. Vite built in 12.05 s with 
 **Search** · After `598cda2`, bounded workspace queries return at most six hits per type. PostgreSQL checked cross-workspace denial, private address and notes exclusion, disabled features and separated 101 matches. Exact plus broad test over 100,001 synthetic orders measured 0.307 s locally. Phone and desktop Chromium checked warehouse, Ctrl+K, older terms, Escape, equipment order and three-role navigation. Build 8.06 s. Added a cancellation guard afterward for closing during access checks. Rerun with final build.
 
 **Cycle checks** · After 0a98d6e, verified stale draft exclusion, cross-month conflicts, imports, manual review, legacy drafts, preserved publication history and reconciliation. Older saved drafts can only identify stores listed in their saved choices.
+
+**Facilities** · Following 23abc02, directory browser and GPS mapping tests checked manager confirmation, member denial and remapping to home. No live address sent.

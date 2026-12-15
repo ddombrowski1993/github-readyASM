@@ -23,6 +23,7 @@ function Card({row,edit,selected}) {
     <p>{[row.reference && 'Company reference '+row.reference,row.area,row.services.join(', '),row.hours,row.start && 'From '+row.start,row.end && 'Through '+row.end].filter(Boolean).join(' · ')}</p>
     {row.links.map(link=><p key={link.id}>{link.id===row.manager?'Manager':row.associates.includes(link.id)?'Associate':'Assigned'} · <Contact row={link}/></p>)}
     {row.facilities.length>0 && <p>Facilities · {row.facilities.join(', ')}</p>}
+    {row.base_label && <p>GPS work base · {row.base_label}</p>}
     <p>{row.notes}</p>
     {edit && <>
       <Button onClick={()=>edit(row)}>Edit {kinds[row.kind]}</Button>
@@ -41,7 +42,23 @@ function Links({title,choices,value,change}) {
   </details>
 }
 
-function Editor({initial,data,save,busy,cancel}) {
+function Editor({workspace,initial,data,save,busy,cancel}) {
+  const [looking,lookup]=useState(false)
+  const [result,describe]=useState('')
+  async function coordinates(){
+    if(!window.confirm('Look up this business facility using the configured address service? Only submit public business addresses.'))return
+    lookup(true)
+    try {
+      const {address,city,state,zip}=r
+      const match=await post('workspaces/'+workspace+'/stores/coordinates',{address,city,state,zip,include_match:true})
+      if(match.latitude==null)describe('No match found. Check the address or enter coordinates manually.')
+      else if(window.confirm(match.match+' · '+match.quality+' · '+match.latitude+', '+match.longitude+'. Use these coordinates?')){
+        set({...r,latitude:match.latitude,longitude:match.longitude})
+        describe('Check the coordinates before saving the warehouse.')
+      }
+    } catch(err){describe(err.message)}
+    finally {lookup(false)}
+  }
   const [r,set]=useState({assignments:[],associates:[],services:[],coverage:'Primary',active:true,...initial})
   const [find,search]=useState('')
   const update=(key,value)=>set({...r,[key]:value})
@@ -52,9 +69,11 @@ function Editor({initial,data,save,busy,cancel}) {
   const people=[...staff,...data.rows.filter(p=>p.kind==='Contact' && p.id!==r.id)]
   return <form onSubmit={e=>{
     e.preventDefault()
-    save({...r,...Object.fromEntries(['latitude','longitude'].map(k=>[k,r[k]===''||r[k]==null?null:Number(r[k])]))})
+    const changed=(r.base_id??null)!==(initial.base_id??null)
+    if(changed && !window.confirm('Confirm this GPS work base change? This link does not establish a visit or change routing or commute calculations.'))return
+    save({...r,confirm_base:changed,...Object.fromEntries(['latitude','longitude'].map(k=>[k,r[k]===''||r[k]==null?null:Number(r[k])]))})
   }}>
-    <fieldset disabled={busy}>
+    <fieldset disabled={busy||looking}>
       <legend>{r.id?'Edit':'Add'} {kinds[r.kind]}</legend>
       <div className="filterbar">
         {!warehouse && <>
@@ -70,6 +89,12 @@ function Editor({initial,data,save,busy,cancel}) {
           {input('number','Warehouse number')}{input('reference','Company location reference')}
           {input('address','Facility address')}{input('city','Facility city')}{input('state','Facility state')}{input('zip','Facility ZIP')}
           {input('latitude','Facility latitude','number')}{input('longitude','Facility longitude','number')}{input('hours','Business hours')}
+          <Button type="button" onClick={coordinates}>{looking?'Looking up…':'Look up facility coordinates'}</Button>
+          <span role="status">{result}</span>
+          {data.bases && <Select label="GPS warehouse work base" value={String(r.base_id||'')}
+            options={[{value:'',label:'No link'},...(initial.base_id && !data.bases[initial.base_id]?[{value:String(initial.base_id),label:'Review expired or changed link'}]:[]),
+              ...Object.entries(data.bases).map(([value,name])=>({value,label:name+' · #'+value}))]}
+            onChange={v=>update('base_id',v?Number(v):null)}/>}
           <Select label="Warehouse manager" value={r.manager||''} options={[{value:'',label:'Unassigned'},...people.map(p=>({value:p.id,label:p.name}))]} onChange={v=>update('manager',v)}/>
         </>}
         {input('area','Coverage areas')}{input('start','Coverage starts','date')}{input('end','Coverage ends','date')}
@@ -115,7 +140,7 @@ export default function SupportContacts({workspace,onExpired,employee,initial}) 
   return <>
     <Button type="button" disabled={!!form} aria-expanded={open} onClick={()=>toggle(!open)}>Support Contacts</Button>
     {open && <SectionActions title="Support Contacts" help="Use business contacts for support and warehouse coverage. Link employees or teams and enter effective dates. For example, select Backup for a second RMT. Saving leaves login roles, assignments and schedules unchanged.">
-      {!data?<Pending error={error}/>:form?<Editor initial={form} data={data} save={save} busy={busy} cancel={()=>{edit(null);notify('')}}/>:<>
+      {!data?<Pending error={error}/>:form?<Editor workspace={workspace} initial={form} data={data} save={save} busy={busy} cancel={()=>{edit(null);notify('')}}/>:<>
         {!employee && <div className="filterbar">
           <label>Search support contacts <input type="search" value={q} onChange={e=>search(e.target.value)}/></label>
           <Select label="Support type" value={kind} onChange={filter} options={[{value:'',label:'All contacts'},{value:'RMT',label:'RMTs'},{value:'Warehouse',label:'Warehouses'},{value:'Contact',label:'People'}]}/>

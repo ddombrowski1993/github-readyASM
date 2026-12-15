@@ -36,11 +36,35 @@ def overlaps(a,b):
     return max(a["start"],b["start"]) <= min(a["end"] or "9999-12-31",b["end"] or "9999-12-31")
 
 
-def read(session, workspace, params):
+def work_bases(session, actor, modules, *, lock=False):
+    from src.hybrid_modules import GPS
+    from src import gps_reports, gps_storage
+    from src.gps_import import norm
+    if not modules[GPS] or not gps_reports.management(actor) or not gps_storage.ready(session):
+        return None
+    if lock:
+        session.execute(text("lock table gps_batches in share row exclusive mode"))
+    today = date.today().isoformat()
+    latest = {}
+    for record in gps_storage.records(session,"mapping"):
+        data = record["data"]
+        if data["kind"] == "location" and data.get("from","") <= today <= data.get("to","9999-12-31"):
+            latest[norm(data["value"])] = record
+    return {r["id"]: r["data"]["label"] for r in latest.values()
+            if r["data"].get("category") == "warehouse" and r["data"].get("base") and r["data"].get("label")}
+
+
+def read(session, workspace, params, bases=None):
     items = records(session,workspace)
     employees, teams = roster(session)
     directory = {r["id"]:r for r in employees+teams}
     for row in items.values():
+        if bases is None:
+            row.pop("base_id",None)
+            for event in row["history"]:
+                event["fields"] = [k for k in event["fields"] if k!="base_id"]
+        elif row.get("base_id"):
+            row["base_label"] = bases.get(row["base_id"],"Review expired or changed link")
         person = directory.get(row["identity"])
         if person:
             row.update(name=person["name"],phone=person["phone"] or "",email=person["email"] or "")
@@ -66,10 +90,10 @@ def read(session, workspace, params):
         rows = [r for r in rows if r["active"] and r["start"] <= today <= (r["end"] or "9999-12-31")
                 and (keys.intersection(r["assignments"]+r["associates"]) or r["manager"] in keys)]
         return {"rows":rows}
-    return dict(rows=sorted(rows,key=lambda r:r["name"].casefold()), employees=employees, teams=teams)
+    return dict(rows=sorted(rows,key=lambda r:r["name"].casefold()), employees=employees, teams=teams, bases=bases)
 
 
-def save(session, workspace, data, actor):
+def save(session, workspace, data, actor, bases=None):
     session.execute(text("select pg_advisory_xact_lock(hashtext(:key))"),{"key":prefix(workspace)})
     items = records(session,workspace)
     identifier = data.get("id")
@@ -125,6 +149,18 @@ def save(session, workspace, data, actor):
                                     for v,bound in ((lat,90),(lon,180))):
             raise ValueError("Enter valid latitude and longitude together.")
     row.update(latitude=lat,longitude=lon)
+    prior = (old or {}).get("base_id")
+    if "base_id" in data:
+        key = data["base_id"]
+        if kind != "Warehouse" or bases is None or (key is not None and type(key) is not int):
+            raise ValueError("Choose an authorized warehouse work base.")
+        if key != prior and (data.get("confirm_base") is not True or key is not None and key not in bases):
+            raise TerritoryConflict("Review and confirm the current work base link.")
+        prior = key
+    if prior:
+        row["base_id"] = prior
+        if row["active"] and any(r["id"]!=identifier and r["active"] and r.get("base_id")==prior for r in items.values()):
+            raise TerritoryConflict("This work base already has an active facility.")
     conflicts = []
     def covered(r):
         return set(r["assignments"]) | {e["id"] for e in employees if "t"+str(e["team"]) in r["assignments"]}
@@ -142,7 +178,7 @@ def save(session, workspace, data, actor):
     previous = old.get("history",[]) if old else []
     row["history"] = [*previous,dict(actor=actor,at=datetime.now(timezone.utc).isoformat(),
                      action="Created" if not old else "Archived" if not row["active"] else "Updated",
-                     fields=[k for k in row if k!="version" and old and old.get(k)!=row[k]])]
+                     fields=sorted(k for k in set(row) | {"base_id"} if k!="version" and old and old.get(k)!=row.get(k)))]
     session.execute(text("""
         insert into public.app_metadata(metadata_key,metadata_value,updated_at) values(:key,:row,now())
         on conflict (metadata_key) do update set metadata_value=excluded.metadata_value,updated_at=now()

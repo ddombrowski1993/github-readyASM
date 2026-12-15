@@ -2885,9 +2885,12 @@ def support_response(request, data):
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
             if data is None:
-                return safe_json(react_support.read(session, workspace, request.query_params))
+                bases = None if "map" in request.query_params or "employee" in request.query_params else (
+                    react_support.work_bases(session, actor, request.state.modules))
+                return safe_json(react_support.read(session, workspace, request.query_params, bases))
             actor = confirm_workspace_access(request, session, actor, slug)
-            response = react_support.save(session, workspace, data, actor["username"])
+            bases = react_support.work_bases(session, actor, modules.read(session.connection()), lock=True) if "base_id" in data else None
+            response = react_support.save(session, workspace, data, actor["username"], bases)
             session.commit()
             return safe_json(response)
         except territories.TerritoryConflict as exc:
