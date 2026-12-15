@@ -15684,6 +15684,31 @@ def test_departure_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "departure.cjs")
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_departure_follow_up_browser(api_environment, monkeypatch):
+    seed_departure(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set schedule_mode='Monthly store list only' where id=1;
+            update schedule_items set status='Superseded' where employee_id=2 and store_id in (5,6);
+            update schedule_items set schedule_source='Locked' where store_id=5 and employee_id=1;
+            update stores set assigned_pmt_employee_id=null where id=6;
+            insert into stores(store_number,assigned_pmt_employee_id,active,created_at,updated_at)
+            select (100+i)::text,2,true,now(),now() from generate_series(11,37) i;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            select 1,'2035-01-01',i,i,1,1,'PMT','Scheduled',false,now(),now() from generate_series(11,37) i;
+            update pmt_schedule_runs set cycle_end='2035-12-31',months=12 where id=1;
+            update schedule_items set schedule_date='2035-07-01' where store_id=11;
+        """)
+    monkeypatch.setenv("FIELD_PLANNER_FOLLOW_UP","1")
+    run_browser_workflow(monkeypatch, "departure.cjs")
+    with api_environment.connect() as conn:
+        assert conn.scalars(text("""select store_id from fp_member.schedule_items
+            where employee_id=2 and status='Scheduled' and pmt_schedule_run_id=1 order by store_id""")).all() == [7,8]
+
+
 def seed_departure_receiving_run(engine):
     seed_departure(engine)
     with engine.begin() as conn:

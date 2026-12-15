@@ -23,17 +23,52 @@ function downloadHandoff(run,effective,changes) {
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
 
-function CapacityHolds({ rows }) {
+function followUpRows(rows, protectedIds) {
+  return rows.filter(row => !row.action && row.state !== 'Completed' &&
+    (row.state !== 'Already scheduled' || row.survivor)).map(row => {
+    let state = row.state
+    let reason = row.reason
+    if (row.survivor) {
+      state = 'Duplicate still scheduled'
+      reason = 'Verify coverage before withdrawing the departing technician’s stop.'
+    } else if (state === 'Ready to schedule') {
+      state = row.open == null ? 'Future planning' : 'Move not selected'
+      const next = protectedIds.includes(row.owner) ? 'Receiving technician protected in this review' :
+        'The store has a different owner. The published visit still needs reassignment.'
+      reason = row.open == null ? row.reason + ' · ' + next : next
+    }
+    return {...row,state,reason}
+  })
+}
+
+function FollowUp({ rows }) {
+  const [page,setPage] = useState(1)
+  const [state,setState] = useState('')
+  const [query,setQuery] = useState('')
   if (!rows.length) return null
+  const counts = new Map()
+  for (const row of rows) counts.set(row.state,(counts.get(row.state)||0)+1)
+  const matches = rows.filter(r=>(!state || state===r.state) && String(r.store).includes(query.trim()))
   return <details>
-    <summary>Unresolved due to capacity · {rows.length}</summary>
-    <p>These visits stay on the original schedule and are excluded from the changes file.</p>
-    <Grid id="id" rows={rows.map(r=>({...r,date:visitDate(r.date,r.month_only)}))}
-      columns={{store:'Store',date:'Scheduled date',technician:'Scheduled PMT',replacement:'Current owner',reason:'Reason'}}/>
+    <summary>Visits needing follow-up · {rows.length}</summary>
+    <p>These visits from the full scan stay on their original schedules. The changes file excludes them. Scan again before making further changes.</p>
+    <div className="filterbar">
+      <Select label="Follow-up reason" value={state} onChange={value=>{setState(value);setPage(1)}}
+        options={[{value:'',label:'All reasons · '+rows.length},...[...counts].map(([value,n])=>({value,label:value+' · '+n}))]}/>
+      <SearchBox placeholder="Find follow-up store…" value={query} onChange={value=>{setQuery(value);setPage(1)}}/>
+    </div>
+    <Grid id="id" rows={matches.slice((page-1)*25,page*25).map(r=>({...r,
+      original:visitDate(r.original,r.month_only),date:visitDate(r.date,r.month_only),
+      replacement:r.replacement || 'Unassigned',orders:r.orders.join(', ') || 'None confirmed',
+      releases:r.releases.join(', '),other:r.other.join(' · ')
+    }))} columns={{store:'Store',state:'Status',reason:'Reason',technician:'Scheduled PMT',replacement:'Current owner',
+      original:'Original date',date:'Scheduled date',orders:'Open orders',releases:'Release',source:'Report',
+      run:'Run',id:'Visit',other:'Other visits'}}/>
+    {matches.length>25 && <Pager total={matches.length} page={page} setPage={setPage} allowJump/>}
   </details>
 }
 
-export function DepartureHandoff({ run, effective, changes, holds, navigate }) {
+export function DepartureHandoff({ run, effective, changes, followUp, navigate }) {
   const routes = new Map(changes.map(row => [row.receiving_run + '/' + row.owner, row]))
   return <>
     <div className="filterbar">
@@ -47,7 +82,7 @@ export function DepartureHandoff({ run, effective, changes, holds, navigate }) {
       })}
       <Button onClick={()=>downloadHandoff(run,effective,changes)}>Download changes only</Button>
     </div>
-    <CapacityHolds rows={holds}/>
+    <FollowUp rows={followUp}/>
     Handoff reflects the confirmed revision. Check the updated route before dispatch.
   </>
 }
@@ -97,7 +132,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
         return
       }
       if (apply) {
-        refreshed(data.moved,data.withdrawn,result.changes,effective,holds)
+        refreshed(data.moved,data.withdrawn,result.changes,effective,followUp)
         setResult(null); setSelected([])
       } else {
         setResult(data); setSelected(ids); setPage(1)
@@ -108,7 +143,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
     } finally {setBusy(false); setConfirmed(false)}
   }
   const rows = result?.rows || []
-  const holds = rows.filter(row=>row.state==='Capacity exceeded')
+  const followUp = preview ? followUpRows(rows, protectedIds) : []
   const cutoff = effective.slice(0,7)
   function inMonth(row) {
     const original = row.original.slice(0,7)
@@ -199,7 +234,7 @@ export default function DepartureReview({ workspace, run, effective, initial, re
         {!preview && <Button disabled={busy || !pageRows.some(eligible)} onClick={()=>setSelected([...new Set([...selected,...pageRows.filter(eligible).map(r=>r.id)])])}>Select ready moves on this page</Button>}
         {!preview ? <Button variant={capacity?'secondary':'primary'} disabled={busy || !validRange || !selected.length} onClick={() => review(selected)}>Preview {selected.length} selected visits</Button> : <>
           <h4>Proposed changes · {result.changes.length}</h4>
-          <CapacityHolds rows={holds}/>
+          <FollowUp rows={followUp}/>
           <Grid rows={result.impact.map(r=>({...r,technician:r.technician+' · #'+r.employee,
             prior_miles:r.prior_miles??'Unavailable',miles:r.miles??'Unavailable',change:r.change??'Unavailable'}))}
             columns={{technician:'Technician',month:'Month',before:'Run before',after:'Run after',all_before:'All PMT before',all_after:'All PMT after',target:'Monthly target',

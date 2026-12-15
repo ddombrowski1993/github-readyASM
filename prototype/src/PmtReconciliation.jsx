@@ -303,10 +303,10 @@ export default function PmtReconciliation({ workspace, effective, departing, rev
       {run && data && enabled('equipment') && enabled('Published schedules') && <DepartureReview
         key={run + ':' + data.diagnostics.effective_date} workspace={workspace} run={run} initial={departing} reviewRange={run===initialRun?reviewRange:null}
         effective={data.diagnostics.effective_date} navigate={navigate} onExpired={onExpired}
-        refreshed={(count,withdrawn,changes,day,holds) => {
+        refreshed={(count,withdrawn,changes,day,followUp) => {
           resetComparison()
           setResult(<>{count} {count === 1 ? 'visit' : 'visits'} moved · {withdrawn} {withdrawn === 1 ? 'duplicate' : 'duplicates'} withdrawn.
-            <DepartureHandoff run={run} effective={day} changes={changes} holds={holds} navigate={navigate}/></>)
+            <DepartureHandoff run={run} effective={day} changes={changes} followUp={followUp} navigate={navigate}/></>)
           setRevision(value => value+1)
         }}/>}
       {data && <ScanSummary data={data} />}
