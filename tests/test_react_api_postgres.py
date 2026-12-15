@@ -4879,7 +4879,7 @@ def test_pmt_import_excel_formats(api_environment, extension):
         assert detail["rows"][0]["schedule_date"] == "2028-03-03"
 
 
-def test_pmt_selected_conflicts(api_environment):
+def test_pmt_selected_conflicts(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src.react_api import create_app
 
@@ -4912,6 +4912,46 @@ def test_pmt_selected_conflicts(api_environment):
             assert client.post(endpoint, headers=headers, json=body | invalid).status_code == 400
         for invalid in ({"version": "stale"}, {"stores": [1, 3]}, {"stores": [88]}):
             assert client.post(endpoint, headers=headers, json=body | invalid).status_code == 409
+        preview = base + "/preview-conflicts"
+        assert client.post(preview.replace("/3/", "/4/"), headers=headers, json=body).status_code == 403
+        with monkeypatch.context() as denied:
+            denied.setattr("src.react_api.reconciliation_preview_available", lambda _: False)
+            assert client.post(preview, headers=headers, json=body).status_code == 503
+            assert client.post(endpoint, headers=headers, json=body).status_code == 503
+        assert client.post(preview, headers=headers, json=body | {"keep":[4,1]}).status_code == 409
+        assert client.post(preview, headers=headers, json=body | {"keep":[1]}).status_code == 400
+        body["keep"] = [1,4]
+        review = client.post(preview, headers=headers, json=body)
+        assert review.is_success, review.text
+        assert review.json()["issues"] == []
+        assert [(r["schedule_item_id"],r["action"]) for r in review.json()["changes"]] == [
+            (2,"Withdraw"),(1,"Keep"),(4,"Move")]
+        assert client.post(endpoint, headers=headers, json=body).status_code == 409
+        body["signature"] = review.json()["signature"]
+        assert client.post(endpoint, headers=headers, json=body | {"notes":"Different"}).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-01-06',1,2,2,'Calibration','Scheduled',false,now(),now())
+            """)
+        assert client.post(endpoint, headers=headers, json=body).status_code == 409
+        held = client.post(preview, headers=headers, json=body).json()
+        assert any("202" in msg and "Another service" in msg for msg in held["issues"])
+        assert client.post(endpoint, headers=headers, json=body | {"signature":held["signature"]}).status_code == 409
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 0
+            conn.exec_driver_sql("update fp_member.schedule_items set status='Cancelled' where work_type='Calibration' and store_id=2")
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.equipment_reporting_snapshots
+                    (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+                values ('2027 H1','Full regional snapshot','Ohio','2027-02-01','Fixture','revision.xlsx','Data','revision',0,'{}','Validated')
+            """)
+        assert client.post(endpoint, headers=headers, json=body).status_code == 409
+        refreshed = client.post(preview, headers=headers, json=body).json()
+        assert refreshed["signature"] != body["signature"]
+        body["signature"] = refreshed["signature"]
         response = client.post(endpoint, headers=headers, json=body)
         assert response.is_success, response.text
         assert response.json() == {"stores": 2, "moved": 1, "superseded": 1, "resequenced_rows": 2}
@@ -4933,6 +4973,27 @@ def test_pmt_selected_conflicts(api_environment):
             """)).all() == [(1, 1, 1, "Scheduled"), (2, 2, 1, "Scheduled"), (3, 1, 2, "Completed"),
                             (4, 1, 5, "Scheduled"), (5, 2, 5, "Scheduled"), (6, 2, 5, "Scheduled"), (7, 2, 6, "Scheduled")]
             assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
+def test_pmt_conflict_choice_browser(api_environment, monkeypatch):
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            insert into stores(store_number,active,assigned_pmt_employee_id,created_at,updated_at)
+            values ('202',true,1,now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,schedule_source,created_at,updated_at)
+            values (1,'2027-03-02',1,2,1,1,'PMT','Scheduled',false,'Imported',now(),now()),
+                   (1,'2027-04-01',1,2,2,1,'PMT','Scheduled',false,'Imported · Month only',now(),now())
+        """)
+    run_browser_workflow(monkeypatch, "pmt_conflict_choice.cjs")
+    with api_environment.connect() as conn:
+        assert conn.execute(text("""select id,employee_id,status from fp_member.schedule_items
+            where pmt_schedule_run_id=1 and store_id=2 order by id""")).all() == [
+            (2,1,"Transferred"), (3,1,"Scheduled")]
+        assert conn.scalar(text("select schedule_source from fp_member.schedule_items where id=3")).endswith(" · Month only")
+        assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
 
 
 def test_pmt_rebuild_balance(api_environment):
@@ -5630,6 +5691,58 @@ def test_pmt_plan_summary_browser(api_environment, monkeypatch):
                    (1,'2027-03-01',1,4,2,1,'PMT','Skipped','Deferred',false,now(),now());
         """)
     run_browser_workflow(monkeypatch, "pmt_summary.cjs")
+
+
+def test_pmt_conflict_preview_checks_neighbors(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    def change(sql):
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("set local search_path=fp_member; " + sql)
+
+    change("""
+        update pmt_schedule_runs set schedule_mode='Workdays with a stop limit · 1 per day · weekends, holidays, PTO' where id=1;
+        update schedule_items set schedule_date='2027-01-12',schedule_source='Locked' where id=1;
+        insert into stores(store_number,active,assigned_pmt_employee_id,created_at,updated_at)
+        values ('202',true,1,now(),now()),('303',true,1,now(),now());
+        insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+            pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+        values (1,'2027-01-04',1,2,2,1,'PMT','Scheduled',false,now(),now()),
+               (1,'2027-01-04',2,3,2,1,'PMT','Scheduled',false,now(),now());
+    """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-manage/1"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        def preview(*stores):
+            data = dict(stores=stores,version=client.get(base).json()["version"])
+            result = client.post(base + "/preview-conflicts",json=data)
+            assert result.is_success, result.text
+            return data | {"signature":result.json()["signature"],"confirm":True}, result.json()
+
+        def apply(data):
+            return client.post(base + "/resolve-conflicts",json=data)
+
+        blocked, review = preview(2,3)
+        assert any("Daily limit" in issue for issue in review["issues"])
+        assert any("101" in issue and "locked" in issue for issue in review["issues"])
+        assert apply(blocked).status_code == 409
+        change("update schedule_items set schedule_source='Imported' where id=1")
+        approved, review = preview(2)
+        assert not review["issues"]
+        assert [(r["number"],r["sequence_number"],r["new_position"]) for r in review["changes"]
+                if r["action"] == "Renumber"] == [("303",2,1),("101",1,2)]
+        change("""insert into calloff_pto(employee_id,event_date,event_type,status,created_at,updated_at)
+                  values (1,'2027-01-04','PTO','Approved',now(),now())""")
+        assert apply(approved).status_code == 409
+        assert any("unavailable" in issue for issue in preview(2)[1]["issues"])
+        change("update calloff_pto set status='Cancelled' where employee_id=1")
+        assert apply(approved).is_success
+        with api_environment.connect() as conn:
+            assert conn.execute(text("""select id,employee_id,sequence_number from fp_member.schedule_items
+                where pmt_schedule_run_id=1 order by id""")).all() == [(1,1,2),(2,1,1),(3,2,1)]
+            assert conn.scalar(text("select count(*) from fp_member.pmt_schedule_runs where status='Snapshot'")) == 1
 
 
 def test_pmt_edit_calendar_guards(api_environment):
@@ -6569,8 +6682,10 @@ def test_pmt_transfer_preserves_other_cycles(api_environment):
         conflict, = plan["cleanup"]["conflicts"]
         assert [row["schedule_date"][:7] for row in conflict["rows"]] == ["2035-01", "2035-05"]
         assert not client.get(published).json()["valid"]
-        response = client.post(manage + "/resolve-conflicts", headers=headers, json={
-            "confirm":True, "stores":[1], "version":plan["version"], "notes":"Keep the original visit"})
+        cleanup = {"stores":[1], "version":plan["version"], "notes":"Keep the original visit"}
+        review = client.post(manage + "/preview-conflicts", headers=headers, json=cleanup).json()
+        response = client.post(manage + "/resolve-conflicts", headers=headers,
+                               json=cleanup | {"confirm":True, "signature":review["signature"]})
         assert response.is_success and response.json()["superseded"] == 1
         assert [row[2].month for row in visits() if row[0] == 1] == [1,4,7]
         info = client.get(published).json()

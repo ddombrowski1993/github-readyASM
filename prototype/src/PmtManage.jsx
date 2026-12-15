@@ -68,7 +68,7 @@ export default function PmtManage({ onPlanChanged, workspace, navigate, initialR
       setMessage('Route saved · ' + result.export_visible_rows + ' stops verified for export · ' + result.superseded +
         ' previous stops superseded. A snapshot is available under Published schedules.')
     } else if (result.action === 'resolve') {
-      setMessage('Resolved ' + result.stores + ' store conflicts · ' + result.moved + ' moved · ' +
+      setMessage('Resolved ' + result.stores + (result.stores === 1 ? ' store conflict' : ' store conflicts') + ' · ' + result.moved + ' moved · ' +
         result.superseded + ' superseded · ' + result.resequenced_rows + ' stops renumbered.')
     } else if (result.action === 'rebuild') {
       setMessage('Rebuilt ' + result.scheduled + ' of ' + result.assigned + ' assigned stores · ' + result.overflow +
@@ -259,7 +259,7 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, route
     </details>
     {!!plan.cleanup.outside.length && <Cleanup plan={plan} {...actions} />}
     {!!plan.cleanup.conflicts.length && <div ref={conflictPanel} tabIndex={-1} aria-label="Plan conflicts" role="region">
-      <Conflicts plan={plan} {...actions} />
+      <Conflicts key={plan.version} plan={plan} {...actions} />
     </div>}
     {!!people.size && <div className="filterbar">
       <Select label="Scheduled PMT" value={technician} disabled={tool === 'map'}
@@ -321,28 +321,34 @@ function Plan({ plan, layers, receivers, navigate, initialRoute, remember, route
 function Conflicts({ plan, path, onExpired, onSaved }) {
   const { conflicts } = plan.cleanup
   const available = conflicts.filter(entry => !entry.issue).map(entry => entry.store)
+  const [keep, setKeep] = useState(() => Object.fromEntries(conflicts.map(group => [group.store, group.keep])))
+  const [preview, setPreview] = useState(null)
   const [selected, setSelected] = useState([])
   const [confirmed, setConfirmed] = useState(false)
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   function choose(stores) {
-    setConfirmed(false); setSelected(stores); setError('')
+    setConfirmed(false); setSelected(stores); setError(''); setPreview(null)
   }
-  async function save() {
+  async function review(apply) {
     setBusy(true); setError('')
     try {
-      const result = await post(path + '/resolve-conflicts', {
-        stores: selected, confirm: confirmed, notes, version: plan.version,
+      const result = await post(path + (apply ? '/resolve-conflicts' : '/preview-conflicts'), {
+        stores: selected, keep: selected.map(store => keep[store]), notes, version: plan.version,
+        ...(apply && { confirm: confirmed, signature: preview.signature }),
       })
-      onSaved({ ...result, action: 'resolve' })
+      if (apply) onSaved({ ...result, action: 'resolve' })
+      else setPreview(result)
     } catch (failure) {
-      setConfirmed(false)
+      setPreview(null); setConfirmed(false)
       if (failure.status === 401) onExpired()
       else setError(failure.message)
     } finally { setBusy(false) }
   }
-  return <Panel title={'Schedule conflicts · ' + conflicts.length + ' stores'} subtitle="Keep one active stop for the current owner. Only the affected routes are renumbered. Completed history stays intact.">
+  return <Panel title={'Schedule conflicts · ' + conflicts.length + (conflicts.length === 1 ? ' store' : ' stores')}
+    subtitle="Keep one active visit for the current owner. Completed visits stay in the schedule history."
+    help="Select a store and choose the visit to keep. For example, keeping April instead of March withdraws the March visit. Preview selected changes shows who will visit and which stops will be renumbered. Resolve selected conflicts saves a snapshot and revises the published schedule.">
     <div className="filterbar">
       <Button disabled={busy || !available.length} onClick={() => choose(available)}>Select all eligible</Button>
       <Button disabled={busy || !selected.length} onClick={() => choose([])}>Clear conflicts selection</Button>
@@ -354,18 +360,41 @@ function Conflicts({ plan, path, onExpired, onSaved }) {
         Store {group.number} · Assigned to {group.assigned || 'Unassigned'}
       </label>
       {group.issue && <p>{group.issue}</p>}
+      {!group.issue && group.rows.length > 1 && <Select label={'Visit to keep for store ' + group.number}
+        disabled={busy} value={keep[group.store]} options={group.rows.map(row => ({
+          value: row.schedule_item_id,
+          label: [visitDate(row), row.technician, 'Visit #' + row.schedule_item_id,
+            row.schedule_item_id === group.keep && 'Recommended'].filter(Boolean).join(' · '),
+        }))} onChange={value => {
+          setKeep({ ...keep, [group.store]: Number(value) })
+          choose(selected.includes(group.store) ? selected : [...selected, group.store])
+        }} />}
       <Grid id="schedule_item_id" rows={group.rows.map(row => ({
-        ...row, date: row.schedule_date.slice(0, 10), action: group.issue ? 'Review required' :
-          row.schedule_item_id !== group.keep ? 'Mark transferred' : row.employee_id === group.owner ? 'Keep' : 'Move to ' + group.assigned,
+        ...row, date: visitDate(row), action: group.issue ? 'Review required' :
+          row.schedule_item_id !== keep[group.store] ? 'Withdraw' : row.employee_id === group.owner ? 'Keep' : 'Move to ' + group.assigned,
       }))} columns={{ technician: 'Scheduled PMT', date: 'Date', sequence_number: 'Stop', status: 'Status',
         conflict_type: 'Conflict', action: 'Proposed change' }} />
     </div>)}
     {!!selected.length && <>
       <label className="select-control">Resolution note<textarea aria-label="Resolution note" value={notes} disabled={busy} maxLength={1000}
-        onChange={e => { setNotes(e.target.value); setConfirmed(false) }} /></label>
-      <label className="checkbox-row"><input type="checkbox" checked={confirmed} disabled={busy}
-        onChange={e => setConfirmed(e.target.checked)} />Keep each selected store with its assigned PMT and supersede duplicate active stops</label>
-      <Button variant="primary" disabled={!confirmed || busy} onClick={save}>Resolve selected conflicts ({selected.length})</Button>
+        onChange={e => { setNotes(e.target.value); choose(selected) }} /></label>
+      {!preview && <Button variant="primary" disabled={busy} onClick={() => review(false)}>
+        {busy ? 'Checking visits…' : 'Preview selected changes'}
+      </Button>}
+      {preview && <>
+        <h3>Published schedule changes · {preview.changes.length} visits</h3>
+        <Grid id="schedule_item_id" rows={preview.changes.map(row => ({ ...row, date: visitDate(row) }))}
+          columns={{ number: 'Store', schedule_item_id: 'Visit', date: 'Date', technician: 'Current PMT', after: 'Proposed PMT',
+            sequence_number: 'Current stop', new_position: 'Proposed stop', action: 'Action' }} />
+        <Button disabled={busy} onClick={() => choose(selected)}>Cancel preview</Button>
+        {preview.issues.length ? <div role="alert">{preview.issues.map((issue, i) => <p key={i}>{issue}</p>)}</div> : <>
+          <label className="checkbox-row"><input type="checkbox" checked={confirmed} disabled={busy}
+            onChange={e => setConfirmed(e.target.checked)} />Confirm the listed changes to the published schedule</label>
+          <Button variant="primary" disabled={!confirmed || busy} onClick={() => review(true)}>
+            {busy ? 'Saving changes…' : 'Resolve selected conflicts (' + selected.length + ')'}
+          </Button>
+        </>}
+      </>}
     </>}
     {error && <p role="alert">{error}</p>}
   </Panel>

@@ -329,7 +329,7 @@ def pmt_schedule_conflicts(run_items):
     return conflicts.sort_values(["store_number", "schedule_date", "technician", "sequence_number"])
 
 
-def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes="", *, reviewed=None, session_scope, log_action):
+def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes="", *, reviewed=None, survivors=None, session_scope, log_action):
     store_ids = [int(value) for value in store_ids if pd.notna(value)]
     if not store_ids:
         return {"stores": 0, "superseded": 0, "moved": 0, "resequenced_rows": 0}
@@ -357,14 +357,18 @@ def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes="", *, reviewed
             if len({release_bounds(item.schedule_date) for item in active_items}) > 1:
                 raise RouteConfigurationError("Review each release cycle separately before resolving these stops.")
             owner_items = [item for item in active_items if item.employee_id == assigned_employee_id]
-            if owner_items:
-                keep_item = owner_items[0]
-            else:
-                keep_item = active_items[0]
+            keep_item = (owner_items or active_items)[0]
+            if survivors is not None:
+                keep_item = next((item for item in active_items if item.id == survivors.get(store_id)), None)
+                if keep_item is None:
+                    raise RouteConfigurationError("The chosen visit changed. Review the affected store again.")
+            if keep_item.employee_id != assigned_employee_id:
                 old_employee_id = keep_item.employee_id
                 if keep_item.original_schedule_date is None:
                     keep_item.original_schedule_date = keep_item.schedule_date
                 keep_item.employee_id = assigned_employee_id
+                team = pmt_team_for_employee(session, session.get(Employee, assigned_employee_id))
+                keep_item.team_id = team.id if team else None
                 keep_item.schedule_source = revised_visit_source(keep_item.schedule_source, "PMT Territory Transfer")
                 moved += 1
                 touched_months.add((old_employee_id, month_start(keep_item.schedule_date)))
@@ -375,7 +379,7 @@ def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes="", *, reviewed
                 if item.original_schedule_date is None:
                     item.original_schedule_date = item.schedule_date
                 item.status = "Transferred"
-                item.schedule_source = "PMT Territory Transfer Superseded"
+                item.schedule_source = revised_visit_source(item.schedule_source, "PMT Territory Transfer Superseded")
                 note_parts = [
                     clean(item.completion_notes),
                     f"Superseded by active PMT schedule item #{keep_item.id} for current assigned technician.",

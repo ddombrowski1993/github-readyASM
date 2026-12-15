@@ -3511,15 +3511,18 @@ def process_pmt_change(request, data):
     actor, slug, schema = workspace_context(request)
     action = request.path_params["action"]
     if action not in ("review", "save", "archive-outside", "delete-plan", "preview-add", "apply-add",
-                      "preview-rebuild", "apply-rebuild", "resolve-conflicts", "match-line", "preview-route", "apply-route"):
+                      "preview-rebuild", "apply-rebuild", "preview-conflicts", "resolve-conflicts", "match-line", "preview-route", "apply-route"):
         raise ApiError(404, "Unknown schedule action.")
     with workflows.workspace_session(request.app.state.engine, schema) as session:
         try:
-            if action not in {"review", "preview-add", "preview-rebuild", "match-line", "preview-route"}:
+            if action not in {"review", "preview-add", "preview-rebuild", "preview-conflicts", "match-line", "preview-route"}:
                 actor = confirm_workspace_access(request, session, actor, slug)
-            if action == "resolve-conflicts":
+            if action in ("preview-conflicts", "resolve-conflicts"):
+                if not reconciliation_preview_available(session):
+                    raise ApiError(503, "Conflict preview needs PostgreSQL temporary table access. No changes saved.")
                 return JSONResponse(react_pmt_manage.resolve_conflicts(
                     session, request.path_params["run"], data, actor["email"] or actor["username"],
+                    save=action == "resolve-conflicts",
                 ))
             if action in ("preview-rebuild", "apply-rebuild"):
                 return JSONResponse(react_pmt_manage.rebuild(

@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from src import pmt_planning as planning, pmt_schedule_reader as reader, pmt_schedule_writes as writes
 from src.models import AuditLog, Employee, PMTScheduleRun, ScheduleItem, Store
-from src.react_pmt_guards import lock as lock_import_writes, protected_visit, route_holds, require_clear, competing, guard
+from src.react_pmt_guards import lock as lock_import_writes, placement_issues, protected_visit, route_holds, require_clear, competing, guard
 from src.pmt_reconciliation import (
     PMT_ACTIVE_STATUS_VALUES, health_technicians, pmt_export_alignment_diagnostic, pmt_manage_run_items,
     pmt_schedule_conflicts, resolve_pmt_conflicts_keep_assigned, schedule_health, schedule_month_counts,
@@ -70,13 +70,21 @@ def cleanup_review(session, run):
                     issue = "Archive the active stop outside this period first."
                 elif not items["status"].isin(PMT_ACTIVE_STATUS_VALUES).all():
                     issue = "Review nonstandard statuses first."
+                by_date = by_date.copy()
+                by_date["month_only"] = [reader.month_only_visit(run.schedule_mode, source)
+                                         for source in by_date["schedule_source"].fillna("")]
+                if not issue and any(
+                    row.schedule_date < (date.today().replace(day=1) if row.month_only else date.today())
+                    for row in by_date.itertuples()
+                ):
+                    issue = "Review past visits and completion evidence separately."
                 conflicts.append({
                     "store": int(store), "number": str(keep["store_number"]),
                     "owner": None if pd.isna(owner) else int(owner),
                     "assigned": reader.clean(keep["assigned_technician"]), "issue": issue,
                     "keep": int(keep["schedule_item_id"]),
                     "rows": json_records(by_date[["schedule_item_id", "technician", "schedule_date",
-                                                  "sequence_number", "status", "conflict_type", "employee_id"]]),
+                                                  "sequence_number", "status", "conflict_type", "employee_id", "month_only"]]),
                 })
     return {"outside": outside, "total": len(rows), "breakdown": counts, "raw_version": _version(rows),
             "conflicts": conflicts}
@@ -629,16 +637,17 @@ def rebuild(session, run_id, data, actor, *, save):
     return result
 
 
-def resolve_conflicts(session, run_id, data, actor):
+def resolve_conflicts(session, run_id, data, actor, *, save):
     ids, notes = data.get("stores"), data.get("notes", "")
-    if (data.get("confirm") is not True or not isinstance(ids, list) or not ids
+    if ((save and data.get("confirm") is not True) or not isinstance(ids, list) or not ids
             or any(type(i) is not int for i in ids) or len(set(ids)) != len(ids)):
         raise ValueError("Select and confirm the stores to resolve.")
     if not isinstance(notes, str) or len(notes) > 1000:
         raise ValueError("Enter a resolution note of up to 1,000 characters.")
-    lock_import_writes(session)
-    session.execute(select(Store.id).where(Store.id.in_(ids)).order_by(Store.id).with_for_update()).all()
-    plan = route(session, run_id, lock=True)
+    if save:
+        lock_import_writes(session)
+        session.execute(select(Store.id).where(Store.id.in_(ids)).order_by(Store.id).with_for_update()).all()
+    plan = route(session, run_id, lock=save)
     if data.get("version") != plan["version"]:
         raise TerritoryConflict("Assignments or scheduled stops changed. Reload the plan before resolving conflicts.")
     selected = [entry for entry in plan["cleanup"]["conflicts"] if entry["store"] in ids and not entry["issue"]]
@@ -649,12 +658,79 @@ def resolve_conflicts(session, run_id, data, actor):
     )))
     if any(row["owner"] not in active for row in selected):
         raise TerritoryConflict("Update inactive assignments in Areas & Maps before resolving these stops.")
-    keep = {row["keep"]: row["owner"] for row in selected}
+    choices = data.get("keep")
+    if choices is not None and (not isinstance(choices, list) or len(choices) != len(ids)
+                                or any(type(value) is not int for value in choices)):
+        raise ValueError("Choose one visit to keep per selected store.")
+    survivors = dict(zip(ids, choices)) if choices else {group["store"]:group["keep"] for group in selected}
+    keep, moves, dates, changes = {}, [], {}, []
+    for group in selected:
+        store, owner = group["store"], group["owner"]
+        chosen = survivors[store]
+        if chosen not in {row["schedule_item_id"] for row in group["rows"]}:
+            raise TerritoryConflict("The chosen visit no longer matches the selected store.")
+        keep[chosen] = owner
+        for stop in group["rows"]:
+            action = "Withdraw"
+            if stop["schedule_item_id"] == chosen:
+                action = "Keep"
+                if stop["employee_id"] != owner:
+                    action = "Move"
+                    day = date.fromisoformat(stop["schedule_date"][:10])
+                    moves.append((group["number"], owner, day, plan["schedule_mode"], stop["month_only"]))
+                    dates[store] = day
+            changes.append({**stop, "action":action, "number":group["number"],
+                            "after":group["assigned"] if action != "Withdraw" else None})
     reviewed = {stop["schedule_item_id"] for group in selected for stop in group["rows"]}
     if session.scalar(select(ScheduleItem.id).where(
         ScheduleItem.id.in_(reviewed), ScheduleItem.deferred_work_order_id.is_not(None)
     ).limit(1)):
         raise TerritoryConflict("Review linked work separately before resolving these stops.")
+    revision, issues = guard(session, dates.items())
+    if dates:
+        eligible = set(session.scalars(select(Store.id).where(
+            Store.id.in_(dates.keys()), Store.active.is_(True),
+            (Store.service_type == "Standard") | Store.service_type.is_(None))))
+        if eligible != set(dates):
+            issues.append("Only active Standard stores can move to a PMT route.")
+        replaced = {row["schedule_item_id"] for row in changes if row["action"] != "Keep"}
+        issues.extend(f"Store {number} · {issue}" for number, issue in
+                      placement_issues(session, moves, replaced, effective=date.today()))
+        for item in competing(session, dates, reviewed):
+            issues.append(f"Store {item['store_number']} · {item['status']} on {item['schedule_date']} in {item['saved_schedule']}")
+    # Use the same writer as confirmation so indirect stop renumbering is reviewed too.
+    from src.react_pmt_projection import active_routes, temporary_plan
+
+    def resolve(active_session, audit):
+        result = resolve_pmt_conflicts_keep_assigned(
+            run_id, ids, notes, reviewed=reviewed, survivors=survivors,
+            session_scope=lambda _: nullcontext(active_session), log_action=audit,
+        )
+        active_session.flush()
+        return result, active_routes(active_session, [run_id])
+
+    with temporary_plan(session) as trial:
+        original = active_routes(trial, [run_id])
+        expected, projected = resolve(trial, lambda *_: None)
+    for change in changes:
+        stop = projected.get(change["schedule_item_id"])
+        change["new_position"] = stop["sequence_number"] if stop else None
+    for key, stop in projected.items():
+        if key in reviewed or original[key]["sequence_number"] == stop["sequence_number"]:
+            continue
+        if stop["protected_visit"]:
+            issues.append(f"Store {stop['store_number']} · A locked or linked visit would be renumbered.")
+        changes.append(dict(schedule_item_id=key, number=stop["store_number"], action="Renumber",
+                            technician=stop["technician"], after=stop["technician"],
+                            schedule_date=stop["schedule_date"].isoformat(), month_only=stop["month_only"],
+                            sequence_number=original[key]["sequence_number"], new_position=stop["sequence_number"]))
+    signature = _version([plan["version"], changes, notes, revision, issues])
+    if not save:
+        return {"changes":changes, "issues":issues, "signature":signature}
+    if data.get("signature") != signature:
+        raise TerritoryConflict("The proposed changes or supporting evidence changed. Preview the selection again.")
+    if issues:
+        raise TerritoryConflict("Resolve conflicts first. " + " | ".join(issues[:10]))
     if writes.create_pmt_reconciliation_snapshots(
         session, list(keep), notes, purpose="conflict resolution", actor=actor,
     ) != 1:
@@ -665,15 +741,9 @@ def resolve_conflicts(session, run_id, data, actor):
                              description=f"{actor} · {description} {notes}"))
 
     track_schedule_changes(session, "Resolve PMT schedule conflicts", pmt_run=run_id)
-    result = resolve_pmt_conflicts_keep_assigned(
-        run_id, ids, notes, reviewed=reviewed, session_scope=lambda _: nullcontext(session), log_action=audit,
-    )
-    session.flush()
-    remaining = session.execute(select(ScheduleItem.id, ScheduleItem.employee_id).where(
-        ScheduleItem.pmt_schedule_run_id == run_id, ScheduleItem.work_type == "PMT",
-        ScheduleItem.id.in_(reviewed), writes.active_pmt_status_condition(ScheduleItem.status),
-    )).all()
-    if result["stores"] != len(ids) or dict(remaining) != keep:
+    result, actual = resolve(session, audit)
+    remaining = {key: row["employee_id"] for key, row in actual.items() if key in reviewed}
+    if result != expected or actual != projected or result["stores"] != len(ids) or remaining != keep:
         raise TerritoryConflict("The saved assignments did not match the review. No changes were saved.")
     session.commit()
     return result
