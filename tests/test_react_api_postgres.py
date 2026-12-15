@@ -15787,6 +15787,7 @@ def test_equipment_monthly_trend(api_environment):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
             set local search_path=fp_member;
+            update equipment_reporting_work_orders set dispatched='January';
             insert into equipment_reporting_snapshots
                 (cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
             select cycle,scope_kind,scope_label,d,imported_by,filename,worksheet,d::text,row_count,validation,status
@@ -15813,6 +15814,52 @@ def test_equipment_monthly_trend(api_environment):
         book = load_workbook(BytesIO(client.get(path,params=export).content))
         assert "2027-02" in list(book["Monthly observations"].values)[6]
         assert client.get(path,params=dict(export,technician="Unknown")).status_code == 409
+        detail = dict(scope,detail_month="2027-02",detail_snapshot=2)
+        assert client.get(path,params=dict(detail,detail_snapshot=3)).status_code==400
+        assert client.get(path,params=dict(detail,detail_month="2027-03")).status_code==400
+        before = client.get(path,params=detail).json()
+        assert [r["store_progress"] for r in before["rows"]] == ["Complete"]*2
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                set local search_path=fp_member;
+                insert into equipment_reporting_work_orders
+                select 2,'extra-'||i,store,store_raw,description,
+                       case when i=26 then 'Second PMT' else technician end,
+                       case when i=26 then 'second pmt' else technician_key end,
+                       is_person,asm,asm_key,rsm,director,
+                       case when i=26 then 'Accepted' else raw_status end,
+                       case when i=26 then 'Accepted' else status end,
+                       equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+                from equipment_reporting_work_orders cross join generate_series(1,26) i
+                where snapshot_id=2 and wo='WO-complete';
+                update equipment_reporting_snapshots set row_count=28 where id=2
+            """)
+        assert client.get(path,params=dict(detail,format="xlsx",review=before["parts"]["review"])).status_code==409
+        filtered = dict(scope,status="Closed Complete")
+        summary = client.get(path,params=filtered).json()["rows"][1]
+        assert summary["closed"]==27 and summary["completion"]==100 and summary["complete_stores"]==0
+        scoped = dict(detail,status="Closed Complete")
+        page = client.get(path,params=dict(scoped,page=2)).json()
+        assert len(page["rows"])==2 and page["parts"]["total"]==27
+        assert all(r["store_progress"]=="Partly complete" for r in page["rows"])
+        download = dict(scoped,format="xlsx",review=page["parts"]["review"])
+        book = load_workbook(BytesIO(client.get(path,params=download).content))
+        records = list(book["Monthly orders"].values)[5:]
+        assert len(records)==27 and all(r[-1]=="Partly complete" for r in records)
+        assert all("Second PMT" not in row for row in records)
+        from pypdf import PdfReader
+        pdf = client.get(path,params=dict(download,format="pdf"))
+        pages = " ".join(p.extract_text() for p in PdfReader(BytesIO(pdf.content)).pages)
+        assert "extra-25" in pages and "extra-26" not in pages
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                delete from fp_member.equipment_reporting_work_orders where snapshot_id=2 and wo like 'extra-%%';
+                update fp_member.equipment_reporting_snapshots set row_count=2 where id=2;
+                update fp_member.equipment_reporting_work_orders set dispatched='February' where snapshot_id=2 and wo='WO-open'
+            """)
+        changed = client.get(path,params=scope).json()["rows"][1]
+        assert changed["change_pp"] is None and changed["check_stores"]==1 and changed["complete_stores"]==0
+        assert "release" in changed["note"]
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")

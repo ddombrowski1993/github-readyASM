@@ -4,13 +4,15 @@ import {Pending, useResource} from './live'
 import {Grid, Pager, EquipmentDownloads} from './workflows'
 import SectionActions from './SectionActions'
 
-function Orders({path,query,onExpired}) {
+function Orders({query,onExpired}) {
   const [page,setPage] = useState(1)
-  const {data,error} = useResource(path+'?'+query+'&page='+page,onExpired)
+  const {data,error} = useResource(query+'&page='+page,onExpired)
   if(!data) return <Pending error={error}/>
   return <>
-    <Grid rows={data.detail.rows} columns={{wo:'Work order',store:'Store',equipment:'Equipment',status:'Status',reported_technician:'Reported technician'}} />
-    <Pager page={page} setPage={setPage} total={data.detail.total} />
+    <Grid rows={data.rows} columns={{wo:'Work order',store:'Store',release:'Release',equipment:'Equipment',status:'Status',
+      reported_technician:'Reported technician',store_progress:'Whole store'}} />
+    <Pager page={page} setPage={setPage} total={data.parts.total} allowJump />
+    <EquipmentDownloads query={query} parts={data.parts} label="monthly orders"/>
   </>
 }
 
@@ -36,14 +38,14 @@ export default function EquipmentTrend({path,filters,name,population,onExpired,c
     </div>
     {!data?<Pending error={error}/>:<>
       <p>{data.context}</p>
-      <p>Snapshot totals use the selected reporting filters and technician population. Store and status drill-downs stay separate. Higher completion means more eligible work closed. Changes exclude partial months, gaps and changed order populations.</p>
+      <p>Snapshot totals use the selected reporting filters and technician population. Store and status drill-downs stay separate. Higher completion means more eligible work closed. Whole-store completion includes work assigned to others and orders outside the display filters. Changes exclude partial months, gaps and changes in eligible orders, releases or reported assignments. The directory resolves names today. Individual completion credit and historical targets are unavailable.</p>
       <Grid rows={data.rows} columns={{month:'Month',coverage:'Coverage',closed:'Done',eligible:'Eligible',open:'Open',unknown:'Unknown',
-        completion:'Complete %',change_pp:'Change (pp)',complete_stores:'Stores complete',stores:'Reported stores',
+        completion:'Complete %',change_pp:'Change (pp)',complete_stores:'Stores complete',stores:'Reported stores',check_stores:'Stores to check',
         added:'Added',removed:'Removed',note:'Comparison',file:'File',as_of:'Through'}}
         action={r=>r.orders?<Button onClick={()=>open(detail===r.snapshot?null:r.snapshot)}>{detail===r.snapshot?'Close month':'Orders · '+r.month}</Button>:'—'} />
       <EquipmentDownloads query={query} parts={data.parts} label="technician trend"/>
       {selected && <><h4>{selected.month} · {selected.file}</h4>
-        <Orders key={selected.snapshot} path={path.replace(/\/\d+\/team$/, '/'+selected.snapshot+'/team')} query={params} onExpired={onExpired}/></>}
+        <Orders key={selected.snapshot} query={query+'&detail_month='+selected.month+'&detail_snapshot='+selected.snapshot} onExpired={onExpired}/></>}
     </>}
   </SectionActions>
 }

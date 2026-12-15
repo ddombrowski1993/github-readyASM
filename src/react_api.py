@@ -3984,7 +3984,8 @@ def equipment_trend(request):
             context, rows, tables = history(session, snapshots, selected, params)
         except ValueError as error:
             raise ApiError(400, str(error)) from None
-    title = "PMT technician trend"
+    detail = "detail_month" in params
+    title = "PMT technician monthly orders" if detail else "PMT technician trend"
     parts = equipment_parts(title, context, tables)
     if "format" in params:
         if params["format"] not in EQUIPMENT_EXPORT_LIMITS:
@@ -3992,6 +3993,9 @@ def equipment_trend(request):
         if params.get("review") != parts["review"]:
             raise ApiError(409, "Refresh technician history before downloading.")
         return equipment_document(title,context,tables,params["format"],"technician-trend",params,parts)
+    if detail:
+        _, page = search_params(request)
+        rows = rows[workflows._report_slice(page)]
     return safe_json(dict(context=context,rows=rows,parts=parts))
 
 
