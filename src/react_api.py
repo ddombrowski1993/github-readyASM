@@ -2241,10 +2241,25 @@ def schedule_progress(request):
         rows, unmatched = schedule_evidence(session, run, history, request.state.modules[modules.CARRYOVER])
         from src.pmt_evidence import visit_context
         visit_context(session,run,rows,date.today())
-        revision = sha256(json.dumps([run["id"],history[0]["id"],rows],sort_keys=True,default=str).encode()).hexdigest()[:16]
+        employees = {str(r["employee_id"]) for r in rows if r["employee_id"]}
+        filters = {key: params["report_" + key] for key in (*workflows.ORG_FILTERS, "technician", "status")
+                   if params.get("report_" + key)}
+        if any(len(value) > 250 for value in filters.values()):
+            raise ApiError(400, "Invalid reporting filter.")
+        scope = ""
+        if filters:
+            # Select locations from the reporting population, keeping all obligations there.
+            frame, _ = workflows.equipment_reporting_data(session, history[0])
+            for key, value in filters.items():
+                frame = frame[frame[key].eq(value)]
+            numbers = set(frame["store"].map(workflows.metrics.store_number)) - {None, ""}
+            rows = [r for r in rows if workflows.metrics.store_number(r["store_number"]) in numbers]
+            unmatched = {key: orders for key, orders in unmatched.items() if key in numbers}
+            scope = " · All orders at stores matching " + ", ".join(f"{k}={v}" for k,v in filters.items())
+        revision = sha256(json.dumps([run["id"],history[0]["id"],filters,rows],sort_keys=True,default=str).encode()).hexdigest()[:16]
         run = dict(run, revision=revision)
         if not any(key in params for key in ("format", "checklist", "dispatch")):
-            return safe_json(dict(sources=options, source=history[0], rows=rows, current=current, revision=revision))
+            return safe_json(dict(sources=options, source=history[0], rows=rows, current=current, revision=revision, scope=scope))
         if params.get("revision") and params["revision"]!=revision:
             raise ApiError(409,"The schedule or evidence changed. Refresh evidence before reviewing downloads.")
         try:
@@ -2252,7 +2267,7 @@ def schedule_progress(request):
         except ValueError:
             raise ApiError(400, "Choose valid dates for the checklist.") from None
         employee = params.get("employee")
-        if employee and not any(str(r["employee_id"]) == employee and r["employee_id"] for r in rows):
+        if employee and employee not in employees:
             raise ApiError(400, "Choose a scheduled technician.")
         timing = params.get("timing","")
         if timing not in ("","due","earlier"):
@@ -2262,6 +2277,7 @@ def schedule_progress(request):
         if "dispatch" in params:
             context, tables, visits, excluded = dispatch_review(
                 session, run, history[0], rows, start, end, employee, date.today())
+            context += scope
             title = "Filtered PMT route"
             parts = equipment_parts(title, context, tables)
             output = params.get("format")
@@ -2281,6 +2297,7 @@ def schedule_progress(request):
                 raise ApiError(400, "Choose Excel, PDF or HTML.")
             return equipment_document(title, context, tables, output, "remaining-route", params, parts)
     context, tables = manager_checklist(run, history[0], rows, unmatched, start, end, employee)
+    context += scope
     title = "Remaining work report"
     parts = equipment_parts(title, context, tables)
     output = params.get("format")

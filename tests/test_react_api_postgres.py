@@ -14454,6 +14454,14 @@ def test_progress_periods(api_environment,monkeypatch):
         view=client.get(path).json()
         row,=view["rows"]
         assert row["earlier"] and row["due"] and row["next_visit"]["run"]==3
+        scope = {"report_status":"Closed Complete", "report_technician":"Field Technician"}
+        filtered = client.get(path, params=scope).json()
+        assert filtered["rows"] == [row] and row["open"] == 1
+        assert client.get(path, params={"report_asm":"Unknown"}).json()["rows"] == []
+        for output in ("dispatch","checklist"):
+            result = client.get(path, params={**scope,output:1,"revision":filtered["revision"]}).json()
+            assert "status=Closed Complete" in result["context"]
+            assert client.get(path, params={output:1,"revision":filtered["revision"]}).status_code == 409
         assert [(p["month"],p["progress"]) for p in row["periods"]]==[
             ("2027-01","Complete"),("2027-04","No completions")]
         assert row["progress"]=="Partly complete"

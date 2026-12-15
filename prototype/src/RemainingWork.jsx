@@ -88,16 +88,18 @@ function Checklist({ query, onExpired }) {
   </>
 }
 
-export default function RemainingWork({ run, path, range, employee, onExpired, navigate, snapshot, setSnapshot }) {
+export default function RemainingWork({ run, path, range, employee, onExpired, navigate, snapshot, setSnapshot, report, clearReport }) {
   const [mode, setMode] = useState('Remaining work')
   const [timing,setTiming]=useState('')
   const [refresh, setRefresh] = useState(0)
-  const { data, error } = useResource(path + '/progress?' + new URLSearchParams({snapshot,refresh}), onExpired)
+  const filters = Object.fromEntries(Object.entries(report).map(([key,value])=>['report_'+key,value]))
+  const { data, error } = useResource(path + '/progress?' + new URLSearchParams({snapshot,refresh,...filters}), onExpired)
   const source = data?.source
   const finalPeriods=[...new Set(data?.rows.flatMap(r=>r.final_periods)||[])].sort()
   const rows = data?.rows.filter(row => (!timing || row[timing]) && (!employee || String(row.employee_id) === employee) &&
     (!range.start || row.schedule_date.slice(0,10) >= range.start) && (!range.end || row.schedule_date.slice(0,10) <= range.end))
   return <SectionActions title="Equipment progress" status={'PMT · Run #' + run.id} help={help}>
+    {Object.keys(report).length>0 && <p>Report scope{data?.scope} <Button onClick={clearReport}>Show all stores</Button></p>}
     {!data ? <><Pending error={error} />{error && <Button onClick={() => {setSnapshot('');setRefresh(refresh+1)}}>Reload current evidence</Button>}</> :
       !data.sources.length ? <><p>No compatible equipment report. Use the original schedule or import a report to check progress.</p>
         <Button onClick={() => navigate('equipment')}>Open Equipment Reporting</Button></> : <>
@@ -116,10 +118,10 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
             <Button onClick={() => setMode('Completed')}>View completed</Button>}
           <div className="remaining-actions">
           {data.current ? <Dispatch key={source.id + ':' + refresh} onExpired={onExpired}
-            query={path + '/progress?' + new URLSearchParams({snapshot, ...range, employee, timing, revision:data.revision, dispatch:1})} />
+            query={path + '/progress?' + new URLSearchParams({snapshot, ...filters, ...range, employee, timing, revision:data.revision, dispatch:1})} />
             : <p>Historical evidence is for review only. Choose current evidence to download a route.</p>}
           <Checklist key={source.id + ':' + refresh} onExpired={onExpired}
-            query={path + '/progress?' + new URLSearchParams({snapshot, ...range, employee, timing, revision:data.revision, checklist:1})} />
+            query={path + '/progress?' + new URLSearchParams({snapshot, ...filters, ...range, employee, timing, revision:data.revision, checklist:1})} />
           </div>
           <Visits key={source.id} rows={rows} source={source} scope={data.rows} mode={mode} fitKey={run.id} />
         </>}

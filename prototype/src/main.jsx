@@ -72,6 +72,8 @@ function browserSelection() {
     guided:params.get('setup')==='1', playbook: params.get('page')==='Manager Playbook', workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
     technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1',
     month: params.get('month'), start: params.get('start'), end: params.get('end'), year: params.get('year'),
+    report:Object.fromEntries(['director','rsm','asm','equipment','status','technician'].flatMap(key =>
+      params.get('report_'+key) ? [[key,params.get('report_'+key)]] : [])),
     snapshot:params.get('snapshot') }
 }
 function scheduleDate(value) {
@@ -265,6 +267,8 @@ function App() {
       parameters.set('view','remaining')
       if (route.snapshot) parameters.set('snapshot',route.snapshot)
     }
+    if (page==='equipment' || (page==='Published schedules' && route?.progress))
+      for (const [key,value] of Object.entries(route?.report || {})) parameters.set('report_'+key,value)
     if (savedHistory) parameters.set('history', '1')
     if (page==='View Schedule' && route?.team) parameters.set('team',route.team)
     if (route?.employee) parameters.set('technician', route.employee)
@@ -301,7 +305,8 @@ function App() {
     setDrilldown(allowed && requested.playbook ? {workspace:requested.workspace,playbook:true} : null)
     if (allowed && requested.page==='equipment' && /^[1-9]\d{0,9}$/.test(requested.snapshot)
         && Number(requested.snapshot)<=2147483647) {
-      setDrilldown({workspace:requested.workspace, snapshot:requested.snapshot, view:requested.view})
+      const {technician, ...filters} = requested.report
+      setDrilldown({workspace:requested.workspace, snapshot:requested.snapshot, view:requested.view, filters, overviewTech:technician})
     }
     if (allowed && requested.page === 'Areas & Maps' && ['pmt','bet','calibration','overview'].includes(requested.view)) {
       setDrilldown({workspace: requested.workspace, view: requested.view})
@@ -370,7 +375,7 @@ function App() {
           employee: /^[1-9]\d{0,8}$/.test(requested.technician) ? requested.technician : '',
           ...(requested.history ? {month: /^\d{4}-(0[1-9]|1[0-2])$/.test(requested.month) ? requested.month : ''}
             : {start: scheduleDate(requested.start), end: scheduleDate(requested.end),
-               progress: requested.view === 'remaining', snapshot: /^[1-9][0-9]{0,9}$/.test(requested.snapshot) ? requested.snapshot : ''}),
+               progress: requested.view === 'remaining', report:requested.report, snapshot: /^[1-9][0-9]{0,9}$/.test(requested.snapshot) ? requested.snapshot : ''}),
         } : undefined})
     }
     setSession(current)
