@@ -2222,9 +2222,10 @@ def schedule_progress(request):
         options = sources(session, run)
         if request.state.modules[modules.CARRYOVER]:
             from src.pmt_evidence import prior_return_sources
-            options += prior_return_sources(session,run)
+            options += prior_return_sources(session,run,options)
         if params.get("versions") == "1" and len(params) == 1:
-            return safe_json(dict(ids=[source["id"] for source in options]))
+            linked = sorted({s["linked_snapshot"] for s in options if s.get("linked_snapshot")})
+            return safe_json(dict(ids=[source["id"] for source in options], **({"linked":linked} if linked else {})))
         groups = group_sources(options)
         selected = params.get("snapshot")
         history = groups[0] if len(groups) == 1 else []

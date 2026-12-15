@@ -118,7 +118,7 @@ function Review({ navigate, path, onExpired }) {
       {r.previous?.applied && <p>Run #{r.previous.applied.run} · Linked visit #{r.previous.target} · {r.previous.applied.technician} · {r.previous.applied.date} · {r.previous.applied.orders.join(', ')}</p>}
       {r.decision==='Scheduled orders' && navigate && enabled('Published schedules') &&
         <Button onClick={()=>navigate('Published schedules',String(r.previous.applied.run),{route:{
-          progress:true,employee:String(r.previous.applied.employee),snapshot:String(source.id),
+          progress:true,employee:String(r.previous.applied.employee),snapshot:String(r.receiving_snapshot || r.previous.applied.receiving_snapshot || source.id),
           start:r.previous.applied.monthly ? r.previous.applied.date.slice(0,7)+'-01' : r.previous.applied.date,
           end:r.previous.applied.monthly ? new Date(Date.UTC(Number(r.previous.applied.date.slice(0,4)),Number(r.previous.applied.date.slice(5,7)),0)).toISOString().slice(0,10) : r.previous.applied.date
         }})}>Review receiving route</Button>}
@@ -139,11 +139,13 @@ function Decision({ row, busy, save }) {
   if (row.category === 'Scheduled but unfinished') {
     choices.push({value:'Deferred',label:'Defer and review later'})
     if (!row.visits.length) choices.push({value:'Return',label:'Schedule separate return'})
+    if (row.next_match) choices.push({value:'Combine',label:'Add to existing visit · '+row.next_match.date})
     if (row.visits.length === 1 && row.visits[0].available) choices.push({value:'Combine',label:'Add to existing visit'})
   }
   return <form onSubmit={e => {
     e.preventDefault()
-    save({...Object.fromEntries(new FormData(e.currentTarget)),action,store:row.store_id})
+    save({...Object.fromEntries(new FormData(e.currentTarget)),action,store:row.store_id,
+      ...(action==='Combine' && row.next_match && {target:row.next_match.id})})
   }}>
     <div className="filterbar">
       <Select label="Review decision" options={choices} value={action} onChange={setAction} />
@@ -153,6 +155,7 @@ function Decision({ row, busy, save }) {
         <label>Review date <input required name="review_date" type="date" /></label>
       </>}
     </div>
+    {action==='Combine' && row.next_match && <p>Keep visit #{row.next_match.id} and its existing orders · {row.next_match.retained.join(', ')} · Report #{row.next_match.snapshot} as of {row.next_match.as_of}</p>}
     <p>Saving records the decision only. Changes to visits require a separate schedule revision.</p>
     <Button type="submit" disabled={busy}>Save review decision</Button>
   </form>
@@ -176,7 +179,7 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
     setError('')
     try {
       const result = await post(path.replace('?', '/revision?'), {
-        store:row.store_id, ...(correction && {correction,reason}), ...(!combine && {destination:Number(destination),carry_forward:carryForward,...(monthly ? {month} : {date:month})}), revision:data.revision, confirm, signature:preview?.signature,
+        store:row.store_id, ...(combine && row.previous?.next_match && {carry_forward:true}), ...(correction && {correction,reason}), ...(!combine && {destination:Number(destination),carry_forward:carryForward,...(monthly ? {month} : {date:month})}), revision:data.revision, confirm, signature:preview?.signature,
       })
       if (result.saved) onSaved(result.target)
       else setPreview(result)
@@ -187,7 +190,7 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
   }
   const plan = preview?.proposal
   return <SectionActions title={correction || (combine?'Review existing visit':!route?'Choose a return schedule':monthly?'Revise monthly schedule':'Revise dated schedule')}
-    help="Preview the approved orders against current ownership, capacity and other visits. For example, one open order can join an existing stop in this cycle or receive a separate return in the following cycle. Check the receiving run before applying. Only that run gets a recovery snapshot and route update. Earlier visits and territory assignments stay unchanged.">
+    help="Preview the approved orders against current ownership, capacity and other visits. One open order can join a verified stop in this or the following cycle. Keep each release and its report separate when reviewing the orders. Check the receiving run before applying. Only that run gets a recovery snapshot and route update. Earlier visits and territory assignments stay unchanged.">
     {correction && <>
       <p>{correction==='Withdraw return' ? 'All linked orders are closed or excluded. Withdraw only the dedicated return. Its original visit and history stay intact.' :
         correction==='Remove order link' ? 'Remove only the completed or excluded orders from this visit. The existing stop keeps its original purpose.' :
@@ -208,6 +211,7 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
       <p>Source run #{plan.source_run} · Revises published run #{plan.run}</p>
       <p>{correction ? correction+' · Visit #'+row.previous.target : plan.existing ? 'Add to visit #' + plan.existing : 'Add one return'} · {plan.technician} · {plan.monthly?plan.date.slice(0,7):plan.date} · Stop {plan.stop}</p>
       <p>{plan.correction ? 'Resolved orders' : 'Outstanding orders only'} · {plan.orders.join(', ')}</p>
+      {plan.receiving_snapshot && <p>One visit for both releases · {plan.prior_release} from report #{data.source.id} and {plan.date.slice(0,7)} from report #{plan.receiving_snapshot}</p>}
       {!!plan.retained?.length && <p>Existing release at this stop · {plan.retained.join(', ')}. Holds still apply.</p>}
       {correction && <p>Report #{data.source.id} · {plan.reason}</p>}
       {plan.correction ? <p>{plan.correction==='Withdraw return' ? 'One fewer scheduled visit.' : 'Visit count unchanged.'} A recovery snapshot will be saved.</p> :

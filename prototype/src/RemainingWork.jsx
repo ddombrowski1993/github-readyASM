@@ -117,13 +117,14 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
     const controller = new AbortController()
     const {signal} = controller
     const versions = data.sources.map(s=>s.id).join(',')
+    const linked = [...new Set(data.sources.map(s=>s.linked_snapshot).filter(Boolean))].sort((a,b)=>a-b).join(',')
     let checking = false
     async function check() {
       if (document.hidden || checking) return
       checking = true
       try {
         const result = await api(path+'/progress?versions=1',{signal,cache:'no-store'})
-        if (signal.aborted || result.ids.join(',') === versions) return
+        if (signal.aborted || (result.ids.join(',') === versions && (result.linked || []).join(',') === linked)) return
         if (snapshot || reviewing.current) setOutdated(data)
         else setRefresh(n=>n+1)
       } catch (error) {

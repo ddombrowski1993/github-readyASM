@@ -35,13 +35,14 @@ def sources(session, run):
                  date=s.as_of, uploaded=s.imported_at, file=s.filename, count=s.row_count) for s in snapshots]
 
 
-def prior_return_sources(session, run):
+def prior_return_sources(session, run, options):
     """Offer the original report series only for specifically linked prior-cycle returns."""
     from src.pmt_equipment_review import installed
     if not installed(session):
         return []
     links = session.execute(text("""
-        select i.id, d.release_month, s.scope_kind, s.scope_label
+        select i.id, d.release_month, s.scope_kind, s.scope_label,
+               d.details->'applied'->>'receiving_snapshot' as receiving
         from schedule_items i join pmt_equipment_review d
           on d.details->>'target'=i.id::text and d.details->>'marker'=i.schedule_source
         join equipment_reporting_snapshots s on s.id=d.snapshot_id
@@ -50,17 +51,29 @@ def prior_return_sources(session, run):
           and lower(trim(i.status)) in ('scheduled','rescheduled','needs rescheduled','rain delay','not completed')
     """),dict(run=run["id"]))
     series = defaultdict(set)
+    combined = set()
     for link in links:
         cycle = cycle_for(link.release_month)
         if cycle < cycle_for(run["cycle_start"]):
-            series[cycle,link.scope_kind,link.scope_label].add(link.id)
-    if not series:
+            key = cycle, link.scope_kind, link.scope_label
+            if link.receiving:
+                combined.add(key)
+            else:
+                series[key].add(link.id)
+    if not series and not combined:
         return []
     first = run["cycle_start"]
     previous = date(first.year-1,12,31) if first.month <= 6 else date(first.year,6,30)
     result = []
     for source in sources(session,dict(cycle_start=previous,cycle_end=previous)):
-        ids = series.get((source["cycle"],source["scope"],source["label"]))
+        key = source["cycle"], source["scope"], source["label"]
+        if key in combined:
+            # Monitor linked evidence without offering a second dispatch for the same visit.
+            for option in options:
+                if (option["scope"],option["label"]) == key[1:] and option["cycle"] == cycle_for(first):
+                    option.setdefault("linked_snapshot",source["id"])
+            combined.remove(key)
+        ids = series.get(key)
         if ids:
             result.append(dict(source,prior_returns=sorted(ids)))
     return result
@@ -131,6 +144,64 @@ def summarize(orders, reason=None):
                 completion=closed / eligible if eligible and not reason else None)
 
 
+def incoming_combined(session, run, rows, source):
+    """Recheck the older final and both endpoints before bringing orders into a later cycle."""
+    from src.pmt_equipment_review import events, latest_decisions
+
+    targets = {r["schedule_item_id"]:r for r in rows if (r["schedule_source"] or "").startswith("PMT combined #")
+               and cycle_for(date.fromisoformat(r["schedule_date"][:10])) == source["cycle"]}
+    if not targets:
+        return {}
+    year = int(source["cycle"][:4])
+    prior = date(year-1,12,31) if source["cycle"].endswith("1") else date(year,6,30)
+    history = [s for s in sources(session, dict(cycle_start=prior,cycle_end=prior))
+               if s["scope"] == source["scope"] and s["label"] == source["label"]]
+    if not history:
+        return {}
+    finals, decisions = latest_decisions(events(session,history[0]))
+    pending = {}
+    for (period,store), event in decisions.items():
+        details = event.details
+        plan = details.get("applied") or {}
+        target = targets.get(details.get("target"))
+        final = finals.get((period,event.run_id))
+        if (not target or not plan.get("receiving_snapshot") or plan["receiving_snapshot"] > source["id"]
+                or event.snapshot_id != history[0]["id"] or not final or final.id != details["final"]
+                or final.snapshot_id != event.snapshot_id or plan["run"] != run["id"]
+                or target["store_id"] != store or target["schedule_source"] != details["marker"]
+                or target["schedule_date"][:10] != plan["date"] or target["employee_id"] != plan["employee"]
+                or target["sequence_number"] != plan["stop"]):
+            continue
+        pending[details["visit"]] = (event,period)
+    if not pending:
+        return {}
+    evidence, incomplete = release_evidence(session,history)
+    if incomplete:
+        return {}
+    result = {}
+    for original in session.execute(text("""
+        select i.id,i.store_id,i.employee_id,i.schedule_date,i.status,i.schedule_source,r.id as run
+        from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+        where i.id=any(:ids) and i.work_type='PMT' and lower(trim(r.status))='published'
+          and i.schedule_date between r.cycle_start and r.cycle_end
+    """),dict(ids=list(pending))):
+        event,period = pending[original.id]
+        details = event.details
+        target = targets[details["target"]]
+        if (original.store_id != event.store_id or original.run != event.run_id
+                or original.employee_id != details["applied"]["original_employee"]
+                or original.schedule_date.isoformat() != details["scheduled"]
+                or pmt_inactive_source(original.schedule_source)
+                or normalize_schedule_status(original.status) not in PMT_ACTIVE_STATUSES | PMT_COMPLETED_STATUSES):
+            continue
+        orders = evidence.get(store_number(target["store_number"]),{})
+        linked = [dict(orders[wo],last_seen=str(history[0]["date"])) for wo in details["orders"]
+                  if wo in orders and orders[wo]["release"] == period and orders[wo]["status"] in OPEN]
+        if linked and len(linked) == len(details["orders"]):
+            result[details["target"]] = (details,linked)
+    return result
+
+
 def schedule_evidence(session, run, history, show_review=True):
     from src.pmt_equipment_review import action_labels, events, latest_decisions
     from src.react_workflows import json_records
@@ -153,6 +224,7 @@ def schedule_evidence(session, run, history, show_review=True):
     records = events(session, history[0])
     finals, labels = action_labels(session, history[0], records)
     confirmed, decisions = latest_decisions(records, include_detached=True)
+    incoming = incoming_combined(session,run,rows,history[0]) if show_review else {}
     links = {}
     by_id = {r["schedule_item_id"]:r for r in rows}
     # Resolve linked originals in one scoped read. A marker by itself never grants dispatch.
@@ -184,7 +256,7 @@ def schedule_evidence(session, run, history, show_review=True):
         receiving = proposal["run"] == run["id"]
         target = (by_id if receiving else remote).get(details.get("target"))
         original = (by_id if local else remote).get(details["visit"])
-        if (not target or not original or visits[store] != (2 if local and receiving else 1)
+        if (not target or not original or visits[store] != (2 if local and receiving and not proposal.get("receiving_snapshot") else 1)
                 or event.snapshot_id != history[0]["id"]
                 or not receiving and target["run"] != proposal["run"]
                 or not local and original["run"] != event.run_id
@@ -196,7 +268,7 @@ def schedule_evidence(session, run, history, show_review=True):
                 or target["schedule_date"][:10] != proposal["date"]
                 or original["schedule_date"][:10] != details["scheduled"]):
             continue
-        if receiving:
+        if receiving and not proposal.get("receiving_snapshot"):
             links[details["target"]] = details
         if local:
             links[details["visit"]] = details
@@ -205,6 +277,13 @@ def schedule_evidence(session, run, history, show_review=True):
         orders = sorted(evidence.get(number, {}).values(), key=lambda o: o["wo"]) if number else []
         store_orders = orders
         link = links.get(row["schedule_item_id"])
+        extra = incoming.get(row["schedule_item_id"])
+        if extra and not link and visits[row["store_id"]] == 1 and not summarize(orders)["reason"]:
+            prior, attached_orders = extra
+            if not set(prior["orders"]).intersection(o["wo"] for o in orders):
+                link = prior
+                row["prior_cycle"] = cycle_for(date.fromisoformat(prior["scheduled"]))
+                orders = store_orders = orders + attached_orders
         targeted = link and row["schedule_item_id"] == link["target"]
         if targeted:
             attached = set() if link.get("resolved") else set(link["orders"])
@@ -260,7 +339,7 @@ def schedule_evidence(session, run, history, show_review=True):
             for period in row["releases"]:
                 decision = decisions.get((period,row["store_id"]))
                 original_run = decision.run_id if targeted and decision and decision.details.get("target") == row["schedule_item_id"] else run["id"]
-                if (period,original_run) in finals:
+                if (period,original_run) in finals or extra and link and period == link["applied"].get("prior_release"):
                     row["final_periods"].append(period)
         for order in orders:
             if order["status"] in (CANCELLED, CLOSED):
@@ -269,7 +348,7 @@ def schedule_evidence(session, run, history, show_review=True):
             if action == "Already planned" and not link:
                 event = decisions[order["release"],row["store_id"]]
                 action = "Review correction" if event.details.get("applied") else "Proposed link"
-            if targeted and order["wo"] in attached and action == "Already planned":
+            if targeted and order["wo"] in attached and (action == "Already planned" or extra):
                 action = None
             elif order.get("reopened") and not action:
                 action = "Review correction"
@@ -429,6 +508,8 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
     from src.react_pmt_guards import availability_check, bounds, draft_coverage
     cutoff = date(year, 6, 30) if first_half else date(year, 12, 31)
     latest = max((date.fromisoformat(r["schedule_date"][:10]) for r in rows if r.get("covered_visit")), default=cutoff)
+    first = date(year, 1 if first_half else 7, 1)
+    earliest = bounds(first - date.resolution)[0] if any(r.get("prior_cycle") for r in rows) else first
     last = max(cutoff, bounds(latest)[1])
     availability = availability_check(session, run["cycle_start"], run["cycle_end"],
                                       effective=today, hold_pending_dates=True)
@@ -439,7 +520,7 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
         from schedule_items i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
         where i.work_type='PMT' and i.schedule_date between :first and :last
         and lower(trim(coalesce(r.status,''))) not in ('deleted','archived','historical','snapshot','superseded','void','voided','cancelled','canceled')
-    """), {"first": date(year, 1 if first_half else 7, 1),
+    """), {"first": earliest,
             "last": last}):
         if not pmt_inactive_source(visit.schedule_source) and normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES:
             competing[visit.store_id].append(visit)
@@ -456,6 +537,7 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
             continue
         visit = row["schedule_item_id"]
         others = [item for item in competing[row["store_id"]] if item.id != visit and item.id != row.get("covered_visit")
+                  and (row.get("prior_cycle") or item.schedule_date >= first)
                   and (day > cutoff or item.schedule_date <= cutoff)]
         reason = row["reason"]
         held = [o for o in row["outstanding"] if o.get("action")]
@@ -469,7 +551,8 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
             reason = "Visit requires review or return decision"
         if not reason and (day.replace(day=1) < today.replace(day=1) if monthly else day < today):
             reason = "Past visit needs a return decision"
-        if not reason and ((row["store_id"],cycle_for(day)) in drafts or (row["store_id"],source["cycle"]) in drafts):
+        if not reason and any((row["store_id"], cycle) in drafts
+                              for cycle in (cycle_for(day), source["cycle"], row.get("prior_cycle")) if cycle):
             reason = "Review a competing saved route draft"
         if not reason and others:
             reason = "Check competing PMT visit " + ", ".join(f"#{item.id} ({item.state or 'unlinked'})" for item in others)
@@ -491,7 +574,10 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
             excluded.append({**base, "reason":f"{len(held)} orders held · {hold_reason}"})
         visits.append({**base,"orders":len(actionable)})
         for order in actionable:
-            records.append({**base, "release":order["release"], "wo":order["wo"], "equipment":order["equipment"]})
+            record = {**base, "release":order["release"], "wo":order["wo"], "equipment":order["equipment"]}
+            if earliest < first:
+                record.update(source=order["source"], as_of=order["last_seen"])
+            records.append(record)
     context = (f"PMT #{run['id']} · {run['run_name']} · Review {run['revision']} · {source['label']} · {source['cycle']} · "
                f"As of {source['date']} · {source['file']} #{source['id']} · "
                f"{start or run['cycle_start']} to {end or run['cycle_end']} · "

@@ -49,7 +49,13 @@ def revision(session, review, data, actor):
         raise TerritoryConflict("Choose a current published destination schedule.")
     source = details.get("prior_source") if correction else target.schedule_source if target else None
     monthly = month_only_visit(run.schedule_mode, source)
-    if correction or row["decision"] == "Add to existing visit":
+    match = details.get("next_match")
+    if match and not correction:
+        if (not target or row["next_match"] != match or target.id != match["id"]
+                or target.store_id != store or data.get("carry_forward") is not True):
+            raise TerritoryConflict("Review both releases before combining these orders.")
+        day = target.schedule_date
+    elif correction or row["decision"] == "Add to existing visit":
         if (not target or len(row["visits"]) != 1 or not row["visits"][0]["available"]
                 or row["visits"][0]["id"] != target.id or target.store_id != store):
             raise TerritoryConflict("Choose an eligible existing visit in a published schedule.")
@@ -86,10 +92,10 @@ def revision(session, review, data, actor):
     if issue:
         raise TerritoryConflict(issue)
     if carry_forward:
-        if row["next_cycle_visits"] and not correction:
+        if row["next_cycle_visits"] and not match and not correction:
             raise TerritoryConflict("Review the next cycle visits before scheduling another return.")
         destination_info = next(d for d in review["destinations"] if d["id"] == run.id)
-        if (day > destination_info["end"] or target and not correction
+        if (day > destination_info["end"] or target and not correction and not match
                 or not correction and data.get("carry_forward") is not True):
             raise TerritoryConflict("Explicitly review the separate return in the following release cycle.")
     drafts = draft_coverage(session)
@@ -156,7 +162,9 @@ def revision(session, review, data, actor):
                     existing=applied["existing"] if correction else target.id if target else None, decision=row["last"], reason=details["reason"])
     if carry_forward:
         proposal["prior_release"] = review["period"]
-    if proposal["existing"]:
+    if match:
+        proposal.update(retained=match["retained"], receiving_snapshot=match["snapshot"])
+    elif proposal["existing"]:
         proposal["retained"] = row["visits"][0].get("retained", [])
     signature = sha256(json.dumps([review["revision"], proposal, [dict(i) for i in month]],
                                   default=str,sort_keys=True).encode()).hexdigest()

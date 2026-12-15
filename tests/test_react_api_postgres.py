@@ -16411,6 +16411,149 @@ def test_shared_release_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "shared_release.cjs")
 
 
+def seed_combined_cycles(engine):
+    seed_review(engine)
+    install_review(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set schedule_mode='Monthly store list only' where id=1;
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,
+                                          status,schedule_mode,created_at,updated_at)
+            values ('Summer','2027-07-01','2027-12-31',6,5,'Published','Monthly store list only',now(),now());
+            insert into schedules(schedule_name,start_date,end_date,status,created_at,updated_at)
+            values ('Summer','2027-07-01','2027-12-31','Published',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values ((select max(id) from schedules),'2027-07-01',1,2,2,3,'PMT','Scheduled',false,now(),now());
+            insert into equipment_reporting_snapshots
+                (id,cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+            values (5,'2027 H2','Full regional snapshot','East','2027-07-02','Fixture','summer.xlsx','Data','summer',1,'{}','Validated');
+            insert into equipment_reporting_work_orders
+            select 5,'July-102',store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                raw_status,status,'Ice Maker',priority,vendor,'July',al,ml,regional_director,zone_vp
+            from equipment_reporting_work_orders where snapshot_id=3 and wo='PM-2-12';
+        """)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_combined_cycles_browser(api_environment, monkeypatch):
+    seed_combined_cycles(api_environment)
+    monkeypatch.setenv("FIELD_PLANNER_COMBINE_CYCLES","1")
+    run_browser_workflow(monkeypatch, "final_review.cjs")
+
+
+def test_combined_cycles(api_environment):
+    check_combined_cycles(api_environment, receiving_first=False)
+
+
+def test_combined_receiving_closure(api_environment):
+    check_combined_cycles(api_environment, receiving_first=True)
+
+
+def check_combined_cycles(api_environment, *, receiving_first):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+
+    seed_combined_cycles(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/pmt-carryover/1/equipment/3?month=2027-01"
+    route = "/api/workspaces/3/published-schedules/3/progress?snapshot=5"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        def read():
+            state = client.get(path).json()
+            return state["revision"], next(r for r in state["rows"] if r["store_id"] == 2)
+        assert client.post(path,json=dict(action="Final",confirm=True,revision=read()[0])).is_success
+        revision,row = read()
+        match = row["next_match"]
+        assert match["retained"] == ["July-102"]
+        decision = dict(action="Combine",store=2,reason="Use planned July visit",revision=revision,confirm=True)
+        assert client.post(path,json=decision).status_code == 409
+        assert client.post(path,json=dict(decision,target=match["id"])).is_success
+        endpoint = path.replace("?","/revision?")
+        query = dict(store=2,revision=read()[0])
+        assert client.post(endpoint,json=query).status_code == 409
+        query["carry_forward"] = True
+        preview = client.post(endpoint,json=query).json()
+        plan = preview["proposal"]
+        assert plan["orders"] == ["PM-2-12"] and plan["retained"] == ["July-102"]
+        assert plan["before"] == plan["after"] == 1
+        confirm = dict(query,confirm=True,signature=preview["signature"])
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.equipment_reporting_snapshots set scope_label='West' where id=5")
+        assert not read()[1]["next_match"]
+        assert client.post(endpoint,json=confirm).status_code == 409
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.equipment_reporting_snapshots set scope_label='East' where id=5")
+        saved = client.post(endpoint,json=confirm)
+        assert saved.is_success, saved.text
+        assert saved.json()["target"] == match["id"] and read()[1]["decision"] == "Scheduled orders"
+        visit, = client.get(route).json()["rows"]
+        assert visit["releases"] == ["2027-01","2027-07"] and visit["open"] == 2, visit
+        assert visit["final_periods"] == ["2027-01"]
+        dispatch = route+"&dispatch=1"
+        data = client.get(dispatch).json()
+        assert [r["orders"] for r in data["visits"]] == [2], data
+        download = dispatch+"&format=xlsx&review="+data["parts"]["review"]
+        book = load_workbook(BytesIO(client.get(download).content))
+        records = list(book["Remaining route"].values)[5:]
+        assert len(records) == 2
+        assert any("PM-2-12" in r and "2027-01-31" in r for r in records)
+        assert any("July-102" in r and "2027-07-02" in r for r in records)
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-03-01',1,2,2,2,'PMT','Scheduled',false,now(),now())
+            """)
+        assert not client.get(dispatch).json()["visits"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedule_items set status='Canceled' where pmt_schedule_run_id=2")
+        assert client.get(dispatch).json()["visits"]
+        versions = route.split("?")[0]+"?versions=1"
+        assert client.get(versions).json() == {"ids":[5],"linked":[3]}
+        if receiving_first:
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("""
+                    set local search_path=fp_member;
+                    insert into equipment_reporting_snapshots
+                        (id,cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+                    select 6,cycle,scope_kind,scope_label,'2027-07-03',imported_by,filename,worksheet,'july-close',1,validation,status
+                    from equipment_reporting_snapshots where id=5;
+                    insert into equipment_reporting_work_orders
+                    select 6,wo,store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                        'Closed Complete','Closed Complete',equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
+                    from equipment_reporting_work_orders where snapshot_id=5;
+                """)
+            assert client.get(download).status_code == 409
+            assert read()[1]["receiving_snapshot"] == 6
+            pinned = client.get(route).json()
+            assert not pinned["current"] and pinned["rows"][0]["open"] == 2
+            current = route.replace("snapshot=5","snapshot=6")
+            row, = client.get(current).json()["rows"]
+            assert row["progress"] == "Partly complete"
+            assert [o["wo"] for o in row["outstanding"]] == ["PM-2-12"]
+            assert [r["orders"] for r in client.get(current+"&dispatch=1").json()["visits"]] == [1]
+            return
+        seed_closed_correction(api_environment)
+        assert client.get(versions).json() == {"ids":[5],"linked":[4]}
+        assert client.get(download).status_code == 409
+        assert not client.get(dispatch).json()["visits"]
+        path = path.replace("equipment/3","equipment/4")
+        assert client.post(path,json=dict(action="Final",confirm=True,revision=read()[0])).is_success
+        revision,row = read()
+        assert row["correction"] == "Remove order link"
+        payload = dict(store=2,revision=revision,correction=row["correction"],reason="January closed")
+        endpoint = path.replace("?","/revision?")
+        check = client.post(endpoint,json=payload).json()
+        assert client.post(endpoint,json=dict(payload,confirm=True,signature=check["signature"])).is_success
+        assert [r["orders"] for r in client.get(dispatch).json()["visits"]] == [1]
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=3")) == 1
+
+
 def test_combined_release_scope(api_environment):
     check_targeted_revision(api_environment,True,other_release=True)
 

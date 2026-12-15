@@ -130,8 +130,14 @@ def review_data(session, run, identifier, month):
                 targets[visit.id] = visit
             elif release_end < visit.schedule_date <= next_end:
                 # A recurrence can block another stop without covering the older orders.
+                targets[visit.id] = visit
                 next_cycle[visit.store_id].append(dict(id=visit.id, run=visit.run, date=visit_date(visit),
                     technician=visit.full_name, status=visit.status, state=visit.state.strip()))
+    needs_receiving = any(r["store_id"] in next_cycle for r in schedule)
+    has_link = any(d.details.get("next_match") for d in decisions.values())
+    receiving_history = [s for s in sources(session, dict(cycle_start=next_end, cycle_end=next_end))
+                         if s["scope"] == source["scope"] and s["label"] == source["label"]] if needs_receiving or has_link else []
+    receiving_orders, invalid = release_evidence(session, receiving_history) if receiving_history and needs_receiving else ({}, True)
     backlog = set(session.scalars(text("""
         select store_id from pmt_schedule_backlog where pmt_schedule_run_id=:run and status='Not Scheduled'
     """), {"run":run["id"]}))
@@ -181,6 +187,22 @@ def review_data(session, run, identifier, month):
         category = ("Awaiting evidence" if summary["reason"] else "Excluded" if not summary["eligible"] else
                     "Complete" if not outstanding else "Scheduled but unfinished" if stop["covered"]
                     else "Future visit")
+        match = None
+        if (not invalid and category == "Scheduled but unfinished" and not visits and len(next_cycle[store]) == 1):
+            candidate = next_cycle[store][0]
+            target = targets[candidate["id"]]
+            when = candidate["date"]
+            own = receiving_orders.get(number, {})
+            retained = sorted(o["wo"] for o in own.values() if o["status"] in OPEN)
+            if (target.active and candidate["state"].lower() == "published"
+                    and normalize_schedule_status(target.status) in ("scheduled","rescheduled")
+                    and when >= date.today().isoformat()[:len(when)]
+                    and when > source["date"].isoformat()[:len(when)]
+                    and retained and not summarize(list(own.values()))["reason"]
+                    and all(own[wo]["release"] == when[:7] and not own[wo].get("reopened") for wo in retained)
+                    and not set(own).intersection(evidence[number])):
+                match = dict(candidate, retained=retained, snapshot=receiving_history[0]["id"],
+                             as_of=str(receiving_history[0]["date"]))
         prior = decisions.get((period,store))
         action = prior.action if prior else None
         orders = [o["wo"] for o in outstanding]
@@ -201,7 +223,8 @@ def review_data(session, run, identifier, month):
                      or prior.details["orders"] != orders or prior.details["visit"] != stop["schedule_item_id"]
                      or prior.details.get("scheduled") != day or prior.details.get("owner") != stop["assigned_technician"]
                      or prior.details.get("technician") != stop["technician"]
-                     or (not linked if applied else prior_visits != visits)))
+                     or (not linked if applied else prior_visits != visits or
+                         "next_match" in prior.details and prior.details["next_match"] != match)))
         decision = ("Review correction" if stale else "Scheduled orders" if linked else {"Deferred":"Deferred","Investigate":"Awaiting evidence",
                     "Return":"Approved carryover","Combine":"Add to existing visit"}.get(action,category))
         correction = None
@@ -221,11 +244,12 @@ def review_data(session, run, identifier, month):
         due = prior.details.get("review_date") if prior else None
         rows.append(dict(**summary, store_id=store, store=stop["store_number"], technician=stop["technician"],
                          owner=stop["assigned_technician"], visit=stop["schedule_item_id"], scheduled=day,
-                         original=original, monthly=stop["monthly"], next_cycle_visits=next_cycle[store],
+                         original=original, monthly=stop["monthly"], next_cycle_visits=next_cycle[store], next_match=match,
                          released=len(items), orders=orders, outstanding=outstanding,
                          unknown_orders=[o["wo"] for o in items if o["status"] in ("Missing","Other","Check identity")],
                          reopened=sum(bool(o.get("reopened")) for o in outstanding),
                          category=category, decision=decision, visits=visits, stale=stale, correction=correction, original_run=other_run,
+                         receiving_snapshot=receiving_history[0]["id"] if receiving_history and applied and applied.get("receiving_snapshot") else None,
                          previous=prior.details if prior else None, actor=prior.actor if prior else None,
                          due=bool(due and due <= date.today().isoformat() and not stale),
                          last=prior.id if prior else None))
@@ -318,9 +342,12 @@ def save(session, review, data, actor):
                 raise ValueError("Enter a responsible person and a review date today or later.")
             details.update(responsible=responsible.strip(), review_date=review_date)
         if action == "Combine":
-            if len(row["visits"]) != 1 or not row["visits"][0]["available"]:
+            if row["next_match"] and data.get("target") == row["next_match"]["id"]:
+                details.update(target=data["target"], next_match=row["next_match"])
+            elif len(row["visits"]) != 1 or not row["visits"][0]["available"]:
                 raise TerritoryConflict("Review competing visits and availability before combining.")
-            details["target"] = row["visits"][0]["id"]
+            else:
+                details["target"] = row["visits"][0]["id"]
         if action == "Return" and row["visits"]:
             raise TerritoryConflict("Check existing coverage before requesting a separate return.")
     session.execute(text("""
