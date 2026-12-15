@@ -10,7 +10,8 @@ from src.equipment_reporting import CANCELLED, CLOSED, OPEN, store_number
 from src.equipment_reporting_models import EquipmentSnapshot, EquipmentWorkOrder
 from src.equipment_reporting_schedule import release_month
 from src.pmt_schedule_reader import (
-    PMT_ACTIVE_STATUSES, PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, distinguish_technicians,
+    PMT_ACTIVE_STATUSES, PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, PMT_CURRENT_ITEMS_SQL,
+    distinguish_technicians,
     get_current_active_pmt_schedule_rows, month_only_visit, normalize_schedule_status, pmt_inactive_source,
 )
 
@@ -40,10 +41,10 @@ def prior_return_sources(session, run, options):
     from src.pmt_equipment_review import installed
     if not installed(session):
         return []
-    links = session.execute(text("""
+    links = session.execute(text(f"""
         select i.id, d.release_month, s.scope_kind, s.scope_label,
                d.details->'applied'->>'receiving_snapshot' as receiving
-        from schedule_items i join pmt_equipment_review d
+        from {PMT_CURRENT_ITEMS_SQL} i join pmt_equipment_review d
           on d.details->>'target'=i.id::text and d.details->>'marker'=i.schedule_source
         join equipment_reporting_snapshots s on s.id=d.snapshot_id
         where i.pmt_schedule_run_id=:run and i.work_type='PMT'
@@ -189,9 +190,9 @@ def incoming_combined(session, run, rows, source):
     if incomplete:
         return {}
     result = {}
-    for original in session.execute(text("""
+    for original in session.execute(text(f"""
         select i.id,i.store_id,i.employee_id,i.schedule_date,i.status,i.schedule_source,r.id as run
-        from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+        from {PMT_CURRENT_ITEMS_SQL} i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
         where i.id=any(:ids) and i.work_type='PMT' and lower(trim(r.status))='published'
           and i.schedule_date between r.cycle_start and r.cycle_end
     """),dict(ids=list(pending))):
@@ -258,10 +259,10 @@ def schedule_evidence(session, run, history, show_review=True):
                 remote_ids.append(event.details["target"])
     remote = {}
     if remote_ids:
-        remote = {item.id:item for item in session.execute(text("""
+        remote = {item.id:item for item in session.execute(text(f"""
             select i.id, i.store_id, i.employee_id, i.schedule_date::text as schedule_date, r.id as run,
                    i.schedule_source, i.status
-            from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+            from {PMT_CURRENT_ITEMS_SQL} i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
             where i.id=any(:ids) and i.work_type='PMT' and lower(trim(r.status))='published'
               and i.schedule_date between r.cycle_start and r.cycle_end
         """),{"ids":remote_ids}).mappings()
@@ -424,9 +425,9 @@ def visit_context(session, run, rows, today):
                     origins.setdefault(audit.record_id,decision["technician"])
             except (TypeError,ValueError,KeyError):
                 continue
-        for visit in session.execute(text("""
+        for visit in session.execute(text(f"""
             select i.id,i.store_id,i.schedule_date,i.status,i.schedule_source,r.id as run,r.schedule_mode,e.full_name
-            from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+            from {PMT_CURRENT_ITEMS_SQL} i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
             left join employees e on e.id=i.employee_id
             where i.work_type='PMT' and lower(trim(r.status)) in ('published','imported','active','current')
               and i.store_id=any(:ids) and i.schedule_date>=:start
@@ -556,9 +557,9 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
                                       effective=today, hold_pending_dates=True)
     drafts = draft_coverage(session)
     competing = defaultdict(list)
-    for visit in session.execute(text("""
+    for visit in session.execute(text(f"""
         select i.id, i.store_id, i.status, i.schedule_source, i.schedule_date, r.id as run, r.status as state
-        from schedule_items i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+        from {PMT_CURRENT_ITEMS_SQL} i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
         where i.work_type='PMT' and i.schedule_date between :first and :last
         and lower(trim(coalesce(r.status,''))) not in ('deleted','archived','historical','snapshot','superseded','void','voided','cancelled','canceled')
     """), {"first": earliest,

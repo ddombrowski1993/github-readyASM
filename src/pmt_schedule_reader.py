@@ -274,9 +274,9 @@ def published_pmt_impacts(session, *, stores=None, period=None, employee=None):
     if employee is not None:
         clauses.append("si.employee_id = :employee")
         params["employee"] = employee
-    rows = read_query("""
+    rows = read_query(f"""
         select si.store_id, si.status, si.schedule_source, r.id as run, r.run_name, r.cycle_start, si.employee_id
-        from schedule_items si join pmt_schedule_runs r on r.id=si.pmt_schedule_run_id
+        from {PMT_CURRENT_ITEMS_SQL} si join pmt_schedule_runs r on r.id=si.pmt_schedule_run_id
         where si.work_type='PMT' and lower(trim(r.status))='published'
           and si.schedule_date between r.cycle_start and r.cycle_end
     """ + "".join(" and " + clause for clause in clauses) + " order by r.id, si.id", params, session=session)
@@ -317,7 +317,7 @@ def get_current_active_pmt_schedule_rows(
                s.id as store_id, s.store_number, s.address, s.city, s.state, s.zip,
                s.assigned_pmt_employee_id, owner.full_name as assigned_technician,
                s.latitude, s.longitude, si.work_type, si.cycle_label, si.schedule_source, si.original_schedule_date
-        from schedule_items si
+        from {'schedule_items' if include_snapshot else PMT_CURRENT_ITEMS_SQL} si
         left join pmt_schedule_runs r on r.id = si.pmt_schedule_run_id
         left join employees e on e.id = si.employee_id
         left join stores s on s.id = si.store_id
@@ -363,6 +363,14 @@ PMT_CANCELED_STATUSES = {"void", "voided", "cancelled", "canceled", "skipped", "
 PMT_NON_EDITABLE_RUN_STATUSES = {
     "snapshot", "deleted", "archived", "historical", "void", "voided", "superseded", "canceled", "cancelled",
 }
+
+# A published run can retain items after their parent schedule is retired.
+# Filter the parent before grouping or counting visits. Historical readers opt out.
+PMT_CURRENT_ITEMS_SQL = f"""(
+    select item.* from schedule_items item
+    join schedules parent on parent.id=item.schedule_id
+    where lower(trim(coalesce(parent.status,''))) not in {tuple(sorted(PMT_NON_EDITABLE_RUN_STATUSES))}
+)"""
 
 
 CANONICAL_PMT_COLUMNS = [

@@ -15476,6 +15476,59 @@ def test_mixed_month_remaining_route(api_environment, monkeypatch):
         assert client.get(path,params=dict(params,format="xlsx",review=state["parts"]["review"])).status_code == 409
 
 
+def test_progress_parent_schedule_status(api_environment, monkeypatch):
+    from starlette.testclient import TestClient
+    from src import react_api
+
+    class Clock(date):
+        @classmethod
+        def today(cls):
+            return date(2027, 1, 8)
+
+    monkeypatch.setattr(react_api, "date", Clock)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path = fp_member;
+            update equipment_reporting_work_orders set dispatched='January';
+            insert into schedules(schedule_name,start_date,end_date,status,created_at,updated_at)
+            values ('Alternate route','2027-01-01','2027-06-30','Published',now(),now());
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,status,created_at,updated_at)
+            values ('February','2027-01-01','2027-06-30',6,5,'Published',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (2,'2027-02-10',1,1,2,3,'PMT','Scheduled',false,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/published-schedules/1/progress"
+    with TestClient(react_api.create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        initial = client.get(path).json()
+        assert initial["rows"][0]["next_visit"]["id"] == 2
+        assert not client.get(path+"?dispatch=1").json()["visits"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedules set status=' Cancelled ' where id=2")
+        current = client.get(path).json()
+        assert current["rows"][0]["next_visit"] is None
+        assert client.get(path,params=dict(checklist=1,revision=initial["revision"])).status_code == 409
+        preview = client.get(path+"?dispatch=1").json()
+        assert [v["visit"] for v in preview["visits"]] == [1]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedules set status='Superseded' where id=1")
+        assert client.get(path).json()["rows"] == []
+        assert not client.get(path+"?dispatch=1").json()["visits"]
+        assert client.get(path+"?checklist=1").json()["groups"]["Unmatched to run"] == 1
+        for fmt in ("xlsx","pdf","html"):
+            assert client.get(path,params=dict(dispatch=1,format=fmt,review=preview["parts"]["review"])).status_code == 409
+        saved = path.removesuffix("/progress")
+        assert client.get(saved).json() == []
+        with api_environment.begin() as conn:
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items where status='Scheduled'")) == 2
+            conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Snapshot' where id=1")
+        historical, = client.get(saved).json()
+        assert historical["schedule_item_id"] == 1 and historical["store_number"] == "101"
+        assert client.get(path+"?dispatch=1").status_code == 404
+
+
 def test_filtered_dispatch(api_environment, monkeypatch):
     from starlette.testclient import TestClient
     from src import react_api
@@ -16591,6 +16644,42 @@ def test_departure_previous_cycle(api_environment):
             assert conn.scalar(text("select employee_id from fp_member.schedule_items where pmt_schedule_run_id=3")) == 1
 
 
+def test_return_ignores_retired_visits(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_review(api_environment)
+    install_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set schedule_mode='Monthly store list only' where id=1;
+            insert into schedules(schedule_name,start_date,end_date,status,created_at,updated_at)
+            values ('Prior route','2027-01-01','2027-06-30','Archived',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,schedule_source,rain_delay,created_at,updated_at)
+            values (2,'2027-04-01',8,2,2,1,'PMT','Scheduled',null,false,now(),now()),
+                   (1,'2027-04-01',9,2,2,1,'PMT','Scheduled','Rebuild removed',false,now(),now());
+        """)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/pmt-carryover/1/equipment/3"
+    path = base+"?month=2027-01"
+    revision = base+"/revision?month=2027-01"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        for action in ("Final","Return"):
+            state = client.get(path).json()
+            assert not next(r for r in state["rows"] if r["store_id"]==2)["visits"]
+            assert client.post(path,json=dict(action=action,confirm=True,revision=state["revision"],
+                                               reason="Cappuccino repair",store=2)).is_success
+        scope = dict(revision=client.get(path).json()["revision"],month="2027-04",store=2)
+        preview = client.post(revision,json=scope).json()
+        assert preview["proposal"]["orders"] == ["PM-2-12"] and preview["proposal"]["stop"] == 1
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedules set status='Published' where id=2")
+        assert client.post(revision,json=dict(scope,confirm=True,signature=preview["signature"])).status_code==409
+
+
 def test_targeted_revision(api_environment):
     check_targeted_revision(api_environment, False)
 
@@ -17373,6 +17462,10 @@ def test_scenario_schedule_handoff(api_environment):
         plan = call("assign", plan, stores=[1], target=2)
         review = call("review", plan)
         with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedules set status='Voided' where id=1")
+        call("publish", plan, signature=review["signature"], confirm=True, status=409)
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.schedules set status=null where id=1")
             conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Archived' where id=3")
         call("publish", plan, signature=review["signature"], confirm=True, status=409)
         with api_environment.begin() as conn:

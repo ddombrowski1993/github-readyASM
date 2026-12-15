@@ -11,7 +11,7 @@ from sqlalchemy import text
 from src.equipment_reporting import OPEN, store_number
 from src.models import AuditLog
 from src.pmt_evidence import cycle_for, group_sources, release_evidence, sources, summarize
-from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status, pmt_inactive_source, month_only_visit
+from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, PMT_CURRENT_ITEMS_SQL, normalize_schedule_status, pmt_inactive_source, month_only_visit
 from src.react_territories import TerritoryConflict
 
 
@@ -115,10 +115,10 @@ def review_data(session, run, identifier, month):
     next_end = date(month.year,12,31) if month.month<=6 else date(month.year+1,6,30)
     future = defaultdict(list)
     next_cycle = defaultdict(list)
-    for visit in session.execute(text("""
+    for visit in session.execute(text(f"""
         select i.id, i.store_id, i.status, i.schedule_date, i.employee_id, i.schedule_source,
                e.full_name, e.active, r.id as run, r.status as state, r.schedule_mode
-        from schedule_items i join pmt_schedule_runs r on i.pmt_schedule_run_id=r.id
+        from {PMT_CURRENT_ITEMS_SQL} i join pmt_schedule_runs r on i.pmt_schedule_run_id=r.id
         left join employees e on e.id=i.employee_id
         where i.work_type='PMT' and i.schedule_date>=:first
           and lower(trim(r.status)) in ('published','imported','current','active','draft')

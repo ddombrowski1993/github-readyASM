@@ -6,7 +6,8 @@ import json
 from sqlalchemy import text
 
 from src.models import AuditLog, PMTScheduleRun, ScheduleItem
-from src.pmt_schedule_reader import PMT_CANCELED_STATUSES, normalize_schedule_status, month_only_visit, revised_visit_source
+from src.pmt_schedule_reader import (PMT_CANCELED_STATUSES, PMT_CURRENT_ITEMS_SQL, month_only_visit,
+                                     normalize_schedule_status, pmt_inactive_source, revised_visit_source)
 from src.pmt_schedule_writes import create_pmt_reconciliation_snapshots, published_targets
 from src.react_territories import TerritoryConflict
 from src.react_undo import track_schedule_changes
@@ -101,10 +102,10 @@ def revision(session, review, data, actor):
     drafts = draft_coverage(session)
     if (store,cycle_for(day)) in drafts or (store,cycle_for(original.schedule_date)) in drafts:
         raise TerritoryConflict("Review a competing saved route draft.")
-    visits = session.execute(text("""
+    visits = session.execute(text(f"""
         select i.id, i.store_id, i.employee_id, i.sequence_number, i.pmt_schedule_run_id as run,
-               i.schedule_date, i.status, r.status as state
-        from schedule_items i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+               i.schedule_date, i.status, i.schedule_source, r.status as state
+        from {PMT_CURRENT_ITEMS_SQL} i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
         where i.work_type='PMT' and (i.store_id=:store or i.employee_id=:owner)
           and i.schedule_date between :start and :end
           and lower(trim(coalesce(r.status,''))) not in
@@ -113,7 +114,7 @@ def revision(session, review, data, actor):
     """), dict(store=store,owner=owner.id,start=start,end=end)).mappings()
     month = []
     for item in visits:
-        if normalize_schedule_status(item.status) in PMT_CANCELED_STATUSES | {"void","voided"}:
+        if pmt_inactive_source(item.schedule_source) or normalize_schedule_status(item.status) in PMT_CANCELED_STATUSES:
             continue
         if item.store_id == store and item.id not in (original.id, target.id if target else None):
             raise TerritoryConflict("Another visit or draft needs review before this revision.")
