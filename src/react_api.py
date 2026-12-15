@@ -3818,7 +3818,7 @@ def equipment_snapshot(request):
 def equipment_sources(request):
     schema = workspace_schema(request)
     with workflows.workspace_session(request.app.state.engine, schema) as session:
-        cycle = session.scalar(text("select cycle from equipment_reporting_snapshots where id=:id"),
+        cycle = session.scalar(text("select cycle from equipment_reporting_snapshots where id=:id and status='Validated'"),
                                {"id": request.path_params["snapshot"]})
         if not cycle:
             raise ApiError(404, "Reporting snapshot not found.")

@@ -171,7 +171,7 @@ def managed_equipment(engine, accounts, actor_id, params):
             schemas[identifier] = quoted
             snapshots = connection.execute(text(f"""
                 select distinct on (as_of, cycle, scope_kind, scope_label) id, cycle, as_of, scope_kind, scope_label
-                from {quoted}.equipment_reporting_snapshots
+                from {quoted}.equipment_reporting_snapshots where status='Validated'
                 order by as_of desc, cycle desc, scope_kind, scope_label, id desc
             """)).mappings()
             for row in snapshots:

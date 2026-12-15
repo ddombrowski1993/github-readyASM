@@ -3053,7 +3053,9 @@ def test_managed_equipment_distinct_periods_and_scope(api_environment):
             INSERT INTO fp_member.equipment_reporting_snapshots
                 (cycle, scope_kind, scope_label, as_of, imported_by, filename, worksheet, fingerprint, row_count, validation, status)
             VALUES ('2027-H1','Full regional snapshot','Ohio','2027-02-12','Fixture','example.xlsx','Data','second',1,'{}','Validated'),
-                   ('2027-H1','Full regional snapshot','Ohio','2027-02-12','Fixture','example.xlsx','Data','third',1,'{}','Validated');
+                   ('2027-H1','Full regional snapshot','Ohio','2027-02-12','Fixture','example.xlsx','Data','third',1,'{}','Validated'),
+                   ('2027-H1','Full regional snapshot','Ohio','2027-02-12','Fixture','retired.xlsx','Data','fourth',1,'{}','Archived'),
+                   ('2027-H1','Full regional snapshot','Ohio','2027-03-01','Fixture','pending.xlsx','Data','fifth',1,'{}','Pending');
             INSERT INTO fp_member.equipment_reporting_work_orders
                 (snapshot_id, wo, store, store_raw, description, technician, technician_key, is_person, asm, asm_key, rsm,
                  director, raw_status, status, equipment, priority, vendor, dispatched, al, ml, regional_director, zone_vp)
@@ -14626,6 +14628,35 @@ def test_comparison_schedule_permissions(api_environment):
         assert client.get(path,params=dict(visit_run=1)).status_code == 403
         assert client.get(path,params=dict(visit_run=1,format="xlsx")).status_code == 403
         assert "scheduled_visits" not in client.get(path).json()["changes"][0]
+
+
+def test_equipment_validated_versions(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_change_records(api_environment)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/"
+    path = base + "equipment"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        assert [r["id"] for r in client.get(path).json()] == [2,1]
+        comparison = path + "/2/compare/1"
+        review = client.get(comparison).json()["parts"]["review"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.equipment_reporting_snapshots set status='Archived' where id=2")
+        assert [r["id"] for r in client.get(path).json()] == [1]
+        for suffix in ("", "/history", "/sources", "/compare/1"):
+            assert client.get(path + "/2" + suffix).status_code == 404
+        assert client.get(comparison, params=dict(format="xlsx", review=review)).status_code == 404
+        assert client.get(base+"published-schedules/1/progress").json()["source"]["id"] == 1
+        assert client.get(base+"dashboard/equipment").json()["snapshot"]["id"] == 1
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.equipment_reporting_snapshots set status=case when id=1 then 'Pending' else 'Validated' end
+            """)
+        assert client.get(comparison).status_code == 404
+        assert [r["id"] for r in client.get(path+"/2/history").json()] == [2]
 
 
 def test_equipment_transfer_drill(api_environment):

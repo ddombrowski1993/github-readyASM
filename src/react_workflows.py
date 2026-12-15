@@ -221,7 +221,7 @@ def reporting_snapshots(session):
         {"id": snapshot.id, "cycle": snapshot.cycle, "date": snapshot.as_of,
          "scope": snapshot.scope_kind, "label": snapshot.scope_label, "work_orders": snapshot.row_count,
          "file": snapshot.filename, "imported_by": snapshot.imported_by, "imported_at": snapshot.imported_at}
-        for snapshot in equipment_storage.snapshots(session)
+        for snapshot in equipment_storage.snapshots(session) if snapshot.status == "Validated"
     ]
 
 
