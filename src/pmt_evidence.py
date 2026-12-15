@@ -211,7 +211,8 @@ def incoming_combined(session, run, rows, source):
             outcomes = ", ".join(f"{o['wo']} ({o['status']})" for o in linked)
             issue = (f"Review linked {period} orders in run #{event.run_id} · "
                      f"Report #{current['id']} as of {current['date']} · {outcomes}")
-        result[details["target"]] = (details,linked,issue,confirmed)
+        report = dict(id=current["id"], date=str(current["date"]), cycle=current["cycle"])
+        result[details["target"]] = (details,linked,issue,confirmed,report)
     return result
 
 
@@ -294,7 +295,7 @@ def schedule_evidence(session, run, history, show_review=True):
         receiving_issue = prior_issue = None
         prior_final = False
         if extra and not link and visits[row["store_id"]] == 1:
-            prior, attached_orders, issue, confirmed_prior = extra
+            prior, attached_orders, issue, confirmed_prior, report = extra
             if not set(prior["orders"]).intersection(o["wo"] for o in orders):
                 prior_issue, prior_final = issue, confirmed_prior
                 # Uncertain receiving evidence holds dispatch, but cannot erase a verified prior order.
@@ -303,6 +304,7 @@ def schedule_evidence(session, run, history, show_review=True):
                     receiving_issue = "Check missing orders from the receiving visit"
                 link = prior
                 row["prior_cycle"] = cycle_for(date.fromisoformat(prior["scheduled"]))
+                row["linked_report"] = report
                 orders = store_orders = orders + attached_orders
         targeted = link and row["schedule_item_id"] == link["target"]
         if targeted:

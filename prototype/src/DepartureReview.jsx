@@ -15,13 +15,14 @@ function evidenceLabel(row) {
   const status = row.final_periods === null ? 'Final status unavailable' :
     row.final_periods.length ? 'Final for '+row.final_periods.join(', ') : 'Provisional'
   return [row.coverage!=='Matched' && row.coverage, ids, row.source_date && 'As of '+row.source_date,
+    row.linked_report && 'Linked '+row.linked_report.cycle+' report #'+row.linked_report.id+' as of '+row.linked_report.date,
     row.source && status, ...row.unverified.map(o=>o.wo+' · '+o.status+' · Last seen '+o.date+' in report #'+o.source)
   ].filter(Boolean).join(' · ')
 }
 
 function EvidenceCoverage({ reports, rows }) {
   const cycles = new Set(reports.map(s=>s.cycle))
-  const unavailable = [...new Set(rows.map(r=>r.cycle))].filter(c=>!cycles.has(c))
+  const unavailable = [...new Set(rows.map(r=>r.evidence_cycle))].filter(c=>!cycles.has(c))
   const matched = rows.filter(r=>r.coverage==='Matched').length
   return <details>
     <summary>Equipment evidence · {matched} of {rows.length} reviewed visits matched</summary>

@@ -16591,6 +16591,13 @@ def test_combined_receiving_closure(api_environment):
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_combined_departure_browser(api_environment, monkeypatch):
+    check_combined_cycles(api_environment, outcome="receiving")
+    monkeypatch.setenv("FIELD_PLANNER_COMBINED_DEPARTURE","1")
+    run_browser_workflow(monkeypatch, "departure.cjs")
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
 def test_combined_prior_gap_browser(api_environment, monkeypatch):
     check_combined_cycles(api_environment, outcome="prior_gap")
     with api_environment.begin() as conn:
@@ -16742,6 +16749,16 @@ def check_combined_cycles(api_environment, *, outcome):
             assert row["progress"] == "Partly complete"
             assert [o["wo"] for o in row["outstanding"]] == ["PM-2-12"]
             assert [r["orders"] for r in client.get(current+"&dispatch=1").json()["visits"]] == [1]
+            departure = "/api/workspaces/3/pmt-reconciliation/3/departure"
+            scope = dict(employee=2,effective="2027-07-01")
+            scan = client.post(departure,json=scope).json()
+            reviewed, = scan["rows"]
+            assert reviewed["state"] == "Protected"
+            assert reviewed["orders"] == ["PM-2-12"] and reviewed["open"] == 1
+            assert reviewed["releases"] == ["2027-01","2027-07"]
+            assert reviewed["final_periods"] == ["2027-01"]
+            assert reviewed["linked_report"] == dict(id=3,date="2027-01-31",cycle="2027 H1")
+            assert client.post(departure,json=dict(scope,selected=[match["id"]])).status_code == 409
             return
         if outcome == "prior_gap":
             with api_environment.begin() as conn:
@@ -16779,6 +16796,12 @@ def check_combined_cycles(api_environment, *, outcome):
         exceptions = list(book["Review exceptions"].values)[5:]
         assert any("July-102" in r and row["reason"] in r for r in exceptions)
         if outcome == "prior_gap":
+            scan = client.post("/api/workspaces/3/pmt-reconciliation/3/departure",
+                               json=dict(employee=2,effective="2027-07-01")).json()
+            reviewed, = scan["rows"]
+            assert reviewed["state"] == "Missing evidence" and reviewed["reason"] == row["reason"]
+            assert reviewed["orders"] == ["July-102"] and reviewed["linked_report"]["id"] == 4
+            assert reviewed["unverified"] == [dict(wo="PM-2-12",status="Missing",source=3,date="2027-01-31")]
             assert row["periods"][0]["progress"] == "Check evidence"
             assert row["periods"][1]["progress"] == "No completions"
             assert any("PM-2-12" in r and "Missing" in r and "2027-01-31" in r for r in exceptions)
@@ -16968,6 +16991,25 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
             evidence = client.get(progress.split("&dispatch")[0]).json()
             assert [r["store_number"] for r in evidence["rows"]]==["102"]
             assert evidence["source"]["prior_returns"] == [saved.json()["target"]]
+            # The same store has a completed July release unrelated to the January return.
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("""
+                    set local search_path=fp_member;
+                    insert into equipment_reporting_snapshots
+                        (id,cycle,scope_kind,scope_label,as_of,imported_by,filename,worksheet,fingerprint,row_count,validation,status)
+                    select 8,'2027 H2',scope_kind,scope_label,'2027-07-02',imported_by,filename,worksheet,'summer',1,validation,status
+                    from equipment_reporting_snapshots where id=3;
+                    insert into equipment_reporting_work_orders
+                    select 8,'July-102',store,store_raw,description,technician,technician_key,is_person,asm,asm_key,rsm,director,
+                        'Closed Complete','Closed Complete',equipment,priority,vendor,'July',al,ml,regional_director,zone_vp
+                    from equipment_reporting_work_orders where snapshot_id=3 and wo='PM-2-12'
+                """)
+            scan = client.post("/api/workspaces/3/pmt-reconciliation/3/departure",
+                               json=dict(employee=2,effective="2027-07-01")).json()
+            target = next(r for r in scan["rows"] if r["id"] == saved.json()["target"])
+            assert target["state"] == "Protected" and target["orders"] == ["PM-2-12"]
+            assert target["source"] == 3 and target["final_periods"] == ["2027-01"]
+            assert any(report["id"] == 3 for report in scan["coverage"])
             assert client.get(progress.replace("snapshot=3","snapshot=1")).status_code == 404
             with api_environment.begin() as conn:
                 conn.exec_driver_sql("update fp_member.schedule_items set store_id=2 where pmt_schedule_run_id=3 and store_id=5")
