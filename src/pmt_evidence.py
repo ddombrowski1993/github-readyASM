@@ -176,7 +176,7 @@ def schedule_evidence(session, run, history, show_review=True):
                 or not receiving and target["run"] != proposal["run"]
                 or not local and original["run"] != event.run_id
                 or proposal.get("original_employee",original["employee_id"]) != original["employee_id"]
-                or period not in finals or details["final"] != confirmed[period].id
+                or (period,event.run_id) not in finals or details["final"] != confirmed[period,event.run_id].id
                 or target["schedule_source"] != (details.get("prior_source") if details.get("resolved") else details["marker"])
                 or target["store_id"] != store
                 or original["store_id"] != store or target["employee_id"] != proposal["employee"]
@@ -228,7 +228,13 @@ def schedule_evidence(session, run, history, show_review=True):
             row["periods"].append(dict(month=month,progress=totals["progress"],closed=totals["closed"],
                                        eligible=totals["eligible"],open=totals["open"],unknown=totals["unknown"]))
         row["outstanding"] = []
-        row["final_periods"] = sorted(finals.intersection(row["releases"])) if show_review else []
+        row["final_periods"] = []
+        if show_review:
+            for period in row["releases"]:
+                decision = decisions.get((period,row["store_id"]))
+                original_run = decision.run_id if targeted and decision and decision.details.get("target") == row["schedule_item_id"] else run["id"]
+                if (period,original_run) in finals:
+                    row["final_periods"].append(period)
         for order in orders:
             if order["status"] in (CANCELLED, CLOSED):
                 continue

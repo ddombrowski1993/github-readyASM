@@ -103,7 +103,8 @@ function Review({ navigate, path, onExpired }) {
       {r.outstanding.map(o => <p key={o.wo}>{o.wo} · {o.equipment} · {o.status} · Report #{o.source} as of {source.date}</p>)}
       {!!r.unknown_orders.length && <p>Check evidence for {r.unknown_orders.join(', ')}</p>}
       {r.previous && <p>Last review by {r.actor} · {r.previous.reason} {r.previous.responsible} {r.previous.review_date}</p>}
-      {r.stale && r.previous?.applied && !r.correction && <p role="alert">
+      {r.original_run && <p>Review the decision in original run #{r.original_run}. This stop cannot replace its history.</p>}
+      {!r.original_run && r.stale && r.previous?.applied && !r.correction && <p role="alert">
         Check the linked visit before dispatch. {data.final ? 'Verify the outstanding orders, visit status, dates and protections.' : 'Confirm the corrected final source to review next steps.'}
       </p>}
       {r.previous?.applied && <p>Run #{r.previous.applied.run} · Linked visit #{r.previous.target} · {r.previous.applied.technician} · {r.previous.applied.date} · {r.previous.applied.orders.join(', ')}</p>}
@@ -119,7 +120,7 @@ function Review({ navigate, path, onExpired }) {
           setMessage('Published schedule revised · Visit #' + id)
           refresh(n => n+1)
         }} />}
-      {data.final && !warnings.length && r.category !== 'Complete' && !(r.previous?.applied && r.visits.length) && <Decision row={r} busy={busy} save={save} />}
+      {data.final && !r.original_run && !warnings.length && r.category !== 'Complete' && !(r.previous?.applied && r.visits.length) && <Decision row={r} busy={busy} save={save} />}
     </details>)}
   </>
 }

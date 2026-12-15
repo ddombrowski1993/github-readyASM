@@ -15383,6 +15383,16 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
         if cross_run:
             assert preview["proposal"]["run"]==3 and preview["proposal"]["source_run"]==1
             assert preview["proposal"]["limit"]==5
+            if not next_cycle:
+                receiver = path.replace("carryover/1/","carryover/3/")
+                other = client.get(receiver).json()
+                assert not other["final"]
+                assert client.post(receiver,json=dict(action="Final",confirm=True,revision=other["revision"])).is_success
+                other = client.get(receiver).json()
+                assert other["final"] and client.get(path).json()["final"]
+                assert client.post(receiver,json=dict(action="Investigate",store=2,reason="Wrong run",confirm=True,
+                                                     revision=other["revision"])).status_code==409
+                assert next(r for r in client.get(path).json()["rows"] if r["store_id"]==2)["decision"]=="Scheduled orders"
             assert not client.get(progress).json()["visits"]
             progress = progress.replace("schedules/1/","schedules/3/")
         if next_cycle:

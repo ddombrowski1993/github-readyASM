@@ -36,7 +36,7 @@ def latest_decisions(records, *, include_detached=False):
     for event in records:
         period = event.release_month.isoformat()[:7]
         if event.action == "Final":
-            finals[period] = event
+            finals[period, event.run_id] = event
         elif event.details.get("resolved") and not (include_detached and event.action=="Combine"):
             decisions.pop((period,event.store_id), None)
         else:
@@ -48,7 +48,7 @@ def action_labels(session, source, records=None):
     finals, decisions = latest_decisions(events(session, source) if records is None else records)
     labels = {}
     for (period, store), record in decisions.items():
-        final = finals.get(period)
+        final = finals.get((period,record.run_id))
         current = final and record.details.get("final") == final.id and record.snapshot_id == source["id"]
         label = {"Deferred":"Deferred", "Return":"Approved return", "Combine":"Already planned",
                  "Investigate":"Check evidence"}[record.action] if current else "Review correction"
@@ -56,7 +56,7 @@ def action_labels(session, source, records=None):
             label = "Already planned"
         for wo in record.details["orders"]:
             labels[store, period, wo] = label
-    return {period for period, event in finals.items() if event.snapshot_id == source["id"]}, labels
+    return {key for key, event in finals.items() if event.snapshot_id == source["id"]}, labels
 
 
 def review_data(session, run, identifier, month):
@@ -82,7 +82,7 @@ def review_data(session, run, identifier, month):
                     review_date=r.details.get("review_date"), target=r.details.get("target"),
                     destination=(r.details.get("applied") or {}).get("run"))
                for r in reversed(records) if r.release_month == month]
-    final = finals.get(period)
+    final = finals.get((period,run["id"]))
     current = index == 0
     is_final = final is not None and final.snapshot_id == identifier and final.run_id == run["id"]
     saved = installed(session)
@@ -178,13 +178,16 @@ def review_data(session, run, identifier, month):
                     correction = "Remove order link"
             elif orders and set(orders).issubset(prior.details["orders"]):
                 correction = "Reconfirm orders"
+        other_run = prior.run_id if prior and prior.run_id != run["id"] else None
+        if other_run:
+            decision = "Review original run"
         due = prior.details.get("review_date") if prior else None
         rows.append(dict(**summary, store_id=store, store=stop["store_number"], technician=stop["technician"],
                          owner=stop["assigned_technician"], visit=stop["schedule_item_id"], scheduled=day,
                          original=original, released=len(items), orders=orders, outstanding=outstanding,
                          unknown_orders=[o["wo"] for o in items if o["status"] in ("Missing","Other","Check identity")],
                          reopened=sum(bool(o.get("reopened")) for o in outstanding),
-                         category=category, decision=decision, visits=visits, stale=stale, correction=correction,
+                         category=category, decision=decision, visits=visits, stale=stale, correction=correction, original_run=other_run,
                          previous=prior.details if prior else None, actor=prior.actor if prior else None,
                          due=bool(due and due <= date.today().isoformat() and not stale),
                          last=prior.id if prior else None))
@@ -237,6 +240,8 @@ def save(session, review, data, actor):
         row = next((r for r in review["rows"] if r["store_id"] == store),None)
         if type(store) is not int or not review["final"] or not row:
             raise ValueError("Choose a scheduled store and a confirmed final source.")
+        if row["original_run"]:
+            raise TerritoryConflict("Review the original run before changing this decision.")
         if row["decision"] == "Scheduled orders" or (row["previous"] or {}).get("applied") and row["visits"]:
             raise TerritoryConflict("Resolve the existing linked visit before changing this decision.")
         if action not in ("Investigate","Deferred","Combine","Return"):
