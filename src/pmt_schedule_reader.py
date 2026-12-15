@@ -184,6 +184,28 @@ def canonicalize_current_pmt_rows(df, include_completed=False, deduplicate=True,
     return ensure_pmt_schedule_columns(scoped.drop(columns=["_status_rank", "_assigned_rank", "_updated_sort", "_created_sort", "_item_sort"], errors="ignore"))
 
 
+def published_pmt_impacts(session, *, stores=None, period=None, employee=None):
+    """Use the schedule reader's active visit rules for both comparison and handoff."""
+    clauses, params = [], {}
+    if stores is not None:
+        if not stores:
+            return []
+        clauses.append("i.store_id = any(:stores)")
+        params["stores"] = sorted(stores)
+    if employee is not None:
+        clauses.append("i.employee_id = :employee")
+        params["employee"] = employee
+    if period:
+        clauses.append("i.schedule_date between :start and :end")
+        params["start"], params["end"] = period
+    rows = read_query("""
+        select i.store_id, i.status, i.schedule_source, r.id as run, r.run_name, r.cycle_start, i.employee_id
+        from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
+        where i.work_type='PMT' and lower(trim(r.status))='published'
+    """ + "".join(" and " + clause for clause in clauses) + " order by r.id, i.id", params, session=session)
+    return rows[pmt_active_item_mask(rows) & ~pmt_inactive_source_mask(rows)].to_dict("records")
+
+
 def get_current_active_pmt_schedule_rows(
     run_id, employee_id=None, start_date=None, end_date=None, include_completed=False, session=None, deduplicate=True,
     include_snapshot=False, allowed_store_ids=None,

@@ -117,7 +117,7 @@ def pmt_capacity(session, config, roster, start, end):
 def future_visits(session, layer, published, start, end):
     scheduled = None
     if layer == "pmt" and published:
-        from src.react_scenarios import published_pmt_impacts
+        from src.pmt_schedule_reader import published_pmt_impacts
         scheduled = Counter(r["store_id"] for r in published_pmt_impacts(session, period=(start,end)))
     return scheduled
 

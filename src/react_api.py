@@ -1396,14 +1396,11 @@ def employee_pmt_preview(request):
             preview, summary, key = pmt_transfer(session, identifier, request.query_params)
             runs = []
             if all(request.state.modules[name] for name in (modules.RECONCILE, modules.PUBLISHED, modules.PMT)):
-                runs = workflows.records(session.execute(text("""
-                    select distinct r.id, r.run_name, r.cycle_start from pmt_schedule_runs r
-                    join schedule_items i on i.pmt_schedule_run_id=r.id
-                    where i.work_type='PMT' and i.employee_id=:employee and lower(trim(r.status))='published'
-                      and lower(trim(coalesce(i.status,''))) not in
-                      ('completed','complete','superseded','skipped','archived','voided','cancelled','canceled','transferred','deleted')
-                    order by r.cycle_start desc, r.id desc
-                """), {"employee": identifier}))
+                from src.pmt_schedule_reader import published_pmt_impacts
+                affected = published_pmt_impacts(session, employee=identifier)
+                by_run = {r["run"]:dict(id=r["run"],run_name=r["run_name"],cycle_start=r["cycle_start"])
+                          for r in affected}
+                runs = sorted(by_run.values(),key=lambda r:(r["cycle_start"],r["id"]),reverse=True)
         except LookupError as error:
             raise ApiError(404, str(error)) from None
         except ValueError as error:

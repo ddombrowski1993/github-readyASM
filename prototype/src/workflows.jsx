@@ -900,7 +900,8 @@ function ScheduleRun({ workspace, run, base, route, rememberRun, navigate, onExp
         options={[{ value: '', label: 'All' }, ...people.values()]} />
       {published && enabled('equipment') && <Button variant="primary" onClick={() => setProgress(!progress)}>{progress ? 'Back to saved stops' : 'Remaining work'}</Button>}
       {progress && technician && enabled('Schedule reconciliation') && <Button
-        onClick={() => navigate('Schedule reconciliation',run.id,{departing:technician})}>Reassign remaining work</Button>}
+        disabled={!valid} onClick={() => navigate('Schedule reconciliation',run.id,{departing:technician,
+          reviewRange:range.start===run.cycle_start && range.end===run.cycle_end ? null : range})}>Reassign remaining work</Button>}
       {!progress && <Button onClick={() => setShowMap(!showMap)}>{showMap ? 'Hide route map' : 'Show route map'}</Button>}
     </div>
     {!valid ? <p role="alert">Choose an end date on or after the start date.</p> : !data ? <Pending error={error} /> : <>

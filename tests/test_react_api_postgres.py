@@ -1482,6 +1482,11 @@ def test_employee_pmt_transfer_preview_export_and_apply(api_environment):
         preview = client.get(path, params=params).json()
         assert preview["rows"][0]["New Technician"] == "Second PMT"
         assert [run["id"] for run in preview["runs"]] == [1]
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update fp_member.schedule_items set schedule_source='Overflow removed' where id=1")
+        assert client.get(path, params=params).json()["runs"] == []
+        with api_environment.begin() as connection:
+            connection.exec_driver_sql("update fp_member.schedule_items set schedule_source=null where id=1")
         assert client.get(path, params={**params, "mode": "split"}).json()["rows"][0]["New Technician"] == "Second PMT"
         exported = client.get(path, params={**params, "format": "xlsx"})
         workbook = load_workbook(BytesIO(exported.content))

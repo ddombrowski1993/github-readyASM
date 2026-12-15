@@ -29,6 +29,7 @@ export default function EmployeeProfile({ workspace, navigate, identifier, onExp
 
 function PmtTransfer({ path, onExpired, onSaved, navigate, departing }) {
   const [run, setRun] = useState('')
+  const [effective, setEffective] = useState('')
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState('unassigned')
   const [split, setSplit] = useState('3')
@@ -41,7 +42,7 @@ function PmtTransfer({ path, onExpired, onSaved, navigate, departing }) {
   const { data, error } = useResource(open ? path + '?' + params : null, onExpired)
   const reviewRun = data?.runs.find(row => String(row.id) === run) || data?.runs[0]
   const review = navigate && reviewRun && <Button type="button" disabled={busy} onClick={() =>
-    navigate('Schedule reconciliation', String(reviewRun.id), {departing})}>Review Schedule Changes</Button>
+    navigate('Schedule reconciliation', String(reviewRun.id), {departing,effective})}>Review Schedule Changes</Button>
   async function apply(event) {
     event.preventDefault()
     setBusy(true)
@@ -51,7 +52,7 @@ function PmtTransfer({ path, onExpired, onSaved, navigate, departing }) {
       onSaved(<>PMT transfer saved. {result.stores_reassigned} reassigned, {result.stores_unassigned} unassigned
         and {result.backlog_transferred} backlog records transferred. Published schedules are unchanged.
         Review any remaining visits separately. {navigate && reviewRun && <Button type="button" onClick={() =>
-          navigate('Schedule reconciliation', String(reviewRun.id), {departing})}>Review Schedule Changes</Button>}</>)
+          navigate('Schedule reconciliation', String(reviewRun.id), {departing,effective})}>Review Schedule Changes</Button>}</>)
     } catch (error) {
       if (error.status === 401) onExpired()
       else setFailure(error.message)
@@ -78,6 +79,9 @@ function PmtTransfer({ path, onExpired, onSaved, navigate, departing }) {
       {review && <div className="filterbar">
         <Select label="Schedule to review" options={data.runs.map(row => ({value:String(row.id),label:'#' + row.id + ' · ' + row.run_name}))}
           value={String(reviewRun.id)} disabled={busy} onChange={setRun} />
+        <label className="select-control">Schedule review effective date
+          <input type="date" value={effective} disabled={busy} onChange={e=>setEffective(e.target.value)}/></label>
+        <small>Leave blank for today. This date only sets the schedule review. Applying the transfer changes ownership immediately.</small>
         {review}
       </div>}
       <TransferTable title="Transfer summary" rows={data.summary}

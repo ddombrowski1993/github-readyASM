@@ -22,7 +22,7 @@ export function downloadHandoff(run,effective,changes) {
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
 
-export default function DepartureReview({ workspace, run, effective, initial, navigate, onExpired, refreshed }) {
+export default function DepartureReview({ workspace, run, effective, initial, reviewRange, navigate, onExpired, refreshed }) {
   const [expanded,setExpanded] = useState(!!initial)
   const [employee,setEmployee] = useState(initial || '')
   const [earlier,setEarlier] = useState(false)
@@ -34,6 +34,8 @@ export default function DepartureReview({ workspace, run, effective, initial, na
   const [filter,setFilter] = useState('')
   const [search,setSearch] = useState('')
   const [owner,setOwner] = useState('')
+  const [range,setRange] = useState(reviewRange || {})
+  const validRange = !range.start || !range.end || range.start<=range.end
   const [month,setMonth] = useState('')
   const [plan,setPlan] = useState('')
   const [protectedIds,protect] = useState([])
@@ -75,7 +77,8 @@ export default function DepartureReview({ workspace, run, effective, initial, na
     if (month==='after') return original > cutoff
     return !month || month === original
   }
-  const scoped = rows.filter(row => inMonth(row) && (!owner || String(row.owner)===owner)
+  const scoped = rows.filter(row => (!range.start || row.date>=range.start) && (!range.end || row.date<=range.end)
+    && inMonth(row) && (!owner || String(row.owner)===owner)
     && (!plan || String(row.run)===plan) && String(row.store).includes(search.trim()))
   const filtered = scoped.filter(row => !filter || filter === row.state)
   const covered = new Set(filtered.filter(r => ['Completed','Already scheduled'].includes(r.state)))
@@ -96,9 +99,15 @@ export default function DepartureReview({ workspace, run, effective, initial, na
           onChange={id => {reset();setEmployee(id)}}/>
         <label className="checkbox-row"><input type="checkbox" disabled={busy} checked={earlier}
           onChange={e => {reset();setEarlier(e.target.checked)}}/>Check earlier months</label>
-        <Button variant={selected.length ? 'secondary':'primary'} disabled={busy || !employee} onClick={() => review([])}>Scan remaining work</Button>
+        <Button variant={selected.length ? 'secondary':'primary'} disabled={busy || !employee || !validRange} onClick={() => review([])}>Scan remaining work</Button>
       </div> : <Pending error={staff.error}/>}
       {earlier && <p>Includes earlier published and imported PMT visits this year and the previous half-year cycle. Earlier runs are read-only here. Archived revisions are excluded.</p>}
+      <div className="filterbar">
+        <label className="select-control">Visits from<input type="date" value={range.start||''} onChange={e=>{setRange({...range,start:e.target.value});setPage(1)}}/></label>
+        <label className="select-control">Visits through<input type="date" value={range.end||''} onChange={e=>{setRange({...range,end:e.target.value});setPage(1)}}/></label>
+        <Button onClick={()=>{setRange({});setPage(1)}}>Show all visit dates</Button>
+      </div>
+      {!validRange && <p role="alert">Choose an end date on or after the start date.</p>}
       {error && <p role="alert">{error}</p>}
       {result && <>
         {result.backlog && <Backlog rows={result.backlog} navigate={navigate}/>}
@@ -125,7 +134,7 @@ export default function DepartureReview({ workspace, run, effective, initial, na
             }}/>{name}</label>)}</details>}
         <p>{shown.length} shown · {selected.length} selected across all pages. Filters leave the full cycle checks in place.</p>
         {hiddenSelected>0 && <p role="status">{hiddenSelected} selected {hiddenSelected===1?'visit':'visits'} outside these filters · Included in preview.
-          <Button disabled={busy} onClick={()=>{setFilter('');setMonth('');setPlan('');setOwner('');setHide(false);setSearch('');setPage(1)}}>Show all reviewed visits</Button>
+          <Button disabled={busy} onClick={()=>{setFilter('');setRange({});setMonth('');setPlan('');setOwner('');setHide(false);setSearch('');setPage(1)}}>Show all reviewed visits</Button>
         </p>}
         <Grid columns={columns} id="id" rows={pageRows.map(row => ({
           ...row,releases:row.releases.join(', '),orders:row.orders.join(', '), other:row.other.join(' · '),
@@ -134,7 +143,7 @@ export default function DepartureReview({ workspace, run, effective, initial, na
           onChange={event => setSelected(event.target.checked ? [...selected,row.id] : selected.filter(id => id!==row.id))}/>{row.survivor ? 'Withdraw duplicate' : 'Move visit'}</label> : row.earlier ? 'Earlier run · review only' : 'Protected'}/>
         {shown.length > 25 && <Pager total={shown.length} page={page} setPage={setPage} allowJump/>}
         {!preview && <Button disabled={busy || !pageRows.some(eligible)} onClick={()=>setSelected([...new Set([...selected,...pageRows.filter(eligible).map(r=>r.id)])])}>Select ready moves on this page</Button>}
-        {!preview ? <Button variant="primary" disabled={busy || !selected.length} onClick={() => review(selected)}>Preview {selected.length} selected visits</Button> : <>
+        {!preview ? <Button variant="primary" disabled={busy || !validRange || !selected.length} onClick={() => review(selected)}>Preview {selected.length} selected visits</Button> : <>
           <h4>Proposed changes · {result.changes.length}</h4>
           <Grid rows={result.impact.map(r=>({...r,technician:r.technician+' · #'+r.employee,
             prior_miles:r.prior_miles??'Unavailable',miles:r.miles??'Unavailable',change:r.change??'Unavailable'}))}
@@ -149,7 +158,7 @@ export default function DepartureReview({ workspace, run, effective, initial, na
           <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)}/>Confirm these remaining visits</label>
           <div className="filterbar">
             <Button disabled={busy} onClick={() => review([])}>Cancel moves</Button>
-            <Button variant="primary" disabled={!confirmed || busy} onClick={() => review(selected,true)}>Apply selected changes</Button>
+            <Button variant="primary" disabled={!confirmed || busy || !validRange} onClick={() => review(selected,true)}>Apply selected changes</Button>
           </div>
         </>}
       </>}

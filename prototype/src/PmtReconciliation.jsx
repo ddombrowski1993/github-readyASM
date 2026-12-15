@@ -181,7 +181,7 @@ export function PackagePreview({data}) {
   </>
 }
 
-export default function PmtReconciliation({ workspace, effective, departing, initialRun = '', rememberRun, navigate, onExpired }) {
+export default function PmtReconciliation({ workspace, effective, departing, reviewRange, initialRun = '', rememberRun, navigate, onExpired }) {
   const enabled = useEnabled()
   const local = new Date()
   const today = new Date(local.getTime() - local.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
@@ -299,7 +299,7 @@ export default function PmtReconciliation({ workspace, effective, departing, ini
           onClick={() => { resetComparison(); setRevision(value => value + 1) }}>Scan for conflicts</Button>
       </div>
       {run && data && enabled('equipment') && enabled('Published schedules') && <DepartureReview
-        key={run + ':' + data.diagnostics.effective_date} workspace={workspace} run={run} initial={departing}
+        key={run + ':' + data.diagnostics.effective_date} workspace={workspace} run={run} initial={departing} reviewRange={run===initialRun?reviewRange:null}
         effective={data.diagnostics.effective_date} navigate={navigate} onExpired={onExpired}
         refreshed={(count,owners,withdrawn,changes,day) => {
           resetComparison()

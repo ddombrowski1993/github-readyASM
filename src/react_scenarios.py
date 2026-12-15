@@ -251,30 +251,10 @@ def compare(session, stores, layer, plan, other=None):
                 recipients=[dict(info,id=key) for key,info in roster.items()])
 
 
-def published_pmt_impacts(session, *, stores=None, period=None):
-    """Use the schedule reader's active visit rules for both comparison and handoff."""
-    from src.pmt_schedule_reader import pmt_active_item_mask, pmt_inactive_source_mask, read_query
-
-    clauses, params = [], {}
-    if stores is not None:
-        if not stores:
-            return []
-        clauses.append("i.store_id = any(:stores)")
-        params["stores"] = sorted(stores)
-    if period:
-        clauses.append("i.schedule_date between :start and :end")
-        params["start"], params["end"] = period
-    rows = read_query("""
-        select i.store_id, i.status, i.schedule_source, r.id as run, r.run_name, i.employee_id
-        from schedule_items i join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
-        where i.work_type='PMT' and lower(trim(r.status))='published'
-    """ + "".join(" and " + clause for clause in clauses) + " order by r.id, i.id", params, session=session)
-    return rows[pmt_active_item_mask(rows) & ~pmt_inactive_source_mask(rows)].to_dict("records")
-
-
 def repair_options(session, changes, choices):
     from src import hybrid_modules as modules
     from math import isnan
+    from src.pmt_schedule_reader import published_pmt_impacts
 
     if not all(choices[key] for key in ("View Schedule", modules.PMT, modules.RECONCILE, modules.PUBLISHED)):
         return []
