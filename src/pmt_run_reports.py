@@ -6,7 +6,7 @@ import pandas as pd
 from src.pmt_planning import month_start
 from src.pmt_schedule_reader import (
     PMT_NON_EDITABLE_RUN_STATUSES, clean, canonicalize_current_pmt_rows, get_current_active_pmt_schedule_rows,
-    pmt_active_item_mask, read_query,
+    duplicate_visits, pmt_active_item_mask, read_query,
 )
 from src.pmt_schedule_writes import normalize_run_status, is_editable_pmt_run_status, scalar_date
 from src.pmt_schedule_exports import canonicalize_pmt_export_draft
@@ -66,12 +66,8 @@ def pmt_export_integrity(export_draft, canonical_draft=None):
     canonical_ids = pd.to_numeric(canonical.get("store_id", pd.Series(dtype=int)), errors="coerce").dropna().astype(int)
     export_set = set(export_ids.tolist())
     canonical_set = set(canonical_ids.tolist())
-    duplicate_ids = (
-        export_ids.value_counts()
-        .loc[lambda series: series > 1]
-        .index.astype(int)
-        .tolist()
-    )
+    duplicate_mask = duplicate_visits(export)
+    duplicate_ids = export.loc[duplicate_mask, "store_id"].unique()
     missing_ids = sorted(canonical_set - export_set)
     extra_ids = sorted(export_set - canonical_set)
     result.update(
@@ -83,11 +79,10 @@ def pmt_export_integrity(export_draft, canonical_draft=None):
             "extra_store_count": len(extra_ids),
             "missing_store_ids": missing_ids,
             "extra_store_ids": extra_ids,
-            "valid": len(export) == len(canonical) and not duplicate_ids and not missing_ids and not extra_ids,
+            "valid": len(export) == len(canonical) and not len(duplicate_ids) and not missing_ids and not extra_ids,
         }
     )
-    if duplicate_ids:
-        duplicate_mask = pd.to_numeric(export["store_id"], errors="coerce").astype("Int64").isin(duplicate_ids)
+    if len(duplicate_ids):
         result["duplicates"] = export[duplicate_mask].copy()
     return result
 
@@ -201,7 +196,7 @@ def review_active_export(draft):
     canonical = canonicalize_pmt_export_draft(active)
     integrity = pmt_export_integrity(canonical, active)
     if not active.empty:
-        integrity["duplicate_store_count"] = int(active["store_id"].value_counts().gt(1).sum())
+        integrity["duplicate_store_count"] = int(active.loc[duplicate_visits(active), "store_id"].nunique())
     conflicts = pmt_schedule_conflicts(active) if "schedule_item_id" in active else pd.DataFrame()
     columns = ["schedule_item_id", "store_number", "assigned_technician", "technician", "month",
                "schedule_date", "sequence_number", "status", "conflict_type"]

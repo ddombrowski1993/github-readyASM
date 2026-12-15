@@ -12,7 +12,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.platypus import Image as ReportLabImage
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from src.pmt_schedule_reader import clean, distinguish_technicians, normalize_schedule_status, pmt_active_item_mask, to_float
+from src.pmt_schedule_reader import clean, distinguish_technicians, normalize_schedule_status, pmt_active_item_mask, to_float, visit_scope
 from src.pmt_schedule_writes import scalar_date
 
 SAVED_ROUTE = "Saved Schedule Order"
@@ -264,13 +264,14 @@ def canonicalize_pmt_export_draft(draft):
     if "technician" in export_df.columns:
         sort_cols.insert(0, "technician")
     export_df = export_df.sort_values(sort_cols, na_position="last")
+    export_df["_scope"] = visit_scope(export_df)
     if {"employee_id", "store_id"}.issubset(export_df.columns):
-        export_df = export_df.dropna(subset=["employee_id", "store_id"]).drop_duplicates(["employee_id", "store_id"], keep="first")
+        export_df = export_df.dropna(subset=["employee_id", "store_id"]).drop_duplicates(["employee_id", "store_id", "_scope"], keep="first")
     elif {"technician", "store_id"}.issubset(export_df.columns):
-        export_df = export_df.dropna(subset=["store_id"]).drop_duplicates(["technician", "store_id"], keep="first")
+        export_df = export_df.dropna(subset=["store_id"]).drop_duplicates(["technician", "store_id", "_scope"], keep="first")
     elif {"technician", "store_number"}.issubset(export_df.columns):
-        export_df = export_df.drop_duplicates(["technician", "store_number"], keep="first")
-    return export_df.drop(columns=["_month_sort", "_date_sort", "_sequence_sort", "_item_sort"], errors="ignore").reset_index(drop=True)
+        export_df = export_df.drop_duplicates(["technician", "store_number", "_scope"], keep="first")
+    return export_df.drop(columns=["_scope", "_month_sort", "_date_sort", "_sequence_sort", "_item_sort"], errors="ignore").reset_index(drop=True)
 
 
 def pmt_export_views(draft, *, saved_run=False):

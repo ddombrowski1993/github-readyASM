@@ -6515,6 +6515,43 @@ def test_pmt_transfer_preserves_other_cycles(api_environment):
         assert other == before[1:] and len(other) == 3
         assert other[0] == (1, 2, date(2035, 7, 9))
 
+        from openpyxl import load_workbook
+        manage = "/api/workspaces/3/pmt-manage/1"
+        plan = client.get(manage).json()
+        assert not plan["cleanup"]["conflicts"]
+        assert [r["schedule_date"][:7] for r in plan["rows"]] == ["2035-01", "2035-07"]
+        book = load_workbook(BytesIO(client.get(manage + "?records=xlsx").content), read_only=True)
+        header, *records = book["Report"].values
+        assert [str(row[header.index("schedule_date")])[:7] for row in records] == ["2035-01", "2035-07"]
+        book.close()
+        published = "/api/workspaces/3/published-schedules/1?variant=active"
+        info = client.get(published).json()
+        assert info["valid"] and info["export_rows"] == 2 and not info["duplicate_store_count"]
+        book = load_workbook(BytesIO(client.get(published + "&format=xlsx").content), read_only=True)
+        assert [(row[1], row[3]) for row in list(book["Full Team"].values)[1:]] == [
+            ("January 2035", "101"), ("July 2035", "101")]
+        book.close()
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    pmt_schedule_run_id,work_type,status,rain_delay,schedule_source,created_at,updated_at)
+                values (1,'2035-04-05',1,1,2,1,'PMT','Scheduled',false,'PMT targeted return #41',now(),now()),
+                       (1,'2035-05-07',1,1,1,1,'PMT','Scheduled',false,'Imported',now(),now())
+            """)
+        plan = client.get(manage).json()
+        conflict, = plan["cleanup"]["conflicts"]
+        assert [row["schedule_date"][:7] for row in conflict["rows"]] == ["2035-01", "2035-05"]
+        assert not client.get(published).json()["valid"]
+        response = client.post(manage + "/resolve-conflicts", headers=headers, json={
+            "confirm":True, "stores":[1], "version":plan["version"], "notes":"Keep the original visit"})
+        assert response.is_success and response.json()["superseded"] == 1
+        assert [row[2].month for row in visits() if row[0] == 1] == [1,4,7]
+        info = client.get(published).json()
+        assert info["valid"] and info["export_rows"] == 3 and not info["duplicate_store_count"]
+        book = load_workbook(BytesIO(client.get(published + "&format=xlsx").content), read_only=True)
+        assert [row[1] for row in list(book["Full Team"].values)[1:]] == ["January 2035", "April 2035", "July 2035"]
+        book.close()
+
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
 def test_reconciliation_browser(api_environment, monkeypatch, tmp_path):

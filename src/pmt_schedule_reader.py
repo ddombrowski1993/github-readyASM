@@ -17,6 +17,24 @@ def release_bounds(day):
     return date(day.year, 7, 1), date(day.year, 12, 31)
 
 
+def visit_scope(rows):
+    """Combine with store identity to distinguish recurrences and approved separate visits."""
+    days = pd.to_datetime(rows.get("schedule_date", pd.Series(pd.NaT, index=rows.index)), errors="coerce")
+    if "month_start" in rows:
+        days = days.fillna(pd.to_datetime(rows["month_start"], errors="coerce"))
+    scope = days.dt.year.fillna(0).astype(int) * 2 + days.dt.month.gt(6).astype(int)
+    if "schedule_source" in rows and "schedule_item_id" in rows:
+        separate = rows["schedule_source"].fillna("").str.contains(
+            r"targeted return #\d+|split visit", case=False, regex=True)
+        ids = pd.to_numeric(rows["schedule_item_id"], errors="coerce")
+        scope = scope.mask(separate & ids.notna(), -ids.fillna(0).astype(int))
+    return scope
+
+
+def duplicate_visits(rows):
+    return rows["store_id"].notna() & rows.assign(_scope=visit_scope(rows)).duplicated(["store_id", "_scope"], keep=False)
+
+
 def month_only_visit(mode, source):
     return mode == "Monthly store list only" or (source or "").endswith(MONTH_ONLY_SUFFIX)
 
@@ -202,7 +220,7 @@ def canonicalize_current_pmt_rows(df, include_completed=False, deduplicate=True,
         ascending=[True, True, True, False, False, False],
         na_position="last",
     )
-    keep_indices = scoped.groupby("store_id", dropna=False).head(1).index
+    keep_indices = scoped.groupby(["store_id", visit_scope(scoped)], dropna=False).head(1).index
     scoped = scoped.loc[keep_indices].copy()
     return ensure_pmt_schedule_columns(scoped.drop(columns=["_status_rank", "_assigned_rank", "_updated_sort", "_created_sort", "_item_sort"], errors="ignore"))
 

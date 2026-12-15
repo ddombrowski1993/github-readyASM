@@ -14,7 +14,7 @@ from src.pmt_planning import (
 )
 from src.pmt_schedule_exports import canonicalize_pmt_export_draft, pmt_excel_output_rows, safe_sheet_name
 from src.pmt_schedule_reader import (
-    release_bounds, revised_visit_source, PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, PMT_NON_EDITABLE_RUN_STATUSES, pmt_inactive_source,
+    duplicate_visits, visit_scope, release_bounds, revised_visit_source, PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, PMT_NON_EDITABLE_RUN_STATUSES, pmt_inactive_source,
     PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, clean, ensure_pmt_schedule_columns, month_label, normalize_schedule_status, to_float,
     pmt_active_item_mask, pmt_canceled_item_mask, pmt_completed_item_mask,
 )
@@ -297,38 +297,23 @@ def pmt_schedule_conflicts(run_items):
     for column in ["schedule_item_id", "store_id", "employee_id", "assigned_pmt_employee_id", "sequence_number"]:
         if column in active.columns:
             active[column] = pd.to_numeric(active[column], errors="coerce")
-    duplicate_store_ids = set(
-        active.groupby("store_id")["employee_id"]
-        .nunique()
-        .loc[lambda series: series > 1]
-        .index.dropna()
-        .astype(int)
-        .tolist()
-    )
-    row_count_duplicate_ids = set(
-        active.groupby("store_id")["schedule_item_id"]
-        .count()
-        .loc[lambda series: series > 1]
-        .index.dropna()
-        .astype(int)
-        .tolist()
-    )
+    groups = active.groupby(["store_id", visit_scope(active)])
+    multiple_owners = groups["employee_id"].transform("nunique").gt(1)
+    repeated = duplicate_visits(active)
     owner_mismatch = (
         active["assigned_pmt_employee_id"].notna()
         & active["employee_id"].notna()
         & (active["assigned_pmt_employee_id"].astype("Int64") != active["employee_id"].astype("Int64"))
     )
-    conflict_store_ids = duplicate_store_ids | row_count_duplicate_ids | set(active.loc[owner_mismatch, "store_id"].dropna().astype(int).tolist())
-    if not conflict_store_ids:
-        return pd.DataFrame()
-    conflicts = active[active["store_id"].astype("Int64").isin(conflict_store_ids)].copy()
+    conflicts = active[repeated | owner_mismatch].copy()
+    if conflicts.empty:
+        return conflicts
 
     def conflict_type(row):
         reasons = []
-        store_id = int(row["store_id"]) if pd.notna(row.get("store_id")) else None
-        if store_id in duplicate_store_ids:
+        if multiple_owners.at[row.name]:
             reasons.append("Duplicate active schedule")
-        elif store_id in row_count_duplicate_ids:
+        elif repeated.at[row.name]:
             reasons.append("Multiple active rows in same run")
         assigned_id = row.get("assigned_pmt_employee_id")
         employee_id = row.get("employee_id")
@@ -337,14 +322,14 @@ def pmt_schedule_conflicts(run_items):
         return "; ".join(reasons) or "Schedule conflict"
 
     conflicts["conflict_type"] = conflicts.apply(conflict_type, axis=1)
-    conflicts["other_active_technicians"] = conflicts.groupby("store_id")["technician"].transform(
+    conflicts["other_active_technicians"] = conflicts.groupby(["store_id", visit_scope(conflicts)])["technician"].transform(
         lambda values: ", ".join(sorted({clean(value) for value in values if clean(value)}))
     )
     conflicts["recommended_technician"] = conflicts["assigned_technician"].fillna("")
     return conflicts.sort_values(["store_number", "schedule_date", "technician", "sequence_number"])
 
 
-def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes="", *, session_scope, log_action):
+def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes="", *, reviewed=None, session_scope, log_action):
     store_ids = [int(value) for value in store_ids if pd.notna(value)]
     if not store_ids:
         return {"stores": 0, "superseded": 0, "moved": 0, "resequenced_rows": 0}
@@ -361,6 +346,7 @@ def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes="", *, session_
                 .where(
                     ScheduleItem.pmt_schedule_run_id == int(run_id),
                     ScheduleItem.store_id == int(store_id),
+                    ScheduleItem.id.in_(reviewed) if reviewed is not None else True,
                     ScheduleItem.work_type == "PMT",
                     ScheduleItem.status.in_(PMT_ACTIVE_STATUS_VALUES),
                 )
@@ -368,6 +354,8 @@ def resolve_pmt_conflicts_keep_assigned(run_id, store_ids, notes="", *, session_
             ).all()
             if not active_items or assigned_employee_id is None:
                 continue
+            if len({release_bounds(item.schedule_date) for item in active_items}) > 1:
+                raise RouteConfigurationError("Review each release cycle separately before resolving these stops.")
             owner_items = [item for item in active_items if item.employee_id == assigned_employee_id]
             if owner_items:
                 keep_item = owner_items[0]
@@ -505,14 +493,8 @@ def scan(effective_date, run_id=None, ignore_effective_date=False, *, query, wor
     if conflicts.empty:
         conflicts = pd.DataFrame(columns=list(future_items.columns) + ["conflict_type", "recommended_action", "assignment_effective_date", "resolution"])
     else:
-        duplicate_store_ids = set(
-            conflicts.groupby("store_id")["schedule_item_id"]
-            .count()
-            .loc[lambda series: series > 1]
-            .index.dropna()
-            .astype(int)
-            .tolist()
-        )
+        repeated = duplicate_visits(conflicts)
+        duplicate_store_ids = set(conflicts.loc[repeated, "store_id"])
 
         def conflict_type(row):
             reasons = []
@@ -528,7 +510,7 @@ def scan(effective_date, run_id=None, ignore_effective_date=False, *, query, wor
                     reasons.append("Current Month Unfinished Before Effective Date")
                 else:
                     reasons.append("Store Scheduled After Reassignment")
-            if pd.notna(row.get("store_id")) and int(row["store_id"]) in duplicate_store_ids:
+            if repeated.at[row.name]:
                 reasons.append("Duplicate Future Schedule")
             return "; ".join(dict.fromkeys(reasons))
 

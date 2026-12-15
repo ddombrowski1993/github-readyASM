@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from src import pmt_planning as planning, pmt_schedule_reader as reader, pmt_schedule_writes as writes
 from src.models import AuditLog, Employee, PMTScheduleRun, ScheduleItem, Store
-from src.react_pmt_guards import lock as lock_import_writes, route_holds, require_clear, competing, guard
+from src.react_pmt_guards import lock as lock_import_writes, protected_visit, route_holds, require_clear, competing, guard
 from src.pmt_reconciliation import (
     PMT_ACTIVE_STATUS_VALUES, health_technicians, pmt_export_alignment_diagnostic, pmt_manage_run_items,
     pmt_schedule_conflicts, resolve_pmt_conflicts_keep_assigned, schedule_health, schedule_month_counts,
@@ -60,7 +60,11 @@ def cleanup_review(session, run):
                 owned = by_date[by_date["employee_id"] == owner]
                 keep = (owned if not owned.empty else by_date).iloc[0]
                 issue = ""
-                if pd.isna(owner):
+                if reader.visit_scope(items).nunique() > 1:
+                    issue = "Review each release cycle separately in Review Schedule Changes."
+                elif any(protected_visit(source, None) for source in items["schedule_source"].dropna()):
+                    issue = "Review locked or linked visits separately in Review Schedule Changes."
+                elif pd.isna(owner):
                     issue = "Assign a PMT in Areas & Maps first."
                 elif store in blocked:
                     issue = "Archive the active stop outside this period first."
@@ -620,6 +624,11 @@ def resolve_conflicts(session, run_id, data, actor):
     if any(row["owner"] not in active for row in selected):
         raise TerritoryConflict("Update inactive assignments in Areas & Maps before resolving these stops.")
     keep = {row["keep"]: row["owner"] for row in selected}
+    reviewed = {stop["schedule_item_id"] for group in selected for stop in group["rows"]}
+    if session.scalar(select(ScheduleItem.id).where(
+        ScheduleItem.id.in_(reviewed), ScheduleItem.deferred_work_order_id.is_not(None)
+    ).limit(1)):
+        raise TerritoryConflict("Review linked work separately before resolving these stops.")
     if writes.create_pmt_reconciliation_snapshots(
         session, list(keep), notes, purpose="conflict resolution", actor=actor,
     ) != 1:
@@ -631,12 +640,12 @@ def resolve_conflicts(session, run_id, data, actor):
 
     track_schedule_changes(session, "Resolve PMT schedule conflicts", pmt_run=run_id)
     result = resolve_pmt_conflicts_keep_assigned(
-        run_id, ids, notes, session_scope=lambda _: nullcontext(session), log_action=audit,
+        run_id, ids, notes, reviewed=reviewed, session_scope=lambda _: nullcontext(session), log_action=audit,
     )
     session.flush()
     remaining = session.execute(select(ScheduleItem.id, ScheduleItem.employee_id).where(
         ScheduleItem.pmt_schedule_run_id == run_id, ScheduleItem.work_type == "PMT",
-        ScheduleItem.store_id.in_(ids), writes.active_pmt_status_condition(ScheduleItem.status),
+        ScheduleItem.id.in_(reviewed), writes.active_pmt_status_condition(ScheduleItem.status),
     )).all()
     if result["stores"] != len(ids) or dict(remaining) != keep:
         raise TerritoryConflict("The saved assignments did not match the review. No changes were saved.")
