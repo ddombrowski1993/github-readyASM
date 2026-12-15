@@ -14630,6 +14630,78 @@ def test_comparison_schedule_permissions(api_environment):
         assert "scheduled_visits" not in client.get(path).json()["changes"][0]
 
 
+def test_imported_equipment_cutoffs(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    install_review(api_environment)
+    origin = "https://field-planner.example.test"
+    base = "/api/workspaces/3/"
+    upload = base + "equipment/import"
+    progress = base + "published-schedules/1/progress"
+    review = base + "pmt-carryover/1/equipment/{}?month=2027-01"
+    header = "7-11 ID,Work Order,WO Description,Assigned Tech,ASM,RSM,Director,Functional Status,Month Dispatched"
+    def item(wo, status):
+        return f"101,{wo},2027 1st half bean-to-cup PM,Field Technician,Area Manager,Regional Manager,Director,{status},January"
+
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+
+        def submit(day, rows, valid=True):
+            payload = ("\n".join([header, *rows])+"\n").encode()
+            headers = {"Content-Type":"application/octet-stream"}
+            params = dict(name=day+".csv")
+            before = client.get(base+"equipment").json()
+            preview = client.post(upload,params=params,headers=headers,content=payload).json()
+            assert preview["valid"] is valid and client.get(base+"equipment").json() == before
+            params.update(sheet="CSV",confirm="true",digest=preview["digest"],date=day,cycle="2027 H1")
+            result = client.post(upload,params=params,headers=headers,content=payload)
+            if not valid:
+                assert result.status_code == 400 and client.get(base+"equipment").json() == before
+                return
+            assert result.is_success, result.text
+            return result.json()
+
+        def view(identifier):
+            return client.get(progress,params=dict(snapshot=identifier)).json()
+
+        interim = [item("5001","Accepted"), item("5002","Closed Complete")]
+        first = submit("2027-01-21", interim)
+        assert first["previous"] is None and first["stores"] == {"Partly complete":1}
+        submit("2027-01-31", [*interim,item("5001","Closed Complete")], valid=False)
+        complete = [item("5001","Closed Complete"), item("5002","Closed Complete")]
+        final = submit("2027-01-31", complete)
+        assert final["previous"] == first["id"] and final["stores"] == {"Complete":1}
+        identifier = final["id"]
+        path = review.format(identifier)
+        state = client.get(path).json()
+        assert not state["final"] and not state["warnings"]
+        assert client.post(path,json=dict(action="Final",confirm=True,revision=state["revision"])).is_success
+        assert client.get(path).json()["final"]
+        pinned = view(identifier)
+        assert pinned["rows"][0]["progress"] == "Complete" and pinned["current"]
+        assert submit("2027-01-31", complete) == {"id":identifier, "created":False}
+        late = submit("2027-01-23", [item("5001","Work In Progress"),item("5002","Accepted")])
+        assert late["historical"] and late["active"] == identifier
+        assert view(identifier)["revision"] == pinned["revision"]
+        older = client.get(review.format(late["id"])).json()
+        assert not older["current"] and not older["history"] and older["final_id"] is None
+        corrected = submit("2027-01-31", [item("5001","Work In Progress"),item("5002","Closed Complete")])
+        assert corrected["previous"] == identifier
+        assert not view(identifier)["current"] and view(identifier)["rows"] == pinned["rows"]
+        assert client.get(progress,params=dict(snapshot=identifier,dispatch=1)).status_code == 409
+        reopened = view(corrected["id"])["rows"][0]
+        assert reopened["progress"] == "Partly complete" and reopened["outstanding"][0]["reopened"]
+        assert reopened["outstanding"][0]["action"] == "Review correction"
+        assert not client.get(review.format(corrected["id"])).json()["final"]
+        missing = submit("2027-02-01", [item("5002","Closed Complete")])
+        row = view(missing["id"])["rows"][0]
+        assert row["progress"] == "Check evidence" and row["unknown"] == 1
+        assert row["outstanding"][0]["wo"] == "5001" and row["outstanding"][0]["status"] == "Missing"
+        assert submit("2027-01-21", interim) == {"id":first["id"], "created":False}
+        assert view(missing["id"])["current"]
+
+
 def test_equipment_validated_versions(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

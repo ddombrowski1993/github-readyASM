@@ -25,7 +25,8 @@ def events(session, source):
     return session.execute(text("""
         select d.*, s.as_of from pmt_equipment_review d
         join equipment_reporting_snapshots s on s.id=d.snapshot_id
-        where s.id<=:id and s.scope_kind=:scope and s.scope_label=:label
+        -- A later upload can describe an earlier cutoff. Keep later outcomes out of its review.
+        where s.id<=:id and s.as_of<=:date and s.scope_kind=:scope and s.scope_label=:label
           and replace(s.cycle,'-H',' H')=:cycle
         order by d.id
     """), source).mappings().all()
