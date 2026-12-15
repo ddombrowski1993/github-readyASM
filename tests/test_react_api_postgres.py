@@ -15620,6 +15620,31 @@ def test_staffing_balance(api_environment):
         assert len(call("balance",current,objective="coverage",stores=[1,2])["moves"]) == 3
         preview = call("balance",current,objective="coverage")
         assert len(preview["moves"]) == 4 and len(preview["unresolved"]) == 1
+        midmonth = call("balance",current,date="2027-03-15",objective="coverage")
+        assert len(midmonth["moves"]) == 3 and len(midmonth["unresolved"]) == 2
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                set local search_path=fp_member;
+                update employees set hire_date='2027-04-01' where id=2;
+                insert into calloff_pto(employee_id,event_date,end_date,event_type,status,notes,created_at,updated_at)
+                values (2,'2027-04-01','2027-04-15','PTO','Approved','Private details',now(),now()),
+                       (2,'2027-04-12','2027-04-30','PTO','Approved','Private details',now(),now()),
+                       (2,'2027-05-01','2027-05-31','PTO','Denied','Private details',now(),now())
+            """)
+        reduced = call("balance",current,objective="coverage")
+        assert len(reduced["moves"]) == 2 and "Private details" not in str(reduced)
+        recipient = next(r for r in reduced["distribution"] if r["capacity"]==2)
+        assert recipient["period_days"] - recipient["workdays"] == 45
+        comparison = call("workload",current)
+        assert any(r["kind"]=="Technician" and r["scope"]=="Proposed" and r["capacity"]==2
+                   and r["workdays"]==recipient["workdays"] for r in comparison["rows"])
+        call("accept-balance",current,status=409,objective="coverage",
+             signature=preview["signature"],selected=[preview["moves"][0]["id"]])
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.employees set hire_date=null where id=2;
+                update fp_member.calloff_pto set status='Cancelled' where employee_id=2
+            """)
         ambiguous = call("workload",current,date="2027-01-01")
         assert ambiguous["source"] is None and all(r["orders"] is None for r in ambiguous["rows"])
         with api_environment.begin() as conn:
@@ -15651,6 +15676,14 @@ def test_staffing_balance(api_environment):
         saved = call("accept-balance",current,objective="coverage",signature=preview["signature"],selected=[1,2,3,4,5])
         publication=call("review",saved)
         assert not publication["blocked"] and len(publication["schedules"])==5
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                insert into fp_member.calloff_pto(employee_id,event_date,end_date,event_type,status,notes,created_at,updated_at)
+                values (2,'2027-03-08','2027-03-08','PTO','Approved','Private details',now(),now())
+            """)
+        call("publish",saved,signature=publication["signature"],confirm=True,status=409)
+        reduced = call("review",saved)
+        assert reduced["blocked"] and next(r for r in reduced["distribution"] if r["id"]==2)["period_capacity"] == 4
         with api_environment.begin() as conn:
             conn.exec_driver_sql("""
                 insert into fp_member.calloff_pto(employee_id,event_date,end_date,event_type,status,notes,created_at,updated_at)

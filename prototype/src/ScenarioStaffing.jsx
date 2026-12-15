@@ -54,7 +54,7 @@ export default function ScenarioStaffing({data,layer,run}) {
     </details>}
     {tool && <label>Planning effective date <input type="date" value={date} onChange={e => {setDate(e.target.value); update({})}} /></label>}
     {tool === 'staff' && <>
-      <p>Enter available stores through the end of this half-year. Zero removes the recipient and uncovers their scenario stores. Use Planning profiles below to add a future hire.</p>
+      <p>Enter planned stores through the end of this half-year. {layer==='pmt' && 'Enter the limit before deductions for approved leave and hire dates.'} Zero removes the recipient and uncovers their scenario stores. Use Planning profiles below to add a future hire.</p>
       <div className="filterbar">
         <Select label="Simulated recipient" value={person} onChange={id => {setPerson(id);setCount('')}}
           options={[{value:'',label:'Choose recipient'},...names.map(r => ({value:String(r.id),label:r.name}))]}/>
@@ -65,7 +65,7 @@ export default function ScenarioStaffing({data,layer,run}) {
       </div>
     </>}
     {tool==='balance' && <>
-      <p>PMT capacity uses the monthly target for each remaining calendar month including the starting month. Use staffing changes to account for partial availability or missing capacity. Full-period approved leave excludes a technician. Travel uses straight-line base distance.</p>
+      <p>{layer==='pmt' && 'Estimated PMT slots use each month’s share of available weekdays, excluding company holidays, approved leave and days before hire. A staffing limit replaces monthly targets and scales with available days in the selected period. Totals round down.'} Travel uses straight-line base distance.</p>
       <Select label="Balancing objective" value={criteria.objective} onChange={objective => update({objective})}
         options={layer==='pmt' && enabled('equipment') ? [...options,{value:'orders',label:'Balance open orders'}] : options} />
       <Locks title="Lock people or teams" items={names} value={criteria.people} change={people => update({people})} />
@@ -75,7 +75,7 @@ export default function ScenarioStaffing({data,layer,run}) {
       {preview && <>
         <h4>{preview.moves.length} proposed moves · {preview.unresolved.length} unresolved</h4>
         <p>{preview.start} through {preview.end} · {preview.source ? preview.source.file+' as of '+preview.source.date+' · '+preview.missing+' stores without reliable order counts' : 'Order counts unavailable'}</p>
-        <Grid rows={preview.distribution} columns={{name:'Recipient',before:'Current proposal',after:'With all moves',capacity:'Available stores',shortfall:'Shortfall',prior_orders:'Known open before',orders:'Known open after'}} />
+        <Grid rows={preview.distribution} columns={{name:'Recipient',before:'Current proposal',after:'With all moves',...(layer==='pmt' && {workdays:'Available workdays',period_days:'Period workdays'}),capacity:'Available stores',shortfall:'Shortfall',prior_orders:'Known open before',orders:'Known open after'}} />
         {!!preview.unresolved.length && <details><summary>Review unresolved stores</summary>
           <Grid rows={preview.unresolved} columns={{store:'Store',reason:'Reason'}} />
         </details>}

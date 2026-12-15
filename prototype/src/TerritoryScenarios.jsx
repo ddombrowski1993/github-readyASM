@@ -147,7 +147,7 @@ function WorkloadComparison({data,run,compare}) {
   const [page,turn]=useState(1)
   const rows=result?.rows.filter(r=>r.kind===kind)||[]
   return <details><summary>Compare PMT workload and capacity</summary>
-    <SectionActions title="Workload comparison" help="Compare both assignments over the same period. For example, check what a territory transfer would add to each team. Counts use current roster teams and eligible monthly targets. Full-period absences and saved staffing limits affect capacity. Use a staffing override for partial availability. This comparison does not publish changes.">
+    <SectionActions title="Workload comparison" help="Compare both assignments over the same period. For example, check what a territory transfer would add to each team. Counts use current roster teams and eligible monthly targets. Monthly targets are prorated by available workdays. Saved period limits scale with availability after hire dates and approved leave. This comparison does not publish changes.">
       <div className="filterbar">
         <label>Workload start <input type="date" value={start} onChange={e=>{change(e.target.value);show(null)}}/></label>
         <Select label="Group workload by" options={['Technician','Team']} value={kind} onChange={v=>{group(v);turn(1)}}/>
@@ -157,11 +157,12 @@ function WorkloadComparison({data,run,compare}) {
         }}>Compare workload</Button>
       </div>
       {result && <>
-        <p>{result.start} through {result.end} · Before uses {compare?'the selected saved alternative':'live assignments'}. Capacity includes the starting month. Shortfall sums individual overloads.</p>
+        <p>{result.start} through {result.end} · Before uses {compare?'the selected saved alternative':'live assignments'}. Estimated capacity starts on the selected day and excludes weekends and company holidays. Shortfall sums individual overloads.</p>
         {enabled('equipment') && <p>{result.source?result.source.file+' · '+result.source.label+' · '+result.source.date+
           '. Open counts include only stores with reliable evidence.':'Open orders unavailable. Choose a period with one reliable reporting scope.'}</p>}
         {enabled('Published schedules') && <p>Affected visits count published PMT stops at stores that change owners. They remain on the original schedule.</p>}
         <Grid rows={rows.slice((page-1)*24,page*24)} columns={{name:kind,scope:'Assignments',stores:'Stores',
+          ...(kind==='Technician' && {workdays:'Available workdays',period_days:'Period workdays'}),
           capacity:'Available stores',shortfall:'Shortfall',
           ...(enabled('equipment') && result.source && {known:'Stores with evidence',orders:'Known open orders'}),
           ...(enabled('Published schedules') && {affected:'Affected visits'})}}/>
@@ -185,6 +186,7 @@ function Comparison({data}) {
       targets:row.prior_target || row.target ? (row.prior_target ?? '—')+' → '+(row.target ?? '—') : 'Unavailable'
     }))} columns={{name:'Recipient',before:'Before',after:'Proposed',gained:'Gained',lost:'Lost',
       ...(data.distribution.some(row=>row.target || row.prior_target) && {targets:'Monthly target · before → proposed'}),
+      ...(data.distribution.some(r=>r.workdays!=null) && {workdays:'Available workdays',period_days:'Period workdays'}),
       ...(data.distribution.some(r=>r.period_capacity!=null) && {period_capacity:'Available stores through cycle end'}),
       prior_miles:'Before · miles',miles:'Proposed · miles'}}/>
     <p>Distance sums straight-line trips from each available base to assigned stores with coordinates. The count shows coverage. Returns and road routes are excluded.</p>

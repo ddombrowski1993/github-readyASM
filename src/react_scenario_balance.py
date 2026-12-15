@@ -1,5 +1,6 @@
 """Scenario-only staffing assumptions and deterministic, selectable assignment proposals."""
-from collections import Counter
+from collections import Counter, defaultdict
+from fractions import Fraction
 from datetime import date
 
 from sqlalchemy import text
@@ -55,13 +56,11 @@ def workload(session, day):
 
 def capacity_limits(session, layer, plan, roster, start, end):
     config = settings(plan)
-    months = end.month - start.month + 1
+    if layer == "pmt":
+        return pmt_capacity(session, config, roster, start, end)
     limits = {}
     for person, info in roster.items():
-        target = info.get("target")
         limit = config["limits"].get(str(person))
-        if limit is None and layer == "pmt" and target:
-            limit = target * months
         if info.get("date") and info["date"] > start.isoformat():
             limit = 0
         limits[person] = limit
@@ -73,7 +72,46 @@ def capacity_limits(session, layer, plan, roster, start, end):
         for identifier in absent:
             if identifier in limits:
                 limits[identifier] = 0
-    return limits
+    return limits, {}
+
+
+def pmt_capacity(session, config, roster, start, end):
+    """Estimate store slots over the remaining workdays without scheduling visits."""
+    from src.pmt_planning import workdays
+
+    if end.year == 9999 and end.month == 12:
+        raise ValueError("Choose a planning period before December 9999.")
+    months = [list(workdays(date(start.year, month, 1), True, True, None, False, query=None))
+              for month in range(start.month, end.month + 1)]
+    period_days = {day for month in months for day in month if start <= day <= end}
+    # Fetch dates once for the roster. Do not return leave details or hire dates.
+    hires = dict(session.execute(text("select id, hire_date from employees where active and hire_date is not null")).all())
+    absent = defaultdict(set)
+    for person, first, last in session.execute(text("""
+        select employee_id, event_date, coalesce(end_date,event_date) from calloff_pto
+        where event_date <= :last and coalesce(end_date,event_date) >= :first
+          and lower(trim(status))='approved'
+    """), dict(first=start, last=end)):
+        if person in roster:
+            absent[person].update(day for day in period_days if first <= day <= last)
+    limits, days = {}, {}
+    for person, info in roster.items():
+        hire = hires.get(person) or (date.fromisoformat(info["date"]) if info.get("date") else start)
+        available = {d for d in period_days if d >= hire} - absent[person]
+        override = config["limits"].get(str(person))
+        if not available:
+            limit = 0
+        elif override is not None:
+            # A scenario limit covers the selected period, including a partial first month.
+            limit = override * len(available) // len(period_days)
+        elif info.get("target"):
+            fraction = sum(Fraction(len(available.intersection(month)), len(month)) for month in months if month)
+            limit = int(info["target"] * fraction)
+        else:
+            limit = None
+        limits[person] = limit
+        days[person] = dict(workdays=len(available), period_days=len(period_days))
+    return limits, days
 
 
 def future_visits(session, layer, published, start, end):
@@ -102,7 +140,7 @@ def compare_workload(session, stores, plan, other, data, equipment, published):
     for title,side,proposal in (("Before","source",other),("Proposed","target",plan)):
         proposal = proposal or {"people":{}}
         roster = people(session,"pmt",proposal)
-        limits = capacity_limits(session,"pmt",proposal,roster,start,end)
+        limits, calendar = capacity_limits(session,"pmt",proposal,roster,start,end)
         totals = {}
         def row(kind,name):
             return totals.setdefault((kind,name),dict(scope=title,kind=kind,name=name,stores=0,known=0,
@@ -126,6 +164,7 @@ def compare_workload(session, stores, plan, other, data, equipment, published):
             person_row,team_row = groups(person)
             limit = limits.get(person)
             person_row["capacity"] = limit
+            person_row.update(calendar.get(person, {}))
             if limit is None:
                 person_row["shortfall"] = None
                 team_row.update(capacity=None,shortfall=None)
@@ -159,7 +198,7 @@ def balance(session, stores, layer, plan, roster, data, equipment, published):
             or not isinstance(regions,list) or any(not isinstance(s,str) for s in regions)):
         raise ValueError("Review locked recipients, stores and states.")
     blocked = set(locked) | set(config["removed"])
-    limits = capacity_limits(session,layer,plan,roster,start,end)
+    limits, calendar = capacity_limits(session,layer,plan,roster,start,end)
     owners = {k:plan["owners"].get(k,state(s,layer)[0]) for k,s in stores.items()}
     numbers = Counter(store_number(s.store_number) for s in stores.values())
     weights = {k:orders.get(store_number(s.store_number)) if numbers[store_number(s.store_number)] == 1 else None
@@ -227,7 +266,7 @@ def balance(session, stores, layer, plan, roster, data, equipment, published):
         loads[target] += 1
         totals[old] -= weights[key] or 0
         totals[target] += weights[key] or 0
-    distribution = [dict(name=label(roster,p),before=initial[p],after=loads[p],capacity=limit,
+    distribution = [dict(name=label(roster,p),before=initial[p],after=loads[p],capacity=limit, **calendar.get(p, {}),
                          prior_orders=prior_totals[p] if source else None, orders=totals[p] if source else None,
                          shortfall=max(0,loads[p]-limit) if limit is not None else None)
                     for p,limit in limits.items()]

@@ -301,9 +301,10 @@ def publication(session, stores, record, layer, data, actor, events, rollback=No
         from src.react_scenario_balance import capacity_limits
         first = date.fromisoformat(plan["staffing"]["date"])
         end = date(first.year,6,30) if first.month<=6 else date(first.year,12,31)
-        limits = capacity_limits(session,layer,plan,{r["id"]:r for r in report["recipients"]},first,end)
+        limits, calendar = capacity_limits(session,layer,plan,{r["id"]:r for r in report["recipients"]},first,end)
         for row in report["distribution"]:
             row["period_capacity"] = limits.get(row["id"])
+            row.update(calendar.get(row["id"], {}))
         if any(row["target"] is None for row in report["stores"]):
             blocked.append("Resolve uncovered stores before publishing simulated staffing.")
         if any(row["period_capacity"] is not None and row["after"] > row["period_capacity"]
