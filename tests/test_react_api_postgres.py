@@ -15893,7 +15893,9 @@ def test_remaining_ten_stops(api_environment):
                 decision.update(store=5,reason="Awaiting parts",responsible="Manager",review_date="2035-03-01")
             saved = client.post(review,json=decision)
             assert saved.is_success,saved.text[:240]
-        rows = [r for r in client.get(progress).json()["rows"] if r["employee_id"]==1]
+        view = client.get(progress).json()
+        assert client.get(progress+"?versions=1").json() == {"ids":[s["id"] for s in view["sources"]]}
+        rows = [r for r in view["rows"] if r["employee_id"]==1]
         assert Counter(r["progress"] for r in rows)=={
             "Complete":4,"Partly complete":3,"No completions":2,"Check evidence":1}
         remaining = [r for r in rows if r["progress"]!="Complete"]

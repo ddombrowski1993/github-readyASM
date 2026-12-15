@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Button, Select } from './ui'
-import { Pending, useResource } from './live'
+import { api, Pending, useResource } from './live'
 import { EquipmentDownloads, Grid, Pager } from './workflows'
 import PmtSavedMap from './PmtSavedMap'
 import SectionActions from './SectionActions'
@@ -54,12 +54,12 @@ function Visits({ rows, scope, fitKey, mode, source }) {
   </>
 }
 
-function Dispatch({ query, onExpired }) {
+function Dispatch({ query, onExpired, stale }) {
   const [preview,setPreview] = useState(0)
   const {data,error} = useResource(preview ? query + '&preview=' + preview : null,onExpired)
   const columns = {store:'Store',technician:'Technician',scheduled:'Scheduled',original_stop:'Original stop'}
   return <>
-    <Button variant="primary" onClick={() => setPreview(preview+1)}>{preview ? 'Refresh route preview' : 'Download updated route'}</Button>
+    <Button variant="primary" disabled={stale} onClick={() => setPreview(preview+1)}>{preview ? 'Refresh route preview' : 'Download updated route'}</Button>
     {preview > 0 && (data ? <SectionActions title="Updated route preview"
       help="Check included visits and exclusions before downloading. This filtered copy retains planned dates and order. It never publishes a change or sends a message. A past visit with one open order needs a return decision.">
       <p>{data.context}</p>
@@ -68,23 +68,23 @@ function Dispatch({ query, onExpired }) {
       {data.visits.length ? <>
         <h4>{data.visits.length} included visits</h4>
         <Grid id="visit" rows={data.visits} columns={{...columns,remaining_stop:'Remaining stop',orders:'Open orders'}}/>
-        <EquipmentDownloads parts={data.parts} query={query} label="updated route" />
-        <a className="button secondary" href={'/api/' + query + '&format=html&review=' + data.parts.review}>Download updated route HTML</a>
+        {!stale && <><EquipmentDownloads parts={data.parts} query={query} label="updated route" />
+        <a className="button secondary" href={'/api/' + query + '&format=html&review=' + data.parts.review}>Download updated route HTML</a></>}
       </> : <p>No confirmed actionable visits. Check exclusions and the original schedule before dispatch.</p>}
       <Button onClick={() => setPreview(0)}>Close route preview</Button>
     </SectionActions> : <Pending error={error}/>)}
   </>
 }
 
-function Checklist({ query, onExpired }) {
+function Checklist({ query, onExpired, stale }) {
   const [review, setReview] = useState(0)
   const {data,error} = useResource(review ? query + '&reviewNumber=' + review : null, onExpired)
   return <>
-    <Button onClick={() => setReview(review+1)}>{review ? 'Refresh remaining work report' : 'Remaining work report'}</Button>
+    <Button disabled={stale} onClick={() => setReview(review+1)}>{review ? 'Refresh remaining work report' : 'Remaining work report'}</Button>
     {review > 0 && (data ? <>
       <p>{data.context}</p>
       <p>Manager checklist · {Object.entries(data.groups).map(([name,n]) => name + ' (' + n + ')').join(' · ') || 'No unresolved rows'}</p>
-      <EquipmentDownloads query={query} parts={data.parts} label="remaining work" />
+      {!stale && <EquipmentDownloads query={query} parts={data.parts} label="remaining work" />}
     </> : <Pending error={error} />)}
   </>
 }
@@ -95,12 +95,51 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
   const [refresh, setRefresh] = useState(0)
   const filters = Object.fromEntries(Object.entries(report).map(([key,value])=>['report_'+key,value]))
   const { data, error } = useResource(path + '/progress?' + new URLSearchParams({snapshot,refresh,...filters}), onExpired)
+  const reviewing = useRef(false)
+  const [outdated,setOutdated] = useState(null)
+  const stale = !!data && outdated === data
+  useEffect(() => {
+    reviewing.current = false
+    if (!data || stale) return
+    const controller = new AbortController()
+    const {signal} = controller
+    const versions = data.sources.map(s=>s.id).join(',')
+    let checking = false
+    async function check() {
+      if (document.hidden || checking) return
+      checking = true
+      try {
+        const result = await api(path+'/progress?versions=1',{signal,cache:'no-store'})
+        if (signal.aborted || result.ids.join(',') === versions) return
+        if (snapshot || reviewing.current) setOutdated(data)
+        else setRefresh(n=>n+1)
+      } catch (error) {
+        if (signal.aborted) return
+        if (error.status===401) onExpired()
+        else setOutdated(data)
+      } finally {
+        checking = false
+      }
+    }
+    window.addEventListener('focus',check)
+    const timer = setInterval(check,60000)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+      window.removeEventListener('focus',check)
+    }
+  },[data,stale,path,snapshot,onExpired])
   const source = data?.source
   const finalPeriods=[...new Set(data?.rows.flatMap(r=>r.final_periods)||[])].sort()
   const rows = data?.rows.filter(row => (!timing || row[timing]) && (!employee || String(row.employee_id) === employee) &&
     (!range.start || row.schedule_date.slice(0,10) >= range.start) && (!range.end || row.schedule_date.slice(0,10) <= range.end))
   return <SectionActions title="Equipment progress" status={'PMT · Run #' + run.id} help={help}>
     {Object.keys(report).length>0 && <p>Report scope{data?.scope} <Button onClick={clearReport}>Show all stores</Button></p>}
+    {stale && <div role="alert">
+      Evidence changed or could not be verified. Downloads are paused. Refresh to replace this review.
+      {snapshot && ' Refresh keeps your pinned report.'}
+      <Button onClick={()=>setRefresh(n=>n+1)}>Refresh this review</Button>
+    </div>}
     {!data ? <><Pending error={error} />{error && <Button onClick={() => {clearReport();setSnapshot('');setRefresh(refresh+1)}}>Reload current evidence</Button>}</> :
       !data.sources.length ? <><p>No compatible equipment report. Use the original schedule or import a report to check progress.</p>
         <Button onClick={() => navigate('equipment')}>Open Equipment Reporting</Button></> : <>
@@ -112,6 +151,7 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
             {value:'',label:'All selected dates'},{value:'due',label:'Due or overdue'},{value:'earlier',label:'Earlier months'}]}/>
           <Button onClick={() => setRefresh(refresh+1)}>Refresh evidence</Button>
         </div>
+        <div onClickCapture={()=>{reviewing.current=true}} onKeyDownCapture={()=>{reviewing.current=true}}>
         {!source ? <p>Choose a report to keep separate cycles and reporting areas distinct.</p> : <>
           {source.prior_returns && <p role="status">Prior-cycle returns only · This report covers linked orders from {source.cycle}. Select the receiving cycle’s report separately for its regular visits.</p>}
           <p>{source.label} · {source.cycle} · As of {source.date} · Uploaded {new Date(source.uploaded).toLocaleString()} · {snapshot ? 'Pinned' : 'Current'} · {source.file} #{source.id}</p>
@@ -119,14 +159,15 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
           {mode === 'Remaining work' && rows.length > 0 && rows.every(row => row.progress === 'Complete') &&
             <Button onClick={() => setMode('Completed')}>View completed</Button>}
           <div className="remaining-actions">
-          {data.current ? <Dispatch key={source.id + ':' + refresh} onExpired={onExpired}
+          {data.current ? <Dispatch stale={stale} key={source.id + ':' + refresh} onExpired={onExpired}
             query={path + '/progress?' + new URLSearchParams({snapshot, ...filters, ...range, employee, timing, revision:data.revision, dispatch:1})} />
             : <p>Historical evidence is for review only. Choose current evidence to download a route.</p>}
-          <Checklist key={source.id + ':' + refresh} onExpired={onExpired}
+          <Checklist stale={stale} key={source.id + ':' + refresh} onExpired={onExpired}
             query={path + '/progress?' + new URLSearchParams({snapshot, ...filters, ...range, employee, timing, revision:data.revision, checklist:1})} />
           </div>
           <Visits key={source.id} rows={rows} source={source} scope={data.rows} mode={mode} fitKey={run.id} />
         </>}
+        </div>
       </>}
   </SectionActions>
 }

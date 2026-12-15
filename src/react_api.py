@@ -2226,6 +2226,8 @@ def schedule_progress(request):
         if request.state.modules[modules.CARRYOVER]:
             from src.pmt_evidence import prior_return_sources
             options += prior_return_sources(session,run)
+        if params.get("versions") == "1" and len(params) == 1:
+            return safe_json(dict(ids=[source["id"] for source in options]))
         groups = group_sources(options)
         selected = params.get("snapshot")
         history = groups[0] if len(groups) == 1 else []
