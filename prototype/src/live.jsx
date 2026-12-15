@@ -466,7 +466,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
   const [query, setQuery] = useState(initial?.query || '')
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState('')
-  const [edit, setEdit] = useState(initial?.view === 'add' ? {id: null} : null)
+  const [edit, setEdit] = useState(initial?.view === 'add' ? {id: null} : initial?.record || null)
   const [showImport, setShowImport] = useState(initial?.view === 'import')
   const [managed, setManaged] = useState(Boolean(initial?.managed))
   const [showTeams, setShowTeams] = useState(initial?.view === 'teams')
@@ -601,7 +601,7 @@ export function LiveDirectory({ workspace, ownWorkspace, name, kind, role, onExp
     {!planning && notice && <p role="status">{notice}</p>}
     {managed && (employees ? <ManagedEmployees onExpired={onExpired} /> : <ManagedStores key={area} owner={area} onOwners={setOwners} onExpired={onExpired} />)}
     {teamsMounted && <div hidden={!showTeams}>
-      <Suspense fallback={<Pending />}><EmployeeTeams initialQuery={initial?.query} workspace={workspace} onExpired={onExpired} /></Suspense>
+      <Suspense fallback={<Pending />}><EmployeeTeams initialTeamId={initial?.teamId} initialQuery={initial?.query} workspace={workspace} onExpired={onExpired} /></Suspense>
     </div>}
     {browsing && <div className="filterbar">
       {!inactiveEmployees && <Button variant="primary" aria-expanded={formVisible && !edit?.id}

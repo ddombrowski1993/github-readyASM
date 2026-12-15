@@ -3,7 +3,7 @@ import React, { useState } from 'react'
 import { api, Pending, useResource } from './live'
 import { Button, Panel, SearchBox, Select } from './ui'
 
-export default function EmployeeTeams({ initialQuery, workspace, onExpired, calibration = false }) {
+export default function EmployeeTeams({ initialTeamId, initialQuery, workspace, onExpired, calibration = false }) {
   const path = 'workspaces/' + workspace + '/employee-teams'
   const [revision, setRevision] = useState(0)
   const [search, setSearch] = useState(initialQuery||'')
@@ -22,6 +22,13 @@ export default function EmployeeTeams({ initialQuery, workspace, onExpired, cali
     setNotice('')
   }
   const { data, error } = useResource(path + '?rev=' + revision, onExpired, true)
+  const requested = React.useRef(initialTeamId)
+  React.useEffect(()=>{
+    if (!requested.current || !data) return
+    const team = data.rows.find(row=>row.id===requested.current)
+    requested.current = null
+    if (team && !editing && !dirty.current) setEditing(team)
+  },[data,editing])
   const [notice, setNotice] = useState('')
   const visible = data?.rows.filter(row => (!calibration || row.team_type === 'Calibration') && [row.team_name, row.team_type, row.city, row.state]
     .some(value => value?.toLowerCase().includes(search.trim().toLowerCase())))

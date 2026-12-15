@@ -34,8 +34,9 @@ const matchKey = r => JSON.stringify([r.kind,r.page,r.id,r.title])
 function destination(row) {
   switch(row.kind) {
     case 'Help':return {topic:row.title}
-    case 'Employee':case 'Store':return {query:row.title}
-    case 'Team':return {view:'teams',query:row.title}
+    case 'Employee':return {query:row.title,record:{id:row.id,full_name:row.title}}
+    case 'Store':return {query:row.title,record:{id:row.id,store_number:row.title}}
+    case 'Team':return {view:'teams',query:row.title,teamId:row.id}
     case 'RMT':case 'Warehouse':case 'Contact':return {support:row.id}
     case 'Vehicle':return {profile:row.id,vehicle:row.title}
     case 'Equipment order':return {snapshot:row.id,order:row.title}
