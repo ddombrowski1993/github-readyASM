@@ -243,7 +243,7 @@ def equipment_reporting_data(session, snapshot):
     return roster.reconcile(session, prepared, config, index=index)
 
 
-def equipment_snapshot_comparison(session, previous, current, filters, *, detail=None):
+def equipment_snapshot_comparison(session, previous, current, filters, *, detail=None, visits=None):
     before, _ = equipment_reporting_data(session, previous)
     after, config = equipment_reporting_data(session, current)
     original = (before, after)
@@ -258,7 +258,7 @@ def equipment_snapshot_comparison(session, previous, current, filters, *, detail
             after = after[after[key].eq(value)]
     from src.equipment_changes import compare_work
     selected = (set(before.wo), set(after.wo)) if filters else None
-    changes = compare_work(*original, current["cycle"], detail=detail, selected=selected)
+    changes = compare_work(*original, current["cycle"], detail=detail, selected=selected, visits=visits)
     if detail is not None:
         return changes
     thresholds = metrics.Thresholds(**{key: config[key] for key in ("heavy", "low", "gap") if key in config})

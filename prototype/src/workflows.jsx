@@ -1633,20 +1633,25 @@ function useReportingSchedule(reset, population) {
   return selection
 }
 
-function ScheduleProgressLink({ workspace, snapshot, navigate, onExpired, imported, report, preferred, comparison }) {
-  const [id, setId] = useState('')
-  const {data, error} = useResource('workspaces/' + workspace + '/published-schedules', onExpired)
-  if (!data) return <Pending error={error} />
+function useProgressRuns(workspace, snapshot, onExpired) {
+  const {data, error} = useResource(workspace ? 'workspaces/' + workspace + '/published-schedules' : null, onExpired)
   const cycle = snapshot.cycle.replace('-H',' H')
   const period = day => day.slice(0,4) + (Number(day.slice(5,7)) <= 6 ? ' H1' : ' H2')
-  const runs = data.filter(r => r.status.trim().toLowerCase() === 'published' &&
+  const runs = data?.filter(r => r.status.trim().toLowerCase() === 'published' &&
     [period(r.cycle_start), period(r.cycle_end)].includes(cycle))
+  return {runs, error, cycle}
+}
+
+function ScheduleProgressLink({ workspace, snapshot, navigate, onExpired, imported, report, preferred }) {
+  const [id, setId] = useState('')
+  const {runs,error,cycle} = useProgressRuns(workspace,snapshot,onExpired)
+  if (!runs) return <Pending error={error} />
   if (!runs.length) return <p>No published PMT schedule for {cycle}.</p>
   const run = [id,preferred].find(value => runs.some(r=>String(r.id)===value)) || String(runs[0].id)
   return <div className="filterbar">
-    <Select label={comparison?'Comparison schedule':'Progress schedule'} value={run} onChange={setId}
+    <Select label="Progress schedule" value={run} onChange={setId}
       options={runs.map(r => ({value:String(r.id), label:'#' + r.id + ' · ' + r.run_name}))} />
-    <Button onClick={() => navigate('Published schedules', run, {route:{progress:true, report, snapshot:String(snapshot.id)}})}>{comparison ? 'Map matching stores' : imported ? 'View remaining schedule' : 'Show on schedule map'}</Button>
+    <Button onClick={() => navigate('Published schedules', run, {route:{progress:true, report, snapshot:String(snapshot.id)}})}>{imported ? 'View remaining schedule' : 'Show on schedule map'}</Button>
   </div>
 }
 
@@ -2869,7 +2874,11 @@ function EquipmentSnapshotHistory({ navigate, preferred, path, snapshot, snapsho
   if (!status) params.delete('status')
   const [expanded, setExpanded] = useState(false)
   const trend = useResource(expanded && peers.length ? path + '/history?' + params : null, onExpired)
-  const { data, error } = useResource(expanded && peer ? path + '/compare/' + peer + '?' + params : null, onExpired)
+  const [chosenRun,setChosenRun] = useState('')
+  const {runs,error:runError} = useProgressRuns(navigate && expanded && peer ? path.split('/')[1] : '',snapshot,onExpired)
+  const run = [chosenRun,preferred].find(value=>runs?.some(r=>String(r.id)===value)) || String(runs?.[0]?.id || '')
+  const comparisonPath = path + '/compare/' + peer + '?' + params + (run ? '&visit_run='+run : '')
+  const { data, error } = useResource(expanded && peer && (!navigate || runs || runError) ? comparisonPath : null, onExpired)
   const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%'
   return <details id="equipment-history" className="panel" onToggle={event => setExpanded(event.currentTarget.open)}><summary>Snapshot history and comparison</summary>
     <ViewActions name="history" view="history" params={{...exportFilters(params),peer}}/>
@@ -2902,10 +2911,14 @@ function EquipmentSnapshotHistory({ navigate, preferred, path, snapshot, snapsho
         <Select label="Comparison status" value={status} onChange={setStatus}
           options={[{ value: '', label: 'All statuses' }, ...data.filters.status.filter(Boolean)]} />
       </div>
-      {navigate && <ScheduleProgressLink key={preferred} preferred={preferred} workspace={path.split('/')[1]}
-        comparison report={Object.fromEntries(params)} snapshot={snapshot} navigate={navigate} onExpired={onExpired} />}
-      <EquipmentChanges key={peer + '?' + params} onExpired={onExpired} data={data}
-        path={path + '/compare/' + peer + '?' + params} previous={peers.find(row => String(row.id) === peer)} current={snapshot} />
+      {run && <Select label="Comparison schedule" value={run} onChange={setChosenRun}
+        options={runs.map(r=>({value:String(r.id),label:'#'+r.id+' · '+r.run_name}))} />}
+      {runError && <p>Scheduled visits unavailable. {runError}</p>}
+      <EquipmentChanges key={comparisonPath} onExpired={onExpired} data={data}
+        mapLink={run && (detail=><Button onClick={()=>navigate('Published schedules',run,{route:{
+          progress:true,snapshot:String(snapshot.id),report:{...Object.fromEntries(params),...detail}
+        }})}>Map matching stores</Button>)}
+        path={comparisonPath} previous={peers.find(row => String(row.id) === peer)} current={snapshot} />
       <Grid id="version" rows={data.totals.map(row => ({ ...row, date: row.date.slice(0, 10), completion: percent(row.completion) }))}
         columns={{ version: 'Snapshot', date: 'Data as of', total: 'Work orders', eligible: 'Eligible', closed: 'Completed', open: 'Open',
           accepted: 'Accepted', wip: 'In progress', cancelled: 'Cancelled', unknown: 'Unknown', completion: 'Completion',

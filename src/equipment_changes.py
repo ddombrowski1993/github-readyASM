@@ -6,7 +6,7 @@ from src.equipment_reporting import CLOSED, ELIGIBLE, OPEN, CANCELLED, person_ke
 from src.equipment_reporting_schedule import release_month
 
 
-def compare_work(before, after, cycle, *, detail=None, selected=None):
+def compare_work(before, after, cycle, *, detail=None, selected=None, visits=None):
     """Return order and store cohorts. Scope changes cannot contribute to a matched gain."""
     @lru_cache(maxsize=512)
     def period(value):
@@ -106,6 +106,8 @@ def compare_work(before, after, cycle, *, detail=None, selected=None):
                    stores0=len(left), stores1=len(right), done0=len(left & full[0]), done1=len(right & full[1]),
                    comparable_stores=len(stable), stores_before=len(stable & full[0]), stores_after=len(stable & full[1]),
                    new_stores=len((stable & full[1])-full[0]), orders_per_store=stats["eligible1"]/len(right) if right else None)
+        if visits is not None:
+            row["scheduled_visits"] = sum(visits[number] for number in right) if right and "" not in right else None
         for field in ("eligible0 eligible1 closed0 closed1 matched before after newly reopened incoming outgoing "
                       "added missing uncertain cancelled unknown").split():
             row[field] = stats[field]

@@ -19,7 +19,7 @@ function Detail({ path, onExpired }) {
   </>
 }
 
-export default function EquipmentChanges({ data, path, previous, current, onExpired }) {
+export default function EquipmentChanges({ data, path, previous, current, onExpired, mapLink }) {
   const [measure,setMeasure] = useState('Work orders')
   const [more,setMore] = useState(false)
   const [perspective,setPerspective] = useState('Assigned workload')
@@ -52,9 +52,9 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
   }
   function drill(row,newly,label) {
     if (!row.sample) return 'Unavailable'
-    return <Button onClick={() => setDetail(path + '&' + new URLSearchParams({
+    return <Button onClick={() => setDetail({
       assignment:row.key,measure:stores?'stores':'orders',change:newly?'new':'all',
-    }))}>{label}</Button>
+    })}>{label}</Button>
   }
   const help = <>Compare the same eligible orders at both cutoffs. A transfer can raise the raw completion percentage without any new closures.
     Select a gain or count to inspect matching orders. A store comparison requires unchanged order membership. Viewing results leaves both reports unchanged.</>
@@ -66,6 +66,7 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
       <Select label="Compare by" options={['Work orders','Stores']} value={measure} onChange={value => {setMeasure(value);setDetail('')}}/>
     </div>
     {perspective === 'Completed by' ? <p>Completed by unknown. These reports record assignments without verified completion credit.</p> : <>
+      {data.visit_plan && <p>{data.visit_plan} · Scheduled visits count all technicians at the later report’s eligible stores. Shared stores may appear on several rows. This schedule reflects its current revision.</p>}
       <p>Reported assignments include help from others. Change uses matched work only. pp means percentage points.
         Newly complete means newly shown complete between reports. Daily rates and peaks require verified timestamps and workdays, which these reports lack.</p>
       <div className="filterbar">
@@ -74,7 +75,7 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
       </div>
       <Grid id="key" order={order} onOrder={setOrder} columns={{technician:'Reported assignment',previous:'Previous portfolio',current:'Current portfolio',
         open:'Open orders',sample:'Matched',change:'Change',finished:'Newly complete',...(more && {
-          orders_per_store:'Orders per store',added:'Added',missing:'Missing',incoming:'Transferred in',outgoing:'Transferred out',
+          ...(data.visit_plan && {scheduled_visits:'Scheduled visits'}), orders_per_store:'Orders per store',added:'Added',missing:'Missing',incoming:'Transferred in',outgoing:'Transferred out',
           reopened:'Reopened',cancelled:'Cancelled',unknown:'Unknown',uncertain:'Check identity',
         })}} rows={rows.map(row => ({...row,
           previous:stores ? fraction(row.done0,row.stores0) : fraction(row.closed0,row.eligible0),
@@ -86,7 +87,13 @@ export default function EquipmentChanges({ data, path, previous, current, onExpi
           </> : 'No comparable work',
         }))} />
       {parts && rows.length > 0 && <EquipmentDownloads parts={parts} query={query} label="assignment changes"/>}
-      {detail && <Detail key={detail} path={detail} onExpired={onExpired}/>}
+      {detail && <>
+        <h4>{detail.assignment} · {detail.change==='new'?'Newly complete':'Matched'} {detail.measure}</h4>
+        <p>As of {previous.date} → {current.date}. The map shows all orders at matching stores in the selected schedule.</p>
+        {mapLink && mapLink({...detail,previous:String(previous.id)})}
+        <Detail key={JSON.stringify(detail)} path={path+'&'+new URLSearchParams(detail)} onExpired={onExpired}/>
+      </>}
+      {!detail && !name.trim() && mapLink && mapLink({})}
     </>}
   </SectionActions>
 }

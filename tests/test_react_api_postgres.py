@@ -14567,12 +14567,7 @@ def test_remaining_map_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "remaining_map.cjs")
 
 
-def test_equipment_change_records(api_environment):
-    from starlette.testclient import TestClient
-    from src.react_api import create_app
-    from openpyxl import load_workbook
-    from pypdf import PdfReader
-
+def seed_change_records(api_environment):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("""
             set local search_path = fp_member;
@@ -14585,6 +14580,38 @@ def test_equipment_change_records(api_environment):
                    'Closed Complete','Closed Complete',equipment,priority,vendor,dispatched,al,ml,regional_director,zone_vp
             from equipment_reporting_work_orders where snapshot_id=1;
         """)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_comparison_map_browser(api_environment,monkeypatch):
+    seed_change_records(api_environment)
+    run_browser_workflow(monkeypatch,"comparison_map.cjs")
+
+
+def test_comparison_schedule_permissions(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src import hybrid_modules as modules
+
+    seed_change_records(api_environment)
+    origin = "https://field-planner.example.test"
+    path = "/api/workspaces/3/equipment/2/compare/1"
+    with TestClient(create_app(), base_url=origin, headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json={"identifier":"admin","password":"test-password"}).is_success
+        previous = client.get("/api/modules").json()["choices"]
+        assert client.post("/api/modules",json=dict(module=modules.PUBLISHED,enabled=False,previous=previous)).is_success
+        assert client.get(path,params=dict(visit_run=1)).status_code == 403
+        assert client.get(path,params=dict(visit_run=1,format="xlsx")).status_code == 403
+        assert "scheduled_visits" not in client.get(path).json()["changes"][0]
+
+
+def test_equipment_change_records(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+
+    seed_change_records(api_environment)
     base = "/api/workspaces/3/equipment"
     path = base + "/2/compare/1"
     origin = "https://field-planner.example.test"
@@ -14593,9 +14620,20 @@ def test_equipment_change_records(api_environment):
         assert client.get(base + "/1/compare/2").status_code == 400
         report = client.get(path).json()
         row, = report["changes"]
+        planned = client.get(path,params=dict(visit_run=1)).json()
+        assert planned["changes"][0]["scheduled_visits"] == 1
+        assert client.get(path,params=dict(visit_run=2)).status_code == 404
+        file = client.get(path,params=dict(visit_run=1,review=planned["parts"]["review"],format="xlsx"))
+        assert load_workbook(BytesIO(file.content))["Stores"].cell(6,11).value == 1
         assert row["matched"] == 2 and row["gain"] == 50 and row["stores_gain"] == 100
         assert row["newly"] == 1 and row["new_stores"] == 1
         params = {"assignment": row["key"], "change": "new"}
+        progress = "/api/workspaces/3/published-schedules/1/progress"
+        scope = dict(snapshot=2,report_previous=1,report_assignment=row["key"],report_change="new",report_measure="orders")
+        location, = client.get(progress,params=scope).json()["rows"]
+        assert location["progress"] == "Complete" and location["store_number"] == "101"
+        assert client.get(progress,params=dict(scope,report_assignment="other")).json()["rows"] == []
+        assert client.get(progress,params=dict(scope,report_previous=2)).status_code == 400
         item, = client.get(path, params=params).json()["rows"]
         assert item["wo"] == "WO-open" and item["prior"] == "Accepted" and item["completed_by"] == "Unknown"
         assert client.get(path, params={**params,"measure":"stores"}).json()["total"] == 2
@@ -14658,7 +14696,8 @@ def test_operations_scale(api_environment):
         sheet = load_workbook(BytesIO(download.content),read_only=True)["Confirmed open work"]
         assert sheet.max_row == 505
         assert len({row[7] for row in sheet.iter_rows(min_row=6,values_only=True)}) == 500
-        result = timed("Comparison", base+"equipment/2/compare/1").json()
+        result = timed("Comparison", base+"equipment/2/compare/1",visit_run=1).json()
+        assert result["changes"][0]["scheduled_visits"] == 501
         assert result["changes"][0]["newly"] == 501 and result["changes"][0]["matched"] == 100200
 
 

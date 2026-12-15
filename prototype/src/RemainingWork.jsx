@@ -21,12 +21,13 @@ function Visits({ rows, scope, fitKey, mode, source }) {
   }
   const current = Math.min(page, Math.ceil(visible.length / 25) || 1)
   const open = new Set(visible.flatMap(row => row.outstanding.filter(order => ['Accepted','Work In Progress'].includes(order.status)).map(order => order.wo)))
+  const storeCount = new Set(visible.map(row=>row.store_id)).size
   const count = visible.filter(row => row.progress === 'Check evidence').length
   if (!rows.length) return <p>No visits match these dates and technician.</p>
   if (!visible.length) return <p>{mode === 'Completed' ? 'No confirmed complete visits.' : 'All selected visits are confirmed complete.'}</p>
   return <>
-    <p role="status">{new Set(visible.map(row => row.store_id)).size} stores · {visible.length} visits · {count} to check</p>
-    <p>{open.size} distinct open work orders</p>
+    <p role="status">{storeCount} store{storeCount===1?'':'s'} · {visible.length} visit{visible.length===1?'':'s'} · {count} to check</p>
+    <p>{open.size} distinct open work order{open.size===1?'':'s'}</p>
     <p>{Object.entries(badges).map(([key, badge]) => badge + ' ' + key).join('   ·   ')}</p>
     <PmtSavedMap title="PMT equipment progress" rows={visible} scope={scope} fitKey={fitKey}
       badges={badges} selected={selected ? [id] : []} onStore={select} />
@@ -89,7 +90,7 @@ function Checklist({ query, onExpired }) {
 }
 
 export default function RemainingWork({ run, path, range, employee, onExpired, navigate, snapshot, setSnapshot, report, clearReport }) {
-  const [mode, setMode] = useState('Remaining work')
+  const [mode, setMode] = useState(report.previous?'Full schedule':'Remaining work')
   const [timing,setTiming]=useState('')
   const [refresh, setRefresh] = useState(0)
   const filters = Object.fromEntries(Object.entries(report).map(([key,value])=>['report_'+key,value]))
@@ -100,11 +101,11 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
     (!range.start || row.schedule_date.slice(0,10) >= range.start) && (!range.end || row.schedule_date.slice(0,10) <= range.end))
   return <SectionActions title="Equipment progress" status={'PMT · Run #' + run.id} help={help}>
     {Object.keys(report).length>0 && <p>Report scope{data?.scope} <Button onClick={clearReport}>Show all stores</Button></p>}
-    {!data ? <><Pending error={error} />{error && <Button onClick={() => {setSnapshot('');setRefresh(refresh+1)}}>Reload current evidence</Button>}</> :
+    {!data ? <><Pending error={error} />{error && <Button onClick={() => {clearReport();setSnapshot('');setRefresh(refresh+1)}}>Reload current evidence</Button>}</> :
       !data.sources.length ? <><p>No compatible equipment report. Use the original schedule or import a report to check progress.</p>
         <Button onClick={() => navigate('equipment')}>Open Equipment Reporting</Button></> : <>
         <div className="filterbar">
-          <Select label="Equipment evidence" value={snapshot} onChange={setSnapshot} options={[
+          <Select label="Equipment evidence" value={snapshot} onChange={value=>{if(report.previous) clearReport(); setSnapshot(value)}} options={[
             {value:'',label:'Current evidence'},...data.sources.map(s => ({value:String(s.id),label:s.label+' · '+s.date+' · '+s.file+' #'+s.id}))]} />
           <Select label="Visits to show" value={mode} onChange={setMode} options={['Remaining work','Full schedule','Completed']} />
           <Select label="Visit timing" value={timing} onChange={setTiming} options={[

@@ -2247,15 +2247,34 @@ def schedule_progress(request):
         if any(len(value) > 250 for value in filters.values()):
             raise ApiError(400, "Invalid reporting filter.")
         scope = ""
-        if filters:
+        comparison = {key: params["report_" + key] for key in ("previous","assignment","measure","change")
+                      if "report_" + key in params}
+        if filters or comparison:
             # Select locations from the reporting population, keeping all obligations there.
-            frame, _ = workflows.equipment_reporting_data(session, history[0])
-            for key, value in filters.items():
-                frame = frame[frame[key].eq(value)]
-            numbers = set(frame["store"].map(workflows.metrics.store_number)) - {None, ""}
+            if comparison:
+                previous = next((s for s in history[1:] if str(s["id"]) == comparison.get("previous")), None)
+                if (not previous or not selected or not comparison.get("assignment")
+                        or len(comparison["assignment"]) > 250 or comparison.get("measure") not in ("stores","orders")
+                        or comparison.get("change") not in ("new","all")):
+                    raise ApiError(400,"Select two compatible reports and a comparison row.")
+                detail = dict(key=comparison["assignment"], stores=comparison["measure"]=="stores",
+                              newly=comparison["change"]=="new")
+                orders = workflows.equipment_snapshot_comparison(session, previous, history[0], filters, detail=detail)
+                numbers = {order["store"] for order in orders}
+                filters.update(comparison)
+            else:
+                frame, _ = workflows.equipment_reporting_data(session, history[0])
+                for key, value in filters.items():
+                    frame = frame[frame[key].eq(value)]
+                numbers = set(frame["store"].map(workflows.metrics.store_number)) - {None, ""}
             rows = [r for r in rows if workflows.metrics.store_number(r["store_number"]) in numbers]
             unmatched = {key: orders for key, orders in unmatched.items() if key in numbers}
-            scope = " · All orders at stores matching " + ", ".join(f"{k}={v}" for k,v in filters.items())
+            scope = " · All orders at matching stores"
+            if comparison:
+                scope += f" · Earlier report #{previous['id']} as of {previous['date']} · {comparison['assignment']}"
+                scope += " · Newly complete " if detail["newly"] else " · Matched "
+                scope += comparison["measure"]
+            scope += "".join(f" · {k}={v}" for k,v in filters.items() if k not in comparison)
         revision = sha256(json.dumps([run["id"],history[0]["id"],filters,rows],sort_keys=True,default=str).encode()).hexdigest()[:16]
         run = dict(run, revision=revision)
         if not any(key in params for key in ("format", "checklist", "dispatch")):
@@ -3834,7 +3853,28 @@ def equipment_compare_snapshots(request):
         if "assignment" in params:
             detail = dict(key=params["assignment"], stores=params.get("measure") == "stores",
                           newly=params.get("change") == "new")
-        result = workflows.equipment_snapshot_comparison(session, previous, current, filters, detail=detail)
+        visits = None
+        plan = ""
+        if params.get("visit_run"):
+            if not request.state.modules[modules.PUBLISHED]:
+                raise ApiError(403, "Schedule access is unavailable.")
+            from collections import Counter
+            from src.pmt_evidence import cycle_for
+            from src.pmt_schedule_reader import get_current_active_pmt_schedule_rows
+
+            cycle = current["cycle"].replace("-H"," H")
+            run = next((r for r in workflows.published_runs(session)
+                        if str(r["id"]) == params["visit_run"] and r["status"].strip().lower() == "published"
+                        and cycle in {cycle_for(r["cycle_start"]),cycle_for(r["cycle_end"])}), None)
+            if not run:
+                raise ApiError(404, "Choose a published schedule for the reporting cycle.")
+            stops = get_current_active_pmt_schedule_rows(run["id"], include_completed=True,
+                                                         deduplicate=False, session=session)
+            visits = Counter(workflows.metrics.store_number(r.store_number) for r in stops.itertuples()
+                             if cycle_for(date.fromisoformat(str(r.schedule_date)[:10])) == cycle)
+            plan = f"Published run #{run['id']} · {run['run_name']}"
+        result = workflows.equipment_snapshot_comparison(session, previous, current, filters,
+                                                         detail=detail, visits=visits)
     import pandas as pd
     title = "Since last report"
     search = params.get("name", "").strip().casefold()
@@ -3847,6 +3887,8 @@ def equipment_compare_snapshots(request):
                + (f" · Name contains {search}" if search else "")
                + " · Gain in percentage points = current minus previous completion for matched eligible work. "
                  "Newly complete reflects status changes between reports. Assignee is not completion credit.")
+    if plan:
+        context += f" · {plan} · Current visits at later eligible stores, all technicians. Shared stores can appear on several rows."
     if detail is not None:
         context += " · " + ("New completions" if detail["newly"] else "Matched") + (" · Stores" if detail["stores"] else " · Orders")
         tables = {"Comparable orders": pd.DataFrame(result)}
@@ -3865,6 +3907,9 @@ def equipment_compare_snapshots(request):
                   "stores1":"Current stores", "done1":"Current done", "comparable_stores":"Matched stores",
                   "stores_before":"Matched previous done", "stores_after":"Matched current done",
                   "stores_gain":"Gain pp", "new_stores":"Newly complete"}
+        if plan:
+            stores["scheduled_visits"] = "Scheduled visits"
+            result["visit_plan"] = plan
         frame = pd.DataFrame(rows)
         tables = {"Work orders": frame.reindex(columns=list(columns)).rename(columns=columns),
                   "Stores": frame.reindex(columns=list(stores)).rename(columns=stores),

@@ -72,7 +72,8 @@ function browserSelection() {
     guided:params.get('setup')==='1', playbook: params.get('page')==='Manager Playbook', workspace: params.get('workspace'), run: params.get('run'), view: params.get('view'),
     technician: params.get('technician'), manager: params.get('manager'), history: params.get('history') === '1',
     month: params.get('month'), start: params.get('start'), end: params.get('end'), year: params.get('year'),
-    report:Object.fromEntries(['director','rsm','asm','equipment','status','technician'].flatMap(key =>
+    report:Object.fromEntries(['director','rsm','asm','equipment','status','technician',
+      ...(params.get('page')==='Published schedules'?['previous','assignment','measure','change']:[])].flatMap(key =>
       params.get('report_'+key) ? [[key,params.get('report_'+key)]] : [])),
     snapshot:params.get('snapshot') }
 }
