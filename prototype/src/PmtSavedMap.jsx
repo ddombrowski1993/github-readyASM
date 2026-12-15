@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import GeographicMap, { located } from './GeographicMap'
+import { Button } from './ui'
 
 import { savedRouteLayer } from './savedRouteLayer'
 
@@ -13,7 +14,17 @@ export default function PmtSavedMap({ title, rows, scope = rows, fitKey, badges,
       onChange={event => setConnect(event.target.checked)} />Connect consecutive months for each technician</label>}
     <p className="thresholds">{stores.length} of {rows.length} stops located. Numbers show monthly order.
       Dashed lines show sequence only, not driving directions. Missing locations interrupt the line.</p>
-    {!!missing.length && <details><summary>Missing locations · {missing.length}</summary>{missing.join(', ')}</details>}
+    {!!missing.length && <details><summary>Missing locations · {missing.length}</summary>
+      <ul>{rows.filter(row=>!located(row)).map((row,index)=>{
+        const label = 'Store '+row.store_number+' · '+row.schedule_date.slice(0,10)+' · Stop '+row.sequence_number
+        const reason = row.latitude == null && row.longitude == null ? 'No coordinates'
+          : row.latitude == null ? 'Missing latitude' : row.longitude == null ? 'Missing longitude' : 'Invalid coordinates'
+        return <li key={row.schedule_item_id ?? index}>
+          {onStore ? <Button aria-pressed={selected?.includes(row.schedule_item_id)}
+            onClick={()=>onStore(row.schedule_item_id)}>{label}</Button> : label} · {row.technician} · {reason}
+        </li>
+      })}</ul>
+    </details>}
     {!!stores.length && <div className="map-legend" role="group" aria-label="Saved route colors">
       <strong>{byMonth ? 'Month' : 'Technician'}</strong>
       {legend.map(item => <span className="checkbox-row" key={item.key}><i style={{background:item.color}} />{item.label}</span>)}
