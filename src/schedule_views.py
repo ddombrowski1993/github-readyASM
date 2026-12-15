@@ -371,6 +371,12 @@ def bet_week_status(query, week_start):
 
 
 def service_progress(query, group, today):
+    from src.pmt_schedule_reader import PMT_OVERDUE_SQL
+
+    run_join = "left join pmt_schedule_runs r on r.id = si.pmt_schedule_run_id" if group == "PMT" else ""
+    overdue = PMT_OVERDUE_SQL if group == "PMT" else (
+        "si.schedule_date < :today and si.status in ('Scheduled','Rescheduled') and si.rain_delay is not true"
+    )
     bet = group == "Brand Enhancement"
     owner = "t.team_name" if bet else "e.full_name"
     scope = "and si.status in ('Scheduled','Completed','Not Completed','Skipped','Cancelled')" if group == "PMT" else ""
@@ -385,9 +391,9 @@ def service_progress(query, group, today):
                count(*) filter (where si.status = 'Rain Delay' or si.rain_delay = true) as rain_delays,
                count(*) filter (where si.status = 'Needs Rescheduled') as needs_rescheduled,
                count(*) filter (where si.status = 'Rescheduled') as rescheduled,
-               count(*) filter (where si.schedule_date < :today and si.status in ('Scheduled','Rescheduled')
-                                  and si.rain_delay is not true) as overdue_scheduled
+               count(*) filter (where {overdue}) as overdue_scheduled
         from schedule_items si
+        {run_join}
         left join teams t on t.id = si.team_id
         left join employees e on e.id = si.employee_id
         where si.work_type = :group {scope} {CURRENT_SCHEDULE}

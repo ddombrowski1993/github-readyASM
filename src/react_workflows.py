@@ -2051,7 +2051,7 @@ _PMT_CANCELLED = "lower(trim(si.status)) in ('canceled','cancelled')"
 
 
 def pmt_dashboard_stops(session, month, scope, employee, status, search, page):
-    from src.pmt_schedule_reader import PMT_ACTIVE_STATUSES
+    from src.pmt_schedule_reader import MONTH_ONLY_SQL, PMT_ACTIVE_STATUSES, PMT_OVERDUE_SQL
     from src.schedule_views import CURRENT_SCHEDULE
 
     filters = {
@@ -2061,7 +2061,7 @@ def pmt_dashboard_stops(session, month, scope, employee, status, search, page):
         "active": "and " + _PMT_ACTIVE,
         "cancelled": "and " + _PMT_CANCELLED,
         "exceptions": "and si.status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped')",
-        "overdue": "and si.schedule_date < :today and si.status in ('Scheduled','Rescheduled') and si.rain_delay is not true",
+        "overdue": "and " + PMT_OVERDUE_SQL,
     }
     if status not in filters:
         raise ValueError("Choose a valid stop filter.")
@@ -2089,8 +2089,10 @@ def pmt_dashboard_stops(session, month, scope, employee, status, search, page):
               "today": date.today(), "q": search, "offset": ((page or 1) - 1) * 25,
               "page_size": 25 if page is not None else None, "employee": employee_id, "active_statuses": sorted(PMT_ACTIVE_STATUSES)}
     totals = session.execute(text("select count(*) as total, count(distinct si.store_id) as stores " + source), params).mappings().one()
-    stops = records(session.execute(text("""
-        select si.id, si.employee_id, si.schedule_date, si.sequence_number, si.status, si.completion_notes,
+    stops = records(session.execute(text(f"""
+        select si.id, si.employee_id,
+               to_char(si.schedule_date, case when {MONTH_ONLY_SQL} then 'YYYY-MM' else 'YYYY-MM-DD' end) as schedule_date,
+               si.sequence_number, si.status, si.completion_notes,
                coalesce(e.full_name,'Unassigned') as technician, s.store_number, s.store_name, s.city, s.state,
                r.id as run_id, r.run_name, r.status as run_status, r.default_monthly_target
     """ + source + " order by si.schedule_date, technician, si.sequence_number, si.id limit :page_size offset :offset"), params))
@@ -2125,7 +2127,7 @@ def recorded_travel(session, slug, month):
 
 
 def pmt_dashboard_summary(session, month, scope="original", *, carryover=True):
-    from src.pmt_schedule_reader import PMT_ACTIVE_STATUSES, distinguish_technicians
+    from src.pmt_schedule_reader import PMT_ACTIVE_STATUSES, PMT_OVERDUE_SQL, distinguish_technicians
     from src.schedule_views import CURRENT_SCHEDULE
     from src.territory_assignments import employee_role_matches
 
@@ -2144,10 +2146,10 @@ def pmt_dashboard_summary(session, month, scope="original", *, carryover=True):
                count(*) filter (where si.status in ('Not Completed','Needs Rescheduled','Rescheduled','Rain Delay','Skipped')) as exceptions,
                count(*) filter (where {_PMT_CANCELLED}) as cancelled,
                count(*) filter (where {_PMT_ACTIVE}) as active,
-               count(*) filter (where si.schedule_date < :today and si.status in ('Scheduled','Rescheduled')
-                                 and si.rain_delay is not true) as overdue,
+               count(*) filter (where {PMT_OVERDUE_SQL}) as overdue,
                case when e.active and e.monthly_pmt_store_target > 0 then e.monthly_pmt_store_target end as profile_target
         from schedule_items si left join employees e on si.employee_id = e.id
+        left join pmt_schedule_runs r on r.id = si.pmt_schedule_run_id
         where si.work_type = 'PMT' and si.schedule_date >= :start and si.schedule_date < :end {schedule_filter}
         group by si.employee_id, e.full_name, e.active, e.monthly_pmt_store_target, to_char(si.schedule_date, 'YYYY-MM')
         order by month, scheduled desc, technician, si.employee_id

@@ -10,6 +10,13 @@ from src.scheduler import haversine_miles
 
 MONTH_ONLY_SUFFIX = " · Month only"
 
+# Queries join schedule_items si to pmt_schedule_runs r. Mixed imports tag individual visits.
+MONTH_ONLY_SQL = f"""(r.schedule_mode = 'Monthly store list only'
+    or right(si.schedule_source, {len(MONTH_ONLY_SUFFIX)}) = '{MONTH_ONLY_SUFFIX}')"""
+PMT_OVERDUE_SQL = f"""si.schedule_date < case when {MONTH_ONLY_SQL}
+    then cast(date_trunc('month', cast(:today as date)) as date) else :today end
+    and si.status in ('Scheduled','Rescheduled') and si.rain_delay is not true"""
+
 
 def release_bounds(day):
     if day.month <= 6:

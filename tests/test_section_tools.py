@@ -100,3 +100,45 @@ def test_tool_export_browser(api_environment,monkeypatch):
     if not os.getenv("FIELD_PLANNER_BROWSER_DIST"):
         pytest.skip("Requires a production React build and Playwright Chromium")
     run_browser_workflow(monkeypatch,"section_tools.cjs")
+
+
+def test_pmt_month_deadline(api_environment, monkeypatch):
+    from datetime import date
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return as_of
+
+    monkeypatch.setattr("src.react_workflows.date", Today)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path to fp_member;
+            update schedule_items set schedule_source='Imported · Month only' where id=1;
+            insert into stores(store_number,active,assigned_pmt_employee_id,created_at,updated_at)
+            values ('202',true,1,now(),now()), ('303',true,1,now(),now());
+            insert into pmt_schedule_runs(run_name,cycle_start,cycle_end,months,default_monthly_target,
+                status,schedule_mode,created_at,updated_at)
+            values ('Monthly','2027-01-01','2027-06-30',6,10,'Published','Monthly store list only',now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2027-01-11',2,2,1,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2027-01-04',1,3,1,3,'PMT','Scheduled',false,now(),now());
+        """)
+    as_of = Today(2027, 1, 31)
+    with signed_in() as client:
+        assert client.post("/api/login", json={"identifier":"member","password":"test-password"}).is_success
+        for as_of, expected in [(as_of, ["2027-01-11"]), (Today(2027, 2, 1), ["2027-01"]*2 + ["2027-01-11"])]:
+            for scope in ("current", "original"):
+                url = "/api/workspaces/3/dashboard/pmt?month=2027-01&scope=" + scope
+                summary = client.get(url).json()
+                assert summary["technicians"][0]["overdue"] == summary["trend"][0]["overdue"] == len(expected)
+                detail = client.get(url + "&stops=overdue").json()
+                assert detail["total"] == len(expected)
+                assert sorted(row["schedule_date"] for row in detail["rows"]) == expected
+            view = {"month":"2027-01","scope":"current","stops":"overdue"}
+            book = download(client, "dashboard", {"views":{"stop_detail":view}}, ["stop_detail"])
+            rows = list(book.worksheets[1].values)
+            assert len(rows) == len(expected)+1
+            dates = [value for row in rows[1:] for value in row if str(value).startswith("2027-")]
+            assert sorted(str(value)[:10] for value in dates) == expected
