@@ -39,6 +39,7 @@ const primary='date weekday start end number employee vehicle store_number locat
 const dayStats=['miles','travel_percent','store_minutes','concentration_percent','average_minutes','median_minutes','idle_minutes','schedule_percent','span_minutes','visits','assigned_visits','other_technician_visits','scheduled_visits','outside_schedule','repeat_visits','short_visits','supply_stops','review_days']
 const colors={'Within configured range':'green','Review suggested':'orange','Outside configured range':'red','Insufficient data or not applicable':'gray'}
 const show=(k,v)=>v==null||v===''?'Unavailable':typeof v==='boolean'?v?'Yes':'No':typeof v==='number'?v.toLocaleString(undefined,{maximumFractionDigits:2})+(k.endsWith('_percent')?'%':''):String(v)
+const detailFilters=['location_type','match_quality','duration_band']
 const clean={timeline_kind:'',session_id:'',event_id:'',sort:'',focus:''}
 
 function MapPanel({points,route}){
@@ -313,7 +314,7 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
   function go(target,patch={},identify,context={}){
     save(old=>[...old,{tab,filters,scroll:window.scrollY,...context}])
     const local=['employee_id','vehicle','store'].some(k=>patch[k])
-    set({tab:target,identify,filters:{...filters,...clean,...patch,...(local?{compare_areas:false}:{})}})
+    set({tab:target,identify,filters:{...filters,...clean,...(target===7?{timeline_kind:filters.timeline_kind}:{}),...patch,...(local?{compare_areas:false}:{})}})
     window.scrollTo({top:0})
   }
   function refresh(action){
@@ -324,7 +325,7 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
   const pick=(key,title,options,reset={})=><Select label={title} options={options} value={filters[key]||''}
     onChange={value=>change({...reset,...(['employee_id','team_id','vehicle','schedule'].includes(key)?{compare_areas:false}:{}),[key]:value})}/>
   const periods=source && filters.start && filters.end
-  const active=['employee_id','team_id','vehicle','store','timeline_kind','assignment','schedule','evidence_filter','rule','status','severity','compare_start','compare_areas','exclude_commute'].filter(k=>filters[k])
+  const active=[...detailFilters,'employee_id','team_id','vehicle','store','timeline_kind','assignment','schedule','evidence_filter','rule','status','severity','compare_start','compare_areas','exclude_commute'].filter(k=>filters[k])
   return <div className="gps">
     <div className="gps-title"><div><h1>GPS Activity &amp; Store Visits</h1><small>{name} · {tabs[tab]}</small></div>
       {tab!==8 && <div className="gps-flex" role="group" aria-label="GPS actions">
@@ -352,7 +353,7 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
         <Button onClick={()=>{save([]);set({tab,filters:{profile,service:'PMT',start,end}})}}>Clear filters and show all dates</Button>
       </div>
       <GpsPeriod {...{base,onExpired,revision}} key={[filters.start,filters.end,profile,filters.vehicle].join('/')} profile={source} filters={filters}
-        apply={range=>change({...range,...clean,compare_start:'',compare_end:''})}/>
+        apply={range=>change({...range,...clean,timeline_kind:filters.timeline_kind,compare_start:'',compare_end:''})}/>
       <div className="gps-form">
         {Object.keys(profiles).length>1 && <Select label="Comparable source profile" value={profile}
           options={Object.entries(profiles).map(([value,p])=>({value,label:p.timezone+' · Imports '+p.imports.join(', ')}))}
@@ -364,6 +365,9 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
       </div>
       <details open={tab===2||tab===4||!!filters.schedule||!!filters.compare_areas||!!filters.exclude_commute||filters.preference==='personal'}>
         <summary>More filters and schedule comparison</summary><div className="gps-form">
+        {pick('location_type','Location type',[{value:'',label:'All locations'},...config.categories.map(value=>({value,label:label(value)}))])}
+        {pick('match_quality','Match quality',[{value:'',label:'All matches'},'Confirmed','Inferred','Ambiguous','Unmatched'])}
+        {pick('duration_band','Duration in minutes',[{value:'',label:'Any duration'},'Under 15','15 to under 60','60 or more','Unknown'])}
         {pick('service','Comparison service',['PMT','BET','Calibration'],{schedule:'',evidence_filter:''})}
         {pick('schedule','Published schedule',choices(Object.fromEntries(config.schedules.filter(s=>s.service===filters.service)
           .map(s=>[s.id,s.name+' · #'+s.id+' · '+s.status])),'No comparison'),{evidence_filter:''})}
@@ -376,8 +380,10 @@ export default function GpsActivity({workspace,name,onExpired,initial}){
       </details><Compare key={[filters.compare_start,filters.compare_end].join("/")} filters={filters} change={change}/>
     </div>}
     {(periods||tab===8)&&<div className="gps-guide"><b>{tabs[tab]}</b> {guides[tab]}</div>}
-    {['store','timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start'].some(k=>filters[k]) && <div className="gps-flex">
-      {['store','timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start','compare_end'].filter(k=>filters[k]).map(k=><Button key={k}
+    {detailFilters.some(k=>filters[k]) && <p>Filters apply to visit details and timeline intervals, including the map and detail downloads. Daily totals and coverage include all activity.
+      {![1,2,3].includes(tab) && <Button onClick={()=>go(1)}>Show matching intervals</Button>}</p>}
+    {[...detailFilters,'store','timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start'].some(k=>filters[k]) && <div className="gps-flex">
+      {[...detailFilters,'store','timeline_kind','assignment','evidence_filter','rule','status','severity','compare_start','compare_end'].filter(k=>filters[k]).map(k=><Button key={k}
         onClick={()=>change(k.startsWith('compare_')?{compare_start:'',compare_end:''}:{[k]:''})}>{label(k)} · {filters[k]} ×</Button>)}
     </div>}
     {stack.length>0 && <Button icon={ArrowLeft} onClick={()=>{set(stack.at(-1));save(stack.slice(0,-1))}}>Back to {tabs[stack.at(-1).tab]}</Button>}

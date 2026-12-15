@@ -60,6 +60,7 @@ export default function GpsPeriod({profile,filters,apply,base,onExpired,revision
   const [attempt,retry]=useState(0)
   const {employee_id,team_id,vehicle}=filters
   const request=JSON.stringify({filters:{profile:filters.profile,employee_id,team_id,vehicle,
+    location_type:filters.location_type,match_quality:filters.match_quality,duration_band:filters.duration_band,timeline_kind:filters.timeline_kind,
     start:first,end:shift(month(first,1),-1)}})
   const version=[base,request,revision,attempt].join('|')
   useEffect(()=>{
@@ -122,15 +123,18 @@ export default function GpsPeriod({profile,filters,apply,base,onExpired,revision
           {['Mo','Tu','We','Th','Fr','Sa','Su'].map(d=><b key={d}>{d}</b>)}
           {Array.from({length:date(shift(month(first,1),-1)).getUTCDate()},(_,i)=>{
             const d=shift(first,i), row=ready[d]
-            const state=row.coverage==='Outside coverage'?row.coverage:
+            const coverage=row.coverage==='Outside coverage'?row.coverage:
               (row.activity?'Activity':'No recorded activity')+(row.coverage==='Declared coverage'?'':' · uncertain coverage')
+            const state=row.matching_intervals==null || coverage==='Outside coverage'?coverage:coverage+' · '+row.matching_intervals+' matching intervals'
             return <button key={d} title={state} aria-label={d+' · '+state}
               disabled={state==='Outside coverage'} className={state.includes('uncertain')?'partial':''}
               style={i?undefined:{gridColumnStart:(date(first).getUTCDay()+6)%7+1}}
               aria-pressed={state!=='Outside coverage' && !!(d>=selected.start && d<=selected.end)} onClick={()=>pick(d)}>
-              {i+1}{state.startsWith('No')?'○':''}</button>
+              {i+1}{state.startsWith('No')?'○':''}
+              {row.matching_intervals>0 && <b aria-hidden="true">•</b>}</button>
           })}
         </div>}
+        {ready[first]?.matching_intervals!=null && <small>• Matching timeline activity. Daily coverage includes all activity.</small>}
         <small>Gray dates are outside coverage. ○ No recorded activity. Amber underline means partial or uncertain coverage for this selection. Check vehicle assignments before reviewing missing activity.</small>
         {pair && <p role="status">{second?'Select the end date.':'Select the start date.'}</p>}
       </div>

@@ -194,6 +194,9 @@ def _validate(filters):
         "assignment",
         "evidence_filter",
         "timeline_kind",
+        "location_type",
+        "match_quality",
+        "duration_band",
     }
     if (
         not isinstance(filters, dict)
@@ -201,6 +204,12 @@ def _validate(filters):
         or any(type(v) not in (str, int, bool) or len(str(v)) > 256 for v in filters.values())
     ):
         raise ValueError("Check the GPS filters.")
+    if filters.get("location_type") not in (None, "", *CATEGORIES):
+        raise ValueError("Choose a location type.")
+    if filters.get("match_quality") not in (None, "", "Confirmed", "Inferred", "Ambiguous", "Unmatched"):
+        raise ValueError("Choose a match quality.")
+    if filters.get("duration_band") not in (None, "", "Under 15", "15 to under 60", "60 or more", "Unknown"):
+        raise ValueError("Choose a duration in minutes.")
     if filters.get("timeline_kind") not in (None, "", "travel", "stop", "idle"):
         raise ValueError("Choose an activity type.")
     if filters.get("evidence_filter") not in (None, "", "unmatched", "missing", "matched", "pending"):
@@ -294,7 +303,22 @@ def period_coverage(summary, calendar_rows, start, *, individual=False):
         unavailable_activity(summary)
 
 
-def scope_calendar(rows, days, zone, start, end, all_events, events, subject):
+DETAIL_FILTERS = ("location_type", "match_quality", "duration_band")
+DETAIL_TABLES = ("gps.visit_details", "gps.other_stops", "gps.short_visits", "gps.other_assignments", "timeline")
+
+
+def detail_matches(filters, row, minutes):
+    if filters.get("location_type") and filters["location_type"] != row.get("category"):
+        return False
+    if filters.get("match_quality") and filters["match_quality"] != row.get("match"):
+        return False
+    if filters.get("duration_band"):
+        band = "Unknown" if minutes is None else "Under 15" if minutes < 15 else "15 to under 60" if minutes < 60 else "60 or more"
+        return filters["duration_band"] == band
+    return True
+
+
+def scope_calendar(rows, days, zone, start, end, all_events, events, subject, filters):
     """Use the same filtered observations and dated ownership in every calendar view."""
     drivers = {}
     for day, active in metrics.events_by_day(all_events, start, end, zone).items():
@@ -309,10 +333,19 @@ def scope_calendar(rows, days, zone, start, end, all_events, events, subject):
             # evidence cannot establish that the assigned driver was inactive.
             person.update(covered=None, other_driver=True)
         people.setdefault(key, []).append(person)
-    observed = {str(d) for d in metrics.events_by_day(events, start, end, zone)}
+    by_day = metrics.events_by_day(events, start, end, zone)
+    observed = {str(d) for d in by_day}
+    matching = None
+    if any(filters.get(k) for k in (*DETAIL_FILTERS, "timeline_kind")):
+        matching = {str(day): sum(
+            detail_matches(filters, event, metrics.interval_minutes(event, day, zone))
+            for event in active if not filters.get("timeline_kind") or event["kind"] == filters["timeline_kind"]
+        ) for day, active in by_day.items()}
     for row in rows:
         key = row["date"]
         row["activity"] = key in observed
+        if matching is not None:
+            row["matching_intervals"] = matching.get(key, 0)
         if subject and row["coverage"] != "Outside coverage":
             roster = people.get(key)
             complete = roster and all(person["covered"] for person in roster)
@@ -396,7 +429,7 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
         {k: v for k, v in duties.items() if v != "Clear"},
         vehicle,
     )
-    scope_calendar(calendar_rows, days, zone, start, end, all_events, events, employee or team)
+    scope_calendar(calendar_rows, days, zone, start, end, all_events, events, employee or team, filters)
     if calendar_only:
         return calendar_rows
     schedule = next(
@@ -635,6 +668,8 @@ def visible_rows(results, key, filters, manager, employee=False):
         ]
     if key in ("gps.visit_details", "gps.other_stops", "timeline") and filters.get("session_id"):
         rows = [r for r in rows if r.get("session_id") == filters["session_id"]]
+    if key in DETAIL_TABLES and any(filters.get(k) for k in DETAIL_FILTERS):
+        rows = [row for row in rows if detail_matches(filters, row, row.get("minutes"))]
     if key == "timeline" and filters.get("timeline_kind"):
         rows = [r for r in rows if r["kind"] == filters["timeline_kind"]]
     if key == "timeline" and filters.get("event_id"):
@@ -795,6 +830,12 @@ def export_sections(session, actor, filters, ids, audience, modules):
         rows = visible_rows(results, key, filters, manager, employee)
         if key == "timeline" and filters.get("timeline_kind"):
             definition += " · Activity type: " + filters["timeline_kind"] + ". Daily totals retain all activity."
+        if key in DETAIL_TABLES:
+            for field in DETAIL_FILTERS:
+                if filters.get(field):
+                    definition += " · " + field.replace("_", " ").title() + " " + filters[field]
+                    if field == "duration_band":
+                        definition += " minutes"
         table = export_table(title, rows, metadata, definition)
         if key == "timeline" and not employee:
             table["visual"] = "stops"

@@ -184,6 +184,11 @@ def _clip(event, left, right):
     return start, min(end, right), _elapsed(start, min(end, right))
 
 
+def interval_minutes(event, day, zone):
+    """Use the timeline's local midnight boundaries for calendar filters."""
+    return _clip(event, *_window(day, day, zone))[2]
+
+
 def _union(intervals):
     merged = []
     for start, end in sorted(intervals):

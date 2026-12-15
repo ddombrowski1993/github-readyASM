@@ -93,6 +93,23 @@ def test_periods_access_and_files(api_environment):
         detail = report(client, day, "gps.daily_activity", "timeline", "gps.review_flags")
         assert len(detail["timeline"]) == 2
         travel = dict(day, timeline_kind="travel", sort="minutes", focus="timeline", descending=True)
+        scoped = dict(day, location_type="store", match_quality="Confirmed", duration_band="60 or more", timeline_kind="stop")
+        filtered = report(client, scoped, "timeline", "gps.visit_details", "gps.daily_activity")
+        assert [r["minutes"] for r in filtered["timeline"]] == [60]
+        assert len(filtered["gps.visit_details"]) == 1
+        assert filtered["gps.daily_activity"] == detail["gps.daily_activity"]
+        calendar = ok(client.post(GPS+"calendar", json=dict(filters=scoped)))
+        assert calendar[0]["matching_intervals"] == 1
+        shorter = dict(scoped, duration_band="15 to under 60")
+        calendar = ok(client.post(GPS+"calendar", json=dict(filters=shorter)))
+        assert calendar[0]["matching_intervals"] == 0 and calendar[0]["activity"]
+        assert not report(client, shorter, "timeline")["timeline"]
+        assert not report(client, dict(scoped, match_quality="Ambiguous"), "gps.visit_details")["gps.visit_details"]
+        assert client.post(GPS+"calendar", json=dict(filters=dict(scoped, duration_band="invalid"))).status_code == 400
+        exported = client.post(BASE+"section-export", json=dict(
+            format="xlsx", sections=["gps.daily_activity"], filters=dict(scoped, variant="timeline")))
+        sheet = list(load_workbook(BytesIO(exported.content))["Activity timeline"].values)
+        assert [row[sheet[0].index("Kind")] for row in sheet[1:]] == ["stop"]
         trips = report(client, travel, "timeline", "gps.daily_activity")
         assert [row["kind"] for row in trips["timeline"]] == ["travel"]
         assert trips["gps.daily_activity"] == detail["gps.daily_activity"]
