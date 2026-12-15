@@ -376,7 +376,12 @@ def scope_calendar(rows, days, zone, start, end, all_events, events, subject, fi
     for person in days:
         key = person["date"]
         truck = norm(person["vehicle"])
-        if truck and drivers.get((key, truck), set()) - {person["employee_id"]}:
+        if person.get("team_vehicle"):
+            # Confirmed drivers already have their own rows. Keep the truck's
+            # coverage for team schedules without creating a second driver.
+            users = drivers.get((key, truck), set())
+            person["coverage_only"] = bool(users) and None not in users
+        elif truck and drivers.get((key, truck), set()) - {person["employee_id"]}:
             # A different or unidentified driver used the assigned truck. That
             # evidence cannot establish that the assigned driver was inactive.
             person.update(covered=None, other_driver=True)
@@ -476,6 +481,8 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
         batches,
         {k: v for k, v in duties.items() if v != "Clear"},
         vehicle,
+        employee=employee,
+        team=team,
     )
     scope_calendar(calendar_rows, days, zone, start, end, all_events, events, employee or team, filters)
     if calendar_only:

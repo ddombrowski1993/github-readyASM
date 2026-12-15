@@ -737,6 +737,8 @@ def events_by_day(events, first, last, zone):
 def _status(day, observed):
     if observed:
         return "GPS recorded"
+    if day.get("team_vehicle") and day.get("covered"):
+        return "No activity recorded for team vehicle"
     if day.get("driving") is False or day.get("expected") is False:
         return day.get("attendance") or "No driving expected"
     if day.get("other_driver"):
@@ -762,7 +764,7 @@ def _day_rows(first, last, events, visits, zone, rules, assignments, schedules, 
         stores = [r for r in rows if r["store_id"] is not None]
         context = by_calendar[day]
         observed = {_subject(e) for e in active}
-        states = [_status(c, _subject(c) in observed) for c in context]
+        states = [_status(c, _subject(c) in observed) for c in context if not c.get("coverage_only")]
         if active:
             states.append("GPS recorded")
         data = dict(
@@ -1000,7 +1002,7 @@ def analyze(
     hours = [r for r in reported_hours or [] if first <= _date(r["date"]) <= last]
     latest = {n["finding_id"]: n for n in notes or []}
     groups = _index(events, _subject)
-    calendars = _index(days, _subject)
+    calendars = _index((d for d in days if not d.get("coverage_only")), _subject)
     sessions = _index(visits, _subject)
     by_hours = _index(hours, _subject)
     findings, subjects = [], []

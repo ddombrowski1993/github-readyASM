@@ -274,6 +274,76 @@ def seed_schedule_coverage(engine):
         ok(client.post(GPS+"shared",json={"rules":{"qualifying":90}}))
 
 
+def seed_team_loan(api_environment):
+    seed_schedule_coverage(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update schedules set status='Published' where id=1;
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,team_id,
+                                       work_type,status,rain_delay,created_at,updated_at)
+            select 1, date '2026-11-18'+i, i, 1, 1, 'Brand Enhancement','Scheduled',false,now(),now()
+            from generate_series(1,4) as i
+        """)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        ok(client.post(GPS+"mapping", json={"kind":"vehicle", "value":"004", "team_id":1,
+                                           "from":"2026-11-19", "to":"2026-11-21"}))
+
+
+def test_team_vehicle_browser(api_environment, monkeypatch):
+    seed_team_loan(api_environment)
+    monkeypatch.setenv("FIELD_PLANNER_GPS_TEAM_FIXTURE", "1")
+    run_browser_workflow(monkeypatch, "gps.cjs")
+
+
+def test_team_vehicle_loan_coverage(api_environment):
+    seed_team_loan(api_environment)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        dates = dict(start="2026-11-19", end="2026-11-22")
+        scope = dict(dates, service="BET", schedule="1", team_id=1)
+        data = report(client, scope, "calendar", "gps.schedule_comparison", "gps.review_flags", "comparison")
+        assert [r["coverage"] for r in data["calendar"]] == ["Declared coverage"]*3 + ["Partial or uncertain"]
+        rows = sorted(data["gps.schedule_comparison"], key=lambda r: r["start"])
+        assert [r["covered_days"] for r in rows] == [1,1,1,0]
+        assert [r["evidence"] for r in rows] == ["No qualifying evidence"]*3 + ["Evidence coverage insufficient"]
+        assert not any(r["rule"] == "no_activity" for r in data["gps.review_flags"])
+        assert [r["employee_id"] for r in data["comparison"] if r["employee_id"]] == [1]
+        owner = report(client, dict(dates, employee_id=1), "calendar")["calendar"]
+        assert [r["coverage"] for r in owner] == ["Partial or uncertain"]*3 + ["Declared coverage"]
+        assert owner[1]["activity"]  # The confirmed driver still gets the trip.
+        ok(client.post(GPS+"shared", json={"rules":{"qualifying":30}}))
+        matched = report(client, dict(scope, vehicle="004"), "gps.schedule_comparison")["gps.schedule_comparison"]
+        assert [r["start"] for r in matched if r["evidence"] == "Qualifying evidence"] == ["2026-11-20"]
+
+        unnamed = TRIP.replace("Field Technician", "").replace("11/20", "11/21")
+        upload(client, "Shared.csv", (HEAD + unnamed).encode())
+        key = "gps.schedule_comparison"
+        shared = report(client, scope, key, "by_subject", "gps.overview")
+        assert sorted(r["start"] for r in shared[key] if r["qualifying_sessions"]) == ["2026-11-20", "2026-11-21"]
+        assert shared["gps.overview"][0]["miles"] == 20
+        observed = [r for r in shared["by_subject"] if r["observed"]]
+        assert len(observed) == 2
+        truck = next(r for r in observed if r["date"] == "2026-11-21")
+        assert truck["employee_id"] is None and truck["coverage"] == "Declared coverage"
+        assert truck["attribution"] == "Team/vehicle activity"
+
+        # A second assigned truck without a report makes the team window incomplete.
+        ok(client.post(GPS+"mapping", json={"kind":"vehicle", "value":"005", "team_id":1,
+                                           "from":"2026-11-19", "to":"2026-11-19"}))
+        missing = dict(scope, evidence_filter="missing")
+        gaps = report(client, missing, "calendar", key)
+        assert gaps["calendar"][0]["coverage"] == "Partial or uncertain"
+        assert sorted(r["start"] for r in gaps[key]) == ["2026-11-19", "2026-11-22"]
+        assert [r["start"] for r in report(client, dict(missing, vehicle="004"), key)[key]] == ["2026-11-22"]
+        response = client.post(BASE+"section-export", json=dict(sections=[key], filters=missing, format="xlsx"))
+        assert response.is_success
+        header, *records = load_workbook(BytesIO(response.content)).worksheets[1].values
+        assert [r[header.index("Coverage")] for r in records] == ["0 of 1 day"] * 2
+        assert sorted(str(r[header.index("Start")])[:10] for r in records) == ["2026-11-19", "2026-11-22"]
+
+
 def test_schedule_assignee_coverage(api_environment):
     seed_schedule_coverage(api_environment)
     key = "gps.schedule_comparison"

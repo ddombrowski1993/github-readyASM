@@ -188,7 +188,7 @@ def covered_vehicles(windows, day):
     }
 
 
-def work_calendar(session, enabled, start, end, people, mappings, imports, duties, vehicle):
+def work_calendar(session, enabled, start, end, people, mappings, imports, duties, vehicle, *, employee=None, team=None):
     attendance = defaultdict(list)
     if enabled[modules.ATTENDANCE]:
         frame = countable_attendance_events(react_attendance.events(session, start, end))
@@ -214,6 +214,7 @@ def work_calendar(session, enabled, start, end, people, mappings, imports, dutie
                     )
     windows = [b["profile"] for b in imports]
     # Resolve dated ownership once per day, including overrides for a loaned truck.
+    days = []
     ownership, coverage = {}, {}
     for offset in range((end - start).days + 1):
         day = start + offset * DAY
@@ -223,12 +224,18 @@ def work_calendar(session, enabled, start, end, people, mappings, imports, dutie
             if m["kind"] == "vehicle" and m.get("from", "") <= key <= m.get("to", "9999-12-31")
         }
         assignments = defaultdict(list)
-        for truck, mapping in latest.items():
-            if mapping.get("employee_id") and (not vehicle or truck == norm(vehicle)):
-                assignments[mapping["employee_id"]].append(mapping["value"])
-        ownership[key] = assignments
         coverage[key] = covered_vehicles(windows, day)
-    days = []
+        for truck, mapping in latest.items():
+            if vehicle and truck != norm(vehicle):
+                continue
+            if mapping.get("employee_id"):
+                assignments[mapping["employee_id"]].append(mapping["value"])
+            elif not employee and mapping.get("team_id") and (not team or team == mapping["team_id"]):
+                # A shared truck establishes vehicle coverage, never individual attendance.
+                days.append(dict(date=key, employee_id=None, team_id=mapping["team_id"],
+                                 vehicle=mapping["value"], covered=True if truck in coverage[key] else None,
+                                 team_vehicle=True))
+        ownership[key] = assignments
     for person in people.values():
         identifier = person["id"]
         for offset in range((end - start).days + 1):
