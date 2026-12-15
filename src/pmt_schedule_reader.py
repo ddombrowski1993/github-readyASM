@@ -261,10 +261,12 @@ PMT_ACTIVE_STATUSES = {"scheduled", "needs rescheduled", "rescheduled", "rain de
 PMT_COMPLETED_STATUSES = {"completed", "complete"}
 
 
-PMT_CANCELED_STATUSES = {"cancelled", "canceled", "skipped", "deleted", "transferred", "superseded", "archived"}
+PMT_CANCELED_STATUSES = {"void", "voided", "cancelled", "canceled", "skipped", "deleted", "transferred", "superseded", "archived"}
 
 
-PMT_NON_EDITABLE_RUN_STATUSES = {"snapshot", "deleted", "archived", "historical"}
+PMT_NON_EDITABLE_RUN_STATUSES = {
+    "snapshot", "deleted", "archived", "historical", "void", "voided", "superseded", "canceled", "cancelled",
+}
 
 
 CANONICAL_PMT_COLUMNS = [

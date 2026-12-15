@@ -30,7 +30,7 @@ def temporary_plan(session):
                 if table == "schedule_items":
                     where = """where upper(work_type) like '%PMT%' and (pmt_schedule_run_id is null or
                                pmt_schedule_run_id not in (select id from pmt_schedule_runs
-                               where lower(trim(status)) in ('snapshot','archived','historical','deleted')))"""
+                               where lower(trim(status)) in ('snapshot','archived','historical','deleted','superseded','canceled','cancelled','void','voided')))"""
                 trial.execute(text(f"create temporary table {table} on commit drop as select * from {schema}.{table} {where}"))
                 # CTAS does not copy column defaults, in particular nextval() from the workspace.
                 start = int(trial.scalar(text(f"select coalesce(max(id),0)+1 from pg_temp.{table}")))

@@ -60,3 +60,5 @@ Baseline in /tmp/fp-ops on disposable PostgreSQL 16. Vite built in 12.05 s with 
 **GPS Back** · After 74cfbdb, tested day → Back with technician, scroll and keyboard focus restored. Sixty-stop pagination, weighted PMT driving target and 22 metric and comparison unit tests passed.
 
 **Teams** · After f2b2752, roster aggregates reconciled five removed assignments. Five PostgreSQL scenario cases and two Chromium workflows passed, including publication, rollback, duplicate names and layer isolation.
+
+**Dated revisions** · After 7a52890, dated PMT return rejected a Saturday and a Calibration day. One eligible day produced one order. Monthly and combined returns, removal of voided coverage, manual edits, 120-store review, scoped route exports and three-width map passed.

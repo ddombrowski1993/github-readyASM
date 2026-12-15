@@ -9,8 +9,6 @@ from sqlalchemy import text
 from src.pmt_evidence import cycle_for, group_sources, release_evidence, sources, summarize
 from src.pmt_equipment_review import action_labels, events
 from src.equipment_reporting import store_number
-from src.models import PMTScheduleRun
-from sqlalchemy import func
 from src.pmt_schedule_writes import pmt_new_cycle_conflicts
 from src.react_territories import TerritoryConflict
 
@@ -20,6 +18,20 @@ def lock(session):
     lock_import_writes(session)
     session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_import'))"))
     session.execute(text("lock table schedule_items, pmt_schedule_runs, stores, employees, calloff_pto in share row exclusive mode"))
+
+
+def other_service_days(session, start, end):
+    """Check explicit employee dates only. Team membership alone cannot prove overlap."""
+    return set(session.execute(text("""
+        select distinct i.employee_id,i.schedule_date
+        from schedule_items i join schedules s on s.id=i.schedule_id
+        where i.employee_id is not null and i.schedule_date between :start and :end
+          and lower(trim(i.work_type)) in ('bet','brand enhancement','calibration')
+          and lower(trim(coalesce(s.status,''))) not in
+            ('snapshot','historical','deleted','void','voided','archived','superseded','cancelled','canceled')
+          and lower(trim(coalesce(i.status,''))) not in
+            ('deleted','void','voided','archived','skipped','superseded','cancelled','canceled','transferred')
+    """),dict(start=start,end=end)).all())
 
 
 def bounds(day):
@@ -56,9 +68,7 @@ def competing(session, placements, excluded=()):
     skip = set(excluded)
     start = bounds(min(placements.values()))[0]
     end = bounds(max(placements.values()))[1]
-    query = pmt_new_cycle_conflicts([],start,end,list(placements)).where(
-        func.lower(func.trim(func.coalesce(PMTScheduleRun.status,""))).notin_(
-            ["void","voided","superseded","canceled","cancelled"]))
+    query = pmt_new_cycle_conflicts([],start,end,list(placements))
     rows = session.execute(query).mappings()
     return [r for r in rows if r["item_id"] not in skip and
             cycle_for(r["schedule_date"]) == cycle_for(placements[r["store_id"]])]

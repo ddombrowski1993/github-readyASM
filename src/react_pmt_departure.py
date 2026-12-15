@@ -89,7 +89,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
 
     selected = set(selected)
     withdraw = set(withdraw)
-    from src.react_pmt_guards import draft_coverage
+    from src.react_pmt_guards import draft_coverage, other_service_days
+    occupied = other_service_days(session,start,end)
     drafts = draft_coverage(session)
     reviewed, changes = [], []
     for (store, cycle), visits in by_store.items():
@@ -141,6 +142,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
                      and old.store_active and (old.service_type or "Standard") == "Standard"
                      and employee_role_matches(old.role, "PMT")
                      and all(period <= v.schedule_date.strftime("%Y-%m") for period in info["releases"])
+                     and (v.schedule_mode == "Monthly store list only" or (v.employee_id,v.schedule_date) not in occupied)
                      and (v.schedule_mode == "Monthly store list only" or not any(
                          first <= v.schedule_date <= final for first, final in unavailable[v.employee_id]))]
             covered = (len(valid) == len(other) == 1 and info["open"] and not info["reason"]
@@ -165,6 +167,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
             reason = "Choose an active PMT owner in Areas & Assignments"
         elif (not ordinary(old) or
               any(period > month for period in info["releases"]) or
+              (not monthly and (old.owner,old.schedule_date) in occupied) or
               (not monthly and any(first <= old.schedule_date <= final for first,final in unavailable[old.owner]))):
             state = "Conflicting dates"
             reason = "Check status, release and availability"
@@ -223,4 +226,3 @@ def apply_departure(session, run, review, actor, effective):
             description=json.dumps(dict(actor=actor, effective=str(effective), run=run.id, decision=row))))
     session.flush()
     return {"moved": len(ids) - withdrawn, "withdrawn": withdrawn, "run": run.id}
-

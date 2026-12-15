@@ -78,7 +78,7 @@ function Checklist({ query, onExpired }) {
     <Button onClick={() => setReview(review+1)}>{review ? 'Refresh remaining work report' : 'Remaining work report'}</Button>
     {review > 0 && (data ? <>
       <p>{data.context}</p>
-      <p>Manager checklist · {Object.entries(data.groups).map(([name,n]) => name + ' ' + n).join(' · ')} rows</p>
+      <p>Manager checklist · {Object.entries(data.groups).map(([name,n]) => name + ' (' + n + ')').join(' · ') || 'No unresolved rows'}</p>
       <EquipmentDownloads query={query} parts={data.parts} label="remaining work" />
     </> : <Pending error={error} />)}
   </>
@@ -105,11 +105,13 @@ export default function RemainingWork({ run, path, range, employee, onExpired, n
           <p>{source.label} · {source.cycle} · As of {source.date} · Uploaded {new Date(source.uploaded).toLocaleString()} · {snapshot ? 'Pinned' : 'Current'} · {source.file} #{source.id}</p>
           {mode === 'Remaining work' && rows.length > 0 && rows.every(row => row.progress === 'Complete') &&
             <Button onClick={() => setMode('Completed')}>View completed</Button>}
+          <div className="remaining-actions">
           {data.current ? <Dispatch key={source.id + ':' + refresh} onExpired={onExpired}
             query={path + '/progress?' + new URLSearchParams({snapshot:String(source.id), ...range, employee, dispatch:1})} />
             : <p>Historical evidence is for review only. Choose current evidence to download a route.</p>}
           <Checklist key={source.id + ':' + refresh} onExpired={onExpired}
-            query={path + '/progress?' + new URLSearchParams({snapshot, ...range, employee, checklist:1})} />
+            query={path + '/progress?' + new URLSearchParams({snapshot:String(source.id), ...range, employee, checklist:1})} />
+          </div>
           <Visits key={source.id} rows={rows} source={source} scope={data.rows} mode={mode} fitKey={run.id} />
         </>}
       </>}

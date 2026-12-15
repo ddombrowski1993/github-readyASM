@@ -768,6 +768,8 @@ def _validate_changes(session, current, updates, removals):
                 continue
             next_month = edit["schedule_date"].isoformat()[:7]
             if month != next_month:
+                if row["store_id"] in moved:
+                    raise TerritoryConflict("Review multiple changes to the same store separately.")
                 moved[row["store_id"]] = (edit["schedule_date"],identifier)
             month, order = next_month, edit["sequence_number"]
         key = (row["employee_id"], month, order)

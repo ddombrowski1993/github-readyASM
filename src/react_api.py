@@ -2922,7 +2922,7 @@ def final_equipment_response(request, data):
             actor = confirm_workspace_access(request, session, actor, slug)
             lock_import_writes(session)
             session.execute(text("select pg_advisory_xact_lock(hashtext(current_schema()), hashtext('equipment_reporting_import'))"))
-            session.execute(text("lock table schedule_items, pmt_schedule_runs, employees, stores, schedules in share row exclusive mode"))
+            session.execute(text("lock table schedule_items, pmt_schedule_runs, employees, stores, schedules, calloff_pto in share row exclusive mode"))
         run = next((r for r in workflows.published_runs(session) if r["id"] == request.path_params["run"]
                     and r["status"].strip().lower() == "published"), None)
         if not run:

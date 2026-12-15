@@ -181,7 +181,8 @@ def review_data(session, run, identifier, month):
         warnings.append("Source validation needs review.")
     revision = sha256(json.dumps([run,source,period,rows,history,unmatched,sorted(backlog),sorted(v.id for v in finals.values()),group[0]["id"]],
                                  default=str,sort_keys=True).encode()).hexdigest()
-    return dict(source=source, cycle_end=run["cycle_end"], run=run["id"], period=period, revision=revision, final=is_final,
+    mode = session.scalar(text("select schedule_mode from pmt_schedule_runs where id=:run"),{"run":run["id"]})
+    return dict(source=source, monthly=mode=="Monthly store list only", cycle_end=run["cycle_end"], run=run["id"], period=period, revision=revision, final=is_final,
                 final_id=final.id if final else None, current=current, warnings=warnings,
                 duplicates=validation.get("identical_duplicates",0), unknown_release=unknown,
                 rows=rows, history=history, unmatched=unmatched,

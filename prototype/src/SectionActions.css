@@ -8,6 +8,9 @@
 .section-actions button:focus-visible {outline:3px solid var(--blue-text);outline-offset:2px}
 .section-actions button:active {transform:translateY(1px)}
 .section-actions .select-control,.section-actions select {max-width:100%;min-width:0}
+.remaining-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+.remaining-actions > :is(p,section,div) {flex-basis:100%;min-width:0}
+.remaining-actions > .button {max-width:100%}
 .progress-visit {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px;border-bottom:1px solid var(--track);background:var(--surface)}
 .progress-visit.chosen {background:var(--blue-bg)}
 .progress-visit strong {margin-right:auto}

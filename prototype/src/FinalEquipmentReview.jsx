@@ -151,7 +151,7 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
     setError('')
     try {
       const result = await post(path.replace('?', '/revision?'), {
-        store:row.store_id, month, revision:data.revision, confirm, signature:preview?.signature,
+        store:row.store_id, ...(data.monthly ? {month} : {date:month}), revision:data.revision, confirm, signature:preview?.signature,
       })
       if (result.saved) onSaved(result.target)
       else setPreview(result)
@@ -161,13 +161,13 @@ function Revision({ row, path, data, busy, setBusy, onSaved }) {
     } finally { setBusy(false); setConfirmed(false) }
   }
   const plan = preview?.proposal
-  return <SectionActions title="Revise monthly schedule"
+  return <SectionActions title={data.monthly?'Revise monthly schedule':'Revise dated schedule'}
     help="Preview the approved orders against current ownership, capacity and other visits. For example, one open order can join an existing stop. Applying creates a recovery snapshot and updates the published route. Earlier visits and territory assignments stay unchanged.">
-    {!combine && <label>Return month <input type="month" max={data.cycle_end.slice(0,7)}
+    {!combine && <label>{data.monthly?'Return month':'Return date'} <input type={data.monthly?'month':'date'} max={data.monthly?data.cycle_end.slice(0,7):data.cycle_end}
       value={month} disabled={busy || !!plan} onChange={e => setMonth(e.target.value)} /></label>}
     {error && <p role="alert">{error}</p>}
     {!plan ? <Button disabled={busy || (!combine && !month)} onClick={() => revise(false)}>Preview schedule revision</Button> : <>
-      <p>{plan.existing ? 'Add to visit #' + plan.existing : 'Add one return'} · {plan.technician} · {plan.date.slice(0,7)} · Stop {plan.stop}</p>
+      <p>{plan.existing ? 'Add to visit #' + plan.existing : 'Add one return'} · {plan.technician} · {data.monthly?plan.date.slice(0,7):plan.date} · Stop {plan.stop}</p>
       <p>Outstanding orders only · {plan.orders.join(', ')}</p>
       <p>Monthly stops {plan.before} → {plan.after} · Target {plan.limit} · Travel estimate unavailable</p>
       <label className="checkbox-row"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />Confirm this published schedule revision</label>

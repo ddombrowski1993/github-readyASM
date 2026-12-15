@@ -1,4 +1,4 @@
-"""Preview and confirm order-specific monthly PMT revisions."""
+"""Preview and confirm order-specific PMT revisions."""
 from datetime import date
 from hashlib import sha256
 import json
@@ -22,8 +22,7 @@ def revision(session, review, data, actor):
             or row["category"] != "Scheduled but unfinished" or not row["orders"]):
         raise TerritoryConflict("Refresh the final report and approve current outstanding orders first.")
     run = session.get(PMTScheduleRun, review["run"])
-    if run.schedule_mode != "Monthly store list only":
-        raise TerritoryConflict("This revision requires a monthly store list. Review dated routes separately.")
+    monthly = run.schedule_mode == "Monthly store list only"
     details = row["previous"]
     original = session.get(ScheduleItem, row["visit"])
     if (not original or original.deferred_work_order_id or any(label in (original.schedule_source or "").lower()
@@ -37,11 +36,14 @@ def revision(session, review, data, actor):
     else:
         if row["visits"]:
             raise TerritoryConflict("Check existing visits before scheduling a return.")
-        day = date.fromisoformat(str(data.get("month","")) + "-01")
+        try:
+            day = date.fromisoformat(str(data.get("month",""))+"-01" if monthly else str(data.get("date","")))
+        except ValueError:
+            raise ValueError("Choose the return month or workday for this schedule.") from None
     cutoff = max(review["source"]["date"], original.schedule_date)
-    if (day.replace(day=1) <= cutoff.replace(day=1) or day.replace(day=1) < date.today().replace(day=1)
-            or not run.cycle_start <= day <= run.cycle_end):
-        raise TerritoryConflict("Use a remaining month of this run after the report cutoff.")
+    unit = (lambda d:d.replace(day=1)) if monthly else (lambda d:d)
+    if (unit(day) <= unit(cutoff) or unit(day) < unit(date.today()) or not run.cycle_start <= day <= run.cycle_end):
+        raise TerritoryConflict("Use a remaining period of this run after the report cutoff.")
     owner = session.execute(text("""
         select e.id, e.full_name, e.role, s.assigned_pmt_team_id as team, e.monthly_pmt_store_target as capacity
         from stores s join employees e on e.id=s.assigned_pmt_employee_id
@@ -53,7 +55,10 @@ def revision(session, review, data, actor):
                    or target.rescheduled_from_item_id or any(word in (target.schedule_source or "").lower()
                        for word in ("locked","return","split","carryover","combined"))):
         raise TerritoryConflict("Check target ownership, prior links and visit protections.")
-    from src.react_pmt_guards import draft_coverage, cycle_for
+    from src.react_pmt_guards import bounds, draft_coverage, cycle_for
+    if cycle_for(day) != cycle_for(original.schedule_date):
+        raise TerritoryConflict("Review the outstanding orders in their original release cycle.")
+    start,end = bounds(day)
     if (store,cycle_for(day)) in draft_coverage(session):
         raise TerritoryConflict("Review a competing saved route draft.")
     visits = session.execute(text("""
@@ -65,7 +70,7 @@ def revision(session, review, data, actor):
           and lower(trim(coalesce(r.status,''))) not in
             ('deleted','historical','archived','superseded','snapshot','voided','canceled','cancelled')
         order by i.id
-    """), dict(store=store,owner=owner.id,start=run.cycle_start,end=run.cycle_end)).mappings()
+    """), dict(store=store,owner=owner.id,start=start,end=end)).mappings()
     month = []
     for item in visits:
         if normalize_schedule_status(item.status) in PMT_CANCELED_STATUSES | {"void","voided"}:
@@ -78,6 +83,22 @@ def revision(session, review, data, actor):
     capacity = published_targets(run.notes).get(str(owner.id), run.default_monthly_target or owner.capacity or 10)
     if len(month) + int(not target) > capacity:
         raise TerritoryConflict("This month exceeds the receiver's PMT target.")
+    if not monthly:
+        from functools import partial
+        from src.pmt_planning import limited_workdays, workdays
+        from src.pmt_schedule_reader import read_query
+        from src.react_pmt_guards import other_service_days
+        query = partial(read_query,session=session)
+        first = day.replace(day=1)
+        calendar = limited_workdays(run.schedule_mode,first,owner.id,query=query)
+        dates = calendar[1] if calendar else workdays(first,True,True,owner.id,True,query=query)
+        if day not in dates or (owner.id,day) in other_service_days(session,day,day):
+            raise TerritoryConflict("Choose an available PMT workday without another service assignment.")
+        daily = sum(i.schedule_date==day for i in month)
+        if calendar and daily + int(not target) > calendar[0]:
+            raise TerritoryConflict("The return exceeds the daily stop limit.")
+        if not target and any(i.run==run.id and i.schedule_date>day for i in month):
+            raise TerritoryConflict("Choose a date after the last planned stop to preserve route order.")
     sequence = target.sequence_number if target else 1 + max(
         (i.sequence_number or 0 for i in month if i.run == run.id), default=0)
     proposal = dict(run=run.id, original=original.id, store=row["store"], orders=row["orders"],

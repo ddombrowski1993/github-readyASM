@@ -210,7 +210,7 @@ def manager_checklist(run, source, rows, unmatched, start, end, employee):
                         release=item["release"], wo=item["wo"], equipment=item["equipment"],
                         outcome=item["status"], source=item["source"]))
     context = (f"PMT #{run['id']} · {run['run_name']} · {source['cycle']} · {source['label']} · "
-               f"As of {source['date']} · {source['file']} #{source['id']} uploaded {source['uploaded']} · "
+               f"As of {source['date']} · {source['file']} #{source['id']} uploaded {source['uploaded'].isoformat(timespec='seconds')} · "
                f"Visits {start or run['cycle_start']} to {end or run['cycle_end']} · "
                + (f"Technician #{employee} · Unmatched records available in team report" if employee else
                   "Team · Unmatched orders cover the full release cycle"))
@@ -233,14 +233,15 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
     eligible = {(store, tech) for store, tech, role in assignments if employee_role_matches(role, "PMT")}
     year = int(source["cycle"][:4])
     first_half = source["cycle"].endswith("1")
-    from src.react_pmt_guards import draft_coverage
+    from src.react_pmt_guards import draft_coverage,other_service_days
+    occupied = set() if monthly else other_service_days(session,run["cycle_start"],run["cycle_end"])
     drafts = draft_coverage(session)
     competing = defaultdict(list)
     for visit in session.execute(text("""
         select i.id, i.store_id, i.status, i.schedule_date, r.id as run, r.status as state
         from schedule_items i left join pmt_schedule_runs r on r.id=i.pmt_schedule_run_id
         where i.work_type='PMT' and i.schedule_date between :first and :last
-        and lower(trim(coalesce(r.status,''))) not in ('deleted','archived','historical','snapshot','superseded','voided','cancelled','canceled')
+        and lower(trim(coalesce(r.status,''))) not in ('deleted','archived','historical','snapshot','superseded','void','voided','cancelled','canceled')
     """), {"first": date(year, 1 if first_half else 7, 1),
             "last": date(year, 6, 30) if first_half else date(year, 12, 31)}):
         if normalize_schedule_status(visit.status) not in PMT_CANCELED_STATUSES:
@@ -280,6 +281,8 @@ def dispatch_review(session, run, source, rows, start, end, employee, today):
             reason = "Check competing PMT visit " + ", ".join(f"#{item.id} ({item.state or 'unlinked'})" for item in others)
         if not reason and (row["store_id"], row["employee_id"]) not in eligible:
             reason = "Check active assignment and PMT eligibility"
+        if not reason and (row["employee_id"],day) in occupied:
+            reason = "Check the other service assignment on this date"
         if not reason and not monthly and visit in absent:
             reason = "Check technician availability"
         if not reason and (not row["sequence_number"] or any(period > day.isoformat()[:7] for period in row["releases"])):

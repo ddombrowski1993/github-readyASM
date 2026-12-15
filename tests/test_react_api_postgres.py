@@ -14651,7 +14651,18 @@ def test_filtered_dispatch(api_environment, monkeypatch):
         assert client.get(path + "&employee=1").json()["visits"] == []
         assert client.get(path + "&format=xlsx&review=" + review).status_code == 409
         with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.pmt_schedule_runs set status='Voided' where id=2")
+        assert len(client.get(path).json()["visits"])==1
+        with api_environment.begin() as conn:
             conn.exec_driver_sql("""
+                insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-01-10',1,2,1,'Calibration','Scheduled',false,now(),now())
+            """)
+        assert not client.get(path).json()["visits"]
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                update fp_member.schedule_items set status='Canceled' where work_type='Calibration';
                 update fp_member.schedule_items set status='Superseded' where pmt_schedule_run_id=2;
                 update fp_member.schedule_items set schedule_date='2027-01-07' where store_id=1 and pmt_schedule_run_id=1;
             """)
@@ -14992,7 +15003,11 @@ def test_combined_revision(api_environment):
     check_targeted_revision(api_environment, True)
 
 
-def check_targeted_revision(api_environment, combine):
+def test_dated_return(api_environment):
+    check_targeted_revision(api_environment,False,dated=True)
+
+
+def check_targeted_revision(api_environment, combine, dated=False):
     from starlette.testclient import TestClient
     from src.react_api import create_app
     from openpyxl import load_workbook
@@ -15000,7 +15015,8 @@ def check_targeted_revision(api_environment, combine):
     seed_review(api_environment)
     install_review(api_environment)
     with api_environment.begin() as conn:
-        conn.exec_driver_sql("update fp_member.pmt_schedule_runs set schedule_mode='Monthly store list only' where id=1")
+        conn.execute(text("update fp_member.pmt_schedule_runs set schedule_mode=:mode where id=1"),
+                     {"mode":"Monthly schedule with daily stops" if dated else "Monthly store list only"})
     if combine:
         with api_environment.begin() as conn:
             conn.exec_driver_sql("""
@@ -15021,11 +15037,22 @@ def check_targeted_revision(api_environment, combine):
                 assert client.post(path,json=dict(payload,action="Return")).status_code == 409
             assert client.post(path,json=payload).is_success
         scope = dict(revision=client.get(path).json()["revision"],month="2027-04",store=2)
+        if dated:
+            assert client.post(revision,json=dict(scope,date="2027-04-03")).status_code == 409
+            scope["date"] = "2027-04-05"
+            with api_environment.begin() as conn:
+                conn.exec_driver_sql("""
+                    insert into fp_member.schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                        work_type,status,rain_delay,created_at,updated_at)
+                    values (1,'2027-04-05',1,1,2,'Calibration','Scheduled',false,now(),now())
+                """)
+            assert client.post(revision,json=scope).status_code == 409
+            scope["date"] = "2027-04-06"
         preview = client.post(revision,json=scope).json()
         assert preview.get("proposal",{}).get("orders") == ["PM-2-12"], preview
         approval = dict(scope,confirm=True,signature=preview["signature"])
         with api_environment.begin() as conn:
-            assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 5+int(combine)
+            assert conn.scalar(text("select count(*) from fp_member.schedule_items")) == 5+int(combine)+int(dated)
             conn.exec_driver_sql("update fp_member.stores set assigned_pmt_employee_id=1 where id=2")
         assert client.post(revision,json=approval).status_code == 409
         with api_environment.begin() as conn:
