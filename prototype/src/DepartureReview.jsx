@@ -67,10 +67,21 @@ export default function DepartureReview({ workspace, run, effective, initial, na
     } finally {setBusy(false); setConfirmed(false)}
   }
   const rows = result?.rows || []
-  const covered = rows.filter(r => ['Completed','Already scheduled'].includes(r.state))
-  const shown = rows.filter(row => (!filter || filter === row.state) && (!hide || !covered.includes(row))
-    && (!owner || String(row.owner)===owner) && (!month || row.original.startsWith(month)) && (!plan || String(row.run)===plan)
-    && String(row.store).includes(search.trim()))
+  const cutoff = effective.slice(0,7)
+  function inMonth(row) {
+    const original = row.original.slice(0,7)
+    if (month==='before') return original < cutoff
+    if (month==='current') return original === cutoff
+    if (month==='after') return original > cutoff
+    return !month || month === original
+  }
+  const scoped = rows.filter(row => inMonth(row) && (!owner || String(row.owner)===owner)
+    && (!plan || String(row.run)===plan) && String(row.store).includes(search.trim()))
+  const filtered = scoped.filter(row => !filter || filter === row.state)
+  const covered = new Set(filtered.filter(r => ['Completed','Already scheduled'].includes(r.state)))
+  const shown = hide ? filtered.filter(row=>!covered.has(row)) : filtered
+  const visibleIds = new Set(shown.map(r=>r.id))
+  const hiddenSelected = selected.filter(id=>!visibleIds.has(id)).length
   const people = [...new Map(rows.filter(r=>r.owner).map(r=>[r.owner,r.replacement]))]
   const pageRows = shown.slice((page-1)*25,page*25)
   const eligible = row => row.state==='Ready to schedule' && !protectedIds.includes(row.owner)
@@ -93,15 +104,18 @@ export default function DepartureReview({ workspace, run, effective, initial, na
         {result.backlog && <Backlog rows={result.backlog} navigate={navigate}/>}
         <div className="filterbar">
           {['',...states].map(state => <Button key={state} disabled={busy} aria-pressed={filter===state}
-            onClick={() => {setFilter(state);setHide(false);setPage(1)}}>{state || 'All visits'} · {state ? rows.filter(row => row.state === state).length : rows.length}</Button>)}
+            onClick={() => {setFilter(state);setHide(false);setPage(1)}}>{state || 'All visits'} · {state ? scoped.filter(row => row.state === state).length : scoped.length}</Button>)}
         </div>
         <div className="filterbar">
           <Select label="Current PMT owner" value={owner} onChange={v=>{setOwner(v);setPage(1)}}
             options={[{value:'',label:'All owners'},...people.map(([id,name])=>({value:String(id),label:name}))]}/>
-          <Select label="Original month" value={month} onChange={v=>{setMonth(v);setPage(1)}} options={options('months',rows.map(r=>r.original.slice(0,7)))}/>
+          <Select label="Original month" value={month} onChange={v=>{setMonth(v);setPage(1)}} options={[
+            {value:'',label:'All months'}, {value:'before',label:'Before '+cutoff},
+            {value:'current',label:'Effective month · '+cutoff}, {value:'after',label:'After '+cutoff},
+            ...options('months',rows.map(r=>r.original.slice(0,7))).slice(1)]}/>
           <Select label="Matching run" value={plan} onChange={v=>{setPlan(v);setPage(1)}} options={options('runs',rows.map(r=>String(r.run)))}/>
           <SearchBox placeholder="Find store number…" value={search} onChange={value => {setSearch(value);setPage(1)}}/>
-          <Button onClick={() => {setHide(!hide);setPage(1)}}>{hide ? 'Show excluded' : 'Hide work already covered'} · {covered.length}</Button>
+          <Button onClick={() => {setHide(!hide);setPage(1)}}>{hide ? 'Show excluded' : 'Hide work already covered'} · {covered.size}</Button>
         </div>
         {!preview && <details><summary>Protect receiving technicians · {protectedIds.length}</summary>
           {people.map(([id,name])=><label className="checkbox-row" key={id}><input type="checkbox" checked={protectedIds.includes(id)}
@@ -110,6 +124,9 @@ export default function DepartureReview({ workspace, run, effective, initial, na
               setSelected(selected.filter(v=>!rows.some(r=>r.id===v && r.owner===id)))
             }}/>{name}</label>)}</details>}
         <p>{shown.length} shown · {selected.length} selected across all pages. Filters leave the full cycle checks in place.</p>
+        {hiddenSelected>0 && <p role="status">{hiddenSelected} selected {hiddenSelected===1?'visit':'visits'} outside these filters · Included in preview.
+          <Button disabled={busy} onClick={()=>{setFilter('');setMonth('');setPlan('');setOwner('');setHide(false);setSearch('');setPage(1)}}>Show all reviewed visits</Button>
+        </p>}
         <Grid columns={columns} id="id" rows={pageRows.map(row => ({
           ...row,releases:row.releases.join(', '),orders:row.orders.join(', '), other:row.other.join(' · '),
         }))} action={row => eligible(row) || (row.survivor && !protectedIds.includes(row.owner)) ? <label className="checkbox-row"> <input type="checkbox" disabled={busy || preview}
