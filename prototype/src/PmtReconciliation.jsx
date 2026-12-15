@@ -369,7 +369,7 @@ export default function PmtReconciliation({ workspace, effective, departing, rev
         {comparison && <Panel title="Proposed schedule changes">
           <p>{selection.length} selected · {comparison.compare.filter(row => row.change_status !== 'No change').length} changed or resequenced · {comparison.protected.length} protected PMTs · {comparison.compare.length} rows compared</p>
           <p className="thresholds">{comparison.impact.transferred} transfers · {comparison.impact.rebuilt_rows} rebuilt stops · {comparison.impact.superseded} superseded · {comparison.impact.rebuild_overflow} in overflow</p>
-          <p>Review both technicians’ routes. The rebuild uses current assignments and can change stops you did not select.</p>
+          <p>Review both technicians’ routes. The rebuild can change other stops in the selected release half-year. Visits in other half-years stay unchanged.</p>
           {!!comparison.overlaps.length && <>
             <p role="alert">Resolve schedule and evidence conflicts across the PMT cycle before applying transfers. Completed work stays protected.</p>
             <Grid rows={comparison.overlaps} columns={{ store_number: 'Store', technician: 'Technician',

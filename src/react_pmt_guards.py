@@ -11,6 +11,7 @@ from sqlalchemy import text
 from src.pmt_evidence import cycle_for, group_sources, release_evidence, sources, summarize
 from src.pmt_equipment_review import action_labels, events
 from src.equipment_reporting import store_number
+from src.pmt_schedule_reader import release_bounds as bounds
 from src.pmt_schedule_writes import pmt_new_cycle_conflicts
 from src.react_territories import TerritoryConflict
 
@@ -132,11 +133,6 @@ def route_holds(session, mode, employee, proposed, replaced):
     placements = [(store,employee,day,mode,monthly) for store,day,monthly in proposed]
     issues.extend(f"Store {store} · {issue}" for store,issue in placement_issues(session,placements,replaced))
     return issues
-
-
-def bounds(day):
-    return ((date(day.year,1,1),date(day.year,6,30)) if day.month<=6
-            else (date(day.year,7,1),date(day.year,12,31)))
 
 
 class DraftCoverage:

@@ -1,4 +1,4 @@
-import { visitDate } from './pmtVisitDate'
+import { rebuildDates, visitDate } from './pmtVisitDate'
 import { scheduleReports } from './ScheduleExports'
 import { useEnabled } from './availability'
 import React, { lazy, Suspense, useRef, useState } from 'react'
@@ -183,7 +183,7 @@ function ChangePreviews({ additions, rebuild, moves, open }) {
     </>}
     {rebuild && <>
       <h3>Rebuild · {rebuild.removed.length} leaving the schedule · {rebuild.overflow.length} in overflow</h3>
-      <PreviewGrid id="store_id" rows={rebuild.rows} columns={{ store: 'Store', action: 'Action', previous: 'Current PMT',
+      <PreviewGrid id="store_id" rows={rebuild.rows.map(rebuildDates)} columns={{ store: 'Store', action: 'Action', previous: 'Current PMT',
         was: 'Current date', date: 'Proposed date', position: 'Stop' }} />
       <Button onClick={() => open('rebuild')}>Review rebuild</Button>
     </>}

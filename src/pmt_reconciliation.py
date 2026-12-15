@@ -9,12 +9,12 @@ from sqlalchemy import func, select
 from src.models import Employee, PMTScheduleBacklog, PMTScheduleRun, ScheduleItem, Store, Team
 from src.pmt_carryover import carryover_records, coordinates_available, priority_store_ids
 from src.pmt_planning import (
-    HOME_OPTIONS, PMT_RECOMMENDED_ROUTE, add_months, apply_pmt_rotation_priority, assigned_pmt_store_candidates, month_start,
+    HOME_OPTIONS, PMT_RECOMMENDED_ROUTE, RouteConfigurationError, add_months, apply_pmt_rotation_priority, assigned_pmt_store_candidates, month_start,
     limited_workdays, limited_stop_date, pmt_monthly_routes, pmt_store_history,
 )
 from src.pmt_schedule_exports import canonicalize_pmt_export_draft, pmt_excel_output_rows, safe_sheet_name
 from src.pmt_schedule_reader import (
-    revised_visit_source, PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, PMT_NON_EDITABLE_RUN_STATUSES, pmt_inactive_source,
+    release_bounds, revised_visit_source, PMT_INACTIVE_SOURCES, PMT_SNAPSHOT_SOURCE, PMT_NON_EDITABLE_RUN_STATUSES, pmt_inactive_source,
     PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES, clean, ensure_pmt_schedule_columns, month_label, normalize_schedule_status, to_float,
     pmt_active_item_mask, pmt_canceled_item_mask, pmt_completed_item_mask,
 )
@@ -1039,19 +1039,22 @@ def apply_transfers(session, schedule_item_ids, effective_date, reason="", month
         assigned_employee_id = int(store.assigned_pmt_employee_id) if store and store.assigned_pmt_employee_id else None
         if not assigned_employee_id or item.employee_id == assigned_employee_id:
             continue
-        # A later or earlier cycle still needs its own visit. Keep the legacy
-        # cleanup of out-of-period remnants separate from in-cycle coverage.
-        run = session.get(PMTScheduleRun, item.pmt_schedule_run_id) if item.pmt_schedule_run_id else None
-        coverage = []
-        if run and run.cycle_start <= item.schedule_date <= run.cycle_end:
-            coverage = [
-                ScheduleItem.pmt_schedule_run_id == run.id,
-                ScheduleItem.schedule_date.between(run.cycle_start, run.cycle_end),
-            ]
+        # A single imported run can contain recurring visits in different half-years.
+        run = session.get(PMTScheduleRun, item.pmt_schedule_run_id)
+        first, last = release_bounds(item.schedule_date)
+        if not run or not run.cycle_start <= item.schedule_date <= run.cycle_end:
+            raise RouteConfigurationError(
+                f"Store {store.store_number} is outside its published schedule dates. Review the original visit before transferring."
+            )
+        if max(date.today(), effective_date) > last:
+            raise RouteConfigurationError(
+                f"Store {store.store_number} belongs to an earlier release cycle. Review outstanding orders before scheduling a return."
+            )
         duplicate = session.scalars(
             select(ScheduleItem)
             .where(
-                *coverage,
+                ScheduleItem.pmt_schedule_run_id == run.id,
+                ScheduleItem.schedule_date.between(max(first, run.cycle_start), min(last, run.cycle_end)),
                 ScheduleItem.id != int(item.id),
                 func.upper(func.coalesce(ScheduleItem.work_type, "")).like("%PMT%"),
                 ScheduleItem.store_id == int(item.store_id),
@@ -1101,12 +1104,12 @@ def apply_transfers(session, schedule_item_ids, effective_date, reason="", month
         touched_months.add((assigned_employee_id, month_start(target_schedule_date), item.pmt_schedule_run_id))
         rebalance_start = max(month_start(target_schedule_date), month_start(effective_date))
         for affected_employee_id in [old_employee_id, assigned_employee_id]:
-            rebuild_key = (int(affected_employee_id), item.pmt_schedule_run_id)
+            rebuild_key = (int(affected_employee_id), item.pmt_schedule_run_id, first)
             affected_rebuilds[rebuild_key] = min(affected_rebuilds.get(rebuild_key, rebalance_start), rebalance_start)
     for employee_id, month_value, run_id in touched_months:
-        if (int(employee_id), run_id) not in affected_rebuilds:
+        if (int(employee_id), run_id, release_bounds(month_value)[0]) not in affected_rebuilds:
             resequenced_rows += resequence_pmt_month(session, run_id, employee_id, month_value)
-    for (employee_id, run_id), start_month_value in affected_rebuilds.items():
+    for (employee_id, run_id, _), start_month_value in affected_rebuilds.items():
         result = rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, start_month_value, monthly_target, reason, query=query, workday=workday)
         rebuilt_rows += int(result.get("scheduled", 0))
         rebuild_overflow += int(result.get("overflow", 0))
@@ -1123,7 +1126,7 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
     start_value = month_start(start_month_value)
     if run.cycle_start:
         start_value = max(start_value, month_start(run.cycle_start))
-    cycle_end = run.cycle_end or add_months(start_value, 6) - timedelta(days=1)
+    cycle_end = min(run.cycle_end or date.max, release_bounds(start_value)[1])
     if start_value > cycle_end:
         return {"assigned": 0, "scheduled": 0, "overflow": 0, "created": 0, "updated": 0, "superseded": 0}
     schedule_id = session.scalar(
@@ -1268,6 +1271,22 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
                 if clean(run.schedule_mode) == "Monthly schedule with daily stops":
                     schedule_date = workday(current_month + timedelta(days=(sequence_number - 1)), employee_id=int(employee_id))
                 placements.append((store_id, schedule_date, sequence_number, current_month, keep_item))
+    # The backlog permits one open row per store and technician in a run.
+    # A later half-year must never reuse an earlier outstanding obligation.
+    if not overflow.empty:
+        pending = session.scalars(select(PMTScheduleBacklog).where(
+            PMTScheduleBacklog.pmt_schedule_run_id == int(run_id),
+            PMTScheduleBacklog.employee_id == int(employee_id),
+            PMTScheduleBacklog.store_id.in_(overflow["store_id"].astype(int).tolist()),
+            PMTScheduleBacklog.status == "Not Scheduled",
+        )).all()
+        pending_by_store = {entry.store_id: entry for entry in pending}
+        for entry in pending:
+            if release_bounds(entry.cycle_start) != release_bounds(start_value):
+                raise RouteConfigurationError(
+                    f"Store {session.get(Store, entry.store_id).store_number} already has backlog in another release cycle. "
+                    "Review the outstanding work before rebuilding."
+                )
     if review is not None and not review(placements, overflow, impacted_items, assigned_store_ids):
         return None
     team = pmt_team_for_employee(session, employee)
@@ -1345,12 +1364,7 @@ def rebuild_pmt_employee_from_current_assignments(session, run_id, employee_id, 
             store_id = scalar_int(row.get("store_id"), 0)
             if not store_id:
                 continue
-            existing = session.query(PMTScheduleBacklog).filter(
-                PMTScheduleBacklog.pmt_schedule_run_id == int(run_id),
-                PMTScheduleBacklog.employee_id == int(employee_id),
-                PMTScheduleBacklog.store_id == store_id,
-                PMTScheduleBacklog.status == "Not Scheduled",
-            ).first()
+            existing = pending_by_store.get(store_id)
             backlog = existing or PMTScheduleBacklog(
                 pmt_schedule_run_id=int(run_id),
                 employee_id=int(employee_id),

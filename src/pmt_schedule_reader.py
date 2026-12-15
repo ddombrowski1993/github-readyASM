@@ -1,4 +1,6 @@
 """Current PMT assignment and canonical active schedule readers."""
+from datetime import date
+
 import pandas as pd
 from sqlalchemy import text
 
@@ -7,6 +9,12 @@ from src.scheduler import haversine_miles
 
 
 MONTH_ONLY_SUFFIX = " · Month only"
+
+
+def release_bounds(day):
+    if day.month <= 6:
+        return date(day.year, 1, 1), date(day.year, 6, 30)
+    return date(day.year, 7, 1), date(day.year, 12, 31)
 
 
 def month_only_visit(mode, source):

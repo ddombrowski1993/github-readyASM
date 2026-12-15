@@ -511,15 +511,21 @@ def rebuild(session, run_id, data, actor, *, save):
         raise ValueError("Select a starting month within this cycle.")
     query = partial(reader.read_query, session=session)
     raw = pmt_manage_run_items(run_id, query=query)
-    scope = raw[raw["schedule_date"].between(run.cycle_start, run.cycle_end)]
+    first, last = reader.release_bounds(start)
+    first, last = max(first, run.cycle_start), min(last, run.cycle_end)
+    scope = raw[raw["schedule_date"].between(first, last)]
     if raw.empty:
         raise TerritoryConflict("Rebuilding requires at least one existing schedule record.")
     metrics = technician_schedule_reconciliation(scope, employee, query=query)
     stores = metrics["assigned_df"].set_index("store_id").to_dict("index")
     current = {row["schedule_item_id"]: row for row in json_records(scope[[
         "schedule_item_id", "technician", "schedule_date", "sequence_number", "store_number", "status",
+        "schedule_source",
     ]])}
-    preview = {"counts": {key: value for key, value in metrics.items() if key.endswith("_count")}}
+    for row in current.values():
+        row["month_only"] = reader.month_only_visit(run.schedule_mode, row.pop("schedule_source"))
+    preview = {"first": first.isoformat(), "last": last.isoformat(),
+               "counts": {key: value for key, value in metrics.items() if key.endswith("_count")}}
 
     def review(placements, overflow, affected, assigned):
         if set(stores) != assigned:
@@ -529,7 +535,7 @@ def rebuild(session, run_id, data, actor, *, save):
             raise TerritoryConflict("This rebuild would affect work outside this PMT plan.")
         retained = {item.id for *_, item in placements if item}
         dates = {store: day for store, day, *_ in placements}
-        if any(not run.cycle_start <= day <= run.cycle_end for day in dates.values()):
+        if any(not first <= day <= last for day in dates.values()):
             raise TerritoryConflict("A proposed date falls outside the plan. Review the monthly target.")
         revision, conflicts = guard(session,dates.items())
         proposed = [(stores[store]["store_number"],day,
@@ -539,9 +545,10 @@ def rebuild(session, run_id, data, actor, *, save):
         for item in competing(session,dates,impacted):
             conflicts.append(f"Store {item['store_number']} · {item['schedule_date']} · {item['saved_schedule']}")
         rows = []
-        for store, day, position, _, item in placements:
+        for (store, day, position, _, item), (_, _, monthly) in zip(placements, proposed):
             before = current[item.id] if item else {}
             rows.append({"store": stores[store]["store_number"], "date": day.isoformat(), "position": position,
+                         "month_only": monthly,
                          "previous": before.get("technician"), "was": before.get("schedule_date"),
                          "action": "Create" if not item else "Update" if item.employee_id == employee else "Transfer",
                          "store_id": store, "latitude": stores[store]["latitude"], "longitude": stores[store]["longitude"]})
@@ -578,7 +585,8 @@ def rebuild(session, run_id, data, actor, *, save):
     session.flush()
     actual = session.execute(select(ScheduleItem.store_id, ScheduleItem.schedule_date, ScheduleItem.sequence_number).where(
         ScheduleItem.pmt_schedule_run_id == run_id, ScheduleItem.work_type == "PMT", ScheduleItem.employee_id == employee,
-        ScheduleItem.schedule_date.between(start, run.cycle_end), writes.active_pmt_status_condition(ScheduleItem.status),
+        ScheduleItem.schedule_date.between(start, last),
+        writes.active_pmt_status_condition(ScheduleItem.status),
     )).all()
     expected = [(r["store_id"], date.fromisoformat(r["date"]), r["position"]) for r in preview["rows"]]
     if (sorted(actual) != sorted(expected) or result["overflow"] != len(preview["overflow"])

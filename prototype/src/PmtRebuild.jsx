@@ -1,3 +1,4 @@
+import { rebuildDates, visitDate } from './pmtVisitDate'
 import React, { lazy, Suspense, useState } from 'react'
 import { AlertTriangle, CheckCircle, ClipboardList, MapPin, Store, Users } from 'lucide-react'
 import { Button, Panel, Select, Stat } from './ui'
@@ -54,7 +55,7 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired, ac
     } finally { setBusy(false) }
   }
   return <Panel title="Rebuild from current assignments"
-    subtitle="Recalculate one technician’s route through the end of this cycle. Earlier and completed records are retained.">
+    subtitle="Rebuild from the selected month through June or December, or the plan end if earlier. Other release cycles and completed visits stay unchanged.">
     <div className="filterbar">
       <Select label="Rebuild technician" value={String(form.employee)} disabled={busy}
         options={[...(!form.employee ? [{ value: '', label: 'Choose a technician' }] : []),
@@ -73,7 +74,7 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired, ac
     </Button>
     {error && <p role="alert">{error}</p>}
     {review && <>
-      <h3>Current cycle · {people.get(String(form.employee))}</h3>
+      <h3>{review.first} through {review.last} · {people.get(String(form.employee))}</h3>
       <div className="stats-grid">
         <Stat label="Assigned" value={counts.assigned_count} icon={Store} tone="teal" />
         <Stat label="Active and assigned" value={counts.active_count} icon={ClipboardList} tone="blue" />
@@ -87,14 +88,14 @@ export default function PmtRebuild({ plan, initial, path, onSaved, onExpired, ac
       {!!review.rows.length && <>
         <Button icon={MapPin} onClick={() => setShow(!show)}>{show ? 'Hide rebuilt route' : 'Show rebuilt route'}</Button>
         {show && <Suspense fallback={<Pending />}><GeographicMap title="Rebuilt PMT stop order" describe={describe} numberFor={row => row.position}
-          stores={review.rows.map(row => ({ ...row, id: row.store_id, store_number: row.store }))}
+          stores={review.rows.map(row => ({ ...rebuildDates(row), id: row.store_id, store_number: row.store }))}
           routes={[review.rows.map(row => [row.longitude, row.latitude])]} /></Suspense>}
-        <Grid id="store_id" rows={review.rows} columns={{ store: 'Store', action: 'Action', previous: 'Current PMT',
+        <Grid id="store_id" rows={review.rows.map(rebuildDates)} columns={{ store: 'Store', action: 'Action', previous: 'Current PMT',
           was: 'Current date', date: 'Proposed date', position: 'Stop' }} />
       </>}
       {!!review.removed.length && <>
         <h3>{review.removed.length} active stops leaving the schedule</h3>
-        <Grid id="schedule_item_id" rows={review.removed} columns={{ store_number: 'Store', technician: 'Current PMT',
+        <Grid id="schedule_item_id" rows={review.removed.map(row => ({ ...row, schedule_date: visitDate(row) }))} columns={{ store_number: 'Store', technician: 'Current PMT',
           schedule_date: 'Date', status: 'Current status' }} />
       </>}
       {!!review.overflow.length && <>

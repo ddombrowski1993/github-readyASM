@@ -5027,6 +5027,31 @@ def test_pmt_rebuild_balance(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=1")) == 4
 
 
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("""
+                set local search_path to fp_member;
+                update pmt_schedule_runs set months=12, cycle_end='2027-12-31', schedule_mode='Monthly schedule with dates' where id=1;
+                update schedule_items set schedule_source='Imported · Month only' where id=1;
+                insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2027-07-09',7,1,2,1,'PMT','Scheduled',false,now(),now());
+            """)
+        data["version"] = client.get(base).json()["version"]
+        result = client.post(preview, headers=headers, json=data).json()
+        assert (result["first"], result["last"]) == ("2027-01-01", "2027-06-30")
+        assert result["counts"]["assigned_scheduled_elsewhere_count"] == 1
+        assert [r["month_only"] for r in result["rows"]] == [False, True]
+        assert [r["store_number"] for r in result["removed"]] == ["404"]
+        approved = data | {"signature": result["signature"], "confirm": True}
+        assert client.post(apply, headers=headers, json=approved).is_success
+        with api_environment.connect() as conn:
+            assert conn.scalar(text("""select sequence_number from fp_member.schedule_items
+                where pmt_schedule_run_id=1 and store_id=1 and status='Scheduled' and schedule_date='2027-07-09'""")) == 7
+        later = data | {"start":"2027-07", "version":client.get(base).json()["version"]}
+        blocked = client.post(preview, headers=headers, json=later)
+        assert blocked.status_code in (400,409) and "303 already has backlog" in blocked.json()["error"]
+
+
 def test_pmt_rotation_and_completion(api_environment):
     from openpyxl import load_workbook
     from starlette.testclient import TestClient
@@ -6442,7 +6467,7 @@ def test_pmt_transfer_preserves_other_cycles(api_environment):
     with api_environment.begin() as conn:
         conn.exec_driver_sql("SET LOCAL search_path TO fp_member")
         conn.exec_driver_sql("""
-            update pmt_schedule_runs set cycle_start='2035-01-01', cycle_end='2035-06-30' where id=1;
+            update pmt_schedule_runs set cycle_start='2035-01-01', cycle_end='2035-12-31', months=12 where id=1;
             update schedule_items set schedule_date='2035-01-08' where id=1;
             update stores set assigned_pmt_employee_id=2 where id=1;
             insert into pmt_schedule_runs (run_name, cycle_start, cycle_end, months, default_monthly_target,
@@ -6451,7 +6476,8 @@ def test_pmt_transfer_preserves_other_cycles(api_environment):
                    ('Later','2036-01-01','2036-06-30',6,4,'Published',now(),now());
             insert into schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
                                         pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
-            values (1,'2034-01-03',1,1,2,3,'PMT','Scheduled',false,now(),now()),
+            values (1,'2035-07-09',7,1,2,1,'PMT','Scheduled',false,now(),now()),
+                   (1,'2034-01-03',1,1,2,3,'PMT','Scheduled',false,now(),now()),
                    (1,'2036-01-07',1,1,2,4,'PMT','Scheduled',false,now(),now());
         """)
 
@@ -6460,7 +6486,7 @@ def test_pmt_transfer_preserves_other_cycles(api_environment):
             return conn.execute(text("""
                 select pmt_schedule_run_id, employee_id, schedule_date from fp_member.schedule_items
                 where store_id=1 and status='Scheduled' and pmt_schedule_run_id in (1,3,4)
-                order by pmt_schedule_run_id
+                order by pmt_schedule_run_id, schedule_date
             """)).all()
 
     with TestClient(create_app(), base_url=origin) as client:
@@ -6486,7 +6512,8 @@ def test_pmt_transfer_preserves_other_cycles(api_environment):
         assert compare(apply=True, signature=preview["signature"]).json() == preview["impact"]
         current, *other = visits()
         assert current[:2] == (1, 2) and date(2035, 1, 1) <= current[2] <= date(2035, 6, 30)
-        assert other == before[1:] and len(other) == 2
+        assert other == before[1:] and len(other) == 3
+        assert other[0] == (1, 2, date(2035, 7, 9))
 
 
 @pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright Chromium")
@@ -6631,12 +6658,24 @@ def test_pmt_transfer_projection(api_environment, monkeypatch):
             assert compare(apply=True, signature="a" * 64).status_code == 503
             assert state() == before
         assert client.get(base, params=params).json()["preview_available"] is True
+        # A 2035 H2 visit cannot retire a 2034 H2 record outside this run.
+        held = compare()
+        assert held.status_code == 409 and "505 is outside" in held.json()["error"]
+        assert state() == before
+        with api_environment.begin() as conn:
+            conn.execute(text("update fp_member.schedule_items set schedule_date='2035-01-09' where id=2"))
+            conn.execute(text("""
+                insert into fp_member.schedule_items (schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                    pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+                values (1,'2035-03-12',1,5,2,1,'PMT','Scheduled',false,now(),now())
+            """))
+        before = state()
         preview = compare().json()
         assert preview["impact"]["transferred"] == 1 and preview["impact"]["superseded"] == 1
         assert preview["impact"]["rebuild_overflow"] == 1
         assert [row["store_number"] for row in preview["overflow"]] == ["404"]
         assert {row["store_number"] for row in preview["compare"] if row["change_status"] == "Added by rebuild"} == {
-            "202", "303", "505"}
+            "202", "303"}
         assert any(row["store_number"] == "505" and row["change_status"] == "Removed from active route"
                    for row in preview["compare"])
         assert {row["technician"] for row in preview["new_schedule"]} == {"Field Technician", "Second PMT"}
