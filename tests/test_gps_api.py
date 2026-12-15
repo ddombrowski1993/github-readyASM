@@ -1,6 +1,7 @@
 """Exercise GPS through the real role, transaction, report and download paths."""
 
 import json
+import os
 from io import BytesIO
 from pathlib import Path
 
@@ -202,6 +203,26 @@ def test_periods_access_and_files(api_environment):
             )
 
 
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_equipment_gps_browser(api_environment, monkeypatch):
+    migrate(api_environment)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        seed(client)
+        login(client, "member")
+        path = BASE + "equipment/1/team/trend"
+        scope = dict(technician="Field Technician", months=3)
+        assert ok(client.get(path,params=scope))["travel_employee"] == 1
+        monkeypatch.setenv("FIELD_PLANNER_GPS_TREND_FIXTURE","1")
+        run_browser_workflow(monkeypatch, "equipment_trend.cjs")
+        with api_environment.begin() as conn:
+            conn.execute(text("update public.app_metadata set metadata_value=:v where metadata_key='hybrid.modules'"),
+                         {"v":'{"GPS Activity & Store Visits":false}'})
+        assert "travel_employee" not in ok(client.get(path,params=scope))
+        assert client.post(GPS+"report",json={"filters":FILTERS,"tables":{"gps.history":1}}).status_code==403
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
 def test_gps_browser(api_environment, monkeypatch):
     from src import store_addresses
     with api_environment.begin() as connection:

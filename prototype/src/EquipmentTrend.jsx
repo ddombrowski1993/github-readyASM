@@ -1,8 +1,11 @@
-import React, {useState} from 'react'
+import React, {lazy, Suspense, useState} from 'react'
+import {useEnabled} from './availability'
 import {Button, Select} from './ui'
 import {Pending, useResource} from './live'
 import {Grid, Pager, EquipmentDownloads} from './workflows'
 import SectionActions from './SectionActions'
+
+const Travel = lazy(()=>import('./GpsActivity').then(module=>({default:module.TechnicianTravel})))
 
 function Orders({query,onExpired}) {
   const [page,setPage] = useState(1)
@@ -16,7 +19,9 @@ function Orders({query,onExpired}) {
   </>
 }
 
-export default function EquipmentTrend({path,filters,name,population,onExpired,cutoff}) {
+export default function EquipmentTrend({workspace,path,filters,name,population,onExpired,cutoff}) {
+  const enabled = useEnabled()
+  const [travel,showTravel] = useState(false)
   const [months,setMonths] = useState('6')
   const [from,start] = useState(cutoff.slice(0,4)+'-01')
   const [to,end] = useState(cutoff.slice(0,7))
@@ -44,6 +49,11 @@ export default function EquipmentTrend({path,filters,name,population,onExpired,c
         added:'Added',removed:'Removed',note:'Comparison',file:'File',as_of:'Through'}}
         action={r=>r.orders?<Button onClick={()=>open(detail===r.snapshot?null:r.snapshot)}>{detail===r.snapshot?'Close month':'Orders · '+r.month}</Button>:'—'} />
       <EquipmentDownloads query={query} parts={data.parts} label="technician trend"/>
+      {enabled('GPS Activity & Store Visits') && data.travel_employee && <>
+        <Button aria-expanded={travel} onClick={()=>showTravel(!travel)}>{travel?'Hide GPS travel':'Show GPS travel'}</Button>
+        {travel && <Suspense fallback={<Pending/>}><Travel key={query} workspace={workspace} onExpired={onExpired}
+          employee={String(data.travel_employee)} first={data.rows[0].month} last={data.rows.at(-1).month} cutoff={cutoff}/></Suspense>}
+      </>}
       {selected && <><h4>{selected.month} · {selected.file}</h4>
         <Orders key={selected.snapshot} query={query+'&detail_month='+selected.month+'&detail_snapshot='+selected.snapshot} onExpired={onExpired}/></>}
     </>}

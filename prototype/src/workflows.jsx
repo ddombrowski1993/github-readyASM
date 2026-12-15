@@ -1714,7 +1714,7 @@ export function EquipmentReporting({ workspace, onExpired, initial, rememberView
         onExpired={onExpired} onSaved={() => setReferenceRevision(value => value + 1)} />
       <ReportingSchedule.Provider value={[byCycle[snapshot.cycle] || '', value =>
         setByCycle(previous => ({ ...previous, [snapshot.cycle]: value }))]}>
-        <EquipmentSnapshot navigate={enabled('Published schedules') ? navigate : null} imported={receipt?.id === snapshot.id} referenceRevision={referenceRevision} key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data}
+        <EquipmentSnapshot workspace={workspace} navigate={enabled('Published schedules') ? navigate : null} imported={receipt?.id === snapshot.id} referenceRevision={referenceRevision} key={snapshot.id + ':' + settingsRevision} base={base} snapshot={snapshot} snapshots={data}
           onExpired={onExpired} initial={preset} rememberView={rememberView} />
       </ReportingSchedule.Provider>
     </> : selected && data.length ? <>
@@ -1850,7 +1850,7 @@ function useSectionLoad(activation, loaded = false) {
   return state
 }
 
-function EquipmentSnapshot({ navigate, imported, referenceRevision, base, snapshot, snapshots, onExpired, initial, rememberView }) {
+function EquipmentSnapshot({ workspace, navigate, imported, referenceRevision, base, snapshot, snapshots, onExpired, initial, rememberView }) {
   const [jump, setJump] = useState(null)
   const landing = useRef(Object.hasOwn(equipmentSections,initial?.view) ? initial.view : '')
   function visit(section) {
@@ -2009,7 +2009,7 @@ function EquipmentSnapshot({ navigate, imported, referenceRevision, base, snapsh
     <EquipmentHierarchy hierarchy={data.hierarchy} thresholds={data.thresholds} selectedAsm={filters.asm}
       onScope={scope => selectScope({ ...scope, equipment: filters.equipment, status: filters.status })} />
     <details id="equipment-team" className="panel"><summary>Equipment team and technician analysis</summary>
-      <EquipmentTeam cutoff={snapshot.date} activation={jump?.section === 'team' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/team'} filters={scheduleFilters}
+      <EquipmentTeam workspace={workspace} cutoff={snapshot.date} activation={jump?.section === 'team' ? jump : null} key={JSON.stringify(scheduleFilters)} path={base + '/' + snapshot.id + '/team'} filters={scheduleFilters}
         thresholds={data.thresholds} onExpired={onExpired} onStore={lookup}
         onReport={(technician, source) => {
           setReportPreset(previous => ({ technician, source, revision: (previous?.revision ?? 0) + 1 }))
@@ -2163,7 +2163,7 @@ const monthlyFields = {
   completion: 'Work-order completion', store_completion: 'Store completion',
 }
 
-function EquipmentTeam({ cutoff, activation, path, filters, thresholds, onExpired, onStore, onReport }) {
+function EquipmentTeam({ workspace, cutoff, activation, path, filters, thresholds, onExpired, onStore, onReport }) {
   const [opened, setOpened] = useSectionLoad(activation)
   const [settings, setSettings] = useState({ population: '', view: 'All', rank: 'Highest completion',
     technician: '', mode: 'All', store: '' })
@@ -2284,7 +2284,7 @@ function EquipmentTeam({ cutoff, activation, path, filters, thresholds, onExpire
       </div>
       {data.detail && <>
         <Button aria-expanded={trend} onClick={()=>showTrend(!trend)}>Trend</Button>
-        {trend && <Suspense fallback={<Pending/>}><EquipmentTrend key={settings.technician+settings.population}
+        {trend && <Suspense fallback={<Pending/>}><EquipmentTrend workspace={workspace} key={settings.technician+settings.population}
           path={path} name={settings.technician} population={settings.population} filters={filters} cutoff={cutoff} onExpired={onExpired}/></Suspense>}
         <p>{data.detail.totals.total} work orders · {data.detail.totals.open} open · {percent(data.detail.totals.completion)} complete</p>
         <div className="stats-grid">

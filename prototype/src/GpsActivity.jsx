@@ -123,7 +123,7 @@ function VisitEvidence({filters,base,workspace,config,go,change,refresh}) {
   return <Report id="timeline" table={state.table} page={setPage} evidence {...{workspace,base,config,filters,go,change,refresh}}/>
 }
 
-function Report({id,table,config,filters,workspace,base,refresh,change,go,page,tab,evidence}){
+function Report({readOnly=false,id,table,config,filters,workspace,base,refresh,change,go,page,tab,evidence}){
   const {rows,total,limit}=table
   const [detail,set]=useState(null)
   const editorRef=React.useRef(null)
@@ -177,7 +177,7 @@ function Report({id,table,config,filters,workspace,base,refresh,change,go,page,t
         <Facts values={{['Assigned '+filters.service]:detail.assignee,'Visiting technician':detail.employee,
           Arrival:detail.start,Departure:detail.end,'Minutes at location':detail.minutes,Schedule:detail.schedule,
           Match:detail.match,Reason:detail.match_reason,'Distance to store (m)':detail.match_meters}}/>}
-        {config.management&&['unclassified','unresolved'].includes(detail.category)&&detail.location!=='Unidentified location'&&
+        {!readOnly&&config.management&&['unclassified','unresolved'].includes(detail.category)&&detail.location!=='Unidentified location'&&
           <Button onClick={()=>go(8,{},detail.location)}>Identify this location</Button>}</>}
       <details open={!detail.location}><summary>All fields and available coordinates</summary><Facts values={detail}/></details>
       {(visits||id==='timeline') && <SectionActions workspace={workspace} title="Selected activity"
@@ -288,6 +288,56 @@ function Compare({filters,change}){
     <Button disabled={!range.compare_start||range.compare_end<range.compare_start} onClick={()=>change(range)}>Compare periods</Button>
     <Button onClick={()=>change({compare_start:'',compare_end:''})}>Clear comparison</Button>
   </details>
+}
+
+export function TechnicianTravel({workspace,employee,first,last,cutoff,onExpired}){
+  const base='workspaces/'+workspace+'/gps/'
+  const {data:config,error}=useResource(base+'options',onExpired)
+  const [chosen,choose]=useState('')
+  if(!config)return <Pending error={error}/>
+  const profiles=Object.entries(config.profiles||{})
+  if(!profiles.length)return <p>No GPS reports are available for this workspace.</p>
+  const person=config.employees.find(row=>String(row.id)===employee)
+  if(!person)return <p>GPS technician unavailable. Refresh the equipment trend.</p>
+  const profile=chosen || (profiles.length===1?profiles[0][0]:'')
+  const [year,month]=last.split('-').map(Number)
+  const end=last===cutoff.slice(0,7)?cutoff:new Date(Date.UTC(year,month,0)).toISOString().slice(0,10)
+  return <div className="gps">
+    <h4>GPS travel · {person.name} · #{employee}</h4>
+    <p>Current directory match. GPS covers this technician’s recorded activity across all locations, independent of equipment filters.
+      Driving share divides included travel by measured travel and stops. Mileage provides context. Check coverage before comparing months.</p>
+    <Select label="GPS travel source" value={profile} onChange={choose}
+      options={[{value:'',label:'Choose a source'},...profiles.map(([value,p])=>({value,label:p.timezone+' · Imports '+p.imports.join(', ')}))]}/>
+    {profile && <TravelReports key={profile} {...{base,workspace,config,onExpired}}
+      initial={{profile,employee_id:employee,start:first+'-01',end,service:'PMT'}}/>}
+  </div>
+}
+
+function TravelReports({base,workspace,config,onExpired,initial}){
+  const [view,set]=useState({id:'gps.history',filters:initial,page:1})
+  const [history,save]=useState([])
+  const [state,update]=useState({})
+  const {id,filters,page}=view
+  const request=JSON.stringify({filters,tables:{[id]:page}})
+  useEffect(()=>{
+    const controller=new AbortController()
+    api(base+'report',{method:'POST',headers:{'Content-Type':'application/json'},body:request,signal:controller.signal})
+      .then(data=>{if(!controller.signal.aborted)update({request,data})})
+      .catch(e=>{if(!controller.signal.aborted){if(e.status===401)onExpired();else update({request,error:e.message})}})
+    return ()=>controller.abort()
+  },[base,request,onExpired])
+  function go(tab,patch){
+    save([...history,view])
+    set({id:id==='gps.history'?'gps.daily_activity':'timeline',filters:{...initial,...patch},page:1})
+  }
+  const data=state.request===request && state.data
+  return <>
+    {!!history.length && <Button onClick={()=>{set(history.at(-1));save(history.slice(0,-1))}}>
+      {id==='timeline'?'Back to GPS days':'Back to GPS months'}</Button>}
+    {data?<Report readOnly key={request} {...{workspace,config,base,id,go}} table={data.tables[id]}
+      filters={{...filters,revision:data.revision}} page={page=>set({...view,page})}
+      change={patch=>set({...view,filters:{...filters,...patch},page:1})}/>:<Pending error={state.request===request && state.error}/>}
+  </>
 }
 
 export default function GpsActivity({workspace,name,onExpired,initial}){

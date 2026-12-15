@@ -3981,7 +3981,7 @@ def equipment_trend(request):
         if not selected:
             raise ApiError(404, "Reporting snapshot not found.")
         try:
-            context, rows, tables = history(session, snapshots, selected, params)
+            context, rows, tables, employee = history(session, snapshots, selected, params)
         except ValueError as error:
             raise ApiError(400, str(error)) from None
     detail = "detail_month" in params
@@ -3996,7 +3996,10 @@ def equipment_trend(request):
     if detail:
         _, page = search_params(request)
         rows = rows[workflows._report_slice(page)]
-    return safe_json(dict(context=context,rows=rows,parts=parts))
+    result = dict(context=context, rows=rows, parts=parts)
+    if employee and request.state.modules[modules.GPS]:
+        result["travel_employee"] = employee
+    return safe_json(result)
 
 
 def equipment_team(request):

@@ -87,6 +87,7 @@ def history(session, snapshots, selected, params):
     if detail is not None and not any(month_label(i) == detail for i in monthly if start <= i <= finish):
         raise ValueError("Select a month with a report in the trend period.")
     rows = []
+    employees = set()
     previous = None
     for index in range(start,finish+1):
         if detail is not None and month_label(index) != detail:
@@ -112,7 +113,8 @@ def history(session, snapshots, selected, params):
         individual, states, identities, records, incomplete = observed
         if detail is not None:
             context += f" · {detail} · {source['file']} #{source['id']} · As of {day.isoformat()}"
-            return context, records, {"Monthly orders":pd.DataFrame(records)}
+            return context, records, {"Monthly orders":pd.DataFrame(records)}, None
+        employees.update(int(v) if pd.notna(v) else None for v in individual.directory_id.unique())
         total = metrics.totals(individual)
         eligible = set(identities)
         uncertain = "Check evidence" in states.values() or any(not all(value) for value in identities.values())
@@ -137,4 +139,8 @@ def history(session, snapshots, selected, params):
                 row.update(change_pp=round(rate-previous[2],2),note="Same eligible orders")
         previous = cycle, identities, rate if coverage == "Month end" else None, uncertain
     context += " · Order % = closed / eligible. Complete stores require all eligible orders across assignees."
-    return context, rows, {"Monthly observations":pd.DataFrame(rows)}
+    employee = next(iter(employees)) if len(employees) == 1 else None
+    observations = pd.DataFrame(rows)
+    # The equipment Excel and PDF renderers format completion as a fraction.
+    observations["completion"] = pd.to_numeric(observations["completion"]) / 100
+    return context, rows, {"Monthly observations":observations}, employee

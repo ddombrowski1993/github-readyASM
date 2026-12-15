@@ -15812,7 +15812,15 @@ def test_equipment_monthly_trend(api_environment):
             assert len(client.get(path,params=dict(scope,months=months)).json()["rows"]) == months
         export = dict(scope,format="xlsx",review=data["parts"]["review"])
         book = load_workbook(BytesIO(client.get(path,params=export).content))
-        assert "2027-02" in list(book["Monthly observations"].values)[6]
+        sheet = book["Monthly observations"]
+        assert "2027-02" in list(sheet.values)[6]
+        percent = next(c.column for c in sheet[5] if c.value=="Completion %")
+        assert sheet.cell(6,percent).value == .5 and sheet.cell(6,percent).number_format == "0.0%"
+        assert sheet.cell(7,percent).value == 1 and sheet.cell(8,percent).value is None
+        from pypdf import PdfReader
+        pages = PdfReader(BytesIO(client.get(path,params=dict(export,format="pdf")).content)).pages
+        pdf_text = " ".join(p.extract_text() for p in pages)
+        assert "50.0%" in pdf_text and "100.0%" in pdf_text and "5000.0%" not in pdf_text
         assert client.get(path,params=dict(export,technician="Unknown")).status_code == 409
         detail = dict(scope,detail_month="2027-02",detail_snapshot=2)
         assert client.get(path,params=dict(detail,detail_snapshot=3)).status_code==400
@@ -15847,7 +15855,6 @@ def test_equipment_monthly_trend(api_environment):
         records = list(book["Monthly orders"].values)[5:]
         assert len(records)==27 and all(r[-1]=="Partly complete" for r in records)
         assert all("Second PMT" not in row for row in records)
-        from pypdf import PdfReader
         pdf = client.get(path,params=dict(download,format="pdf"))
         pages = " ".join(p.extract_text() for p in PdfReader(BytesIO(pdf.content)).pages)
         assert "extra-25" in pages and "extra-26" not in pages
