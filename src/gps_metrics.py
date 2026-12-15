@@ -59,7 +59,8 @@ DEFINITIONS = {
     "gps.mileage": "Reported distance is attributed to trip departure date without proration. Average per visit "
     "uses qualifying arrivals. Commute exclusions require direct home and confirmed work endpoints.",
     "gps.schedule_comparison": "Unique scheduled stores with measured qualifying presence in the applicable "
-    "published window divided by unique scheduled stores. Service completion is independent.",
+    "published window divided by unique scheduled stores. Coverage counts declared days in the selected "
+    "range for the scheduled technician or team against the full window. Service completion is independent.",
     "gps.missing_dates": "Expected work and expected driving differ. Only a covered day with a known vehicle "
     "and expected driving can trigger a no-activity review. GPS does not establish absence.",
     "gps.review_flags": "Configured limits and evidence gaps suggest review. They do not establish misconduct.",
@@ -1062,8 +1063,9 @@ def analyze(
     stores = [r for r in details if r["store_id"] is not None]
     others = [r for r in details if r["store_id"] is None and r["category"] != "home"]
     reports = _daily_tables(daily)
+    schedule_coverage = _schedule_coverage(days) if schedules else {}
     overview, evidence = _summary(
-        first, last, zone, events, visits, daily, assignments, schedules, rules, today, version
+        first, last, zone, events, visits, daily, assignments, schedules, rules, today, version, schedule_coverage
     )
     presence = defaultdict(list)
     for event in events:
@@ -1082,7 +1084,7 @@ def analyze(
             (
                 overview
                 if (a, b) == (first, last)
-                else _summary(a, b, zone, events, visits, daily, assignments, schedules, rules, today, version)[0]
+                else _summary(a, b, zone, events, visits, daily, assignments, schedules, rules, today, version, schedule_coverage)[0]
             )
             for a, b in _periods(first, last, name == "monthly")
         ]
@@ -1105,6 +1107,7 @@ def analyze(
             rules,
             today,
             version,
+            _schedule_coverage(dates) if assigned else {},
         )[0]
         result.update(
             _pick(dates[0], "employee", "employee_id", "team_id"), vehicle=_joined(d["vehicle"] for d in dates)
@@ -1142,9 +1145,23 @@ def analyze(
     return reports
 
 
-def _evidence(schedules, visits, first, last, zone, rules, today, daily):
+def _schedule_coverage(days):
+    """Index declared coverage independently for each eligible assignment scope."""
+    index = defaultdict(dict)
+    for row in days:
+        day = str(row["date"])
+        scopes = [("all", None)]
+        for field in ("employee_id", "team_id"):
+            if row.get(field) is not None:
+                scopes.append((field, row[field]))
+        for scope in scopes:
+            dates = index[scope]
+            dates[day] = dates.get(day, True) and row.get("covered") is True
+    return {scope: {day for day, complete in dates.items() if complete} for scope, dates in index.items()}
+
+
+def _evidence(schedules, visits, first, last, zone, rules, today, coverage):
     by_store = _index(visits, lambda v: v["events"][0].get("store_id"))
-    covered = {r["date"] for r in daily if r["covered"]}
     threshold = rules.get("qualifying")
     rows = []
     for store, entries in schedules.items():
@@ -1166,13 +1183,18 @@ def _evidence(schedules, visits, first, last, zone, rules, today, daily):
                 measured.append(minutes)
                 if threshold is not None and minutes is not None and minutes >= threshold and not missing:
                     qualifying.append(visit["session_id"])
+            scopes = [(field, item[field]) for field in ("employee_id", "team_id") if item.get(field) is not None]
+            eligible = [coverage.get(scope, ()) for scope in scopes or [("all", None)]]
+            window_days = (end - start).days + 1
+            covered_days = sum(all(str(d) in dates for dates in eligible)
+                               for d in _dates(max(first, start), min(last, end)))
             if qualifying:
                 status = "Qualifying evidence"
             elif threshold is None:
                 status = "Qualification rule disabled"
             elif end >= today:
                 status = "Pending scheduled work"
-            elif incomplete or not all(str(d) in covered for d in _dates(start, end)):
+            elif incomplete or covered_days < window_days:
                 status = "Evidence coverage insufficient"
             else:
                 status = "No qualifying evidence"
@@ -1181,6 +1203,9 @@ def _evidence(schedules, visits, first, last, zone, rules, today, daily):
                     item,
                     evidence=status,
                     status=status,
+                    window_days=window_days,
+                    covered_days=covered_days,
+                    coverage=f"{covered_days} of {window_days} days" + (" · Unknown visit duration" if incomplete else ""),
                     qualifying_sessions=len(qualifying) if threshold is not None else None,
                     session_ids=_joined(qualifying),
                     minutes=_stat(measured),
@@ -1191,7 +1216,7 @@ def _evidence(schedules, visits, first, last, zone, rules, today, daily):
     return rows
 
 
-def _summary(first, last, zone, events, visits, daily, assignments, schedules, rules, today, version):
+def _summary(first, last, zone, events, visits, daily, assignments, schedules, rules, today, version, schedule_coverage):
     left, right = _window(first, last, zone)
     daily = [r for r in daily if str(first) <= r["date"] <= str(last)]
     active = [e for e in events if _intersects(e, left, right)]
@@ -1208,7 +1233,7 @@ def _summary(first, last, zone, events, visits, daily, assignments, schedules, r
     if len(valid) != observed:
         stats["denominator_basis"] = "Available days with a measured denominator" if valid else "Unavailable"
     metrics = _store_metrics(stores, rules)
-    evidence = _evidence(schedules, included, first, last, zone, rules, today, daily)
+    evidence = _evidence(schedules, included, first, last, zone, rules, today, schedule_coverage)
     scheduled = {s["store_id"] for s in evidence}
     seen = {s["store_id"] for s in evidence if s["qualifying_sessions"]}
     summary = dict(

@@ -164,6 +164,14 @@ def _select(filters, name, choices):
     return int(key)
 
 
+EVIDENCE_FILTERS = {
+    "unmatched": "No qualifying evidence",
+    "missing": "Evidence coverage insufficient",
+    "matched": "Qualifying evidence",
+    "pending": "Pending scheduled work",
+}
+
+
 def _validate(filters):
     allowed = {
         "start",
@@ -212,7 +220,7 @@ def _validate(filters):
         raise ValueError("Choose a duration in minutes.")
     if filters.get("timeline_kind") not in (None, "", "travel", "stop", "idle"):
         raise ValueError("Choose an activity type.")
-    if filters.get("evidence_filter") not in (None, "", "unmatched", "missing", "matched", "pending"):
+    if filters.get("evidence_filter") not in (None, "", *EVIDENCE_FILTERS):
         raise ValueError("Choose a GPS evidence filter.")
     if filters.get("service", "PMT") not in context.SERVICES:
         raise ValueError("Choose a service comparison.")
@@ -653,8 +661,7 @@ def visible_rows(results, key, filters, manager, employee=False):
     if key == "gps.schedule_comparison" and filters.get("store"):
         rows = [r for r in rows if str(r.get("store_number") or "") == str(filters["store"])]
     if key == "gps.schedule_comparison" and filters.get("evidence_filter"):
-        status = {"unmatched":"No qualifying evidence", "missing":"Evidence coverage insufficient",
-                  "matched":"Qualifying evidence", "pending":"Pending scheduled work"}[filters["evidence_filter"]]
+        status = EVIDENCE_FILTERS[filters["evidence_filter"]]
         rows = [r for r in rows if r["evidence"] == status]
     if key in (
         "store_subjects",
@@ -843,6 +850,8 @@ def export_sections(session, actor, filters, ids, audience, modules):
                     definition += " · " + field.replace("_", " ").title() + " " + str(filters[field])
                     if field == "duration_band":
                         definition += " minutes"
+        if key == "gps.schedule_comparison" and filters.get("evidence_filter"):
+            definition += " · Selected evidence filter · " + EVIDENCE_FILTERS[filters["evidence_filter"]]
         table = export_table(title, rows, metadata, definition)
         if key == "timeline" and not employee:
             table["visual"] = "stops"

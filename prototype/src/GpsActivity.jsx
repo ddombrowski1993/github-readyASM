@@ -34,7 +34,7 @@ const cards=[
   ['Time and distance',{store_minutes:2,travel_minutes:5,travel_percent:5,idle_minutes:5,miles:5,miles_per_day:5,average_span_minutes:1}],
   ['Assignment and schedule',{assigned_stores:4,other_technician_stores:4,scheduled_stores:4,schedule_percent:4}],
 ]
-const columnNames={travel_percent:'Driving share',travel_ratio_minutes:'Included travel (min)',denominator_minutes:'Measured (min)',driving_target:'PMT range',assignee:'Assigned to',employee:'Visiting technician',match_meters:'Distance to store (m)',match:'Store match',minutes:'Duration (min)',address_status:'Address source',location:'Location',travel_minutes:'Travel (min)',store_minutes:'Store time (min)',idle_minutes:'Idle (min)'}
+const columnNames={threshold_minutes:'Minimum visit (min)',window_days:'Days in window',travel_percent:'Driving share',travel_ratio_minutes:'Included travel (min)',denominator_minutes:'Measured (min)',driving_target:'PMT range',assignee:'Assigned to',employee:'Visiting technician',match_meters:'Distance to store (m)',match:'Store match',minutes:'Duration (min)',address_status:'Address source',location:'Location',travel_minutes:'Travel (min)',store_minutes:'Store time (min)',idle_minutes:'Idle (min)'}
 const primary='date weekday start end number employee vehicle store_number location address address_status match match_meters assignee schedule kind minutes miles idle_minutes travel_minutes store_minutes span_minutes travel_percent visits repeat_visits main_store concentration_percent assignment schedule status rule finding severity evidence coverage state'.split(' ')
 const dayStats=['miles','travel_percent','store_minutes','concentration_percent','average_minutes','median_minutes','idle_minutes','schedule_percent','span_minutes','visits','assigned_visits','other_technician_visits','scheduled_visits','outside_schedule','repeat_visits','short_visits','supply_stops','review_days']
 const colors={'Within configured range':'green','Review suggested':'orange','Outside configured range':'red','Insufficient data or not applicable':'gray'}
@@ -182,6 +182,7 @@ function Report({readOnly=false,pendingStop,id,table,config,filters,workspace,ba
   const [expanded,expand]=useState(false)
   const priority={
     comparison:'employee vehicle travel_percent driving_target travel_ratio_minutes denominator_minutes omitted_travel_days miles unique_stores visits coverage',
+    'gps.schedule_comparison':'store_number assignee evidence coverage threshold_minutes minutes qualifying_sessions start end completion order service',
     'gps.history':'start end travel_percent travel_ratio_minutes denominator_minutes driving_target miles unique_stores coverage',
     timeline:'number kind start end minutes miles excluded location address employee vehicle match match_meters',
     'gps.visit_details':'location address start end minutes employee assignee schedule match match_meters address_status vehicle',
@@ -298,8 +299,8 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
     <div className="gps-warning"><strong>Data coverage</strong> · {data.warning}
       <details><summary>Report settings and sources</summary><small>{data.version}</small><Button onClick={()=>{refresh();repeat(retry+1)}}>Refresh report</Button></details></div>
     {[2,4].includes(tab) && filters.schedule && <TaskPanel title="Scheduled visit evidence"
-      help="Choose a published schedule, then select No qualifying evidence to find stops without a qualifying session during covered dates. Review missing coverage separately. GPS does not certify service.">
-      <p>{data.version.split(' · ')[0]} · Verify ambiguous matches. Visit duration follows the configured qualification rule.</p>
+      help="Choose a published schedule, then select No qualifying evidence to find stops without a qualifying session during covered dates. PMT checks the scheduled month. BET and Calibration check the scheduled day. A shorter date selection, a gap for the assignee or an unknown visit duration can leave insufficient coverage. For example, 20 of 30 days cannot rule out a visit on the other ten. GPS does not certify service or attendance.">
+      <p>{data.version.split(' · ')[0]} · Review ambiguous matches. A visit must meet the minimum duration in one session. GPS alone cannot establish service, attendance or misconduct.</p>
       <Select label="Schedule evidence" value={filters.evidence_filter||''} onChange={evidence_filter=>change({evidence_filter})}
         options={[{value:'',label:'All scheduled visits'},{value:'unmatched',label:'No qualifying evidence'},
           {value:'missing',label:'Insufficient coverage'},{value:'matched',label:'Qualifying evidence'},{value:'pending',label:'Pending work'}]} />

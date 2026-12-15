@@ -22,6 +22,28 @@ const assert = require('node:assert/strict')
     await button('Sign in').click()
     await panel('GPS Overview Summary').waitFor()
     await fit()
+    if(process.env.FIELD_PLANNER_GPS_SCHEDULE_FIXTURE){
+      await button('Clear filters and show all dates').click()
+      await button('Store visits').click()
+      await page.getByLabel('Published schedule',{exact:true}).selectOption('1')
+      const evidence=page.getByLabel('Schedule evidence',{exact:true})
+      const comparison=panel('Published Schedule Comparison')
+      for(const [mode,number,days] of [['unmatched','101',30],['missing','102',0]]){
+        await evidence.selectOption(mode)
+        await comparison.getByText(days+' of 30 days',{exact:true}).waitFor()
+        await comparison.getByRole('cell',{name:number,exact:true}).waitFor()
+        await comparison.getByRole('cell',{name:'90',exact:true}).waitFor()
+        assert.equal(await comparison.locator('tbody tr').count(),1)
+        await page.setViewportSize({width:390,height:844})
+        await fit()
+      }
+      await button('About Scheduled visit evidence').click()
+      await page.getByText(/20 of 30 days/).waitFor()
+      await button('About Scheduled visit evidence').press('Escape')
+      assert.equal(await evidence.inputValue(),'missing')
+      assert.deepEqual(errors,[])
+      return
+    }
     if(process.env.FIELD_PLANNER_GPS_ROUTE_FIXTURE){
       const started=Date.now()
       await panel('Daily Activity').getByText('Day',{exact:true}).click()

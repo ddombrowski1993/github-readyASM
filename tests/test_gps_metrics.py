@@ -135,6 +135,27 @@ def test_schedule_projections():
     assert calc([], schedules=schedules)["gps.overview"][0]["schedule_percent"] is None
 
 
+def test_schedule_coverage_by_assignee_and_window():
+    days = [dict(date=DATE, employee_id=i, team_id=8, covered=i == 1) for i in (1, 2)]
+    schedules = [dict(store_id=i, start=DATE, end=DATE, **scope) for i, scope in enumerate(
+        [dict(employee_id=1), dict(employee_id=2), dict(team_id=8), {}, dict(employee_id=1)], 1)]
+    schedules[-1]["start"] = "2026-11-01"
+    def compare(events=(), roster=days):
+        return calc(events, days=roster, schedules=schedules, today="2026-11-03",
+                    rules={"qualifying":30})["gps.schedule_comparison"]
+
+    rows = compare()
+    assert rows[0]["evidence"] == "No qualifying evidence"
+    assert [r["covered_days"] for r in rows] == [1, 0, 0, 0, 1]
+    assert all(r["evidence"] == "Evidence coverage insufficient" for r in rows[1:])
+    assert rows[-1]["coverage"] == "1 of 2 days"
+    assert compare(roster=days[:1])[1]["evidence"] == "Evidence coverage insufficient"
+    assert compare([event(1, 10, 30, 2, employee_id=2)])[1]["evidence"] == "Qualifying evidence"
+    unknown = compare([event(1, 10, None)])[0]
+    assert unknown["evidence"] == "Evidence coverage insufficient"
+    assert "Unknown visit duration" in unknown["coverage"]
+
+
 def test_shared_vehicle_and_coverage():
     event1 = event(1, 10, 50, kind="travel", miles=100, employee_id=None, employee=None, team_id=2)
     event2 = event(2, 30 * 1440, 45)

@@ -252,6 +252,67 @@ def test_gps_browser(api_environment, monkeypatch):
     run_browser_workflow(monkeypatch, "gps.cjs")
 
 
+def seed_schedule_coverage(engine):
+    migrate(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set cycle_start='2026-07-01',cycle_end='2026-12-31',run_name='Fall cycle' where id=1;
+            update schedules set start_date='2026-07-01',end_date='2026-12-31' where id=1;
+            update schedule_items set schedule_date='2026-11-20' where pmt_schedule_run_id=1;
+            insert into stores(store_number,active,latitude,longitude,created_at,updated_at)
+            values ('102',true,40.2,-82.5,now(),now());
+            insert into schedule_items(schedule_id,schedule_date,sequence_number,store_id,employee_id,
+                pmt_schedule_run_id,work_type,status,rain_delay,created_at,updated_at)
+            values (1,'2026-11-20',2,2,2,1,'PMT','Scheduled',false,now(),now())
+        """)
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        upload(client,"November.csv",(HEAD+TRIP).encode(),
+               **{"from":"2026-11-01","to":"2026-11-30","vehicles":"004","coverage":"complete"})
+        ok(client.post(GPS+"mapping",json={"kind":"vehicle","value":"004","employee_id":1,"from":"2026-11-01"}))
+        ok(client.post(GPS+"shared",json={"rules":{"qualifying":90}}))
+
+
+def test_schedule_assignee_coverage(api_environment):
+    seed_schedule_coverage(api_environment)
+    key = "gps.schedule_comparison"
+    with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        login(client)
+        filters = dict(start="2026-11-01",end="2026-11-30",schedule="1",service="PMT")
+        rows = report(client,filters,key)[key]
+        assert sorted((r["store_number"],r["evidence"],r["coverage"]) for r in rows) == [
+            ("101","No qualifying evidence","30 of 30 days"),("102","Evidence coverage insufficient","0 of 30 days")
+        ]
+        for mode, number, days in (("unmatched","101",30),("missing","102",0)):
+            scope = dict(filters,evidence_filter=mode)
+            data = ok(client.post(GPS+"report",json={"filters":scope,"tables":{key:1}}))
+            table = data["tables"][key]
+            assert table["total"] == len(table["points"]) == 1, table["rows"]
+            assert table["points"][0]["store_number"] == number
+            assert table["rows"][0]["coverage"] == f"{days} of 30 days"
+            response = client.post(BASE+"section-export",json=dict(sections=[key],filters=scope,format="xlsx"))
+            assert response.is_success, response.text[:300]
+            header, row = load_workbook(BytesIO(response.content)).worksheets[1].values
+            assert row[header.index("Coverage")] == f"{days} of 30 days"
+            assert str(row[header.index("Store number")]) == number
+            from pypdf import PdfReader
+            pdf = client.post(BASE+"section-export",json=dict(sections=[key],filters=scope,format="pdf"))
+            assert pdf.is_success, pdf.text[:300]
+            content = " ".join(" ".join(p.extract_text() for p in PdfReader(BytesIO(pdf.content)).pages).split())
+            assert "Selected evidence filter" in content and table["rows"][0]["evidence"] in content
+            assert f"{days} of 30 days" in content
+        partial = report(client,dict(filters,start="2026-11-20",employee_id="1"),key)[key]
+        assert partial[0]["coverage"] == "11 of 30 days"
+        assert partial[0]["evidence"] == "Evidence coverage insufficient"
+
+
+def test_schedule_coverage_browser(api_environment, monkeypatch):
+    seed_schedule_coverage(api_environment)
+    monkeypatch.setenv("FIELD_PLANNER_GPS_SCHEDULE_FIXTURE","1")
+    run_browser_workflow(monkeypatch,"gps.cjs")
+
+
 def test_selected_schedule_and_audience(api_environment):
     migrate(api_environment)
     with TestClient(create_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
