@@ -15597,6 +15597,66 @@ def seed_departure_evidence(engine):
         """)
 
 
+def seed_departure_gap(engine):
+    seed_departure_evidence(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("""
+            set local search_path=fp_member;
+            update pmt_schedule_runs set cycle_end='2035-12-31',months=12 where id=1;
+            update schedule_items set schedule_date='2035-04-05' where id=10;
+            update schedule_items set schedule_date='2035-07-05' where id=8;
+        """)
+
+
+def test_departure_incomplete_history(api_environment):
+    from datetime import date
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+    from src.react_pmt_guards import guard
+    from src.react_pmt_projection import evidence_conflicts
+    from src.react_workflows import workspace_session
+
+    seed_departure_gap(api_environment)
+    origin="https://field-planner.example.test"
+    path="/api/workspaces/3/pmt-reconciliation/1/departure"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        scope=dict(employee=1,effective="2035-02-06")
+        move=dict(scope,selected=[10])
+        preview=client.post(path,json=move).json()
+        assert preview["changes"][0]["id"] == 10
+        with api_environment.begin() as conn:
+            conn.exec_driver_sql("update fp_member.equipment_reporting_snapshots set row_count=10 where id=2")
+        scan=client.post(path,json=scope).json()
+        rows={r["id"]:r for r in scan["rows"]}
+        assert rows[10]["state"] == "Missing evidence"
+        assert rows[10]["coverage"] == "Incomplete report history"
+        assert rows[8]["state"] == "Ready to schedule"
+        assert scan["coverage"][0]["mismatches"] == [dict(id=2,date="2035-02-02",expected=10,observed=9)]
+        assert client.post(path,json=move).status_code == 409
+        assert client.post(path,json=dict(move,confirm=True,signature=preview["signature"])).status_code == 409
+        assert client.post(path,json=dict(scope,selected=[8])).is_success
+        with workspace_session(api_environment,"fp_member") as session:
+            _, issues = guard(session,[(10,date(2035,4,5)),(8,date(2035,7,5))])
+            assert issues == ["Store 110 · 2035 H1 · Check incomplete release evidence"]
+            runs = [dict(cycle_start=date(2035,1,1),cycle_end=date(2035,12,31))]
+            change = dict(run_id=1,store_id=10,store_number="110",change_status="Transfer",schedule_name="Run",
+                          old_schedule_date="2035-04-05",old_technician="Old",new_schedule_date="2035-07-05",new_technician="New")
+            for visible, expected in [(True,"Check reporting coverage"),(False,"Hold for review")]:
+                _, conflicts = evidence_conflicts(session,runs,[change],visible)
+                assert [(c["status"],c["schedule_date"]) for c in conflicts] == [(expected,"2035-04-05")]
+            assert session.scalar(text("select employee_id from schedule_items where id=10")) == 1
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_departure_incomplete_browser(api_environment, monkeypatch):
+    seed_departure_gap(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update fp_member.equipment_reporting_snapshots set row_count=10 where id=2")
+    monkeypatch.setenv("FIELD_PLANNER_INCOMPLETE_REPORT","1")
+    run_browser_workflow(monkeypatch, "departure.cjs")
+
+
 def test_departure_evidence(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app

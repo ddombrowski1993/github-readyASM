@@ -197,9 +197,12 @@ def evidence_conflicts(session, runs, changes, visible):
     for run in runs:
         versions.update({s["id"]:s for s in sources(session, run)})
     evidence = defaultdict(list)
+    incomplete_cycles = set()
     for group in group_sources(sorted(versions.values(), key=lambda s:(s["date"],s["id"]), reverse=True)):
         current = group[0]
         orders, incomplete = release_evidence(session, group)
+        if incomplete:
+            incomplete_cycles.add(current["cycle"])
         _, holds = action_labels(session, current)
         for number, items in orders.items():
             evidence[current["cycle"],number].append((items, incomplete, holds))
@@ -219,11 +222,11 @@ def evidence_conflicts(session, runs, changes, visible):
                     store_number=row["store_number"], technician=row[side+"_technician"], schedule_date=day[:10],
                     status="Review a competing saved route draft", saved_schedule=row["schedule_name"], run_id=row["run_id"]))
                 continue
-            if not matches:
+            if not matches and period not in incomplete_cycles:
                 continue
-            items, incomplete, holds = matches[0]
+            items, incomplete, holds = matches[0] if matches else ({}, True, {})
             status = summarize(list(items.values()))
-            if len(matches) != 1 or incomplete or status["reason"]:
+            if not matches or len(matches) != 1 or incomplete or status["reason"]:
                 reason = "Check reporting coverage"
             elif not status["open"]:
                 reason = "Completed" if status["closed"] else "No applicable work"

@@ -31,6 +31,18 @@ const assert = require('node:assert/strict')
     await field('Effective date').fill('2035-02-03')
     await button('Reassign remaining work').tap()
     await field('Departing technician').selectOption('1')
+    if (process.env.FIELD_PLANNER_INCOMPLETE_REPORT) {
+      await button('Scan remaining work').tap()
+      await p.getByText(/Equipment evidence · .*reviewed visits matched/).tap()
+      await p.getByText('Report #2 as of 2035-02-02 · Found 9 of 10 expected rows').waitFor()
+      await p.getByText(/Check report row counts before treating this visit as unreleased/).waitFor()
+      assert.equal(await field('Move visit for store 110').count(),0)
+      await field('Move visit for store 108').check()
+      await button('Preview 1 selected visits').tap()
+      await p.getByText('Proposed changes · 1').waitFor()
+      assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      return
+    }
     if (process.env.FIELD_PLANNER_DEPARTURE_EVIDENCE) {
       await button('Scan remaining work').tap()
       const coverage = p.getByText('Equipment evidence · 7 of 10 reviewed visits matched')

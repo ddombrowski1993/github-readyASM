@@ -211,11 +211,13 @@ def guard(session, placements):
         numbers = dict(session.execute(text("select id,store_number from stores where id=any(:ids)"),
                                        {"ids":list(days)}).all())
         matches = defaultdict(list)
+        incomplete_cycle = False
         for group in group_sources(sources(session,{"cycle_start":first,"cycle_end":last})):
             records = events(session,group[0])
             versions.append(([r["id"] for r in group], [e.id for e in records]))
             _, holds = action_labels(session,group[0],records)
             evidence,incomplete = release_evidence(session,group)
+            incomplete_cycle |= incomplete
             for store, raw in numbers.items():
                 items = evidence.get(store_number(raw))
                 if items:
@@ -226,6 +228,8 @@ def guard(session, placements):
                 reason = "Reopen and save the older route draft to verify its stores"
             elif (store,cycle) in drafts:
                 reason = "Review a competing saved route draft"
+            elif not matches[store] and incomplete_cycle:
+                reason = "Check incomplete release evidence"
             elif len(matches[store]) > 1:
                 reason = "Review overlapping reporting areas"
             elif matches[store]:

@@ -28,10 +28,11 @@ function EvidenceCoverage({ reports, rows }) {
     <summary>Equipment evidence · {matched} of {rows.length} reviewed visits matched</summary>
     <p>Full scan across all filters. Each scope uses its latest validated report by coverage date. Earlier reports can identify missing orders. Report start dates are unavailable.</p>
     {!!unavailable.length && <p>No validated report for {unavailable.join(', ')}.</p>}
+    {reports.some(s=>s.incomplete) && <p role="alert">Report row counts differ from validation. Check the affected reports before moving unmatched visits in those cycles.</p>}
     {!!reports.length && <Grid id="id" rows={reports.map(s=>({...s,
       uploaded:s.uploaded ? new Date(s.uploaded).toLocaleString() : 'Unavailable',
       history:s.prior_count ? s.prior_count+' earlier' : 'No earlier reports',
-      check:s.incomplete ? 'Row count mismatch' : 'Row counts match'
+      check:s.mismatches.map(m=>'Report #'+m.id+' as of '+m.date+' · Found '+m.observed+' of '+m.expected+' expected rows').join(' · ') || 'Row counts match'
     }))} columns={{id:'Report',cycle:'Cycle',label:'Area',scope:'Scope',date:'As of',file:'File',uploaded:'Uploaded',
       count:'Reported rows',history:'History used',check:'Validation'}}/>}
     <p>Multiple reports for one store need review. A missing order or an unmatched store cannot establish completion.</p>

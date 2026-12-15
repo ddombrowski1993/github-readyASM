@@ -87,6 +87,11 @@ def group_sources(options):
 
 
 def release_evidence(session, history):
+    orders, mismatches = release_evidence_details(session, history)
+    return orders, bool(mismatches)
+
+
+def release_evidence_details(session, history):
     """Keep disappeared orders visible and never backfill a missing outcome from an older report."""
     current = history[0]
     # A late backfill cannot revise what was known when this version was accepted.
@@ -117,14 +122,15 @@ def release_evidence(session, history):
         if wo not in orders or versions[snapshot] < versions[orders[wo]["source"]]:
             orders[wo] = dict(wo=wo, release=period, equipment=equipment, technician=technician,
                               source=snapshot, status=status if snapshot == current["id"] else "Missing")
-    incomplete = any(observed[s["id"]] != s["count"] for s in history)
+    mismatches = [dict(id=s["id"], date=str(s["date"]), expected=s["count"], observed=observed[s["id"]])
+                  for s in history if observed[s["id"]] != s["count"]]
     for orders in by_store.values():
         for wo, item in orders.items():
             if len(identities[wo]) > 1 or not item["release"]:
                 item["status"] = "Check identity"
             elif item["status"] in OPEN and wo in previously_closed:
                 item["reopened"] = True
-    return by_store, incomplete
+    return by_store, mismatches
 
 
 def summarize(orders, reason=None):

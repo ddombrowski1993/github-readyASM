@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 
 from src.models import AuditLog, ScheduleItem
 from src.equipment_reporting import CANCELLED, CLOSED, OPEN, store_number
-from src.pmt_evidence import group_sources, release_evidence, schedule_evidence, sources, summarize, cycle_for
+from src.pmt_evidence import group_sources, release_evidence_details, schedule_evidence, sources, summarize, cycle_for
 from src.pmt_schedule_reader import month_only_visit, pmt_inactive_source, normalize_schedule_status, PMT_CANCELED_STATUSES, PMT_COMPLETED_STATUSES
 from src.pmt_schedule_writes import create_pmt_reconciliation_snapshots, published_targets
 from src.react_undo import track_schedule_changes
@@ -167,11 +167,15 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
     coverage = []
     evidence = defaultdict(list)
     histories = {history[0]["id"]: history for history in group_sources(options)}
+    incomplete_cycles = set()
     for history in histories.values():
-        orders, incomplete = release_evidence(session, history)
+        orders, mismatches = release_evidence_details(session, history)
+        incomplete = bool(mismatches)
         current = history[0]
+        if incomplete:
+            incomplete_cycles.add(current["cycle"])
         finals[current["id"]], holds[current["id"]] = action_labels(session, current)
-        coverage.append(dict(current, incomplete=incomplete,
+        coverage.append(dict(current, incomplete=incomplete, mismatches=mismatches,
                              prior_count=sum(s["id"] < current["id"] for s in history)))
         for number, items in orders.items():
             evidence[history[0]["cycle"], number].append((history[0]["id"], items, incomplete))
@@ -244,6 +248,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         sources_here = evidence.get((evidence_cycle,number), [])
         if evidence_cycle != cycle and old.run == run.id and old.original_schedule_date < run.cycle_start:
             sources_here = [s for s in sources_here if old.id in prior.get(s[0], {}).get("prior_returns", [])]
+        missing_history = not sources_here and evidence_cycle in incomplete_cycles
         source, items, incomplete = sources_here[0] if len(sources_here)==1 else (None,{},True)
         info = summarize(list(items.values()), "Check report coverage" if incomplete else None)
         marked = (old.schedule_source or "").startswith(("PMT combined #", "PMT targeted return #"))
@@ -311,6 +316,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         elif past:
             state = "Earlier unfinished" if info["open"] and not info["reason"] else "Missing evidence"
             reason = "Review return decision" if state == "Earlier unfinished" else "Past visit without reliable outcome"
+        elif missing_history:
+            state, reason = "Missing evidence", "Check report row counts before treating this visit as unreleased"
         elif not sources_here and (old.schedule_date <= cutoff or any(
                 s['cycle']==cycle and s['date'] >= old.schedule_date for s in options)):
             state = "Missing evidence"
@@ -340,6 +347,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         if not number or directory[number] != 1:
             basis = "Unreliable store identity"
             unverified = []
+        elif missing_history:
+            basis = "Incomplete report history"
         elif not sources_here:
             basis = "No matching store" if evidence_cycle in cycles else "No report for cycle"
         elif len(sources_here) > 1:
