@@ -392,6 +392,37 @@ def test_driving_contributions():
     assert data["gps.daily_activity"][3]["driving_basis"] == intervals[8]["driving_basis"]
 
 
+def test_driving_share_keeps_independent_driver_days():
+    other = dict(employee_id=2, employee="Robin", vehicle="Van")
+    good = [event(1,0,60,kind="travel"), event(2,60,180)]
+    incomplete = [event(3,0,30,kind="travel",**other), event(4,30,None,**other)]
+    tomorrow = [event(5,1440,30,kind="travel",**other), event(6,1470,30,**other)]
+    data = calc(good + incomplete + tomorrow, end="2026-11-03")
+    for key in ("gps.overview", "weekly", "gps.history"):
+        summary, = data[key]
+        assert summary["travel_minutes"] == 120
+        assert (summary["travel_ratio_minutes"],summary["denominator_minutes"],summary["travel_percent"]) == (90,300,30)
+        assert summary["partly_included_days"] == 1
+    rows = data["timeline"]
+    assert sum(r["included_travel_minutes"] or 0 for r in rows) == 90
+    assert sum(r["included_measured_minutes"] or 0 for r in rows) == 300
+    assert {r["driving_basis"] for r in rows if r["date"] == DATE and r["employee_id"] == 2} == {
+        "Day omitted · missing stop duration"}
+    assert sum(r["travel_ratio_minutes"] for r in data["comparison"]) == 90
+    # An overlap for a second driver cannot erase the first driver's evidence.
+    conflict = calc(good + [incomplete[0],event(7,15,60,**other)])
+    assert conflict["gps.overview"][0]["travel_percent"] == 25
+    assert conflict["gps.daily_activity"][0]["overlap_conflict"]
+    # Neither a measured stop alone nor a trip with no measured stop is eligible here.
+    assert calc([good[1]] + incomplete)["gps.overview"][0]["travel_percent"] is None
+    shared = calc(good + [dict(r, vehicle="Truck") for r in incomplete])
+    assert shared["gps.overview"][0]["travel_percent"] is None
+    assert all(r["included_measured_minutes"] is None for r in shared["timeline"])
+    assert all("conflicting vehicle attribution" in r["driving_basis"] for r in shared["timeline"])
+    handoff = calc(good + [event(10,240,30,kind="travel",employee_id=2),event(11,270,30,employee_id=2)])
+    assert handoff["gps.overview"][0]["travel_percent"] == 30
+
+
 def test_period_driving_share_and_optional_pmt_target():
     from src.gps_metrics import driving_share
     report = calc([event(1,0,60,kind="travel"),event(2,60,180),

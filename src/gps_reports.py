@@ -329,7 +329,7 @@ def monthly_changes(rows):
             row["comparison_note"] = "Incomplete coverage"
         else:
             share = row["travel_percent"]
-            if any(row.get(k) for k in ("omitted_travel_days", "overlap_conflict", "incomplete_travel",
+            if any(row.get(k) for k in ("omitted_travel_days", "partly_included_days", "overlap_conflict", "incomplete_travel",
                                         "incomplete_store", "incomplete_other", "incomplete_home")):
                 share = None
             miles = None if row["incomplete_miles"] else row["miles"]
@@ -627,10 +627,7 @@ def calculate(session, actor, filters, enabled, *, calendar_only=False):
             row["coverage"] = "Partial or uncertain"
         d["coverage"] = row["coverage"]
         d["covered"] = row["coverage"] == "Declared coverage"
-        included = d["travel_percent"] is not None
         metrics.driving_share(d, rules.get("rules", {}), selected_pmt)
-        d.update(included_travel_minutes=d["travel_minutes"] if included else None,
-                 included_measured_minutes=d["measured_minutes"] if included else None)
         if not d["observed"] and not d["covered"]:
             unavailable_activity(d)
         if row["coverage"] == "Outside coverage":

@@ -8,7 +8,9 @@ from statistics import mean, median
 from zoneinfo import ZoneInfo
 import json
 
-VERSION = "gps-2"
+VERSION = "gps-3"
+# Group driving totals changed, but per-driver review rules and saved note IDs did not.
+FINDING_VERSION = "gps-2"
 DAY = timedelta(days=1)
 RULES = {
     key: dict(label=label, unit=unit, min=0, max=high, default=preset)
@@ -40,7 +42,8 @@ DEFINITIONS = {
     "gps.start_finish": "Departure and arrival require trip evidence. Home and base require confirmed classification. "
     "First and last activity are observed boundaries only.",
     "gps.travel_store_time": "Travel % = reported travel ÷ measured travel and stops, excluding unknown durations and days without an "
-    "exclusive denominator. Periods use summed valid numerators and denominators. "
+    "exclusive denominator. Check each driver separately on each date, or the vehicle when no driver is known. "
+    "Periods use summed valid numerators and denominators. "
     "Use included minutes for the ratio. Recorded minutes on omitted days do not count. "
     "Idle may overlap and is never added to measured totals.",
     "gps.store_summary": "Visit counts use arrivals. Duration statistics use measured sessions clipped to the period, "
@@ -584,7 +587,7 @@ def _store_metrics(rows, rules):
     )
 
 
-def _times(events, left, right, contributions=None):
+def _times(events, left, right, contributions=None, exclusions=None):
     groups = defaultdict(list)
     for e in events:
         if e["kind"] == "stop":
@@ -618,6 +621,11 @@ def _times(events, left, right, contributions=None):
                 continue
             prior = latest.get(key)
             if prior and prior["end"] and event["start"] < prior["end"]:
+                if key[0] == "vehicle" and event["end"] and _subject(prior) != _subject(event):
+                    conflict = True
+                    if exclusions is not None:
+                        for record in (prior, event):
+                            exclusions[_subject(record)] = "Day omitted · conflicting vehicle attribution"
                 if (
                     _stream(prior) != _stream(event)
                     or prior["kind"] != event["kind"]
@@ -686,23 +694,23 @@ def _times(events, left, right, contributions=None):
             else None
         ),
     )
+    included = stats["travel_percent"] is not None
+    if included:
+        basis = "Included · measured intervals only" if partial else "Included"
+    elif not events:
+        basis = "No recorded activity"
+    elif conflict:
+        basis = "Day omitted · conflicting intervals"
+    elif not active:
+        basis = "Day omitted · no eligible activity"
+    elif stats["travel_minutes"] is None:
+        basis = "Day omitted · no measured travel"
+    elif partial and any(e["kind"] == "stop" for e in active) and not valid:
+        basis = "Day omitted · missing stop duration"
+    else:
+        basis = "Day omitted · no valid denominator"
+    stats["driving_basis"] = basis
     if contributions is not None:
-        included = stats["travel_percent"] is not None
-        if included:
-            basis = "Included · measured intervals only" if partial else "Included"
-        elif not events:
-            basis = "No recorded activity"
-        elif conflict:
-            basis = "Day omitted · conflicting intervals"
-        elif not active:
-            basis = "Day omitted · no eligible activity"
-        elif stats["travel_minutes"] is None:
-            basis = "Day omitted · no measured travel"
-        elif partial and any(e["kind"] == "stop" for e in active) and not valid:
-            basis = "Day omitted · missing stop duration"
-        else:
-            basis = "Day omitted · no valid denominator"
-        stats["driving_basis"] = basis
         for event in events:
             key = event["id"]
             numerator = travel.get(key) if included else None
@@ -723,6 +731,8 @@ def _times(events, left, right, contributions=None):
                 else:
                     reason = "Travel and measured time" if numerator is not None else "Measured time only"
             contributions[key] = (numerator, denominator_part, reason)
+        if exclusions is not None:
+            _driving_day(stats, events, left, right, exclusions, contributions)
     return stats
 
 
@@ -803,7 +813,30 @@ def _status(day, observed):
     return "Expected driving unknown"
 
 
-def _day_rows(first, last, events, visits, zone, rules, assignments, schedules, calendar, hours, contributions=None):
+def _driving_day(day, events, left, right, excluded, contributions):
+    """Recalculate a mixed day from eligible drivers, without changing raw travel totals."""
+    valid = day
+    day["partly_included"] = False
+    if excluded and len(subjects := {_subject(e) for e in events}) > 1:
+        eligible = [e for e in events if _subject(e) not in excluded]
+        valid = _times(eligible, left, right, contributions) if eligible else {}
+        for event in events:
+            reason = excluded.get(_subject(event))
+            if reason and event["kind"] != "idle" and not event.get("excluded"):
+                contributions[event["id"]] = (None, None, reason)
+        day["travel_percent"] = valid.get("travel_percent")
+        day["partly_included"] = day["travel_percent"] is not None
+        day["denominator_basis"] = "Eligible drivers or vehicles only" if day["partly_included"] else "Unavailable"
+        day["driving_basis"] = (
+            f"Partly included · {len(excluded)} of {len(subjects)} drivers or vehicles omitted"
+            if day["partly_included"] else "Day omitted · no eligible drivers or vehicles"
+        )
+    included = day["travel_percent"] is not None
+    day["included_travel_minutes"] = valid["travel_minutes"] if included else None
+    day["included_measured_minutes"] = valid["measured_minutes"] if included else None
+
+
+def _day_rows(first, last, events, visits, zone, rules, assignments, schedules, calendar, hours, contributions=None, exclusions=None):
     by_day = events_by_day(events, first, last, zone)
     by_visit = events_by_day(visits, first, last, zone)
     by_calendar = _index(calendar, lambda x: _date(x["date"]))
@@ -830,7 +863,8 @@ def _day_rows(first, last, events, visits, zone, rules, assignments, schedules, 
             state=_joined(states) or "Report coverage unavailable",
             other_stops=sum(r["category"] not in {"home", "store"} and not r["carried_in"] for r in rows),
             **_store_metrics(stores, rules),
-            **_times(active, left, right, contributions[day] if contributions is not None else None),
+            **_times(active, left, right, contributions[day] if contributions is not None else None,
+                     exclusions[str(day)] if exclusions is not None else None),
             **_boundaries(active, left, right, zone),
         )
         routes = []
@@ -1045,7 +1079,7 @@ def analyze(
         raise ValueError("Choose an end date on or after the start date.")
     today = _date(today) if today else datetime.now(zone).date()
     rules = validate_rules(rules or {})
-    version = _digest(VERSION, gap_minutes, rules, timezone, service, exclude_commute)
+    version = _digest(FINDING_VERSION, gap_minutes, rules, timezone, service, exclude_commute)
     assignments = _indexed_service(assignments, service)
     schedules = _indexed_service(schedules, service)
     left, right = _window(first, last, zone)
@@ -1061,6 +1095,7 @@ def analyze(
     sessions = _index(visits, _subject)
     by_hours = _index(hours, _subject)
     findings, subjects = [], []
+    exclusions = defaultdict(dict)
     for subject in sorted(groups.keys() | calendars.keys() | by_hours.keys(), key=str):
         records = groups[subject]
         calendar = calendars[subject]
@@ -1089,6 +1124,8 @@ def analyze(
                 d.get("vehicle") for d in calendar if str(d["date"]) == day["date"]
             )
             findings.extend(_findings(day, active, rows, rules, service, latest, version))
+            if active and day["travel_percent"] is None:
+                exclusions[day["date"]][subject] = day["driving_basis"]
             subjects.append(day)
     by_date = _index(findings, lambda r: r["date"])
     daily = []
@@ -1105,6 +1142,7 @@ def analyze(
         days,
         hours if len(groups.keys() | calendars.keys() | by_hours.keys()) <= 1 else [],
         contributions,
+        exclusions,
     ):
         flags = by_date[day["date"]]
         day["findings"] = _joined(f["finding"] for f in flags)
@@ -1291,11 +1329,15 @@ def _summary(first, last, zone, events, visits, daily, assignments, schedules, r
     observed = sum(d["observed"] for d in daily)
     valid = [d for d in daily if d["travel_percent"] is not None]
     stats = _times(active, left, right)
-    stats["travel_percent"] = _ratio(
-        _stat(d["travel_minutes"] for d in valid), _stat(d["measured_minutes"] for d in valid), 100
-    )
-    if len(valid) != observed:
+    travel = _stat(d.get("included_travel_minutes", d["travel_minutes"]) for d in valid)
+    measured = _stat(d.get("included_measured_minutes", d["measured_minutes"]) for d in valid)
+    stats["travel_percent"] = _ratio(travel, measured, 100)
+    partial_days = sum(bool(d.get("partly_included")) for d in valid)
+    if partial_days:
+        stats["denominator_basis"] = "Eligible drivers or vehicles only"
+    elif len(valid) != observed:
         stats["denominator_basis"] = "Available days with a measured denominator" if valid else "Unavailable"
+    stats.pop("driving_basis")
     metrics = _store_metrics(stores, rules)
     evidence = _evidence(schedules, included, first, last, zone, rules, today, schedule_coverage)
     scheduled = {s["store_id"] for s in evidence}
@@ -1324,8 +1366,9 @@ def _summary(first, last, zone, events, visits, daily, assignments, schedules, r
             else None
         ),
         travel_percent_days=len(valid),
-        travel_ratio_minutes=_stat(d["travel_minutes"] for d in valid),
-        denominator_minutes=_stat(d["measured_minutes"] for d in valid),
+        partly_included_days=partial_days,
+        travel_ratio_minutes=travel,
+        denominator_minutes=measured,
         scheduled_stores=len(scheduled),
         scheduled_with_evidence=len(seen) if "qualifying" in rules else None,
         scheduled_without_evidence=len(scheduled - seen) if "qualifying" in rules else None,

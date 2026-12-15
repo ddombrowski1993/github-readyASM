@@ -51,6 +51,26 @@ const assert = require('node:assert/strict')
       assert.deepEqual(errors,[])
       return
     }
+    if(process.env.FIELD_PLANNER_MIXED_DRIVING){
+      await page.setViewportSize({width:390,height:844})
+      await button('Clear filters and show all dates').click()
+      await button('Drive time').click()
+      await page.getByText(/60 travel minutes ÷ 120 valid minutes · 50%/).waitFor()
+      await page.getByText(/1 of the included days had some activity omitted/).waitFor()
+      await button('Included days · 1').click()
+      const included=panel('Days included in driving share')
+      await included.getByText(/Partly included/).waitFor()
+      await included.getByRole('button',{name:'Day',exact:true}).click()
+      const timeline=panel('Activity timeline')
+      await timeline.getByText(/Partly included/).waitFor()
+      await timeline.getByText('Day omitted · missing stop duration',{exact:true}).first().waitFor()
+      await timeline.getByText('Travel and measured time',{exact:true}).waitFor()
+      await button('Back to Mileage & Route Analysis').click()
+      await included.getByText(/Partly included/).waitFor()
+      await fit()
+      assert.deepEqual(errors,[])
+      return
+    }
     if(process.env.FIELD_PLANNER_DRIVE_MINUTES){
       await button('Clear filters and show all dates').click()
       await page.getByLabel('Technician',{exact:true}).selectOption('1')

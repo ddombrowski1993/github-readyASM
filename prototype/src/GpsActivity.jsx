@@ -186,7 +186,7 @@ function Report({readOnly=false,day,pendingStop,id,table,config,filters,workspac
     'gps.schedule_comparison':'store_number assignee evidence coverage threshold_minutes minutes qualifying_sessions start end completion order service',
     weekly:'start end travel_percent travel_ratio_minutes denominator_minutes driving_target omitted_travel_days coverage miles unique_stores visits store_minutes',
     'gps.history':'start end travel_percent driving_change_pp miles miles_change comparison_note coverage driving_target travel_ratio_minutes denominator_minutes unique_stores',
-    timeline:tab===5?'number kind start end minutes miles driving_basis included_travel_minutes included_measured_minutes location employee vehicle':'number kind start end minutes miles excluded location address employee vehicle match match_meters',
+    timeline:tab===5 || day?.partly_included?'number kind start end minutes miles driving_basis included_travel_minutes included_measured_minutes location employee vehicle':'number kind start end minutes miles excluded location address employee vehicle match match_meters',
     'gps.travel_store_time':'date driving_basis travel_percent included_travel_minutes included_measured_minutes driving_target travel_minutes measured_minutes store_minutes idle_minutes unmeasured_gap_minutes coverage',
     'gps.visit_details':'location address start end minutes employee assignee schedule match match_meters address_status vehicle',
     'gps.store_summary':'location address visits minutes employees distinct_dates repeat_visits first_date last_date address_status',
@@ -212,7 +212,7 @@ function Report({readOnly=false,day,pendingStop,id,table,config,filters,workspac
   const chart=['gps.history','gps.daily_activity','weekly','comparison','gps.repeat_visits'].includes(id)
   return <Panel title={title} subtitle={total+' records'} action={exportable?<SectionActions workspace={workspace} id={parent||id} filters={parent?{...filters,variant:id}:filters} title={title}/>:null}>
     {definition && <details><summary>How this is calculated</summary><p>{definition}</p></details>}
-    {id==='timeline' && day?.observed && day.travel_percent==null && <p role="status">{day.driving_basis}</p>}
+    {id==='timeline' && day?.observed && (day.travel_percent==null || day.partly_included) && <p role="status">{day.driving_basis}</p>}
     {id==='timeline' && !evidence && <Select label="Timeline activity" value={filters.timeline_kind || ''}
       onChange={timeline_kind=>change({timeline_kind})} options={[{value:'',label:'All activity'},
         {value:'travel',label:'Travel'},{value:'stop',label:'Stops'},{value:'idle',label:'Idle'}]} />}
@@ -341,7 +341,8 @@ function Reports({restore,workspace,base,config,filters,go:forward,change,tab,re
       </div>
       <p>{summary.upper_percent == null ? 'Choose a PMT technician and configure optional bounds in Imports & Settings.' :
         'PMT target · '+(summary.lower_percent==null?'Up to ':summary.lower_percent+'–')+summary.upper_percent+'%'} Low driving alone does not indicate a performance issue. GPS measures vehicle activity. Paid hours require separate records.</p>
-      <p>Use included minutes to check the ratio. Recorded travel on omitted days stays visible. The timeline counts overlapping minutes once, before detail filters.</p>
+      {summary.partly_included_days>0 && <p role="status">{summary.partly_included_days} of the included days had some activity omitted. Open an included day to see which trips counted.</p>}
+      <p>Each driver’s day is checked separately. When the driver is unknown, the vehicle is checked instead. Recorded travel stays visible even when omitted. The timeline counts overlapping minutes once, before detail filters.</p>
       <Button onClick={()=>go(5,{timeline_kind:'travel',focus:'timeline',sort:'minutes',descending:true})}>Longest trips first</Button>
     </TaskPanel>}
     {tab===5 && breakdown && data.tables[breakdown]?.total>0 && <Report

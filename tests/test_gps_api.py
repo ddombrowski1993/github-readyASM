@@ -663,6 +663,10 @@ def test_monthly_change_measurement_gaps():
     assert rows[1]["comparison_note"] == "Insufficient measurements for driving share"
     assert rows[3]["comparison_note"] == "Insufficient measurements for mileage"
     assert rows[4]["comparison_note"] == "Coverage gap"
+    mixed = [month(3), month(4, partly_included_days=1), month(5)]
+    monthly_changes(mixed)
+    assert [r["driving_change_pp"] for r in mixed] == [None, None, None]
+    assert mixed[1]["miles_change"] == 0
 
 
 def test_monthly_gps_changes(api_environment):
@@ -1163,6 +1167,57 @@ def test_drive_day_pages(api_environment):
         assert output.is_success
         header,*rows = load_workbook(BytesIO(output.content))["Days omitted from driving share"].values
         assert [row[header.index("Date")].date() for row in rows] == [d for d in reversed(dates) if d != dates[1]]
+
+
+def seed_mixed_driving(client):
+    missing = TRIP.replace("9:00 AM,3600,3600,1h", ",3600,,")
+    valid = TRIP.replace("004,Field Technician", "005,Second PMT")
+    upload(client, "mixed.csv", (HEAD + missing + valid).encode(),
+           **{"from":"2026-11-20","to":"2026-11-20","vehicles":"004,005","coverage":"complete"})
+
+
+def test_mixed_driving(api_environment):
+    from datetime import timedelta
+    from pypdf import PdfReader
+
+    migrate(api_environment)
+    with TestClient(create_app(),base_url=ORIGIN,headers={"Origin":ORIGIN}) as client:
+        login(client)
+        seed_mixed_driving(client)
+        scope = dict(start="2026-11-20",end="2026-11-20")
+        tables = report(client,scope,"gps.overview","comparison","included_days","omitted_days","timeline")
+        summary, = tables["gps.overview"]
+        assert (summary["travel_ratio_minutes"],summary["denominator_minutes"],summary["travel_percent"]) == (60,120,50)
+        assert summary["partly_included_days"] == 1 and summary["omitted_travel_days"] == 0
+        assert tables["omitted_days"] == []
+        day, = tables["included_days"]
+        assert day["travel_minutes"] == 120 and day["included_travel_minutes"] == 60
+        assert day["included_measured_minutes"] == 120 and "Partly included" in day["driving_basis"]
+        assert sum(r["travel_ratio_minutes"] or 0 for r in tables["comparison"]) == 60
+        omitted = [r for r in tables["timeline"] if r["vehicle"]=="004"]
+        assert len(omitted) == 2 and all("missing stop duration" in r["driving_basis"] for r in omitted)
+        for fmt in ("xlsx","pdf"):
+            response = client.post(BASE+"section-export",json=dict(sections=["gps.travel_store_time"],
+                                   filters=dict(scope,variant="included_days"),format=fmt))
+            assert response.is_success, response.text[:300]
+            if fmt == "xlsx":
+                header, row = load_workbook(BytesIO(response.content)).worksheets[1].values
+                assert row[header.index("Included travel minutes")] == timedelta(minutes=60)
+                assert row[header.index("Included measured minutes")] == timedelta(minutes=120)
+                assert "Partly included" in row[header.index("Driving basis")]
+            else:
+                content = " ".join(p.extract_text() for p in PdfReader(BytesIO(response.content)).pages)
+                assert "Partly included" in " ".join(content.split())
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_mixed_driving_browser(api_environment,monkeypatch):
+    migrate(api_environment)
+    with TestClient(create_app(),base_url=ORIGIN,headers={"Origin":ORIGIN}) as client:
+        login(client)
+        seed_mixed_driving(client)
+    monkeypatch.setenv("FIELD_PLANNER_MIXED_DRIVING","1")
+    run_browser_workflow(monkeypatch,"gps.cjs")
 
 
 def test_drive_minutes(api_environment):
