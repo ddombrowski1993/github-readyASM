@@ -54,7 +54,7 @@ function Profile({person, layer, recipients, run}) {
     </form>
     {person && <form className="inline-edit" onSubmit={e=>{
       e.preventDefault()
-      if(window.confirm('Replace this placeholder throughout the proposed layer?')) run({action:'resolve',person:person.id,target:Number(input(e).target)})
+      if(window.confirm('Move this profile’s stores to the selected recipient? Their own availability and team will apply. The planning profile and its limits will be removed.')) run({action:'resolve',person:person.id,target:Number(input(e).target)})
     }}>
       <label>Operational recipient<select name="target" required><option value="">Select an existing recipient</option>
         {choices.map(row=><option key={row.id} value={row.id}>{name(row)}</option>)}</select></label>
@@ -167,7 +167,7 @@ function WorkloadComparison({data,run,compare,openPage}) {
       'pmt-workload-'+kind.toLowerCase()+'.csv')
   }
   return <details><summary>Compare PMT workload and capacity</summary>
-    <SectionActions title="Workload comparison" help="Compare both assignments over the same period. For example, check what a territory transfer would add to each team. Counts use current roster teams and eligible monthly targets. Monthly targets are prorated by available workdays. Saved period limits scale with availability after hire dates, approved leave and other service bookings. This comparison does not publish changes.">
+    <SectionActions title="Workload comparison" help="Compare both assignments over the same period. For example, check what a territory transfer would add to each team. Employees use current roster teams. Planning hires are grouped separately by proposed team. Monthly targets are prorated by available workdays. Saved period limits scale with availability after hire dates, approved leave and other service bookings. This comparison does not publish changes.">
       <div className="filterbar">
         <label>Workload start <input type="date" value={start} onChange={e=>{change(e.target.value);show(null)}}/></label>
         <Select label="Group workload by" options={['Technician','Team']} value={kind} onChange={v=>{group(v);turn(1)}}/>
@@ -215,8 +215,8 @@ function Comparison({data}) {
       prior_miles:'Before · miles',miles:'Proposed · miles'}}/>
     <p>Distance sums straight-line trips from each available base to assigned stores with coordinates. The count shows coverage. Returns and road routes are excluded.</p>
     {!!data.teams?.length && <details><summary>Compare by team</summary>
-      <p>Both columns use current employee team membership. Moves within a team keep the same team total.</p>
-      <Grid rows={data.teams} columns={{name:'Roster team',before:'Before',after:'Proposed',gained:'Gained',lost:'Lost'}}/>
+      <p>Employees use current roster teams. Planning hires use the proposed team in each scenario. Matching a roster name does not join that team.</p>
+      <Grid rows={data.teams} columns={{name:'Team',before:'Before',after:'Proposed',gained:'Gained',lost:'Lost'}}/>
     </details>}
     <details><summary>Changed stores and recipients</summary>
       <Grid rows={data.changes} columns={data.event ? {...changeColumns,

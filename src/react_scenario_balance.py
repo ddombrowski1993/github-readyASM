@@ -161,23 +161,24 @@ def compare_workload(session, stores, plan, other, data, equipment, published):
             name = label(roster,person)
             if type(person) is int:
                 name += f" · #{person}"
-            return row("Technician",name),row("Team",team(person))
+            return row("Technician",name),row("Team",team(person, proposal))
         for item in assignments["stores"]:
             number = store_number(item["store"])
             weight = orders.get(number) if numbers[number]==1 else None
             distance = base_distance(roster.get(item[side], {}), stores[str(item["id"])])
+            changed_owner = item["source"] != item["target"]
+            changed_team = team(item["source"], other) != team(item["target"], plan)
             for entry in groups(item[side]):
                 entry["stores"] += 1
                 if distance is not None:
                     entry["miles"] += distance
                     entry["located"] += 1
-                if item["source"] != item["target"] and (
-                        entry["kind"] == "Technician" or team(item["source"]) != team(item["target"])):
+                if (changed_owner if entry["kind"] == "Technician" else changed_team):
                     entry["gained" if side == "target" else "lost"] += 1
                 if weight is not None:
                     entry["orders"] += weight
                     entry["known"] += 1
-                if visits is not None and item["source"]!=item["target"]:
+                if visits is not None and changed_owner:
                     entry["affected"] += visits[item["id"]]
         for person in set(limits) | {r[side] for r in assignments["stores"]}:
             person_row,team_row = groups(person)

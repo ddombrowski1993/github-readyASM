@@ -134,6 +134,11 @@ def amend(plan, data, stores, roster, layer):
         for key, value in plan["owners"].items():
             if value == person:
                 plan["owners"][key] = target
+        # Only the stores transfer. The operational recipient keeps their own availability.
+        if "staffing" in plan:
+            staffing = plan["staffing"]
+            staffing["limits"].pop(person, None)
+            staffing["removed"] = [key for key in staffing["removed"] if key != person]
         del plan["people"][person]
     elif action in ("assign", "store-change"):
         ids, target = data.get("stores"), data.get("target")
@@ -192,24 +197,25 @@ def base_distance(recipient, store):
 
 
 def team_lookup(session):
-    """Group current employees by roster team. Ignore transfers within a team."""
+    """Use roster membership for employees and scenario-specific groups for planned hires."""
     membership = {person:(team,name) for person,team,name in session.execute(
         select(Employee.id,Team.id,Team.team_name).outerjoin(Team,Employee.team_id==Team.id))}
-    def group(person):
+    def group(person, proposal):
         if person is None:
             return "Unassigned"
         if isinstance(person,str):
-            return "Planning profiles"
+            proposed = proposal["people"][person].get("team")
+            return f"Planning · {proposed}" if proposed else "Planning profiles"
         team,name = membership.get(person,(None,None))
         return f"{name} · #{team}" if team else "No team on roster"
     return group
 
 
-def team_changes(session, rows):
+def team_changes(session, rows, plan, other):
     group = team_lookup(session)
     counts = defaultdict(lambda:dict(before=0,after=0,gained=0,lost=0))
     for row in rows:
-        old,new = group(row["source"]),group(row["target"])
+        old, new = group(row["source"], other), group(row["target"], plan)
         counts[old]["before"] += 1
         counts[new]["after"] += 1
         if old != new:
@@ -261,7 +267,7 @@ def compare(session, stores, layer, plan, other=None):
                                  prior_target=previous.get(key, {}).get("target"), target=roster.get(key, {}).get("target"),
                                  **values))
     return dict(stores=rows, changes=changes, conflicts=conflicts, distribution=distribution,
-                teams=team_changes(session,rows) if layer!="bet" else [],
+                teams=team_changes(session, rows, plan, other) if layer!="bet" else [],
                 recipients=[dict(info,id=key) for key,info in roster.items()])
 
 

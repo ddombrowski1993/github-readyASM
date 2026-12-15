@@ -18074,6 +18074,53 @@ def test_scenario_store_changes(api_environment):
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where employee_id=1")) == 5
 
 
+def test_staffing_profile_teams(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    seed_review(api_environment)
+    with api_environment.begin() as conn:
+        conn.exec_driver_sql("update fp_member.employees set monthly_pmt_store_target=1, hire_date='2027-06-01' where id=2")
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(), base_url=origin, headers={"Origin": origin}) as client:
+        assert client.post("/api/login", json=dict(identifier="member", password="test-password")).is_success
+
+        def call(action, plan=None, **fields):
+            response = client.post("/api/workspaces/3/map/scenarios", json=dict(plan or {}, action=action, **fields))
+            assert response.is_success, response.text[:300]
+            return response.json()
+
+        west = call("create", initial="live", name="West coverage")
+        hire = dict(name="Future hire", target=2, date="2027-04-01")
+        west = call("placeholder", west, team="West", **hire)
+        key = next(row["id"] for row in call("view", west)["recipients"] if row["name"] == hire["name"])
+        west = call("assign", west, target=key, stores=[1, 2])
+        east = call("duplicate", west, name="East coverage")
+        east = call("placeholder", east, person=key, team="East", **hire)
+        comparison = dict(compare=west["id"], compare_version=west["version"])
+        for action in ("view", "export"):
+            result = call(action, east, **comparison)
+            assert not result["changes"]
+            teams = {row["name"]: row for row in result["teams"]}
+            assert teams["Planning · West"]["lost"] == teams["Planning · East"]["gained"] == 2
+        report = call("workload", east, date="2027-03-01", **comparison)
+        rows = {row["name"]: row for row in report["rows"] if row["kind"] == "Team"}
+        assert rows["Planning · West"]["lost"] == rows["Planning · East"]["gained"] == 2
+        assert rows["Planning · East"]["capacity"] == 6
+        assert rows["Planning · East"]["affected"] == 0
+        limited = call("staffing", east, person=key, date="2027-03-01", limit=3)
+        resolved = call("resolve", limited, person=key, target=2)
+        assert call("view", resolved)["staffing"]["limits"] == {}
+        review = call("review", resolved)
+        actual = next(row for row in review["distribution"] if row["id"] == 2)
+        assert actual["period_capacity"] == 1 and actual["after"] == 5
+        assert any("shortfalls" in reason for reason in review["blocked"])
+        removed = call("staffing", west, person=key, date="2027-03-01", limit=0)
+        cleared = call("view", call("resolve", removed, person=key, target=2))
+        assert cleared["staffing"] == dict(date="2027-03-01", limits={}, removed=[])
+        assert sum(row["target"] is None for row in cleared["stores"]) == 2
+
+
 def test_staffing_new_inventory(api_environment):
     from starlette.testclient import TestClient
     from src.react_api import create_app
