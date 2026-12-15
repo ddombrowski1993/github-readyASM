@@ -320,13 +320,15 @@ def draft_preview(session, data, *, actor=None, review=False, export_format=None
     if choices or proposal is not None:
         from src.react_pmt_routes import apply_choices
 
-        # Date overrides remain fixed even when the editor changes other stops.
+        # Pin only the precision the planner could actually select.
+        monthly = mode == "Monthly store list only"
         if data.get("edits") and not draft.empty:
-            dates = generated.set_index("store_id").schedule_date
-            draft["fixed_date"] = draft.schedule_date.where(draft.schedule_date.ne(draft.store_id.map(dates)), None)
+            field = "month_start" if monthly else "schedule_date"
+            dates = generated.set_index("store_id")[field]
+            draft["fixed_date"] = draft[field].where(draft[field].ne(draft.store_id.map(dates)), None)
         if proposal is not None:
-            return apply_choices(draft, choices, proposal)
-        draft, comparisons = apply_choices(draft, choices)
+            return apply_choices(draft, choices, proposal, monthly=monthly)
+        draft, comparisons = apply_choices(draft, choices, monthly=monthly)
         draft = draft.drop(columns="fixed_date", errors="ignore")
     payload = {"targets": json_records(summary), "draft": json_records(draft), "unscheduled": json_records(overflow),
                "owner_changes": owner_changes}

@@ -36,7 +36,7 @@ def require_subset(ids, pool):
         raise ValueError("Select distinct stores assigned to this technician in the current draft.")
 
 
-def sequence(stops, choice, *, preview=False):
+def sequence(stops, choice, *, preview=False, monthly=False):
     """Preview may contain a prefix. No downstream consumer can apply one."""
     mode = choice.get("mode")
     if mode not in ("recommended", "reverse", "custom"):
@@ -74,15 +74,16 @@ def sequence(stops, choice, *, preview=False):
     route = lookup.loc[ids].copy().reset_index(drop=True)
     slots = stops.iloc[:len(ids)].reset_index(drop=True)
     conflicts = []
-    if not stops.schedule_date.is_monotonic_increasing:
+    if not monthly and not stops.schedule_date.is_monotonic_increasing:
         conflicts.append("Review out-of-order draft dates before changing the stop sequence.")
     for position, stop in enumerate(route.itertuples()):
         slot = slots.iloc[position]
         if (stop.store_id in locks or stop.status != "Scheduled" or getattr(stop, "locked", False)) and stop.store_id != slot.store_id:
             conflicts.append(f"Store {stop.store_number} has a locked stop.")
         fixed = getattr(stop, "fixed_date", None)
-        if fixed and fixed != slot.schedule_date:
-            conflicts.append(f"Store {stop.store_number} has a fixed date.")
+        if fixed and fixed != (slot.month_start if monthly else slot.schedule_date):
+            unit = "month" if monthly else "date"
+            conflicts.append(f"Store {stop.store_number} has a fixed {unit}.")
         if (stop.imported_carryover, stop.front_of_line_carryover) != (slot.imported_carryover, slot.front_of_line_carryover):
             conflicts.append(f"Store {stop.store_number} would change a protected carryover position.")
         if slot.schedule_date.replace(day=1) != slot.month_start:
@@ -104,7 +105,7 @@ def sequence(stops, choice, *, preview=False):
                        before=before, after=after, difference=difference, percent=percent, compared=field)
 
 
-def apply_choices(draft, choices, proposal=None):
+def apply_choices(draft, choices, proposal=None, *, monthly=False):
     if not isinstance(choices, list) or draft.empty:
         raise ValueError("Choose a generated draft route.")
     groups = {int(key): rows for key, rows in draft.reset_index(drop=True).groupby("employee_id", sort=False)}
@@ -115,7 +116,7 @@ def apply_choices(draft, choices, proposal=None):
         if type(key) is not int or key not in groups or key in selected:
             raise ValueError("Choose each technician once from the generated draft.")
         selected.add(key)
-        route, result = sequence(groups[key], choice, preview=proposal is not None)
+        route, result = sequence(groups[key], choice, preview=proposal is not None, monthly=monthly)
         if proposal is not None:
             from src.react_workflows import json_records
             result["rows"] = json_records(route.assign(cycle_leg=planning.pmt_stop_miles(route)))

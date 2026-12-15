@@ -13356,6 +13356,25 @@ def test_draft_route_sequences(api_environment, monkeypatch):
         original = route(generated)
         ids = [row["store_id"] for row in original]
         assert len(ids) == 4 and len(set(ids)) == 4
+        # Legacy monthly edits carry different internal days even for the same month.
+        monthly = {"mode": "Monthly store list only"}
+        base_months = post(**monthly).json()
+        a, b, c, d = [row["store_id"] for row in route(base_months)]
+        monthly.update(source_version=base_months["draft_version"], edits=[
+            dict(employee_id=1, store_id=a, planned_month="2030-04", schedule_date="2030-04-20", sequence_number=1),
+            dict(employee_id=1, store_id=c, planned_month="2030-03", schedule_date="2030-03-21", sequence_number=1),
+        ])
+        within = dict(employee_id=1, mode="custom", stores=[b, c, d, a])
+        assert not post(**monthly, preview_route=within).json()["conflicts"]
+        assert [row["store_id"] for row in route(post(**monthly, route_choices=[within]).json())] == [b, c, d, a]
+        across = dict(within, stores=[b, a, d, c])
+        assert any("fixed month" in issue for issue in post(**monthly, preview_route=across).json()["conflicts"])
+        assert post(**monthly, route_choices=[across]).status_code == 400
+        assert post(**monthly, route_choices=[dict(within, locked=[c])]).status_code == 400
+        dated = {"mode": "Monthly schedule with dates"}
+        dated.update(source_version=post(**dated).json()["draft_version"], edits=monthly["edits"])
+        assert any("fixed date" in issue for issue in post(**dated, preview_route=within).json()["conflicts"])
+        assert post(**dated, route_choices=[within]).status_code == 400
         params["source_version"] = generated["draft_version"]
         reverse = {"employee_id":1,"mode":"reverse"}
         check = post(preview_route=reverse).json()
