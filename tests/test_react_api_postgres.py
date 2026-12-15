@@ -16893,6 +16893,35 @@ def check_combined_cycles(api_environment, *, outcome):
             assert conn.scalar(text("select count(*) from fp_member.schedule_items where pmt_schedule_run_id=3")) == 1
 
 
+def test_departure_own_return(api_environment):
+    from starlette.testclient import TestClient
+    from src.react_api import create_app
+
+    check_targeted_revision(api_environment,False,same_employee=True)
+    seed_closed_correction(api_environment)
+    origin = "https://field-planner.example.test"
+    with TestClient(create_app(),base_url=origin,headers={"Origin":origin}) as client:
+        assert client.post("/api/login",json=dict(identifier="member",password="test-password")).is_success
+        departure = "/api/workspaces/3/pmt-reconciliation/1/departure"
+        scope = dict(employee=2,effective="2027-03-01")
+        visit, = client.post(departure,json=scope).json()["rows"]
+        assert visit["state"] == "Missing evidence" and visit["coverage"] == "Unverified visit link"
+        assert visit["return_visit"] is None and visit["source"] == 4
+        assert visit["date"] == "2027-04-01"
+        assert client.post(departure,json=dict(scope,withdraw=[visit["id"]])).status_code == 409
+
+
+def test_departure_own_combined(api_environment):
+    check_targeted_revision(api_environment,True,other_release=True,same_employee=True)
+
+
+@pytest.mark.skipif(not os.getenv("FIELD_PLANNER_BROWSER_DIST"), reason="Requires built React and Playwright")
+def test_departure_own_return_browser(api_environment, monkeypatch):
+    check_targeted_revision(api_environment,True,other_release=True,same_employee=True)
+    monkeypatch.setenv("FIELD_PLANNER_OWN_RETURN","1")
+    run_browser_workflow(monkeypatch, "departure.cjs")
+
+
 def test_combined_release_scope(api_environment):
     check_targeted_revision(api_environment,True,other_release=True)
 
@@ -16901,7 +16930,7 @@ def test_combined_release_other_run(api_environment):
     check_targeted_revision(api_environment,True,cross_run=True,other_release=True)
 
 
-def check_targeted_revision(api_environment, combine, dated=False, cross_run=False, reopen=False, other_release=False, next_cycle=False):
+def check_targeted_revision(api_environment, combine, dated=False, cross_run=False, reopen=False, other_release=False, next_cycle=False, same_employee=False):
     from starlette.testclient import TestClient
     from src.react_api import create_app
     from openpyxl import load_workbook
@@ -16911,6 +16940,8 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
     with api_environment.begin() as conn:
         conn.execute(text("update fp_member.pmt_schedule_runs set schedule_mode=:mode where id=1"),
                      {"mode":"Monthly schedule with daily stops" if dated else "Monthly store list only"})
+        if same_employee:
+            conn.exec_driver_sql("update fp_member.schedule_items set employee_id=2 where id=2")
     if other_release:
         with api_environment.begin() as conn:
             conn.exec_driver_sql("""
@@ -17031,6 +17062,22 @@ def check_targeted_revision(api_environment, combine, dated=False, cross_run=Fal
         assert client.post(revision,json=approval).status_code == 409
         assert next(row for row in client.get(path).json()["rows"] if row["store_id"]==2)["decision"] == "Scheduled orders"
         progress = "/api/workspaces/3/published-schedules/1/progress?snapshot=3&dispatch=1"
+        if same_employee or other_release:
+            departure = "/api/workspaces/3/pmt-reconciliation/1/departure"
+            person = dict(employee=2 if same_employee else 1,effective="2027-03-01")
+            scanned = client.post(departure,json=person).json()
+            visit, = [r for r in scanned["rows"] if r["store"] == "102"]
+            assert visit["id"] == (saved.json()["target"] if same_employee else 2)
+            assert visit["state"] == "Protected"
+            assert visit["orders"] == (["April-102","PM-2-12"] if same_employee and other_release else ["PM-2-12"])
+            assert visit["original"] == "2027-01-10"
+            assert visit["date"] == ("2027-04-01" if same_employee else "2027-01-10")
+            assert visit["return_visit"] == saved.json()["target"]
+            assert visit["original_visit"] == 2
+            for candidate in (2,saved.json()["target"]):
+                assert client.post(departure,json=dict(person,selected=[candidate])).status_code == 409
+            if same_employee:
+                return
         if cross_run:
             assert preview["proposal"]["run"]==3 and preview["proposal"]["source_run"]==1
             assert preview["proposal"]["limit"]==5

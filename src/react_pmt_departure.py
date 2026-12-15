@@ -222,7 +222,10 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         if run_id == run.id and source in prior:
             history = [prior[source], *history[1:]]
         rows, _ = schedule_evidence(session, dict(id=run_id, schedule_mode=mode), history)
-        return {row["schedule_item_id"]: row for row in rows if "covered_visit" in row}
+        return {row["schedule_item_id"]: row for row in rows if "return_link" in row}
+
+    def return_marker(visit):
+        return (visit.schedule_source or "").startswith(("PMT combined #", "PMT targeted return #"))
 
     initial = capacity.copy()
     selected = set(selected)
@@ -240,8 +243,11 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         if not own:
             continue
         old = own[0]
+        # Keep the scheduled return visible even when a correction invalidates its
+        # approval. Only schedule_evidence can verify the link and its orders.
+        if len(own) == 2 and own[1].run == old.run and return_marker(own[1]) and not return_marker(old):
+            old = own[1]
         number = store_number(old.store_number)
-        other = [v for v in visits if v.id != old.id]
         evidence_cycle = cycle
         if carryover and old.original_schedule_date and (old.schedule_source or "").startswith("PMT targeted return #"):
             evidence_cycle = cycle_for(old.original_schedule_date)
@@ -251,11 +257,13 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         missing_history = not sources_here and evidence_cycle in incomplete_cycles
         source, items, incomplete = sources_here[0] if len(sources_here)==1 else (None,{},True)
         info = summarize(list(items.values()), "Check report coverage" if incomplete else None)
-        marked = (old.schedule_source or "").startswith(("PMT combined #", "PMT targeted return #"))
+        marked = return_marker(old)
         linked = None
-        if marked and carryover and source and directory[number] == 1:
+        if carryover and source and directory[number] == 1 and any(map(return_marker, visits)):
             linked = linked_visits(old.run, old.schedule_mode, source).get(old.id)
-        if marked:
+        other = [v for v in visits if v.id != old.id]
+        link = linked["return_link"] if linked else {}
+        if marked or linked:
             # A receiving report alone cannot close work from another release.
             items = {o["wo"]:o for o in linked["outstanding"]} if linked else {}
             info = linked or summarize([], "Check linked orders against current evidence")
@@ -269,7 +277,7 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         if not number or directory[number] != 1 or not old.cycle_start <= old.schedule_date <= old.cycle_end:
             state = "Missing evidence"
             reason = "Unreliable store identity"
-        elif marked and info["reason"]:
+        elif (marked or linked) and info["reason"]:
             state, reason = "Missing evidence", info["reason"]
         elif info["progress"] == "Complete":
             state = "Completed"
@@ -278,7 +286,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
             reason = ("Visit marked complete but orders remain open" if info["open"] else
                       "Visit marked complete without confirmed order coverage")
         elif linked:
-            state, reason = "Protected", "Review the approved return and its linked orders before reassignment"
+            state = "Protected"
+            reason = f"Approved return · Original visit #{link['original']} · Return visit #{link['target']}. Review linked orders before reassignment"
         elif not ordinary(old):
             state = "Protected"
             reason = "Review the visit status, locks and existing order links"
@@ -364,7 +373,8 @@ def departure_review(session, run, departing, effective, selected, withdraw=(), 
         final_periods = [p for p in info["releases"] if (p,old.run) in finals.get(source,())] if carryover else None
         if linked:
             final_periods = linked["final_periods"]
-        record = dict(id=old.id, run=old.run, cycle=cycle, evidence_cycle=evidence_cycle, original=(old.original_schedule_date or old.schedule_date).isoformat(),
+        record = dict(id=old.id, run=old.run, cycle=cycle, evidence_cycle=evidence_cycle, original=link.get("date") or (old.original_schedule_date or old.schedule_date).isoformat(),
+                      original_visit=link.get("original"), return_visit=link.get("target"),
                       earlier=earlier_only, store=old.store_number, technician=old.technician, replacement=old.replacement,
                       owner=old.owner, team=old.team_id, date=old.schedule_date.isoformat(), stop=old.sequence_number,
                       month=month, month_only=monthly, state=state, reason=reason, source=source, open=info["open"] if items or linked else None,

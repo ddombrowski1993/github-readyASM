@@ -313,6 +313,8 @@ def schedule_evidence(session, run, history, show_review=True):
                 row["linked_report"] = report
                 orders = store_orders = orders + attached_orders
         targeted = link and row["schedule_item_id"] == link["target"]
+        if link and show_review and not link.get("resolved"):
+            row["return_link"] = dict(original=link["visit"], target=link["target"], date=link["scheduled"])
         if targeted:
             attached = set() if link.get("resolved") else set(link["orders"])
             retained = set(link["applied"].get("retained", []))
